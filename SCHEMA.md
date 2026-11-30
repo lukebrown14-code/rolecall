@@ -23,6 +23,7 @@ defined in `GLOSSARY.md`.
 ├─ brand.typ                   # older spot for the brand.typ override (see below)
 ├─ profile/                    # Owner facts: read by the TUI and agent, written by the agent and Owner
 │  ├─ master-profile.md
+│  ├─ form-answers.yml          # optional answers application forms ask for (see below)
 │  ├─ phrasing-bank.md
 │  ├─ projects.md
 │  └─ writing-preferences.md
@@ -277,7 +278,7 @@ patch it without reformatting.
 ## Profile
 
 `profile/` belongs to the Owner and the agent. Its files are free Markdown, apart from the
-Contact table below. The TUI reads them for the Profile screen and writes only the Contact
+Contact table below and `form-answers.yml` (after it). The TUI reads them for the Profile screen and writes only the Contact
 table, from its first-run form; it never touches the rest.
 
 ### Contact table
@@ -307,6 +308,51 @@ The Contact is the `## Contact` section of `profile/master-profile.md`: a two-co
 - Cell values: a trailing italic note `*(…)*` is a note to the human and is dropped.
   `**bold**`, `*italic*` and `` `code` `` wrappers are removed. Whitespace is trimmed.
 - Missing section or file: no fields, so both required fields are missing.
+
+### `form-answers.yml`
+
+Optional. The answers application forms ask for again and again, so they are given once. The
+Owner or the agent (`create-profile`) writes it; skills read it through
+`form-answers.py`, which prints it as JSON. It is never part of a resume, cover letter or CV:
+the build and the Contact reader do not open it. The TUI does not read it.
+
+```yaml
+schema: 1
+identity: {title: Mx, legal_first: Alex, legal_last: Quinn, gender: "Prefer not to say"}
+address:
+  street: Unit 1 Example Quay
+  city: Brisbane
+  state: QLD
+  postcode: "4000"
+  country: Australia
+phone: {display: "+61 400 000 000", compact: "+61400000000"}
+links: {linkedin: linkedin.com/in/alexquinn, github: github.com/alexquinn}
+work_rights: {visa: "Working Holiday (subclass 417)", needs_sponsorship: true, notice: "Available now"}
+declarations: {default: "No", background_check_consent: "Yes"}
+consents: {privacy_statement: accept, marketing_opt_ins: decline}
+flexible_work: "No, happy with standard hybrid arrangements"
+unknown_policy: ask
+```
+
+| Section | Keys |
+|---|---|
+| `identity` | `title`, `legal_first`, `legal_middle`, `legal_last`, `preferred_name`, `gender`, `pronouns` |
+| `address` | `street`, `city`, `state`, `postcode`, `country` |
+| `phone` | `display`, and `compact` for forms that refuse spaces |
+| `links` | `linkedin`, `github`, `website` |
+| `work_rights` | `visa`, `needs_sponsorship` (`true` · `false`), `notice` |
+| `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own |
+| `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` |
+| `diversity` | any key: only what the Owner chooses to give |
+
+- Top level: `schema` (`1`; missing means 1), `flexible_work` (text) and `unknown_policy`,
+  whose one value is `ask`.
+- A section is a one-line `{key: value}` map, or `key: value` lines indented two spaces below
+  `section:`. Values are plain or double-quoted text, as in `meta.yml`.
+- Every answer is optional. A missing or blank one is unknown: a skill asks the Owner and never
+  guesses. A missing file means every answer is unknown.
+- An unknown section or key is warned about and ignored. A value that breaks the format, or a
+  closed value outside its list, makes the reader fail, naming the line.
 
 ## `workspace.json` (read by the TUI, which writes `tracks`, `search_area`, `search_rules`, `sources` and the gates)
 

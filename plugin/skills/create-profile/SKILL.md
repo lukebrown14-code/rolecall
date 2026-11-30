@@ -103,6 +103,25 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/drift.py" --data <workspace>
 It lists each unsent Application whose `resume.md` or `cover-letter.md` no longer matches the
 Profile. Report the list to the Owner; do not edit those drafts from this skill.
 
+## 4. Offer the form answers
+
+Application forms ask the same questions every time. Offer to record the answers once in
+`profile/form-answers.yml` (the shape and keys are in `SCHEMA.md`); skip it if the Owner
+declines.
+
+- Ask for the sections one at a time: `identity` (title and legal name), `address`, `phone`,
+  `links`, `work_rights`, `declarations`, `consents`, then `flexible_work`. Say that
+  declarations and diversity answers are sensitive and that any question can be skipped.
+- Record only what the Owner says. Leave out what they skip: never write a placeholder, and
+  never infer gender, a diversity answer or a declaration from anything else.
+- Write `unknown_policy: ask`. Show the file for approval before saving it, and ask before
+  replacing one.
+- Check it reads, and fix any line it names or warns about:
+
+```sh
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/form-answers.py" --data <workspace>
+```
+
 ## Writer rules
 
 - Read the Workspace path from `--data <path>` or `ROLECALL_WORKSPACE`; never guess it.

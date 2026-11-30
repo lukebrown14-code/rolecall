@@ -133,6 +133,11 @@ set while it is, a search-page `url` and a `url` another has. Exit 1 if it names
 for machine output. `rolecall doctor` runs it, and `sweep.py --check-config`, which checks the
 `workspace.json` settings the scripts read.
 
+## Form answers
+
+`python3 plugin/scripts/form-answers.py --data <workspace>` (read-only) prints
+`profile/form-answers.yml` (SCHEMA.md) as JSON for the skills. What it leaves out is unknown.
+
 ## Tone layering
 
 Every document layers three files; later files win on tone and convention:
