@@ -36,6 +36,20 @@ func RunCaptured(c *exec.Cmd, done func(CapturedResult) tea.Msg) tea.Cmd {
 	}
 }
 
+// Output runs a program to completion and returns what it printed and its exit status.
+// A program that could not be run at all is an error.
+func Output(name string, args ...string) (stdout, stderr string, status int, err error) {
+	c := Command(name, args...)
+	var out, errOut bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errOut
+	err = c.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return out.String(), errOut.String(), exit.ExitCode(), nil
+	}
+	return out.String(), errOut.String(), 0, err
+}
+
 // ErrNoClipboard means no clipboard program was found for this system.
 var ErrNoClipboard = errors.New("no clipboard program found (pbcopy, wl-copy, xclip or xsel)")
 

@@ -1,8 +1,11 @@
 """The shared plugin modules: one Workspace loader, one signal vocabulary, one writer."""
 
 import json
+import re
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "plugin" / "scripts"))
@@ -39,12 +42,54 @@ def test_workspace_load_defaults_on_missing_or_broken_file(tmp_path):
     assert cfg.tracks == [] and cfg.gates == {} and cfg.sources == {}
 
 
-def test_signals_blockers_for_uses_configured_or_defaults():
+def test_signals_own_blockers_add_to_the_defaults():
     assert signals.blockers_for(None) == signals.BLOCKERS
-    custom = signals.blockers_for([("secret clearance", "custom")])
-    assert custom[0][1] == "custom"
+    custom = signals.blockers_for([("secret handshake", "custom")])
+    assert custom[: len(signals.BLOCKERS)] == signals.BLOCKERS
     assert signals.blocker_hits("Nothing of the sort here.", custom) == []
-    assert signals.blocker_hits("A secret clearance is required.", custom) == ["custom"]
+    assert signals.blocker_hits("A secret handshake is required.", custom) == ["custom"]
+
+
+@pytest.mark.parametrize(
+    "ad, hit",
+    [
+        ("We build in .NET and C#.", [".NET", "C#"]),
+        ("We love the internet and C## style.", []),
+        ("No .NET experience is required.", []),
+    ],
+)
+def test_a_plain_text_blocker_matches_whole_words(ad, hit):
+    blockers = signals.blockers_for([".NET", "C#"])
+    assert signals.blocker_hits(ad, blockers) == hit
+    citizen = "You must be an Australian citizen."
+    assert signals.blocker_hits(citizen, blockers) == ["requires Australian citizenship"]
+
+
+def test_a_default_blocker_is_dropped_by_name_or_replaced_by_label():
+    citizen = "You must be an Australian citizen."
+    dropped = signals.blockers_for([], ["citizenship"])
+    assert signals.blocker_hits(citizen, dropped) == []
+    assert len(dropped) == len(signals.BLOCKERS) - 1
+    replaced = signals.blockers_for([["citizens only", "requires Australian citizenship"]])
+    assert len(replaced) == len(signals.BLOCKERS)
+    assert signals.blocker_hits(citizen, replaced) == []
+    assert len(signals.DEFAULT_BLOCKER_NAMES) == len(signals.DEFAULT_BLOCKERS)
+
+
+@pytest.mark.parametrize(
+    "configured, dropped, wanted",
+    [
+        ([3], [], "blockers[0]"),
+        ([" "], [], "blockers[0]"),
+        (["fine", ["one"]], [], "blockers[1]"),
+        ([["(", "broken"]], [], "not a regular expression"),
+        ([], ["citizen"], "drop_default_blockers"),
+        ([], "citizenship", "drop_default_blockers"),
+    ],
+)
+def test_a_blocker_of_the_wrong_shape_is_named(configured, dropped, wanted):
+    with pytest.raises(ValueError, match=re.escape(wanted)):
+        signals.blockers_for(configured, dropped)
 
 
 def test_atomic_write_publishes_bytes_with_the_mode(tmp_path):

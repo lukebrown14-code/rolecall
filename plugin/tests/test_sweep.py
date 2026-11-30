@@ -824,7 +824,7 @@ def test_unknown_source_fields_are_named_but_kept(tmp_path, capsys):
     sw.warn_unknown_fields(workspace)
 
     err = capsys.readouterr().err
-    assert "'LinkedIn': unknown field(s) acess ignored" in err
+    assert "unknown field(s) ignored: acess (LinkedIn) --" in err
     assert "Jora" not in err
     assert [entry["name"] for entry in sw.source_registry(workspace)] == ["LinkedIn", "Jora"]
 

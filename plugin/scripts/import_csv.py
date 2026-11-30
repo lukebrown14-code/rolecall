@@ -302,7 +302,7 @@ def plan_rows(workspace, headers, rows, mapping, track, status_map=None, order="
                 skip = f"same URL as {seen_urls[url]}"
             else:
                 key = (adfacts.title_key(title), adfacts.company_key(company))
-                dupes = adfacts.likely_duplicates(existing, company, title)
+                dupes = adfacts.likely_duplicates(existing, company, title, url=url)
                 if dupes:
                     skip = f"looks like {dupes[0][0].folder} ({dupes[0][1]})"
                 elif key in seen_keys:

@@ -67,21 +67,27 @@ func sameEmployer(a, b employer) bool {
 	return a.company == b.company || a.company == b.recruiter || a.recruiter == b.company
 }
 
-// LikelyDuplicates lists the Applications that look like the same ad: an equal TitleKey
-// for the same employer (sameEmployer), or the same JDHash. It reads
-// each Application's jd.md only when jdText is long enough to hash.
-func (s *Store) LikelyDuplicates(company, recruiter, title, jdText string) ([]Application, error) {
+// LikelyDuplicates lists the Applications that look like the same ad: the same ad URL
+// (URLKey, a search page excepted), an equal TitleKey for the same employer
+// (sameEmployer), or the same JDHash. It reads each Application's jd.md only when jdText
+// is long enough to hash.
+func (s *Store) LikelyDuplicates(company, recruiter, title, jdText, adURL string) ([]Application, error) {
 	apps, err := s.Scan()
 	if err != nil {
 		return nil, err
 	}
 	key, who, hash := TitleKey(title), employerOf(company, recruiter), JDHash(jdText)
+	address := ""
+	if !IsSearchURL(adURL) {
+		address = URLKey(adURL)
+	}
 	var out []Application
 	for _, a := range apps {
 		if a.Malformed != nil {
 			continue
 		}
-		same := key != "" && TitleKey(a.Title) == key && sameEmployer(who, employerOf(a.Company, a.Recruiter))
+		same := address != "" && URLKey(a.URL) == address ||
+			key != "" && TitleKey(a.Title) == key && sameEmployer(who, employerOf(a.Company, a.Recruiter))
 		if !same && hash != "" {
 			if b, err := readRegular(filepath.Join(a.Folder, "jd.md")); err == nil {
 				same = JDHash(string(b)) == hash

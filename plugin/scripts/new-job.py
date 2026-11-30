@@ -201,6 +201,7 @@ def page_meta(html):
         "description": "",
         "salary": "",
         "closes": "",
+        "posted": "",
         "type": "",
     }
     ld = json_ld_job(html)
@@ -212,6 +213,7 @@ def page_meta(html):
         meta["company"] = unescape(str(org or "")).strip()
         meta["description"] = _plain(str(ld.get("description") or ""))
         meta["closes"] = str(ld.get("validThrough") or "")[:10]
+        meta["posted"] = str(ld.get("datePosted") or "")[:10]
         employment = ld.get("employmentType")
         meta["type"] = (
             ", ".join(employment) if isinstance(employment, list) else str(employment or "")
@@ -499,7 +501,7 @@ def ad_facts(jd, facts):
     pay = adfacts.read_pay(facts.get("salary") or "") or adfacts.read_pay(jd)
     out.update({key: str(value) for key, value in pay.items()})
     out.update(adfacts.read_terms(jd))
-    if not _valid_closes(facts.get("closes", "")) and _has_close_phrase(jd):
+    if not _valid_date(facts.get("closes", "")) and _has_close_phrase(jd):
         out["closes_unclear"] = "true"  # a garbled date is flagged, never guessed
     return out
 
@@ -508,7 +510,7 @@ def _one_line(value):
     return re.sub(r"\s+", " ", str(value)).strip()
 
 
-def _valid_closes(value):
+def _valid_date(value):
     """Only a plain YYYY-MM-DD is written; extraction can return a non-date."""
     return value if meta_store.valid_date(value or "") else ""
 
@@ -603,6 +605,13 @@ def main(argv=None):
     add_data_argument(parser)
     args = parser.parse_args(argv)
 
+    # Read the blockers first: a broken list must stop before anything is written.
+    settings = load(workspace)
+    try:
+        blockers = blockers_for(settings.blockers, settings.dropped_blockers)
+    except ValueError as error:
+        sys.exit(f"rolecall: {error}")
+
     # Fetch (or read stdin) and report as JSON, writing nothing: the ad text
     # plus the free visa/clearance signals, so a caller can see them before
     # spending a model call.
@@ -616,7 +625,7 @@ def main(argv=None):
             json.dumps(
                 {
                     "jd": jd,
-                    "signals": scan(jd, blockers_for(load(workspace).blockers)),
+                    "signals": scan(jd, blockers),
                     "meta": {**meta, **facts, "description": ""},
                 }
             )
@@ -655,8 +664,9 @@ def main(argv=None):
         "company": company,
         "track": args.track,
         "url": "" if ad_source == "pasted" else ad_source,
-        "closes": _valid_closes(facts["closes"]),
-        "posted": args.posted,
+        "closes": _valid_date(facts["closes"]),
+        # The Owner's date wins over the page's JobPosting datePosted.
+        "posted": args.posted or _valid_date(meta.get("posted", "")),
         "posted_label": args.posted_label,
         "applicants": args.applicants,
         "source": args.from_source,
@@ -701,6 +711,8 @@ def main(argv=None):
     for key in ("salary", "closes", "type", "seniority"):
         if facts[key]:
             print(f"  {key:<16} {facts[key]}")
+    if fields["posted"]:
+        print(f"  {'posted':<16} {fields['posted']}")
     if listing_url:
         print(f"  {'listing':<16} {listing_url} (the ad is the employer's own posting)")
     if meta.get("original_unreachable"):
@@ -723,11 +735,14 @@ def main(argv=None):
     if fields.get("jd_completeness") == "blurb":
         print("  jd.md            only a blurb: get the full ad before assessing fit")
 
+    if adfacts.is_search_url(fields["url"]):
+        print(f"\n  WARNING: {adfacts.SEARCH_URL_WARNING}.")
+
     for finding in broken:
         print(f"\n  Search rule: {finding.reason} -- {finding.note}. Saved because you asked;")
         print("  dismiss it if the rule should stand.")
 
-    hits = scan(jd, blockers_for(load(workspace).blockers))
+    hits = scan(jd, blockers)
     if hits:
         print("\n  Signals found in the ad:")
         for label, kind in hits:

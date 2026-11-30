@@ -166,6 +166,12 @@ def test_posting_age_matches_the_shared_conformance_fixture(case):
     _conform("posting_age/" + case["name"], problems)
 
 
+@pytest.mark.parametrize("case", CONFORMANCE["urls"], ids=lambda c: c["url"])
+def test_ad_urls_match_the_shared_conformance_fixture(case):
+    assert adfacts.url_key(case["url"]) == case["key"]
+    assert adfacts.is_search_url(case["url"]) == case["search"]
+
+
 def test_ad_fact_tables_match_the_shared_conformance_fixture():
     typed = {**meta.FACTS, **meta.SALARY}
     for key, values in CONFORMANCE["enums"].items():

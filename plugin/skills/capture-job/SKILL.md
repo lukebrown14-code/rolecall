@@ -98,6 +98,11 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/new-job.py" --track SWE --paste --source 
   the saved folder. Tell the Owner which one; pass `--allow-duplicate` only if they say it is
   a different role.
 
+Record the ad's own page as its URL. A search or listing page is saved with a warning: ask the
+Owner for the ad's link and set it with `meta.py patch --folder <folder> --set url=<ad url>`.
+Give `--posted` whenever the page shows when the ad was posted (a fetched page's own date is
+read by itself), so the age rule applies.
+
 Never type a URL you have not seen. If the ad cannot be fetched, capture it from pasted text.
 
 ## 4. What it writes
