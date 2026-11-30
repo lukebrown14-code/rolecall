@@ -471,7 +471,8 @@ def test_letter_checks_fail():
     assert any("2 times" in e for e in errs)
     errs = build.letter_errors(LETTER.replace("Body", "I am passionate about code. Body"), "Acme")
     assert any("passionate" in e for e in errs)
-    assert any("practical note" in e for e in build.letter_errors("Dear Sam,\n\nAcme.\n", "Acme"))
+    # The style guide says when to leave the note out, so a letter without one passes.
+    assert build.letter_errors("Dear Sam,\n\nAcme.\n", "Acme") == []
 
 
 # --- CLI seam: fixtures copy, fake toolchain -----------------------------------

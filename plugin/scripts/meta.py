@@ -109,7 +109,7 @@ def duplicates_of(workspace, fields, jd_text=""):
 
     return adfacts.likely_duplicates(
         scan(workspace), fields.get("company", ""), fields.get("title", ""), jd_text,
-        fields.get("recruiter", ""),
+        fields.get("recruiter", ""), fields.get("url", ""),
     )
 
 
@@ -176,6 +176,21 @@ def _applying(args):
     if args.only_if_current and app.status != args.only_if_current:
         return None
     return app
+
+
+def _capture_warnings(url, jd_text):
+    """What the Owner should fix in a Lead that was saved anyway."""
+    import adfacts  # noqa: PLC0415
+
+    warnings = []
+    if not jd_text:
+        warnings.append(
+            "saved with an empty jd.md, so fit and documents have no ad to work from: "
+            "pass the ad text with --jd-file"
+        )
+    if adfacts.is_search_url(url):
+        warnings.append(adfacts.SEARCH_URL_WARNING)
+    return warnings
 
 
 def _unsent_apply(args):
@@ -264,6 +279,7 @@ def _parser():
     dup_parser.add_argument("--company", required=True)
     dup_parser.add_argument("--title", required=True)
     dup_parser.add_argument("--recruiter", default="")
+    dup_parser.add_argument("--url", default="")
     dup_parser.add_argument("--jd-file")
 
     dismiss_parser = commands.add_parser(
@@ -365,6 +381,8 @@ def main(argv=None):
             folder = create(
                 workspace, fields, parse_moment(args.at) if args.at else None, jd_text=jd_text
             )
+            for warning in _capture_warnings(fields["url"], jd_text):
+                print(f"rolecall: warning: {warning}", file=sys.stderr)
             print(folder)
         elif args.command == "show":
             app = rescan(resolve_folder(workspace, args.folder))
@@ -386,7 +404,8 @@ def main(argv=None):
             jd_text = Path(args.jd_file).read_text() if args.jd_file else ""
             found = duplicates_of(
                 workspace,
-                {"company": args.company, "title": args.title, "recruiter": args.recruiter},
+                {"company": args.company, "title": args.title, "recruiter": args.recruiter,
+                 "url": args.url},
                 jd_text,
             )
             json.dump([{"Folder": str(app.folder), "Why": why} for app, why in found],

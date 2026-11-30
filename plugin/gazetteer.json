@@ -1,6 +1,7 @@
 {
   "countries": {
     "Australia": {
+      "code": "AU",
       "aliases": ["au", "aus", "australian"],
       "places": ["New South Wales", "NSW", "Victoria", "VIC", "Queensland", "QLD", "Tasmania", "TAS",
                  "Western Australia", "South Australia", "Northern Territory", "Australian Capital Territory",
@@ -8,10 +9,12 @@
                  "Gold Coast", "Newcastle", "Wollongong", "Geelong"]
     },
     "New Zealand": {
+      "code": "NZ",
       "aliases": ["nz"],
       "places": ["Auckland", "Wellington", "Christchurch", "Hamilton", "Dunedin", "Queenstown"]
     },
     "United States": {
+      "code": "US",
       "aliases": ["usa", "us", "u.s.", "u.s.a.", "america"],
       "places": ["California", "Texas", "New York", "Washington", "Massachusetts", "Illinois", "Colorado",
                  "San Francisco", "Seattle", "Austin", "Chicago", "Boston", "Los Angeles", "Denver",
@@ -23,10 +26,12 @@
                  "Calgary", "Ottawa"]
     },
     "United Kingdom": {
+      "code": "GB",
       "aliases": ["uk", "u.k.", "great britain", "britain", "england", "scotland", "wales"],
       "places": ["London", "Manchester", "Birmingham", "Edinburgh", "Glasgow", "Bristol", "Leeds", "Cambridge"]
     },
     "Ireland": {
+      "code": "IE",
       "aliases": [],
       "places": ["Dublin", "Cork", "Galway", "Limerick"]
     },
@@ -35,10 +40,12 @@
       "places": ["Berlin", "Munich", "Hamburg", "Frankfurt", "Cologne", "Stuttgart"]
     },
     "France": {
+      "code": "FR",
       "aliases": [],
       "places": ["Paris", "Lyon", "Marseille", "Toulouse"]
     },
     "Spain": {
+      "code": "ES",
       "aliases": [],
       "places": ["Madrid", "Barcelona", "Valencia", "Seville"]
     },
@@ -47,6 +54,7 @@
       "places": ["Amsterdam", "Rotterdam", "Utrecht", "The Hague", "Eindhoven"]
     },
     "Poland": {
+      "code": "PL",
       "aliases": [],
       "places": ["Warsaw", "Krakow", "Wroclaw", "Gdansk"]
     },
@@ -55,32 +63,251 @@
       "places": ["Bangalore", "Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"]
     },
     "Singapore": {
+      "code": "SG",
       "aliases": [],
       "places": []
     },
     "Philippines": {
+      "code": "PH",
       "aliases": [],
       "places": ["Manila", "Cebu"]
     },
     "Japan": {
+      "code": "JP",
       "aliases": [],
       "places": ["Tokyo", "Osaka", "Kyoto"]
     },
     "Brazil": {
+      "code": "BR",
       "aliases": [],
       "places": ["Sao Paulo", "Rio de Janeiro", "Brasilia"]
     },
     "Mexico": {
+      "code": "MX",
       "aliases": [],
       "places": ["Mexico City", "Guadalajara", "Monterrey"]
+    },
+    "Costa Rica": {
+      "code": "CR",
+      "aliases": [],
+      "places": []
+    },
+    "Colombia": {
+      "aliases": [],
+      "places": ["Bogota", "Medellin"]
+    },
+    "Argentina": {
+      "aliases": [],
+      "places": ["Buenos Aires"]
+    },
+    "Chile": {
+      "code": "CL",
+      "aliases": [],
+      "places": []
+    },
+    "Peru": {
+      "aliases": [],
+      "places": []
+    },
+    "Uruguay": {
+      "code": "UY",
+      "aliases": [],
+      "places": ["Montevideo"]
+    },
+    "Vietnam": {
+      "code": "VN",
+      "aliases": ["viet nam"],
+      "places": ["Ho Chi Minh City", "Hanoi"]
+    },
+    "Indonesia": {
+      "aliases": [],
+      "places": ["Jakarta"]
+    },
+    "Malaysia": {
+      "code": "MY",
+      "aliases": [],
+      "places": ["Kuala Lumpur"]
+    },
+    "Thailand": {
+      "code": "TH",
+      "aliases": [],
+      "places": ["Bangkok"]
+    },
+    "China": {
+      "code": "CN",
+      "aliases": [],
+      "places": ["Shanghai", "Beijing", "Shenzhen"]
+    },
+    "Hong Kong": {
+      "code": "HK",
+      "aliases": [],
+      "places": []
+    },
+    "Taiwan": {
+      "code": "TW",
+      "aliases": [],
+      "places": ["Taipei"]
+    },
+    "South Korea": {
+      "code": "KR",
+      "aliases": ["korea"],
+      "places": ["Seoul"]
+    },
+    "Pakistan": {
+      "code": "PK",
+      "aliases": [],
+      "places": ["Karachi", "Lahore"]
+    },
+    "Bangladesh": {
+      "code": "BD",
+      "aliases": [],
+      "places": ["Dhaka"]
+    },
+    "Sri Lanka": {
+      "code": "LK",
+      "aliases": [],
+      "places": ["Colombo"]
+    },
+    "Italy": {
+      "code": "IT",
+      "aliases": [],
+      "places": ["Milan"]
+    },
+    "Portugal": {
+      "code": "PT",
+      "aliases": [],
+      "places": ["Lisbon", "Porto"]
+    },
+    "Sweden": {
+      "aliases": [],
+      "places": ["Stockholm"]
+    },
+    "Norway": {
+      "code": "NO",
+      "aliases": [],
+      "places": ["Oslo"]
+    },
+    "Denmark": {
+      "code": "DK",
+      "aliases": [],
+      "places": ["Copenhagen"]
+    },
+    "Finland": {
+      "code": "FI",
+      "aliases": [],
+      "places": ["Helsinki"]
+    },
+    "Switzerland": {
+      "code": "CH",
+      "aliases": [],
+      "places": ["Zurich"]
+    },
+    "Austria": {
+      "code": "AT",
+      "aliases": [],
+      "places": []
+    },
+    "Belgium": {
+      "code": "BE",
+      "aliases": [],
+      "places": ["Brussels"]
+    },
+    "Czechia": {
+      "code": "CZ",
+      "aliases": ["czech republic"],
+      "places": ["Prague"]
+    },
+    "Romania": {
+      "code": "RO",
+      "aliases": [],
+      "places": ["Bucharest"]
+    },
+    "Bulgaria": {
+      "code": "BG",
+      "aliases": [],
+      "places": []
+    },
+    "Hungary": {
+      "code": "HU",
+      "aliases": [],
+      "places": ["Budapest"]
+    },
+    "Greece": {
+      "code": "GR",
+      "aliases": [],
+      "places": []
+    },
+    "Ukraine": {
+      "code": "UA",
+      "aliases": [],
+      "places": ["Kyiv"]
+    },
+    "Serbia": {
+      "code": "RS",
+      "aliases": [],
+      "places": ["Belgrade"]
+    },
+    "Croatia": {
+      "code": "HR",
+      "aliases": [],
+      "places": ["Zagreb"]
+    },
+    "Estonia": {
+      "code": "EE",
+      "aliases": [],
+      "places": ["Tallinn"]
+    },
+    "Latvia": {
+      "code": "LV",
+      "aliases": [],
+      "places": ["Riga"]
+    },
+    "Lithuania": {
+      "code": "LT",
+      "aliases": [],
+      "places": ["Vilnius"]
+    },
+    "Turkey": {
+      "code": "TR",
+      "aliases": ["turkiye"],
+      "places": ["Istanbul"]
+    },
+    "Israel": {
+      "aliases": [],
+      "places": ["Tel Aviv"]
+    },
+    "United Arab Emirates": {
+      "code": "AE",
+      "aliases": ["uae"],
+      "places": ["Dubai", "Abu Dhabi"]
+    },
+    "South Africa": {
+      "code": "ZA",
+      "aliases": [],
+      "places": ["Cape Town", "Johannesburg"]
+    },
+    "Nigeria": {
+      "code": "NG",
+      "aliases": [],
+      "places": ["Lagos"]
+    },
+    "Kenya": {
+      "code": "KE",
+      "aliases": [],
+      "places": ["Nairobi"]
+    },
+    "Egypt": {
+      "code": "EG",
+      "aliases": [],
+      "places": ["Cairo"]
     }
   },
   "groups": {
     "ANZ": ["Australia", "New Zealand"],
-    "APAC": ["Australia", "New Zealand", "India", "Singapore", "Philippines", "Japan"],
+    "APAC": ["Australia", "New Zealand", "India", "Singapore", "Philippines", "Japan", "Vietnam", "Indonesia", "Malaysia", "Thailand", "China", "Hong Kong", "Taiwan", "South Korea", "Pakistan", "Bangladesh", "Sri Lanka"],
     "North America": ["United States", "Canada", "Mexico"],
-    "Europe": ["United Kingdom", "Ireland", "Germany", "France", "Spain", "Netherlands", "Poland"],
-    "EMEA": ["United Kingdom", "Ireland", "Germany", "France", "Spain", "Netherlands", "Poland"],
-    "LATAM": ["Brazil", "Mexico"]
+    "Europe": ["United Kingdom", "Ireland", "Germany", "France", "Spain", "Netherlands", "Poland", "Italy", "Portugal", "Sweden", "Norway", "Denmark", "Finland", "Switzerland", "Austria", "Belgium", "Czechia", "Romania", "Bulgaria", "Hungary", "Greece", "Ukraine", "Serbia", "Croatia", "Estonia", "Latvia", "Lithuania"],
+    "EMEA": ["United Kingdom", "Ireland", "Germany", "France", "Spain", "Netherlands", "Poland", "Italy", "Portugal", "Sweden", "Norway", "Denmark", "Finland", "Switzerland", "Austria", "Belgium", "Czechia", "Romania", "Bulgaria", "Hungary", "Greece", "Ukraine", "Serbia", "Croatia", "Estonia", "Latvia", "Lithuania", "Turkey", "Israel", "United Arab Emirates", "South Africa", "Nigeria", "Kenya", "Egypt"],
+    "LATAM": ["Brazil", "Mexico", "Costa Rica", "Colombia", "Argentina", "Chile", "Peru", "Uruguay"]
   }
 }

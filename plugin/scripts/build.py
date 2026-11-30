@@ -496,8 +496,8 @@ def letter_errors(text, company):
     if stem and not re.search(re.escape(stem), text, re.I) and not _acronym_expanded(stem, text):
         errs.append(f"company name {company!r} is not mentioned")
     n = len(re.findall(r"One practical note", text))
-    if n != 1:
-        errs.append(f"'One practical note' paragraph appears {n} times, expected exactly once")
+    if n > 1:  # the style guide says when to leave it out, so none is allowed
+        errs.append(f"'One practical note' paragraph appears {n} times, expected at most once")
     flat = re.sub(r"\s+", " ", text.replace("’", "'")).lower()
     for ph in banned_phrases():
         if ph.lower() in flat:
@@ -511,7 +511,8 @@ def check_letter_content(text, company):
         sys.exit(
             "\n  cover-letter.md fails the letter checks:\n    - " + "\n    - ".join(errs)
         )
-    print("        letter: ok")
+    note = "" if "One practical note" in text else " (no practical note)"
+    print(f"        letter: ok{note}")
 
 
 def skills_as_chips(typst_body, md_text):
@@ -627,6 +628,7 @@ def build(md_text, md_name, template_name, out_pdf, substitutions):
         )
         if r.returncode != 0:
             sys.exit(f"typst failed on {md_name}:\n{r.stdout}\n{r.stderr}")
+    out_pdf.chmod(0o600)  # typst follows the umask; the Workspace is the Owner's alone
     return out_pdf
 
 
@@ -941,14 +943,14 @@ def build_cv(name, headline, profile, contact):
     check_facts(md_name, text, "resume", profile.master, profile.projects)
 
     out = source.parent / "out" / source.stem
-    out.parent.mkdir(exist_ok=True)
+    out.parent.mkdir(exist_ok=True, mode=0o700)
     staging = Path(tempfile.mkdtemp(dir=out.parent, prefix=".build-"))
     try:
         pdf = build(text, md_name, "resume.typ", staging / cv_pdf_name(contact.name, source.stem), subs)
         print(f"  built {pdf.name}")
         report_pdf(pdf, md_name, contact, text)
         # One PDF per CV: an older one (a renamed Owner) is replaced, not kept.
-        out.mkdir(exist_ok=True)
+        out.mkdir(exist_ok=True, mode=0o700)
         for old in out.glob("*.pdf"):
             if old.name != pdf.name:
                 old.unlink()
@@ -1160,7 +1162,7 @@ def main(argv=None):
             built.append(pdf)
 
         out = d / "out"
-        out.mkdir(exist_ok=True)
+        out.mkdir(exist_ok=True, mode=0o700)
         for pdf in built:
             pdf.replace(out / pdf.name)
     finally:

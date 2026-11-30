@@ -215,7 +215,18 @@ func runDoctor(dir string) error {
 	if strings.HasPrefix(report.Template, "Workspace override") {
 		fmt.Println("  Plugin updates to an overridden file do not reach your copy; compare it with the Plugin's after updating.")
 	}
-	return errors.Join(configProblem, workspaceErr)
+	scripts := doctor.CheckPlugin(c.Plugin, c.Workspace, process.Output)
+	for _, problem := range scripts.Problems {
+		fmt.Printf("PROBLEM: %s\n", problem)
+	}
+	for _, warning := range scripts.Warnings {
+		fmt.Printf("WARNING: %s\n", warning)
+	}
+	var scriptsErr error
+	if len(scripts.Problems) > 0 {
+		scriptsErr = errors.New("the Plugin cannot use workspace.json")
+	}
+	return errors.Join(configProblem, workspaceErr, scriptsErr)
 }
 
 // checkWorkspaceFile reports a workspace.json the app cannot use. The app still opens

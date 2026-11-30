@@ -245,7 +245,7 @@ whole string renders as the title.
   SOC experience", or attributes it to the ad); placeholders (`TODO`, `[Company]`); on resumes,
   an employer, date or job title not in the Profile, and an unapproved headline.
 - **Cover letter structure**: a `Dear` line or a subject line, the company named, the
-  `One practical note` paragraph exactly once, and none of the banned phrases in
+  `One practical note` paragraph at most once, and none of the banned phrases in
   `plugin/styles/au.md`.
 
 It warns, but still builds, on page count: OVERFLOW past the limit, UNDERFULL at one page.

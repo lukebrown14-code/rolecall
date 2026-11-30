@@ -57,6 +57,8 @@ def _compiled(items):
     ]
 
 
+# The short name of each default, in order: what drop_default_blockers lists to switch one off.
+DEFAULT_BLOCKER_NAMES = ("citizenship", "clearance", "residency", "sponsorship", "work_rights")
 BLOCKERS = _compiled(DEFAULT_BLOCKERS)
 FAVOURABLE = _compiled(DEFAULT_FAVOURABLE)
 
@@ -65,7 +67,8 @@ FAVOURABLE = _compiled(DEFAULT_FAVOURABLE)
 NEGATION = re.compile(
     r"(?:\bnot|n't|\bno longer)\s+(?:be\s+)?(?:required|necessary|needed|essential|mandatory|a requirement)"
     r"|\b(?:no|without)\s+(?:\w+\s+){0,2}(?:requirement|need)\b"
-    r"|\bno\b[^.;]{0,40}\b(?:required|necessary|needed)\b"
+    # A full stop ends the reach only before a space: ".NET" is a word, not a sentence end.
+    r"|\bno\b(?:[^.;]|\.(?!\s)){0,40}\b(?:required|necessary|needed)\b"
     r"|\b(?:do|does|did)(?:n't|\s+not)\s+(?:need|require|have to)"
     r"|\bneed not\b|\bnot\s+need\s+to\b|\bnot\s+(?:a\s+)?(?:pre-?requisite|condition)",
     re.I,
@@ -79,9 +82,41 @@ EEO = re.compile(
 )
 
 
-def blockers_for(configured):
-    """The compiled blockers for a Workspace's configured list, or the defaults."""
-    return _compiled(configured or DEFAULT_BLOCKERS)
+def _own_blocker(index, item):
+    """One ``blockers`` entry compiled: a text, matched as whole words in any case, or a
+    ``[pattern, label]`` pair whose pattern is a regular expression."""
+    where = f"workspace.json blockers[{index}]"
+    if isinstance(item, str) and item.strip():
+        text = item.strip()
+        # "#" and "+" count as part of a word, so "C" is not found in "C#" or "C++".
+        words = r"(?<![A-Za-z0-9])" + re.escape(text) + r"(?![A-Za-z0-9#+])"
+        return re.compile(words, re.I), text
+    if (isinstance(item, (list, tuple)) and len(item) == 2
+            and all(isinstance(part, str) and part.strip() for part in item)):
+        try:
+            return re.compile(item[0], re.I), item[1]
+        except re.error as error:
+            raise ValueError(f"{where}: not a regular expression: {error}") from None
+    raise ValueError(f"{where}: want a text or a [pattern, label] pair")
+
+
+def blockers_for(configured, dropped=()):
+    """The compiled blockers of a Workspace: the defaults, then the Owner's own.
+
+    ``configured`` is ``blockers``; ``dropped`` is ``drop_default_blockers``, the names of
+    the defaults to leave out. An entry with a default's label replaces that default.
+    Raises ValueError naming a value of the wrong shape."""
+    if not isinstance(dropped, (list, tuple)) or any(
+            name not in DEFAULT_BLOCKER_NAMES for name in dropped):
+        raise ValueError("workspace.json drop_default_blockers: want a list of "
+                         + ", ".join(DEFAULT_BLOCKER_NAMES))
+    own = [_own_blocker(index, item) for index, item in enumerate(configured or [])]
+    replaced = {label for _, label in own}
+    defaults = [
+        item for name, item in zip(DEFAULT_BLOCKER_NAMES, DEFAULT_BLOCKERS)
+        if name not in dropped and item[1] not in replaced
+    ]
+    return _compiled(defaults) + own
 
 
 def _sentences(text):

@@ -93,8 +93,8 @@ The letter is an **offer of help, not a request for consideration**.
 - Close on what the Owner would take on first.
 - Keep every ownership claim the Profile supports, but match the register the preferences file and
   the style guide ask for.
-- Carry the closing practical note exactly once; the build styles it by its opening words,
-  `One practical note`.
+- Carry the closing practical note at most once, and leave it out when the style guide says to;
+  the build styles it by its opening words, `One practical note`.
 - **Respect the configured maximum word count** (default 350), the closing note included. It is hard.
 - Use none of the banned phrases in `${CLAUDE_PLUGIN_ROOT}/styles/au.md` ("I am writing to apply…", "I believe I
   would be a great fit…", and the rest of that section).
@@ -137,7 +137,7 @@ Fix the document and build again until it prints `built …`. The hard gates are
 - **Fact gate** — a number, employer, date or job title the Profile does not evidence, a
   placeholder, or a term the Profile lists as *not available*.
 - **Cover-letter structure** — a `Dear` line or a subject line, the company named, the closing note
-  exactly once, and no banned phrase.
+  at most once, and no banned phrase.
 - **ATS check** — the built PDF is read back as text, as an ATS reads it. Each role's dates must
   be on the role's own line, the Key Skills must come out in order, every `##` heading must be a
   standard one (Professional Summary,
@@ -243,7 +243,7 @@ Alex Quinn
 
 The two things the gates most often catch are visible here: the Key Skills keywords each appear in
 the body below the block, and the letter stays well inside the maximum word count with the closing note
-carried exactly once.
+carried once.
 
 ## 11. Hand back
 

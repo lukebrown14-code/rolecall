@@ -14,10 +14,10 @@ import (
 // company stated, the recruiter stands in for it.
 func TestLikelyDuplicatesNeedsMoreThanASharedRecruiter(t *testing.T) {
 	s := fixtureProfileStore(t) // lead-contract: Quokka Energy via Wattle Talent, Data Engineer
-	if got, _ := s.LikelyDuplicates("Other Co", "Wattle Talent", "Data Engineer", ""); len(got) != 0 {
+	if got, _ := s.LikelyDuplicates("Other Co", "Wattle Talent", "Data Engineer", "", ""); len(got) != 0 {
 		t.Errorf("shared recruiter alone matched %d", len(got))
 	}
-	if got, _ := s.LikelyDuplicates("", "Wattle Talent", "Data Engineer", ""); len(got) != 1 {
+	if got, _ := s.LikelyDuplicates("", "Wattle Talent", "Data Engineer", "", ""); len(got) != 1 {
 		t.Errorf("recruiter with no company matched %d, want 1", len(got))
 	}
 }
@@ -65,7 +65,7 @@ func TestSymlinkedDocsAreNotRead(t *testing.T) {
 	if a.HasJD || a.JDHasText || a.HasFit {
 		t.Fatalf("symlinked docs counted: %+v", a)
 	}
-	if got, _ := s.LikelyDuplicates("Elsewhere", "", "Something else", text); len(got) != 0 {
+	if got, _ := s.LikelyDuplicates("Elsewhere", "", "Something else", text, ""); len(got) != 0 {
 		t.Errorf("symlinked jd.md matched")
 	}
 	a.HasFit = true // even if a caller claims a fit.md, the symlink is not read

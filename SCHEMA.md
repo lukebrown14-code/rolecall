@@ -193,7 +193,8 @@ hourly `pay_min` of 300 or more looks like a day rate, a daily one of 5000 or mo
 annual figure, and an annual `pay_max` under 1000 like an hourly or daily rate. The flag is
 set even when there is no estimate.
 
-**Likely duplicate.** Two Applications are likely the same role when their titles match after
+**Likely duplicate.** Two Applications are likely the same role when they have the same ad
+`url`, or when their titles match after
 normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the words `level`,
 `the`, `a` and `an` dropped) and they share an employer (`company` or `recruiter`, lower case
 with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
@@ -201,6 +202,18 @@ texts match (sha256 of the text lower-cased with whitespace collapsed, for texts
 characters or more). `meta.py create` and `new-job.py` refuse a likely duplicate unless given
 `--allow-duplicate`; the TUI's Add asks before saving one; `rules.py check` dismisses the later
 of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
+
+**Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
+`www.`, the path without its trailing slash, and the query parameters sorted, without the scheme,
+user, tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `mc_cid`, `mc_eid`, `trk`,
+`trackingid`, `refid`, `gh_src`, `lever-source`, `lever-origin`) or a plain `#anchor` (one holding
+`/` is kept). A **search page** is never a match: its URL names no ad (`jobid`, `job_id`,
+`gh_jid`, `currentjobid`, `jk`, `vjk`, `jid`, `id`, `reqid`, `req_id`, `requisitionid`, `adid`,
+`advertid`, or a number or UUID in the last path segment) and either has a `search`,
+`search-results`, `jobsearch`, `job-search` or `search-jobs` segment, or a `q`, `query`,
+`keyword`, `keywords`, `locationsearch`, `searchterm`, `what` or `where` parameter, or ends in
+`jobs`, `careers`, `vacancies` or `positions` with a `location`, `department`, `team`, `page` or
+`search` parameter. `meta.py create` and `new-job.py` save a search-page `url` with a warning.
 
 A **Filtered** Application is one whose Status is `Dismissed` and that has a `filter_reason`.
 The TUI lists it under Leads → Filtered with its reason. Restoring it (`m`, back to the
@@ -261,7 +274,7 @@ Each entry is a flow map on one line:
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). `--application-id` records the employer's reference in the manifest, and the move is refused when it would make no new `sent/`. Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
 | Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `rules.py check` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
-| `check-jobs.py` | nothing. Read-only: lists folders under `jobs/` without `meta.yml`, Applications with an empty `jd.md`, and a `fit` set while it is empty | any file |
+| `check-jobs.py` | nothing. Read-only: lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `rules.py check --apply` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `--include-drafts`) a Search rule rules out | an Application with `filter_overruled: true`; any other key; moving a folder |
 | `build.py` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
@@ -325,7 +338,7 @@ The TUI reads `schema` and `tracks` (array of strings, display order) and shows 
 `search_rules`, `sources`, the gates (`letterWordCap`, `letterWordMin`, `keySkillsMin`,
 `keySkillsMax`) and the number of `blockers` on the Settings screen. `sources` (below), when
 present, wholly replaces the plugin's shipped source plan. `blockers` is a list of signal
-names. `sources`, `blockers` and the gates are used by the plugin.
+names. `sources`, `blockers`, `drop_default_blockers` and the gates are used by the plugin.
 
 The TUI writes `tracks` (add, reorder, remove, rename), `search_area` (the Search area
 pop-up), each `search_rules` field (the Rules section), `sources` entries (Sources: add,
@@ -343,6 +356,21 @@ not undo it.
 An invalid file is shown, with its parse error, on the Settings screen. Missing schema means 1;
 a newer schema stops startup with an instruction to upgrade Rolecall. A missing file, or a
 missing key such as `tracks`, means no track filter and the plugin's defaults.
+
+`blockers` lists what rules a role out on its ad text, **added to** the built-in ones. An entry
+is a text, matched as whole words in any case (`"COBOL"`), or a `[pattern, label]` pair whose
+pattern is a regular expression; a pair with a built-in label replaces that built-in. A sentence
+saying the requirement does not apply is not a match. The built-ins, by the name
+`drop_default_blockers` (a list) switches each off with: `citizenship`, `clearance`, `residency`,
+`sponsorship` (not offered) and `work_rights` (unrestricted rights asked). An entry or name of
+the wrong shape stops capture, the Sweep and `rules.py`, naming it. `rolecall doctor` checks
+`sources`, `search_rules` and `blockers` by the Plugin's own rules (`sweep.py --check-config`)
+and fails when the scripts would refuse them.
+
+```json
+"blockers": ["COBOL", ["\\bsecret clearance\\b", "requires a secret clearance"]],
+"drop_default_blockers": ["citizenship"]
+```
 
 `sources` has two forms. The older one is an object mapping a Platform name to its
 targets. The **Source registry** is a list with one entry per Source, of every kind the
@@ -363,9 +391,10 @@ Owner searches:
 | `search_url` | string | — | HTTP(S) search URL template for browser or manual Sources, with `{location}` in its path or query |
 | `last_swept` | date string (`YYYY-MM-DD`) | — | optional baseline date for the latest successful manual search |
 | `rules` | object | — | this Source's own `max_applicants` and `max_posting_age_days` |
+| `role_ids` | list of strings | — | the role ids in `jobs/roles.json` this Source is worth searching for; read by the agent |
 
-No other field is read. The Sweep and `--test-source` warn about one (usually a typo) and
-carry on; the file keeps it.
+A field set to `null` is the same as one left out. No other field is read. The Sweep and
+`--test-source` name any other (usually a typo) in one warning and carry on; the file keeps it.
 
 ```json
 "sources": [
@@ -418,8 +447,8 @@ that rule a role out, so none of them lives in prose:
 }
 ```
 
-`search_area` (below) sets where a role must be, and `blockers` sets what rules a role out on
-its ad text (citizenship, clearance, permanent residency); neither is repeated in
+`search_area` (below) sets where a role must be, and `blockers` (above) adds to what rules a
+role out on its ad text (citizenship, clearance, permanent residency); neither is repeated in
 `search_rules`. The age is read from `posted`, else from `posted_label`. A Source's own `rules`
 win over these for that Source. A value of the wrong shape stops the Sweep and `rules.py` with
 the key named, and the Settings screen refuses it.

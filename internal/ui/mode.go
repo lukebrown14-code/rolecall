@@ -103,7 +103,7 @@ func (fm *formMode) duplicateWarning(m *model, fields store.CreateFields) string
 	if fm.form.Fetched {
 		jd = fm.form.Jd
 	}
-	matches, err := m.store.LikelyDuplicates(fields.Company, "", fields.Title, jd)
+	matches, err := m.store.LikelyDuplicates(fields.Company, "", fields.Title, jd, fields.URL)
 	if err != nil || len(matches) == 0 {
 		return ""
 	}

@@ -423,3 +423,31 @@ func TestCLIDoctorCollapsesPermissionsAndWarnsOnViFallback(t *testing.T) {
 		t.Errorf("README pointers remain:\n%s", text)
 	}
 }
+
+// doctor judges workspace.json by the Plugin's own rules, so a Workspace the Sweep
+// refuses never reports OK.
+func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
+	plugin, err := filepath.Abs(filepath.Join("..", "..", "..", "plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(t.TempDir(), "ws")
+	if err := os.CopyFS(workspace, os.DirFS(filepath.Join("..", "..", "..", "fixtures", "workspace"))); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"tracks":["SWE"],"sources":[{"name":"jora","type":"manual","last_swept":"soon"}]}`
+	if err := os.WriteFile(filepath.Join(workspace, "workspace.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(buildRolecall(t), "doctor", "--dir", workspace)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("doctor passed:\n%s", out)
+	}
+	for _, want := range []string{"PROBLEM: workspace.json sources 'jora': last_swept", "need"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("doctor output lacks %q:\n%s", want, out)
+		}
+	}
+}

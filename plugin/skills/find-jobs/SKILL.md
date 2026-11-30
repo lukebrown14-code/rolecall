@@ -92,7 +92,8 @@ Writes `jobs/sweep-candidates.md`. It has already dropped any role whose URL bel
 existing Application, whatever its Status — Dismissed included — so everything listed is new.
 Its **Source health** table is part of the result: a **FAILED** source means those roles are
 missing from this Sweep, not absent from the market. Say so rather than reporting a quiet run.
-A failure names its access problem (`403`, `login wall`, `cloudflare`) when the script can
+A **kept with an unrecognised location** count means the Search area could not place those
+roles: check where each is before saving it. A failure names its access problem (`403`, `login wall`, `cloudflare`) when the script can
 tell. **Filtered by Search rules** counts what each rule removed; a role marked
 **borderline age** is yours to raise with the Owner, never to drop on your own judgement.
 
@@ -164,7 +165,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" create \
 ```
 
 - `--track` is the Workspace track the role belongs to.
-- `--url` is the ad URL exactly as found. Never type one you have not seen.
+- `--url` is the ad URL exactly as found. Never type one you have not seen. It must be the ad's
+  own page, not a search or listing page: those are saved with a warning.
 - `--closes` only when the ad states a date in `YYYY-MM-DD` form. Omit it otherwise.
 - `--posted YYYY-MM-DD` when the ad or the script gives a posting date, and
   `--posted-label` with the age exactly as the site shows it (`"14d ago"`,
@@ -189,9 +191,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" create \
   `summary` are refused without the text, and a short file with no value is marked `blurb`.
 - **Always pass `--jd-file <path to the ad text>`**: the command saves it as the new folder's
   `jd.md` and compares it in the duplicate check. Write that file first, outside the Workspace,
-  one per ad. The command **refuses a likely duplicate** (same employer and title, or the same ad text) and
+  one per ad. The command **refuses a likely duplicate** (the same ad URL, employer and title, or ad text) and
   names the saved folder: the same ad under another URL is not a new Lead. Use
-  `meta.py find-duplicates --company … --title …` to check first. `--allow-duplicate` only for
+  `meta.py find-duplicates --company … --title … --url …` to check first. `--allow-duplicate` only for
   a genuinely different role.
 - The command **refuses** a Lead a Search rule rules out and names the rule: leave that role
   out and list it in the hand-back. Pass `--override-rules` only when the Owner asked for that
@@ -257,7 +259,8 @@ well: they may already have documents. Each Application is dismissed in place wi
 ## 6. Hand back
 
 First run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check-jobs.py"`. It lists folders without a
-`meta.yml`, empty `jd.md` files and verdicts set without an ad; report any it names.
+`meta.yml`, empty `jd.md` files, verdicts set without an ad, search-page URLs and shared URLs;
+report any it names.
 
 Report how many roles you saved as Leads, the top pick and why, and anything notable about the
 market — a track producing nothing usable is a real finding, not a failure. Say plainly what

@@ -67,6 +67,27 @@
     {"line": "close_reason: no-response", "valid": true},
     {"line": "close_reason: \"Role was pulled, then reposted\"", "valid": true}
   ],
+  "_urls": "Each ad URL's comparison key (SCHEMA Likely duplicate) and whether it is a search page.",
+  "urls": [
+    {"url": "https://jobs.example.test/ad/9", "key": "jobs.example.test/ad/9", "search": false},
+    {"url": "HTTP://WWW.Jobs.Example.Test/ad/9/", "key": "jobs.example.test/ad/9", "search": false},
+    {"url": "https://jobs.example.test/ad/9?utm_source=a&gclid=b&trk=c&refId=d", "key": "jobs.example.test/ad/9", "search": false},
+    {"url": "https://jobs.example.test/view?gh_jid=2&dept=x", "key": "jobs.example.test/view?dept=x&gh_jid=2", "search": false},
+    {"url": "https://jobs.example.test/view?b=2&a=%20&utm_x=1", "key": "jobs.example.test/view?a=%20&b=2", "search": false},
+    {"url": "https://owner@jobs.example.test:8443/Ad/9#apply", "key": "jobs.example.test:8443/Ad/9", "search": false},
+    {"url": "https://jobs.example.test/#/job/12", "key": "jobs.example.test#/job/12", "search": false},
+    {"url": "https://jobs.example.test/search/?q=software&locationsearch=x", "key": "jobs.example.test/search?locationsearch=x&q=software", "search": true},
+    {"url": "https://jobs.example.test/jobs?location=sydney", "key": "jobs.example.test/jobs?location=sydney", "search": true},
+    {"url": "https://jobs.example.test/au/search-results", "key": "jobs.example.test/au/search-results", "search": true},
+    {"url": "https://jobs.example.test/careers?keywords=dev", "key": "jobs.example.test/careers?keywords=dev", "search": true},
+    {"url": "https://jobs.example.test/jobs", "key": "jobs.example.test/jobs", "search": false},
+    {"url": "https://jobs.example.test/jobs/search/?currentJobId=41", "key": "jobs.example.test/jobs/search?currentJobId=41", "search": false},
+    {"url": "https://jobs.example.test/search/senior-developer-48213", "key": "jobs.example.test/search/senior-developer-48213", "search": false},
+    {"url": "https://jobs.example.test/job/12?location=sydney", "key": "jobs.example.test/job/12?location=sydney", "search": false},
+    {"url": "mailto:jobs@example.test", "key": "", "search": false},
+    {"url": "pasted", "key": "", "search": false},
+    {"url": "", "key": "", "search": false}
+  ],
   "enums": {
     "employment_type": ["permanent", "contract", "fixed-term", "casual", "part-time"],
     "extension": ["yes", "no", "possible"],

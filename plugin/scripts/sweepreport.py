@@ -117,18 +117,23 @@ def manual_lines(entries, rules):
 
 
 def candidates_report(*, tracks, fetched, matched, known, health, rules, filtered, coverage,
-                      clean, blocked, manual, catalogued, search_area_note):
+                      clean, blocked, manual, catalogued, search_area_note, command, unrecognised=0):
     """jobs/sweep-candidates.md as lines.
 
     ``clean`` and ``blocked`` are the kept roles, ``manual`` the Sources searched by hand,
-    ``catalogued`` whether jobs/roles.json exists, and ``search_area_note`` the reason no
-    Search area applied (None when one did)."""
+    ``catalogued`` whether jobs/roles.json exists, ``search_area_note`` the reason no
+    Search area applied (None when one did), ``unrecognised`` how many kept roles name no
+    known place, and ``command`` the one that produced the report."""
     failed = [h for h in health if not h["ok"]]
     swept_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         "# Sweep candidates",
         "",
-        "Raw output of `plugin/scripts/sweep.py`. **Not a shortlist** — nothing here has been judged",
+        "Raw output of the Rolecall Plugin's Sweep, from this command:",
+        "",
+        f"    {command}",
+        "",
+        "**Not a shortlist** — nothing here has been judged",
         "against the Profile yet. The `find-jobs` skill reads each ad and records only what is worth",
         "applying for as a Lead Application (`jobs/<track>/<slug>/meta.yml` + `jd.md`).",
         "",
@@ -142,6 +147,8 @@ def candidates_report(*, tracks, fetched, matched, known, health, rules, filtere
         f"Scanned at {swept_at}.",
         "",
         *([f"Search area: {search_area_note}.", ""] if search_area_note is not None else []),
+        *([f"Search area: {unrecognised} role(s) kept with an unrecognised location. Check where",
+           "they are before saving them.", ""] if unrecognised else []),
         *health_lines(health),
         *rule_lines(rules, filtered),
         *coverage_lines(coverage),
