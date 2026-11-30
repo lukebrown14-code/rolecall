@@ -42,6 +42,8 @@ var parseFixes = map[string]string{
 	"invalid Fit": "fit: must be " + store.FitStrong + ", " + store.FitGood + ", " + store.FitMarginal + " or " +
 		store.FitPoor + ", or empty",
 	"invalid resume_only":                     "resume_only: must be true or false",
+	"invalid salary_expected":                 "salary_expected: needs plain digits, like 160000",
+	"invalid salary_basis":                    "salary_basis: must be " + strings.Join(store.SalaryBases, " or ") + ", or empty",
 	"unsupported schema":                      "schema: must be 1",
 	"expected UTF-8, LF and trailing newline": "save it as UTF-8 with LF line endings and a final newline",
 }

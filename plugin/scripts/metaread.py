@@ -66,6 +66,15 @@ FACTS = {
     "listing": ("listing", "Listing", {"live", "gone", "closed"}),
     "listing_checked": ("listing_checked", "ListingChecked", "date"),
 }
+# The expected salary the Owner gave an employer (SCHEMA.md). Not ad facts, so
+# ``meta.py create`` takes none of them: they are patched in once the form is filled.
+SALARY = {
+    "salary_expected": ("salary_expected", "SalaryExpected", "number"),
+    "salary_basis": ("salary_basis", "SalaryBasis", {"base", "incl_super"}),
+    "salary_stated_as": ("salary_stated_as", "SalaryStatedAs", "text"),
+}
+# Every key whose value is checked by its kind.
+TYPED = {**FACTS, **SALARY}
 _FACT_DEFAULTS = {"text": "", "int": None, "number": None, "bool": False, "date": "",
                   "currency": ""}
 
@@ -83,8 +92,8 @@ _WANT_DATE = "a date like 2026-01-31"
 
 
 def fact_value(key, value):
-    """The typed value of an ad fact, or raise MetaError naming the key."""
-    _, _, kind = FACTS[key]
+    """The typed value of an ad fact or salary key, or raise MetaError naming the key."""
+    _, _, kind = TYPED[key]
     if value == "" and kind != "bool":
         return _FACT_DEFAULTS.get(kind, "") if not isinstance(kind, set) else ""
     if isinstance(kind, set):
@@ -159,7 +168,7 @@ class Application:
         self.next_step = None
         self.contacts = []
         self.close_reason = ""
-        for attribute, _, kind in FACTS.values():
+        for attribute, _, kind in TYPED.values():
             setattr(self, attribute, "" if isinstance(kind, set) else _FACT_DEFAULTS[kind])
         self.status_log = []
         self.applied_date = None
@@ -200,7 +209,7 @@ class Application:
             "NextStep": self.next_step,
             "Contacts": list(self.contacts),
             "CloseReason": self.close_reason,
-            **{name: getattr(self, attribute) for attribute, name, _ in FACTS.values()},
+            **{name: getattr(self, attribute) for attribute, name, _ in TYPED.values()},
             "StatusLog": [entry.to_dict() for entry in self.status_log],
             "AppliedDate": self.applied_date.to_dict() if self.applied_date else None,
             "LastChange": self.last_change.to_dict() if self.last_change else None,
@@ -388,9 +397,9 @@ def read_meta(folder, data):
             if value not in ("true", "false"):
                 return fail(number, "invalid filter_overruled: want true or false")
             app.filter_overruled = value == "true"
-        elif key in FACTS:
+        elif key in TYPED:
             try:
-                setattr(app, FACTS[key][0], fact_value(key, value))
+                setattr(app, TYPED[key][0], fact_value(key, value))
             except MetaError as error:
                 return fail(number, str(error))
         elif key == "fit":

@@ -187,7 +187,7 @@ func TestAdFactTablesMatchTheSharedConformanceFixture(t *testing.T) {
 		"employment_type": store.EmploymentTypes, "extension": store.ExtensionValues,
 		"sponsorship": store.SponsorshipValues, "pay_unit": store.PayUnits,
 		"jd_completeness": store.JDCompleteness, "added_by": store.AddedByValues,
-		"listing": store.ListingValues,
+		"listing": store.ListingValues, "salary_basis": store.SalaryBases,
 	}
 	if !reflect.DeepEqual(enums, c.Enums) {
 		t.Errorf("enums = %v, want %v", enums, c.Enums)

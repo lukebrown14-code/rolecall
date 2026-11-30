@@ -34,11 +34,23 @@ def test_the_readme_lists_every_skill():
 
 
 @pytest.mark.parametrize("name", ["interview-prep", "answer-questions"])
-def test_writing_skills_keep_the_profile_only_rule_and_one_file(name):
+def test_writing_skills_keep_the_profile_only_rule(name):
     text = (ROOT / "plugin" / "skills" / name / "SKILL.md").read_text()
     assert "Profile" in text and "evidence" in text.lower()
-    assert "Never touch `meta.yml`" in text
     assert "${CLAUDE_PLUGIN_ROOT}" in text
+
+
+def test_interview_prep_writes_one_file():
+    text = (ROOT / "plugin" / "skills" / "interview-prep" / "SKILL.md").read_text()
+    assert "Never touch `meta.yml`" in text
+
+
+def test_answer_questions_touches_only_the_salary_keys_of_meta():
+    text = (ROOT / "plugin" / "skills" / "answer-questions" / "SKILL.md").read_text()
+    assert "Never touch\n  any other `meta.yml` key" in text
+    assert set(re.findall(r"--set '?(\w+)=", text)) == {
+        "salary_expected", "salary_basis", "salary_stated_as"
+    }
 
 
 def test_schema_names_the_additive_files():

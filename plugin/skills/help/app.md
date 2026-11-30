@@ -66,6 +66,11 @@ and never sends. Once you have sent it, `l` records that you followed up today
 (`followed_up: YYYY-MM-DD` in `meta.yml`): the `⚑` clears and comes back `follow_up_days` after
 that day, and `u` takes it back. A Status change restarts the count too.
 
+**Expected salary:** the card's `YOU ASKED` row shows what you told that employer
+(`salary_expected`, `salary_basis`, `salary_stated_as` in `meta.yml`, SCHEMA.md). There is no
+field for it on the Edit form: tell the agent what you entered and answer-questions records it,
+using only your own figures. interview-prep repeats it in `prep.md`.
+
 **Documents** are the Resume and the Cover letter (no Cover letter when the Application is
 Resume only), each written (`resume.md` has text) then built (its PDF in `out/`). The DOCS
 meter and a Draft row's `○ 2/4 ready` count those steps; Ready means every needed PDF is built.
