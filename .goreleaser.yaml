@@ -36,6 +36,22 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# One SPDX list of what is in each archive (<archive>.sbom.json), made by syft.
+sboms:
+  - artifacts: archive
+
+# checksums.txt covers every other file, so signing it signs them all. Keyless: cosign
+# takes the release workflow's identity, so there is no key to keep.
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+
 release:
   github:
     owner: lukebrown14-code
