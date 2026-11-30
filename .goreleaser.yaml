@@ -26,6 +26,7 @@ archives:
       - README.md
       - plugin/.claude-plugin/**
       - plugin/README.md
+      - plugin/gazetteer.json
       - plugin/scripts/*.py
       - plugin/skills/**
       - plugin/styles/**
