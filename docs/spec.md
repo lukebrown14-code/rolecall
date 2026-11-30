@@ -16,6 +16,9 @@ each other directly: files are the only link.
   fixes escaped pipes in PDF headlines and Sweep startup on Python 3.9. 0.7.3 is a fix release:
   the Search area works in an installed Plugin, `meta.py create` saves the ad it is given,
   `check-jobs.py` finds broken Application folders, and errors say what a valid value looks like.
+  0.7.4 fixes: own `blockers` add to the built-in ones, a `null` Source field is unset,
+  `rolecall doctor` checks what the scripts refuse, the same ad URL is a duplicate, and more
+  countries are placed by the Search area. It also records the expected salary per Application.
   What v1.0 still needs is tracked under the `v1` label on GitHub. The porting notes, the one-time migration and
   the per-version acceptance lists are in [`history.md`](history.md).
 
