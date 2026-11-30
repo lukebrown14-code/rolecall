@@ -13,7 +13,9 @@ each other directly: files are the only link.
   that ships the v1.0 readiness work of 2026-11-17 (0.6.0 merged but was never tagged, so its
   changes ship in 0.7.0 too). 0.7.1 shipped design-review fixes, the showcase Workspace and the
   bring-your-own-agent docs. 0.7.2 adds manual Sweep history and per-Track Contact omissions and
-  fixes escaped pipes in PDF headlines and Sweep startup on Python 3.9.
+  fixes escaped pipes in PDF headlines and Sweep startup on Python 3.9. 0.7.3 is a fix release:
+  the Search area works in an installed Plugin, `meta.py create` saves the ad it is given,
+  `check-jobs.py` finds broken Application folders, and errors say what a valid value looks like.
   What v1.0 still needs is tracked under the `v1` label on GitHub. The porting notes, the one-time migration and
   the per-version acceptance lists are in [`history.md`](history.md).
 
