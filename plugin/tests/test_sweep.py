@@ -7,6 +7,7 @@ built from every Application's ``meta.yml`` URL, whatever its Status.
 """
 
 import importlib.util
+import io
 import json
 from datetime import date
 import sys
@@ -786,3 +787,49 @@ def test_a_per_ad_page_with_an_unknown_charset_still_yields_its_text(monkeypatch
 
     monkeypatch.setattr(sw.httpfetch.urllib.request, "urlopen", lambda *a, **k: Response())
     assert sw.get_quiet("https://jobs.example/ad/1") == "<p>Data Engineer</p>"
+
+
+def test_progress_is_flushed_as_each_target_finishes(tmp_path, monkeypatch):
+    """A piped Sweep must show each target before the next one is fetched."""
+    workspace = copy_fixture_workspace(tmp_path)
+    seen = []
+
+    class Pipe(io.StringIO):
+        flushed = ""
+
+        def flush(self):
+            self.flushed = self.getvalue()
+
+    pipe = Pipe()
+    monkeypatch.setattr(sys, "stdout", pipe)
+
+    def collector(target):
+        seen.append(pipe.flushed)
+        return []
+
+    run_sweep(monkeypatch, workspace, collector, "--track", "SWE", targets=("one", "two"))
+
+    assert "Sweeping tracks SWE" in seen[0]
+    assert "lever: one -> 0 jobs" in seen[1]
+
+
+def test_unknown_source_fields_are_named_but_kept(tmp_path, capsys):
+    workspace = sweep_workspace(tmp_path)
+    config = {"sources": [
+        {"name": "LinkedIn", "type": "browser", "acess": "403", "notes": "sign in"},
+        {"name": "Jora", "type": "manual"},
+    ]}
+    write_workspace(workspace, config)
+
+    sw.warn_unknown_fields(workspace)
+
+    err = capsys.readouterr().err
+    assert "'LinkedIn': unknown field(s) acess ignored" in err
+    assert "Jora" not in err
+    assert [entry["name"] for entry in sw.source_registry(workspace)] == ["LinkedIn", "Jora"]
+
+
+@pytest.mark.parametrize("workspace", ["fixtures/workspace", "examples/workspace"])
+def test_shipped_workspaces_have_no_unknown_source_fields(workspace, capsys):
+    sw.warn_unknown_fields(ROOT / workspace)
+    assert not capsys.readouterr().err

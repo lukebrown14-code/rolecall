@@ -15,6 +15,7 @@ Usage:  python3 meta.py [--data <workspace>]
 
 import argparse
 import json
+import shlex
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -146,6 +147,33 @@ def find_by_url(workspace, url):
     return [application for application in scan(workspace) if application.url == url]
 
 
+def _ad_text(path, fields):
+    """The ad text of ``--jd-file``, with ``jd_completeness`` held to what it contains."""
+    import adfacts  # noqa: PLC0415
+
+    text = Path(path).read_text(encoding="utf-8", errors="replace").strip() if path else ""
+    if path and not text:
+        raise MetaError(f"not saved, --jd-file {path} is empty")
+    claimed = fields.get("jd_completeness", "")
+    if claimed in ("full", "summary") and not text:
+        raise MetaError(
+            f"not saved, --jd-completeness {claimed} needs the ad text: pass it with --jd-file"
+        )
+    if not claimed and text and len(text) < adfacts.BLURB_CHARS:
+        fields["jd_completeness"] = "blurb"
+    return text
+
+
+def _unsent_apply(args):
+    """True when this append would move an Application to Applied with no sent/ copy."""
+    if args.status != "Applied" or args.without_sent:
+        return False
+    app = rescan(Path(args.folder))
+    if app is None or app.malformed or app.status == "Applied" or app.has_sent:
+        return False
+    return not args.only_if_current or app.status == args.only_if_current
+
+
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     add_data_argument(parser)
@@ -162,6 +190,12 @@ def _parser():
     append_parser.add_argument(
         "--only-if-current",
         help="append only when the Status read at write time is this value",
+    )
+
+    append_parser.add_argument(
+        "--without-sent",
+        action="store_true",
+        help="record Applied although no copy of what was sent will be kept",
     )
 
     create_parser = commands.add_parser("create", help="create a Lead Application")
@@ -191,7 +225,10 @@ def _parser():
         action="store_true",
         help="save even though a saved Application looks like the same role",
     )
-    create_parser.add_argument("--jd-file", help="ad text, checked for a duplicate ad")
+    create_parser.add_argument(
+        "--jd-file",
+        help="file holding the ad text: saved as jd.md and checked for a duplicate ad",
+    )
 
     show_parser = commands.add_parser("show", help="print one Application as JSON")
     show_parser.add_argument("--folder", required=True)
@@ -246,6 +283,14 @@ def main(argv=None):
                 keys[name] = value
             patch(args.folder, keys)
         elif args.command == "append-status":
+            if _unsent_apply(args):
+                raise MetaError(
+                    "not moved, append-status keeps no copy of what was sent. Run "
+                    f"`rolecall move --dir {shlex.quote(str(Path(workspace).resolve()))} "
+                    f"{shlex.quote(str(Path(args.folder).resolve()))} Applied`, which saves "
+                    "sent/ (add --force before the folder if the PDFs are not built). Pass "
+                    "--without-sent only when there is nothing to keep"
+                )
             append_status(
                 args.folder,
                 args.status,
@@ -271,8 +316,8 @@ def main(argv=None):
                     fact_value(key, fields[key])  # refuse a bad value before any write
             if fields["closes"] and fields["closes_unclear"] == "true":
                 raise MetaError("give --closes or --closes-unclear true, not both")
+            jd_text = _ad_text(args.jd_file, fields)
             if not args.allow_duplicate:
-                jd_text = Path(args.jd_file).read_text() if args.jd_file else ""
                 dupes = duplicates_of(workspace, fields, jd_text)
                 if dupes:
                     listed = "\n  ".join(f"{app.folder} ({why})" for app, why in dupes)
@@ -296,7 +341,7 @@ def main(argv=None):
                 for f in findings:
                     print(f"rolecall: borderline, ask the Owner: {f.note}", file=sys.stderr)
             folder = create(
-                workspace, fields, parse_moment(args.at) if args.at else None
+                workspace, fields, parse_moment(args.at) if args.at else None, jd_text=jd_text
             )
             print(folder)
         elif args.command == "show":

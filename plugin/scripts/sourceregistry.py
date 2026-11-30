@@ -10,6 +10,26 @@ from manualsweep import valid_template
 
 ACCESS = ("works", "403", "login wall", "cloudflare", "unknown")
 SOURCE_TYPES = ("api", "browser", "manual")
+# Every field SCHEMA.md gives a registry entry.
+FIELDS = (
+    "name", "type", "platform", "targets", "url", "access", "enabled", "age_format",
+    "applicants_format", "notes", "search_url", "last_swept", "rules",
+)
+
+
+def unknown_fields(entries):
+    """One warning per registry entry holding a field nothing reads; [] for the object form."""
+    warnings = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        extra = [key for key in entry if key not in FIELDS]
+        if extra:
+            warnings.append(
+                f"workspace.json sources {entry.get('name', '?')!r}: unknown field(s) "
+                f"{', '.join(extra)} ignored -- known: {', '.join(FIELDS)}"
+            )
+    return warnings
 
 
 def validate_registry(entries, platforms, label="workspace.json sources"):

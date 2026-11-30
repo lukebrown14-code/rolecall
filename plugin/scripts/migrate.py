@@ -19,6 +19,7 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import meta  # noqa: E402
@@ -51,7 +52,7 @@ class FolderChange:
     folder: Path
     fields: dict
     status_log: list
-    jd_body: bytes | None
+    jd_body: Optional[bytes]  # not `bytes | None`: Python 3.9
     had_meta: bool
     details: list = field(default_factory=list)
 

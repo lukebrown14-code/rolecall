@@ -488,10 +488,6 @@ def extract_facts(jd, role="", meta=None):
     }
 
 
-# Ad text shorter than this is a blurb, not the ad: assess-fit asks for the full text first.
-BLURB_CHARS = 600
-
-
 def _has_close_phrase(text):
     return bool(re.search(
         r"(?i)\b(?:closes?|closing date|applications? close|apply by|deadline)\b", text))
@@ -669,7 +665,7 @@ def main(argv=None):
         "added_by": args.added_by,
         "jd_completeness": args.completeness
         or meta.get("completeness")
-        or ("blurb" if len(jd) < BLURB_CHARS else ""),
+        or ("blurb" if len(jd) < adfacts.BLURB_CHARS else ""),
         **ad_facts(jd, facts),
     }
     if not args.allow_duplicate:
@@ -690,17 +686,14 @@ def main(argv=None):
     except ValueError as error:
         sys.exit(f"rolecall: workspace.json {error}")
     try:
-        folder = meta_store.create(workspace, fields, datetime.now(timezone.utc))
-    except meta_store.MetaError as error:
-        sys.exit(f"rolecall: {error}")
+        folder = meta_store.create(
+            workspace, fields, datetime.now(timezone.utc), jd_text=jd
+        )
+    except (meta_store.MetaError, OSError) as error:
+        sys.exit(f"rolecall: not saved: {error}")
 
     if listing_url:
         meta_store.patch(folder, {"aggregator_url": listing_url})
-    try:
-        (folder / "jd.md").write_text(jd.strip() + "\n")
-    except OSError as error:
-        print(f"rolecall: created {folder} but could not write jd.md: {error}", file=sys.stderr)
-        raise SystemExit(1) from error
 
     relative = folder.relative_to(workspace)
     print(f"\nCreated {relative}")

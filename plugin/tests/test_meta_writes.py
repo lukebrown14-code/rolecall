@@ -502,3 +502,41 @@ def test_create_names_the_folder_with_the_owners_local_date(tmp_path, owner_offs
     folder = workspace / "jobs" / "SWE" / want
     assert folder.is_dir(), sorted(p.name for p in (workspace / "jobs" / "SWE").iterdir())
     assert "at: 2026-11-11T04:28:00Z" in (folder / "meta.yml").read_text()
+
+
+def append_applied(workspace, folder, *args):
+    return run_script(
+        workspace, META, "append-status", "--folder", str(folder),
+        "--status", "Applied", "--at", "2030-01-01", *args,
+    )
+
+
+def test_append_applied_refuses_to_skip_the_sent_copy(tmp_path):
+    workspace = copy_fixture_workspace(tmp_path)
+    folder = workspace / "jobs" / "SWE" / "fern"
+    before = (folder / "meta.yml").read_bytes()
+
+    result = append_applied(workspace, folder)
+
+    assert result.returncode == 1
+    assert "rolecall move" in result.stderr and "--without-sent" in result.stderr
+    assert (folder / "meta.yml").read_bytes() == before
+
+
+@pytest.mark.parametrize("case", ["flag", "sent exists", "only-if-current misses"])
+def test_append_applied_is_allowed_when_nothing_is_lost(tmp_path, case):
+    workspace = copy_fixture_workspace(tmp_path)
+    folder = workspace / "jobs" / "SWE" / "fern"
+    args = []
+    if case == "flag":
+        args = ["--without-sent"]
+    elif case == "sent exists":
+        (folder / "sent").mkdir()
+    else:
+        args = ["--only-if-current", "Draft"]
+
+    result = append_applied(workspace, folder, *args)
+
+    assert result.returncode == 0, result.stderr
+    appended = "status: Applied" in (folder / "meta.yml").read_text()
+    assert appended == (case != "only-if-current misses")

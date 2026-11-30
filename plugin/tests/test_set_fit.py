@@ -25,6 +25,20 @@ PATCH = ROOT / "internal" / "store" / "tests" / "testdata" / "patch"
 VALUES = ("Strong", "Good", "Marginal", "Poor")
 
 
+@pytest.fixture(autouse=True)
+def fixture_ads(monkeypatch):
+    """The fixture's jd.md files are empty, and set-fit refuses a verdict without an ad."""
+    copy = copy_fixture_workspace
+
+    def copy_with_ads(tmp_path):
+        workspace = copy(tmp_path)
+        for jd in (workspace / "jobs").glob("*/*/jd.md"):
+            jd.write_text("The advertisement.\n")
+        return workspace
+
+    monkeypatch.setitem(globals(), "copy_fixture_workspace", copy_with_ads)
+
+
 def read_fit(workspace, folder):
     """The Fit value a reader reports, through the meta.py CLI."""
     result = subprocess.run(

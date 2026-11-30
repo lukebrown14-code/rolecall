@@ -70,6 +70,18 @@ _FACT_DEFAULTS = {"text": "", "int": None, "number": None, "bool": False, "date"
                   "currency": ""}
 
 
+def _invalid(label, want):
+    """The refusal of a bad value: what is wrong and what would be right, never the value."""
+    return MetaError(f"invalid {label}: want {want}")
+
+
+def one_of(allowed):
+    return "one of " + ", ".join(sorted(value for value in allowed if value))
+
+
+_WANT_DATE = "a date like 2026-01-31"
+
+
 def fact_value(key, value):
     """The typed value of an ad fact, or raise MetaError naming the key."""
     _, _, kind = FACTS[key]
@@ -77,29 +89,29 @@ def fact_value(key, value):
         return _FACT_DEFAULTS.get(kind, "") if not isinstance(kind, set) else ""
     if isinstance(kind, set):
         if value not in kind:
-            raise MetaError(f"invalid {key}")
+            raise _invalid(key, one_of(kind))
         return value
     if kind == "int":
         number = whole(value)
         if number is None or number < 1:
-            raise MetaError(f"invalid {key}")
+            raise _invalid(key, "a whole number of 1 or more")
         return number
     if kind == "number":
         if not NUMBER.fullmatch(value):
-            raise MetaError(f"invalid {key}")
+            raise _invalid(key, "plain digits such as 95 or 95.5")
         number = float(value)
         return int(number) if number.is_integer() else number
     if kind == "bool":
         if value not in ("true", "false"):
-            raise MetaError(f"invalid {key}")
+            raise _invalid(key, "true or false")
         return value == "true"
     if kind == "date":
         if not valid_date(value):
-            raise MetaError(f"invalid {key}")
+            raise _invalid(key, _WANT_DATE)
         return value
     if kind == "currency":
         if not re.fullmatch(r"[A-Z]{3}", value):
-            raise MetaError(f"invalid {key}")
+            raise _invalid(key, "a three-letter code such as AUD")
     return value
 
 
@@ -337,29 +349,29 @@ def read_meta(folder, data):
             app.url = value
         elif key == "closes":
             if value and not DATE.fullmatch(value):
-                return fail(number, "invalid closes date")
+                return fail(number, f"invalid closes date: want {_WANT_DATE}")
             if value:
                 try:
                     datetime.strptime(value, "%Y-%m-%d")
                 except ValueError:
-                    return fail(number, "invalid closes date")
+                    return fail(number, f"invalid closes date: want {_WANT_DATE}")
             app.closes = value
         elif key == "posted":
             if value and not valid_date(value):
-                return fail(number, "invalid posted date")
+                return fail(number, f"invalid posted date: want {_WANT_DATE}")
             app.posted = value
         elif key == "posted_label":
             app.posted_label = value
         elif key == "applicants":
             applicants = whole(value) if value else None
             if value and applicants is None:
-                return fail(number, "invalid applicants")
+                return fail(number, "invalid applicants: want a whole number")
             app.applicants = applicants
         elif key == "source":
             app.source = value
         elif key == "filter_reason":
             if value and value not in FILTER_REASONS:
-                return fail(number, "invalid filter_reason")
+                return fail(number, f"invalid filter_reason: want {one_of(FILTER_REASONS)}")
             app.filter_reason = value
         elif key == "filter_note":
             app.filter_note = value
@@ -374,7 +386,7 @@ def read_meta(folder, data):
             app.followed_up = value if valid_date(value) else ""
         elif key == "filter_overruled":
             if value not in ("true", "false"):
-                return fail(number, "invalid filter_overruled")
+                return fail(number, "invalid filter_overruled: want true or false")
             app.filter_overruled = value == "true"
         elif key in FACTS:
             try:
@@ -383,11 +395,11 @@ def read_meta(folder, data):
                 return fail(number, str(error))
         elif key == "fit":
             if value not in FITS:
-                return fail(number, "invalid Fit")
+                return fail(number, f"invalid Fit: want {one_of(FITS)}, or empty")
             app.fit = value
         elif key == "resume_only":
             if value not in ("true", "false"):
-                return fail(number, "invalid resume_only")
+                return fail(number, "invalid resume_only: want true or false")
             app.resume_only = value == "true"
         else:
             app.unknown[key] = value
