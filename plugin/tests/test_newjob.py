@@ -379,14 +379,18 @@ def test_fetch_only_writes_nothing(tmp_path):
     assert not (workspace / "jobs").exists()
 
 
-def test_jd_write_failure_is_reported_without_a_traceback(tmp_path, monkeypatch, capsys):
+def test_jd_write_failure_is_reported_and_leaves_no_folder(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    folder = workspace / "jobs" / "SWE" / "captured"
-    folder.mkdir(parents=True)
-    (folder / "jd.md").mkdir()  # writing text to a directory is an OSError
+    writer = sys.modules["metawrite"]
+    write = writer.atomic_write
 
-    monkeypatch.setattr(nj.meta_store, "create", lambda *args, **kwargs: folder)
+    def fail_on_jd(path, data, mode):
+        if Path(path).name == "jd.md":
+            raise OSError("no space left for jd.md")
+        write(path, data, mode)
+
+    monkeypatch.setattr(writer, "atomic_write", fail_on_jd)
     monkeypatch.setattr(
         sys, "argv", ["new-job.py", "--data", str(workspace), "--track", "SWE", "--paste"]
     )
@@ -395,10 +399,9 @@ def test_jd_write_failure_is_reported_without_a_traceback(tmp_path, monkeypatch,
     with pytest.raises(SystemExit) as e:
         nj.main()
 
-    assert e.value.code == 1
-    err = capsys.readouterr().err
-    assert "rolecall:" in err and "jd.md" in err
-    assert "Traceback" not in err
+    message = str(e.value.code)  # a message exits 1, with no traceback
+    assert "rolecall:" in message and "jd.md" in message
+    assert not list((workspace / "jobs" / "SWE").iterdir())
 
 
 def test_missing_workspace_is_a_clear_error(tmp_path):

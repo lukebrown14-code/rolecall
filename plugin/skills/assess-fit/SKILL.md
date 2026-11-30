@@ -32,6 +32,8 @@ job they could have had. Neither is the safe option, so just be accurate.
   real employer, not the agency. Weigh the terms against `workspace.json` `visa`
   (`max_contract_months`, `needs_sponsorship`): a 12-month term against a 6-month cap, or no
   sponsorship when the Owner needs it, is a blocker; say so in `## Blockers`.
+- **If `jd.md` is empty, stop.** There is no ad to judge, and `set-fit.py` refuses the folder.
+  Get the ad into `jd.md` first, as for a blurb below.
 - **If `jd_completeness` is `blurb`, stop.** A blurb cannot carry a verdict. Ask the Owner for
   the full ad (or fetch it), write it to `jd.md`, set `jd_completeness: full` with
   `meta.py patch --folder <folder> --set jd_completeness=full`, then assess. With `summary`,
@@ -143,8 +145,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/set-fit.py" --data "$ROLECALL_WORKSPACE" 
 - a bare folder name, such as `<slug>`, when exactly one track holds it.
 
 A bare name that exists in more than one track is refused as ambiguous — pass the track too. The
-script refuses a folder with no `meta.yml`, a malformed `meta.yml`, or anything other than the four
-Fit values, and changes nothing when it refuses.
+script refuses a folder with no `meta.yml`, an empty `jd.md`, a malformed `meta.yml`, or anything
+other than the four Fit values, and changes nothing when it refuses.
 
 `set-fit.py` patches `fit` only. It preserves unknown keys, comments and every other byte, writes
 atomically, and never appends a Status.

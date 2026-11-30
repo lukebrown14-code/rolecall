@@ -69,7 +69,7 @@ from captured import norm_key, norm_url, role_key, seen_roles, seen_urls  # noqa
 from rolecatalogue import TRACK_KEYWORDS  # noqa: E402
 from searcharea import active_search_area, location_ok  # noqa: E402
 from signals import FAVOURABLE, blocker_hits, blockers_for  # noqa: E402
-from sourceregistry import validate_registry, validate_sources  # noqa: E402
+from sourceregistry import unknown_fields, validate_registry, validate_sources  # noqa: E402
 from workspace import add_data_argument, data_from_argv, load, workspace_from_cli  # noqa: E402
 
 # Kept reachable as sweep.<name>, as before the split.
@@ -207,6 +207,12 @@ def resolve_sources(workspace):
     return validate_sources(cfg, "workspace.json sources", PLATFORMS)
 
 
+def warn_unknown_fields(workspace):
+    """Name registry fields nothing reads (a typo, usually) on stderr, once per run."""
+    for warning in unknown_fields(config(workspace).get("sources")):
+        print(f"  ! {warning}", file=sys.stderr, flush=True)
+
+
 def source_registry(workspace):
     """Every registry entry, validated; the legacy object form reads as api entries."""
     cfg = config(workspace).get("sources")
@@ -238,6 +244,7 @@ def test_source(workspace, name):
         entries = source_registry(workspace)
     except ValueError as error:
         sys.exit(str(error))
+    warn_unknown_fields(workspace)
     entry = next((e for e in entries if e["name"].lower() == name.strip().lower()), None)
     if entry is None:
         sys.exit(f"No Source named '{name}' -- listed: {', '.join(e['name'] for e in entries) or 'none'}")
@@ -339,7 +346,7 @@ def main(argv=None):
                     help="print the workspace role catalogue as JSON without fetching or writing")
     ap.add_argument("--sources", action="store_true",
                     help="print the effective workspace source plan as JSON without fetching or writing")
-    ap.add_argument("--source", choices=list(PLATFORMS))
+    ap.add_argument("--source", choices=list(PLATFORMS), help="sweep only this Platform")
     ap.add_argument("--probe", metavar="PLATFORM:TARGET",
                     help="fetch exactly one source, print its health JSON, exit non-zero if unhealthy")
     ap.add_argument("--platforms", action="store_true",
@@ -391,13 +398,15 @@ def main(argv=None):
     seen_keys = seen_roles(workspace)
     if search_area is None and not args.all_locations:
         print(NO_SEARCH_AREA)
-    print(f"Sweeping tracks {', '.join(tracks)} ... ({len(seen)} URLs already known)")
+    # Flushed line by line: a piped run (a harness shell) is otherwise silent until the end.
+    print(f"Sweeping tracks {', '.join(tracks)} ... ({len(seen)} URLs already known)", flush=True)
 
     jobs, health = [], []
     try:
         plan = resolve_sources(workspace)
     except ValueError as error:
         sys.exit(str(error))
+    warn_unknown_fields(workspace)
     for name, targets in plan:
         if args.source and args.source != name:
             continue
@@ -405,7 +414,7 @@ def main(argv=None):
         for target in targets:
             got, h = collect(name, target, collector)
             tag = f"{h['count']} jobs" if h["ok"] else f"FAILED: {h['note']}"
-            print(f"  {name}: {target} -> {tag}")
+            print(f"  {name}: {target} -> {tag}", flush=True)
             jobs += got
             health.append(h)
 

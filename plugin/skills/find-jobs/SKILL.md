@@ -78,6 +78,11 @@ The script defaults to all Workspace tracks. Pass tracks explicitly when narrowi
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep.py" --track <track> --track <track>   # one --track per configured track
 ```
 
+A full Sweep can outlast a shell's time limit, so run it with a long timeout or in the
+background; it prints one line per target as it goes. `--source <platform>` (`greenhouse`,
+`lever` and so on) sweeps one Platform only, and each run replaces `sweep-candidates.md`, so
+read it before running the next.
+
 The script filters by the Workspace's `search_area` (`places` and `remote` in `workspace.json`,
 see SCHEMA). Without one it keeps every location and says `no Search area set: all locations
 kept`; tell the Owner, as they may want to set one. `--all-locations` bypasses the filter; use
@@ -154,7 +159,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" create \
   --title "Senior Backend Engineer" \
   --company "Acme" \
   --url "https://boards.example.com/acme/senior-backend" \
-  --closes 2027-01-30
+  --closes 2027-01-30 \
+  --jd-file /tmp/acme-senior-backend.md
 ```
 
 - `--track` is the Workspace track the role belongs to.
@@ -178,10 +184,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" create \
   an hour") is stored as written and flagged by the TUI; mention it.
 - `--closes-unclear true` instead of `--closes` when the ad has a closing date you cannot read.
   Never guess a date.
-- `--jd-completeness`: `full` when `jd.md` holds the whole ad, `summary` when you condensed it,
-  `blurb` when only a snippet was readable (behind a login, a search result).
-- Pass `--jd-file <path to the ad text>` so the duplicate check also compares the ad text. The
-  command **refuses a likely duplicate** (same employer and title, or the same ad text) and
+- `--jd-completeness`: `full` when the file holds the whole ad, `summary` when you condensed it,
+  `blurb` when only a snippet was readable (behind a login, a search result). `full` and
+  `summary` are refused without the text, and a short file with no value is marked `blurb`.
+- **Always pass `--jd-file <path to the ad text>`**: the command saves it as the new folder's
+  `jd.md` and compares it in the duplicate check. Write that file first, outside the Workspace,
+  one per ad. The command **refuses a likely duplicate** (same employer and title, or the same ad text) and
   names the saved folder: the same ad under another URL is not a new Lead. Use
   `meta.py find-duplicates --company … --title …` to check first. `--allow-duplicate` only for
   a genuinely different role.
@@ -190,14 +198,17 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" create \
   role anyway. A borderline age prints a warning and saves; mention it in the hand-back.
 - If the script cannot be found, stop and say which path failed. Never write `meta.yml` by
   hand instead.
-- The command prints the new folder and writes `meta.yml` with `schema: 1`, those keys, and
-  exactly one first `Lead` entry.
+- The command writes `meta.yml` with `schema: 1`, those keys, and exactly one first `Lead`
+  entry, plus `jd.md`, and prints the new folder. **Use that printed path for every later
+  write** (`fit.md`, `set-fit.py`). Never work the folder name out yourself: when the name is
+  taken the new folder ends `-2`, and the one you guessed belongs to another capture.
 
-Then fill `jd.md` in that folder with the ad as plain Markdown, **no front matter**. Strip
-navigation and page furniture; keep the duties, requirements, location and closing date.
+The ad file is plain Markdown, **no front matter**. Strip navigation and page furniture; keep
+the duties, requirements, location and closing date.
 
 When there is no readable ad text — a search-snippet Lead, or a board that would not render —
-write `jd.md` as a short stub so the ad can still be opened:
+make the ad file a short stub so the ad can still be opened, and pass
+`--jd-completeness blurb`:
 
 ```markdown
 # Senior Backend Engineer — Acme
@@ -244,6 +255,9 @@ well: they may already have documents. Each Application is dismissed in place wi
 - Find jobs never decides the final Fit verdict. Save the Lead; assessment comes next.
 
 ## 6. Hand back
+
+First run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check-jobs.py"`. It lists folders without a
+`meta.yml`, empty `jd.md` files and verdicts set without an ad; report any it names.
 
 Report how many roles you saved as Leads, the top pick and why, and anything notable about the
 market — a track producing nothing usable is a real finding, not a failure. Say plainly what

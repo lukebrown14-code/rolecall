@@ -190,6 +190,10 @@ def same_employer(a, b):
     return a[0] == b[0] or a[0] == b[1] or a[1] == b[0]
 
 
+# Ad text shorter than this is a blurb, not the ad: assess-fit asks for the full text first.
+BLURB_CHARS = 600
+
+
 def likely_duplicates(apps, company, title, jd_text="", recruiter=""):
     """Saved Applications that are probably the same role, with why each matched."""
     wanted_title = title_key(title)

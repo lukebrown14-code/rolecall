@@ -79,6 +79,7 @@ def test_sync_github_resolves_data_from_argv(tmp_path, monkeypatch):
 
 def test_set_fit_resolves_data_from_argv(tmp_path):
     ws = copy_fixture_workspace(tmp_path)
+    (ws / "jobs" / "SWE" / "orbit" / "jd.md").write_text("The advertisement.\n")
     load("set-fit.py").main(["--data", str(ws), "--folder", "orbit", "--fit", "Good"])
     assert 'fit: "Good"' in (ws / "jobs" / "SWE" / "orbit" / "meta.yml").read_text()
 

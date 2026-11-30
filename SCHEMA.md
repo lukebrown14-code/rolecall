@@ -70,7 +70,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `resume.md` | — | agent | resume source (writing-rules Markdown format) |
 | `cover-letter.md` | — | agent | cover letter source |
 | `out/*.pdf` | — | `build.py` | built documents, upload-ready names |
-| `sent/` | — | TUI and `rolecall move` (on → Applied) | frozen copy of what was sent: the regular files among the docs above and `out/*.pdf` (a symlink is not copied), private (`0700`). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten |
+| `sent/` | — | TUI and `rolecall move` (on → Applied) | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md` and `out/*.pdf`, where each is a regular file (a symlink is not copied), private (`0700`). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten |
 | `sent.tmp-*/` | — | TUI and `rolecall move` (on → Applied) | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | TUI (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
 
@@ -228,7 +228,8 @@ Each entry is a flow map on one line:
 | TUI | creates folders. Writes any key through Add / Edit (`next_step` and the first of `contacts` included), `followed_up` through `l`, and `close_reason` from the Move pop-up or Edit. Appends any Status | touch docs, `fit.md`, `out/` |
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
-| Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source`, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `rules.py check` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status` |
+| Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source`, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `rules.py check` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
+| `check-jobs.py` | nothing. Read-only: lists folders under `jobs/` without `meta.yml`, Applications with an empty `jd.md`, and a `fit` set while it is empty | any file |
 | `rules.py check --apply` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `--include-drafts`) a Search rule rules out | an Application with `filter_overruled: true`; any other key; moving a folder |
 | `build.py` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
@@ -321,7 +322,7 @@ Owner searches:
 | `type` | `api` · `browser` · `manual` | ✅ | `api`: the Sweep fetches it. `browser`: a site the agent reads in a browser. `manual`: searched by hand |
 | `platform` | string | `api` | a registered Platform (`greenhouse`, `ashby`, `lever`, `smartrecruiters`, `michaelpage`) |
 | `targets` | list of strings | `api` | that Platform's boards |
-| `url` | string | — | the search page, for `browser` and `manual` Sources |
+| `url` | string | — | the search page, for `browser` and `manual` Sources: a full `http://` or `https://` address, fetched as written by `--test-source` |
 | `access` | `works` · `403` · `login wall` · `cloudflare` · `unknown` | — | what happens when it is fetched. Default `unknown` |
 | `enabled` | bool | — | `false` keeps the entry but skips it. Default `true` |
 | `age_format` | string | — | how the site shows posting age, e.g. `14d ago · 1mo ago · Posted 30+ Days Ago` |
@@ -330,6 +331,9 @@ Owner searches:
 | `search_url` | string | — | HTTP(S) search URL template for browser or manual Sources, with `{location}` in its path or query |
 | `last_swept` | date string (`YYYY-MM-DD`) | — | optional baseline date for the latest successful manual search |
 | `rules` | object | — | this Source's own `max_applicants` and `max_posting_age_days` |
+
+No other field is read. The Sweep and `--test-source` warn about one (usually a typo) and
+carry on; the file keeps it.
 
 ```json
 "sources": [

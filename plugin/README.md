@@ -125,6 +125,12 @@ lists the drifted ones with reasons. Exit 1 if any drifted; `--json` for machine
 a warning. `build.py` runs the same check, fails only on a dead link, and skips it with
 `--skip-url-check`. Fit is not yet re-checked when evidence leaves the Profile.
 
+## Folder check
+
+`python3 plugin/scripts/check-jobs.py --data <workspace>` (read-only) lists folders under
+`jobs/` without a `meta.yml`, Applications whose `jd.md` is empty, and a `fit` set while it is.
+Exit 1 if it names any; `--json` for machine output.
+
 ## Tone layering
 
 Every document layers three files; later files win on tone and convention:

@@ -800,6 +800,25 @@ def ats_problems(md_text, raw_text, layout_text, pdffonts_output, letter=False):
     return problems
 
 
+def template_hint(letter=False):
+    """What to do when a failure may come from the Template: name the Workspace copies
+    this document builds from that differ from the Plugin's, and how to rule them out."""
+    names = ("brand.typ", "cover-letter.typ" if letter else "resume.typ")
+    differing = []
+    for name in names:
+        own, shipped = template_path(name), TEMPLATES / name
+        if own != shipped and own.read_bytes() != shipped.read_bytes():
+            differing.append(f"      {own}\n        differs from {shipped}")
+    if not differing:
+        return ""
+    return (
+        "\n  This Workspace builds from its own Template, which Plugin updates do not reach:\n"
+        + "\n".join(differing)
+        + "\n  Compare the two and copy over the fixes, or rename your copy to build with the"
+        " Plugin's."
+    )
+
+
 def _pdf_text(*args):
     return subprocess.run(["pdftotext", *args], capture_output=True, text=True).stdout
 
@@ -815,6 +834,7 @@ def ats_check(pdf, md_name, contact, md_text="", letter=False):
         sys.exit(
             f"\n  {md_name} fails the contact gate: {reason}."
             "\n  The document must carry the Profile's Contact -- check the workspace templates."
+            + template_hint(letter)
         )
     fonts = ""
     if shutil.which("pdffonts"):
@@ -824,8 +844,8 @@ def ats_check(pdf, md_name, contact, md_text="", letter=False):
         sys.exit(
             f"\n  {md_name} fails the ATS check (the PDF's text, as an ATS reads it):\n    - "
             + "\n    - ".join(problems)
-            + "\n  Fix a heading in the Markdown; anything else comes from the Template"
-            " (a Workspace override in templates/ is the first suspect)."
+            + "\n  Fix a heading in the Markdown; anything else comes from the Template."
+            + template_hint(letter)
         )
     pages = max(1, text.count("\f"))
     checked = "dates, headings, Key Skills order, characters, hyphens" + (", fonts" if fonts else "")

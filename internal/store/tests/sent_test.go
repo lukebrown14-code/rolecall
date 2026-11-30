@@ -313,3 +313,16 @@ func equalTree(a, b map[string]string) bool {
 	}
 	return true
 }
+
+// The form answers are part of what was sent; the Owner's notes are not.
+func TestRecordSentKeepsAnswers(t *testing.T) {
+	root, folder := sentWorkspace(t, map[string]string{"answers.md": "answers", "notes.md": "notes"})
+	s, _ := store.Open(root)
+	if err := s.RecordSent(folder); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"answers.md": "answers"}
+	if got := sentTree(t, folder); !equalTree(got, want) {
+		t.Fatalf("sent/ = %v, want %v", got, want)
+	}
+}

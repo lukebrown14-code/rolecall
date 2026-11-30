@@ -225,4 +225,6 @@ def test_a_template_with_flush_right_dates_fails_the_build(tmp_path):
 
     assert result.returncode != 0, result.stdout
     assert "the dates of 'Developer — Acme' are not on its line in the PDF text" in result.stderr
+    assert str(workspace / "templates" / "resume.typ") in result.stderr
+    assert str(ROOT / "plugin" / "templates" / "resume.typ") in result.stderr
     assert not (folder / "out").exists()

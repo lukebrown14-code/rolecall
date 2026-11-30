@@ -9,7 +9,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from metaread import FACTS, FILTER_REASONS, STATUSES, read_meta
+from metaread import FACTS, FILTER_REASONS, STATUSES, one_of, read_meta
 from metayaml import KEY, MetaError, parse_moment, scalar_parts, valid_timestamp
 from workspaceio import atomic_write, quote_scalar, unique_folder
 
@@ -98,7 +98,7 @@ def append_status(folder, status, at, only_if_current=None):
     Returns ``True`` when an entry was appended, ``False`` otherwise.
     """
     if status not in STATUSES:
-        raise MetaError(f"invalid Status {status!r}")
+        raise MetaError(f"invalid Status {status!r}: want {one_of(STATUSES)}")
     if only_if_current is not None and only_if_current not in STATUSES:
         raise MetaError(f"invalid Status {only_if_current!r}")
     stamp = _utc_stamp(at)
@@ -254,8 +254,12 @@ def _required_fields(fields):
         raise MetaError("Title, Company and a single Track folder are required")
 
 
-def create(workspace, fields, now=None, status_log=None):
-    """Create a Lead Application and return its folder."""
+def create(workspace, fields, now=None, status_log=None, jd_text=""):
+    """Create a Lead Application and return its folder.
+
+    ``jd_text`` is the ad, saved as jd.md; without it jd.md is empty. The folder
+    appears with both files or not at all.
+    """
     _required_fields(fields)
     title = fields.get("title", "")
     company = fields.get("company", "")
@@ -281,8 +285,8 @@ def create(workspace, fields, now=None, status_log=None):
         break
     try:
         os.chmod(folder, 0o700)
-        (folder / "jd.md").write_bytes(b"")
-        os.chmod(folder / "jd.md", 0o600)
+        jd = jd_text.strip()
+        atomic_write(folder / "jd.md", (jd + "\n").encode("utf-8") if jd else b"", 0o600)
         atomic_write(folder / "meta.yml", text.encode("utf-8"), 0o600)
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)

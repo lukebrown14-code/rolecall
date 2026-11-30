@@ -102,8 +102,9 @@ Never type a URL you have not seen. If the ad cannot be fetched, capture it from
 
 ## 4. What it writes
 
-`new-job.py` creates `jobs/<track>/<slug>/` through the shared `meta.create` and returns that
-folder. It writes exactly two files:
+`new-job.py` creates `jobs/<track>/<slug>/` through the shared `meta.create` and prints that
+folder. Use the printed path for every later write: when the name is taken the folder ends `-2`,
+so a name you work out yourself can belong to another Application. It writes exactly two files:
 
 - `meta.yml` — `schema: 1`, `title`, `company`, `track`, and `url` and `closes` only when they
   are known (an ad that never states a close date leaves the key out). The `status_log`

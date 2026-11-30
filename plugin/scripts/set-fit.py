@@ -6,7 +6,8 @@
 
 The write goes through ``meta.patch``, so re-reading, validation, atomic
 replacement and the preservation of unknown keys and comments are the same as
-every other writer. This script never appends a Status and never touches
+every other writer. An Application whose ``jd.md`` is empty is refused: a verdict
+needs the ad. This script never appends a Status and never touches
 ``fit.md``, ``notes.md``, ``sent/`` or the Profile.
 
 A relative ``--folder`` resolves against the Workspace, then ``jobs/``, and a
@@ -40,6 +41,11 @@ def main(argv=None):
         if not (folder / "meta.yml").is_file():
             raise meta_store.FolderError(
                 f"{folder} has no meta.yml, so it is not an Application"
+            )
+        jd = folder / "jd.md"
+        if not jd.is_file() or not jd.read_text(errors="replace").strip():
+            raise meta_store.FolderError(
+                f"{jd} is empty, so there is no ad to judge. Save the ad text there first"
             )
         meta_store.patch(folder, {"fit": args.fit})
     except (meta_store.FolderError, meta_store.MetaError, OSError) as error:
