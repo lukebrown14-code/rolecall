@@ -39,6 +39,7 @@ type Application struct {
 	Contacts    []Contact
 	CloseReason string
 	AdFacts
+	SalaryExpectation
 	StatusLog               []StatusEntry
 	AppliedDate, LastChange *StatusEntry
 	Malformed               error `json:"-"`

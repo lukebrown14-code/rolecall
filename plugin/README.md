@@ -39,7 +39,7 @@ sets the variable, and another harness should set it to this folder's absolute p
 | `draft-follow-up` | draft a nudge for a sent Application | `follow-up.md` |
 | `import-applications` | bring in applications the Owner already made, from a CSV | Application folders |
 | `interview-prep` | prepare for an interview: questions, a STAR story per gap, questions to ask | `prep.md` |
-| `answer-questions` | answer an employer's application-form questions | `answers.md` |
+| `answer-questions` | answer an employer's application-form questions, and record the expected salary you gave | `answers.md`, `salary_*` keys |
 | `help` | answer questions about Rolecall | nothing |
 
 `prep.md` and `answers.md` are optional extra files (SCHEMA.md): the app does not read them and

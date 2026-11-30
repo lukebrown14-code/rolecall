@@ -361,8 +361,9 @@ func (m model) stageAge(p pal, a store.Application, long bool) string {
 	return p.Text(p.Dim).Render(s)
 }
 
-// factRows are the card's facts: the close date while it matters, the next step and the
-// close reason. What the Sweep and the ad recorded (sweepRows) follows them on the card.
+// factRows are the card's facts: the close date while it matters, the next step, the
+// close reason and the salary the Owner asked for. What the Sweep and the ad recorded
+// (sweepRows) follows them on the card.
 func (m model) factRows(p pal, a store.Application, w int, keep func(string) bool) []string {
 	var rows []string
 	key, action := "e", descEdit
@@ -375,7 +376,8 @@ func (m model) factRows(p pal, a store.Application, w int, keep func(string) boo
 		rows = append(rows, p.cardRow("CLOSES", p.Text(p.Warn).Render(closesUnclearText), key, action, w))
 	}
 	rows = append(rows, m.nextStepRow(p, a, w, keep)...)
-	return append(rows, m.closedRow(p, a, w, keep)...)
+	rows = append(rows, m.closedRow(p, a, w, keep)...)
+	return append(rows, m.salaryRows(p, a, w)...)
 }
 
 // docsBlock is "DOCS ■■□□ 2/4" with the one key that fixes the next missing Document,

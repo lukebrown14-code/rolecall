@@ -170,6 +170,12 @@ func readApplication(dir string, b []byte) Application {
 			}
 			continue
 		}
+		if handled, err := a.readSalary(k, v); handled {
+			if err != nil {
+				return fail(n+1, err)
+			}
+			continue
+		}
 		switch k {
 		case "schema":
 			version, ok := wholeNumber(v)

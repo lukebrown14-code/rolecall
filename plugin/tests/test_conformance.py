@@ -167,9 +167,10 @@ def test_posting_age_matches_the_shared_conformance_fixture(case):
 
 
 def test_ad_fact_tables_match_the_shared_conformance_fixture():
+    typed = {**meta.FACTS, **meta.SALARY}
     for key, values in CONFORMANCE["enums"].items():
-        assert meta.FACTS[key][2] == set(values), key
-    enums = {k for k, (_, _, kind) in meta.FACTS.items() if isinstance(kind, set)}
+        assert typed[key][2] == set(values), key
+    enums = {k for k, (_, _, kind) in typed.items() if isinstance(kind, set)}
     assert enums == set(CONFORMANCE["enums"])
     assert adfacts.ANNUAL == CONFORMANCE["payPerYear"]
     assert adfacts.FX_AUD == CONFORMANCE["payFX"]

@@ -540,3 +540,38 @@ def test_append_applied_is_allowed_when_nothing_is_lost(tmp_path, case):
     assert result.returncode == 0, result.stderr
     appended = "status: Applied" in (folder / "meta.yml").read_text()
     assert appended == (case != "only-if-current misses")
+
+
+def test_patch_records_the_salary_the_owner_gave(tmp_path):
+    workspace = copy_fixture_workspace(tmp_path)
+    folder = workspace / "jobs" / "SWE" / "orbit"
+
+    result = run_script(
+        workspace, META, "patch", "--folder", str(folder),
+        "--set", "salary_expected=160000", "--set", "salary_basis=incl_super",
+        "--set", "salary_stated_as=$150k - $160k",
+    )
+
+    assert result.returncode == 0, result.stderr
+    shown = json.loads(
+        run_script(workspace, META, "show", "--folder", str(folder)).stdout
+    )
+    assert shown["SalaryExpected"] == 160000
+    assert shown["SalaryBasis"] == "incl_super"
+    assert shown["SalaryStatedAs"] == "$150k - $160k"
+
+
+@pytest.mark.parametrize(
+    "setting, wanted",
+    [("salary_expected=160k", "plain digits"), ("salary_basis=package", "base, incl_super")],
+)
+def test_patch_refuses_a_bad_salary_and_writes_nothing(tmp_path, setting, wanted):
+    workspace = copy_fixture_workspace(tmp_path)
+    folder = workspace / "jobs" / "SWE" / "orbit"
+    before = (folder / "meta.yml").read_bytes()
+
+    result = run_script(workspace, META, "patch", "--folder", str(folder), "--set", setting)
+
+    assert result.returncode == 1
+    assert wanted in result.stderr
+    assert (folder / "meta.yml").read_bytes() == before

@@ -34,6 +34,7 @@ from metaread import (  # noqa: E402
     FACTS,
     FILTER_REASONS,
     FITS,
+    SALARY,
     STATUSES,
     Application,
     StatusEntry,
@@ -68,7 +69,8 @@ from workspaceio import atomic_write, quote_scalar, unique_folder  # noqa: E402
 
 __all__ = [
     "CREATE_KEYS", "DATE", "DEFAULT_FOLLOW_UP_DAYS", "FACTS", "FILTER_REASONS", "FITS",
-    "FOLLOW_UP_STATUSES", "RFC3339", "STATUSES", "UNDO_WINDOW", "Application", "FolderError",
+    "FOLLOW_UP_STATUSES", "RFC3339", "SALARY", "STATUSES", "UNDO_WINDOW", "Application",
+    "FolderError",
     "MetaError", "StatusEntry", "append_status", "atomic_write", "create", "create_migrated",
     "decode_quoted", "dedupe_status_log", "dismiss_by_rule", "duplicate_status_entries",
     "duplicates_of", "effective_log", "fact_value", "find_by_url", "follow_up_from",

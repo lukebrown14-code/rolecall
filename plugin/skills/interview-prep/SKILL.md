@@ -30,8 +30,9 @@ rule as `prepare-documents` applies, and it overrides the style guidance below.
 - `profile/master-profile.md`, `profile/projects.md` and `profile/phrasing-bank.md` — the only
   facts, and the Owner's own wording of them.
 - `<application folder>/meta.yml` through `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" show --folder <folder>`:
-  the role, the real employer and the Status. If the Status is not Applied or Interviewing, say
-  so; prepare anyway when the Owner asks.
+  the role, the real employer, the Status and the expected salary the Owner gave
+  (`SalaryExpected`, `SalaryBasis`, `SalaryStatedAs`). If the Status is not Applied or
+  Interviewing, say so; prepare anyway when the Owner asks.
 - `${CLAUDE_PLUGIN_ROOT}/writing-rules.md`, `${CLAUDE_PLUGIN_ROOT}/styles/au.md`, then
   `<workspace>/profile/writing-preferences.md`; the later file wins on tone, never on facts.
 
@@ -62,6 +63,10 @@ plainly, and name the nearest thing the Profile does show: …">
 <5–7 questions about the team, the work and what the first months look like, drawn from what
 the ad says or leaves out>
 
+## Salary you gave
+<only when meta.yml records one: the figure and its basis (`incl_super` reads "including
+super"), and the words entered. At Offer, put this section first>
+
 ## Watch for
 <Blockers and weak spots from fit.md, and how to speak about each truthfully>
 ```
@@ -69,6 +74,8 @@ the ad says or leaves out>
 - **One STAR story per gap**, taking the gaps from `fit.md` `## Gaps` (and `gaps.md`), using the
   same names. Choose the Profile experience that is nearest to the gap and honest about the
   distance: transferable evidence, never a claim of the skill itself.
+- **Salary:** repeat only what `meta.yml` records, beside the ad's pay if it states any. With
+  nothing recorded, leave the section out. Never suggest or work out a figure.
 - **Never state a result, number, team size, tool or date the Profile does not hold.** Leave a
   blank `[ask the Owner]` rather than a plausible figure.
 - Questions to ask are about the employer, so they may use the ad; they never assert the
