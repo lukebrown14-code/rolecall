@@ -1,6 +1,6 @@
 ---
 name: answer-questions
-description: Answer an employer's application-form questions (screening questions, "why do you want this role", selection criteria) from the ad and the Profile, and write them to answers.md. Use when the Owner pastes questions from an application form and asks for answers, or when a task names answer-questions. Also use when the Owner says what expected salary they gave an employer. Reads jd.md and the Profile; writes answers.md and records that salary in meta.yml. Never states a fact the Profile cannot evidence.
+description: Answer an employer's application-form questions (screening questions, "why do you want this role", selection criteria) from the ad and the Profile, and write them to answers.md. Use when the Owner pastes questions from an application form and asks for answers, or when a task names answer-questions. Also use when the Owner says what expected salary they gave an employer. Reads jd.md, the Profile and profile/form-answers.yml; writes answers.md and records that salary in meta.yml. Never states a fact the Profile cannot evidence.
 ---
 
 # Answer questions
@@ -18,7 +18,7 @@ stop. You write one file, `<application folder>/answers.md`. The one other write
 You never submit, send or fill in a form.
 
 **Locked facts.** Everything an answer claims about the Owner is in `profile/master-profile.md`
-or `profile/projects.md`. The ad (`jd.md`) is where you learn what the employer asks and cares
+or `profile/projects.md`, or, for the details forms ask for, in `profile/form-answers.yml`. The ad (`jd.md`) is where you learn what the employer asks and cares
 about, never what the Owner has done. Do not state an employer, date, title, tool, metric,
 qualification or work right the Profile cannot evidence. This is the `prepare-documents` rule,
 and it overrides the style guidance.
@@ -30,6 +30,10 @@ and it overrides the style guidance.
 - `<application folder>/jd.md`, and `fit.md` and `gaps.md` when present — what the ad asks for
   and what the Profile cannot evidence.
 - `profile/master-profile.md`, `profile/projects.md` and `profile/phrasing-bank.md`.
+- The form answers, through `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/form-answers.py"`: title,
+  address, phone, links, work rights, declarations, consents, diversity answers and flexible
+  work. Report anything it warns about; if it fails, say which line, and answer none of these
+  from it.
 - `${CLAUDE_PLUGIN_ROOT}/writing-rules.md`, `${CLAUDE_PLUGIN_ROOT}/styles/au.md`, then
   `<workspace>/profile/writing-preferences.md`; the later file wins on tone, never on facts.
 - `meta.yml` through `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/meta.py" show --folder <folder>`, for
@@ -61,12 +65,17 @@ One section per question, in the order asked:
   you did not read in `jd.md`.
 - **Respect any limit.** Count it. A limit the question gives is hard.
 - **Yes/no and eligibility questions** (work rights, clearance, notice period, salary, start date,
-  relocation, a licence): answer only from the Profile or `workspace.json`. When neither holds
-  the fact, write `[Owner to answer: <what is needed>]` and ask. Never default to "yes".
+  relocation, a licence): answer only from the Profile, the form answers or `workspace.json`.
+  When none holds the fact, or they disagree, write `[Owner to answer: <what is needed>]` and
+  ask. Never default to "yes".
+- **Form details** come from the form answers as written. `declarations.default` answers only a
+  standard declaration (conflict of interest, criminal record, background check) with no key of
+  its own. Give a diversity answer only when `diversity` holds it, never one worked out from
+  anything else. For a privacy statement or opt-in, say what `consents` chooses.
 - **Where the Profile has no evidence** for what the question wants (a gap, or a selection
   criterion with no matching fact), do not stretch. Say what the Owner can honestly say, with the
   nearest evidenced experience, or mark `[Owner to answer]`. Do not claim the skill.
-- End each answer with an *Evidence* line naming the Profile entries used, so the Owner can check
+- End each answer with an *Evidence* line naming the Profile entries or form answers used, so the Owner can check
   each claim before pasting. The Owner removes the line when they paste.
 
 Overwrite an existing `answers.md` only after saying you are replacing it.

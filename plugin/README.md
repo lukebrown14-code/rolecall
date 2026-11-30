@@ -131,6 +131,11 @@ a warning. `build.py` runs the same check, fails only on a dead link, and skips 
 `jobs/` without a `meta.yml`, Applications whose `jd.md` is empty, and a `fit` set while it is.
 Exit 1 if it names any; `--json` for machine output.
 
+## Form answers
+
+`python3 plugin/scripts/form-answers.py --data <workspace>` (read-only) prints
+`profile/form-answers.yml` (SCHEMA.md) as JSON for the skills. What it leaves out is unknown.
+
 ## Tone layering
 
 Every document layers three files; later files win on tone and convention:
