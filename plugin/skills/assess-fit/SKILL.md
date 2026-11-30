@@ -32,6 +32,9 @@ job they could have had. Neither is the safe option, so just be accurate.
   real employer, not the agency. Weigh the terms against `workspace.json` `visa`
   (`max_contract_months`, `needs_sponsorship`): a 12-month term against a 6-month cap, or no
   sponsorship when the Owner needs it, is a blocker; say so in `## Blockers`.
+- **Check the ad's age.** When `posted` is older than the posting-age limit
+  (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/rules.py" show`, `max_posting_age_days`), say so at
+  the top of the verdict's case: the ad may be closed.
 - **If `jd.md` is empty, stop.** There is no ad to judge, and `set-fit.py` refuses the folder.
   Get the ad into `jd.md` first, as for a blurb below.
 - **If `jd_completeness` is `blurb`, stop.** A blurb cannot carry a verdict. Ask the Owner for

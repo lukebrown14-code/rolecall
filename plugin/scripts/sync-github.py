@@ -168,7 +168,7 @@ def main(argv=None):
             print(f"Updated fact table in {out.relative_to(data)}({len(projects)} projects)")
             return
 
-    out.parent.mkdir(parents=True, exist_ok=True)
+    out.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     atomic_write(out, f"# Projects\n\n{table}".encode(), 0o600)
     print(f"Wrote {out.relative_to(data)} ({len(projects)} projects)")
 

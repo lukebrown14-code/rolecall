@@ -140,7 +140,7 @@ func TestLikelyDuplicates(t *testing.T) {
 		return out
 	}
 	// Same title and company, however written.
-	got, err := s.LikelyDuplicates("Quokka Energy Pty Ltd", "", "Data Engineer (Contract)", "")
+	got, err := s.LikelyDuplicates("Quokka Energy Pty Ltd", "", "Data Engineer (Contract)", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +148,10 @@ func TestLikelyDuplicates(t *testing.T) {
 		t.Errorf("by company = %v", folders(got))
 	}
 	// The recruiter the existing Lead names, given as the new ad's company.
-	if got, _ = s.LikelyDuplicates("Wattle Talent", "", "Data Engineer", ""); !reflect.DeepEqual(folders(got), []string{"lead-contract"}) {
+	if got, _ = s.LikelyDuplicates("Wattle Talent", "", "Data Engineer", "", ""); !reflect.DeepEqual(folders(got), []string{"lead-contract"}) {
 		t.Errorf("by recruiter = %v", folders(got))
 	}
-	if got, _ = s.LikelyDuplicates("Other Co", "", "Data Engineer", ""); len(got) != 0 {
+	if got, _ = s.LikelyDuplicates("Other Co", "", "Data Engineer", "", ""); len(got) != 0 {
 		t.Errorf("another company matched: %v", folders(got))
 	}
 	// The same ad text, under another title.
@@ -160,7 +160,7 @@ func TestLikelyDuplicates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.Root(), "jobs", "SWE", "same-text", "jd.md"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = s.LikelyDuplicates("Elsewhere", "", "Something else", strings.ToUpper(text)); !reflect.DeepEqual(folders(got), []string{"same-text"}) {
+	if got, _ = s.LikelyDuplicates("Elsewhere", "", "Something else", strings.ToUpper(text), ""); !reflect.DeepEqual(folders(got), []string{"same-text"}) {
 		t.Errorf("by text = %v", folders(got))
 	}
 }

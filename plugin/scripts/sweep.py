@@ -40,6 +40,7 @@ Seek and LinkedIn return 403 and cannot be fetched by anything here.
 import argparse
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -67,10 +68,12 @@ from boards import (  # noqa: E402
 )
 from captured import norm_key, norm_url, role_key, seen_roles, seen_urls  # noqa: E402
 from rolecatalogue import TRACK_KEYWORDS  # noqa: E402
-from searcharea import active_search_area, location_ok  # noqa: E402
+from searcharea import active_search_area, judge_location  # noqa: E402
+from searcharea import location_ok  # noqa: E402, F401 -- kept reachable as sweep.location_ok
 from signals import FAVOURABLE, blocker_hits, blockers_for  # noqa: E402
 from sourceregistry import unknown_fields, validate_registry, validate_sources  # noqa: E402
 from workspace import add_data_argument, data_from_argv, load, workspace_from_cli  # noqa: E402
+from workspaceio import atomic_write  # noqa: E402
 
 # Kept reachable as sweep.<name>, as before the split.
 from boards import posted_date  # noqa: E402, F401
@@ -122,7 +125,8 @@ MP_DELAY = 0.3  # seconds between ad fetches
 
 def load_blockers(workspace):
     """The Workspace's visa/clearance patterns plus the shared favourable list."""
-    return blockers_for(load(workspace).blockers), FAVOURABLE
+    settings = load(workspace)
+    return blockers_for(settings.blockers, settings.dropped_blockers), FAVOURABLE
 
 
 def get(url, timeout=25):
@@ -211,6 +215,23 @@ def warn_unknown_fields(workspace):
     """Name registry fields nothing reads (a typo, usually) on stderr, once per run."""
     for warning in unknown_fields(config(workspace).get("sources")):
         print(f"  ! {warning}", file=sys.stderr, flush=True)
+
+
+def check_config(workspace):
+    """What stops the Sweep or rules.py from using workspace.json, one problem a line."""
+    problems = []
+    for prefix, check in (
+        ("", lambda: (resolve_sources(workspace), source_registry(workspace))),
+        ("workspace.json ", lambda: search_rules.load_rules(workspace)),
+        ("", lambda: load_blockers(workspace)),
+    ):
+        try:
+            check()
+        except ValueError as error:
+            problem = f"{prefix}{error}"
+            if problem not in problems:
+                problems.append(problem)
+    return problems
 
 
 def source_registry(workspace):
@@ -355,12 +376,22 @@ def main(argv=None):
                     help="check one registry Source, print its health JSON, exit non-zero if it fails")
     ap.add_argument("--record-manual", metavar="FILE",
                     help="save one run's manual search outcomes from a JSON array (use - for stdin)")
+    ap.add_argument("--check-config", action="store_true",
+                    help="check the workspace.json settings the scripts read, without fetching; "
+                    "exit non-zero naming each problem")
     ap.add_argument("--all-locations", action="store_true")
     add_data_argument(ap)
     args = ap.parse_args(argv)
     if args.test_source:
         test_source(workspace, args.test_source)
         return
+    if args.check_config:
+        problems = check_config(workspace)
+        if not problems:
+            warn_unknown_fields(workspace)
+        for problem in problems:
+            print(problem)
+        sys.exit(1 if problems else 0)
     if args.platforms:
         print(json.dumps({name: list(defaults) for name, (_, defaults) in PLATFORMS.items()}))
         return
@@ -389,7 +420,10 @@ def main(argv=None):
     ACTIVE_TRACKS = tracks
 
     search_area = active_search_area(config(workspace).get("search_area"))
-    blockers, favourable = load_blockers(workspace)
+    try:
+        blockers, favourable = load_blockers(workspace)
+    except ValueError as error:
+        sys.exit(str(error))
     try:
         rules = search_rules.load_rules(workspace)
     except ValueError as error:
@@ -420,7 +454,7 @@ def main(argv=None):
 
     coverage = rolecatalogue.coverage_rows(ROLE_CATALOGUE, tracks, health, args.source)
     by_role = {row["id"]: row for row in coverage}
-    kept, skipped_seen, skipped_loc, skipped_track = [], 0, 0, 0
+    kept, skipped_seen, skipped_loc, skipped_track, unrecognised = [], 0, 0, 0, 0
     filtered = []  # (job, Finding) a Search rule removed
     this_run = set()
     for j in jobs:
@@ -441,7 +475,8 @@ def main(argv=None):
         if not hit:
             skipped_track += 1
             continue
-        if not args.all_locations and not location_ok(j["location"], search_area):
+        inside, recognised = judge_location(j["location"], search_area)
+        if not args.all_locations and not inside:
             for match in matches:
                 by_role[match["id"]]["outside"] += 1
             skipped_loc += 1
@@ -454,6 +489,7 @@ def main(argv=None):
         j["borderline"] = [f.note for f in findings if not f.certain]
         j["tracks"] = hit
         j["matches"] = matches
+        unrecognised += not (recognised or args.all_locations)
         j["signals"] = scan(j.get("content", "") or j["title"], blockers, favourable)
         outcome = "blocked" if any(k == "BLOCKER" for _, k in j["signals"]) else "candidates"
         for match in matches:
@@ -480,15 +516,20 @@ def main(argv=None):
         rules=rules, filtered=filtered, coverage=coverage, clean=clean, blocked=blocked,
         manual=manual, catalogued=ROLE_CATALOGUE is not None,
         search_area_note=NO_SEARCH_AREA if search_area is None else None,
+        unrecognised=unrecognised,
+        command=shlex.join(["python3", str(Path(__file__).resolve()),
+                            *(sys.argv[1:] if argv is None else argv)]),
     )
 
     out = Path(workspace) / "jobs" / "sweep-candidates.md"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines))
+    atomic_write(out, "\n".join(lines).encode("utf-8"), 0o600)
     print(f"\n  {len(jobs)} fetched · {len(clean)} to assess · {len(blocked)} blocked")
     print(f"  skipped: {skipped_seen} already known, {skipped_track} off-track, "
           f"{skipped_loc} wrong location")
     print(f"  sources: {len(health) - len(failed)} ok, {len(failed)} FAILED")
+    if unrecognised:
+        print(f"  kept with an unrecognised location: {unrecognised}")
     if filtered:
         print(f"  filtered by Search rules: {len(filtered)}")
     for h in failed:

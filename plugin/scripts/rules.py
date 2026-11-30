@@ -277,7 +277,8 @@ def deciding(findings):
 def _plan(workspace, rules, today=None):
     import meta as meta_store  # noqa: PLC0415 -- meta imports this module lazily too
     from signals import blockers_for  # noqa: PLC0415
-    blockers = blockers_for(load(workspace).blockers)
+    settings = load(workspace)
+    blockers = blockers_for(settings.blockers, settings.dropped_blockers)
     import adfacts  # noqa: PLC0415
     plan = []
     apps = meta_store.scan(workspace)
@@ -297,7 +298,7 @@ def _plan(workspace, rules, today=None):
         if app.status == "Lead":
             others = [a for a in apps if a.folder != app.folder and a.status != "Dismissed"]
             for other, why in adfacts.likely_duplicates(others, app.company, app.title, text,
-                                                        app.recruiter):
+                                                        app.recruiter, app.url):
                 if (first[other.folder], str(other.folder)) < (first[app.folder], str(app.folder)):
                     findings.append(Finding(DUPLICATE, f"{why} as {other.folder}"))
                     break
@@ -430,7 +431,7 @@ def main(argv=None):
             today = (datetime.strptime(args.today, "%Y-%m-%d").date() if args.today
                      else date.today())
             check(workspace, args.apply, args.include_drafts, today)
-    except RulesError as error:
+    except ValueError as error:  # RulesError, or blockers of the wrong shape
         print(f"rolecall: {error}", file=sys.stderr)
         raise SystemExit(1) from error
 

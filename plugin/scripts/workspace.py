@@ -62,6 +62,12 @@ class Config:
         return blockers if isinstance(blockers, list) else []
 
     @property
+    def dropped_blockers(self):
+        """``drop_default_blockers`` as written, for ``signals.blockers_for`` to check."""
+        dropped = self.raw.get("drop_default_blockers")
+        return [] if dropped is None else dropped
+
+    @property
     def sources(self):
         """The ATS plan as platform -> targets, from either form of ``sources``.
 

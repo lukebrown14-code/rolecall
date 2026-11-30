@@ -128,8 +128,10 @@ a warning. `build.py` runs the same check, fails only on a dead link, and skips 
 ## Folder check
 
 `python3 plugin/scripts/check-jobs.py --data <workspace>` (read-only) lists folders under
-`jobs/` without a `meta.yml`, Applications whose `jd.md` is empty, and a `fit` set while it is.
-Exit 1 if it names any; `--json` for machine output.
+`jobs/` without a `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit`
+set while it is, a search-page `url` and a `url` another has. Exit 1 if it names any; `--json`
+for machine output. `rolecall doctor` runs it, and `sweep.py --check-config`, which checks the
+`workspace.json` settings the scripts read.
 
 ## Tone layering
 

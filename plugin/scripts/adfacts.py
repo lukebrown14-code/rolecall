@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ANNUAL = {"hour": 1976, "day": 230, "week": 52, "month": 12, "year": 1}
 FX_AUD = {"AUD": 1.0, "USD": 1.55, "GBP": 1.95, "EUR": 1.65, "NZD": 0.92, "CAD": 1.12,
@@ -194,8 +195,86 @@ def same_employer(a, b):
 BLURB_CHARS = 600
 
 
-def likely_duplicates(apps, company, title, jd_text="", recruiter=""):
+# ----------------------------------------------------------------- ad URLs
+# SCHEMA.md "Likely duplicate"; fixtures/conformance.json holds these and the Go store to it.
+
+# Query parameters that say how the Owner arrived, never which ad it is.
+TRACKING_PARAMS = {
+    "gclid", "fbclid", "msclkid", "mc_cid", "mc_eid", "trk", "trackingid", "refid",
+    "gh_src", "lever-source", "lever-origin",
+}
+# Query parameters that name one ad, even on a page whose path says search.
+AD_ID_PARAMS = {
+    "jobid", "job_id", "gh_jid", "currentjobid", "jk", "vjk", "jid", "id", "reqid",
+    "req_id", "requisitionid", "adid", "advertid",
+}
+SEARCH_SEGMENTS = {"search", "search-results", "jobsearch", "job-search", "search-jobs"}
+SEARCH_PARAMS = {"q", "query", "keyword", "keywords", "locationsearch", "searchterm", "what", "where"}
+LIST_SEGMENTS = {"jobs", "careers", "vacancies", "positions"}
+LIST_PARAMS = {"location", "department", "team", "page", "search"}
+# A last path segment that holds an ad's number or UUID.
+AD_NUMBER = re.compile(r"[0-9]{4,}|[0-9a-f]{8}-[0-9a-f]{4}-")
+
+
+def _web_parts(url):
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        return None
+    return parts
+
+
+def _query(parts):
+    """(lower-cased name, the pair as written) of each query parameter."""
+    return [(pair.split("=", 1)[0].lower(), pair) for pair in parts.query.split("&") if pair]
+
+
+def url_key(url):
+    """An ad URL as two are compared: no scheme, ``www.``, trailing slash, tracking
+    parameter or plain anchor, the other parameters sorted. '' for no web address."""
+    parts = _web_parts(url)
+    if parts is None:
+        return ""
+    host = parts.netloc.rsplit("@", 1)[-1].lower()
+    host = host[4:] if host.startswith("www.") else host
+    query = sorted(
+        pair for name, pair in _query(parts)
+        if name not in TRACKING_PARAMS and not name.startswith("utm_")
+    )
+    key = host + parts.path.rstrip("/")
+    if query:
+        key += "?" + "&".join(query)
+    if "/" in parts.fragment:  # a single-page site's route names the ad
+        key += "#" + parts.fragment
+    return key
+
+
+SEARCH_URL_WARNING = (
+    "the url looks like a page of search results, not one ad: set url to the ad's own page"
+)
+
+
+def is_search_url(url):
+    """True when the URL looks like a page of search results rather than one ad."""
+    parts = _web_parts(url)
+    if parts is None or "/" in parts.fragment:
+        return False
+    names = {name for name, _ in _query(parts)}
+    segments = [segment for segment in parts.path.lower().split("/") if segment]
+    last = segments[-1] if segments else ""
+    if names & AD_ID_PARAMS or AD_NUMBER.search(last):
+        return False
+    if SEARCH_SEGMENTS & set(segments) or names & SEARCH_PARAMS:
+        return True
+    return last in LIST_SEGMENTS and bool(names & LIST_PARAMS)
+
+
+def likely_duplicates(apps, company, title, jd_text="", recruiter="", url=""):
     """Saved Applications that are probably the same role, with why each matched."""
+    # A search page is shared by many roles, so it says nothing about which one this is.
+    address = "" if is_search_url(url) else url_key(url)
     wanted_title = title_key(title)
     wanted = _employer(company, recruiter)
     digest = jd_hash(jd_text)
@@ -204,6 +283,8 @@ def likely_duplicates(apps, company, title, jd_text="", recruiter=""):
         if getattr(app, "malformed", None):
             continue
         reasons = []
+        if address and url_key(getattr(app, "url", "")) == address:
+            reasons.append("same ad URL")
         if wanted_title and title_key(app.title) == wanted_title and same_employer(
                 wanted, _employer(app.company, getattr(app, "recruiter", ""))):
             reasons.append("same employer and title")

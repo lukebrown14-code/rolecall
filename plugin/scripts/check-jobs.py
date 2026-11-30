@@ -8,7 +8,11 @@ Reports, for ``jobs/<track>/<folder>``:
 - a folder with no meta.yml, which no reader treats as an Application;
 - an Application whose jd.md is empty or missing;
 - an Application whose ``fit`` is set although jd.md is empty, so the verdict
-  never saw the ad.
+  never saw the ad;
+- Applications saved with the same ad URL, and a ``url`` that is a page of
+  search results.
+
+Dismissed Applications are left alone.
 
 Exit 0 when there is nothing to report, 1 otherwise. Read-only: it writes nothing.
 """
@@ -19,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adfacts  # noqa: E402
 import meta as meta_store  # noqa: E402
 from workspace import add_data_argument, workspace_from_cli  # noqa: E402
 
@@ -33,25 +38,34 @@ def _has_ad(folder):
 
 def check(workspace):
     """Every finding as ``{"folder", "problem"}``, sorted by folder."""
-    jobs = Path(workspace) / "jobs"
+    workspace = Path(workspace)
+    jobs = workspace / "jobs"
     found = []
+    addresses = {}  # url_key -> the folders saved with it
     for track in sorted(jobs.iterdir()) if jobs.is_dir() else []:
         if not track.is_dir() or track.name in NOT_TRACKS or track.name.startswith("."):
             continue
         for folder in sorted(track.iterdir()):
             if not folder.is_dir() or folder.name.startswith("."):
                 continue
+            name = folder.relative_to(workspace).as_posix()
             app = meta_store.rescan(folder)
             if app is None:
-                problem = "no meta.yml, so it is not an Application"
-            elif _has_ad(folder):
+                found.append((name, "no meta.yml, so it is not an Application"))
                 continue
-            elif app.fit:
-                problem = f"jd.md is empty but fit is {app.fit}: the verdict never saw the ad"
-            else:
-                problem = "jd.md is empty"
-            found.append({"folder": folder.relative_to(workspace).as_posix(), "problem": problem})
-    return found
+            if app.status == "Dismissed":
+                continue
+            if not _has_ad(folder):
+                found.append((name, "jd.md is empty" if not app.fit else
+                              f"jd.md is empty but fit is {app.fit}: the verdict never saw the ad"))
+            if adfacts.is_search_url(app.url):
+                found.append((name, "url is a page of search results, not the ad"))
+            elif adfacts.url_key(app.url):
+                addresses.setdefault(adfacts.url_key(app.url), []).append(name)
+    for names in addresses.values():
+        for name in names[1:]:
+            found.append((name, f"same ad URL as {names[0]}"))
+    return [{"folder": folder, "problem": problem} for folder, problem in sorted(found)]
 
 
 def main(argv=None):
@@ -69,9 +83,9 @@ def main(argv=None):
         for entry in found:
             print(f"{entry['folder']}\n  {entry['problem']}")
         if found:
-            print(f"{len(found)} folder(s) need attention.")
+            print(f"{len({e['folder'] for e in found})} folder(s) need attention.")
         else:
-            print("Every folder is an Application with its ad.")
+            print("Every folder is an Application with its ad and its own URL.")
     return 1 if found else 0
 
 

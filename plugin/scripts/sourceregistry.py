@@ -13,23 +13,32 @@ SOURCE_TYPES = ("api", "browser", "manual")
 # Every field SCHEMA.md gives a registry entry.
 FIELDS = (
     "name", "type", "platform", "targets", "url", "access", "enabled", "age_format",
-    "applicants_format", "notes", "search_url", "last_swept", "rules",
+    "applicants_format", "notes", "search_url", "last_swept", "rules", "role_ids",
 )
+# The most Source names a warning spells out for one field.
+NAMED = 3
 
 
 def unknown_fields(entries):
-    """One warning per registry entry holding a field nothing reads; [] for the object form."""
-    warnings = []
+    """One warning naming every field nothing reads and the Sources holding it, as a list
+    of at most one line; [] for the object form."""
+    holders = {}
     for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict):
             continue
-        extra = [key for key in entry if key not in FIELDS]
-        if extra:
-            warnings.append(
-                f"workspace.json sources {entry.get('name', '?')!r}: unknown field(s) "
-                f"{', '.join(extra)} ignored -- known: {', '.join(FIELDS)}"
-            )
-    return warnings
+        for key in entry:
+            if key not in FIELDS:
+                holders.setdefault(key, []).append(str(entry.get("name", "?")))
+    if not holders:
+        return []
+    found = []
+    for key, names in holders.items():
+        more = f" and {len(names) - NAMED} more" if len(names) > NAMED else ""
+        found.append(f"{key} ({', '.join(names[:NAMED])}{more})")
+    return [
+        f"workspace.json sources: unknown field(s) ignored: {'; '.join(found)} -- "
+        f"known: {', '.join(FIELDS)}"
+    ]
 
 
 def validate_registry(entries, platforms, label="workspace.json sources"):
@@ -39,6 +48,8 @@ def validate_registry(entries, platforms, label="workspace.json sources"):
         where = f"{label}[{index}]"
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) or not entry["name"].strip():
             raise ValueError(f"{where}: each Source wants a name")
+        # A null is an unset field: earlier versions wrote "last_swept": null.
+        entry = {key: value for key, value in entry.items() if value is not None}
         name = entry["name"].strip()
         where = f"{label} {name!r}"
         if name.lower() in names:
