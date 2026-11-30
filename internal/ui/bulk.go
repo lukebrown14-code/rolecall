@@ -262,9 +262,12 @@ func (m *model) moveMany(apps []store.Application, status string) (tea.Cmd, []st
 		m.err = failed // the first failure stays on the feedback line
 	}
 	var cmds []tea.Cmd
-	done := 0
+	done, kept := 0, 0
 	var moved []store.Application
 	for i, a := range written {
+		if results[i].KeptSent {
+			kept++
+		}
 		cmd := m.moved(a, status, false, results[i])
 		if len(m.undo) > start+done { // moved (not "already there")
 			done++
@@ -283,6 +286,9 @@ func (m *model) moveMany(apps []store.Application, status string) (tea.Cmd, []st
 			verb = "Dismissed"
 		}
 		m.toast, m.toastHint, m.movedTo, m.toastKind, m.follow = fmt.Sprintf("%s · %s", verb, applications(done)), undoHint, status, toastPlain, ""
+		if kept > 0 {
+			m.toast += fmt.Sprintf(" · %d kept an earlier sent copy", kept)
+		}
 	}
 	return tea.Batch(cmds...), moved
 }

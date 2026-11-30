@@ -77,6 +77,9 @@ func sentTree(t *testing.T, folder string) map[string]string {
 			return err
 		}
 		rel, _ := filepath.Rel(sent, path)
+		if rel == "manifest.yml" {
+			return nil // asserted by the manifest tests
+		}
 		if d.IsDir() {
 			if rel != "." {
 				got[rel+"/"] = ""

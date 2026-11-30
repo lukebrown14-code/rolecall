@@ -116,6 +116,9 @@ func (m *model) moved(a store.Application, status string, undo bool, r store.Mov
 		m.toastKind = toastUndo
 		return m.startFlash(a.Folder)
 	}
+	if r.KeptSent {
+		where += keptSentNote
+	}
 	u := undoMove{folder: a.Folder, status: a.Status, target: status, sent: r.MadeSent}
 	if a.Filtered() && status != store.StatusDismissed {
 		u.filterReason, u.filterNote = a.FilterReason, a.FilterNote
@@ -202,6 +205,10 @@ const (
 
 // undoHint is the keys shown with the toast of every reversible action.
 const undoHint = "u undo · esc hide"
+
+// keptSentNote follows a move to Applied that found a sent copy already saved: it is not
+// copied again. It comes before the name, so a short footer cuts the name first.
+const keptSentNote = " (earlier sent copy kept)"
 
 // hiddenNote follows where a toast says the Application went when a filter hides it there.
 const hiddenNote = " (hidden by filter)"

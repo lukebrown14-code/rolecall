@@ -205,7 +205,8 @@ set -g status-right '#(rolecall now) %H:%M'   # tmux
 
 `rolecall move FOLDER STATUS` (for example `rolecall move jobs/SWE/acme applied`) moves an
 Application the same way the app does. Applied is refused while its PDFs are not built, unless
-you add `--force`.
+you add `--force`. Moving to Applied saves what you sent in `sent/`, with a `manifest.yml`;
+`--application-id ACME-4821` (before the folder) records the employer's reference in it.
 
 ## The config file
 

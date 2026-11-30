@@ -107,6 +107,9 @@ func sentFiles(t *testing.T, folder string) map[string]string {
 		}
 		b, err := os.ReadFile(path)
 		rel, _ := filepath.Rel(sent, path)
+		if rel == "manifest.yml" {
+			return err // asserted in the store's tests
+		}
 		out[rel] = string(b)
 		return err
 	})
@@ -312,4 +315,15 @@ func TestMalformedMoveToAppliedShowsErrorWithoutPrompt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(folder, "sent")); !os.IsNotExist(err) {
 		t.Fatalf("sent/ created for malformed Application: %v", err)
 	}
+}
+
+// A move to Applied that finds an earlier sent copy says it kept it.
+func TestAppliedSaysAnEarlierSentCopyWasKept(t *testing.T) {
+	root, _ := appliedWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
+	tm, wait := appliedSession(t, root)
+	tm.Type("ma")
+	wait("Docs not Ready")
+	tm.Type("y")
+	wait("earlier sent copy kept")
+	quit(t, tm)
 }
