@@ -575,3 +575,14 @@ def test_patch_refuses_a_bad_salary_and_writes_nothing(tmp_path, setting, wanted
     assert result.returncode == 1
     assert wanted in result.stderr
     assert (folder / "meta.yml").read_bytes() == before
+
+
+def test_append_applied_warns_when_an_earlier_sent_is_kept(tmp_path):
+    workspace = copy_fixture_workspace(tmp_path)
+    folder = workspace / "jobs" / "SWE" / "fern"
+    (folder / "sent").mkdir()
+
+    result = append_applied(workspace, folder)
+
+    assert result.returncode == 0, result.stderr
+    assert "sent/ was already there" in result.stderr

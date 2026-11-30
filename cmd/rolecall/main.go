@@ -93,7 +93,7 @@ func usage() {
                                  makes DIR the default when config.toml names another
        rolecall doctor [--dir PATH]
                                  check the Workspace and the tools rolecall uses
-       rolecall move [--dir PATH] [--force] FOLDER STATUS
+       rolecall move [--dir PATH] [--force] [--application-id ID] FOLDER STATUS
                                  move an Application to a Status as the app does;
                                  Applied also saves sent/, and needs --force while
                                  its PDFs are not built

@@ -166,6 +166,18 @@ def _ad_text(path, fields):
     return text
 
 
+def _applying(args):
+    """The Application this append would move to Applied, else None."""
+    if args.status != "Applied":
+        return None
+    app = rescan(Path(args.folder))
+    if app is None or app.malformed or app.status == "Applied":
+        return None
+    if args.only_if_current and app.status != args.only_if_current:
+        return None
+    return app
+
+
 def _capture_warnings(url, jd_text):
     """What the Owner should fix in a Lead that was saved anyway."""
     import adfacts  # noqa: PLC0415
@@ -183,12 +195,14 @@ def _capture_warnings(url, jd_text):
 
 def _unsent_apply(args):
     """True when this append would move an Application to Applied with no sent/ copy."""
-    if args.status != "Applied" or args.without_sent:
-        return False
-    app = rescan(Path(args.folder))
-    if app is None or app.malformed or app.status == "Applied" or app.has_sent:
-        return False
-    return not args.only_if_current or app.status == args.only_if_current
+    app = _applying(args)
+    return app is not None and not app.has_sent and not args.without_sent
+
+
+def _keeps_earlier_sent(args):
+    """True when this append moves to Applied past a sent/ saved by an earlier move."""
+    app = _applying(args)
+    return app is not None and app.has_sent
 
 
 def _parser():
@@ -308,6 +322,12 @@ def main(argv=None):
                     f"{shlex.quote(str(Path(args.folder).resolve()))} Applied`, which saves "
                     "sent/ (add --force before the folder if the PDFs are not built). Pass "
                     "--without-sent only when there is nothing to keep"
+                )
+            if _keeps_earlier_sent(args):
+                print(
+                    "rolecall: warning: sent/ was already there and is unchanged, so it may "
+                    "not match what was sent now",
+                    file=sys.stderr,
                 )
             append_status(
                 args.folder,

@@ -147,3 +147,32 @@ func TestCLIMoveRefusesBadFolder(t *testing.T) {
 		}
 	}
 }
+
+// --application-id lands in the manifest; where no new sent/ would hold it, the move is
+// refused, and a move past an earlier sent/ warns.
+func TestCLIMoveRecordsTheApplicationID(t *testing.T) {
+	ws := moveWorkspace(t)
+	folder := filepath.Join(ws, "jobs", "SWE", "fern")
+	buildPDFs(t, folder)
+	if out, err := runMove(t, ws, "--application-id", "ACME-4821", "jobs/SWE/fern", "interviewing"); err == nil ||
+		!strings.Contains(out, "only on a move to Applied") {
+		t.Fatalf("ID with Interviewing: %q %v", out, err)
+	}
+	if out, err := runMove(t, ws, "--application-id", "ACME-4821", "jobs/SWE/fern", "applied"); err != nil {
+		t.Fatalf("move: %q %v", out, err)
+	}
+	if got := readFile(t, filepath.Join(folder, "sent", "manifest.yml")); !strings.Contains(got, `application_id: "ACME-4821"`) {
+		t.Errorf("manifest.yml:\n%s", got)
+	}
+	if out, err := runMove(t, ws, "--application-id", "OTHER", "jobs/SWE/fern", "applied"); err == nil ||
+		!strings.Contains(out, "cannot be recorded") {
+		t.Errorf("second ID: %q %v", out, err)
+	}
+	if out, err := runMove(t, ws, "jobs/SWE/fern", "withdrawn"); err != nil {
+		t.Fatalf("withdraw: %q %v", out, err)
+	}
+	out, err := runMove(t, ws, "jobs/SWE/fern", "applied")
+	if err != nil || !strings.Contains(out, "warning: sent/ was already there") {
+		t.Errorf("re-apply: %q %v", out, err)
+	}
+}

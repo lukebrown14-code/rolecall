@@ -28,8 +28,9 @@ func moveCommand(args []string, stdout, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
 	force := flags.Bool("force", false, "move to Applied even when the documents are not Ready (PDFs not built)")
+	applicationID := flags.String("application-id", "", "the employer's reference for this application, recorded in sent/manifest.yml (Applied only)")
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall move [--dir PATH] [--force] <folder> <status>\n\nMoves an Application to a Status as the app does; moving to Applied also saves sent/,\nand is refused while its PDFs are not built unless --force is given.\nfolder is an absolute path or relative to the Workspace; status is one of: "+strings.Join(store.Statuses, ", ")+".")
+		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall move [--dir PATH] [--force] [--application-id ID] <folder> <status>\n\nMoves an Application to a Status as the app does; moving to Applied also saves sent/,\nand is refused while its PDFs are not built unless --force is given.\nfolder is an absolute path or relative to the Workspace; status is one of: "+strings.Join(store.Statuses, ", ")+".")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -43,6 +44,10 @@ func moveCommand(args []string, stdout, stderr io.Writer) error {
 	if !ok {
 		return fmt.Errorf("unknown Status %q; use one of: %s", flags.Arg(1), strings.Join(store.Statuses, ", "))
 	}
+	id := strings.TrimSpace(*applicationID)
+	if id != "" && status != store.StatusApplied {
+		return errors.New("--application-id is recorded only on a move to Applied")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -55,7 +60,7 @@ func moveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return moveApplication(s, folder, status, time.Now(), *force, stdout)
+	return moveApplication(s, folder, status, time.Now(), *force, id, stdout)
 }
 
 // canonicalStatus maps a Status typed in any case to the name the file stores.
@@ -131,7 +136,7 @@ func resolveFolder(workspace, value string) (string, error) {
 
 // moveApplication is the TUI's move through store.Move: append the Status, and on Applied
 // freeze sent/. A not-Ready Application is refused Applied unless force, as the TUI asks.
-func moveApplication(s *store.Store, folder, status string, at time.Time, force bool, out io.Writer) error {
+func moveApplication(s *store.Store, folder, status string, at time.Time, force bool, applicationID string, out io.Writer) error {
 	a, err := s.Rescan(folder)
 	if err != nil {
 		return err
@@ -149,7 +154,7 @@ func moveApplication(s *store.Store, folder, status string, at time.Time, force 
 	if status == store.StatusApplied && a.Status != status && a.Documents != store.DocsReady && !force {
 		return fmt.Errorf("%s is not Ready (%s); build its PDFs first, or pass --force to mark it Applied anyway", name, notReadyReason(*a))
 	}
-	r, err := s.Move(folder, status, at)
+	r, err := s.MoveWithID(folder, status, at, applicationID)
 	if err != nil {
 		// store.Move undoes its own half: nothing was appended, no sent/ was left.
 		return fmt.Errorf("%s not moved: %w", name, err)
@@ -160,6 +165,9 @@ func moveApplication(s *store.Store, folder, status string, at time.Time, force 
 	}
 	if r.MadeSent {
 		line += " (sent/ saved)"
+	}
+	if r.KeptSent {
+		line += " (warning: sent/ was already there and is unchanged, so it may not match what you sent now)"
 	}
 	_, err = fmt.Fprintln(out, line)
 	return err

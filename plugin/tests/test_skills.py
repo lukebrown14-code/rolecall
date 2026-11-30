@@ -98,8 +98,9 @@ def test_help_names_only_skills_that_exist():
 
     text = read(HELP / "app.md")
     skills = {p.parent.name for p in (PLUGIN / "skills").glob("*/SKILL.md")}
-    # A hyphenated word that is not a file name (no extension or slash after it).
-    named = set(re.findall(r"\b([a-z]+(?:-[a-z]+)+)\b(?![./\w-])", text)) - HELP_WORDS
+    # A hyphenated word that is neither a command flag (--application-id) nor a file name
+    # (an extension or slash after it).
+    named = set(re.findall(r"(?<!--)\b([a-z]+(?:-[a-z]+)+)\b(?![./\w-])", text)) - HELP_WORDS
     assert named, "app.md names no skills"
     assert named <= skills, f"app.md names skills that do not exist: {sorted(named - skills)}"
 

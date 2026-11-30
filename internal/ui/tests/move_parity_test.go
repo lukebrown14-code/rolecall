@@ -30,6 +30,9 @@ func sentTreeWithModes(t *testing.T, folder string) map[string]string {
 				return err
 			}
 			text = string(b)
+			if rel == "manifest.yml" { // each took its own clock
+				text = regexp.MustCompile(`(?m)^at: .*$`).ReplaceAllString(text, "at: NOW")
+			}
 		}
 		got[rel] = fmt.Sprintf("%v %q", info.Mode(), text)
 		return nil

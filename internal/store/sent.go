@@ -18,10 +18,14 @@ var sentFiles = []string{resumeFile, coverLetterFile, jdFile, "fit.md", gapsFile
 const sentStagingPrefix = "sent.tmp-"
 
 // MoveResult says what Move did: Wrote that a Status entry was appended, MadeSent that
-// this move created sent/ (an undo sets aside only a sent/ its move made).
+// this move created sent/ (an undo sets aside only a sent/ its move made), KeptSent that
+// a move to Applied found a sent/ already there and left it.
 type MoveResult struct {
-	Wrote, MadeSent bool
+	Wrote, MadeSent, KeptSent bool
 }
+
+// ErrNoNewSent reports an application ID that no sent/ would record.
+var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move makes no new sent/, and an existing one is never rewritten")
 
 // Move is a move to a Status as the app and `rolecall move` make it. Moving to Applied
 // first freezes sent/ (when there is none), then appends the entry, so a failed copy
@@ -31,6 +35,13 @@ type MoveResult struct {
 // The append keeps AppendStatus's guard against a meta.yml changed by another writer;
 // if that writer moved it to status first, the sent/ made here is removed too.
 func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
+	return s.MoveWithID(folder, status, at, "")
+}
+
+// MoveWithID is Move, also recording the employer's application ID in the manifest of the
+// sent/ it makes. Given an ID, a move that would make no sent/ is refused with
+// ErrNoNewSent before anything is written, so the ID is never silently dropped.
+func (s *Store) MoveWithID(folder, status string, at time.Time, applicationID string) (MoveResult, error) {
 	var r MoveResult
 	if !validStatus(status) {
 		return r, fmt.Errorf("invalid Status %q", status)
@@ -42,15 +53,27 @@ func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
 	if err != nil {
 		return r, err
 	}
+	if applicationID != "" {
+		kept, err := lexists(filepath.Join(folder, "sent"))
+		if err != nil {
+			return r, err
+		}
+		if kept || a.Status == status || status != StatusApplied {
+			return r, ErrNoNewSent
+		}
+	}
 	if a.Status == status {
 		return r, nil
 	}
 	if status == StatusApplied {
-		made, err := s.recordSent(folder)
+		made, err := s.recordSent(folder, at, applicationID)
 		if err != nil {
 			return r, err
 		}
-		r.MadeSent = made
+		if !made && applicationID != "" {
+			return r, ErrNoNewSent // another writer froze it just now
+		}
+		r.MadeSent, r.KeptSent = made, !made
 	}
 	wrote, err := s.AppendStatus(folder, status, at)
 	if err != nil || !wrote {
@@ -64,18 +87,19 @@ func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
 }
 
 // RecordSent freezes a copy of what was sent into the Application's sent/ folder:
-// whichever of resume.md, cover-letter.md, jd.md, fit.md, gaps.md and out/*.pdf exist as
-// regular files (a symlink is not the harness's file and is left out, as readRegular
-// refuses it). An existing sent/ is never touched, so repeat calls are no-ops.
+// whichever of resume.md, cover-letter.md, jd.md, fit.md, gaps.md, answers.md and
+// out/*.pdf exist as regular files (a symlink is not the harness's file and is left out,
+// as readRegular refuses it), with a manifest.yml listing them. An existing sent/ is
+// never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
-	_, err := s.recordSent(folder)
+	_, err := s.recordSent(folder, time.Now(), "")
 	return err
 }
 
 // recordSent is RecordSent, also reporting whether it created sent/. The copy is built
 // in a sent.tmp-* folder beside it and renamed to sent/ only when whole, so a failure
 // leaves no sent/ (and no staging folder) and the next call starts again.
-func (s *Store) recordSent(folder string) (bool, error) {
+func (s *Store) recordSent(folder string, at time.Time, applicationID string) (bool, error) {
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
 	}
@@ -87,7 +111,11 @@ func (s *Store) recordSent(folder string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := s.fillSent(folder, staging); err != nil {
+	copies, err := s.fillSent(folder, staging)
+	if err == nil {
+		err = s.writeManifest(folder, staging, at, applicationID, copies)
+	}
+	if err != nil {
 		_ = s.fs().RemoveAll(staging)
 		return false, err
 	}
@@ -108,16 +136,24 @@ func (s *Store) recordSent(folder string) (bool, error) {
 	return true, nil
 }
 
-// fillSent copies the sent files from folder into dir.
-func (s *Store) fillSent(folder, dir string) error {
+// fillSent copies the sent files from folder into dir and returns what it copied.
+func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
+	var copies []sentCopy
+	add := func(path string) error {
+		size, copied, err := s.copyIfPresent(filepath.Join(folder, path), filepath.Join(dir, path))
+		if copied {
+			copies = append(copies, sentCopy{path, size})
+		}
+		return err
+	}
 	for _, name := range sentFiles {
-		if err := s.copyIfPresent(filepath.Join(folder, name), filepath.Join(dir, name)); err != nil {
-			return err
+		if err := add(name); err != nil {
+			return nil, err
 		}
 	}
 	entries, err := os.ReadDir(filepath.Join(folder, "out"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	var pdfs []string
 	for _, e := range entries {
@@ -127,17 +163,17 @@ func (s *Store) fillSent(folder, dir string) error {
 		}
 	}
 	if len(pdfs) == 0 {
-		return nil
+		return copies, nil
 	}
 	if err := s.fs().Mkdir(filepath.Join(dir, "out"), privateDirMode); err != nil {
-		return err
+		return nil, err
 	}
 	for _, name := range pdfs {
-		if err := s.copyIfPresent(filepath.Join(folder, "out", name), filepath.Join(dir, "out", name)); err != nil {
-			return err
+		if err := add(filepath.Join("out", name)); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return copies, nil
 }
 
 // mkdirStaging creates an empty, private sent.tmp-<random> folder in folder.
@@ -191,22 +227,25 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 	return name, nil
 }
 
-// copyIfPresent copies a regular file byte for byte with its mode; a missing file or
-// anything else (a symlink above all) is skipped.
-func (s *Store) copyIfPresent(from, to string) error {
+// copyIfPresent copies a regular file byte for byte with its mode, returning its size; a
+// missing file or anything else (a symlink above all) is skipped.
+func (s *Store) copyIfPresent(from, to string) (size int, copied bool, err error) {
 	info, err := os.Lstat(from)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil
+		return 0, false, nil
 	}
 	data, err := readRegular(from)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
-	return s.writePreservingMode(to, data, info.Mode().Perm())
+	if err := s.writePreservingMode(to, data, info.Mode().Perm()); err != nil {
+		return 0, false, err
+	}
+	return len(data), true, nil
 }
