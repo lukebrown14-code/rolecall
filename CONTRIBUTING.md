@@ -85,7 +85,8 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 The tag runs `.github/workflows/release.yml`: it first runs the whole CI workflow on the tagged
 commit, then GoReleaser (pinned to an exact version) builds macOS and Linux archives (with
 the Plugin) and publishes the GitHub Release with `checksums.txt`, which the install script
-picks up. Only the GoReleaser job holds a write token. Check it in a fresh shell:
+picks up, its cosign signature and an SBOM per archive; the job then attests the build's
+provenance. Only the GoReleaser job holds a write token, and the identity token it signs with. Check it in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
 
 ## Licence

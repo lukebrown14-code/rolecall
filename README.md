@@ -57,6 +57,27 @@ Plugin to `~/.local/bin/rolecall`; make sure `~/.local/bin` is on your `PATH`. R
 update (your Workspace and settings are kept). Set `ROLECALL_VERSION=v0.3.0` to pick a release or
 `ROLECALL_PREFIX=/usr/local` to install elsewhere.
 
+#### Verify a download
+
+From v0.8.0 each release carries a signed `checksums.txt`, a build provenance attestation and an
+SBOM (`<archive>.sbom.json`, what the archive contains). To check an archive you downloaded,
+either ask GitHub where it was built:
+
+```sh
+gh attestation verify rolecall_linux_amd64.tar.gz --repo lukebrown14-code/rolecall
+```
+
+or, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and the release's
+`checksums.txt` and `checksums.txt.sigstore.json` beside it, check the signature and then the
+checksum (on macOS, `shasum -a 256` in place of `sha256sum`):
+
+```sh
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/lukebrown14-code/rolecall/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+```
+
 Or download `rolecall_<os>_<arch>.tar.gz` from the [releases][releases] page, extract it, and keep
 the `rolecall` executable next to its `plugin` folder.
 

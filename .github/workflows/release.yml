@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # the identity cosign and the attestation sign with
+      attestations: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,6 +30,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # The tools GoReleaser calls to sign and to list contents, at exact versions.
+      - uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.4
+      - uses: anchore/sbom-action/download-syft@v0.24.4
+        with:
+          syft-version: v1.57.0
       - uses: goreleaser/goreleaser-action@v7
         with:
           # Exact, so a new GoReleaser release cannot change what ships.
@@ -35,3 +44,7 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Build provenance for every file checksums.txt lists: `gh attestation verify`.
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: dist/checksums.txt
