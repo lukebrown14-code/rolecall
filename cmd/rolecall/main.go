@@ -26,6 +26,7 @@ const usageErrorExitCode = 2
 var version = "dev"
 
 func main() {
+	restrictUmask()
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "init":
@@ -45,8 +46,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "doctor" {
 		flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
 		dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
+		fix := flags.Bool("fix", false, "Make every Workspace file and folder private (chmod go-rwx) before checking")
 		flags.Usage = func() {
-			_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall doctor [--dir PATH]\n\nChecks the Workspace, its privacy, and the tools rolecall uses.")
+			_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall doctor [--fix] [--dir PATH]\n\nChecks the Workspace, its privacy, and the tools rolecall uses.")
 			flags.PrintDefaults()
 		}
 		if err := flags.Parse(os.Args[2:]); errors.Is(err, flag.ErrHelp) {
@@ -54,7 +56,7 @@ func main() {
 		} else if err != nil {
 			os.Exit(usageErrorExitCode)
 		}
-		if err := runDoctor(*dir); err != nil {
+		if err := runDoctor(*dir, *fix); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -91,7 +93,7 @@ func usage() {
        rolecall init [--switch] [DIR]
                                  create a Workspace (default: ./rolecall); --switch
                                  makes DIR the default when config.toml names another
-       rolecall doctor [--dir PATH]
+       rolecall doctor [--fix] [--dir PATH]
                                  check the Workspace and the tools rolecall uses
        rolecall move [--dir PATH] [--force] [--application-id ID] FOLDER STATUS
                                  move an Application to a Status as the app does;
@@ -142,7 +144,7 @@ func printConfigWarnings(path string, warnings []config.Warning) {
 	}
 }
 
-func runDoctor(dir string) error {
+func runDoctor(dir string, fix bool) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -173,6 +175,15 @@ func runDoctor(dir string) error {
 		workspaceErr = fmt.Errorf("open Workspace: %w", err)
 		c.Workspace = ""
 	} else {
+		if fix {
+			fixed, err := doctor.Fix(c.Workspace)
+			if err != nil {
+				return fmt.Errorf("make Workspace private: %w", err)
+			}
+			if fixed > 0 {
+				fmt.Printf("FIXED: Made %d files and folders private (chmod go-rwx).\n", fixed)
+			}
+		}
 		warnings, err := doctor.Check(c.Workspace, doctor.GitHubVisibilityLookup)
 		if err != nil {
 			return fmt.Errorf("check Workspace permissions: %w", err)
