@@ -856,7 +856,7 @@ Documents state rules, Build and the Plugin are unchanged.
 ## v1.0: public
 | Area | Features |
 |---|---|
-| Onboarding | `rolecall init [DIR]` creates the Workspace and runs `git init` with no prompts; the app's first-run form asks for the Contact (spelling and paper size are fixed at AU and A4 for v1) · `rolecall doctor` (typst, pandoc, Python, fonts, harness) · plugin install guide per harness |
+| Onboarding | `rolecall init [DIR]` creates the Workspace and runs `git init` with no prompts; the app's first-run form asks for the Contact (spelling and paper size are fixed at AU and A4 for v1) · `rolecall doctor` (typst, pandoc, Python, fonts, harness, Workspace privacy; `--fix` runs `chmod go-rwx` on what it lists) · rolecall runs with umask `077`, so what it and the programs it starts create is private · plugin install guide per harness |
 | Profile | read-only Profile screen (screen 5; editing in 1.x) · `create-profile` skill (resume, LinkedIn export or guided questions → approved Profile) |
 | Settings | Settings screen (screen 6): Tracks, Search area, gates, follow-up days, downloads, editor, harness and plugin (the theme follows the terminal or ROLECALL_THEME, so no row) |
 | Documents | neutral default template + workspace brand override · two or three template choices (style packs AU/UK/US move to 1.x) |

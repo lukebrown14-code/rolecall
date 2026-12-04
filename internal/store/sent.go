@@ -227,8 +227,10 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 	return name, nil
 }
 
-// copyIfPresent copies a regular file byte for byte with its mode, returning its size; a
-// missing file or anything else (a symlink above all) is skipped.
+// copyIfPresent copies a regular file byte for byte with its Owner's permission bits,
+// returning its size; a missing file or anything else (a symlink above all) is skipped.
+// Group and other bits are dropped: a draft a Harness wrote under a loose umask is still
+// frozen private.
 func (s *Store) copyIfPresent(from, to string) (size int, copied bool, err error) {
 	info, err := os.Lstat(from)
 	if errors.Is(err, os.ErrNotExist) {
@@ -244,7 +246,7 @@ func (s *Store) copyIfPresent(from, to string) (size int, copied bool, err error
 	if err != nil {
 		return 0, false, err
 	}
-	if err := s.writePreservingMode(to, data, info.Mode().Perm()); err != nil {
+	if err := s.writePreservingMode(to, data, info.Mode().Perm()&^othersBits); err != nil {
 		return 0, false, err
 	}
 	return len(data), true, nil

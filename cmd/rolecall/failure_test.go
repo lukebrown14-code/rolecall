@@ -118,14 +118,14 @@ func TestRunNamesTheConfigFileForAMissingConfiguredWorkspace(t *testing.T) {
 
 func TestDoctorFailsForAMissingWorkspaceAndPassesForAnInitializedOne(t *testing.T) {
 	writeConfig(t, "")
-	if err := runDoctor(filepath.Join(t.TempDir(), "gone")); err == nil {
+	if err := runDoctor(filepath.Join(t.TempDir(), "gone"), false); err == nil {
 		t.Fatal("doctor should fail for a Workspace that does not exist")
 	}
 	workspace := filepath.Join(t.TempDir(), "ws")
 	if err := initCommand([]string{workspace}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := runDoctor(workspace); err != nil {
+	if err := runDoctor(workspace, false); err != nil {
 		t.Fatalf("doctor on a fresh Workspace: %v", err)
 	}
 }

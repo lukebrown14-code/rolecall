@@ -111,11 +111,68 @@ func TestCollapsePermissionsFoldsPerPathWarnings(t *testing.T) {
 		"git remote origin is public",
 	}
 	got := CollapsePermissions(in, "/w")
-	if len(got) != 2 || !strings.Contains(got[0], "3 files and folders") || !strings.Contains(got[0], "chmod -R go-rwx /w") || got[1] != in[3] {
+	if len(got) != 2 || !strings.Contains(got[0], "3 files and folders") || !strings.Contains(got[0], "rolecall doctor --fix") || !strings.Contains(got[0], "rolecall doctor --fix") || !strings.Contains(got[0], "chmod -R go-rwx /w") || got[1] != in[3] {
 		t.Fatalf("collapsed = %q", got)
 	}
 	// One path keeps its own, more precise line.
 	if one := CollapsePermissions(in[:1], "/w"); len(one) != 1 || one[0] != in[0] {
 		t.Fatalf("single warning changed: %q", one)
+	}
+}
+
+// Fix tightens exactly what Check reports, so Check is quiet after it. A hidden folder
+// (git's) and a symlink's target are left as they were.
+func TestFixMakesTheWorkspacePrivate(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "jobs", "role")
+	hidden := filepath.Join(root, ".git")
+	for _, dir := range []string{folder, hidden} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(folder, "resume.md")
+	gitFile := filepath.Join(hidden, "config")
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	for _, path := range []string{file, gitFile, outside} {
+		if err := os.WriteFile(path, []byte("fictional"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(folder, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{root, filepath.Join(root, "jobs"), folder} {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Execute-only for the group stays an exec bit for the Owner: Fix removes group and
+	// other bits and nothing else.
+	script := filepath.Join(folder, "run.sh")
+	if err := os.WriteFile(script, nil, 0o751); err != nil {
+		t.Fatal(err)
+	}
+
+	fixed, err := Fix(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed != 5 {
+		t.Errorf("Fix fixed %d paths, want 5 (3 folders, 2 files)", fixed)
+	}
+	for path, want := range map[string]os.FileMode{
+		root: 0o700, folder: 0o700, file: 0o600, script: 0o700, gitFile: 0o644, outside: 0o644,
+	} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s mode = %04o, want %04o", path, got, want)
+		}
+	}
+	if warnings, err := Check(root, nil); err != nil || len(warnings) != 0 {
+		t.Errorf("Check after Fix = %v, %v; want none", warnings, err)
 	}
 }

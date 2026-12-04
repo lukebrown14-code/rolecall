@@ -451,3 +451,61 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 		}
 	}
 }
+
+// rolecall runs with a private umask, so what it creates through other programs is
+// private too: here the repository `git init` makes, under a login shell's usual 022.
+func TestCLIInitMakesThePrivateGitRepoUnderALooseUmask(t *testing.T) {
+	binary := buildRolecall(t)
+	workspace := filepath.Join(t.TempDir(), "private")
+	cmd := exec.Command("sh", "-c", `umask 022 && exec "$0" init "$1"`, binary, workspace)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("init failed: %s %v", out, err)
+	}
+	for path, want := range map[string]os.FileMode{".git": 0o700, ".git/objects": 0o700, ".git/config": 0o600, ".git/HEAD": 0o600} {
+		info, err := os.Stat(filepath.Join(workspace, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s mode = %04o, want %04o", path, got, want)
+		}
+	}
+}
+
+// doctor --fix applies the fix doctor suggests, says how much it changed, and the
+// next doctor finds nothing to warn about.
+func TestCLIDoctorFixMakesTheWorkspacePrivate(t *testing.T) {
+	binary := buildRolecall(t)
+	workspace := filepath.Join(t.TempDir(), "ws")
+	home := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(binary, args...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	if out := run("init", workspace); !strings.Contains(out, workspace) {
+		t.Fatalf("init: %s", out)
+	}
+	loose := filepath.Join(workspace, "jobs", "copied")
+	if err := os.Mkdir(loose, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(loose, "resume.md"), []byte("fictional"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{loose, filepath.Join(loose, "resume.md")} {
+		if err := os.Chmod(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if out := run("doctor", "--fix"); !strings.Contains(out, "Made 2 files and folders private") || strings.Contains(out, "not private") {
+		t.Errorf("doctor --fix output:\n%s", out)
+	}
+	if out := run("doctor"); !strings.Contains(out, "Workspace permissions are private.") {
+		t.Errorf("doctor after --fix still warns:\n%s", out)
+	}
+}
