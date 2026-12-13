@@ -257,6 +257,11 @@ Rolecall has no telemetry, server, account or sync. Your data stays in your loca
 it private. When your Harness works on your Profile, CV or job text, it sends that content to your
 AI provider. See [ADR-0005](docs/adr/0005-owner-data-never-leaves-the-workspace.md).
 
+The Workspace is yours alone on this machine: folders `0700`, files `0600`. Rolecall runs with a
+private umask, so the Editor, git, the build and a Harness started from the app keep that. A Harness
+you start yourself writes with your shell's umask; `rolecall doctor` lists anything left readable by
+other users, and `rolecall doctor --fix` makes it private.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The Workspace file contract is [SCHEMA.md](SCHEMA.md), and

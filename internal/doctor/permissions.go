@@ -34,33 +34,12 @@ const (
 // rolecall's private-file defaults. Symlinks are not followed.
 func Check(root string, lookup VisibilityLookup) ([]string, error) {
 	var warnings []string
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	err := walkLoose(root, func(path string, mode os.FileMode, isDir bool) error {
+		kind, fix := "file", "600"
+		if isDir {
+			kind, fix = "directory", "700"
 		}
-		// Hidden directories are not Workspace data. .git alone holds thousands of files
-		// whose modes git manages, and the chmod advice for them would be wrong.
-		if path != root && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") {
-			return fs.SkipDir
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		var limit os.FileMode
-		var kind, fix string
-		switch {
-		case info.IsDir():
-			limit, kind, fix = 0o700, "directory", "700"
-		case info.Mode().IsRegular():
-			limit, kind, fix = 0o600, "file", "600"
-		default:
-			return nil
-		}
-		mode := info.Mode().Perm()
-		if mode&^limit != 0 {
-			warnings = append(warnings, fmt.Sprintf("%s (%s): permissions %04o; fix with chmod %s %s", path, kind, mode, fix, shellQuote(path)))
-		}
+		warnings = append(warnings, fmt.Sprintf("%s (%s): permissions %04o; fix with chmod %s %s", path, kind, mode, fix, shellQuote(path)))
 		return nil
 	})
 	if err != nil {
@@ -71,6 +50,50 @@ func Check(root string, lookup VisibilityLookup) ([]string, error) {
 		return warnings, err
 	}
 	return append(warnings, remoteWarnings...), nil
+}
+
+// Fix removes the group and other permission bits from every path Check would warn
+// about, as `chmod go-rwx` does, and returns how many it changed. The Owner's own bits
+// are kept. Hidden folders and symlinks are left alone, as Check leaves them.
+func Fix(root string) (int, error) {
+	fixed := 0
+	err := walkLoose(root, func(path string, mode os.FileMode, _ bool) error {
+		if err := os.Chmod(path, mode&^othersBits); err != nil {
+			return err
+		}
+		fixed++
+		return nil
+	})
+	return fixed, err
+}
+
+// othersBits are the group and other permission bits: none belong in a Workspace.
+const othersBits os.FileMode = 0o077
+
+// walkLoose calls loose for each folder and regular file under root (root included)
+// whose permission has a group or other bit. Hidden folders are skipped: they are not
+// Workspace data. .git alone holds thousands of files whose modes git manages. Symlinks
+// and other special files are not followed or reported.
+func walkLoose(root string, loose func(path string, mode os.FileMode, isDir bool) error) error {
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path != root && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") {
+			return fs.SkipDir
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() && !info.Mode().IsRegular() {
+			return nil
+		}
+		if mode := info.Mode().Perm(); mode&othersBits != 0 {
+			return loose(path, mode, info.IsDir())
+		}
+		return nil
+	})
 }
 
 // permissionMarker is what every per-path permission warning from Check contains.
@@ -96,7 +119,7 @@ func CollapsePermissions(warnings []string, root string) []string {
 	if count < minCollapsed {
 		return warnings
 	}
-	summary := fmt.Sprintf("%d files and folders in the Workspace are not private (open to other users); fix them all with chmod -R go-rwx %s", count, shellQuote(root))
+	summary := fmt.Sprintf("%d files and folders in the Workspace are not private (open to other users); fix them all with rolecall doctor --fix (or chmod -R go-rwx %s)", count, shellQuote(root))
 	return append([]string{summary}, out...)
 }
 

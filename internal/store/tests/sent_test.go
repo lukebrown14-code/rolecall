@@ -163,7 +163,7 @@ func TestRecordSentRenameFailureLeavesNothing(t *testing.T) {
 }
 
 // A symlinked doc or PDF is not the harness's file: it is not copied, while regular
-// files are, byte for byte with their mode.
+// files are, byte for byte with their Owner's permission bits.
 func TestRecordSentSkipsSymlinks(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "resume", "out/Owner Resume Role.pdf": "%PDF"})
 	secret := filepath.Join(t.TempDir(), "secret.txt")
@@ -187,8 +187,8 @@ func TestRecordSentSkipsSymlinks(t *testing.T) {
 		t.Fatalf("sent/ = %v, want %v", got, want)
 	}
 	info, err := os.Stat(filepath.Join(folder, "sent", "resume.md"))
-	if err != nil || info.Mode().Perm() != 0o640 {
-		t.Fatalf("sent/resume.md mode = %v, %v; want 0640", info, err)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("sent/resume.md mode = %v, %v; want 0600 (0640 less the group bits)", info, err)
 	}
 }
 
@@ -211,6 +211,30 @@ func TestRecordSentIsPrivate(t *testing.T) {
 	}
 	if len(warnings) > 0 {
 		t.Fatalf("doctor warns after Applied: %v", warnings)
+	}
+}
+
+// A draft the Harness wrote under a loose umask (0644) is still frozen private: sent/ is
+// the Owner's record of what an employer saw, not a mirror of the draft's permissions.
+func TestRecordSentTightensLooseDrafts(t *testing.T) {
+	root, folder := sentWorkspace(t, copyMap(readyFiles))
+	for name := range readyFiles {
+		if err := os.Chmod(filepath.Join(folder, name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, _ := store.Open(root)
+	if err := s.RecordSent(folder); err != nil {
+		t.Fatal(err)
+	}
+	for name := range readyFiles {
+		info, err := os.Stat(filepath.Join(folder, "sent", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf("sent/%s mode = %04o, want 0600", name, got)
+		}
 	}
 }
 
