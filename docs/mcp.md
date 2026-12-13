@@ -20,6 +20,20 @@ The server serves one Workspace per process and holds no state between calls: ev
 re-reads the files it needs, so the Desktop app, the Lite TUI and the Owner's Editor can
 change the Workspace while it runs.
 
+## Opening the Harness
+
+`h` (ADR-0011) opens the Harness in the Workspace. The Lite TUI runs it in its own terminal. The
+Desktop app has an Open Harness button, which starts a new terminal window:
+
+1. The `terminal` command in `config.toml`, when set. It is optional and empty by default.
+2. Otherwise `xdg-terminal-exec` when it is installed, or Terminal on macOS.
+3. When no terminal is found, or it fails to start, Rolecall copies a command that changes to
+   the Workspace and runs the Harness, and says that it did.
+
+The button runs only the `harness` command from the Owner's `config.toml`. The request carries
+no command, path or Application, and needs the same token as every other state-changing
+request (ADR-0012). While no Harness is set, the button offers to connect one.
+
 ## Conventions
 
 - **Application id** is the folder's path relative to `jobs/` (`swe/acme-backend-engineer-2026-12-12`).
