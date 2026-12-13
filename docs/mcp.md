@@ -1,0 +1,112 @@
+# MCP server contract (draft)
+
+Status: proposed with ADR-0011. Names and shapes may change until the first release that
+ships `rolecall mcp`; after that, a breaking change needs a major version.
+
+## Running it
+
+```sh
+rolecall mcp                 # Workspace from config.toml, as the TUI finds it
+rolecall mcp --dir PATH      # or an explicit Workspace
+```
+
+Transport is stdio only; the MCP client starts the server as a child process. Claude Code:
+
+```sh
+claude mcp add rolecall -- rolecall mcp
+```
+
+The server serves one Workspace per process and holds no state between calls: every call
+re-reads the files it needs, so the Desktop app, the Lite TUI and the Owner's Editor can
+change the Workspace while it runs.
+
+## Conventions
+
+- **Application id** is the folder's path relative to `jobs/` (`swe/acme-backend-engineer-2026-12-12`).
+  It is an identifier only (SCHEMA.md, Folder name).
+- **Keys** use SCHEMA.md's `meta.yml` names and types. Enums are validated against SCHEMA.md.
+- **Annotations.** Read tools are `readOnlyHint`. Tools that write only agent-owned files are
+  `idempotentHint` where repeat calls give the same result. Tools that append a Status or
+  dismiss are `destructiveHint`, so the client asks the Owner first.
+- **Errors** are tool results with `isError: true` and a stable `code`
+  (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
+  message that names paths, never file contents (ADR-0005).
+- **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
+  anything outside it with `refused`; a skill cannot write a key it is not allowed to.
+
+## Tools
+
+### Read
+
+| Tool | Input | Output |
+|---|---|---|
+| `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text) | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag |
+| `get_application` | `id` | all `meta.yml` keys, `status_log`, which Documents are Written and Built, which Inputs exist |
+| `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
+| `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
+| `check_workspace` | — | what `check-jobs.py` reports today |
+
+### Search (find-jobs, capture-job)
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | |
+| `run_sweep` | `track?`, `source?`, `all_locations?` | candidates: title, company, url, track, signals, rule verdict | also writes `jobs/sweep-candidates.md` for the front ends |
+| `capture_lead` | title, company, track, url, `jd_markdown`, `jd_completeness`, optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id | creates the folder and its first `Lead` entry; refuses a likely duplicate or a Lead a Search rule rules out |
+| `check_rules` | `include_drafts?` | Applications a Search rule would dismiss, with reason | dry run only |
+| `apply_rules` | `ids` (from a `check_rules` result) | dismissed ids | `destructiveHint`; appends `Dismissed` with `filter_reason` |
+
+### Rank (assess-fit)
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | — | writes `fit` and `fit.md`; refuses an empty `jd.md` |
+| `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file |
+
+Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
+server keeps no ranking of its own beyond Fit.
+
+### Write (prepare-documents, draft-follow-up, interview-prep, answer-questions)
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
+| `build_documents` | `id` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does) |
+| `write_cv` / `build_cv` | `name`, `markdown` / `name`, `headline?` | — / PDFs | CVs, no Status |
+| `profile_drift` | `id?` | facts in Documents not found in the Profile | |
+
+### Status
+
+| Tool | Input | Notes |
+|---|---|---|
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents unless `force` |
+
+## Resources
+
+| URI | Content |
+|---|---|
+| `rolecall://profile` | the Profile files, read-only |
+| `rolecall://profile/form-answers` | `form-answers.yml` |
+| `rolecall://writing-rules` | the Plugin's writing rules |
+| `rolecall://settings` | Tracks, search area, Search rules (from `workspace.json`) |
+
+Profile writes (create-profile) stay with the Owner and their Editor in the first stage; a
+`write_profile_file` tool is added only if create-profile needs it.
+
+## Migration
+
+Each stage ships on its own; skills switch from a script to a tool in the same PR that adds
+the tool, and a script is deleted once no skill calls it.
+
+| Stage | Tools | Replaces | Go code needed |
+|---|---|---|---|
+| 1 | read tools, `capture_lead`, `update_application`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` | mostly exists in `internal/store` |
+| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources | `rules.py`, `drift.py`, `form-answers.py`, `followup.py` | rules partly in store (`search_rules.go`) |
+| 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
+| 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |
+| — | not tools | `import_csv.py`, `migrate.py`, `sync-github.py` | become `rolecall import` / `rolecall migrate`, or stay as Owner-run scripts |
+
+## Open questions
+
+- Should skills also be served as MCP prompts, so clients without Agent Skills get them?
+- Does `run_sweep` return all candidates, or page them for large Sweeps?
