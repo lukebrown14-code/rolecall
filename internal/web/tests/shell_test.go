@@ -107,12 +107,12 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 }
 
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
-// The screens still to be built say so.
+// The screens still to be built say so; the built ones have their own tests.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
 	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all"}
 	for _, s := range screens {
-		if s.name == "Stats" { // built: internal/web/stats.go
+		if s.name == "Stats" || s.name == "Settings" {
 			continue
 		}
 		page := r.page(s.path)

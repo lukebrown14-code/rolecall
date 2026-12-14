@@ -530,7 +530,10 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		}
 		// An open list's own link is empty: the address it is on, filters and all.
 		current := regexp.MustCompile(`href="(?:` + r.base + s.path + `)?" aria-current="page"`)
-		if strings.Count(page, `aria-current="page"`) != 1 || !current.MatchString(page) {
+		// The masthead marks the screen; the Settings directory marks its group too, so
+		// count within the masthead and More panel only.
+		nav := between(t, page, "<header", "<main")
+		if strings.Count(nav, `aria-current="page"`) != 1 || !current.MatchString(nav) {
 			t.Errorf("%s: the nav does not mark only this screen as current", s.name)
 		}
 		for _, other := range screens {

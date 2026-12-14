@@ -50,9 +50,14 @@ func (p page) DueCount() int { return p.DueToday }
 
 // render writes one full page.
 func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data any) {
+	// The last undoable change, shared across tabs; nil keeps the slot hidden.
+	var undo *undoAction
+	if a.undoLog != nil {
+		undo = a.undoLog.current()
+	}
 	draw(w, t, "layout.html", page{
 		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
-		Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
+		Undo: undo, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		DueToday: a.dueToday(), hrefs: a.mastheadLinks(s),
 	})
 }
