@@ -137,8 +137,6 @@ func sentPlanOf(company string, a store.Application) sentPlan {
 	return p
 }
 
-var documentLabels = map[string]string{store.AttachedResume: "Resume", store.AttachedCoverLetter: "Cover letter"}
-
 // appointmentInput asks what becomes of a booked next step. Nothing is preselected.
 type appointmentInput struct {
 	Label, Seen, Plan string

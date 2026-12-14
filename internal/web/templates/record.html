@@ -16,11 +16,13 @@
 <div class="caps"><i class="dot"></i>{{.Status}} <span class="muted">/</span> {{.Track}}</div>
 <h1>{{.Company}}</h1>
 <h2>{{.Title}}</h2>
+{{- block "record-facts" .}}
 {{- if or .Ad .Note}}
 <div class="lede-facts">
 {{- with .Ad}}<a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer">Job ad</a>{{end}}
 {{- with .Note}} <span>{{.}}</span>{{end -}}
 </div>
+{{- end}}
 {{- end}}
 </section>
 <div class="lede-actions">
@@ -32,7 +34,9 @@
 <section class="rail rail-stacked" aria-label="Application tools">
 <div class="rail-block rail-first">
 <h3>{{.Timing.Heading}}</h3>
+{{- block "record-date" .}}
 <p class="record-date"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}</p>
+{{- end}}
 {{- with .Timing.Facts}}
 <dl class="record-facts">
 {{- range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end -}}

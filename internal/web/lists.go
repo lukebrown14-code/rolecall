@@ -132,6 +132,7 @@ func (s *listSpec) view(value string) viewChoice {
 type listState struct {
 	view, track, sort, text string
 	app                     string // an Application id
+	tab                     string // the record's reading tab, "" for the first
 	auto                    bool   // app was not picked by the Owner
 	from                    string // Search all: the screen to go back to
 }
@@ -147,6 +148,7 @@ func (s *listSpec) readState(q url.Values) listState {
 	if t := q.Get(paramTrack); strings.HasPrefix(t, trackPrefix) {
 		st.track = t
 	}
+	st.tab = readTab(q.Get(paramTab))
 	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
 		st.sort = s.sorts(v)[i].value
 	}
@@ -171,6 +173,7 @@ func (st listState) query() string {
 	set(paramSort, st.sort)
 	set(paramText, st.text)
 	set(paramApp, st.app)
+	set(paramTab, st.tab)
 	set(paramFrom, st.from)
 	if st.auto && st.app != "" {
 		q.Set(paramList, "1")
@@ -227,10 +230,19 @@ func (a *app) href(s screen) string {
 	return a.path(s.Path)
 }
 
+// listTemplates is everything a list screen draws. The Add dialog redraws the list too, so
+// both use the one set.
+func (a *app) listTemplates() *template.Template {
+	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
+		"templates/detail.html", "templates/empty.html", "templates/add.html",
+		"templates/move-dialog.html")
+}
+
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
-	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/add.html", "templates/move-dialog.html")
+	t := a.listTemplates()
+	a.detailRoutes(r, t)
 	a.moveRoutes(r, t)
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
@@ -318,7 +330,7 @@ type headView struct {
 	Back              *link
 	Search            searchField
 	View, Track, Sort selectBox
-	Chosen, From      string
+	Chosen, From, Tab string
 	Focus             bool // put the cursor in the search when the page opens
 }
 
@@ -434,6 +446,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if chosen != nil {
 		data.Name = name(state.app, *chosen)
 		data.Pane = a.record(*chosen, env)
+		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state)
 	} else {
 		data.Pane = recordView{Empty: data.Empty}
 	}
@@ -482,6 +495,7 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		Heading: spec.screen.Name,
 		Chosen:  state.app,
 		From:    state.from,
+		Tab:     state.tab,
 		Search:  searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
 		View:    selectBox{ID: "view", Name: paramView, Label: "View", Bare: true, Selected: v.value},
 		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Bare: true, Selected: state.track,
@@ -558,56 +572,4 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 		f.Notes = append(f.Notes, plural(complete, "complete set", "complete sets"))
 	}
 	return f
-}
-
-// emptyList says why a list shows nothing and where to go.
-func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.Index, apps []store.Application, q core.Query, found listing) *emptyState {
-	filtered := state.text != "" || state.track != ""
-	if len(apps) == 0 {
-		return &emptyState{Heading: "No applications yet", Text: "Run rolecall in a terminal to add your first role."}
-	}
-	if !filtered {
-		switch {
-		case spec == todayList && len(found.expired) > 0 && v.kind == 0:
-			return &emptyState{Heading: "No upcoming tasks", Text: "Open Expired deadlines to review past closing dates."}
-		case spec == todayList:
-			return &emptyState{Heading: "You’re up to date", Text: "No follow-ups, deadlines or appointments in the next seven days.",
-				Actions: []link{{Label: "Browse leads →", Href: a.href(leadsScreen)}}}
-		}
-	}
-	e := &emptyState{Heading: "No matching applications", Text: "Try another company, title or Track."}
-	if !filtered {
-		e = &emptyState{Heading: "Nothing in " + v.label, Text: "Choose another view."}
-	} else {
-		cleared := state
-		cleared.track, cleared.text, cleared.app, cleared.auto = "", "", "", false
-		e.Actions = append(e.Actions, link{Label: "Clear filters", Href: a.address(spec.screen, cleared)})
-	}
-	if spec == searchList {
-		return e
-	}
-	// Where else the filters find something: another view here, then anywhere at all.
-	if spec.list != "" {
-		q.Screen, q.View = spec.list, v.view
-		for _, m := range x.Elsewhere(q) {
-			if m.Screen != spec.list {
-				continue
-			}
-			for _, c := range spec.views {
-				if c.view == m.View {
-					there := state
-					there.view, there.sort, there.app, there.auto = c.value, "", "", false
-					e.Actions = append(e.Actions, link{Label: strconv.Itoa(m.Count) + " in " + c.label, Href: a.address(spec.screen, there)})
-				}
-			}
-		}
-	}
-	if filtered {
-		search := listState{text: state.text}
-		if spec != todayList {
-			search.from = spec.key
-		}
-		e.Actions = append(e.Actions, link{Label: "Search all applications", Href: a.address(searchScreen, search)})
-	}
-	return e
 }

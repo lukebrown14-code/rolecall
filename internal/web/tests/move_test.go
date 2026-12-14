@@ -28,15 +28,15 @@ type mover struct {
 	token  string
 }
 
-// record is one Application the tests start with: its folder under jobs/SWE, its Status
+// moveRecord is one Application the tests start with: its folder under jobs/SWE, its Status
 // and any other meta.yml lines.
-type record struct {
+type moveRecord struct {
 	slug, company, status string
 	lines                 []string
 	files                 []string // made under the folder, each holding its own path
 }
 
-func moveStart(t *testing.T, records ...record) *mover {
+func moveStart(t *testing.T, records ...moveRecord) *mover {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
@@ -200,9 +200,9 @@ var readyFiles = []string{"out/Ada Resume Role.pdf", "out/Ada Role Cover Letter.
 
 func TestRecordOffersItsActions(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "lead", company: "Acme", status: "Lead"},
-		record{slug: "applied", company: "Globex", status: "Applied"},
-		record{slug: "offer", company: "Initech", status: "Offer"})
+		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
+		moveRecord{slug: "applied", company: "Globex", status: "Applied"},
+		moveRecord{slug: "offer", company: "Initech", status: "Offer"})
 	for _, c := range []struct {
 		page                    string
 		dismiss, followUp, move bool
@@ -227,10 +227,10 @@ func TestRecordOffersItsActions(t *testing.T) {
 
 func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "draft", company: "Acme", status: "Draft", files: []string{"attached/resume/Ada.pdf"}},
-		record{slug: "ready", company: "Hooli", status: "Draft", files: readyFiles},
-		record{slug: "applied", company: "Globex", status: "Applied"},
-		record{slug: "kept", company: "Initech", status: "Rejected", lines: []string{"close_reason: salary"}, files: []string{"sent/resume.md"}})
+		moveRecord{slug: "draft", company: "Acme", status: "Draft", files: []string{"attached/resume/Ada.pdf"}},
+		moveRecord{slug: "ready", company: "Hooli", status: "Draft", files: readyFiles},
+		moveRecord{slug: "applied", company: "Globex", status: "Applied"},
+		moveRecord{slug: "kept", company: "Initech", status: "Rejected", lines: []string{"close_reason: salary"}, files: []string{"sent/resume.md"}})
 	before := m.meta("draft")
 
 	page := m.get("/move?app=SWE%2Fdraft")
@@ -270,7 +270,7 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 }
 
 func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
-	m := moveStart(t, record{slug: "draft", company: "Acme", status: "Draft", files: []string{"resume.md", "jd.md", "attached/resume/Ada.pdf"}})
+	m := moveStart(t, moveRecord{slug: "draft", company: "Acme", status: "Draft", files: []string{"resume.md", "jd.md", "attached/resume/Ada.pdf"}})
 
 	page := m.move("draft", "Applied", "application_id", "REQ-42")
 	says(t, page, "Documents are not Ready (Resume PDF and Cover Letter PDF not built)", "Tick the box", `value="REQ-42"`, `id="move-to-Applied"`)
@@ -298,7 +298,7 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 }
 
 func TestMoveToAppliedKeepsAnEarlierSentCopy(t *testing.T) {
-	m := moveStart(t, record{slug: "ready", company: "Hooli", status: "Draft",
+	m := moveStart(t, moveRecord{slug: "ready", company: "Hooli", status: "Draft",
 		files: append([]string{"sent/old.txt"}, readyFiles...)})
 
 	page := m.move("ready", "Applied", "application_id", "REQ-1")
@@ -313,7 +313,7 @@ func TestMoveToAppliedKeepsAnEarlierSentCopy(t *testing.T) {
 }
 
 func TestMoveRecordsAndUndoesACloseReason(t *testing.T) {
-	m := moveStart(t, record{slug: "applied", company: "Globex", status: "Applied"})
+	m := moveStart(t, moveRecord{slug: "applied", company: "Globex", status: "Applied"})
 
 	page := m.move("applied", "Rejected", "close_reason", "after-screen")
 	says(t, page, "Globex · Moved to Rejected")
@@ -333,10 +333,10 @@ func TestMoveRecordsAndUndoesACloseReason(t *testing.T) {
 
 func TestMoveRefusals(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "applied", company: "Globex", status: "Applied"},
-		record{slug: "lead", company: "Acme", status: "Lead"},
-		record{slug: "gone", company: "Vandelay", status: "Lead"},
-		record{slug: "broken", company: "Umbrella", status: "Lead"})
+		moveRecord{slug: "applied", company: "Globex", status: "Applied"},
+		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
+		moveRecord{slug: "gone", company: "Vandelay", status: "Lead"},
+		moveRecord{slug: "broken", company: "Umbrella", status: "Lead"})
 	applied := m.meta("applied")
 
 	says(t, m.move("applied", "Dismissed"), "Only Leads and Drafts can be dismissed")
@@ -368,8 +368,8 @@ func TestMoveRefusals(t *testing.T) {
 
 func TestMoveNeedsThePageToken(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "lead", company: "Acme", status: "Lead"},
-		record{slug: "applied", company: "Globex", status: "Applied"})
+		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
+		moveRecord{slug: "applied", company: "Globex", status: "Applied"})
 	lead, applied := m.meta("lead"), m.meta("applied")
 	for target, values := range map[string]url.Values{
 		"/move":             form("lead", "to", "Draft"),
@@ -391,7 +391,7 @@ func TestMoveNeedsThePageToken(t *testing.T) {
 }
 
 func TestMoveStillHappensWhenTheStatusChangedUnderTheDialog(t *testing.T) {
-	m := moveStart(t, record{slug: "lead", company: "Acme", status: "Lead"})
+	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead"})
 	m.get("/move?app=SWE%2Flead&to=Draft")
 	put(t, filepath.Join(m.folder("lead"), "meta.yml"), m.meta("lead")+"  - {status: Interviewing, at: 2026-10-03T00:00:00Z}\n")
 	says(t, m.move("lead", "Draft"), "Moved to Draft")
@@ -402,9 +402,9 @@ func TestMoveStillHappensWhenTheStatusChangedUnderTheDialog(t *testing.T) {
 
 func TestADoubleSubmitWritesOnce(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "move", company: "Acme", status: "Draft", files: readyFiles},
-		record{slug: "dismiss", company: "Globex", status: "Lead"},
-		record{slug: "follow", company: "Initech", status: "Applied"})
+		moveRecord{slug: "move", company: "Acme", status: "Draft", files: readyFiles},
+		moveRecord{slug: "dismiss", company: "Globex", status: "Lead"},
+		moveRecord{slug: "follow", company: "Initech", status: "Applied"})
 
 	twice := func(target string, values url.Values) (pages []string) {
 		var wg sync.WaitGroup
@@ -456,8 +456,8 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 
 func TestFollowUpAndDismissAreUndone(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "applied", company: "Globex", status: "Applied", lines: []string{"followed_up: 2026-10-05"}},
-		record{slug: "lead", company: "Acme", status: "Lead"})
+		moveRecord{slug: "applied", company: "Globex", status: "Applied", lines: []string{"followed_up: 2026-10-05"}},
+		moveRecord{slug: "lead", company: "Acme", status: "Lead"})
 
 	page := m.postFrom("/today", "/move/followed-up", form("applied"))
 	says(t, page, "Globex · Follow-up recorded · All follow-ups recorded", "Undo last change<small>Globex · Follow-up recorded")
@@ -479,8 +479,8 @@ func TestFollowUpAndDismissAreUndone(t *testing.T) {
 
 func TestUndoRefusesAStaleButton(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "one", company: "Acme", status: "Lead"},
-		record{slug: "two", company: "Globex", status: "Lead"})
+		moveRecord{slug: "one", company: "Acme", status: "Lead"},
+		moveRecord{slug: "two", company: "Globex", status: "Lead"})
 	first := m.post("/move/dismiss", form("one"))
 	second := m.post("/move/dismiss", form("two"))
 	says(t, m.undo(first), "no longer the last one")
@@ -495,10 +495,10 @@ func TestUndoRefusesAStaleButton(t *testing.T) {
 
 func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "moved", company: "Acme", status: "Lead"},
-		record{slug: "noted", company: "Globex", status: "Lead"},
-		record{slug: "broken", company: "Initech", status: "Lead"},
-		record{slug: "followed", company: "Hooli", status: "Applied"})
+		moveRecord{slug: "moved", company: "Acme", status: "Lead"},
+		moveRecord{slug: "noted", company: "Globex", status: "Lead"},
+		moveRecord{slug: "broken", company: "Initech", status: "Lead"},
+		moveRecord{slug: "followed", company: "Hooli", status: "Applied"})
 	edit := func(slug, old, new string) {
 		put(t, filepath.Join(m.folder(slug), "meta.yml"), strings.Replace(m.meta(slug), old, new, 1))
 	}
@@ -538,7 +538,7 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 func TestMoveAsksAboutAnAppointment(t *testing.T) {
 	const booked = `next_step: {at: 2026-12-03T10:30, what: "Phone screen"}`
 	start := func() *mover {
-		return moveStart(t, record{slug: "role", company: "Relay", status: "Interviewing", lines: []string{booked}})
+		return moveStart(t, moveRecord{slug: "role", company: "Relay", status: "Interviewing", lines: []string{booked}})
 	}
 	const seen = "2026-12-03T10:30 Phone screen"
 
@@ -583,7 +583,7 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 }
 
 func TestDismissAsksWhenAnAppointmentIsBooked(t *testing.T) {
-	m := moveStart(t, record{slug: "lead", company: "Acme", status: "Lead", lines: []string{"next_step: {at: 2026-12-03}"}})
+	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead", lines: []string{"next_step: {at: 2026-12-03}"}})
 	w := m.request("/move/dismiss", "", m.token, form("lead"))
 	if w.Header().Get("HX-Retarget") != "#dialog-body" || w.Header().Get("HX-Reswap") != "innerHTML" {
 		t.Errorf("the dialog is not sent to the dialog: %v", w.Header())
@@ -597,10 +597,10 @@ var selected = regexp.MustCompile(`id="record-body"[^>]*?data-rolecall-app="([^"
 
 func TestAChangeChoosesTheNextRow(t *testing.T) {
 	m := moveStart(t,
-		record{slug: "a", company: "Alpha Co", status: "Lead"},
-		record{slug: "b", company: "Beta Co", status: "Lead"},
-		record{slug: "c", company: "Gamma Co", status: "Lead"},
-		record{slug: "other", company: "Zorg", status: "Lead", lines: []string{"fit: Poor"}})
+		moveRecord{slug: "a", company: "Alpha Co", status: "Lead"},
+		moveRecord{slug: "b", company: "Beta Co", status: "Lead"},
+		moveRecord{slug: "c", company: "Gamma Co", status: "Lead"},
+		moveRecord{slug: "other", company: "Zorg", status: "Lead", lines: []string{"fit: Poor"}})
 
 	next := func(page, want string) {
 		t.Helper()

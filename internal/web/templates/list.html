@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">
 <link rel="stylesheet" href="{{path "/static/screens/move.css"}}">
 <script src="{{path "/static/screens/lists.js"}}" defer></script>
+<link rel="stylesheet" href="{{path "/static/screens/detail.css"}}">
+<script src="{{path "/static/screens/detail.js"}}" defer></script>
 {{- end}}
 
 {{- define "queue-head"}}
@@ -46,6 +48,7 @@
 {{- template "select" .Sort}}
 <input type="hidden" name="app" id="chosen" value="{{.Chosen}}">
 {{- if $.Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}
+{{- with .Tab}}<input type="hidden" name="tab" value="{{.}}">{{end}}
 </div>
 {{- end}}
 {{- end}}

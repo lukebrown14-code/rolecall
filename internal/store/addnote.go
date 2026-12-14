@@ -1,0 +1,119 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// The Desktop app's writes to notes.md. Each says which text it was made against, and is
+// refused when the file holds another by now, so it never writes over what someone else
+// wrote.
+
+const notesFile = "notes.md"
+
+// ErrNotesChanged reports a notes.md that is not the one the caller read.
+var ErrNotesChanged = errors.New("notes.md changed since it was read")
+
+// Notes is notes.md as the Owner wrote it, and the revision that names it. A missing file
+// is no notes and the revision "". It is read as it is, so AddNote can keep every byte.
+type Notes struct {
+	data []byte
+	has  bool
+}
+
+// Revision names this text of notes.md.
+func (n Notes) Revision() string {
+	if !n.has {
+		return ""
+	}
+	sum := sha256.Sum256(n.data)
+	return hex.EncodeToString(sum[:])
+}
+
+// ReadNotes reads notes.md of the Application in folder, never through a link.
+func (s *Store) ReadNotes(folder string) (Notes, error) {
+	if err := s.application(folder); err != nil {
+		return Notes{}, err
+	}
+	b, err := readRegular(filepath.Join(folder, notesFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return Notes{}, nil
+	}
+	if err != nil {
+		return Notes{}, err
+	}
+	return Notes{data: b, has: true}, nil
+}
+
+// AddNote adds a note, under a "## " heading, to the end of notes.md, so every byte already
+// there stays as it is and apart from it. was is
+// the Revision the caller showed: a file that holds anything else is ErrNotesChanged and is
+// left alone. before is the file as it was, and now the Revision written, both for
+// PutNotesBack.
+func (s *Store) AddNote(folder, heading, note, was string) (before Notes, now string, err error) {
+	if err := s.applicationRecord(folder); err != nil {
+		return Notes{}, "", err
+	}
+	text := "## " + heading + "\n\n" + strings.TrimSpace(strings.ReplaceAll(note, "\r\n", "\n")) + "\n"
+	s.metaMu.Lock()
+	defer s.metaMu.Unlock()
+	before, err = s.ReadNotes(folder)
+	if err != nil {
+		return Notes{}, "", err
+	}
+	if before.Revision() != was {
+		return Notes{}, "", ErrNotesChanged
+	}
+	if old := string(before.data); old != "" {
+		// A blank line between, whatever the file ends with.
+		ends := len(old) - len(strings.TrimRight(old, "\n"))
+		text = old + strings.Repeat("\n", max(0, len("\n\n")-ends)) + text
+	}
+	after := Notes{data: []byte(text), has: true}
+	if err := s.writeNotes(folder, after, was); err != nil {
+		return Notes{}, "", err
+	}
+	return before, after.Revision(), nil
+}
+
+// PutNotesBack undoes an AddNote: notes.md goes back to before, unless it no longer holds
+// the Revision that AddNote wrote.
+func (s *Store) PutNotesBack(folder string, before Notes, wrote string) error {
+	if err := s.applicationRecord(folder); err != nil {
+		return err
+	}
+	s.metaMu.Lock()
+	defer s.metaMu.Unlock()
+	return s.writeNotes(folder, before, wrote)
+}
+
+// writeNotes replaces notes.md with n, or removes it when n is no file, while it still
+// holds the revision was.
+func (s *Store) writeNotes(folder string, n Notes, was string) error {
+	path := filepath.Join(folder, notesFile)
+	unchanged := func(string) error {
+		now, err := s.ReadNotes(folder)
+		if err != nil {
+			return err
+		}
+		if now.Revision() != was {
+			return ErrNotesChanged
+		}
+		return nil
+	}
+	if !n.has {
+		if err := unchanged(""); err != nil {
+			return err
+		}
+		return s.fs().Remove(path)
+	}
+	mode, err := preserveMode(path, privateFileMode)
+	if err != nil {
+		return err
+	}
+	return atomicWriteIf(s.files, path, n.data, mode, unchanged)
+}

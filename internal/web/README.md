@@ -89,10 +89,15 @@ Settings keeps showing the Workspace path (`.Workspace`).
 | `dialog-actions` | `dialogActions` | Error, discard question, Cancel, commit button |
 | `feedback` | `feedback` | The message after a write, with Undo when set |
 | `undo-button` | `*undoAction` | The "Undo last change" button |
-| `state` | `emptyState` | Nothing to show |
-| `error-state` | `errorState` | A file that could not be used: path and line |
+| `state` | `emptyState` | Nothing to show; an optional `Primary` button, `Actions` links and the first-run `Setup` summary |
+| `state-action` | `emptyAction` | A state's one primary action: a link, or a dialog button when `Get` is set |
+| `error-state` | `errorState` | A file that could not be used: path and line, with Rescan |
 | `rescan` | string | Rescan button; the string is its label |
 | `icon-*` | nothing | `logo`, `search`, `chevron`, `edit`, `move`, `expand` |
+
+`state` asks for `setup-summary` (`setupSummary`, `empty.go`) when `Setup` is set: the
+first-run doctor summary. A list screen that draws `state` must parse
+`templates/empty.html`, which defines it, and `state-action`.
 
 Classes to use as they are:
 
