@@ -11,16 +11,19 @@ import (
 
 // Tools is the table of tools `rolecall mcp` serves, one row per tool, each built with
 // NewTool and calling s. A task appends its own rows and never edits another's.
-func Tools(s *store.Store) []Tool {
+// followUpDays gives the Owner's follow_up_days, asked on each call that needs it.
+func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools := []Tool{}
-	// Every tool that writes takes its turn on this one lock.
-	w := &writer{store: s}
+	// Every tool that writes takes its turn on this one lock, the builds too.
+	w := writerFor(s)
 	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
-	tools = append(tools, readTools(s)...)
+	tools = append(tools, readTools(s, followUpDays)...)
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
+	// CVs (docs/mcp.md → Write): write_cv.
+	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
 	return tools
@@ -60,7 +63,8 @@ const (
 	Additive
 	// Idempotent writes only agent-owned files, and a repeat call gives the same result.
 	Idempotent
-	// Destructive appends a Status or dismisses an Application.
+	// Destructive appends a Status, dismisses an Application or can replace a file the
+	// Owner wrote.
 	Destructive
 )
 

@@ -32,7 +32,7 @@ pass the Workspace explicitly when it is not the current directory.
 # One-time setup
 brew install pandoc typst poppler
 
-# 1. Capture a job description
+# 1. Capture a job description (the capture-job skill does this with `rolecall mcp`)
 python3 plugin/scripts/new-job.py --track <track> --url https://...
 python3 plugin/scripts/new-job.py --track <track> --paste            # reads stdin
 python3 plugin/scripts/new-job.py --track <track> --file ~/Desktop/jd.txt
@@ -83,9 +83,9 @@ flags visa signals using the same `BLOCKERS` patterns as `new-job.py`. It writes
 `jobs/sweep-candidates.md` and **decides nothing** — the judgement is the Owner's.
 
 The `find-jobs` skill reads that candidate list, adds manual searches, and creates a Lead
-folder for each role worth pursuing. Capture is what turns a candidate into an Application:
-`new-job.py` writes the `meta.yml` and the `jd.md`. A candidate is not an Application until
-that folder exists.
+folder for each role worth pursuing. Capture is what turns a candidate into an Application: it
+writes the `meta.yml` and the `jd.md`. A candidate is not an Application until that folder
+exists.
 
 When present, `jobs/roles.json` is the master search catalogue: title phrases, track mappings,
 priorities, fit guidance and additional sources. The script uses its title phrases; the
@@ -121,7 +121,7 @@ the JD against `profile/master-profile.md` and give the role a verdict before sp
 Owner's time or yours on tailoring. The Owner decides whether to proceed; never skip straight to
 the documents, and never talk the Owner into a role to be agreeable.
 
-`new-job.py` already prints visa and clearance signals at capture. Start from those.
+Capture already reports visa and clearance signals. Start from those.
 
 ### The verdict
 
@@ -157,7 +157,7 @@ employers and every line has to be stood behind.
 ```
 plugin/
   skills/        one folder per skill: capture-job, find-jobs, assess-fit, prepare-documents
-  scripts/       new-job.py, build.py, sweep.py, meta.py, set-fit.py, sync-github.py
+  scripts/       new-job.py, build.py, sweep.py, meta.py, sync-github.py
   templates/     brand.typ, resume.typ, cover-letter.typ, fonts/ (Hanken Grotesk)
   styles/au.md   the Australian style guide (the presentation layer)
   writing-rules.md   these general rules

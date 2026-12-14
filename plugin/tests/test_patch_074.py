@@ -18,7 +18,6 @@ import sourceregistry  # noqa: E402
 META = SCRIPTS / "meta.py"
 NEW_JOB = SCRIPTS / "new-job.py"
 SWEEP = SCRIPTS / "sweep.py"
-CHECK = SCRIPTS / "check-jobs.py"
 AD = "We want an engineer to look after our services. " * 20
 
 
@@ -42,12 +41,11 @@ def tree(workspace):
 # --- #288 blockers
 
 
-@pytest.mark.parametrize("script, args", [(SWEEP, ()), (SCRIPTS / "rules.py", ("check",))])
-def test_a_broken_blocker_stops_the_script_with_a_message(tmp_path, script, args):
+def test_a_broken_blocker_stops_the_sweep_with_a_message(tmp_path):
     workspace = copy_fixture_workspace(tmp_path)
     configure(workspace, blockers=[42], sources=[])
 
-    result = run_script(workspace, script, *args)
+    result = run_script(workspace, SWEEP)
 
     assert result.returncode == 1
     assert "blockers[0]" in result.stderr and "Traceback" not in result.stderr
@@ -196,7 +194,7 @@ def test_a_search_page_url_is_saved_with_a_warning(tmp_path, script):
     assert adfacts.SEARCH_URL_WARNING in result.stdout + result.stderr
 
 
-# --- #284 and the folder check
+# --- #284
 
 
 def test_create_without_the_ad_warns_and_still_prints_only_the_folder(tmp_path):
@@ -207,30 +205,6 @@ def test_create_without_the_ad_warns_and_still_prints_only_the_folder(tmp_path):
     assert result.returncode == 0
     assert "empty jd.md" in result.stderr
     assert Path(result.stdout.strip()).is_dir() and result.stdout.count("\n") == 1
-
-
-def test_the_folder_check_names_shared_and_search_urls_but_skips_dismissed(tmp_path):
-    workspace = tmp_path / "workspace"
-    for name, url, status in (
-        ("a", "https://jobs.example.test/1", "Lead"),
-        ("b", "https://jobs.example.test/1?utm_source=x", "Applied"),
-        ("c", "https://jobs.example.test/1", "Dismissed"),
-        ("d", "https://jobs.example.test/search?q=dev", "Lead"),
-    ):
-        folder = workspace / "jobs" / "SWE" / name
-        folder.mkdir(parents=True)
-        (folder / "jd.md").write_text("The ad\n")
-        (folder / "meta.yml").write_text(
-            f"schema: 1\ntitle: T\ncompany: C\ntrack: SWE\nurl: {url}\n"
-            f"status_log:\n  - {{status: {status}, at: 2026-01-01}}\n"
-        )
-
-    result = run_script(workspace, CHECK, "--json")
-
-    assert [(e["folder"], e["problem"]) for e in json.loads(result.stdout)] == [
-        ("jobs/SWE/b", "same ad URL as jobs/SWE/a"),
-        ("jobs/SWE/d", "url is a page of search results, not the ad"),
-    ]
 
 
 # --- #282 locations

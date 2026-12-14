@@ -9,7 +9,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from metaread import FACTS, FILTER_REASONS, STATUSES, one_of, read_meta
+from metaread import FACTS, STATUSES, one_of, read_meta
 from metayaml import KEY, MetaError, parse_moment, scalar_parts, valid_timestamp
 from workspaceio import atomic_write, quote_scalar, unique_folder
 
@@ -136,46 +136,6 @@ def append_status(folder, status, at, only_if_current=None):
 
     _update(folder, change)
     return appended
-
-
-def dismiss_by_rule(folder, reason, note, at=None):
-    """Dismiss an Application because a Search rule rules it out.
-
-    One read-modify-validate-write: ``filter_reason`` and ``filter_note`` are set and a
-    ``Dismissed`` entry appended. An Application the Owner restored after a rule
-    (``filter_overruled: true``), or one already Dismissed, is left alone. Returns True
-    when it was written.
-    """
-    if reason not in FILTER_REASONS:
-        raise MetaError(f"invalid filter_reason {reason!r}")
-    stamp = _utc_stamp(at or datetime.now(timezone.utc))
-    written = False
-
-    def change(lines):
-        nonlocal written
-        current = read_meta(Path(folder), ("\n".join(lines) + "\n").encode("utf-8"))
-        if current.malformed:
-            raise MetaError(current.malformed)
-        if current.filter_overruled or current.status == "Dismissed":
-            return lines
-        lines = _patch_lines(lines, {"filter_reason": reason, "filter_note": note})
-        index = next((i for i, line in enumerate(lines) if line.startswith("status_log:")), -1)
-        if index < 0:
-            lines.append("status_log:")
-            index = len(lines) - 1
-        else:
-            lines[index] = "status_log:"
-        end = index + 1
-        while end < len(lines) and (
-            lines[end].startswith("  ") or not lines[end].strip() or lines[end].startswith("#")
-        ):
-            end += 1
-        lines.insert(end, f"  - {{status: Dismissed, at: {stamp}}}")
-        written = True
-        return lines
-
-    _update(folder, change)
-    return written
 
 
 def dedupe_status_log(status_log):

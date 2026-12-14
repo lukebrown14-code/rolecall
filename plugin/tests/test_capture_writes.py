@@ -8,7 +8,6 @@ import pytest
 from conftest import ROOT, copy_fixture_workspace, run_script
 
 META = ROOT / "plugin" / "scripts" / "meta.py"
-SET_FIT = ROOT / "plugin" / "scripts" / "set-fit.py"
 AD = "We want an engineer to look after our services. " * 20
 ROLE = ("--track", "SWE", "--title", "Lighthouse Engineer", "--company", "Example Beacon")
 
@@ -103,20 +102,3 @@ def test_a_duplicate_is_refused_naming_its_folder_and_writes_nothing(tmp_path):
     assert result.returncode == 1
     assert saved in result.stderr
     assert tree(workspace) == before
-
-
-@pytest.mark.parametrize("jd", ["", " \n", None])
-def test_set_fit_refuses_a_folder_without_an_ad(tmp_path, jd):
-    workspace = copy_fixture_workspace(tmp_path)
-    folder = Path(create(workspace).stdout.strip())
-    if jd is None:
-        (folder / "jd.md").unlink()
-    else:
-        (folder / "jd.md").write_text(jd)
-    before = (folder / "meta.yml").read_bytes()
-
-    result = run_script(workspace, SET_FIT, "--folder", str(folder), "--fit", "Good")
-
-    assert result.returncode == 1
-    assert "jd.md" in result.stderr
-    assert (folder / "meta.yml").read_bytes() == before

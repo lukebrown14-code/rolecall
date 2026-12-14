@@ -1,6 +1,9 @@
 # Rolecall plugin
 
-The skills and scripts a coding harness loads to work a Rolecall Workspace. The `help` skill
+The skills and scripts a coding harness loads to work a Rolecall Workspace. The skills that
+work on one Application use the `rolecall mcp` server's tools ([docs/mcp.md](../docs/mcp.md)),
+so the Harness [connects that server](../docs/harnesses.md#connect-the-mcp-server) too;
+`find-jobs`, `import-applications` and what has no tool yet still use the scripts. The `help` skill
 answers questions about the other skills and the app from `skills/*/SKILL.md` and
 `skills/help/app.md`; keep `app.md` in step when screens, keys or settings change.
 
@@ -22,8 +25,9 @@ JSON with no build step. In a worktree, register that worktree's `plugin/`; re-r
 
 Only the two manifests are Claude-specific. Any harness can read
 `plugin/skills/<name>/SKILL.md` by path, and the scripts in `plugin/scripts/` take the
-Workspace from `--data <path>` or `ROLECALL_WORKSPACE`. The skills call scripts as
-`${CLAUDE_PLUGIN_ROOT}/scripts/…` because the Harness runs inside the Workspace; Claude Code
+Workspace from `--data <path>` or `ROLECALL_WORKSPACE`, which must name the one `rolecall mcp`
+serves. The skills call scripts as `${CLAUDE_PLUGIN_ROOT}/scripts/…`
+because the Harness runs inside the Workspace; Claude Code
 sets the variable, and another harness should set it to this folder's absolute path. See
 [docs/harnesses.md](../docs/harnesses.md).
 
@@ -65,13 +69,14 @@ python3 plugin/scripts/import_csv.py --data <workspace> --file export.csv --trac
 
 ## Search rules
 
-`scripts/rules.py` applies `search_rules` and the Source registry (SCHEMA.md) to saved
-Applications; the Sweep and `meta.py create` apply them to new roles.
+`search_rules` and the Source registry (SCHEMA.md) rule a role out without judgement. The
+Sweep, `meta.py create` and `capture_lead` apply them to a new role; `check_rules` and
+`apply_rules` apply them to saved Applications, through `rolecall mcp`.
 
-- `check`: dry run listing the Leads a rule would dismiss, borderline ones it keeps and Drafts
-  it would remove.
-- `check --apply`: dismisses those Leads with a `filter_reason` (`--include-drafts` for Drafts).
-- `label "1mo ago"`: shows how a posting-age label reads against the limit.
+- `check_rules`: dry run listing the Leads a rule would dismiss, the borderline ones it keeps
+  and the Drafts it would remove, with the reasons.
+- `apply_rules`: dismisses the ids the Owner confirmed, with a `filter_reason`
+  (`include_drafts` for Drafts).
 
 ## GitHub sync
 
@@ -84,7 +89,8 @@ committing them.
 `new-job.py --url` fetches the raw page through `httpfetch` (http and https only, size-capped).
 It follows a known aggregator listing (Jora, Adzuna, Jooble ...) to the employer's posting,
 which becomes `url`, and keeps the listing as `aggregator_url`. `--fetch-only` prints the ad as
-JSON. On failure its last stderr line is `{"error": "...", "kind": "..."}`, where `kind` is
+JSON and saves nothing: the Add form runs it, and `capture-job` does before saving with
+`capture_lead`. On failure its last stderr line is `{"error": "...", "kind": "..."}`, where `kind` is
 `login_wall`, `blocked`, `not_found`, `timeout`, `bad_url`, `non_html`, `unreachable`,
 `thin_page` or `too_short`; the Add form shows a plain-language message for each.
 
@@ -117,21 +123,20 @@ every gate, build and ATS check has passed.
 
 ## Drift check
 
-`python3 plugin/scripts/drift.py --data <workspace>` (read-only) runs the build's fact rules
-against the current Profile for each Lead or Draft with a `resume.md` or `cover-letter.md`, and
-lists the drifted ones with reasons. Exit 1 if any drifted; `--json` for machine output.
+`profile_drift` (read-only) runs the build's fact rules against the current Profile for each
+Lead or Draft with a `resume.md` or `cover-letter.md`, and lists the drifted ones with reasons.
+Fit is not yet re-checked when evidence leaves the Profile.
 
-`--urls` also checks each http(s) URL: 404 and 410 are dead, 403/429/999 unverified, no network
-a warning. `build.py` runs the same check, fails only on a dead link, and skips it with
-`--skip-url-check`. Fit is not yet re-checked when evidence leaves the Profile.
+`build.py` also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
+unverified, no network a warning. It fails only on a dead link, and skips the check with
+`--skip-url-check`.
 
 ## Folder check
 
-`python3 plugin/scripts/check-jobs.py --data <workspace>` (read-only) lists folders under
+`rolecall doctor`, and the `check_workspace` tool that `find-jobs` ends with, list folders under
 `jobs/` without a `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit`
-set while it is, a search-page `url` and a `url` another has. Exit 1 if it names any; `--json`
-for machine output. `rolecall doctor` runs it, and `sweep.py --check-config`, which checks the
-`workspace.json` settings the scripts read.
+set while it is, a search-page `url` and a `url` another has. Doctor also runs
+`sweep.py --check-config`, which checks the `workspace.json` settings the scripts read.
 
 ## Form answers
 
@@ -151,9 +156,9 @@ No file may override the facts-only rule in `plugin/writing-rules.md`.
 
 ## Script modules
 
-The skills run only the CLIs. Each one puts `plugin/scripts/` on `sys.path`, so it imports
-the shared modules beside it from any working directory. A module name must be a valid
-Python identifier, which is why shared code never lives in `new-job.py` or `set-fit.py`.
+The skills and the app run only the CLIs. Each one puts `plugin/scripts/` on `sys.path`, so it
+imports the shared modules beside it from any working directory. A module name must be a valid
+Python identifier, which is why shared code never lives in `new-job.py`.
 
 - `meta.py` is the meta.yml CLI and the one import other scripts use. It re-exports
   `metayaml` (the line grammar), `metaread` (reading Applications), `metawrite` (the
@@ -161,8 +166,10 @@ Python identifier, which is why shared code never lives in `new-job.py` or `set-
 - `sweep.py` is the Sweep CLI. Its parts are `boards` (the collectors), `sourceregistry`,
   `rolecatalogue` (`jobs/roles.json`), `searcharea`, `captured` (what the Workspace holds)
   and `sweepreport`.
-- `workspace`, `workspaceio`, `httpfetch`, `signals`, `adfacts`, `aggregator`, `contact`
-  and `urlcheck` are shared by several scripts.
+- `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
+  ad breaks, which the Sweep and `meta.py create` apply.
+- `workspace`, `workspaceio`, `httpfetch`, `signals`, `aggregator`, `contact` and `urlcheck`
+  are shared by several scripts.
 
 ## Tests
 

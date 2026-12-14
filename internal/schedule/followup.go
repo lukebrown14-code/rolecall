@@ -54,15 +54,26 @@ func FollowUpDue(a store.Application, now time.Time, days int) bool {
 // nothing is due until it passes. Every Follow-up due reader (the row's ⚑, sorting, NEXT,
 // Stats → Now, `rolecall now`) comes through here, so the hold is the same everywhere.
 func FollowUpDaysPast(a store.Application, now time.Time, days int) (int, bool) {
-	if !FollowUpStatus(a.Status) || NextStepBooked(a, now) {
-		return 0, false
-	}
-	t, ok := FollowUpFrom(a, now.Location())
+	on, ok := FollowUpDueOn(a, now, days)
 	if !ok {
 		return 0, false
 	}
-	past := DaysBetween(t.AddDate(0, 0, days), store.Today(now))
+	past := DaysBetween(on, store.Today(now))
 	return past, past >= 0
+}
+
+// FollowUpDueOn is the day a sent Application falls due, follow_up_days after
+// FollowUpFrom. ok is false when it cannot: it is not Applied or Interviewing, a next step
+// holds it, or there is no date to count from.
+func FollowUpDueOn(a store.Application, now time.Time, days int) (time.Time, bool) {
+	if !FollowUpStatus(a.Status) || NextStepBooked(a, now) {
+		return time.Time{}, false
+	}
+	from, ok := FollowUpFrom(a, now.Location())
+	if !ok {
+		return time.Time{}, false
+	}
+	return from.AddDate(0, 0, days), true
 }
 
 // NextStepBooked reports a next step on or after today's date.
