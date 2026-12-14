@@ -105,12 +105,12 @@ type applyRulesOutput struct {
 
 // applyRules is docs/mcp.md's apply_rules: the same check, dismissing the named ids.
 // The rules are run again here, so an id dismisses only what a rule still rules out. One
-// id's failure does not stop the others. It takes its turn with the write tools, so no
-// other call moves an Application between its verdict and its dismissal.
+// id's failure does not stop the others. It is a write tool, so no other call or program
+// moves an Application between its verdict and its dismissal.
 func applyRules(w *writer) Tool {
-	s := w.store
 	return writeTool(w, "apply_rules", "Dismiss the named Applications that a Search rule still rules out, recording filter_reason. Ids come from check_rules.", Destructive,
-		func(in applyRulesInput) (applyRulesOutput, error) {
+		func(w *writer, in applyRulesInput) (applyRulesOutput, error) {
+			s := w.store
 			out := applyRulesOutput{Dismissed: []string{}, Results: []ruleResult{}}
 			if len(in.IDs) == 0 {
 				return out, &Error{Code: Invalid, Reason: "apply_rules needs ids from a check_rules result"}

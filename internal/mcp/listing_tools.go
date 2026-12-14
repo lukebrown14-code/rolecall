@@ -3,6 +3,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -145,18 +146,19 @@ func (w *writer) listingsToCheck(ids []string, out *checkListingsOutput) ([]list
 // recordListing writes what was found for the Lead id, whose ad was fetched from url. It
 // returns "" when it did, and otherwise why not.
 func (w *writer) recordListing(ctx context.Context, id, url, state string) string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if ctx.Err() != nil {
-		return reasonCancelled
-	}
-	// Read again: the folder may have moved, gone or become a link while the ad was fetched.
-	a, err := w.application(id)
-	if err != nil {
-		return reasonChanged
-	}
-	same, err := w.store.RecordListing(a.Folder, url, state, store.Today(time.Now()))
+	same := false
+	err := w.exclusively(ctx, func(w *writer) error {
+		// Read again: the folder may have moved, gone or become a link while the ad was fetched.
+		a, err := w.application(id)
+		if err != nil {
+			return nil
+		}
+		same, err = w.store.RecordListing(a.Folder, url, state, store.Today(time.Now()))
+		return err
+	})
 	switch {
+	case errors.Is(err, errWriteCancelled):
+		return reasonCancelled
 	case err != nil:
 		return reasonNotSaved
 	case !same:

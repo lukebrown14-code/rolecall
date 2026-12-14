@@ -28,6 +28,10 @@ func (s *Store) WriteManualSweep(name string, data []byte) (string, error) {
 	if len(data) > maxManualSweep {
 		return "", ErrManualSweepTooBig
 	}
+	return writing(s, func(s *Store) (string, error) { return s.addManualSweep(name, data) })
+}
+
+func (s *Store) addManualSweep(name string, data []byte) (string, error) {
 	dir := filepath.Join(s.root, "jobs", manualSweepsDir)
 	if err := s.unlinked(dir); err != nil {
 		return "", err

@@ -1,0 +1,481 @@
+package store
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/ast"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+var lockDay = time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
+
+// lockBench is a Workspace on which every writer below has something to change.
+func lockBench(t *testing.T) (s *Store, folder string) {
+	t.Helper()
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"workspace.json":            `{"tracks":["SWE","Data"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["exampleco"]}]}`,
+		"jobs/SWE/acme/meta.yml":    "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-09-01T09:00:00Z}\n",
+		"jobs/SWE/acme/jd.md":       "# Engineer\n",
+		"jobs/SWE/acme/resume.md":   "# Alex Quinn\n",
+		"jobs/SWE/sent/meta.yml":    "schema: 1\ntitle: Developer\ncompany: Fern\ntrack: SWE\nstatus_log:\n  - {status: Applied, at: 2026-09-01T09:00:00Z}\n",
+		"jobs/SWE/sent/resume.md":   "# Alex Quinn\n",
+		"jobs/SWE/sent/jd.md":       "# Developer\n",
+		"jobs/SWE/sent/out/Old.pdf": "PDF",
+		"cv/general.md":             "# Alex Quinn\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), privateFileMode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, filepath.Join(root, "jobs", "SWE", "acme")
+}
+
+// hold takes the Workspace lock as another program would, until the test ends or release is called.
+func hold(t *testing.T, root string) (release func()) {
+	t.Helper()
+	other, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err = other.lock.take(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return release
+}
+
+// workspaceTree is every path under root but the lock, with what it holds.
+func workspaceTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.Name() == lockFile {
+			return err
+		}
+		out[path] = d.Type().String()
+		if d.Type().IsRegular() {
+			b, err := os.ReadFile(path)
+			out[path] = string(b)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// only drops a writer's result.
+func only[T any](_ T, err error) error { return err }
+
+// writers call each exported method that writes in the Workspace, with a change to make.
+var writers = map[string]func(s *Store, folder string) error{
+	"Create": func(s *Store, _ string) error {
+		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
+	},
+	"Capture": func(s *Store, _ string) error {
+		return only(s.Capture(map[string]string{"title": "Tester", "company": "Birch", "track": "SWE"}, "# Tester\n", lockDay))
+	},
+	"Patch":        func(s *Store, f string) error { return s.Patch(f, map[string]string{"closes": "2026-12-01"}) },
+	"AppendStatus": func(s *Store, f string) error { return only(s.AppendStatus(f, "Draft", lockDay)) },
+	"AppendDraft":  func(s *Store, f string) error { return only(s.AppendDraft(f, lockDay)) },
+	"SetFilter":    func(s *Store, f string) error { return s.SetFilter(f, FilterReasons[0], "a note") },
+	"DismissByRule": func(s *Store, f string) error {
+		return only(s.DismissByRule(f, FilterReasons[0], "a note", lockDay))
+	},
+	"RecordListing":  func(s *Store, f string) error { return only(s.RecordListing(f, "", "gone", lockDay)) },
+	"SetNextStep":    func(s *Store, f string) error { return s.SetNextStep(f, &NextStep{At: "2026-12-01", What: "Call"}) },
+	"SetCloseReason": func(s *Store, f string) error { return s.SetCloseReason(sibling(f, "sent"), "withdrew") },
+	"SetFollowedUp":  func(s *Store, f string) error { return s.SetFollowedUp(sibling(f, "sent"), "2026-10-01") },
+	"SetContacts":    func(s *Store, f string) error { return s.SetContacts(f, []Contact{{Name: "Robin Vale"}}) },
+	"Move":           func(s *Store, f string) error { return only(s.Move(f, "Draft", lockDay)) },
+	"MoveWithID":     func(s *Store, f string) error { return only(s.MoveWithID(f, "Applied", lockDay, "REQ-1")) },
+	"RecordSent":     func(s *Store, f string) error { return s.RecordSent(sibling(f, "sent")) },
+	"SetAsideSent":   func(s *Store, f string) error { return setAside(s, f) },
+	"WriteDocument":  func(s *Store, f string) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) },
+	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
+	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
+	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },
+	"AddNote": func(s *Store, f string) error {
+		_, _, err := s.AddNote(f, "3 Oct 2026", "A note", "")
+		return err
+	},
+	"PutNotesBack": func(s *Store, f string) error { return s.PutNotesBack(f, Notes{data: []byte("One.\n"), has: true}, "") },
+	"WriteCV":      func(s *Store, _ string) error { return only(s.WriteCV("general", []byte("New.\n"), true)) },
+	"PublishPDF":   func(s *Store, f string) error { return only(s.PublishPDF(f, "Alex Quinn Resume.pdf", []byte("PDF"))) },
+	"PublishCVPDF": func(s *Store, _ string) error {
+		return only(s.PublishCVPDF("general", "Alex Quinn Resume.pdf", []byte("PDF")))
+	},
+	"Attach":           attachOne,
+	"RemoveAttached":   removeOne,
+	"SetContact":       func(s *Store, _ string) error { return s.SetContact(map[string]string{"name": "Alex Quinn"}) },
+	"SetGate":          func(s *Store, _ string) error { return s.SetGate(GateLetterCap, "300") },
+	"SetVisa":          func(s *Store, _ string) error { return s.SetVisa("needs_sponsorship", "true") },
+	"SetSearchArea":    func(s *Store, _ string) error { return s.SetSearchArea([]string{"Sydney"}, "anywhere") },
+	"SetSearchRule":    func(s *Store, _ string) error { return s.SetSearchRule(RuleMaxApplicants, "linkedin 50") },
+	"SetSourceEnabled": func(s *Store, _ string) error { return s.SetSourceEnabled("lever", false) },
+	"AddSource": func(s *Store, _ string) error {
+		return s.AddSource(Source{Name: "ashby", Type: "api", Platform: "ashby", Targets: []string{"exampleco"}})
+	},
+	"UpdateSource": func(s *Store, _ string) error {
+		return s.UpdateSource("lever", Source{Name: "lever", Type: "api", Platform: "lever", Targets: []string{"another"}})
+	},
+	"RemoveSource":     func(s *Store, _ string) error { return s.RemoveSource("lever") },
+	"SetSourcesRaw":    func(s *Store, _ string) error { return s.SetSourcesRaw(json.RawMessage(`[]`)) },
+	"SetTracks":        func(s *Store, _ string) error { return s.SetTracks([]string{"SWE"}) },
+	"AddTrack":         func(s *Store, _ string) error { return s.AddTrack("Design") },
+	"RenameTrack":      func(s *Store, _ string) error { return only(s.RenameTrack("SWE", "Platform")) },
+	"WriteManualSweep": func(s *Store, _ string) error { return only(s.WriteManualSweep("one.json", []byte("[]\n"))) },
+	"WriteSweepReport": func(s *Store, _ string) error { return only(s.WriteSweepReport([]byte("{}\n"))) },
+	"Exclusively": func(s *Store, f string) error {
+		return s.Exclusively(context.Background(), func(s *Store) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) })
+	},
+}
+
+func sibling(folder, name string) string { return filepath.Join(filepath.Dir(folder), name) }
+
+// setAside has a sent/ to set aside first, made by hand so that it takes no lock.
+func setAside(s *Store, f string) error {
+	return only(s.SetAsideSent(sibling(f, "sent"), lockDay))
+}
+
+func attachOne(s *Store, f string) error {
+	u, err := ReadUpload("Mine.pdf", strings.NewReader("mine"))
+	if err != nil {
+		return err
+	}
+	_, _, err = s.Attach(resumeSlot(f), u, "")
+	return err
+}
+
+func removeOne(s *Store, f string) error {
+	held, err := s.Attached(resumeSlot(f))
+	if err != nil {
+		return err
+	}
+	return only(s.RemoveAttached(resumeSlot(f), held.Version()))
+}
+
+func resumeSlot(folder string) Slot { return Slot{folder: folder, document: AttachedResume} }
+
+// prepare makes what one writer needs beyond the bench.
+func prepare(t *testing.T, name, folder string) {
+	t.Helper()
+	path := map[string]string{
+		"SetAsideSent":   filepath.Join(sibling(folder, "sent"), "sent", "resume.md"),
+		"RemoveAttached": filepath.Join(folder, "attached", "resume", "Mine.pdf"),
+	}[name]
+	if path == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("mine"), privateFileMode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Every exported method that writes is called by the test below, so a new one is added to writers.
+func TestEveryWriterIsInTheTable(t *testing.T) {
+	p := parseStore(t)
+	for name := range p.funcs {
+		f := p.funcs[name]
+		if f.method && ast.IsExported(name) && !unlocked[name] && p.writes(name, false, nil) != "" && writers[name] == nil {
+			t.Errorf("Store.%s writes to the Workspace: add a call of it to writers", name)
+		}
+	}
+}
+
+func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
+	for name, write := range writers {
+		t.Run(name, func(t *testing.T) {
+			s, folder := lockBench(t)
+			prepare(t, name, folder)
+			s.lock.wait = 30 * time.Millisecond
+			before := workspaceTree(t, s.root)
+			release := hold(t, s.root)
+			err := write(s, folder)
+			var path *os.PathError
+			if !errors.Is(err, ErrLocked) || !errors.As(err, &path) || path.Path != filepath.Join(s.root, lockFile) {
+				t.Errorf("with the lock held: %v, want ErrLocked naming the lock file", err)
+			}
+			if after := workspaceTree(t, s.root); !maps.Equal(before, after) {
+				t.Errorf("it wrote without the lock: %v", after)
+			}
+
+			// Once it is free the same call is carried out, and leaves it free.
+			release()
+			s.lock.wait = lockWait
+			if err := write(s, folder); err != nil {
+				t.Fatal(err)
+			}
+			if after := workspaceTree(t, s.root); maps.Equal(before, after) {
+				t.Error("the call changes nothing, so this test shows nothing")
+			}
+			hold(t, s.root)()
+		})
+	}
+}
+
+func TestReadersNeitherWaitForTheLockNorMakeIt(t *testing.T) {
+	read := func(t *testing.T, s *Store, folder string) {
+		t.Helper()
+		apps, err := s.Scan()
+		if err != nil || len(apps) != 2 {
+			t.Errorf("Scan = %v, %v", apps, err)
+		}
+		if broken, err := s.BrokenFolders(); err != nil || len(broken) != 0 {
+			t.Errorf("BrokenFolders = %v, %v", broken, err)
+		}
+		if cvs, err := s.CVs(); err != nil || len(cvs) != 1 {
+			t.Errorf("CVs = %v, %v", cvs, err)
+		}
+		if tracks, err := s.Tracks(); err != nil || len(tracks) != 2 {
+			t.Errorf("Tracks = %v, %v", tracks, err)
+		}
+		if _, err := s.ReadDocument(folder, "resume.md"); err != nil {
+			t.Error(err)
+		}
+		if _, err := s.Attached(resumeSlot(folder)); err != nil {
+			t.Error(err)
+		}
+		if _, err := s.Settings(); err != nil {
+			t.Error(err)
+		}
+	}
+	s, folder := lockBench(t)
+	read(t, s, folder)
+	if _, err := os.Lstat(s.lock.path); !os.IsNotExist(err) {
+		t.Errorf("a reader made the lock file: %v", err)
+	}
+	s.lock.wait = 0
+	defer hold(t, s.root)()
+	read(t, s, folder)
+}
+
+func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
+	s, folder := lockBench(t)
+	if err := s.EnsureNotes(folder); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(s.lock.path)
+	if err != nil || info.Mode() != privateFileMode || info.Size() != 0 {
+		t.Errorf("lock = %v, %v", info, err)
+	}
+}
+
+// A writer called by another, as a move calls the meta.yml writer, does not wait for itself.
+func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
+	s, folder := lockBench(t)
+	s.lock.wait = 30 * time.Millisecond
+	err := s.Exclusively(t.Context(), func(tx *Store) error {
+		if err := tx.WriteDocument(folder, "notes.md", []byte("one\n")); err != nil {
+			return err
+		}
+		return tx.KeepingPrevious(nil).Exclusively(t.Context(), func(tx *Store) error {
+			if err := s.EnsureNotes(folder); !errors.Is(err, ErrLocked) {
+				t.Errorf("a write around the change: %v, want ErrLocked", err)
+			}
+			return only(tx.Move(folder, "Draft", lockDay))
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold(t, s.root)()
+}
+
+// What change returns, or a panic in it, leaves the lock free.
+func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
+	s, _ := lockBench(t)
+	want := errors.New("no")
+	if err := s.Exclusively(t.Context(), func(*Store) error { return want }); !errors.Is(err, want) {
+		t.Errorf("Exclusively = %v", err)
+	}
+	hold(t, s.root)()
+	func() {
+		defer func() { _ = recover() }()
+		_ = s.Exclusively(t.Context(), func(*Store) error { panic("no") })
+	}()
+	hold(t, s.root)()
+}
+
+func TestACancelledWaitEndsAtOnce(t *testing.T) {
+	for _, when := range []string{"before", "behind another program", "behind this one"} {
+		t.Run(when, func(t *testing.T) {
+			s, _ := lockBench(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			switch when {
+			case "before":
+				cancel()
+			case "behind this one":
+				s.lock.turn <- struct{}{}
+				defer func() { <-s.lock.turn }()
+			default:
+				defer hold(t, s.root)()
+			}
+			time.AfterFunc(20*time.Millisecond, cancel)
+			// The lock's own limit is far off, so only the cancel can end this.
+			s.lock.wait = time.Hour
+			err := s.Exclusively(ctx, func(*Store) error { t.Error("change ran"); return nil })
+			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrLocked) || !strings.Contains(err.Error(), lockFile) {
+				t.Errorf("Exclusively = %v", err)
+			}
+		})
+	}
+}
+
+// Nothing is made, opened or locked through a link, and a thing that is no file cannot be waited on.
+func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "elsewhere")
+	for name, plant := range map[string]func(path string) error{
+		"a link to nothing": func(p string) error { return os.Symlink(outside, p) },
+		"a link to a file": func(p string) error {
+			if err := os.WriteFile(p+"-file", nil, privateFileMode); err != nil {
+				return err
+			}
+			return os.Symlink(p+"-file", p)
+		},
+		"a folder": func(p string) error { return os.Mkdir(p, privateDirMode) },
+		"a pipe":   func(p string) error { return syscall.Mkfifo(p, uint32(privateFileMode)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, folder := lockBench(t)
+			if err := plant(s.lock.path); err != nil {
+				t.Fatal(err)
+			}
+			before := workspaceTree(t, s.root)
+			err := s.EnsureNotes(folder)
+			if err == nil || errors.Is(err, ErrLocked) || !strings.Contains(err.Error(), s.lock.path) {
+				t.Errorf("a write = %v, want a refusal naming the lock", err)
+			}
+			if strings.HasPrefix(name, "a link") != errors.Is(err, ErrLinked) {
+				t.Errorf("a write = %v", err)
+			}
+			if !maps.Equal(before, workspaceTree(t, s.root)) {
+				t.Error("it wrote")
+			}
+			if _, err := os.Lstat(outside); !os.IsNotExist(err) {
+				t.Errorf("a file was made through the link: %v", err)
+			}
+		})
+	}
+}
+
+// holdEnv is the Workspace whose lock a run of this test binary is to hold.
+const holdEnv = "ROLECALL_TEST_HOLD_LOCK"
+
+// TestHoldTheLockInAProcessOfItsOwn is no test: it is the other program of the one below.
+func TestHoldTheLockInAProcessOfItsOwn(t *testing.T) {
+	root := os.Getenv(holdEnv)
+	if root == "" {
+		t.Skip("run by TestAKilledProgramLeavesTheWorkspaceUnlocked")
+	}
+	hold(t, root)
+	fmt.Println("held")
+	time.Sleep(time.Minute)
+}
+
+func TestAKilledProgramLeavesTheWorkspaceUnlocked(t *testing.T) {
+	s, folder := lockBench(t)
+	holder := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHoldTheLockInAProcessOfItsOwn$")
+	holder.Env = append(os.Environ(), holdEnv+"="+s.root)
+	out, err := holder.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); line != "held\n" {
+		t.Fatalf("the other program said %q, %v", line, err)
+	}
+	s.lock.wait = 30 * time.Millisecond
+	if err := s.EnsureNotes(folder); !errors.Is(err, ErrLocked) {
+		t.Errorf("a write while another program has the lock: %v", err)
+	}
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = holder.Wait()
+	s.lock.wait = lockWait
+	if err := s.EnsureNotes(folder); err != nil {
+		t.Errorf("a write after it was killed: %v", err)
+	}
+}
+
+// Some network disks have no locks, and a Workspace there can still be written. Any other
+// failure to lock is not the lock being free.
+func TestAFileSystemWithoutLocksIsWrittenUnlocked(t *testing.T) {
+	s, folder := lockBench(t)
+	s.lock.try = func(*os.File) error { return errNoLocks }
+	if err := s.EnsureNotes(folder); err != nil {
+		t.Fatal(err)
+	}
+	s.lock.try = func(*os.File) error { return syscall.EIO }
+	if err := s.WriteDocument(folder, "notes.md", []byte("x")); !errors.Is(err, syscall.EIO) || !strings.Contains(err.Error(), lockFile) {
+		t.Errorf("a lock that failed: %v", err)
+	}
+	// One call of this process at a time still.
+	s.lock.try = func(*os.File) error { return errNoLocks }
+	s.lock.wait = 30 * time.Millisecond
+	err := s.Exclusively(t.Context(), func(*Store) error { return s.EnsureNotes(folder) })
+	if !errors.Is(err, ErrLocked) {
+		t.Errorf("two writers at once: %v", err)
+	}
+}
+
+// Someone deletes the lock file, or puts another there, while a writer waits for it: the
+// writer's lock on the old file would keep no one out.
+func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
+	s, _ := lockBench(t)
+	release := hold(t, s.root)
+	defer release()
+	asked := 0
+	s.lock.try = func(f *os.File) error {
+		if asked++; asked == 1 {
+			if err := os.Remove(s.lock.path); err != nil {
+				t.Fatal(err)
+			}
+			return nil // as if the holder of the deleted file had just ended
+		}
+		return tryLock(f)
+	}
+	err := s.Exclusively(t.Context(), func(*Store) error {
+		other, err := Open(s.root)
+		if err != nil {
+			return err
+		}
+		other.lock.wait = 30 * time.Millisecond
+		if _, err := other.lock.take(t.Context()); !errors.Is(err, ErrLocked) {
+			t.Errorf("another writer = %v, want it kept out", err)
+		}
+		return nil
+	})
+	if err != nil || asked != 2 {
+		t.Errorf("Exclusively = %v after asking %d times", err, asked)
+	}
+}

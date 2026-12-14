@@ -57,13 +57,20 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-// tree is every file and folder under dir with what it holds, to show that nothing changed.
+// lockFile is the Workspace's lock. A call that writes, even one then refused, leaves it
+// there with nothing in it, so it is no change to the Workspace.
+const lockFile = ".rolecall-lock"
+
+// tree is every file and folder under dir but the lock, with what it holds, to show that nothing changed.
 func tree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.Name() == lockFile {
+			return nil
 		}
 		out[path] = d.Type().String()
 		if d.Type().IsRegular() {
@@ -293,9 +300,9 @@ func TestWriteToolsSayWhatTheyDo(t *testing.T) {
 	for name, want := range map[string]string{
 		"capture_lead":       "idempotent=false destructive=false",
 		"update_application": "idempotent=true destructive=false",
-		"set_fit":            "idempotent=true destructive=false",
-		"update_jd":          "idempotent=true destructive=false",
-		"write_document":     "idempotent=true destructive=false",
+		"set_fit":            "idempotent=false destructive=true",
+		"update_jd":          "idempotent=false destructive=true",
+		"write_document":     "idempotent=false destructive=true",
 		"move_application":   "idempotent=false destructive=true",
 		"write_cv":           "idempotent=false destructive=true",
 	} {

@@ -117,11 +117,15 @@ func (b *moveBench) meta(name string) string {
 	return string(text)
 }
 
-// tree is every file in the Workspace, to show that a refusal wrote nothing.
+// tree is every file in the Workspace, to show that a refusal wrote nothing. The lock,
+// which holds nothing, is left out.
 func (b *moveBench) tree() string {
 	b.t.Helper()
 	var out strings.Builder
 	err := filepath.WalkDir(b.root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == ".rolecall-lock" {
+			return nil
+		}
 		if err != nil || d.IsDir() {
 			fmt.Fprintln(&out, path)
 			return err
