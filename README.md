@@ -23,8 +23,8 @@ machine.
 Rolecall has no AI of its own, so you bring your own agent. With the Rolecall Plugin, your coding
 Harness (Claude Code, Codex, Gemini CLI or opencode) can capture roles, assess your fit and write
 a tailored resume and cover letter, checked against your Profile and built to PDF. The Harness
-writes those files into your Workspace and Rolecall reads them from there, so the two need no
-connection to each other. Without a Harness, Rolecall is a tracker you fill in yourself.
+writes those files into your Workspace and Rolecall reads them from there. Without a Harness,
+Rolecall is a tracker you fill in yourself.
 
 ```mermaid
 flowchart LR
@@ -166,6 +166,16 @@ The Harness is your coding assistant (Claude Code, Codex, Gemini CLI, opencode).
 Plugin's skills and set the `harness` command in `config.toml` to enable `f`, `p` and `F`. See
 [Connect a Harness](docs/harnesses.md).
 
+### The MCP server
+
+`rolecall mcp` is an MCP server that an AI client starts itself and works through: typed tools
+to capture a Lead, read your Profile, set a Fit and write a Document. It speaks over stdio only,
+so it opens no port, and it has no account. What the client reads is sent to your own AI
+provider, as any other Harness work is. It can write only what
+[SCHEMA.md](SCHEMA.md#who-may-change-what) allows an agent to write, and moving an Application
+is marked so the client asks you first. Tools are in [docs/mcp.md](docs/mcp.md); how to connect
+one is in [Connect a Harness](docs/harnesses.md#connect-the-mcp-server).
+
 ### Use Rolecall without a Harness
 
 A Harness is optional. Without one:
@@ -253,9 +263,9 @@ compact_rows = false   # one-line list rows at wide sizes; z toggles it
 
 ## Privacy
 
-Rolecall has no telemetry, server, account or sync. Your data stays in your local Workspace; keep
-it private. When your Harness works on your Profile, CV or job text, it sends that content to your
-AI provider. See [ADR-0005](docs/adr/0005-owner-data-never-leaves-the-workspace.md).
+Rolecall has no telemetry, hosted server, account or sync. Your data stays in your local
+Workspace; keep it private. When your Harness works on your Profile, CV or job text, it sends
+that content to your AI provider. See [ADR-0005](docs/adr/0005-owner-data-never-leaves-the-workspace.md).
 
 The Workspace is yours alone on this machine: folders `0700`, files `0600`. Rolecall runs with a
 private umask, so the Editor, git, the build and a Harness started from the app keep that. A Harness
