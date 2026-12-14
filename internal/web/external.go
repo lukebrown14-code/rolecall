@@ -88,6 +88,11 @@ func (a *app) settingsFileButton(kind, name string, line int) *editorButton {
 	return &editorButton{Href: a.path("/files/edit") + "?" + q.Encode(), Label: "Open in editor", Name: name}
 }
 
+// terminalEditorNote is what Settings › This machine and Open in editor say about a terminal
+// Editor: the Desktop app has no terminal of its own to run one in (docs/desktop-parity.md
+// X4). Settings shows it beside the Editor row, and Open in editor names the file with it.
+const terminalEditorNote = "Choose an Editor that opens in its own window. Terminal editors (vi, nano) cannot open from here."
+
 // openHref is the address of the POST that opens a file, or "" when nothing names one. A
 // screen that holds a file's link, rather than a button, uses it.
 func (a *app) openHref(id, kind, name, document string, line int) string {
@@ -172,12 +177,18 @@ func (a *app) openSettingsFile(say func(string), kind string, query url.Values) 
 	})
 }
 
-// startEditor starts the Editor on file without waiting for it, in a terminal window for a
-// terminal Editor, and says what happened. compose builds the command, and runs only once
-// the Editor is known to be there: it may create the file (notes.md, config.toml). An
-// Editor that cannot be started leaves the Owner the file's path.
+// startEditor starts the Editor on file without waiting for it, and says what happened.
+// compose builds the command, and runs only once the Editor is known to be there: it may
+// create the file (notes.md, config.toml). A terminal Editor is never started: the Desktop
+// app has no terminal of its own, so the Owner is told to choose a windowed Editor and given
+// the file's path instead (docs/desktop-parity.md X4). An Editor that cannot be started
+// leaves the Owner the file's path.
 func (a *app) startEditor(say func(string), configured, file string, compose func() (core.Command, error)) {
 	editor := configfile.ResolveEditor(configured)
+	if core.TerminalEditor(editor) {
+		say(terminalEditorNote + " Open " + file + " in your editor.")
+		return
+	}
 	if !a.editorOnPath(editor) {
 		say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
 		return
@@ -186,14 +197,6 @@ func (a *app) startEditor(say func(string), configured, file string, compose fun
 	if err != nil {
 		say(filepath.Base(file) + " could not be created. Open " + file + " in your editor.")
 		return
-	}
-	if core.TerminalEditor(editor) {
-		term, ok := terminalCommand(a.externalLookup, cmd)
-		if !ok {
-			say("A terminal editor needs a terminal window. Open " + file + " in your editor.")
-			return
-		}
-		cmd = term
 	}
 	if err := a.startExternal(cmd); err != nil {
 		say("The editor could not be started. Open " + file + " in your editor.")
@@ -253,17 +256,6 @@ func (a *app) openablePath(folder, name string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(folder, filepath.FromSlash(name)), nil
-}
-
-// terminalCommand runs c in a new terminal window, for a terminal Editor. The second result
-// is false when no terminal can be found, so the caller can say so and show the path
-// instead. xdg-terminal-exec is the freedesktop terminal launcher; the Owner's own terminal
-// setting (W10) will reach here through the same process boundary.
-func terminalCommand(has func(string) bool, c core.Command) (core.Command, bool) {
-	if has != nil && has("xdg-terminal-exec") {
-		return core.Command{Name: "xdg-terminal-exec", Args: append([]string{"--", c.Name}, c.Args...)}, true
-	}
-	return core.Command{}, false
 }
 
 // External is the Desktop app's process boundary: how a program is started, and how one is
