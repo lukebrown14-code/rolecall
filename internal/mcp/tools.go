@@ -12,7 +12,11 @@ import (
 // Tools is the table of tools `rolecall mcp` serves, one row per tool, each built with
 // NewTool and calling s. A task appends its own rows and never edits another's.
 func Tools(s *store.Store) []Tool {
-	return []Tool{}
+	tools := []Tool{}
+	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
+	// the Workspace. They only read.
+	tools = append(tools, readTools(s)...)
+	return tools
 }
 
 // Tool is one row of the table.
