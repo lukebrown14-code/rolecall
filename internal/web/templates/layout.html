@@ -8,6 +8,8 @@
 <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/htmx.min.js" defer></script>
+{{- /* Live refresh: our own EventSource client, since htmx 2 has no SSE support. */}}
+<script src="/static/events.js" defer></script>
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -20,6 +22,8 @@
 {{- end}}
 </ul>
 </nav>
+{{- /* Rescan: re-read the Workspace, as the TUI's r does. htmx sends the page's token. */}}
+<button type="button" class="rescan" hx-post="/rescan" hx-swap="none">Rescan</button>
 </header>
 <main id="main" tabindex="-1">
 <h1>{{.Screen.Name}}</h1>
