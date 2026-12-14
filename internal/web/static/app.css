@@ -1681,3 +1681,40 @@ input:is([type="radio"], [type="checkbox"]) {
 .due-count {
   display: contents;
 }
+
+/* The Add dialog (templates/add.html). */
+.add-fetch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem var(--space);
+}
+
+/* htmx marks the status while the fetch is in flight; it is out of sight otherwise. */
+.add-fetching {
+  display: none;
+  color: var(--gray);
+}
+
+.add-fetching.htmx-request {
+  display: inline;
+}
+
+/* The date as understood, as Edit's echo is, in the field's own colour. */
+.add-form .add-echo {
+  font-weight: 600;
+}
+
+/* Closes spans the row, so its placeholder (every form it reads) is not cut off. */
+.add-form .field-grid > .add-closes {
+  grid-column: 1 / -1;
+}
+
+.add-form .add-closes input {
+  text-overflow: ellipsis;
+}
+
+.feedback-box a.link {
+  color: inherit;
+  white-space: nowrap;
+}

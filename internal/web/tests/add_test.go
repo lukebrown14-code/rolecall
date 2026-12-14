@@ -447,3 +447,260 @@ func TestAddWithNoTracksAddsTheFirst(t *testing.T) {
 		t.Errorf("workspace.json = %q, want the first Track", ws)
 	}
 }
+
+// inputTag is the <input …> or <select …> opening tag with that id, or "".
+func inputTag(page, id string) string {
+	m := regexp.MustCompile(`<(?:input|select|textarea) id="` + id + `"[^>]*>`).FindString(page)
+	return m
+}
+
+func TestAddDialogIsTitledAndOpensOnTheURL(t *testing.T) {
+	r, cookie, _ := addServer(t, addWS)
+	_, page := addDialog(t, r, cookie)
+	if !strings.Contains(page, `<h2 id="dialog-title">Add a Lead</h2>`) {
+		t.Errorf("the dialog is not titled \"Add a Lead\"")
+	}
+	if !strings.Contains(inputTag(page, "add-url"), "autofocus") {
+		t.Errorf("the dialog does not open on the URL: %s", inputTag(page, "add-url"))
+	}
+	for _, id := range []string{"add-title", "add-company", "add-track", "add-closes", "add-jd"} {
+		if strings.Contains(inputTag(page, id), "autofocus") {
+			t.Errorf("%s also asks for the focus", id)
+		}
+	}
+}
+
+func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
+	r, cookie, root := addServer(t, addWS)
+	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
+		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	token := addToken(t, r, cookie)
+	nonce, _ := addDialog(t, r, cookie)
+
+	form := validAdd()
+	form.Set("nonce", nonce)
+	form.Set("title", "")
+	page := body(t, addPost(r, cookie, token, "/leads/add", form))
+	if strings.Contains(inputTag(page, "add-url"), "autofocus") || !strings.Contains(inputTag(page, "add-title"), "autofocus") {
+		t.Errorf("a refused Title does not take the focus from the URL")
+	}
+
+	form = validAdd()
+	form.Set("nonce", nonce)
+	page = body(t, addPost(r, cookie, token, "/leads/add", form))
+	if strings.Contains(inputTag(page, "add-url"), "autofocus") || !strings.Contains(page, `name="override" value="1" autofocus`) {
+		t.Errorf("the duplicate warning does not take the focus to its box: %q", page)
+	}
+}
+
+// Escape and Cancel ask "Discard changes?" when the dialog holds a draft (shell.js). A
+// redraw returns the typed values as the form's defaults, so the page marks them.
+func TestAddRedrawMarksTheTypedValuesAsADraft(t *testing.T) {
+	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "bad.test" {
+			return stubPage(req, http.StatusNotFound, "text/html", "gone"), nil
+		}
+		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
+	})
+	r, cookie, root := addServer(t, addWS)
+	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
+		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	token := addToken(t, r, cookie)
+	nonce, fresh := addDialog(t, r, cookie)
+	if strings.Contains(fresh, "data-draft") {
+		t.Errorf("a fresh dialog is marked as a draft")
+	}
+
+	typed := func(change func(url.Values)) url.Values {
+		f := url.Values{"url": {"https://example.test/jobs/9"}, "title": {"Typed Title"}, "company": {""},
+			"track": {"SWE"}, "closes": {""}, "fit": {""}, "jd": {""}, "nonce": {nonce}}
+		change(f)
+		return f
+	}
+	cases := []struct {
+		name, target string
+		form         url.Values
+	}{
+		{"duplicate warning", "/leads/add", validAdd()},
+		{"fetch", "/leads/add/fetch", typed(func(url.Values) {})},
+		{"failed fetch", "/leads/add/fetch", typed(func(f url.Values) { f.Set("url", "https://bad.test/ad") })},
+		{"saved URL", "/leads/add/fetch", typed(func(f url.Values) { f.Set("url", "https://example.test/jobs/1") })},
+		{"refused URL", "/leads/add/fetch", typed(func(f url.Values) { f.Set("url", "not-a-url") })},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.form.Set("nonce", nonce)
+			page := body(t, addPost(r, cookie, token, tc.target, tc.form))
+			if !strings.Contains(page, "data-draft") {
+				t.Errorf("typed values come back unmarked, so Escape would drop them: %q", page)
+			}
+			if !strings.Contains(page, "<strong>Discard changes?</strong>") {
+				t.Errorf("the redrawn dialog has no discard question")
+			}
+		})
+	}
+
+	// Nothing typed, nothing to discard: a refused empty fetch is not a draft.
+	page := body(t, addPost(r, cookie, token, "/leads/add/fetch", url.Values{"url": {""}, "title": {""}, "company": {""},
+		"track": {"SWE"}, "closes": {""}, "fit": {""}, "jd": {""}, "nonce": {nonce}}))
+	if strings.Contains(page, "data-draft") {
+		t.Errorf("an empty redrawn form is marked as a draft: %q", page)
+	}
+}
+
+func TestAddFetchShowsProgressAndDisablesBothButtons(t *testing.T) {
+	r, cookie, _ := addServer(t, addWS)
+	_, page := addDialog(t, r, cookie)
+	fetch := regexp.MustCompile(`<button[^>]*>Fetch the ad</button>`).FindString(page)
+	for _, want := range []string{`hx-disabled-elt="#add-fetch, #dialog-body .button-primary"`, `hx-indicator="#add-fetching"`} {
+		if !strings.Contains(fetch, want) {
+			t.Errorf("the Fetch button lacks %s: %s", want, fetch)
+		}
+	}
+	if !strings.Contains(page, `id="add-fetching" role="status">Fetching the ad…</span>`) {
+		t.Errorf("nothing says the ad is being fetched")
+	}
+	// Add Lead is disabled while it saves, too, so a double click cannot add twice.
+	// (Not inherited by the Closes echo, which would find no button to disable.)
+	if !strings.Contains(page, `hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt"`) {
+		t.Errorf("the form does not disable Add Lead while it saves")
+	}
+	if !regexp.MustCompile(`<button type="submit" class="button-primary">Add Lead</button>`).MatchString(page) {
+		t.Errorf("the dialog has no Add Lead button for the Fetch button to disable")
+	}
+}
+
+func TestAddWarnsOfASavedURLBeforeAnyRequest(t *testing.T) {
+	var requests int
+	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+		requests++
+		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
+	})
+	r, cookie, root := addServer(t, addWS)
+	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
+		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	token := addToken(t, r, cookie)
+	nonce, _ := addDialog(t, r, cookie)
+	form := url.Values{"url": {"https://example.test/jobs/1"}, "title": {""}, "company": {""}, "track": {"SWE"},
+		"closes": {""}, "fit": {""}, "jd": {""}, "nonce": {nonce}}
+
+	page := body(t, addPost(r, cookie, token, "/leads/add/fetch", form))
+	if requests != 0 {
+		t.Fatalf("a saved URL was fetched: %d requests", requests)
+	}
+	if !strings.Contains(page, "looks like this one") || !strings.Contains(page, `href="`+r.base+`/leads?app=SWE%2Flumen"`) {
+		t.Errorf("no warning naming the saved Application: %q", page)
+	}
+	if strings.Contains(page, `value="Fetched Co"`) {
+		t.Errorf("the form was filled from a fetch that should not have run")
+	}
+
+	// "This is a different role" lets the Owner fetch it anyway.
+	form.Set("override", "1")
+	page = body(t, addPost(r, cookie, token, "/leads/add/fetch", form))
+	if requests != 1 || !strings.Contains(page, `value="Fetched Co"`) {
+		t.Errorf("ticking different role did not fetch: %d requests", requests)
+	}
+}
+
+func TestAddEchoesTheClosesDate(t *testing.T) {
+	r, cookie, _ := addServer(t, addWS)
+	_, page := addDialog(t, r, cookie)
+	closes := inputTag(page, "add-closes")
+	for _, want := range []string{`hx-get="` + r.base + `/leads/add/closes"`, `hx-trigger="input changed delay:200ms"`, `hx-target="#add-closes-echo"`} {
+		if !strings.Contains(closes, want) {
+			t.Errorf("the Closes field lacks %s: %s", want, closes)
+		}
+	}
+	if !strings.Contains(page, `id="add-closes-echo" role="status"></small>`) {
+		t.Errorf("no place under Closes for the date it reads")
+	}
+
+	cases := []struct{ typed, want string }{
+		{"fri", "→ Fri 18 Dec 2026"},
+		{"2026-12-15", "→ Tue 15 Dec 2026"},
+		{"whenever", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		res := r.send(http.MethodGet, "/leads/add/closes?closes="+url.QueryEscape(tc.typed), func(q *http.Request) {
+			q.AddCookie(cookie)
+			q.Header.Set("HX-Request", "true")
+		})
+		if got := body(t, res); got != tc.want {
+			t.Errorf("Closes %q reads back %q, want %q", tc.typed, got, tc.want)
+		}
+	}
+
+	// A redraw shows the date for the value it kept.
+	token := addToken(t, r, cookie)
+	nonce, _ := addDialog(t, r, cookie)
+	form := validAdd()
+	form.Set("nonce", nonce)
+	form.Set("title", "")
+	page = body(t, addPost(r, cookie, token, "/leads/add", form))
+	if !strings.Contains(page, `id="add-closes-echo" role="status">→ Tue 15 Dec 2026</small>`) {
+		t.Errorf("the redrawn form lost the date under Closes: %q", page)
+	}
+}
+
+func TestAddClosesFitsItsPlaceholder(t *testing.T) {
+	r, cookie, _ := addServer(t, addWS)
+	_, page := addDialog(t, r, cookie)
+	// The whole placeholder is the field's, on a row of its own (app.css .add-closes).
+	if !strings.Contains(page, `<div class="field add-closes">`) || !strings.Contains(inputTag(page, "add-closes"), `placeholder="tomorrow · fri · &#43;7d · 30 Nov · 2026-12-01"`) {
+		t.Errorf("Closes does not span its row with its placeholder: %s", inputTag(page, "add-closes"))
+	}
+}
+
+func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
+	cases := []struct {
+		from     string
+		wantLink bool
+	}{
+		{"/today", true}, {"/drafts", true}, {"/pipeline?view=applied", true}, {"/search?q=x", true}, {"/stats", true}, {"", true},
+		{"/leads", false}, {"/leads?track=SWE", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.from, func(t *testing.T) {
+			r, cookie, root := addServer(t, addWS)
+			token := addToken(t, r, cookie)
+			nonce, _ := addDialog(t, r, cookie)
+			form := validAdd()
+			form.Set("nonce", nonce)
+			form.Set("from", tc.from)
+			page := body(t, addPost(r, cookie, token, "/leads/add", form))
+			if len(createdApps(t, root)) != 1 {
+				t.Fatalf("no Lead was created")
+			}
+			// The Leads list, when it is redrawn, links to the Lead itself; the message is what
+			// is asked about.
+			message := regexp.MustCompile(`<div class="feedback-box">.*</div></div>`).FindString(page)
+			href := `href="` + r.base + `/leads?app=SWE%2Flumen-ferry-cloud-engineer-2026-12-14"`
+			if got := strings.Contains(message, href); got != tc.wantLink {
+				t.Errorf("message links to the Lead on Leads = %v, want %v: %q", got, tc.wantLink, message)
+			}
+			if !strings.Contains(message, "Added Lead · Cloud Engineer") {
+				t.Errorf("the link replaced the message: %q", page)
+			}
+		})
+	}
+}
+
+func TestAddFromAnotherScreenLinkOpensTheLeadOnLeads(t *testing.T) {
+	r, cookie, _ := addServer(t, addWS)
+	token := addToken(t, r, cookie)
+	nonce, _ := addDialog(t, r, cookie)
+	form := validAdd()
+	form.Set("nonce", nonce)
+	form.Set("from", "/drafts")
+	page := body(t, addPost(r, cookie, token, "/leads/add", form))
+	m := regexp.MustCompile(`href="([^"]*/leads\?app=[^"]*)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatalf("no link: %q", page)
+	}
+	leads := body(t, r.send(http.MethodGet, strings.TrimPrefix(html.UnescapeString(m[1]), r.base), func(q *http.Request) { q.AddCookie(cookie) }))
+	if !strings.Contains(leads, "Cloud Engineer") || !strings.Contains(leads, `data-rolecall-app="SWE/lumen-ferry-cloud-engineer-2026-12-14"`) {
+		t.Errorf("the link does not open the new Lead on Leads")
+	}
+}
