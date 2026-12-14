@@ -84,7 +84,7 @@ type BuildResult struct {
 	Err    error
 }
 
-// buildResult is a Build's notes, then why it stopped, as build.py's output reads.
+// buildResult is a Build's notes, then why it stopped, as the build reports them.
 func buildResult(r build.Result, err error) BuildResult {
 	ran := process.CapturedResult{Stdout: strings.Join(r.Notes, "\n"), Err: err}
 	if err != nil {

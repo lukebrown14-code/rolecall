@@ -46,7 +46,7 @@ func TestActionBuildable(t *testing.T) {
 	}
 }
 
-// A Build runs in process, not build.py: with stand-ins for pandoc and typst and no
+// A Build runs in process, in Go: with stand-ins for pandoc and typst and no
 // python3 on PATH it publishes a PDF, and a failure keeps the notes before the reason.
 func TestActionBuildRunsThePipeline(t *testing.T) {
 	testenv.FakeBuildTools(t)
