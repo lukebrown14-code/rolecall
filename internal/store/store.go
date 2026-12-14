@@ -13,7 +13,10 @@ type Application struct {
 	Documents                             string
 	PDFs                                  []string
 	// ResumeBuilt and CoverLetterBuilt report a built PDF of each Document in out/.
-	ResumeBuilt, CoverLetterBuilt                                        bool
+	ResumeBuilt, CoverLetterBuilt bool
+	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
+	// have no part in Documents, and are not in the scan shape meta.py shares.
+	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
 	JDHasText, ResumeHasText, CoverLetterHasText, GapsHasText            bool
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
 	Schema                                                               int
@@ -91,6 +94,9 @@ type Store struct {
 	// this process never publish over each other. Another process is what updateReport's
 	// look at the bytes is for.
 	metaMu sync.Mutex
+	// attachMu is held while an attached file is looked up, opened, replaced or frozen, so in
+	// this process none of them sees another half done.
+	attachMu sync.Mutex
 }
 
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }

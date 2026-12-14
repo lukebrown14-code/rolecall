@@ -26,8 +26,8 @@ type Changed struct {
 }
 
 // Watcher turns file system events under jobs/ into batches of changed Application
-// folders. It watches jobs/, each track folder, each Application folder and its
-// out/, adds watches as folders appear, and ignores _archive/.
+// folders. It watches jobs/, each track folder, each Application folder, its out/ and its
+// attached/ with the folders in it, adds watches as folders appear, and ignores _archive/.
 type Watcher struct {
 	jobs    string
 	fs      *fsnotify.Watcher
@@ -175,19 +175,23 @@ const (
 	depthJobs        = 0
 	depthTrack       = 1
 	depthApplication = 2
-	depthOut         = 3
+	depthInside      = 3 // out/ and attached/
+	depthAttached    = 4 // attached/resume/ and attached/cover-letter/
 
 	batchBuffer = 16
 )
 
 // wanted reports whether a directory at this depth under jobs/ is watched: track
-// folders and Application folders always, out/ inside an Application folder.
+// folders and Application folders always, out/ and attached/ (with the folders in it)
+// inside an Application folder.
 func wanted(parts []string) bool {
 	switch len(parts) {
 	case depthJobs, depthTrack, depthApplication:
 		return true
-	case depthOut:
-		return parts[2] == "out"
+	case depthInside:
+		return parts[2] == "out" || parts[2] == "attached"
+	case depthAttached:
+		return parts[2] == "attached"
 	}
 	return false
 }

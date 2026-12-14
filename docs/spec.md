@@ -219,7 +219,7 @@ table, and the feedback line says `Moved to Interviewing · <Title> (<Company>)`
 
 Side effects when moving to Applied:
 1. If the documents are not Ready, ask first: a `⚠ Docs not Ready` pop-up, keys `y yes · n / esc no` (`y` marks it Applied; `enter` does not answer it and the pop-up says `Press y to confirm, or n to cancel.`).
-2. If `sent/` does not exist, copy `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md` and `out/*.pdf` into it: regular files only (a symlink is skipped), in a private folder. The copy is made in a `sent.tmp-*` folder and renamed to `sent/` once whole, before Applied is appended, so a failed copy shows the error and moves nothing (no partial `sent/`, nothing to undo). Never overwrite an existing `sent/`.
+2. If `sent/` does not exist, copy `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and the files in `attached/` into it: regular files only (a symlink is skipped), in a private folder. The copy is made in a `sent.tmp-*` folder and renamed to `sent/` once whole, before Applied is appended, so a failed copy shows the error and moves nothing (no partial `sent/`, nothing to undo). Never overwrite an existing `sent/`.
 
 Every move, dismissal, follow-up and close reason reads the Application's folder again just before it
 writes, and goes by that, not by the row on screen. One that another program has moved since is left
