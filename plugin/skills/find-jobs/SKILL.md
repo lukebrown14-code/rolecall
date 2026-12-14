@@ -76,6 +76,13 @@ environment variable in this skill so the commands stay short.
 
 ## 2. Sweep
 
+**Check the saved Leads first.** At the start of every sweep, call `check_listings`: it fetches
+each Lead's ad and records whether it is still `live`, `gone` or `closed`. Then call
+`check_rules` and show the Owner the result: what a rule would dismiss, the pulled ads
+included, and which ads came back `unchecked`. Call `apply_rules` only after that, as "Apply
+the rules to saved Leads" describes. An `unchecked` ad (a login wall, a 403, a timeout) says
+nothing about the role: never report it as gone.
+
 The script defaults to all Workspace tracks. Pass tracks explicitly when narrowing scope:
 
 ```sh
@@ -224,8 +231,8 @@ dismissing is the Owner's call, never a tidy-up.
 - Each Application is dismissed where it is, with a `filter_reason`, and appears under
   Leads → Filtered, where the Owner can restore it.
 - The rules read what the Application records, so a `closes` date gone by, a `listing` recorded
-  as gone or closed, and a likely duplicate count too. Nothing in this skill fetches a Lead's ad
-  again: `listing` is only as fresh as the last check that wrote it.
+  as gone or closed, and a likely duplicate count too. `check_rules` fetches nothing: `listing`
+  is only as fresh as the last `check_listings`, so call that first.
 
 ## 6. Hand back
 

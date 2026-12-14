@@ -26,6 +26,8 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
+	// Listings (docs/mcp.md → Search): check_listings.
+	tools = append(tools, listingTools(w)...)
 	return tools
 }
 
@@ -68,6 +70,8 @@ const (
 	Destructive
 	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
 	ReadsWeb
+	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
+	RecordsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
@@ -81,6 +85,9 @@ func (e Effect) annotations() *sdk.ToolAnnotations {
 		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}
 	case Additive, Idempotent, Destructive:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive}
+	case RecordsWeb:
+		openWorld := true
+		return &sdk.ToolAnnotations{IdempotentHint: true, DestructiveHint: &destructive, OpenWorldHint: &openWorld}
 	}
 	panic(fmt.Sprintf("mcp: unknown Effect %d", e))
 }
