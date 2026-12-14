@@ -1,0 +1,205 @@
+package sweep_test
+
+// The run itself: its time limit, cancellation and Search area. internal/mcp/tests holds
+// the whole-report comparison with sweep.py.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
+)
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func serve(t *testing.T, answer roundTripper) {
+	t.Helper()
+	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return answer }))
+}
+
+func ok(r *http.Request, body string) *http.Response {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+}
+
+// hang never answers: it waits for the request to be given up on.
+func hang(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+const twoBoards = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first","second"]}]}`
+
+func openWorkspace(t *testing.T, settings string) (*store.Store, string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, root
+}
+
+func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
+	serve(t, func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, "first") {
+			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1"}]`), nil
+		}
+		return hang(r)
+	})
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first","slow","never"]}]}`)
+	started := time.Now()
+	result, err := sweep.Run(t.Context(), s, sweep.Request{TimeLimit: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("took %s", took)
+	}
+	if len(result.ToAssess) != 1 || len(result.Health) != 3 || !result.Health[0].OK {
+		t.Fatalf("result = %+v", result)
+	}
+	for _, h := range result.Health[1:] {
+		if h.OK || !strings.Contains(h.Note, "time limit ran out") {
+			t.Errorf("health = %+v", h)
+		}
+	}
+}
+
+func TestRunCancelledWritesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	asked := 0
+	serve(t, func(r *http.Request) (*http.Response, error) {
+		asked++
+		cancel()
+		return hang(r)
+	})
+	s, root := openWorkspace(t, twoBoards)
+	if _, err := sweep.Run(ctx, s, sweep.Request{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if asked != 1 {
+		t.Errorf("fetched %d times after cancelling", asked)
+	}
+	if _, err := os.Stat(filepath.Join(root, "jobs", "sweep-candidates.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a cancelled Sweep wrote a report: %v", err)
+	}
+}
+
+// The cases of plugin/tests/test_sweep.py's Search area tests, through a whole run.
+func TestRunAppliesTheSearchArea(t *testing.T) {
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		remote, location string
+		kept, recognised bool
+	}{
+		{"", "Sydney, NSW", true, true},
+		{"", "BRISBANE", true, true},
+		{"", "London", false, true},
+		{"", "Auckland, New Zealand", false, true},
+		{"", "Melbourne, Florida, United States", false, true},
+		{"", "San Jose, CR", false, true},
+		{"", "Austinmer", true, false},
+		{"", "Gotham", true, false},
+		{"", "", true, false},
+		{"", "Remote", true, true},
+		{"", "On-site", true, true},
+		{"", "Hybrid - Head Office", true, false},
+		{"", "Remote - US only", false, true},
+		{"in-places", "Remote, APAC", true, true},
+		{"anywhere", "Remote - US only", true, true},
+		{"no", "Remote, Australia", false, true},
+	}
+	for _, c := range cases {
+		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":["Australia"],"remote":"`+c.remote+`"},`+
+			`"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+		serve(t, func(r *http.Request) (*http.Response, error) {
+			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1","categories":{"location":"`+c.location+`"}}]`), nil
+		})
+		result, err := sweep.Run(t.Context(), s, sweep.Request{Plugin: plugin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := len(result.ToAssess) == 1; kept != c.kept || kept && (result.Unrecognised == 0) != c.recognised {
+			t.Errorf("remote %q, %q: kept %t, unrecognised %d; want kept %t, recognised %t",
+				c.remote, c.location, kept, result.Unrecognised, c.kept, c.recognised)
+		}
+	}
+}
+
+// An ad URL is compared by the store's key (SCHEMA.md, Ad URL): tracking parameters are
+// dropped, but the parameter naming the ad is not, as sweep.py's norm_url drops it.
+func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
+	s, root := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+	meta := filepath.Join(root, "jobs", "SWE", "saved", "meta.yml")
+	if err := os.MkdirAll(filepath.Dir(meta), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(meta, []byte("schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n"+
+		"url: http://www.jobs.example.test/careers?gh_jid=1&utm_source=mail\n"+
+		"status_log:\n  - {status: Dismissed, at: 2026-01-10}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, func(r *http.Request) (*http.Response, error) {
+		var jobs []string
+		for i, query := range []string{"gh_jid=1", "gh_jid=2", "gh_jid=3", "gh_jid=3&utm_source=feed"} {
+			jobs = append(jobs, fmt.Sprintf(`{"text":"Software Engineer %d","hostedUrl":"https://jobs.example.test/careers?%s"}`, i, query))
+		}
+		return ok(r, "["+strings.Join(jobs, ",")+"]"), nil
+	})
+	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, role := range result.ToAssess {
+		kept = append(kept, role.Title)
+	}
+	if !slices.Equal(kept, []string{"Software Engineer 1", "Software Engineer 2"}) || result.Known != 1 {
+		t.Errorf("kept %q, %d already captured", kept, result.Known)
+	}
+}
+
+// An ad saved under the employer's own url is still the listing named in aggregator_url,
+// which capture_lead would refuse to save again.
+func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
+	s, root := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+	meta := filepath.Join(root, "jobs", "SWE", "saved", "meta.yml")
+	if err := os.MkdirAll(filepath.Dir(meta), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(meta, []byte("schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n"+
+		"url: https://employer.example.test/careers/1\n"+
+		"aggregator_url: https://jobs.example.test/first/1\n"+
+		"status_log:\n  - {status: Lead, at: 2026-01-10}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, func(r *http.Request) (*http.Response, error) {
+		return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/first/1"}]`), nil
+	})
+	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToAssess) != 0 || result.Known != 1 {
+		t.Errorf("kept %d, %d already captured", len(result.ToAssess), result.Known)
+	}
+}

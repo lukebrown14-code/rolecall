@@ -45,5 +45,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
 	// The build tools also need the Plugin's Templates.
 	mcp.AddTools(server, mcp.BuildTools(s, cfg.Plugin))
+	// run_sweep needs the Plugin's gazetteer for the Search area.
+	mcp.AddTools(server, mcp.SweepTools(s, cfg.Plugin))
 	return server.Run(context.Background(), &sdk.StdioTransport{})
 }

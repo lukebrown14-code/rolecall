@@ -1,0 +1,18 @@
+{
+  "tracks": ["SWE", "Platform"],
+  "search_area": {"places": ["Australia"], "remote": "in-places"},
+  "search_rules": {"max_posting_age_days": 30, "max_applicants": {"linkedin": 100}},
+  "blockers": ["COBOL"],
+  "sources": [
+    {"name": "greenhouse", "type": "api", "platform": "greenhouse", "targets": ["exampleco", "gone-board"]},
+    {"name": "ashby", "type": "api", "platform": "ashby", "targets": ["fictional-labs", "broken-json"]},
+    {"name": "lever", "type": "api", "platform": "lever", "targets": ["made-up-co", "no-such-co"]},
+    {"name": "smartrecruiters", "type": "api", "platform": "smartrecruiters", "targets": ["InventedPty"]},
+    {"name": "michaelpage", "type": "api", "platform": "michaelpage", "targets": ["https://www.michaelpage.com.au/jobs/technology"]},
+    {"name": "Parked boards", "type": "api", "platform": "greenhouse", "targets": ["never-fetched"], "enabled": false},
+    {"name": "LinkedIn", "type": "browser", "url": "https://www.linkedin.com/jobs/search/", "access": "login wall", "age_format": "2 weeks ago", "applicants_format": "Over 100 applicants", "rules": {"max_posting_age_days": 14}},
+    {"name": "Example Board", "type": "browser", "search_url": "https://jobs.example.test/search?where={location}", "last_swept": "2026-01-05", "notes": "Use the site filter."},
+    {"name": "Careers", "type": "manual", "url": "https://careers.example.test/"},
+    {"name": "Old Site", "type": "manual", "enabled": false}
+  ]
+}

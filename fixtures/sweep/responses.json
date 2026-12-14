@@ -1,0 +1,262 @@
+{
+ "https://boards-api.greenhouse.io/v1/boards/exampleco/jobs?content=true": {
+  "status": 200,
+  "json": {
+   "jobs": [
+    {
+     "title": "Software Engineer, Payments",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "Sydney, NSW"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/payments",
+     "content": "<p>A 6 month contract with the payments team.</p>",
+     "application_deadline": "2099-03-01",
+     "first_published": "2099-01-02T03:04:05Z"
+    },
+    {
+     "title": "Backend Software Engineer (Identity)",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "London"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/london",
+     "content": "<p>Build things.</p>"
+    },
+    {
+     "title": "Marketing Lead",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "Sydney"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/marketing",
+     "content": "<p>Build things.</p>"
+    },
+    {
+     "title": "Software Engineer Security",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "Canberra"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/security",
+     "content": "<p>Australian citizenship is required.</p>"
+    },
+    {
+     "title": "Platform Engineer",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "Melbourne"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/old",
+     "content": "<p>Build things.</p>",
+     "first_published": "2020-01-01T00:00:00Z"
+    },
+    {
+     "title": "Software Engineer, Payments",
+     "company_name": "Exampleco Pty Ltd",
+     "location": {
+      "name": "Sydney, NSW"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/payments?utm_source=feed",
+     "content": "<p>Build things.</p>"
+    },
+    {
+     "title": "Software Engineer Reports",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "Sydney"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/known",
+     "content": "<p>Build things.</p>"
+    },
+    {
+     "title": "Software Engineer Data",
+     "company_name": "Exampleco",
+     "location": {
+      "name": "Brisbane"
+     },
+     "absolute_url": "https://jobs.example.test/exampleco/waived",
+     "content": "<p>Australian citizenship is not required.</p>"
+    }
+   ]
+  }
+ },
+ "https://boards-api.greenhouse.io/v1/boards/gone-board/jobs?content=true": {
+  "status": 404,
+  "text": "no such board"
+ },
+ "https://api.ashbyhq.com/posting-api/job-board/fictional-labs?includeCompensation=true": {
+  "status": 200,
+  "json": {
+   "jobs": [
+    {
+     "title": "Platform Engineer",
+     "location": "Remote, Australia",
+     "jobUrl": "https://jobs.example.test/fictional-labs/sre",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Developer",
+     "location": "Wellington, New Zealand",
+     "jobUrl": "https://jobs.example.test/fictional-labs/nz",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Software Engineer COBOL",
+     "location": "Perth",
+     "jobUrl": "https://jobs.example.test/fictional-labs/cobol",
+     "descriptionHtml": "<p>Maintain our COBOL estate.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Frontend Developer",
+     "location": "Gotham",
+     "jobUrl": "https://jobs.example.test/fictional-labs/gotham",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Developer Advocate",
+     "location": "",
+     "jobUrl": "https://jobs.example.test/fictional-labs/nowhere",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Developer Tools",
+     "location": "San Jose, CR",
+     "jobUrl": "https://jobs.example.test/fictional-labs/cr",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Developer Experience (Remote)",
+     "location": "Sydney",
+     "jobUrl": "https://jobs.example.test/fictional-labs/captured",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    },
+    {
+     "title": "Site Reliability Lead",
+     "location": "Remote - US only",
+     "jobUrl": "https://jobs.example.test/fictional-labs/worldwide",
+     "descriptionHtml": "<p>Ship it.</p>",
+     "publishedAt": "2099-01-01T00:00:00Z"
+    }
+   ]
+  }
+ },
+ "https://api.ashbyhq.com/posting-api/job-board/broken-json?includeCompensation=true": {
+  "status": 200,
+  "text": "<html>not json"
+ },
+ "https://api.lever.co/v0/postings/made-up-co?mode=json": {
+  "status": 200,
+  "json": [
+   {
+    "text": "Developer API",
+    "categories": {
+     "location": "Adelaide"
+    },
+    "hostedUrl": "https://jobs.example.test/made-up-co/api",
+    "createdAt": 4070908800000,
+    "descriptionPlain": "A day rate engagement."
+   },
+   {
+    "text": "Developer Stale",
+    "categories": {
+     "location": "Adelaide"
+    },
+    "hostedUrl": "https://jobs.example.test/made-up-co/stale",
+    "createdAt": 1577836800000,
+    "descriptionPlain": "A day rate engagement."
+   }
+  ]
+ },
+ "https://api.lever.co/v0/postings/no-such-co?mode=json": {
+  "status": 200,
+  "json": {
+   "ok": false,
+   "error": "Document not found"
+  }
+ },
+ "https://api.smartrecruiters.com/v1/companies/InventedPty/postings?limit=100": {
+  "status": 200,
+  "json": {
+   "content": [
+    {
+     "id": "900001",
+     "name": "Platform Engineer Networks",
+     "company": {
+      "name": "Invented Pty Ltd"
+     },
+     "location": {
+      "city": "Hobart",
+      "region": "TAS",
+      "country": "au"
+     },
+     "releasedDate": "2099-01-01T00:00:00.000Z"
+    },
+    {
+     "id": "900002",
+     "name": "Chef",
+     "company": {
+      "name": "Invented Pty Ltd"
+     },
+     "location": {
+      "city": "Hobart",
+      "region": "TAS",
+      "country": "au"
+     },
+     "releasedDate": "2099-01-01T00:00:00.000Z"
+    },
+    {
+     "id": "900003",
+     "name": "Platform Engineer Storage",
+     "company": {
+      "name": "Invented Pty Ltd"
+     },
+     "location": {
+      "city": "Hobart",
+      "region": "TAS",
+      "country": "au"
+     },
+     "releasedDate": "2099-01-01T00:00:00.000Z"
+    }
+   ]
+  }
+ },
+ "https://api.smartrecruiters.com/v1/companies/InventedPty/postings/900001": {
+  "status": 200,
+  "json": {
+   "jobAd": {
+    "sections": {
+     "jobDescription": {
+      "text": "<p>Run the network.</p>"
+     },
+     "qualifications": {
+      "text": "<p>Requires a security clearance.</p>"
+     }
+    }
+   }
+  }
+ },
+ "https://api.smartrecruiters.com/v1/companies/InventedPty/postings/900003": {
+  "status": 500,
+  "text": "server error"
+ },
+ "https://www.michaelpage.com.au/jobs/technology": {
+  "status": 200,
+  "text": "<a href=\"/job-detail/software-engineer-rail/ref/jn-000001\">one</a> <a href=\"/job-detail/platform-engineer-cloud/ref/jn-000002\">two</a>"
+ },
+ "https://www.michaelpage.com.au/job-detail/software-engineer-rail/ref/jn-000001": {
+  "status": 200,
+  "text": "<h1>Software Engineer Rail</h1><p>Permanent role.</p>"
+ },
+ "https://www.michaelpage.com.au/job-detail/platform-engineer-cloud/ref/jn-000002": {
+  "status": 403,
+  "text": "Attention Required! | Cloudflare"
+ }
+}

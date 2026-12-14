@@ -2,6 +2,7 @@ package sweep
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,14 @@ const MPMaxAds = 25
 
 // MPDelay is the gap between Michael Page ad fetches.
 const MPDelay = 300 * time.Millisecond
+
+// MaxPostings caps the postings read from one board, however many it sends.
+const MaxPostings = 1000
+
+const platformMichaelPage = "michaelpage"
+
+// capped is at most MaxPostings of what a board listed.
+func capped[T any](items []T) []T { return items[:min(len(items), MaxPostings)] }
 
 // The Sweep's own User-Agent, as sweep.py's UA (unlike the shared guard's UserAgent).
 const SweepUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
@@ -229,8 +238,8 @@ func StripHTML(page string) string {
 
 // Get fetches a URL for the Sweep, raising a SourceError so a dead source is never
 // mistaken for an empty one (sweep.py get).
-func Get(url string, timeout time.Duration) (string, error) {
-	body, err := Fetch(url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
+func Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
+	body, err := Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
 	if err == nil {
 		return body, nil
 	}
@@ -250,8 +259,8 @@ func Get(url string, timeout time.Duration) (string, error) {
 }
 
 // GetQuiet is Get for an optional per-ad fetch: "" on failure, never an error.
-func GetQuiet(url string, timeout time.Duration) string {
-	body, err := Get(url, timeout)
+func GetQuiet(ctx context.Context, url string, timeout time.Duration) string {
+	body, err := Get(ctx, url, timeout)
 	if err != nil {
 		return ""
 	}
@@ -271,7 +280,7 @@ func FromGreenhouse(slug string, get Getter) ([]Candidate, error) {
 		return nil, err
 	}
 	var out []Candidate
-	for _, item := range listField(data, "jobs") {
+	for _, item := range capped(listField(data, "jobs")) {
 		j, ok := item.(map[string]any)
 		if !ok {
 			continue
@@ -301,7 +310,7 @@ func FromAshby(slug string, get Getter) ([]Candidate, error) {
 		return nil, err
 	}
 	var out []Candidate
-	for _, item := range listField(data, "jobs") {
+	for _, item := range capped(listField(data, "jobs")) {
 		j, ok := item.(map[string]any)
 		if !ok {
 			continue
@@ -345,7 +354,7 @@ func FromLever(slug string, get Getter) ([]Candidate, error) {
 		return nil, NewSourceError(fmt.Sprintf("lever:%s: unexpected response", slug), "")
 	}
 	var out []Candidate
-	for _, item := range items {
+	for _, item := range capped(items) {
 		j, ok := item.(map[string]any)
 		if !ok {
 			continue
@@ -375,7 +384,7 @@ func FromSmartRecruiters(slug string, get Getter, quiet Quiet, wantsContent func
 		return nil, err
 	}
 	var out []Candidate
-	for _, item := range listField(data, "content") {
+	for _, item := range capped(listField(data, "content")) {
 		j, ok := item.(map[string]any)
 		if !ok {
 			continue
@@ -450,22 +459,19 @@ var (
 )
 
 // FromMichaelPage scrapes a category page for links, then fetches each ad (capped,
-// delay apart).
-func FromMichaelPage(pageURL string, get Getter, quiet Quiet, delay time.Duration) ([]Candidate, error) {
+// delay apart). Once ctx is done the remaining ads are listed without their text.
+func FromMichaelPage(ctx context.Context, pageURL string, get Getter, quiet Quiet, delay time.Duration) ([]Candidate, error) {
 	page, err := get(pageURL)
 	if err != nil {
 		return nil, err
 	}
-	paths := michaelPagePaths(page)
+	paths := capped(michaelPagePaths(page))
 	city := DisplayName(lastPathSegment(pageURL))
 	var out []Candidate
 	for i, p := range paths {
 		url := "https://www.michaelpage.com.au/" + p
 		body := ""
-		if i < MPMaxAds {
-			if i > 0 {
-				time.Sleep(delay)
-			}
+		if i < MPMaxAds && (i == 0 || pause(ctx, delay)) {
 			body = quiet(url)
 		}
 		text := StripHTML(body)
@@ -479,11 +485,21 @@ func FromMichaelPage(pageURL string, get Getter, quiet Quiet, delay time.Duratio
 			Location: city,
 			URL:      url,
 			Content:  text,
-			Source:   "michaelpage",
+			Source:   platformMichaelPage,
 			TypeHint: typeHint,
 		})
 	}
 	return out, nil
+}
+
+// pause waits delay, and reports false when ctx is done first.
+func pause(ctx context.Context, delay time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+		return true
+	}
 }
 
 func michaelPagePaths(page string) []string {
@@ -519,8 +535,8 @@ type Platform struct {
 
 // Platforms is the single registration point for a new platform (sweep.PLATFORMS):
 // name -> collector and default targets. wantsContent decides which SmartRecruiters
-// postings earn a second fetch.
-func Platforms(get Getter, quiet Quiet, wantsContent func(string) bool) []Platform {
+// postings earn a second fetch; ctx ends the pauses between ad fetches.
+func Platforms(ctx context.Context, get Getter, quiet Quiet, wantsContent func(string) bool) []Platform {
 	return []Platform{
 		{Name: "greenhouse", Defaults: Greenhouse, Collect: func(t string) ([]Candidate, error) {
 			return FromGreenhouse(t, get)
@@ -534,8 +550,8 @@ func Platforms(get Getter, quiet Quiet, wantsContent func(string) bool) []Platfo
 		{Name: "smartrecruiters", Defaults: SmartRecruiters, Collect: func(t string) ([]Candidate, error) {
 			return FromSmartRecruiters(t, get, quiet, wantsContent)
 		}},
-		{Name: "michaelpage", Defaults: MichaelPage, Collect: func(t string) ([]Candidate, error) {
-			return FromMichaelPage(t, get, quiet, MPDelay)
+		{Name: platformMichaelPage, Defaults: MichaelPage, Collect: func(t string) ([]Candidate, error) {
+			return FromMichaelPage(ctx, t, get, quiet, MPDelay)
 		}},
 	}
 }
