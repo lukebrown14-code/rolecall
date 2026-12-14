@@ -24,9 +24,10 @@ const (
 	// The deadlines of one request: a board, and one optional ad page.
 	boardTimeout = 25 * time.Second
 	adTimeout    = 20 * time.Second
-	// The most of each value from a job ad or a server that is kept, in characters.
-	maxField = 300
-	maxURL   = 2000
+	// MaxField and MaxURL are the most of each value from a job ad or a server that is kept,
+	// in characters. The MCP server holds what a client writes to meta.yml to them too.
+	MaxField = 300
+	MaxURL   = 2000
 )
 
 // Request says what to Sweep.
@@ -122,9 +123,13 @@ func viewOf(s *store.Store) (workspaceView, error) {
 }
 
 // Run sweeps the Workspace and writes its report. One Source failing does not stop it.
-// Cancelling ctx abandons the Sweep and writes nothing.
+// Cancelling ctx abandons the Sweep and writes nothing. A report that could not be written
+// to the Workspace's own jobs/ is refused before anything is fetched.
 func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 	var out Result
+	if err := s.CheckSweepReport(); err != nil {
+		return out, err
+	}
 	view, err := viewOf(s)
 	if err != nil {
 		return out, err
@@ -218,7 +223,7 @@ func fetchAll(ctx context.Context, plan []planned, tracks []string, roles *catal
 				if runCtx.Err() != nil {
 					h.Note = "not fetched: " + outOfTime
 				}
-				h.Note = line(h.Note, maxURL)
+				h.Note = line(h.Note, MaxURL)
 				health = append(health, h)
 				continue
 			}
@@ -243,9 +248,9 @@ func fetchAll(ctx context.Context, plan []planned, tracks []string, roles *catal
 // cleanCandidate makes what a board sent safe to show: one bounded line a value, with no
 // control or reordering characters. Content is only searched for signals, never shown.
 func cleanCandidate(j Candidate) Candidate {
-	j.Title, j.Company, j.Location = line(j.Title, maxField), line(j.Company, maxField), line(j.Location, maxField)
-	j.URL, j.Closes, j.Source = line(j.URL, maxURL), line(j.Closes, maxField), line(j.Source, maxField)
-	j.TypeHint = line(j.TypeHint, maxField)
+	j.Title, j.Company, j.Location = line(j.Title, MaxField), line(j.Company, MaxField), line(j.Location, MaxField)
+	j.URL, j.Closes, j.Source = line(j.URL, MaxURL), line(j.Closes, MaxField), line(j.Source, MaxField)
+	j.TypeHint = line(j.TypeHint, MaxField)
 	return j
 }
 
