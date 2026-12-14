@@ -43,5 +43,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	// serves every read of the Workspace.
 	server := mcp.NewServer(version, mcp.Tools(s))
 	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
+	// The build tools also need the Plugin's Templates.
+	mcp.AddTools(server, mcp.BuildTools(s, cfg.Plugin))
 	return server.Run(context.Background(), &sdk.StdioTransport{})
 }

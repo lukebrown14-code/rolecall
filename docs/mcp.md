@@ -85,7 +85,7 @@ server keeps no ranking of its own beyond Fit.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
-| `build_documents` | `id` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does) |
+| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does); `destructiveHint` for that Status |
 | `write_cv` / `build_cv` | `name`, `markdown` / `name`, `headline?` | — / PDFs | CVs, no Status |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
 

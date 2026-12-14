@@ -1,10 +1,10 @@
-// Package build holds the Build gates: the hard checks a Resume, Cover letter or CV
-// must pass before its PDF is made, and the checks on the text of the PDF afterwards.
-// They are pure functions of the text passed in; reading files and running pandoc,
-// typst and pdftotext belong to the caller.
+// Package build is the Build: it turns an Application's Documents, or a CV, into PDFs
+// with pandoc and typst (Builder). The gates are the hard checks a Resume, Cover letter
+// or CV must pass before its PDF is made, and the checks on the text of the PDF
+// afterwards; they are pure functions of the text passed in.
 //
-// They are a port of plugin/scripts/build.py. A failure's error text and each note are
-// the lines that script prints, leading layout included.
+// It is a port of plugin/scripts/build.py. A failure's error text and each note are the
+// lines that script prints, leading layout included.
 package build
 
 import (
