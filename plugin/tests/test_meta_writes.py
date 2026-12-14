@@ -586,3 +586,55 @@ def test_append_applied_warns_when_an_earlier_sent_is_kept(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert "sent/ was already there" in result.stderr
+
+
+# ----------------------------------------------- create and the Search rules gate
+
+
+def rules_workspace(tmp_path, search_rules):
+    workspace = tmp_path / "workspace"
+    (workspace / "jobs").mkdir(parents=True)
+    (workspace / "workspace.json").write_text(
+        json.dumps({"tracks": ["SWE"], "search_rules": search_rules})
+    )
+    return workspace
+
+
+def test_create_refuses_a_lead_a_rule_rules_out(tmp_path):
+    workspace = rules_workspace(tmp_path, {"max_posting_age_days": 30,
+                                           "max_applicants": {"linkedin": 100}})
+    old = run_script(workspace, META, "create", "--track", "SWE", "--title", "Engineer",
+                     "--company", "Old Co", "--posted-label", "Posted 30+ Days Ago")
+    assert old.returncode == 1 and "expired" in old.stderr
+    busy = run_script(workspace, META, "create", "--track", "SWE", "--title", "Engineer",
+                      "--company", "Busy Co", "--source", "linkedin", "--applicants", "250")
+    assert busy.returncode == 1 and "applicant_cap" in busy.stderr
+    assert not any((workspace / "jobs").rglob("meta.yml"))
+
+
+def test_create_keeps_a_borderline_lead_and_says_so(tmp_path):
+    workspace = rules_workspace(tmp_path, {"max_posting_age_days": 30})
+    result = run_script(workspace, META, "create", "--track", "SWE", "--title", "Engineer",
+                        "--company", "Edge Co", "--posted-label", "1mo ago", "--source", "jora")
+    assert result.returncode == 0, result.stderr
+    assert "borderline" in result.stderr
+    text = (Path(result.stdout.strip()) / "meta.yml").read_text()
+    assert 'posted_label: "1mo ago"' in text and 'source: "jora"' in text
+
+
+def test_create_override_saves_what_a_rule_would_refuse(tmp_path):
+    workspace = rules_workspace(tmp_path, {"max_posting_age_days": 30})
+    result = run_script(workspace, META, "create", "--track", "SWE", "--title", "Engineer",
+                        "--company", "Asked Co", "--posted", "2026-01-01", "--applicants", "12",
+                        "--override-rules")
+    assert result.returncode == 0, result.stderr
+    text = (Path(result.stdout.strip()) / "meta.yml").read_text()
+    assert 'posted: "2026-01-01"' in text and 'applicants: "12"' in text
+
+
+def test_create_rejects_a_bad_posted_date(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    result = run_script(workspace, META, "create", "--track", "SWE", "--title", "E",
+                        "--company", "C", "--posted", "16/11/2026")
+    assert result.returncode == 1 and "YYYY-MM-DD" in result.stderr

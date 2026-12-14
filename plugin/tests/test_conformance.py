@@ -17,7 +17,6 @@ sys.path.insert(0, str(ROOT / "plugin" / "scripts"))
 
 import adfacts  # noqa: E402
 import meta  # noqa: E402
-import rules  # noqa: E402
 import workspaceio  # noqa: E402
 
 CONFORMANCE = json.loads((ROOT / "fixtures" / "conformance.json").read_text())
@@ -152,15 +151,15 @@ def test_posting_age_matches_the_shared_conformance_fixture(case):
     raw = {"expiry_warning_days": case["expiry_warning_days"]}
     if case["max_posting_age_days"] is not None:
         raw["max_posting_age_days"] = case["max_posting_age_days"]
-    found = rules.rules_from(raw, case.get("sources", ()))
+    found = adfacts.rules_from(raw, case.get("sources", ()))
     source = case.get("source", "")
-    age = rules.age_of(case["posted"], today=datetime.strptime(case["today"], "%Y-%m-%d").date())
-    finding = rules.check_age(age, found, source)
+    age = adfacts.age_of(case["posted"], today=datetime.strptime(case["today"], "%Y-%m-%d").date())
+    finding = adfacts.check_age(age, found, source)
     want = case["want"]
     got = {
         "limit": found.age_limit(source),
         "age_days": age.min_days,
-        "expired": finding is not None and finding.reason == rules.EXPIRED,
+        "expired": finding is not None and finding.reason == adfacts.EXPIRED,
     }
     problems = [f"{key} {got[key]!r}, want {want[key]!r}" for key in got if got[key] != want[key]]
     _conform("posting_age/" + case["name"], problems)

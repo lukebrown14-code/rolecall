@@ -1,6 +1,6 @@
 """Check that the web addresses in a document still resolve.
 
-One shared check for ``drift.py --urls`` and the build. Each http(s) URL is
+The build's check of the addresses in a Document. Each http(s) URL is
 fetched with ``httpfetch.fetch`` (a small guarded GET, since the shared fetch has
 no HEAD) and given one verdict:
 

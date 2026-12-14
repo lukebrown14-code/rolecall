@@ -160,11 +160,11 @@ a one-page resume reads as junior. Fix it with content, not by shrinking the tem
 
 ### After a Profile edit
 
-Whenever the Profile changes, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/drift.py" --data <workspace>`
-(add `--urls` to check links too). It lists every unsent draft (Lead or Draft) that now breaks the
-fact rules against the current Profile, with the reasons, and exits 1 if any have drifted. Rewrite each
-listed draft from the Profile, save it with `write_document` and build again. The build also
-checks every URL in a document and fails on a dead one (404 or 410); a site that merely refuses the check (403, 429) only warns, and
+Whenever the Profile changes, call `profile_drift`. It lists every unsent draft (a Lead or a
+Draft) whose `resume.md` or `cover-letter.md` now breaks the fact rules against the current
+Profile, with the reasons. Rewrite each listed draft from the Profile, save it with
+`write_document` and build again. The build also checks every URL in a document and fails on a
+dead one (404 or 410); a site that merely refuses the check (403, 429) only warns, and
 `--skip-url-check` skips it.
 
 ### A CV (no Application)

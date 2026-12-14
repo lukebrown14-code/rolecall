@@ -1,7 +1,7 @@
 package mcp_test
 
-// check_rules and apply_rules over `rules.py check --apply`, and profile_drift over the
-// cases of plugin/tests/test_drift.py (its URL check is not ported).
+// check_rules and apply_rules over the Search rules check --apply it replaced, and
+// profile_drift over the drift cases (its URL check is not ported).
 
 import (
 	"os"

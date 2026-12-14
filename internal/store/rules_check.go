@@ -1,7 +1,7 @@
 package store
 
 // The dry run of the Search rules over saved Applications, and the dismissal by rule: a
-// port of `check` in plugin/scripts/rules.py.
+// port of the Plugin's former Search rules check.
 
 import (
 	"bytes"
@@ -37,7 +37,7 @@ type RuleFinding struct {
 }
 
 // RuleVerdict is one Application that breaks a Search rule, with its findings in the
-// order `rules.py check` lists them.
+// order `check_rules` lists them.
 type RuleVerdict struct {
 	Application Application
 	Findings    []RuleFinding
@@ -188,7 +188,7 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 	return rules, blockers, nil
 }
 
-// strictSearchRules reads search_rules and each Source's own rules as rules.py does,
+// strictSearchRules reads search_rules and each Source's own rules as adfacts.py does,
 // refusing a value of the wrong shape where the Settings screen's reader lets it pass.
 // Names are keyed as AgeLimit looks them up. Its errors name keys, never values.
 func strictSearchRules(raw, sources json.RawMessage) (SearchRules, error) {
@@ -285,7 +285,7 @@ func sourceRules(sources json.RawMessage, out *SearchRules) error {
 // set reports a JSON value that is present and not null.
 func set(v json.RawMessage) bool { return v != nil && string(bytes.TrimSpace(v)) != "null" }
 
-// empty reports a value rules.py reads as no entries at all.
+// empty reports a value adfacts.py reads as no entries at all.
 func empty(v json.RawMessage) bool {
 	switch string(bytes.TrimSpace(v)) {
 	case "", "null", "false", "0", `""`, "{}", "[]":

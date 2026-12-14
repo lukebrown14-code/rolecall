@@ -69,14 +69,14 @@ python3 plugin/scripts/import_csv.py --data <workspace> --file export.csv --trac
 
 ## Search rules
 
-`scripts/rules.py` applies `search_rules` and the Source registry (SCHEMA.md) to saved
-Applications; the Sweep, `meta.py create` and `capture_lead`
-apply them to new roles.
+`search_rules` and the Source registry (SCHEMA.md) rule a role out without judgement. The
+Sweep, `meta.py create` and `capture_lead` apply them to a new role; `check_rules` and
+`apply_rules` apply them to saved Applications, through `rolecall mcp`.
 
-- `check`: dry run listing the Leads a rule would dismiss, borderline ones it keeps and Drafts
-  it would remove.
-- `check --apply`: dismisses those Leads with a `filter_reason` (`--include-drafts` for Drafts).
-- `label "1mo ago"`: shows how a posting-age label reads against the limit.
+- `check_rules`: dry run listing the Leads a rule would dismiss, the borderline ones it keeps
+  and the Drafts it would remove, with the reasons.
+- `apply_rules`: dismisses the ids the Owner confirmed, with a `filter_reason`
+  (`include_drafts` for Drafts).
 
 ## GitHub sync
 
@@ -123,13 +123,13 @@ every gate, build and ATS check has passed.
 
 ## Drift check
 
-`python3 plugin/scripts/drift.py --data <workspace>` (read-only) runs the build's fact rules
-against the current Profile for each Lead or Draft with a `resume.md` or `cover-letter.md`, and
-lists the drifted ones with reasons. Exit 1 if any drifted; `--json` for machine output.
+`profile_drift` (read-only) runs the build's fact rules against the current Profile for each
+Lead or Draft with a `resume.md` or `cover-letter.md`, and lists the drifted ones with reasons.
+Fit is not yet re-checked when evidence leaves the Profile.
 
-`--urls` also checks each http(s) URL: 404 and 410 are dead, 403/429/999 unverified, no network
-a warning. `build.py` runs the same check, fails only on a dead link, and skips it with
-`--skip-url-check`. Fit is not yet re-checked when evidence leaves the Profile.
+`build.py` also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
+unverified, no network a warning. It fails only on a dead link, and skips the check with
+`--skip-url-check`.
 
 ## Folder check
 
@@ -166,8 +166,10 @@ Python identifier, which is why shared code never lives in `new-job.py`.
 - `sweep.py` is the Sweep CLI. Its parts are `boards` (the collectors), `sourceregistry`,
   `rolecatalogue` (`jobs/roles.json`), `searcharea`, `captured` (what the Workspace holds)
   and `sweepreport`.
-- `workspace`, `workspaceio`, `httpfetch`, `signals`, `adfacts`, `aggregator`, `contact`
-  and `urlcheck` are shared by several scripts.
+- `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
+  ad breaks, which the Sweep and `meta.py create` apply.
+- `workspace`, `workspaceio`, `httpfetch`, `signals`, `aggregator`, `contact` and `urlcheck`
+  are shared by several scripts.
 
 ## Tests
 

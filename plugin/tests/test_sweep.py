@@ -833,3 +833,86 @@ def test_unknown_source_fields_are_named_but_kept(tmp_path, capsys):
 def test_shipped_workspaces_have_no_unknown_source_fields(workspace, capsys):
     sw.warn_unknown_fields(ROOT / workspace)
     assert not capsys.readouterr().err
+
+
+# ------------------------------------------------------------- the Source registry
+
+
+REGISTRY = [
+    {"name": "greenhouse", "type": "api", "platform": "greenhouse", "targets": ["acme"]},
+    {"name": "Old board", "type": "api", "platform": "lever", "targets": ["gone"],
+     "enabled": False},
+    {"name": "LinkedIn", "type": "browser", "url": "https://www.linkedin.example/jobs",
+     "access": "login wall", "age_format": "2 weeks ago", "applicants_format": "Over 100 applicants",
+     "rules": {"max_applicants": 100}},
+    {"name": "Jora", "type": "manual", "notes": "search each Place"},
+]
+
+
+def registry_workspace(tmp_path, sources):
+    workspace = tmp_path / "ws"
+    (workspace / "jobs").mkdir(parents=True)
+    (workspace / "workspace.json").write_text(json.dumps({"tracks": ["SWE"], "sources": sources}))
+    return workspace
+
+
+def test_registry_feeds_the_sweep_plan_with_enabled_api_sources_only(tmp_path):
+    workspace = registry_workspace(tmp_path, REGISTRY)
+    result = run_script(workspace, SCRIPT, "--sources")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"greenhouse": ["acme"]}
+
+
+@pytest.mark.parametrize(
+    "bad, why",
+    [([{"name": "x", "type": "rss"}], "type"),
+     ([{"name": "x", "type": "api", "platform": "nope", "targets": []}], "platform"),
+     ([{"name": "x", "type": "manual"}, {"name": "X", "type": "manual"}], "twice"),
+     ([{"name": "x", "type": "manual", "access": "blocked"}], "access")],
+)
+def test_a_bad_registry_entry_stops_the_sweep(tmp_path, bad, why):
+    workspace = registry_workspace(tmp_path, bad)
+    result = run_script(workspace, SCRIPT, "--sources")
+    assert result.returncode != 0 and why in result.stderr
+
+
+def test_manual_sources_are_listed_with_their_hints_and_rules(tmp_path):
+    workspace = registry_workspace(tmp_path, REGISTRY)
+    entries = sw.manual_sources(workspace)
+    text = "\n".join(sw.manual_lines(entries, sw.adfacts.load_rules(workspace)))
+    assert "**LinkedIn** — browser · access: login wall" in text
+    assert "Over 100 applicants" in text and "at most 100 applicants" in text
+    assert "**Jora** — manual" in text and "search each Place" in text
+
+
+def test_manual_source_cannot_be_tested(tmp_path):
+    workspace = registry_workspace(tmp_path, REGISTRY)
+    result = run_script(workspace, SCRIPT, "--test-source", "jora")
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["access"] == "manual"
+
+
+def test_unknown_source_names_the_listed_ones(tmp_path):
+    workspace = registry_workspace(tmp_path, REGISTRY)
+    result = run_script(workspace, SCRIPT, "--test-source", "seek")
+    assert result.returncode != 0 and "LinkedIn" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "status, body, access",
+    [(403, "<title>Just a moment...</title>", "cloudflare"),
+     (403, "Forbidden", "403"),
+     (999, "", "login wall"),
+     (200, "<title>Sign In | Board</title>", "login wall"),
+     (200, "<title>Jobs</title>", "works")],
+)
+def test_access_is_classified_from_the_response(status, body, access):
+    assert sw.classify_access(status, body) == access
+
+
+@pytest.mark.parametrize(
+    "value, want",
+    [("2026-11-02T10:00:00Z", "2026-11-02"), (1762041600000, "2025-11-02"), ("", ""), (None, "")],
+)
+def test_api_posting_times_become_dates(value, want):
+    assert sw.posted_date(value) == want
