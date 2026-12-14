@@ -16,11 +16,16 @@ import (
 // ErrOutsideWorkspace marks a path that is a link leading out of the Workspace.
 var ErrOutsideWorkspace = errors.New("is a link that leads outside the Workspace")
 
+// ErrLinked marks a path the Build would write to that is a symlink, or is reached
+// through one, wherever it leads.
+var ErrLinked = errors.New("is a symlink, and Rolecall writes only to the Workspace's own files")
+
 const (
 	pdfExt = ".pdf"
 	outDir = "out"
-	// opRead is the operation an os.PathError from here names.
-	opRead = "read"
+	// opRead and opWrite are the operations an os.PathError from here names.
+	opRead  = "read"
+	opWrite = "write"
 )
 
 // ReadBuildFile reads a file a Build is made from, as it is on disk. A missing file, or
@@ -80,6 +85,37 @@ func (s *Store) inside(path string) (string, error) {
 	return resolved, nil
 }
 
+// unlinked refuses a path to write that is a symlink, or is under one in the Workspace.
+// What does not exist yet is fine: the write makes it.
+func (s *Store) unlinked(path string) error {
+	absolute, err := Absolute(path)
+	if err != nil {
+		return err
+	}
+	root, err := Absolute(s.root)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, absolute)
+	if err != nil || !filepath.IsLocal(rel) {
+		return &os.PathError{Op: opWrite, Path: path, Err: ErrOutsideWorkspace}
+	}
+	at := root
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case info.Mode()&os.ModeSymlink != 0:
+			return &os.PathError{Op: opWrite, Path: at, Err: ErrLinked}
+		}
+	}
+	return nil
+}
+
 // resolve is path as an absolute path with every link followed.
 func resolve(path string) (string, error) {
 	absolute, err := Absolute(path)
@@ -104,9 +140,13 @@ func (s *Store) ContactOmit(track string) ([]string, error) {
 }
 
 // PublishPDF writes a built PDF to out/name in an Application folder, replacing one of
-// that name in one step, and returns where it is.
+// that name in one step, and returns where it is. An out/ or a meta.yml that is a symlink
+// is refused, meta.yml because AppendDraft comes next and would replace it.
 func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 	if err := s.applicationRecord(folder); err != nil {
+		return "", err
+	}
+	if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
 		return "", err
 	}
 	return s.publish(filepath.Join(folder, outDir), name, data)
@@ -148,7 +188,7 @@ func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 }
 
 // publish writes a PDF into dir, which it makes private if it is new. dir must lie in
-// the Workspace once its links are followed.
+// the Workspace and be reached through no symlink.
 func (s *Store) publish(dir, name string, data []byte) (string, error) {
 	if name != filepath.Base(name) || !strings.HasSuffix(name, pdfExt) {
 		return "", fmt.Errorf("invalid PDF name %q", name)
@@ -162,6 +202,9 @@ func (s *Store) publish(dir, name string, data []byte) (string, error) {
 		existing = filepath.Dir(existing)
 	}
 	if _, err := s.inside(existing); err != nil {
+		return "", err
+	}
+	if err := s.unlinked(dir); err != nil {
 		return "", err
 	}
 	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {

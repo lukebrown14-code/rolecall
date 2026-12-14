@@ -32,6 +32,8 @@ func (p Profile) Contact() Contact {
 const (
 	fieldName       = "Name"
 	fieldEmail      = "Email"
+	fieldLinkedIn   = "LinkedIn"
+	fieldGitHub     = "GitHub"
 	fieldWorkRights = "Work rights"
 )
 
@@ -48,7 +50,7 @@ func (c Contact) WorkRights() string { return c.fields[fieldWorkRights] }
 // GitHub, less the fields named in omit.
 func (c Contact) Line(omit ...string) string {
 	var parts []string
-	for _, field := range []string{fieldEmail, "Phone", "Location", "LinkedIn", "GitHub"} {
+	for _, field := range []string{fieldEmail, "Phone", "Location", fieldLinkedIn, fieldGitHub} {
 		if v := c.fields[field]; v != "" && !slices.Contains(omit, field) {
 			parts = append(parts, v)
 		}

@@ -126,9 +126,10 @@ every gate, build and ATS check has passed.
 Lead or Draft with a `resume.md` or `cover-letter.md`, and lists the drifted ones with reasons.
 Fit is not yet re-checked when evidence leaves the Profile.
 
-The build also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
-unverified, no network a warning. It fails only on a dead link, and skips the check with
-`skip_url_check`.
+The build also checks each http(s) URL in an Application's documents that the Profile holds
+too: 404 and 410 are dead, 403/429/999 unverified, no network a warning. It fails only on a dead
+link, and skips the check with `skip_url_check`. It never fetches any other URL, and names it as
+not checked.
 
 ## Folder check
 

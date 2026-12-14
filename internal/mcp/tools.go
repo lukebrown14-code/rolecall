@@ -66,14 +66,21 @@ const (
 	// Destructive appends a Status, dismisses an Application or can replace a file the
 	// Owner wrote.
 	Destructive
+	// DestructiveWeb is Destructive, and reaches addresses outside the Workspace.
+	DestructiveWeb
 	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
 	ReadsWeb
+	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
+	RecordsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
 	// MCP reads an absent destructiveHint as true, so a safe write has to say false.
-	destructive := e == Destructive
+	destructive := e == Destructive || e == DestructiveWeb
 	switch e {
+	case DestructiveWeb:
+		openWorld := true
+		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &openWorld}
 	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true}
 	case ReadsWeb:
@@ -81,6 +88,9 @@ func (e Effect) annotations() *sdk.ToolAnnotations {
 		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}
 	case Additive, Idempotent, Destructive:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive}
+	case RecordsWeb:
+		openWorld := true
+		return &sdk.ToolAnnotations{IdempotentHint: true, DestructiveHint: &destructive, OpenWorldHint: &openWorld}
 	}
 	panic(fmt.Sprintf("mcp: unknown Effect %d", e))
 }

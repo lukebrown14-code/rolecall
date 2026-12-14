@@ -164,9 +164,10 @@ call `build_documents` once more. If it is refused again, stop and say what chan
 Whenever the Profile changes, call `profile_drift`. It lists every unsent draft (a Lead or a
 Draft) whose `resume.md` or `cover-letter.md` now breaks the fact rules against the current
 Profile, with the reasons. Rewrite each listed draft from the Profile, save it with
-`write_document` and call `build_documents` again. The build also checks every URL in a
-document and fails on a dead one (404 or 410); a site that merely refuses the check (403, 429)
-only warns, and `skip_url_check: true` skips it.
+`write_document` and call `build_documents` again. The build also checks each URL in a
+document that is in the Profile too, and fails on a dead one (404 or 410); a site that merely
+refuses the check (403, 429) only warns, and `skip_url_check: true` skips it. A URL that is not in
+the Profile is never fetched, only reported as not checked: ask the Owner whether it is right.
 
 ### A CV (no Application)
 

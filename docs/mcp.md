@@ -45,13 +45,17 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
   can replace a CV the Owner wrote.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
-  message that names paths, never file contents (ADR-0005).
+  message that names paths, never file contents (ADR-0005). The one exception is a
+  `gate_failed` message and the gate results, which quote the Document's own words
+  (`number '99'`, a link) and the Profile fact they should match: the client can already read
+  both, and needs the words to fix the Document. What pandoc or typst printed, and what a website answered, is never repeated.
 - **Size.** A Markdown argument over 1 MiB is `invalid`.
 - **Parallel calls.** Tools that change an Application take turns. A build takes its turn to read its inputs and
   again to publish, so other writes go on while pandoc and typst run. If an input changed in
   between (a Document, `jd.md`, `meta.yml` with its Status, the Profile, `workspace.json` or a
   Workspace Template), by any program, the build publishes nothing and returns `refused`, naming
-  the file: check it, then build again. Of two builds of one Lead at once, the second is
+  the file: check it, then build again. Two builds run at once and a further one waits; a
+  cancelled one publishes nothing. Of two builds of one Lead at once, the second is
   `refused` this way when the first has made it a Draft.
 - **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
   anything outside it with `refused`; a skill cannot write a key it is not allowed to.
@@ -127,10 +131,19 @@ server keeps no ranking of its own beyond Fit.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
-| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status |
+| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed. Touches no other file in `cv/` |
-| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status |
+| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
+
+**Links.** `build_documents` fetches the http and https links of the Documents that are also in
+the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can
+write), and fails on a dead one (404 or 410) unless `skip_url_check`. The Contact's `LinkedIn`
+and `GitHub` count as `https://` links. Whole addresses are compared, so one with a query, path
+or user name added is another link. Any other link is never fetched or looked up, because an
+address a misled client wrote could carry the Owner's details away: the gate results name it as
+`not checked: not in the Profile`. A redirect from a Profile link is followed, to public
+addresses only.
 
 ### Status
 
