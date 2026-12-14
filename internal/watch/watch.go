@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +38,7 @@ type Watcher struct {
 	deb     *debounce.Debouncer
 	mu      sync.Mutex
 	dirs    map[string]bool // directories currently watched
-	written []string        // documents written since the last delivered batch, as DocumentKey paths
+	written []string        // documents written and not yet in a batch, as DocumentKey paths
 }
 
 func Start(jobs string, window time.Duration) (*Watcher, error) {
@@ -76,9 +77,18 @@ func (w *Watcher) Close() {
 // closed by Close, so a reader that ranges over it stops with the Watcher.
 func (w *Watcher) Batches() <-chan Changed { return w.batches }
 
+// loop never blocks on the reader, so a folder that appears while nobody reads is still
+// watched. What has not fitted in batches waits as the one batch next, which later changes
+// are merged into, each folder and document once, so it grows with the paths touched and
+// not with the number of changes.
 func (w *Watcher) loop() {
 	defer close(w.batches)
+	var next Changed
 	for {
+		var out chan<- Changed // nil, so never chosen, while nothing waits
+		if len(next.Folders) > 0 {
+			out = w.batches
+		}
 		select {
 		case ev, ok := <-w.fs.Events:
 			if !ok {
@@ -91,28 +101,30 @@ func (w *Watcher) loop() {
 			}
 			w.rescanAll()
 		case folders := <-w.ready:
-			if !w.forward(folders) {
-				return
-			}
+			next.Folders = merge(next.Folders, folders)
+			next.Written = merge(next.Written, w.takeWritten())
+		case out <- next:
+			next = Changed{}
 		case <-w.done:
 			return
 		}
 	}
 }
 
-// forward hands one batch to the reader with the documents written since the last one
-// handed out, and reports false once the Watcher has stopped.
-func (w *Watcher) forward(folders []string) bool {
+// takeWritten is the documents written since it was last called.
+func (w *Watcher) takeWritten() []string {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	written := w.written
 	w.written = nil
-	w.mu.Unlock()
-	select {
-	case w.batches <- Changed{folders, written}:
-		return true
-	case <-w.done:
-		return false
-	}
+	return written
+}
+
+// merge adds more to have, sorted and each once.
+func merge(have, more []string) []string {
+	have = append(have, more...)
+	slices.Sort(have)
+	return slices.Compact(have)
 }
 
 // rescanAll reports every track and Application folder as changed, after an fsnotify
