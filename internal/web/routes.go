@@ -107,6 +107,7 @@ func (a *app) routes() http.Handler {
 	r.post("/rescan", a.rescan)
 
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
+	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 	r.get(profileScreen.Path, a.placeholder(profileScreen))
