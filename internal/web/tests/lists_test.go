@@ -383,8 +383,12 @@ func TestLiveRefreshReadsAgainAndSaysWhyTheRecordChanged(t *testing.T) {
 			t.Fatal("the list never saw the change")
 		}
 	}
-	if !strings.Contains(page, "Acme Example is no longer in this list.") || !strings.Contains(page, `data-rolecall-app="SWE/beta"`) {
+	if !strings.Contains(page, "Acme Example is no longer in this list · now in") || !strings.Contains(page, `data-rolecall-app="SWE/beta"`) {
 		t.Error("the record changed with no reason given")
+	}
+	// It says where the record went, and links to it there.
+	if !regexp.MustCompile(`now in <a class="link" href="/[^"]*/pipeline\?app=SWE%2Facme&amp;view=applied">Pipeline › Applied</a>`).MatchString(page) {
+		t.Errorf("the notice does not link to where the record went:\n%s", between(t, page, `class="record-notice"`, "</p>"))
 	}
 }
 

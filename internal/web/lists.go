@@ -195,6 +195,28 @@ func (a *app) address(s screen, st listState) string {
 	return a.path(s.Path)
 }
 
+// home is where an Application is listed now: its screen and view in words, and the address
+// that opens it there, chosen and with no filter that could hide it.
+func (a *app) home(r store.Application) link {
+	where, view := core.Location(r)
+	for _, spec := range listSpecs {
+		if spec.list != where || spec.list == "" {
+			continue
+		}
+		for _, v := range spec.views {
+			if v.view != view {
+				continue
+			}
+			label := spec.screen.Name
+			if v.label != label {
+				label += " › " + v.label
+			}
+			return link{Label: label, Href: a.address(spec.screen, listState{view: v.value, app: a.id(r.Folder)})}
+		}
+	}
+	return link{Label: searchScreen.Name, Href: a.address(searchScreen, listState{app: a.id(r.Folder)})}
+}
+
 // screenKeyed is the screen Search all can go back to by that name, or nil.
 func screenKeyed(key string) *screen {
 	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen} {
@@ -413,11 +435,12 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			inExpired = chosen != nil
 		}
 	}
-	notice := ""
+	var notice *paneNotice
 	if chosen == nil {
 		if wanted != "" && refreshed {
 			if i := slices.IndexFunc(apps, func(x store.Application) bool { return x.Folder == wanted }); i >= 0 {
-				notice = name(a.id(wanted), apps[i]) + " is no longer in this list."
+				where := a.home(apps[i])
+				notice = &paneNotice{Text: name(a.id(wanted), apps[i]) + " is no longer in this list · now in", Where: &where}
 			}
 		}
 		state.auto = true

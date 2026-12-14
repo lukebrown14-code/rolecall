@@ -244,16 +244,13 @@ func seenStatuses(field string) map[string]string {
 }
 
 // bulkAsRead is the selection as the dialog read it: each app is given the Status the
-// dialog showed, so internal/app's session, told where its caller read it, passes over one
-// that moved on and says so. A malformed one is left as it is: the store refuses it either
-// way.
+// dialog showed (shownAt), so internal/app's session, told where its caller read it, passes
+// over one that moved on and says so.
 func bulkAsRead(sel bulkSelection, seen map[string]string) bulkSelection {
 	out := bulkSelection{Picks: make([]bulkPick, len(sel.Picks))}
 	for i, p := range sel.Picks {
 		if p.Why == "" {
-			if was, ok := seen[p.ID]; ok && p.app.Malformed == nil {
-				p.app.Status = was
-			}
+			p.app, _ = shownAt(p.app, p.ID, seen)
 			out.Apps = append(out.Apps, p.app)
 		}
 		out.Picks[i] = p

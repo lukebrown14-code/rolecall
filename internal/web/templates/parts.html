@@ -116,7 +116,7 @@
 {{- /* feedback (feedback): the message a write answers with. It fills the live region and,
    when the change can be undone, the slot under More. */}}
 {{- define "feedback"}}
-<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}</span>
+<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}{{with .Where}} · now in <a href="{{.Href}}">{{.Label}}</a>{{end}}</span>
 {{- with .Undo}}<button type="button" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end -}}
 </div></div>
 {{- with .Undo}}

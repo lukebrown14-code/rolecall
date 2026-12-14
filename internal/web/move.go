@@ -25,6 +25,7 @@ const (
 	fieldTo            = "to"
 	fieldForce         = "force"
 	fieldCloseReason   = "close_reason"
+	fieldReasonSeen    = "close_reason_seen" // the close reason as the dialog showed it
 	fieldApplicationID = "application_id"
 	fieldPlan          = "plan"
 	fieldBooked        = "booked" // the appointment as the dialog showed it
@@ -38,6 +39,10 @@ const (
 
 // notInWorkspace answers an id that names no Application here.
 const notInWorkspace = "Nothing was changed · that Application is not in this Workspace."
+
+// unseen answers a move or Dismiss whose form did not say what Status it showed, so whether
+// the Application moved on since cannot be told.
+const unseen = "Nothing was changed · that form is out of date. Reload the page and try again."
 
 // moveRoutes registers the Status changes. t draws the list screens, whose parts a change
 // answers with.
@@ -54,6 +59,9 @@ func (v recordView) CanDismiss() bool { return v.App != nil && v.App.Unsent() }
 
 // CanFollowUp reports that the record takes a follow-up.
 func (v recordView) CanFollowUp() bool { return v.App != nil && schedule.FollowUpStatus(v.App.Status) }
+
+// Seen is the Status the record shows, as Dismiss carries it back (moveForm.Seen).
+func (v recordView) Seen() string { return seenAt(v.ID, v.App.Status) }
 
 // FollowUpIsDue reports that the record's main date is a follow-up that is due.
 func (v recordView) FollowUpIsDue() bool { return v.Timing.Heading == followUpDue }
@@ -150,11 +158,15 @@ func seenStep(n *store.NextStep) string { return n.At + " " + n.What }
 // moveForm is the Move dialog of one Application.
 type moveForm struct {
 	Title, App, Current, Target string
-	Targets                     moveTargets
-	Sent                        *sentPlan
-	ApplicationID               *field
-	Reason                      *closeReasonInput
-	Appointment                 *appointmentInput
+	// Seen is the Status the dialog shows, carried back as the bulk dialog carries its
+	// picks', so a move of one that changed since is refused. ReasonSeen is the close
+	// reason it opened with, so one changed since is not written over.
+	Seen, ReasonSeen string
+	Targets          moveTargets
+	Sent             *sentPlan
+	ApplicationID    *field
+	Reason           *closeReasonInput
+	Appointment      *appointmentInput
 	// Carried is what was typed for another target, kept until that one is chosen again.
 	Carried []hiddenField
 	Typed   bool // carried text that closing asks about
@@ -199,8 +211,11 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 	if !slices.Contains(all, target) && len(all) > 0 {
 		target = all[0]
 	}
-	f := moveForm{Title: "Move " + company, App: id, Current: now.Status, Target: target,
+	f := moveForm{Title: "Move " + company, App: id, Current: now.Status, Target: target, Seen: seenAt(id, now.Status),
 		Targets: targetsOf(likely, other, target, a.path("/move")), Actions: dialogActions{Commit: "Move to " + target, Error: refusal}}
+	if f.ReasonSeen = values.Get(fieldReasonSeen); !values.Has(fieldReasonSeen) && core.CarriesCloseReason(now.Status) {
+		f.ReasonSeen = now.CloseReason
+	}
 	if refusal == "" {
 		f.Focus = focusTarget
 	}
@@ -346,8 +361,9 @@ func (a *app) bookingChoice(now store.Application, r *http.Request) (change *cor
 }
 
 // move is POST /move: the Status the dialog chose, with what goes along with it. The
-// Application is read again first, so one whose Status changed while the dialog was open
-// still moves.
+// Application is read again first, and one whose Status changed while the dialog was open
+// is left as it is and named, as a bulk move leaves it: the Session is given the Status the
+// dialog showed, so a change made after this read is refused too.
 func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template) {
 	before := a.viewing(r)
 	now, problem := a.current(r.PostFormValue(fieldApp))
@@ -357,9 +373,17 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 	}
 	id := a.id(now.Folder)
 	company, to := name(id, now), r.PostFormValue(fieldTo)
+	shown, seen := shownAt(now, id, seenStatuses(r.PostFormValue(fieldSeen)))
 	already := feedback{Message: company + " · Already " + now.Status + ". Nothing more was written."}
-	if to == now.Status {
+	switch {
+	case to == now.Status:
 		a.answerChange(w, t, before, already)
+		return
+	case !seen:
+		a.answerChange(w, t, before, feedback{Message: unseen})
+		return
+	case shown.Status != now.Status:
+		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not moved", now.Status, company)})
 		return
 	}
 	refuse := func(why, focus string) {
@@ -397,8 +421,8 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 
 	var result store.MoveResult
 	var err, reasonErr error
-	undo := a.undoLog.change(func() (string, undoFunc) {
-		result, err = a.session.Move(now, to, options)
+	undo := a.undoLog.changeOf(id, func() (string, undoFunc) {
+		result, err = a.session.Move(shown, to, options)
 		if !result.Wrote {
 			return "", nil
 		}
@@ -407,7 +431,10 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 			if core.CarriesCloseReason(now.Status) {
 				was = now.CloseReason
 			}
-			if reason := strings.TrimSpace(r.PostFormValue(fieldCloseReason)); reason != was {
+			// A reason left as the dialog showed it is not the Owner's to write: one changed
+			// since stays.
+			reason := strings.TrimSpace(r.PostFormValue(fieldCloseReason))
+			if reason != was && reason != r.PostFormValue(fieldReasonSeen) {
 				_, reasonErr = a.session.SetCloseReason([]store.Application{now}, reason)
 			}
 		}
@@ -423,6 +450,9 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		return
 	case errors.As(err, &changed) && changed.Status == to:
 		a.answerChange(w, t, before, feedback{Message: company + " · Already " + to + ". Nothing more was written."})
+		return
+	case errors.As(err, &changed):
+		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not moved", changed.Status, company)})
 		return
 	case err != nil:
 		refuse("Not moved · "+a.problem(err), focusTarget)
@@ -447,7 +477,32 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 	if reasonErr != nil {
 		message += " · close reason not saved: " + a.problem(reasonErr)
 	}
-	a.answerChange(w, t, before, feedback{Message: message, Undo: undo})
+	a.answerChange(w, t, before, feedback{Message: message, Undo: undo, moved: id})
+}
+
+// changedElsewhere is the answer to a change refused because another program changed the
+// Application since the Owner saw it: what was not done, where it is now and whose it is.
+func changedElsewhere(notDone, status, company string) string {
+	if status == "" {
+		return notDone + " · its folder is gone · " + company
+	}
+	return notDone + " · changed to " + status + " elsewhere · " + company
+}
+
+// seenAt is the seen field of a form that shows the Application id at status: the bulk
+// dialog's encoding, for one.
+func seenAt(id, status string) string { return url.Values{id: {status}}.Encode() }
+
+// shownAt is a as a form showed it: at the Status its seen field carries for id, so that
+// internal/app's Session, told where the Owner saw it, refuses one that moved on. ok is false
+// when the form carried none for id. A malformed one is left as it is: the store refuses it
+// either way.
+func shownAt(a store.Application, id string, seen map[string]string) (shown store.Application, ok bool) {
+	was, ok := seen[id]
+	if ok && a.Malformed == nil {
+		a.Status = was
+	}
+	return a, ok
 }
 
 // dismiss is POST /move/dismiss: a Lead or Draft to Dismissed at once. One with an
@@ -459,10 +514,19 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 		a.answerChange(w, t, before, feedback{Message: problem})
 		return
 	}
-	company := name(a.id(now.Folder), now)
+	id := a.id(now.Folder)
+	company := name(id, now)
+	shown, seen := shownAt(now, id, seenStatuses(r.PostFormValue(fieldSeen)))
 	already := feedback{Message: company + " · Already Dismissed. Nothing more was written."}
-	if now.Status == store.StatusDismissed {
+	switch {
+	case now.Status == store.StatusDismissed:
 		a.answerChange(w, t, before, already)
+		return
+	case !seen:
+		a.answerChange(w, t, before, feedback{Message: unseen})
+		return
+	case shown.Status != now.Status:
+		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not dismissed", now.Status, company)})
 		return
 	}
 	if now.Unsent() && schedule.NextStepBooked(now, a.clock()) {
@@ -473,8 +537,8 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 	}
 	var result store.MoveResult
 	var err error
-	undo := a.undoLog.change(func() (string, undoFunc) {
-		result, err = a.session.Dismiss(now)
+	undo := a.undoLog.changeOf(id, func() (string, undoFunc) {
+		result, err = a.session.Dismiss(shown)
 		if !result.Wrote {
 			return "", nil
 		}
@@ -483,9 +547,11 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 	var changed *core.ChangedError
 	switch {
 	case result.Wrote:
-		a.answerChange(w, t, before, feedback{Message: company + " · Dismissed", Undo: undo})
+		a.answerChange(w, t, before, feedback{Message: company + " · Dismissed", Undo: undo, moved: id})
 	case errors.As(err, &changed) && changed.Status == store.StatusDismissed, err == nil:
 		a.answerChange(w, t, before, already)
+	case errors.As(err, &changed):
+		a.answerChange(w, t, before, feedback{Message: changedElsewhere("Not dismissed", changed.Status, company)})
 	default:
 		a.answerChange(w, t, before, feedback{Message: company + " · Not dismissed · " + a.problem(err)})
 	}
@@ -659,7 +725,37 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 		}
 		if err == nil {
 			answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
+			if id := fb.moved; id != "" && slices.Contains(before.rows, id) {
+				answer.Feedback.Where = a.listedElsewhere(id, rowIDs(data))
+			}
 		}
 	}
 	draw(w, t, "move-answer", answer)
+}
+
+// listedElsewhere is where the Application id is listed now, when rows, the list the Owner
+// is on, do not hold it; nil when they do or it cannot be read.
+func (a *app) listedElsewhere(id string, rows []string) *link {
+	if slices.Contains(rows, id) {
+		return nil
+	}
+	now, problem := a.current(id)
+	if problem != "" {
+		return nil
+	}
+	where := a.home(now)
+	return &where
+}
+
+// undoneTo is where an Undo put the Application id, when the list the Owner is on (r's
+// page, read after the Undo) does not hold it; nil for any other.
+func (a *app) undoneTo(r *http.Request, id string) *link {
+	if id == "" {
+		return nil
+	}
+	view := a.viewing(r)
+	if view == nil {
+		return nil
+	}
+	return a.listedElsewhere(id, view.rows)
 }
