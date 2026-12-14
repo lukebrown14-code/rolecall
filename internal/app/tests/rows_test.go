@@ -164,8 +164,8 @@ func TestElsewhere(t *testing.T) {
 	q := query(app.Leads, app.ViewLeads)
 	q.Search = "draft"
 	got := x.Elsewhere(q)
-	// A screen's count sums its views, so a Draft in Deadlines counts twice.
-	want := []app.Match{{Screen: app.Drafts, View: app.ViewDrafts, Label: "Drafts", Count: 4}}
+	// Both Drafts are in the Drafts view and in Deadlines, and each counts once.
+	want := []app.Match{{Screen: app.Drafts, View: app.ViewDrafts, Label: "Drafts", Count: 2}}
 	if !slices.Equal(got, want) {
 		t.Errorf("another screen: got %v, want %v", got, want)
 	}
@@ -201,6 +201,7 @@ func TestCloseDate(t *testing.T) {
 		{"2025-12-31", "expired 31 Dec 2025", app.UrgencyPast},
 		{"2026-06-15", "closes today", app.UrgencyUrgent},
 		{"2026-06-17", "closes in 2d", app.UrgencyUrgent},
+		{"2026-06-18", "closes in 3d (soon)", app.UrgencySoon},
 		{"2026-06-22", "closes in 7d (soon)", app.UrgencySoon},
 		{"2026-06-23", "closes in 8d", app.UrgencyLater},
 	} {
@@ -228,8 +229,13 @@ func TestAges(t *testing.T) {
 	if got := app.PostedAge(a, now); got != "28d" {
 		t.Errorf("PostedAge = %q", got)
 	}
-	if got := app.AgeWarning(a, env.Rules, now); got != "expires in 2 days" {
-		t.Errorf("AgeWarning = %q", got)
+	for posted, want := range map[string]string{
+		"2026-05-18": "expires in 2 days", "2026-05-17": "expires in 1 day", "2026-05-16": "past the age limit",
+	} {
+		a.Posted = posted
+		if got := app.AgeWarning(a, env.Rules, now); got != want {
+			t.Errorf("AgeWarning of an ad posted %s = %q, want %q", posted, got, want)
+		}
 	}
 	if app.FollowUpLate(7) || !app.FollowUpLate(8) {
 		t.Error("FollowUpLate turns after a week")

@@ -7,6 +7,7 @@ and rendering. Its subpackages do not import it.
 | --- | --- |
 | `settings/` | The Settings screen as a Bubble Tea sub-model: its rows and their provenance, navigation, the group key table, inline editing, validation, its pop-ups and its rendering. It writes nothing: keys return intents (a `Save` of `SetRule`, `SetTracks`, `SetMachine`…, `RenameTrack`, `CheckSource`), and ui applies them. |
 | `forms/` | Form field editing, validation, focus, submission, and discard confirmation. |
+| `../app/` | What every front end shares above `store`: the list rows, their views, filters and order, the words and urgency of their dates, the Add and Edit fields, and the actions on an Application (move, undo, bulk, open, download, the commands to run). It imports nothing of the terminal. A rule another front end needs belongs there; drawing, keys and layout stay here. |
 | `theme/` | Colour roles, dark and light palettes, the glyph table (`glyphs.go`: each glyph's meaning, ASCII stand-in and `?` legend row), status styling, Markdown styles, and terminal appearance fallbacks (NO_COLOR, inherit, ASCII, `ROLECALL_PLAIN`). |
 | `../watch/` | Filesystem subscriptions, debounce windows, changed folders, document-write classification, and shutdown. It knows nothing of the terminal UI: it delivers change batches over a channel. |
 | `tests/` | Behaviour and rendering tests through the UI's public interface, with rendering goldens in `testdata/`. |
