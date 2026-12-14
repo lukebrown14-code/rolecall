@@ -399,9 +399,8 @@ func (m *model) renameTrack(p *settings.Popup, r settings.RenameTrack) mode {
 	return nil
 }
 
-// checkSource runs the Plugin's Sweep against one Source in the background
-// (sweep.py --test-source) and reports what it found. With no Plugin set it says where to
-// set one.
+// checkSource runs the Sweep's own check of one Source in the background and reports what
+// it found. With no Plugin set it says where to set one.
 func (m model) checkSource(name string) (model, tea.Cmd, error) {
 	if m.plugin == "" {
 		m.err = errNoPlugin

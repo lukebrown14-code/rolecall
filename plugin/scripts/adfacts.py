@@ -531,7 +531,6 @@ def evaluate(rules, *, source="", posted="", posted_label="", applicants=None, t
     if cap is not None and applicants is not None and applicants > cap:
         findings.append(Finding(APPLICANT_CAP, f"{applicants} applicants; {source_key(source)} cap {cap}"))
     if blockers and text:
-        from signals import blocker_hits  # noqa: PLC0415 -- a script only checks ad text
         hits = blocker_hits(text, blockers)
         if hits:
             findings.append(Finding(BLOCKER, "; ".join(hits)))
@@ -545,3 +544,82 @@ def evaluate(rules, *, source="", posted="", posted_label="", applicants=None, t
 def deciding(findings):
     """The Finding that dismisses the role (first certain, non-advisory), or None."""
     return next((f for f in findings if f.certain and not f.advisory), None)
+
+
+# ---------------------------------------------------------------- ad blockers
+# Visa, clearance and contract wording that decides an application before the writing
+# starts. Moved here from the deleted signals.py; the app's own copy is
+# internal/sweep/signals.go. The Sweep compiles a Workspace's blockers in Go now, so
+# ``blocker_hits`` is called only with a caller-supplied list.
+
+DEFAULT_BLOCKERS = [
+    (r"australian citizens?(hip)?\b", "requires Australian citizenship"),
+    (
+        r"\b(nv1|nv2|nv-1|nv-2|agsva|negative vetting)\b|baseline clearance|security clearance",
+        "requires an AU security clearance (citizens only)",
+    ),
+    # "PR" alone is also "PR review"/"pull request": only the capitalised
+    # abbreviation next to residency wording counts.
+    (
+        r"permanent resident|permanent residency|(?-i:\bPR\b)\s+(holders?|status|only|required|or\s+citizen)"
+        r"|(citizen(ship)?|resident)\s+or\s+(?-i:PR)\b|\b(?:AU|Australian)\s+(?-i:PR)\b",
+        "asks for permanent residency",
+    ),
+    (
+        r"(no|not|unable to|cannot|won't|will not)\s+(offer\s+|provide\s+)?(visa\s+)?sponsor",
+        "states sponsorship is not available",
+    ),
+    (
+        r"unrestricted work(ing)? rights|full working rights without restriction",
+        "asks for unrestricted work rights (short-contract visas have a term limit)",
+    ),
+]
+
+BLOCKERS = [(re.compile(pattern, re.I), label) for pattern, label in DEFAULT_BLOCKERS]
+
+# A sentence that says the requirement does NOT apply ("citizenship is not
+# required") must not count as a blocker.
+NEGATION = re.compile(
+    r"(?:\bnot|n't|\bno longer)\s+(?:be\s+)?(?:required|necessary|needed|essential|mandatory|a requirement)"
+    r"|\b(?:no|without)\s+(?:\w+\s+){0,2}(?:requirement|need)\b"
+    # A full stop ends the reach only before a space: ".NET" is a word, not a sentence end.
+    r"|\bno\b(?:[^.;]|\.(?!\s)){0,40}\b(?:required|necessary|needed)\b"
+    r"|\b(?:do|does|did)(?:n't|\s+not)\s+(?:need|require|have to)"
+    r"|\bneed not\b|\bnot\s+need\s+to\b|\bnot\s+(?:a\s+)?(?:pre-?requisite|condition)",
+    re.I,
+)
+# Equal-opportunity boilerplate lists citizens/residents as groups welcomed,
+# not as a condition of the job.
+EEO = re.compile(
+    r"\b(?:equal opportunity|encourage[sd]?|welcomes?|welcomed|diversity|diverse|inclusive|inclusion|"
+    r"all applicants|regardless|indigenous|aboriginal|torres strait|underrepresented)\b",
+    re.I,
+)
+
+
+def _sentences(text):
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+
+
+def _search(pat, t):
+    return pat.search(t) if isinstance(pat, re.Pattern) else re.search(pat, t, re.I)
+
+
+def blocker_hits(text, blockers=None):
+    """Labels of blockers present as real requirements: matched sentence by
+    sentence, ignoring negated requirements and equal-opportunity boilerplate."""
+    blockers = BLOCKERS if blockers is None else blockers
+    sentences = _sentences(text)
+    out = []
+    for pattern, label in blockers:
+        sponsor = "sponsor" in (
+            pattern.pattern if isinstance(pattern, re.Pattern) else pattern
+        )
+        for sentence in sentences:
+            if not _search(pattern, sentence):
+                continue
+            if not sponsor and (NEGATION.search(sentence) or EEO.search(sentence)):
+                continue
+            out.append(label)
+            break
+    return out
