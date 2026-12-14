@@ -109,70 +109,82 @@ func (s *Store) readMasterProfileText() (string, error) {
 //
 // A duplicate heading is reached by position, so the wrong one is never edited. The blank
 // lines around the section are kept as found; the body's own line endings become the
-// file's.
+// file's. The read, the compare and the write are one change under the Workspace lock.
 func (s *Store) SetProfileSection(index int, body, was string) (before []byte, wrote string, err error) {
-	text, err := s.readMasterProfileText()
-	if err != nil {
-		return nil, "", err
-	}
-	if profileRevision([]byte(text)) != was {
-		return nil, "", ErrProfileChanged
-	}
-	spans := profileSpans(text)
-	if index < 0 || index >= len(spans) {
-		return nil, "", ErrProfileSection
-	}
-	span := spans[index]
-	lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
-	out := text[:span.bodyStart] + lead + profileBlock(body, lineEnding(text)) + tail + text[span.bodyEnd:]
-	if err := s.writeMasterProfile(out, was); err != nil {
-		return nil, "", err
-	}
-	return []byte(text), profileRevision([]byte(out)), nil
+	err = s.exclusively(func(tx *Store) error {
+		text, readErr := tx.readMasterProfileText()
+		if readErr != nil {
+			return readErr
+		}
+		if profileRevision([]byte(text)) != was {
+			return ErrProfileChanged
+		}
+		spans := profileSpans(text)
+		if index < 0 || index >= len(spans) {
+			return ErrProfileSection
+		}
+		span := spans[index]
+		lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
+		out := text[:span.bodyStart] + lead + profileBlock(body, lineEnding(text)) + tail + text[span.bodyEnd:]
+		if writeErr := tx.writeMasterProfile(out, was); writeErr != nil {
+			return writeErr
+		}
+		before, wrote = []byte(text), profileRevision([]byte(out))
+		return nil
+	})
+	return before, wrote, err
 }
 
 // SetProfileContact replaces the `## Contact` table of master-profile.md, keeping every
 // other byte of the file. Fields not given keep their stored value; an empty one removes
 // its row, and the rows are written in the Contact order (contact.go). A file with no
 // Contact section gets one after its title. was, before and wrote are as for
-// SetProfileSection.
+// SetProfileSection, and the read, the compare and the write are one change under the
+// Workspace lock.
 func (s *Store) SetProfileContact(fields map[string]string, was string) (before []byte, wrote string, err error) {
-	text, err := s.readMasterProfileText()
-	if err != nil {
-		return nil, "", err
-	}
-	if profileRevision([]byte(text)) != was {
-		return nil, "", ErrProfileChanged
-	}
-	eol := lineEnding(text)
-	merged := parseContact(section(text, "Contact"))
-	for k, v := range fields {
-		merged[k] = strings.TrimSpace(v)
-	}
-	table := profileBlock(strings.TrimPrefix(contactSection(merged), "## Contact\n"), eol)
-	spans := profileSpans(text)
-	var out string
-	at := spanIndex(spans, "Contact")
-	if at < 0 {
-		out = insertProfileSection(text, "## Contact"+eol+eol+table, eol)
-	} else {
-		span := spans[at]
-		lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
-		out = text[:span.bodyStart] + lead + table + tail + text[span.bodyEnd:]
-	}
-	if err := s.writeMasterProfile(out, was); err != nil {
-		return nil, "", err
-	}
-	return []byte(text), profileRevision([]byte(out)), nil
+	err = s.exclusively(func(tx *Store) error {
+		text, readErr := tx.readMasterProfileText()
+		if readErr != nil {
+			return readErr
+		}
+		if profileRevision([]byte(text)) != was {
+			return ErrProfileChanged
+		}
+		eol := lineEnding(text)
+		merged := parseContact(section(text, "Contact"))
+		for k, v := range fields {
+			merged[k] = strings.TrimSpace(v)
+		}
+		table := profileBlock(strings.TrimPrefix(contactSection(merged), "## Contact\n"), eol)
+		spans := profileSpans(text)
+		var out string
+		if at := spanIndex(spans, "Contact"); at < 0 {
+			out = insertProfileSection(text, "## Contact"+eol+eol+table, eol)
+		} else {
+			span := spans[at]
+			lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
+			out = text[:span.bodyStart] + lead + table + tail + text[span.bodyEnd:]
+		}
+		if writeErr := tx.writeMasterProfile(out, was); writeErr != nil {
+			return writeErr
+		}
+		before, wrote = []byte(text), profileRevision([]byte(out))
+		return nil
+	})
+	return before, wrote, err
 }
 
 // PutMasterProfileBack undoes a write to master-profile.md: the file goes back to before,
-// unless it no longer holds the Revision the write left (ErrProfileChanged).
+// unless it no longer holds the Revision the write left (ErrProfileChanged). It is one
+// change under the Workspace lock.
 func (s *Store) PutMasterProfileBack(before []byte, wrote string) error {
-	if err := s.unlinked(filepath.Join(s.root, masterProfilePath)); err != nil {
-		return err
-	}
-	return atomicWriteIf(s.files, filepath.Join(s.root, masterProfilePath), before, privateFileMode, s.masterProfileUnchanged(wrote))
+	return s.exclusively(func(tx *Store) error {
+		path := filepath.Join(tx.root, masterProfilePath)
+		if err := tx.unlinked(path); err != nil {
+			return err
+		}
+		return atomicWriteIf(tx.files, path, before, privateFileMode, tx.masterProfileUnchanged(wrote))
+	})
 }
 
 // writeMasterProfile publishes text as master-profile.md, privately and atomically, and
