@@ -67,6 +67,46 @@ func sameEmployer(a, b employer) bool {
 	return a.company == b.company || a.company == b.recruiter || a.recruiter == b.company
 }
 
+// adKey is what a Likely duplicate compares of one ad.
+type adKey struct {
+	address, title, hash string
+	// search marks a url that is a page of search results.
+	search bool
+	who    employer
+}
+
+func adKeyOf(company, recruiter, title, jdText, adURL string) adKey {
+	return adKey{
+		address: URLKey(adURL), title: TitleKey(title), hash: JDHash(jdText),
+		search: IsSearchURL(adURL), who: employerOf(company, recruiter),
+	}
+}
+
+// sameAd is why the saved ad theirs looks like the ad wanted, in rules.py's words, or nil.
+// A search page is shared by many roles, so wanted's address is not compared when it is one.
+func sameAd(wanted, theirs adKey) []string {
+	var why []string
+	if !wanted.search && wanted.address != "" && theirs.address == wanted.address {
+		why = append(why, "same ad URL")
+	}
+	if wanted.title != "" && theirs.title == wanted.title && sameEmployer(wanted.who, theirs.who) {
+		why = append(why, "same employer and title")
+	}
+	if wanted.hash != "" && theirs.hash == wanted.hash {
+		why = append(why, "same ad text")
+	}
+	return why
+}
+
+// adText is an Application's jd.md, or "" when there is none to read.
+func adText(folder string) string {
+	b, err := readRegular(filepath.Join(folder, jdFile))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
 // LikelyDuplicates lists the Applications that look like the same ad: the same ad URL
 // (URLKey, a search page excepted), an equal TitleKey for the same employer
 // (sameEmployer), or the same JDHash. It reads each Application's jd.md only when jdText
@@ -76,24 +116,17 @@ func (s *Store) LikelyDuplicates(company, recruiter, title, jdText, adURL string
 	if err != nil {
 		return nil, err
 	}
-	key, who, hash := TitleKey(title), employerOf(company, recruiter), JDHash(jdText)
-	address := ""
-	if !IsSearchURL(adURL) {
-		address = URLKey(adURL)
-	}
+	wanted := adKeyOf(company, recruiter, title, jdText, adURL)
 	var out []Application
 	for _, a := range apps {
 		if a.Malformed != nil {
 			continue
 		}
-		same := address != "" && URLKey(a.URL) == address ||
-			key != "" && TitleKey(a.Title) == key && sameEmployer(who, employerOf(a.Company, a.Recruiter))
-		if !same && hash != "" {
-			if b, err := readRegular(filepath.Join(a.Folder, "jd.md")); err == nil {
-				same = JDHash(string(b)) == hash
-			}
+		theirs := ""
+		if wanted.hash != "" {
+			theirs = adText(a.Folder)
 		}
-		if same {
+		if len(sameAd(wanted, adKeyOf(a.Company, a.Recruiter, a.Title, theirs, a.URL))) > 0 {
 			out = append(out, a)
 		}
 	}

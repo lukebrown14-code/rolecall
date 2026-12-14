@@ -31,6 +31,7 @@ func readTools(s *store.Store) []Tool {
 const (
 	reasonMissing    = "does not exist"
 	reasonUnreadable = "cannot be accessed"
+	reasonNoMeta     = "is not an Application (no meta.yml)"
 	// applicationIDParts is how many slash-separated parts an id has: a Track and a folder.
 	applicationIDParts = 2
 )
@@ -246,7 +247,7 @@ func getApplication(s *store.Store) Tool {
 				return out, err
 			}
 			if a == nil {
-				return out, &Error{Code: NotFound, Path: folder, Reason: "is not an Application (no meta.yml)"}
+				return out, &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
 			}
 			out = getApplicationOutput{
 				ID:        in.ID,
@@ -470,7 +471,7 @@ func resolveApplicationID(root, id string) (string, *Error) {
 	meta := filepath.Join(folder, "meta.yml")
 	if _, err := os.Lstat(meta); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", &Error{Code: NotFound, Path: folder, Reason: "is not an Application (no meta.yml)"}
+			return "", &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
 		}
 		return "", &Error{Code: ExternalFailed, Path: meta, Reason: reasonUnreadable}
 	}

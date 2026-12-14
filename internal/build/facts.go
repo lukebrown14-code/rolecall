@@ -26,6 +26,12 @@ func (g Gates) checkFacts(name, text string, letter bool, extra []string) (strin
 	return "        facts: ok", nil
 }
 
+// FactErrors is every reason a Resume's or Cover letter's text breaks the fact rules,
+// without the other gates, as a drift check reads a Document; none means it is clean.
+func (g Gates) FactErrors(text string, letter bool) []string {
+	return g.factErrors(universalNewlines(text), letter)
+}
+
 // factErrors is every reason the text breaks the fact rules.
 func (g Gates) factErrors(text string, letter bool) []string {
 	profile := universalNewlines(g.Profile.Master)
