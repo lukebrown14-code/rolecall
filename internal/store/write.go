@@ -65,8 +65,13 @@ func (s *Store) update(folder string, change func([]string) ([]string, error)) e
 
 // updateReport is update, also reporting whether it wrote.
 func (s *Store) updateReport(folder string, change func([]string) ([]string, error)) (bool, error) {
-	s.metaMu.Lock()
-	defer s.metaMu.Unlock()
+	return writing(s, func(s *Store) (bool, error) { return s.rewriteMeta(folder, change) })
+}
+
+// rewriteMeta is updateReport with the Workspace lock held. Its look at the bytes just
+// before the rename is for writers that do not take the lock: the Owner's Editor and the
+// Plugin's scripts.
+func (s *Store) rewriteMeta(folder string, change func([]string) ([]string, error)) (bool, error) {
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
 	}
@@ -188,21 +193,23 @@ func overruleFilter(lines []string) []string {
 // restore does: filter_reason and filter_note are written and filter_overruled removed.
 // An empty reason does nothing.
 func (s *Store) SetFilter(folder, reason, note string) error {
-	if reason == "" {
-		return nil
-	}
-	if !slices.Contains(FilterReasons, reason) {
-		return fmt.Errorf("invalid filter_reason %q", reason)
-	}
-	err := s.update(folder, func(lines []string) ([]string, error) {
-		return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyFilterOverruled+":") }), nil
+	return s.exclusively(func(s *Store) error {
+		if reason == "" {
+			return nil
+		}
+		if !slices.Contains(FilterReasons, reason) {
+			return fmt.Errorf("invalid filter_reason %q", reason)
+		}
+		err := s.update(folder, func(lines []string) ([]string, error) {
+			return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyFilterOverruled+":") }), nil
+		})
+		if err != nil {
+			return err
+		}
+		keys := map[string]string{keyFilterReason: reason}
+		if note != "" {
+			keys[keyFilterNote] = note
+		}
+		return s.Patch(folder, keys)
 	})
-	if err != nil {
-		return err
-	}
-	keys := map[string]string{keyFilterReason: reason}
-	if note != "" {
-		keys[keyFilterNote] = note
-	}
-	return s.Patch(folder, keys)
 }
