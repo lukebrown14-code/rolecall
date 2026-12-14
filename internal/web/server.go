@@ -10,9 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // loopback is the only address the Desktop app binds, with a port the system picks.
@@ -34,17 +37,54 @@ type Server struct {
 	listener net.Listener
 	gate     *gate
 	handler  http.Handler
+	hub      *hub
+	watcher  *watch.Watcher
+	close    sync.Once
 }
 
-// Listen binds a random port on 127.0.0.1 for the Workspace. Serve starts answering.
-func Listen(workspace *store.Store) (*Server, error) {
+// Option tunes a Server before it serves. Production uses the defaults; tests use it to
+// shorten the watcher window and the keep-alive interval.
+type Option func(*config)
+
+type config struct {
+	watchWindow time.Duration
+	keepAlive   time.Duration
+}
+
+// WithWatchWindow sets how long a burst of file events is grouped before it becomes one
+// batch.
+func WithWatchWindow(d time.Duration) Option { return func(c *config) { c.watchWindow = d } }
+
+// WithKeepAlive sets how often an idle /events stream is kept open with a comment.
+func WithKeepAlive(d time.Duration) Option { return func(c *config) { c.keepAlive = d } }
+
+// Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
+// refresh, and serves it. Serve starts answering.
+func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	listener, err := net.Listen("tcp4", loopback)
 	if err != nil {
 		return nil, fmt.Errorf("listen on 127.0.0.1: %w", err)
 	}
+	cfg := config{watchWindow: watchWindow, keepAlive: keepAliveInterval}
+	for _, option := range options {
+		option(&cfg)
+	}
 	g := newGate(listener.Addr().String())
-	a := &app{workspace: workspace, postToken: g.postToken}
-	return &Server{listener: listener, gate: g, handler: g.protect(a.routes())}, nil
+	jobs := filepath.Join(workspace.Root(), "jobs")
+	// Live refresh is best-effort: if the watcher cannot start, pages still load and
+	// Rescan still reloads them. One watcher feeds every page through the hub.
+	watcher, _ := watch.Start(jobs, cfg.watchWindow)
+	a := &app{workspace: workspace, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive}
+	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
+}
+
+// Close ends live refresh: the watcher stops and every open /events stream returns. Serve
+// calls it when the run ends. It is safe to call more than once.
+func (s *Server) Close() {
+	s.close.Do(func() {
+		s.hub.stop()
+		s.watcher.Close()
+	})
 }
 
 // Handler is the whole Desktop app, with every check in security.go in front of it.
@@ -79,10 +119,13 @@ func (s *Server) Serve(ctx context.Context) error {
 	go func() { failed <- server.Serve(s.listener) }()
 	select {
 	case err := <-failed:
+		s.Close()
 		return fmt.Errorf("serve the Desktop app: %w", err)
 	case <-ctx.Done():
 	}
-	// ctx has already ended, so the grace period needs a context of its own.
+	// End the live-refresh streams before shutting down, so Shutdown does not wait on
+	// them; then ctx has already ended, so the grace period needs a context of its own.
+	s.Close()
 	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	err := server.Shutdown(grace)

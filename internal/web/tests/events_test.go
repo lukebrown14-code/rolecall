@@ -1,0 +1,339 @@
+package web_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/web"
+)
+
+// live is one running server over a temp copy of the fixture Workspace, driven through its
+// real listener: an SSE stream cannot be read from an httptest recorder.
+type live struct {
+	t      *testing.T
+	root   string
+	server *web.Server
+	base   string
+	client *http.Client
+}
+
+func startLive(t *testing.T) *live {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Short windows keep the tests quick; production uses the defaults.
+	server, err := web.Listen(workspace, web.WithWatchWindow(20*time.Millisecond), web.WithKeepAlive(20*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = server.Serve(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		server.Close()
+	})
+	link := parse(t, server.URL())
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar}
+	res, err := client.Get(server.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("sign in: status %d, want 200 after the redirects", res.StatusCode)
+	}
+	return &live{t: t, root: root, server: server, base: "http://" + link.Host, client: client}
+}
+
+func (l *live) get(target string) *http.Response {
+	l.t.Helper()
+	res, err := l.client.Get(l.base + target)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return res
+}
+
+func (l *live) post(target, token string) *http.Response {
+	l.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, l.base+target, nil)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	req.Header.Set("Origin", l.base)
+	req.Header.Set(tokenHeader, token)
+	res, err := l.client.Do(req)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return res
+}
+
+// sseEvent is one event off a stream: a named event, or a "comment" line (a keep-alive).
+type sseEvent struct {
+	name string
+	data string
+}
+
+// sse reads one /events stream into a channel, so a test never blocks on a read that may
+// not come; the body closing at cleanup ends the reader.
+type sse struct {
+	t      *testing.T
+	events chan sseEvent
+	body   io.ReadCloser
+}
+
+func (l *live) stream() *sse {
+	l.t.Helper()
+	res, err := l.client.Get(l.base + "/events")
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		l.t.Fatalf("GET /events: status %d, want 200", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		l.t.Fatalf("GET /events: Content-Type %q, want text/event-stream", ct)
+	}
+	// The stream sits behind the same checks as every page.
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {
+		l.t.Fatalf("GET /events: CSP %q is not the page policy", csp)
+	}
+	s := &sse{t: l.t, events: make(chan sseEvent, 64), body: res.Body}
+	go s.read()
+	l.t.Cleanup(func() { res.Body.Close() })
+	return s
+}
+
+// read parses the SSE wire format: a blank line ends an event, a leading ":" is a comment
+// (the connection notice and the keep-alives), and data lines are joined.
+func (s *sse) read() {
+	defer close(s.events)
+	scanner := bufio.NewScanner(s.body)
+	var name string
+	var data []string
+	flush := func() {
+		if name != "" || len(data) > 0 {
+			s.events <- sseEvent{name: name, data: strings.Join(data, "\n")}
+		}
+		name, data = "", nil
+	}
+	for scanner.Scan() {
+		line := scanner.Text()
+		switch {
+		case line == "":
+			flush()
+		case strings.HasPrefix(line, ":"):
+			s.events <- sseEvent{name: "comment", data: strings.TrimSpace(strings.TrimPrefix(line, ":"))}
+		case strings.HasPrefix(line, "event:"):
+			name = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		case strings.HasPrefix(line, "data:"):
+			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+}
+
+// waitFor returns the next event matching want, within a generous deadline.
+func (s *sse) waitFor(what string, want func(sseEvent) bool) sseEvent {
+	s.t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case e, ok := <-s.events:
+			if !ok {
+				s.t.Fatalf("the stream closed before %s", what)
+			}
+			if want(e) {
+				return e
+			}
+		case <-deadline:
+			s.t.Fatalf("no %s within 10s", what)
+		}
+	}
+}
+
+func (s *sse) next(name string) sseEvent {
+	s.t.Helper()
+	return s.waitFor("a "+name+" event", func(e sseEvent) bool { return e.name == name })
+}
+
+// applications reads the Application ids a changed event carries.
+func applications(t *testing.T, e sseEvent) []string {
+	t.Helper()
+	var payload struct {
+		Applications []string `json:"applications"`
+	}
+	if err := json.Unmarshal([]byte(e.data), &payload); err != nil {
+		t.Fatalf("changed event data %q: %v", e.data, err)
+	}
+	return payload.Applications
+}
+
+// liveMeta is fictional data for a new Application.
+const liveMeta = "schema: 1\ntitle: Live Refresh Role\ncompany: Testco Fictional\ntrack: SWE\n" +
+	"status_log:\n  - {status: Lead, at: 2026-10-01T01:00:00Z}\n"
+
+func writeApplication(t *testing.T, root, id string) {
+	t.Helper()
+	dir := filepath.Join(root, "jobs", filepath.FromSlash(id))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "meta.yml"), []byte(liveMeta), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The required end-to-end test: a meta.yml written in a temp Workspace arrives as a
+// changed event naming its Application, with no file contents in it.
+func TestEventsStreamsAMetaYmlWrite(t *testing.T) {
+	l := startLive(t)
+	stream := l.stream()
+	stream.next("refresh") // a fresh page is told to refresh everything first
+
+	writeApplication(t, l.root, "SWE/live-new")
+
+	got := stream.next("changed")
+	if ids := applications(t, got); !slices.Contains(ids, "SWE/live-new") {
+		t.Fatalf("changed event names %v, want SWE/live-new", ids)
+	}
+	if strings.Contains(got.data, "Live Refresh Role") {
+		t.Fatalf("the event carries file contents: %q", got.data)
+	}
+}
+
+// A document write counts as a change to its Application.
+func TestEventsCountADocumentWriteAsItsApplication(t *testing.T) {
+	l := startLive(t)
+	stream := l.stream()
+	stream.next("refresh")
+
+	resume := filepath.Join(l.root, "jobs", "SWE", "fern", "resume.md")
+	if err := os.WriteFile(resume, []byte("# Fictional resume body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := stream.next("changed")
+	if ids := applications(t, got); !slices.Contains(ids, filepath.Join("SWE", "fern")) {
+		t.Fatalf("changed event names %v, want SWE/fern", ids)
+	}
+	if strings.Contains(got.data, "Fictional resume body") {
+		t.Fatalf("the event carries file contents: %q", got.data)
+	}
+}
+
+// A removed Application is reported too, so a page can drop its row: the id comes from the
+// watched path, not from a file that is now gone.
+func TestEventsReportARemovedApplication(t *testing.T) {
+	l := startLive(t)
+	stream := l.stream()
+	stream.next("refresh")
+
+	if err := os.RemoveAll(filepath.Join(l.root, "jobs", "SWE", "orbit")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := stream.next("changed")
+	if ids := applications(t, got); !slices.Contains(ids, filepath.Join("SWE", "orbit")) {
+		t.Fatalf("changed event names %v, want SWE/orbit", ids)
+	}
+}
+
+// One watcher, fanned out: two open pages both see the change; neither steals it.
+func TestEventsFanOutToEveryPage(t *testing.T) {
+	l := startLive(t)
+	a, b := l.stream(), l.stream()
+	a.next("refresh")
+	b.next("refresh")
+
+	writeApplication(t, l.root, "SWE/live-both")
+
+	for _, stream := range []*sse{a, b} {
+		if ids := applications(t, stream.next("changed")); !slices.Contains(ids, "SWE/live-both") {
+			t.Fatalf("a page saw %v, want SWE/live-both", ids)
+		}
+	}
+}
+
+// A page that connects (or reconnects) is told to refresh everything before any change.
+func TestEventsRefreshOnEveryConnect(t *testing.T) {
+	l := startLive(t)
+	l.stream().next("refresh")
+	// A second connection stands in for a reconnect: it must not wait for a change.
+	l.stream().next("refresh")
+}
+
+// An idle stream is held open with a keep-alive comment, inside its own write deadline.
+func TestEventsKeepAlive(t *testing.T) {
+	l := startLive(t)
+	stream := l.stream()
+	stream.waitFor("a keep-alive comment", func(e sseEvent) bool {
+		return e.name == "comment" && e.data == "keep-alive"
+	})
+}
+
+// Rescan (POST /rescan) does what the TUI's r does: it reloads the page that pressed it and
+// tells every other open page to refresh everything.
+func TestRescanRefreshesEveryPage(t *testing.T) {
+	l := startLive(t)
+	stream := l.stream()
+	stream.next("refresh")
+
+	page := body(t, l.get("/leads"))
+	match := pageToken.FindStringSubmatch(page)
+	if match == nil {
+		t.Fatal("the page gives htmx no token to send")
+	}
+	res := l.post("/rescan", match[1])
+	if res.StatusCode != http.StatusNoContent || res.Header.Get("HX-Refresh") != "true" {
+		t.Fatalf("rescan: status %d, HX-Refresh %q; want 204 and a full reload", res.StatusCode, res.Header.Get("HX-Refresh"))
+	}
+	stream.next("refresh")
+}
+
+// The shell wires the mechanism: our own EventSource client and the Rescan control, with
+// no inline script and the CSP untouched.
+func TestShellCarriesLiveRefresh(t *testing.T) {
+	l := startLive(t)
+	page := body(t, l.get("/leads"))
+	for _, want := range []string{`src="/static/events.js"`, `hx-post="/rescan"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the shell lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "<script>") || strings.Contains(page, "onclick=") {
+		t.Error("the shell carries inline script")
+	}
+	js := body(t, l.get("/static/events.js"))
+	for _, want := range []string{"EventSource", "htmx.trigger", "data-rolecall-app", "data-rolecall-apps", "rolecall:refresh"} {
+		if !strings.Contains(js, want) {
+			t.Errorf("events.js lacks %q", want)
+		}
+	}
+}

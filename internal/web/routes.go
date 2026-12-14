@@ -3,6 +3,7 @@ package web
 import (
 	"embed"
 	"net/http"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -14,6 +15,8 @@ var staticFiles embed.FS
 type app struct {
 	workspace *store.Store
 	postToken string
+	hub       *hub
+	keepAlive time.Duration
 }
 
 // screen is one entry in the nav.
@@ -39,6 +42,8 @@ func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.FileServerFS(staticFiles))
 	mux.Handle("GET /{$}", http.RedirectHandler(leadsScreen.Path, http.StatusSeeOther))
+	mux.HandleFunc("GET /events", a.events)
+	mux.HandleFunc("POST /rescan", a.rescan)
 
 	mux.HandleFunc("GET /leads", a.placeholder(leadsScreen))
 	mux.HandleFunc("GET /drafts", a.placeholder(draftsScreen))
