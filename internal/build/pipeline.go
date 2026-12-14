@@ -26,11 +26,12 @@ import (
 type Builder struct {
 	Store  *store.Store
 	Plugin string // the Plugin folder
-	// Transport fetches the links the Documents name; nil means PublicTransport.
+	// Transport fetches the links the Documents share with the Profile; nil means
+	// PublicTransport.
 	Transport http.RoundTripper
 	// Writers, when set, is the lock a Build shares with the Workspace's other writers.
-	// It holds it while it reads its inputs and again while it publishes, not while it
-	// checks links or runs pandoc and typst, and publishes nothing if an input changed
+	// It holds it while it reads its inputs and again while it publishes, not while it runs
+	// the gates, checks links or runs pandoc and typst, and publishes nothing if an input changed
 	// in between.
 	Writers sync.Locker
 }
@@ -185,7 +186,7 @@ func (r *run) publishTurn(ctx context.Context) error {
 	}
 	r.turn.take()
 	if ctx.Err() != nil {
-		return &Failure{Kind: ExternalFailed, Message: "the build was cancelled before anything was published"}
+		return cancelled(ctx)
 	}
 	for _, path := range r.paths {
 		was := r.inputs[path]
@@ -201,6 +202,10 @@ func (r *run) publishTurn(ctx context.Context) error {
 			"Check what it holds now, then build again if the PDF is still wanted"}
 	}
 	return nil
+}
+
+func cancelled(ctx context.Context) error {
+	return &Failure{Kind: ExternalFailed, Message: "the build was cancelled before anything was published", Err: ctx.Err()}
 }
 
 func (r *run) note(lines ...string) { r.result.Notes = append(r.result.Notes, lines...) }
@@ -278,19 +283,27 @@ func (r *run) read(path string) (string, error) {
 	return text, err
 }
 
-// Application builds the Resume and Cover letter of the Application in folder into its
-// out/, and moves a Lead to Draft. Nothing is published unless every Document passes.
-func (b Builder) Application(ctx context.Context, folder string, opts Options) (Result, error) {
+// build runs steps on a new run, which starts with the turn taken.
+func (b Builder) build(ctx context.Context, steps func(*run) error) (Result, error) {
 	held := &turn{lock: b.Writers}
 	held.take()
 	defer held.yield()
+	if ctx.Err() != nil {
+		return Result{}, cancelled(ctx)
+	}
 	r, err := b.start()
 	if err != nil {
 		return Result{}, err
 	}
 	r.turn = held
-	err = r.application(ctx, folder, opts)
+	err = steps(r)
 	return r.result, err
+}
+
+// Application builds the Resume and Cover letter of the Application in folder into its
+// out/, and moves a Lead to Draft. Nothing is published unless every Document passes.
+func (b Builder) Application(ctx context.Context, folder string, opts Options) (Result, error) {
+	return b.build(ctx, func(r *run) error { return r.application(ctx, folder, opts) })
 }
 
 func (r *run) application(ctx context.Context, folder string, opts Options) error {
@@ -334,6 +347,9 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	if err != nil {
 		return unusable(err)
 	}
+	// All is read. The gates take as long as the text is long, and the links and the
+	// programs take seconds, so other writers get their turn meanwhile.
+	r.turn.yield()
 	headline := r.gates.Profile.Headline(a.Track)
 	values := r.substitutions(headline, omit...)
 
@@ -369,10 +385,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 			return gateFailed(err)
 		}
 	}
-	// The links and the programs take seconds, so other writers get their turn meanwhile.
-	r.turn.yield()
 	if !opts.SkipURLCheck {
-		notes, err := checkLinks(ctx, r.Transport, documents)
+		notes, err := checkLinks(ctx, r.Transport, documents, r.gates.Profile.links())
 		r.note(notes...)
 		if err != nil {
 			return err
@@ -417,16 +431,7 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 // every gate that needs no JD, and writes no meta.yml. headline overrides the Profile's
 // General one when not nil.
 func (b Builder) CV(ctx context.Context, name string, headline *string) (Result, error) {
-	held := &turn{lock: b.Writers}
-	held.take()
-	defer held.yield()
-	r, err := b.start()
-	if err != nil {
-		return Result{}, err
-	}
-	r.turn = held
-	err = r.cv(ctx, name, headline)
-	return r.result, err
+	return b.build(ctx, func(r *run) error { return r.cv(ctx, name, headline) })
 }
 
 func (r *run) cv(ctx context.Context, name string, override *string) error {
@@ -442,6 +447,7 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 	if !ok {
 		return &Failure{Kind: NotFound, Message: "rolecall: no CV at " + path + ". Write cv/" + stem + ".md first."}
 	}
+	r.turn.yield() // all is read
 	mdName := "cv/" + stem + ".md"
 	if strip(text) == "" {
 		return &Failure{Kind: GateFailed, Message: "\nNothing built. " + mdName + " is empty."}
@@ -461,7 +467,6 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		return gateFailed(err)
 	}
 	d := document{mdName, resumeTemplate, cvPDF(r.contact.Name(), stem), text}
-	r.turn.yield()
 	pdf, err := r.compile(ctx, d, values)
 	if err != nil {
 		return err
