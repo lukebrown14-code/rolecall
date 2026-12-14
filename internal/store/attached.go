@@ -196,19 +196,31 @@ func (s *Store) Attached(slot Slot) (*Attached, error) {
 func (s *Store) OpenAttached(slot Slot) (io.ReadSeekCloser, *Attached, error) {
 	s.attachMu.Lock()
 	defer s.attachMu.Unlock()
-	held, dir, err := s.held(slot)
-	if err != nil {
-		return nil, nil, err
+	return openNewest(func() ([]*Attached, string, error) { return s.held(slot) })
+}
+
+// openNewest opens the file that counts of those look finds. One replaced since it was looked
+// up is looked up again, as listAttached does, a bounded number of times.
+func openNewest(look func() ([]*Attached, string, error)) (io.ReadSeekCloser, *Attached, error) {
+	const attempts = 50
+	for range attempts {
+		held, dir, err := look()
+		if err != nil {
+			return nil, nil, err
+		}
+		a := newest(held)
+		if a == nil {
+			return nil, nil, os.ErrNotExist
+		}
+		f, err := openAttached(dir, a)
+		if err == nil {
+			return f, a, nil
+		}
+		if !errors.Is(err, ErrAttachedChanged) {
+			return nil, nil, err
+		}
 	}
-	a := newest(held)
-	if a == nil {
-		return nil, nil, os.ErrNotExist
-	}
-	f, err := openAttached(dir, a)
-	if err != nil {
-		return nil, nil, err
-	}
-	return f, a, nil
+	return nil, nil, ErrAttachedChanged
 }
 
 // openAttached opens the very file a was looked up as, so never through a link put in its
@@ -478,22 +490,34 @@ func realDir(dir string, files FileSystem, names ...string) (string, error) {
 
 // attachedFiles lists the files in dir that Attach could have put there, newest first. One
 // still being written has a hidden name, and a link is not a file here.
-func attachedFiles(dir string) ([]*Attached, error) {
-	// A file that goes while the folder is listed was replaced: list it again for the new one.
-	const attempts = 5
+//
+// Every reader of a Slot comes through here, and none takes the Workspace lock, so another
+// process can replace a file between its name being listed and its being looked at.
+func attachedFiles(dir string) ([]*Attached, error) { return listAttached(dir, fileNames) }
+
+// listAttached is attachedFiles over the names that names lists. One that is gone when it is
+// looked at was replaced, so what took its place was not listed: the folder is listed again
+// until every name in it is there. A replacement takes a disk far longer than a listing, so
+// a few times do, and the pause lets a run of them pass. Only a folder that names a file no one can
+// find comes to the end, and that file is left out.
+func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached, error) {
+	const attempts, atOnce, pause = 50, 5, time.Millisecond
 	var held []*Attached
-	for range attempts {
-		entries, err := os.ReadDir(dir)
+	for attempt := range attempts {
+		if attempt >= atOnce {
+			time.Sleep(pause)
+		}
+		listed, err := names(dir)
 		if err != nil {
 			return nil, err
 		}
 		held = nil
 		whole := true
-		for _, e := range entries {
-			if checkAttachedName(e.Name()) != nil {
+		for _, name := range listed {
+			if checkAttachedName(name) != nil {
 				continue
 			}
-			info, err := e.Info()
+			info, err := os.Lstat(filepath.Join(dir, name))
 			if errors.Is(err, os.ErrNotExist) {
 				whole = false
 				continue
@@ -502,7 +526,7 @@ func attachedFiles(dir string) ([]*Attached, error) {
 				return nil, err
 			}
 			if info.Mode().IsRegular() && checkAttachedSize(info.Size()) == nil {
-				held = append(held, &Attached{Name: e.Name(), Size: info.Size(), At: info.ModTime(), info: info})
+				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: info})
 			}
 		}
 		if whole {
@@ -511,6 +535,19 @@ func attachedFiles(dir string) ([]*Attached, error) {
 	}
 	slices.SortStableFunc(held, func(a, b *Attached) int { return b.At.Compare(a.At) })
 	return held, nil
+}
+
+// fileNames lists a folder, sorted. Where the disk does not say what each entry is,
+// os.ReadDir looks, and drops without a word one that has just gone.
+func fileNames(dir string) ([]string, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	names, err := f.Readdirnames(-1)
+	slices.Sort(names)
+	return names, err
 }
 
 // attachedTo is the file attached to a Document of the Application in folder, or nil, and
