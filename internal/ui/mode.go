@@ -121,7 +121,8 @@ type moveMode struct {
 	options []string
 	likely  int // how many of options, from the first, are the likely next steps
 	sel     int
-	// bulk is the marked rows when the pop-up moves several (bulk.go); app is then the first.
+	// bulk is the marked rows when the pop-up moves several (bulk.go), kept true by
+	// syncMove; app is then the first.
 	bulk []store.Application
 }
 
@@ -180,7 +181,7 @@ func (mv *moveMode) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 // pick moves the pop-up's Application to status, or the marked rows (bulkMove).
 func (mv *moveMode) pick(m *model, status string) (mode, tea.Cmd) {
 	if mv.bulk != nil {
-		return m.bulkMove(status)
+		return m.bulkMove(mv.bulk, status)
 	}
 	if m.isMarked(mv.app.Folder) {
 		m.marks = nil // the one marked row: a plain move, and the mark is spent

@@ -1,4 +1,6 @@
-// Package process is rolecall's single boundary for starting external programs.
+// Package process is, with its terminal subpackage, rolecall's single boundary for
+// starting external programs. It imports nothing of the terminal UI: what runs a program
+// as a Bubble Tea command is in internal/process/terminal.
 package process
 
 import (
@@ -11,11 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	tea "charm.land/bubbletea/v2"
 )
-
-type ExternalRunner func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 
 type CapturedResult struct {
 	Stdout string
@@ -23,20 +21,7 @@ type CapturedResult struct {
 	Err    error
 }
 
-type CapturedRunner func(*exec.Cmd, func(CapturedResult) tea.Msg) tea.Cmd
-
 func Command(name string, args ...string) *exec.Cmd { return exec.Command(name, args...) }
-
-func Exec(c *exec.Cmd, done tea.ExecCallback) tea.Cmd { return tea.ExecProcess(c, done) }
-
-func RunCaptured(c *exec.Cmd, done func(CapturedResult) tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		var stdout, stderr bytes.Buffer
-		c.Stdout, c.Stderr = &stdout, &stderr
-		err := c.Run()
-		return done(CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err})
-	}
-}
 
 // Job is one background run with no terminal: a program, its arguments, the folder it
 // starts in, what it reads and what its environment adds to ours. The arguments reach

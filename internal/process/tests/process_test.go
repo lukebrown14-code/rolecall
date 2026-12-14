@@ -1,7 +1,6 @@
 package tests
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"context"
 	"errors"
 	"os"
@@ -124,15 +123,6 @@ func TestInitGitWithoutGitFails(t *testing.T) {
 	fakeBin(t, nil)
 	if err := process.InitGit(t.TempDir()); err == nil {
 		t.Fatal("expected an error when git is not installed")
-	}
-}
-
-func TestRunCapturedReturnsOutputAndError(t *testing.T) {
-	fakeBin(t, map[string]string{"prog": "echo out; echo err >&2; exit 2"})
-	cmd := process.RunCaptured(process.Command("prog"), func(r process.CapturedResult) tea.Msg { return r })
-	got := cmd().(process.CapturedResult)
-	if got.Stdout != "out\n" || got.Stderr != "err\n" || got.Err == nil {
-		t.Fatalf("got %+v", got)
 	}
 }
 
