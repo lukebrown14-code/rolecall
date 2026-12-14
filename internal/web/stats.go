@@ -169,7 +169,7 @@ func (a *app) statsView(q url.Values) statsView {
 	for _, track := range apprules.Tracks(apps, tracks) {
 		options = append(options, choice{Value: track, Label: apprules.TrackLabel(track)})
 	}
-	chosen := q.Get("track")
+	chosen := q.Get(paramTrack)
 	if !statsHasChoice(options, chosen) {
 		chosen = ""
 	}
@@ -179,7 +179,7 @@ func (a *app) statsView(q url.Values) statsView {
 	summary := reporting.SummariseWeeks(report.Weeks)
 
 	view := statsView{
-		Track:        selectBox{ID: "track", Name: "track", Label: "Track", Options: options, Selected: chosen, Bare: true},
+		Track:        selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Options: options, Selected: chosen, Bare: true},
 		TrackName:    chosen,
 		AddHref:      a.statsAddHref(),
 		Empty:        report.Counted == 0,

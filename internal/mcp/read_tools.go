@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,8 +31,6 @@ const (
 	reasonMissing    = "does not exist"
 	reasonUnreadable = "cannot be accessed"
 	reasonNoMeta     = "is not an Application (no meta.yml)"
-	// applicationIDParts is how many slash-separated parts an id has: a Track and a folder.
-	applicationIDParts = 2
 )
 
 // applicationRow is one line of list_applications: the fields a client picks a role from.
@@ -450,31 +446,14 @@ func checkWorkspace(s *store.Store) Tool {
 		})
 }
 
-// resolveApplicationID turns a client-supplied id into an Application folder under jobs/.
-// The id is hostile until checked: it must be exactly "<track>/<folder>", must not be
-// absolute, hold "..", a backslash or an empty part, and neither it nor its meta.yml may
-// be a symlink that leads outside the Workspace. It fails with invalid or not_found, and
-// with refused for a folder in the archive, which no reader opens (SCHEMA.md).
+// resolveApplicationID turns a client-supplied id into an Application folder under jobs/,
+// by the store's one check (store.ResolveApplicationID). It fails with invalid or not_found,
+// and with refused for a folder in the archive, which no reader opens (SCHEMA.md).
 func resolveApplicationID(root, id string) (string, *Error) {
-	if id == "" {
-		return "", &Error{Code: Invalid, Reason: "id is required"}
+	folder, err := store.ResolveApplicationID(root, id)
+	if err != nil {
+		return "", pathFailure(err)
 	}
-	if filepath.IsAbs(id) || strings.HasPrefix(id, "/") {
-		return "", &Error{Code: Invalid, Reason: "id must be a path under jobs/, not an absolute path"}
-	}
-	if strings.ContainsRune(id, '\\') {
-		return "", &Error{Code: Invalid, Reason: "id must use forward slashes"}
-	}
-	parts := strings.Split(id, "/")
-	if len(parts) != applicationIDParts {
-		return "", &Error{Code: Invalid, Reason: "id must be a Track and a folder under jobs/, like SWE/acme-engineer"}
-	}
-	for _, part := range parts {
-		if part == "" || part == "." || part == ".." {
-			return "", &Error{Code: Invalid, Reason: "id must not hold an empty, . or .. part"}
-		}
-	}
-	folder := filepath.Join(root, "jobs", parts[0], parts[1])
 	resolved, e := resolveWithin(root, folder)
 	if e != nil {
 		return "", e
@@ -482,44 +461,30 @@ func resolveApplicationID(root, id string) (string, *Error) {
 	if inArchive(root, resolved) {
 		return "", &Error{Code: Refused, Path: folder, Reason: "is in the read-only archive"}
 	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", &Error{Code: ExternalFailed, Path: folder, Reason: reasonUnreadable}
-	}
-	if !info.IsDir() {
-		return "", &Error{Code: Invalid, Path: folder, Reason: "is not a folder"}
-	}
-	meta := filepath.Join(folder, "meta.yml")
-	if _, err := os.Lstat(meta); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
-		}
-		return "", &Error{Code: ExternalFailed, Path: meta, Reason: reasonUnreadable}
-	}
-	if _, e := resolveWithin(root, meta); e != nil {
-		return "", e
-	}
 	return folder, nil
 }
 
-// resolveWithin resolves path's symlinks and refuses one that leads outside root. A
-// missing path is not_found; an unresolvable root or a path that cannot be resolved is
-// external_failed.
+// resolveWithin is store.ResolveWithin with a tool's error.
 func resolveWithin(root, path string) (string, *Error) {
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := store.ResolveWithin(root, path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", &Error{Code: NotFound, Path: path, Reason: reasonMissing}
-		}
-		return "", &Error{Code: ExternalFailed, Path: path, Reason: reasonUnreadable}
-	}
-	rootResolved, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", &Error{Code: ExternalFailed, Path: root, Reason: reasonUnreadable}
-	}
-	rel, err := filepath.Rel(rootResolved, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", &Error{Code: Invalid, Path: path, Reason: "is a symlink that leads outside the Workspace"}
+		return "", pathFailure(err)
 	}
 	return resolved, nil
+}
+
+// pathFailure gives a store.PathError its code.
+func pathFailure(err error) *Error {
+	var refused *store.PathError
+	if !errors.As(err, &refused) {
+		return toError(err)
+	}
+	code := Invalid
+	switch refused.Problem {
+	case store.PathMissing:
+		code = NotFound
+	case store.PathUnreadable:
+		code = ExternalFailed
+	}
+	return &Error{Code: code, Path: refused.Path, Reason: refused.Reason}
 }

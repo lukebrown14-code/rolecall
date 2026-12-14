@@ -291,11 +291,3 @@ func sourceDetail(src store.Source) string {
 	parts = append(parts, src.AccessText())
 	return strings.Join(parts, " · ")
 }
-
-// plural is "1 target" / "2 targets".
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return strconv.Itoa(n) + " " + one
-	}
-	return strconv.Itoa(n) + " " + many
-}

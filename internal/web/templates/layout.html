@@ -6,6 +6,7 @@
 <title>{{.Screen.Name}} - Rolecall</title>
 {{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup. */}}
 <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<link rel="icon" href="{{path "/static/icon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{path "/static/app.css"}}">
 {{- block "styles" .}}{{end}}
 <script src="{{path "/static/htmx.min.js"}}" defer></script>
@@ -19,12 +20,12 @@
 <div class="wordmark">{{template "icon-logo"}}Rolecall</div>
 <nav class="masthead-nav" aria-label="Work">
 {{- range .Work}}
-<a class="masthead-link" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
-{{- if and $.DueToday (eq .Name "Today")}}<sup>{{$.DueToday}}<span class="visually-hidden"> due</span></sup>{{end}}</a>
+<a class="masthead-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
+{{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{end}}</a>
 {{- end}}
 </nav>
 {{- with .Search}}
-<a class="masthead-link masthead-search" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}{{.Name}}</a>
+<a class="masthead-link masthead-search" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}{{.Name}}</a>
 {{- end}}
 <button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
 </header>
@@ -62,3 +63,5 @@
 </dialog>
 </body>
 </html>
+{{- /* due-count (dueCount): beside Today in the masthead. It follows live refresh. */}}
+{{- define "due-count"}}<span class="due-count" hx-get="{{path "/today/count"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML">{{if .}}<sup>{{.}}<span class="visually-hidden"> due</span></sup>{{end}}</span>{{end}}
