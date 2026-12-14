@@ -682,6 +682,23 @@ main:focus {
   color: var(--gray);
 }
 
+/* The queue's filter row: the Filter box, then Add (W7, the "queue-add" block), with the
+   View, Track and Sort selects on their own line. */
+.queue-head form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.queue-head .search-field {
+  flex: 1 1 auto;
+}
+
+.queue-head .queue-selects {
+  flex-basis: 100%;
+}
+
 .queue-selects {
   display: flex;
   justify-content: space-between;
