@@ -23,8 +23,10 @@ machine.
 Rolecall has no AI of its own, so you bring your own agent. With the Rolecall Plugin, your coding
 Harness (Claude Code, Codex, Gemini CLI or opencode) can capture roles, assess your fit and write
 a tailored resume and cover letter, checked against your Profile and built to PDF. The Harness
-writes those files into your Workspace and Rolecall reads them from there. Without a Harness,
-Rolecall is a tracker you fill in yourself.
+writes those files into your Workspace, mostly through Rolecall's
+[MCP server](docs/harnesses.md#connect-the-mcp-server) (finding and importing jobs still use the
+Plugin's scripts), and Rolecall reads them from there. Without a Harness, Rolecall is a tracker
+you fill in yourself.
 
 ```mermaid
 flowchart LR

@@ -82,7 +82,8 @@ def test_a_skill_using_the_tools_stops_without_them(name):
     text = text.replace(" > ", " ")
     assert "**Rolecall tools.**" in text
     assert "If they are not connected, stop" in text
-    assert "blob/main/docs/harnesses.md" in text
+    assert "blob/main/docs/harnesses.md#connect-the-mcp-server" in text
+    assert "\n## Connect the MCP server\n" in (ROOT / "docs" / "harnesses.md").read_text()
 
 
 @pytest.mark.parametrize("name", MCP_SKILLS)

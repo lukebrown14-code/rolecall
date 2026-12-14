@@ -13,7 +13,7 @@ description: Sweep the Owner's configured Sources for roles worth applying for a
 
 > **Rolecall tools.** This skill checks the Workspace with the `rolecall mcp` server's tools.
 > If they are not connected, stop before sweeping and tell the Owner: "Connect Rolecall's MCP
-> server to your Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md)
+> server to your Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md#connect-the-mcp-server)
 > describes, then ask me again."
 
 Find roles worth applying for and save each as a **Lead** Application.

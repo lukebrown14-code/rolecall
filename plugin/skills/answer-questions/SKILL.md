@@ -13,7 +13,7 @@ description: Answer an employer's application-form questions (screening question
 
 > **Rolecall tools.** This skill works the Workspace through the `rolecall mcp` server's tools.
 > If they are not connected, stop and tell the Owner: "Connect Rolecall's MCP server to your
-> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md)
+> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md#connect-the-mcp-server)
 > describes, then ask me again." Never edit a Workspace file by hand instead.
 
 The Owner has an application form with questions to answer. Write answers they can paste, and

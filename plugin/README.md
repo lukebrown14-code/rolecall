@@ -1,8 +1,9 @@
 # Rolecall plugin
 
-The skills and scripts a coding harness loads to work a Rolecall Workspace. The skills work the
-Workspace through the `rolecall mcp` server's tools ([docs/mcp.md](../docs/mcp.md)), so the
-Harness connects that server too; the scripts cover what has no tool yet. The `help` skill
+The skills and scripts a coding harness loads to work a Rolecall Workspace. The skills that
+work on one Application use the `rolecall mcp` server's tools ([docs/mcp.md](../docs/mcp.md)),
+so the Harness [connects that server](../docs/harnesses.md#connect-the-mcp-server) too;
+`find-jobs`, `import-applications` and what has no tool yet still use the scripts. The `help` skill
 answers questions about the other skills and the app from `skills/*/SKILL.md` and
 `skills/help/app.md`; keep `app.md` in step when screens, keys or settings change.
 

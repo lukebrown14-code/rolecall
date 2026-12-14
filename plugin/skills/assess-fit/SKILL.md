@@ -13,7 +13,7 @@ description: Decide whether an Application is worth pursuing and write the verdi
 
 > **Rolecall tools.** This skill works the Workspace through the `rolecall mcp` server's tools.
 > If they are not connected, stop and tell the Owner: "Connect Rolecall's MCP server to your
-> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md)
+> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md#connect-the-mcp-server)
 > describes, then ask me again." Never edit a Workspace file by hand instead.
 
 The first deliverable for a new Application folder is `fit.md` — the verdict — not a resume.

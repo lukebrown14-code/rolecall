@@ -13,7 +13,7 @@ description: Write an Application's tailored resume, cover letter and gaps.md fr
 
 > **Rolecall tools.** This skill works the Workspace through the `rolecall mcp` server's tools.
 > If they are not connected, stop and tell the Owner: "Connect Rolecall's MCP server to your
-> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md)
+> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md#connect-the-mcp-server)
 > describes, then ask me again." Never edit a Workspace file by hand instead.
 
 Tailoring is **selection, not invention**: everything on the page is already in the Owner's
