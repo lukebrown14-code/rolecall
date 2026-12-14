@@ -12,8 +12,8 @@ import (
 
 // Settings uses the desk frame (DESIGN.md, "Secondary workspaces"): a directory of the
 // groups, the current group's rows, and the file they are kept in. Search, Rules and
-// Sources are built here; Appearance, Documents, Tracking and This machine keep the honest
-// placeholder until W13b builds them.
+// Sources are built here; Appearance, Documents, Tracking and This machine in
+// settings_rest.go.
 
 // settingsGroups are the directory, in the design's order.
 var settingsGroups = []string{groupAppearance, groupSearch, groupRules, groupSources,
@@ -35,6 +35,8 @@ type settingsPage struct {
 	Group  string
 	Groups []settingsGroup
 	Rows   []settingRow
+	// Empty says what a group with nothing in it holds and how to add the first, or "".
+	Empty string
 	// Add is the "+ add" button under the rows, or nil.
 	Add *rowAction
 	// Rail is the explanation beside the rows: the file a group is kept in, and a note.
@@ -168,6 +170,9 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 		page.Rows = a.ruleRows(ws)
 	case groupSources:
 		page.Rows = a.sourceRows(ws)
+		if len(page.Rows) == 0 {
+			page.Empty = "No Sources yet. A Source is a job board or careers page the Sweep reads, such as greenhouse or a company's own page."
+		}
 		page.Add = &rowAction{Label: "+ add a Source", Href: a.path("/settings/source/new")}
 	default:
 		// Appearance, Documents, Tracking and This machine (settings_rest.go).

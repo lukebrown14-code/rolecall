@@ -409,6 +409,9 @@ func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 	rows = append(rows, settingRow{Add: true, Actions: []rowAction{{Label: labelAddTrack, Href: a.path("/settings/track/new")}}})
 	rows = append(rows, a.followUpRow())
 	page.Rows = rows
+	if len(ws.Tracks) == 0 && len(offListTracks(ws.Tracks, counts)) == 0 {
+		page.Empty = "No Tracks yet. A Track groups related roles, such as Data or Platform; Leads and Applications each belong to one."
+	}
 }
 
 // trackRows are one row per Track with its actions, then the Tracks only Applications name.

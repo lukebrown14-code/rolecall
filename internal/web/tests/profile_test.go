@@ -572,3 +572,18 @@ func TestProfileStartRefusesAFileThatAppearedMeanwhile(t *testing.T) {
 		t.Errorf("the file was overwritten: %q", got)
 	}
 }
+
+// A directory count names what it counts, for the accessible name.
+func TestProfileCountsNameTheirUnit(t *testing.T) {
+	s := startLists(t, profileWorkspace(t, contactMaster, nil))
+	dir := between(t, s.get("/profile", ""), `<nav class="directory"`, `</nav>`)
+	for _, want := range []string{
+		`>2<span class="visually-hidden"> entries</span>`,
+		`>3<span class="visually-hidden"> items</span>`,
+		`>1<span class="visually-hidden"> bullet</span>`,
+	} {
+		if !strings.Contains(dir, want) {
+			t.Errorf("the directory lacks %q: %s", want, dir)
+		}
+	}
+}

@@ -281,7 +281,23 @@ func (a *app) profileSectionEntry(index int, s store.ProfileSection, sel profile
 	return profileEntry{
 		Name: profileShortHeading(s.Heading), Href: a.profilePick(profileSectionParam, strconv.Itoa(index)),
 		Current: sel.kind == profileKindSection && sel.index == index, Count: s.Count, Kind: s.Kind,
+		MarkLabel: profileUnit(s.Count, s.Kind),
 	}
+}
+
+// profileUnits are the words a directory count counts, as the store names them, with their
+// singular.
+var profileUnits = map[string]string{"entries": "entry", "rows": "row", "bullets": "bullet", "items": "item"}
+
+// profileUnit is the word a directory count counts, for the accessible name alone: the
+// count reads as "2" and this adds " entries". "" when the section has no count.
+func profileUnit(count int, kind string) string {
+	if count == 1 {
+		if one, ok := profileUnits[kind]; ok {
+			return one
+		}
+	}
+	return kind
 }
 
 // profileContactChosen is the Contact content: its table, or what is missing. A Contact

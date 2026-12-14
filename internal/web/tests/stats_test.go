@@ -481,8 +481,8 @@ func TestStatsEmptyWorkspace(t *testing.T) {
 	if !strings.Contains(page, "No Applications yet") {
 		t.Error("an empty Workspace does not say so")
 	}
-	if !strings.Contains(page, "＋ Add a Lead") {
-		t.Error("an empty Workspace does not offer Add")
+	if !strings.Contains(page, `class="button-primary" hx-get="`+r.base+`/leads/add" hx-target="#dialog-body">＋ Add a Lead`) {
+		t.Error("an empty Workspace does not offer Add as the primary button")
 	}
 	if strings.Contains(page, "<h2>By Track</h2>") {
 		t.Error("an empty Workspace draws By Track")

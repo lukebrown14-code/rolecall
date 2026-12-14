@@ -410,3 +410,23 @@ func TestSettingsSourceCheckReportsAReadableSource(t *testing.T) {
 		t.Errorf("a readable Source said %q", out)
 	}
 }
+
+// A Source with no access key is saved without one: the form's default is not a choice the
+// Owner made.
+func TestSettingsSourceSaveAddsNoAccessKeyTheOwnerNeverSet(t *testing.T) {
+	s := settingsStart(t)
+	form := s.get("/settings/source/edit?name=company-careers")
+	if !strings.Contains(form, `<option value="" selected>not set</option>`) {
+		t.Fatalf("the edit form does not offer an unset access: %s", form)
+	}
+	edit := url.Values{"old": {"company-careers"}, "name": {"company-careers"}, "type": {"manual"}, "platform": {""},
+		"targets": {""}, "url": {"https://example.test/jobs"}, "access": {""}}
+	if out := s.post("/settings/source/save", edit); !strings.Contains(out, "Saved Source company-careers") {
+		t.Fatalf("editing a Source said %q", out)
+	}
+	ws := s.file()
+	careers := ws[strings.Index(ws, `"company-careers"`):]
+	if strings.Contains(careers, `"access"`) {
+		t.Errorf("saving wrote an access key the Owner never set: %s", careers)
+	}
+}

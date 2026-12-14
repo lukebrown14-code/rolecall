@@ -30,8 +30,9 @@ every screen would then be built twice.
 - Screens leaving the TUI: Stats, Profile, Settings, the Docs and Inputs tabs, Add and Edit
   forms, bulk actions. Screens staying: Leads, Drafts and Pipeline lists, Move, open in
   Editor, follow-up marking, and `h` to open the Harness (ADR-0011).
-- `docs/design/desktop.md` and `docs/design/tui.md`, approved by the Owner, decide how each
-  front end looks.
+- The Owner-approved designs decide how each front end looks. The Desktop app's is
+  `DESIGN.md` with `design/` (there is no `docs/design/desktop.md`; `docs/design/desktop/`
+  holds the exploration behind it). The Lite TUI's is `docs/design/tui.md`.
 - No phone or remote access, as before. Still no account, sync or server reachable from
   another machine (ADR-0005).
 - GLOSSARY.md gains **Desktop app** and **Lite TUI**; the opening line stops calling Rolecall

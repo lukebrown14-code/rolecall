@@ -461,3 +461,19 @@ func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 		t.Errorf("an unknown Track said %q", other)
 	}
 }
+
+// A group with nothing in it says what goes there, not only offers Add.
+func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
+	root := workspaceWith(t)
+	writeFile(t, filepath.Join(root, "workspace.json"), `{"tracks":[],"sources":[]}`)
+	s := startLists(t, root)
+	for group, want := range map[string]string{
+		"Tracking": "No Tracks yet. A Track groups related roles",
+		"Sources":  "No Sources yet. A Source is a job board",
+	} {
+		page := s.get("/settings?group="+group, "")
+		if !strings.Contains(page, want) {
+			t.Errorf("%s says nothing about being empty: %s", group, page)
+		}
+	}
+}

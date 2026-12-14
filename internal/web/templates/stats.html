@@ -28,7 +28,7 @@
 <div class="state">
 <h2>{{.Data.EmptyText}}</h2>
 <p>Add a Lead to start tracking your search.</p>
-<button type="button" class="button-solid" hx-get="{{.Data.AddHref}}" hx-target="#dialog-body">＋ Add a Lead</button>
+<button type="button" class="button-primary" hx-get="{{.Data.AddHref}}" hx-target="#dialog-body">＋ Add a Lead</button>
 {{- if .Data.Unreadable}}
 <p class="muted">Not counted: {{.Data.Unreadable}}.</p>
 {{- end}}
