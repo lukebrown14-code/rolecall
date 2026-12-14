@@ -7,17 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // receive bounds a wait through the same interface used by the UI.
 func receive(t *testing.T, w *watch.Watcher) watch.Changed {
 	t.Helper()
-	result := make(chan any, 1)
-	go func() { result <- w.Next()() }()
 	select {
-	case msg := <-result:
-		batch, ok := msg.(watch.Changed)
+	case batch, ok := <-w.Batches():
 		if !ok {
 			t.Fatal("watcher closed before delivering a batch")
 		}
@@ -30,7 +27,7 @@ func receive(t *testing.T, w *watch.Watcher) watch.Changed {
 
 func TestWatcherBatchesBurstAndIgnoresArchive(t *testing.T) {
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../../fixtures/workspace")); err != nil {
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
 		t.Fatal(err)
 	}
 	jobs := filepath.Join(root, "jobs")

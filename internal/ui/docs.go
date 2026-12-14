@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // An Application's files, each with one name everywhere (GLOSSARY). The Documents are the

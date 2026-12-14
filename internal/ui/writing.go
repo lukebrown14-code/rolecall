@@ -5,7 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // Live agent progress. All the TUI can honestly see of a Harness writing documents in

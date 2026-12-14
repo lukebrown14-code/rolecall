@@ -13,7 +13,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // allView is the Pipeline screen's first view: every Application past Draft, one
@@ -157,7 +157,7 @@ func (m model) Init() tea.Cmd {
 	if m.watch == nil {
 		return nil
 	}
-	return m.watch.Next()
+	return watchBatch(m.watch)
 }
 
 // quit stops the watch.Watcher, then quits.
@@ -253,7 +253,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if batch, ok := msg.(watch.Changed); ok {
 		m = m.refresh(batch.Folders)
-		return m, tea.Batch(m.watch.Next(), m.markWriting(batch.Written))
+		return m, tea.Batch(watchBatch(m.watch), m.markWriting(batch.Written))
 	}
 	if done, ok := msg.(writingDone); ok {
 		m.endWriting(done)
