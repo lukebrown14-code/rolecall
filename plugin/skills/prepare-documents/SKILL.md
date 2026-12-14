@@ -169,18 +169,22 @@ checks every URL in a document and fails on a dead one (404 or 410); a site that
 
 ### A CV (no Application)
 
-When the Owner asks for a general or master resume rather than one for an Application, write
-`cv/<name>.md` (`cv/general.md` for the everyday one) in the same Markdown as `resume.md`,
-from the Profile alone, then build it. No tool writes a CV, so write this one file yourself:
+When the Owner asks for a general or master resume rather than one for an Application, write it
+from the Profile alone, in the same Markdown as `resume.md`, with `write_cv` (`name`,
+`markdown`). It saves `cv/<name>.md`: `general` is the everyday one, and a name holds only
+letters, digits, `-` and `_`.
 
-```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/build.py" --cv general --data <workspace>
-```
+`cv/` also holds what the Owner wrote or imported, so `write_cv` refuses to replace a CV that
+is already there. Pass `replace: true` only for a CV the Owner asked to have changed, this
+session's own included, and read `cv/<name>.md` first so their wording is not lost. A refusal
+is not that request: ask the Owner, or use another name.
 
-The headline comes from the Profile's `General` row in `## Headlines`; if there is none, ask
-the Owner for one and pass `--headline "<headline>"`, or add the row once they approve it.
-The same gates apply, minus the ad's: there is no JD, letter or Status. The PDF lands in
-`cv/out/<name>/`, and the Owner downloads it from the app's Profile screen with `d`.
+Then build it with `build_cv` (`name`). The headline comes from the Profile's `General` row in
+`## Headlines`; if there is none, ask the Owner for one and pass `headline`, or add the row once
+they approve it. The same gates apply, minus the ad's: there is no JD, letter or Status. On
+`gate_failed`, fix what the message names and build again; a CV you were only asked to build is
+the Owner's to change, so ask before you replace it. The PDF lands in `cv/out/<name>/`, and the
+Owner downloads it from the app's Profile screen with `d`.
 
 ## 9. Writer rules
 

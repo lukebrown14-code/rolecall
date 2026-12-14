@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -16,10 +17,10 @@ import (
 
 // readTools is the read half of the tool table (docs/mcp.md → Read). Every tool only
 // reads the Workspace, and every call re-reads it, so the server holds no state.
-func readTools(s *store.Store) []Tool {
+func readTools(s *store.Store, followUpDays func() int) []Tool {
 	return []Tool{
-		listApplications(s),
-		getApplication(s),
+		listApplications(s, followUpDays),
+		getApplication(s, followUpDays),
 		readApplicationFile(s),
 		findDuplicates(s),
 		checkWorkspace(s),
@@ -52,22 +53,30 @@ type applicationRow struct {
 	Malformed bool `json:"malformed"`
 }
 
+// listRow is a list row with what depends on the day it is read.
+type listRow struct {
+	applicationRow
+	FollowUp *followUpOut `json:"follow_up,omitempty" jsonschema:"Applied and Interviewing only"`
+}
+
 type listApplicationsInput struct {
 	Status string `json:"status,omitempty" jsonschema:"only Applications at this Status (Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed)"`
 	Track  string `json:"track,omitempty" jsonschema:"only Applications on this Track"`
 	Fit    string `json:"fit,omitempty" jsonschema:"only Applications with this Fit (Strong, Good, Marginal, Poor)"`
 	Query  string `json:"query,omitempty" jsonschema:"only Applications whose title or company contains this text"`
+	// FollowUpDue keeps only those follow_up says are due, so not one a next step holds.
+	FollowUpDue bool `json:"follow_up_due,omitempty" jsonschema:"only Applications that are Follow-up due today"`
 }
 
 type listApplicationsOutput struct {
-	Applications []applicationRow `json:"applications"`
+	Applications []listRow `json:"applications"`
 }
 
 // listApplications is docs/mcp.md's list_applications.
-func listApplications(s *store.Store) Tool {
-	return NewTool("list_applications", "List the Applications in the Workspace, one row each. Filters are ANDed.", ReadOnly,
+func listApplications(s *store.Store, followUpDays func() int) Tool {
+	return NewTool("list_applications", "List the Applications in the Workspace, one row each, with whether a sent one is Follow-up due. Filters are ANDed.", ReadOnly,
 		func(_ context.Context, in listApplicationsInput) (listApplicationsOutput, error) {
-			out := listApplicationsOutput{Applications: []applicationRow{}}
+			out := listApplicationsOutput{Applications: []listRow{}}
 			if in.Status != "" && !slices.Contains(store.Statuses, in.Status) {
 				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("status %q is not a Status: %s", in.Status, strings.Join(store.Statuses, ", "))}
 			}
@@ -82,6 +91,7 @@ func listApplications(s *store.Store) Tool {
 			if in.Track != "" {
 				q.Track = app.OnTrack(in.Track)
 			}
+			now, days := time.Now(), followUpDays()
 			for _, a := range apps {
 				if in.Status != "" && a.Status != in.Status {
 					continue
@@ -92,7 +102,11 @@ func listApplications(s *store.Store) Tool {
 				if !q.Matches(a) {
 					continue
 				}
-				out.Applications = append(out.Applications, rowOf(s.Root(), a))
+				followUp := followUpOf(a, now, days)
+				if in.FollowUpDue && (followUp == nil || !followUp.Due) {
+					continue
+				}
+				out.Applications = append(out.Applications, listRow{applicationRow: rowOf(s.Root(), a), FollowUp: followUp})
 			}
 			return out, nil
 		})
@@ -232,11 +246,12 @@ type getApplicationOutput struct {
 	StatusLog []statusLogEntry `json:"status_log"`
 	Documents documentsOutput  `json:"documents"`
 	Inputs    inputsOutput     `json:"inputs"`
+	FollowUp  *followUpOut     `json:"follow_up,omitempty" jsonschema:"Applied and Interviewing only"`
 }
 
 // getApplication is docs/mcp.md's get_application.
-func getApplication(s *store.Store) Tool {
-	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, and which Inputs exist.", ReadOnly,
+func getApplication(s *store.Store, followUpDays func() int) Tool {
+	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due.", ReadOnly,
 		func(_ context.Context, in getApplicationInput) (getApplicationOutput, error) {
 			var out getApplicationOutput
 			folder, e := resolveApplicationID(s.Root(), in.ID)
@@ -257,6 +272,7 @@ func getApplication(s *store.Store) Tool {
 				StatusLog: statusLogOf(*a),
 				Documents: documentsOf(*a),
 				Inputs:    inputsOf(*a),
+				FollowUp:  followUpOf(*a, time.Now(), followUpDays()),
 			}
 			return out, nil
 		})

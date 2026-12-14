@@ -41,7 +41,8 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 - **Keys** use SCHEMA.md's `meta.yml` names and types. Enums are validated against SCHEMA.md.
 - **Annotations.** Read tools are `readOnlyHint`. Tools that write only agent-owned files are
   `idempotentHint` where repeat calls give the same result. Tools that append a Status or
-  dismiss are `destructiveHint`, so the client asks the Owner first.
+  dismiss are `destructiveHint`, so the client asks the Owner first, as is `write_cv`, which
+  can replace a CV the Owner wrote.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005).
@@ -61,11 +62,28 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 
 | Tool | Input | Output |
 |---|---|---|
-| `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text) | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag |
-| `get_application` | `id` | all `meta.yml` keys, `status_log`, which Documents are Written and Built, which Inputs exist |
+| `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
+| `get_application` | `id` | all `meta.yml` keys, `status_log`, which Documents are Written and Built, which Inputs exist, `follow_up` |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
-| `check_workspace` | — | what `check-jobs.py` reports today |
+| `check_workspace` | — | the folders that need attention: no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one |
+
+**`follow_up`.** Where an Applied or Interviewing Application stands against the follow-up
+period (SCHEMA.md, Follow-up due), worked out on each call by the rules of the TUI's `⚑`
+(`internal/schedule`) with the Owner's `follow_up_days` from `config.toml`. Other
+Applications, and malformed ones, have none.
+
+| Field | Meaning |
+|---|---|
+| `due` | Follow-up due today |
+| `due_on` | the day it falls, or fell, due; absent while a next step holds it |
+| `held_by` | the `next_step` time booked today or later that holds it; absent otherwise |
+| `from` | the day the period counts from |
+| `since` | what `from` is: `last change` or `followed_up` |
+
+`follow_up_due: true` lists only those with `due` true, so not one that is held. The server
+reads `config.toml` again on each call, and keeps the value it had while the file does not
+parse, as the TUI does.
 
 ### Search (find-jobs, capture-job)
 
@@ -108,7 +126,8 @@ server keeps no ranking of its own beyond Fit.
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
 | `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does); `destructiveHint` for that Status |
-| `write_cv` / `build_cv` | `name`, `markdown` / `name`, `headline?` | — / PDFs | CVs, no Status |
+| `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed. Touches no other file in `cv/` |
+| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
 
 ### Status
@@ -136,8 +155,8 @@ the tool, and a script is deleted once no skill calls it.
 
 | Stage | Tools | Replaces | Go code needed |
 |---|---|---|---|
-| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` | mostly exists in `internal/store` |
-| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources | `rules.py`, `drift.py`, `form-answers.py`, `followup.py` | rules partly in store (`search_rules.go`) |
+| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` (the last two are deleted) | mostly exists in `internal/store` |
+| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py`, `followup.py` | rules partly in store (`search_rules.go`) |
 | 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |
 | — | not tools | `import_csv.py`, `migrate.py`, `sync-github.py` | become `rolecall import` / `rolecall migrate`, or stay as Owner-run scripts |

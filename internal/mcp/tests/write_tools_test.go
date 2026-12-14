@@ -296,6 +296,7 @@ func TestWriteToolsSayWhatTheyDo(t *testing.T) {
 		"update_jd":          "idempotent=true destructive=false",
 		"write_document":     "idempotent=true destructive=false",
 		"move_application":   "idempotent=false destructive=true",
+		"write_cv":           "idempotent=false destructive=true",
 	} {
 		if got[name] != want {
 			t.Errorf("%s: %s, want %s", name, got[name], want)
