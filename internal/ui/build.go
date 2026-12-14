@@ -2,27 +2,14 @@ package ui
 
 import (
 	"fmt"
-	"path/filepath"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// dataFlag is the flag that names the Workspace to every Plugin script.
-const dataFlag = "--data"
-
-// buildable reports whether b can build an Application: a Lead or Draft whose
-// Documents are Written or Ready (Ready is rebuilt).
-func buildable(a store.Application) bool {
-	if a.Malformed != nil {
-		return false
-	}
-	if !a.Unsent() {
-		return false
-	}
-	return a.Documents == store.DocsWritten || a.Documents == store.DocsReady
-}
+// buildable reports whether b can build an Application.
+func buildable(a store.Application) bool { return app.Buildable(a) }
 
 // buildState is the build in flight. Only one runs at a time. cv names a CV build
 // (cv/<cv>.md); an Application build leaves it empty.
@@ -91,10 +78,7 @@ func (m *model) startCVBuild(cv store.CV) tea.Cmd {
 	}
 	m.capturedRun = true
 	m.building = &buildState{folder: m.store.Root(), title: cv.FileName(), cv: cv.Name}
-	args := []string{filepath.Join(m.plugin, "scripts", "build.py"), "--cv", cv.Name, dataFlag, m.store.Root()}
-	return tea.Batch(m.runCaptured("python3", args, func(r CapturedResult) tea.Msg {
-		return buildFinished{folder: m.store.Root(), cv: cv.Name, output: combinedOutput(r), err: r.Err}
-	}), m.spinner.Tick)
+	return tea.Batch(m.runBuild(app.BuildCV(m.plugin, m.store.Root(), cv.Name), m.store.Root(), cv.Name), m.spinner.Tick)
 }
 
 // finishCVBuild rereads the Profile so the CV shows its new PDF, and reports the build:
@@ -120,22 +104,15 @@ func (m model) finishCVBuild(done buildFinished) (tea.Model, tea.Cmd) {
 
 // build runs the Plugin's build.py on the Application in captured mode.
 func (m model) build(a store.Application) tea.Cmd {
-	args := []string{filepath.Join(m.plugin, "scripts", "build.py"), a.Folder, dataFlag, m.store.Root()}
-	return m.runCaptured("python3", args, func(r CapturedResult) tea.Msg {
-		return buildFinished{folder: a.Folder, output: combinedOutput(r), err: r.Err}
-	})
+	return m.runBuild(app.BuildApplication(m.plugin, m.store.Root(), a.Folder), a.Folder, "")
 }
 
-// combinedOutput is a captured run's stdout then stderr, blank lines trimmed.
-func combinedOutput(r CapturedResult) string {
-	out := strings.TrimSpace(r.Stdout)
-	if e := strings.TrimSpace(r.Stderr); e != "" {
-		if out != "" {
-			out += "\n"
-		}
-		out += e
-	}
-	return out
+// runBuild runs a build and delivers its outcome as buildFinished.
+func (m model) runBuild(c app.Command, folder, cv string) tea.Cmd {
+	return m.runCaptured(c, func(r CapturedResult) tea.Msg {
+		res := app.ParseBuild(r)
+		return buildFinished{folder: folder, cv: cv, output: res.Output, err: res.Err}
+	})
 }
 
 // finishBuild rescans the folder and reports the build: a toast naming the PDFs
