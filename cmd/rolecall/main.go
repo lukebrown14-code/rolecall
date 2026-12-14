@@ -237,7 +237,7 @@ func runDoctor(dir string, fix bool) error {
 	if strings.HasPrefix(report.Template, "Workspace override") {
 		fmt.Println("  Plugin updates to an overridden file do not reach your copy; compare it with the Plugin's after updating.")
 	}
-	scripts := doctor.CheckPlugin(c.Plugin, c.Workspace, process.Output)
+	scripts := doctor.CheckPlugin(c.Plugin, c.Workspace)
 	for _, problem := range scripts.Problems {
 		fmt.Printf("PROBLEM: %s\n", problem)
 	}

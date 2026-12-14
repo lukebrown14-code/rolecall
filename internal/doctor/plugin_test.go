@@ -1,7 +1,6 @@
 package doctor
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,12 +8,10 @@ import (
 	"testing"
 )
 
-// fakePlugin is a Plugin folder holding the script doctor asks.
+// fakePlugin is a Plugin folder; doctor only needs it to be set.
 func fakePlugin(t *testing.T) string {
 	t.Helper()
-	plugin := t.TempDir()
-	writeFile(t, filepath.Join(plugin, "scripts", "sweep.py"), "")
-	return plugin
+	return t.TempDir()
 }
 
 func writeFile(t *testing.T, path, text string) {
@@ -38,33 +35,25 @@ func brokenWorkspace(t *testing.T, names ...string) string {
 	return workspace
 }
 
-type reply struct {
-	stdout, stderr string
-	status         int
-	err            error
-}
-
-func answering(sweep reply) RunProgram {
-	return func(string, ...string) (string, string, int, error) {
-		return sweep.stdout, sweep.stderr, sweep.status, sweep.err
-	}
-}
-
-func TestCheckPluginReportsWhatTheScriptSays(t *testing.T) {
-	got := CheckPlugin(fakePlugin(t), brokenWorkspace(t), answering(
-		reply{stdout: "workspace.json blockers[0]: want a text\n", status: 1},
-	))
-	if !reflect.DeepEqual(got, ScriptsReport{Problems: []string{"workspace.json blockers[0]: want a text"}}) {
+// The Sweep's own reader judges workspace.json: a value it cannot use is a Problem naming
+// the file and the key.
+func TestCheckPluginReportsWhatTheSweepRefuses(t *testing.T) {
+	workspace := t.TempDir()
+	writeFile(t, filepath.Join(workspace, "workspace.json"), `{"blockers":[42]}`)
+	got := CheckPlugin(fakePlugin(t), workspace)
+	if len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "workspace.json") ||
+		!strings.Contains(got.Problems[0], "blockers") {
 		t.Fatalf("report = %+v", got)
 	}
 }
 
 func TestCheckPluginNamesTheFoldersThatNeedAttention(t *testing.T) {
 	workspace := brokenWorkspace(t, "a", "b", "c", "d", "e", "f", "g")
-	got := CheckPlugin(fakePlugin(t), workspace, answering(
-		reply{stderr: "  ! workspace.json sources: unknown field(s) ignored\n"},
-	))
-	if len(got.Problems) != 0 || len(got.Warnings) != 2 || got.Warnings[0] != "workspace.json sources: unknown field(s) ignored" {
+	writeFile(t, filepath.Join(workspace, "workspace.json"),
+		`{"sources":[{"name":"Jobs","type":"browser","acess":"403"}]}`)
+	got := CheckPlugin(fakePlugin(t), workspace)
+	if len(got.Problems) != 0 || len(got.Warnings) != 2 ||
+		!strings.Contains(got.Warnings[0], "unknown field(s) ignored: acess (Jobs)") {
 		t.Fatalf("report = %+v", got)
 	}
 	want := "Application folders needing attention: 7" +
@@ -76,23 +65,15 @@ func TestCheckPluginNamesTheFoldersThatNeedAttention(t *testing.T) {
 	}
 }
 
-// A script that fails to run is a warning, never silence or a false OK; no Python says
-// nothing about workspace.json but the folders are still checked; no Plugin says nothing,
-// as the setup checks do.
-func TestCheckPluginWhenTheScriptCannotAnswer(t *testing.T) {
-	broken := answering(reply{stderr: "Traceback\nboom\n", status: 2})
-	got := CheckPlugin(fakePlugin(t), brokenWorkspace(t), broken)
-	if len(got.Problems) != 0 || len(got.Warnings) != 1 || !strings.HasSuffix(got.Warnings[0], "boom") {
-		t.Fatalf("report = %+v", got)
-	}
-	got = CheckPlugin(fakePlugin(t), brokenWorkspace(t, "a"), answering(reply{err: errors.New("not found")}))
-	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "jobs/SWE/a") {
-		t.Fatalf("no Python: report = %+v", got)
-	}
+// A clean Workspace has nothing to report; no Plugin or no Workspace says nothing, as the
+// setup checks do.
+func TestCheckPluginWhenThereIsNothingToSay(t *testing.T) {
+	clean := t.TempDir()
+	writeFile(t, filepath.Join(clean, "workspace.json"), `{"tracks":["SWE"]}`)
 	for name, got := range map[string]ScriptsReport{
-		"clean Workspace, no script": CheckPlugin(t.TempDir(), brokenWorkspace(t), broken),
-		"no Plugin":                  CheckPlugin("", brokenWorkspace(t, "a"), broken),
-		"no Workspace":               CheckPlugin(fakePlugin(t), filepath.Join(t.TempDir(), "gone"), answering(reply{})),
+		"clean Workspace": CheckPlugin(fakePlugin(t), clean),
+		"no Plugin":       CheckPlugin("", brokenWorkspace(t, "a")),
+		"no Workspace":    CheckPlugin(fakePlugin(t), filepath.Join(t.TempDir(), "gone")),
 	} {
 		if !reflect.DeepEqual(got, ScriptsReport{}) {
 			t.Errorf("%s: report = %+v", name, got)
