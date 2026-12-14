@@ -119,9 +119,9 @@ To hide a link on Application PDFs for a Track, edit `contactOmit` in
 ## When something does not show
 
 - **A new Lead is missing.** Check the Track filter (`t` → All) and the view (`s`).
-  Then compare the folder the skill printed with the Workspace in `rolecall doctor`: Plugin
-  scripts use `--data` or `ROLECALL_WORKSPACE`, not `config.toml`, so a mismatch writes
-  elsewhere. A footer warning about `SHORTLIST.md` means the Harness has old instructions.
+  Then compare the Workspace in `rolecall doctor` with where the skill wrote: the tools use
+  the one `rolecall mcp` serves (`--dir`, else `config.toml`), and Plugin scripts use `--data`
+  or `ROLECALL_WORKSPACE`, so a mismatch writes elsewhere. A footer warning about `SHORTLIST.md` means the Harness has old instructions.
 - **The app changes live** when files under `jobs/` change; `workspace.json` and `profile/`
   are re-read when their screen opens.
 - **A row reads "Can't read …"**: its `meta.yml` is malformed; the row says the line and fix.

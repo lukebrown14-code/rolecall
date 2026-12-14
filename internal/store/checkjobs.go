@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// BrokenFolder is one finding of check-jobs.py: an Application folder needing attention,
+// BrokenFolder is one finding of the folder check: an Application folder needing attention,
 // as its path relative to the Workspace ("jobs/SWE/orphan") and what is wrong.
 type BrokenFolder struct {
 	Folder  string
@@ -23,10 +23,10 @@ const archiveDir = "_archive"
 // (SCHEMA.md): the migration archive and the manual Sweep records.
 var nonTrackJobsEntries = []string{archiveDir, "manual-sweeps"}
 
-// BrokenFolders reports what plugin/scripts/check-jobs.py reports: folders under jobs/
-// that hold no meta.yml, and, among Applications not Dismissed, an empty jd.md, a fit set
-// while jd.md is empty, a url that is a page of search results, and a url another
-// Application already has. Read-only: it writes nothing.
+// BrokenFolders reports the folders under jobs/ that hold no meta.yml, and, among
+// Applications not Dismissed, an empty jd.md, a fit set while jd.md is empty, a url that is
+// a page of search results, and a url another Application already has. `rolecall doctor` and
+// the check_workspace tool show it. Read-only: it writes nothing.
 func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -87,7 +87,7 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 	return found, nil
 }
 
-// isNonTrack reports a folder directly under jobs/ that check-jobs.py skips: the archive,
+// isNonTrack reports a folder directly under jobs/ that the folder check skips: the archive,
 // the manual Sweep records, and dot-folders.
 func isNonTrack(name string) bool {
 	if strings.HasPrefix(name, ".") {
@@ -101,8 +101,8 @@ func isNonTrack(name string) bool {
 	return false
 }
 
-// relativePath is a Workspace path as check-jobs.py names it: slashed and relative to the
-// root, falling back to the absolute path when it is not under the root.
+// relativePath is a Workspace path as the folder check names it: slashed and relative to
+// the root, falling back to the absolute path when it is not under the root.
 func (s *Store) relativePath(path string) string {
 	rel, err := filepath.Rel(s.root, path)
 	if err != nil {
