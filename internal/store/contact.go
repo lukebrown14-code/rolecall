@@ -35,6 +35,13 @@ func (s *Store) SetContact(fields map[string]string) error {
 	return atomicWrite(nil, path, []byte(replaceContact(text, contactSection(contact))), privateFileMode)
 }
 
+// ContactFields reads the `## Contact` table of master-profile.md text, and names the
+// required fields with no value, in Name, Email order.
+func ContactFields(profile string) (fields map[string]string, missing []string) {
+	fields = parseContact(section(profile, "Contact"))
+	return fields, missingContact(fields)
+}
+
 // contactSection is the `## Contact` heading and its table, ending in a newline.
 func contactSection(fields map[string]string) string {
 	var extra []string
