@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 )
 
@@ -41,17 +43,20 @@ func TestCaptureLeadSavesAnywayOnlyWhenTold(t *testing.T) {
 
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", again(map[string]any{"allow_duplicate": true, "ignore_search_rules": true})))
 	said := strings.Join(out.Warnings, "\n")
-	for _, part := range []string{"allow_duplicate", first.ID, "ignore_search_rules", "expired", "45 days old", "may still dismiss " + out.ID} {
+	for _, part := range []string{"allow_duplicate", first.ID, "ignore_search_rules", "expired", "45 days old", "no Search rule will dismiss " + out.ID} {
 		if !strings.Contains(said, part) {
 			t.Errorf("warnings %q do not say %q", said, part)
 		}
 	}
-	// The overrides are not meta.yml keys, and nothing else is set for them.
+	// The overrides are not meta.yml keys: what they leave behind is filter_overruled.
 	meta := read(t, inJobs(root, out.ID, "meta.yml"))
-	for _, key := range []string{"allow_duplicate", "ignore_search_rules", "filter_overruled"} {
+	for _, key := range []string{"allow_duplicate", "ignore_search_rules"} {
 		if strings.Contains(meta, key) {
 			t.Errorf("meta.yml holds %s:\n%s", key, meta)
 		}
+	}
+	if !strings.Contains(meta, overruledLine) {
+		t.Errorf("meta.yml does not hold %s:\n%s", overruledLine, meta)
 	}
 }
 
@@ -59,55 +64,122 @@ func TestCaptureLeadOverrideAlone(t *testing.T) {
 	listing := "https://jobs.example.test/listing/88120"
 	for name, tc := range map[string]struct {
 		changes map[string]any
-		warning []string // none means saved without a word
-		listed  bool     // check_rules would dismiss it
+		warning []string // none means nothing was overridden: no word, no filter_overruled
 	}{
-		"a duplicate": {map[string]any{"allow_duplicate": true}, []string{"allow_duplicate", "likely the same role"}, true},
+		"a duplicate": {map[string]any{"allow_duplicate": true}, []string{"allow_duplicate", "likely the same role"}},
 		"the same listing": {map[string]any{"allow_duplicate": true, "title": "Site Reliability Engineer", "company": "Other", "url": "https://example.test/other/5512",
-			"aggregator_url": listing, "jd_markdown": "Another ad."}, []string{"allow_duplicate", "same listing"}, false},
+			"aggregator_url": listing, "jd_markdown": "Another ad."}, []string{"allow_duplicate", "same listing"}},
 		"past the age limit": {map[string]any{"ignore_search_rules": true, "title": "Analyst", "company": "Other", "url": "https://example.test/other/1", "jd_markdown": "Analyse.",
-			"posted": daysAgo(45)}, []string{"ignore_search_rules", "expired"}, true},
+			"posted": daysAgo(45)}, []string{"ignore_search_rules", "expired"}},
 		"over the applicant cap": {map[string]any{"ignore_search_rules": true, "title": "Analyst", "company": "Other", "url": "https://example.test/other/2", "jd_markdown": "Analyse.",
-			"source": "linkedin", "applicants": 250}, []string{"ignore_search_rules", "applicant_cap"}, true},
+			"source": "linkedin", "applicants": 250}, []string{"ignore_search_rules", "applicant_cap"}},
 		"nothing to override": {map[string]any{"allow_duplicate": true, "ignore_search_rules": true, "title": "Analyst", "company": "Other",
-			"url": "https://example.test/other/3", "jd_markdown": "Analyse."}, nil, false},
+			"url": "https://example.test/other/3", "jd_markdown": "Analyse."}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			session, root := workspaceCopy(t)
 			first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"aggregator_url": listing})))
 			out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(tc.changes)))
-			read(t, inJobs(root, out.ID, "meta.yml"))
+			meta := read(t, inJobs(root, out.ID, "meta.yml"))
 			said := strings.Join(out.Warnings, "\n")
 			if tc.warning == nil {
 				if said != "" {
 					t.Errorf("warnings = %q", said)
+				}
+				if strings.Contains(meta, "filter_overruled") {
+					t.Errorf("nothing was overridden, but meta.yml says so:\n%s", meta)
 				}
 				return
 			}
 			if _, duplicate := tc.changes["allow_duplicate"]; duplicate && !strings.Contains(said, first.ID) {
 				t.Errorf("warnings %q do not name %s", said, first.ID)
 			}
-			for _, part := range append(tc.warning, "may still dismiss") {
+			for _, part := range append(tc.warning, "no Search rule will dismiss "+out.ID) {
 				if !strings.Contains(said, part) {
 					t.Errorf("warnings %q do not say %q", said, part)
 				}
 			}
-			// What the warning warns of.
-			rules := decode[struct {
-				WouldDismiss []struct {
-					ID string `json:"id"`
-				} `json:"would_dismiss"`
-			}](t, callTool(t, session, "check_rules", map[string]any{}))
-			listed := slices.ContainsFunc(rules.WouldDismiss, func(row struct {
-				ID string `json:"id"`
-			}) bool {
-				return row.ID == out.ID
-			})
-			if listed != tc.listed {
-				t.Errorf("check_rules lists it = %v, want %v", listed, tc.listed)
+			if !strings.Contains(meta, overruledLine) {
+				t.Errorf("meta.yml does not hold %s:\n%s", overruledLine, meta)
+			}
+			// Neither it nor, in its place, the one it was saved over.
+			for _, id := range []string{first.ID, out.ID} {
+				if reasons := ruleReasons(t, session, id); len(reasons) != 0 {
+					t.Errorf("check_rules lists %s: %v", id, reasons)
+				}
 			}
 		})
 	}
+}
+
+// overruledLine is how a new folder's meta.yml says no Search rule may dismiss it.
+const overruledLine = `filter_overruled: "true"` + "\n"
+
+// ruleReasons is every filter_reason check_rules holds against id, in any of its lists.
+func ruleReasons(t *testing.T, session *sdk.ClientSession, id string) []string {
+	t.Helper()
+	out := decode[checkRulesOut](t, callTool(t, session, "check_rules", map[string]any{}))
+	var reasons []string
+	for _, row := range slices.Concat(out.WouldDismiss, out.Drafts, out.Borderline) {
+		if row.ID == id {
+			for _, r := range row.Reasons {
+				reasons = append(reasons, r.Reason)
+			}
+		}
+	}
+	return reasons
+}
+
+// One Lead that breaks every rule check_rules has a filter_reason for. Taking the key away
+// again shows that only it holds them back.
+func TestNoRuleDismissesAnAdSavedAnyway(t *testing.T) {
+	session, root := workspaceCopy(t)
+	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil)))
+	saved := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
+		"allow_duplicate": true, "ignore_search_rules": true, "jd_markdown": "Australian citizens only.",
+		"closes": daysAgo(1), "posted": daysAgo(45), "source": "linkedin", "applicants": 250,
+	})))
+	path := inJobs(root, saved.ID, "meta.yml")
+	// listing is what a later check of the ad records.
+	meta := strings.Replace(read(t, path), "status_log:\n", "listing: gone\nstatus_log:\n", 1)
+	write(t, path, meta)
+
+	for _, id := range []string{first.ID, saved.ID} {
+		if reasons := ruleReasons(t, session, id); len(reasons) != 0 {
+			t.Errorf("check_rules lists %s: %v", id, reasons)
+		}
+	}
+	before := tree(t, root)
+	applied := decode[applyRulesOut](t, callTool(t, session, "apply_rules", map[string]any{"ids": []string{saved.ID, first.ID}}))
+	if len(applied.Dismissed) != 0 || len(applied.Results) != 2 || applied.Results[0].Code != mcp.Refused ||
+		!strings.Contains(applied.Results[0].Message, "asked for it to be saved") {
+		t.Errorf("apply_rules = %+v", applied)
+	}
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("apply_rules wrote")
+	}
+
+	write(t, path, strings.Replace(meta, overruledLine, "", 1))
+	want := []string{"closed", "pulled", "expired", "applicant_cap", "blocker", "duplicate"}
+	if got := ruleReasons(t, session, saved.ID); !slices.Equal(got, want) {
+		t.Errorf("without filter_overruled check_rules says %v, want %v", got, want)
+	}
+}
+
+// filter_overruled follows from an override that was used; no client writes it itself.
+func TestClientsCannotSetFilterOverruled(t *testing.T) {
+	session, root := workspaceCopy(t)
+	if _, taken := inputsOf(t, "capture_lead")["filter_overruled"]; taken {
+		t.Error("capture_lead takes filter_overruled")
+	}
+	before := tree(t, root)
+	if got := callTool(t, session, "capture_lead", newLead(map[string]any{"filter_overruled": true})); !got.IsError {
+		t.Error("capture_lead saved a filter_overruled from the client")
+	}
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("the refused capture_lead changed the Workspace")
+	}
+	refuses(t, session, root, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{"filter_overruled": true}}, mcp.Refused)
 }
 
 // inputsOf is a tool's input schema, one description per argument.
