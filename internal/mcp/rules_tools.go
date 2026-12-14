@@ -167,6 +167,8 @@ func dismissByRule(s *store.Store, id string, found map[string]store.RuleVerdict
 		return refused("is filter_overruled (the Owner restored it, or asked for it to be saved), so no rule dismisses it")
 	case !a.Unsent():
 		return refused(fmt.Sprintf("is %s; a rule dismisses only a Lead or a Draft", a.Status))
+	case a.EverSent():
+		return refused(reasonEverSent)
 	}
 	verdict, ok := found[folder]
 	if !ok {

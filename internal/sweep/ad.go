@@ -125,14 +125,14 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
-	ad.Title, ad.Company = line(facts.role, maxField), line(facts.company, maxField)
-	ad.Pay, ad.Closes = line(facts.salary, maxField), line(facts.closes, maxField)
-	ad.Posted, ad.Employment = line(facts.posted, maxField), line(facts.employment, maxField)
+	ad.Title, ad.Company = line(facts.role, MaxField), line(facts.company, MaxField)
+	ad.Pay, ad.Closes = line(facts.salary, MaxField), line(facts.closes, MaxField)
+	ad.Posted, ad.Employment = line(facts.posted, MaxField), line(facts.employment, MaxField)
 	if ad.Pay == "" {
-		ad.Pay = line(statedPay(text), maxField)
+		ad.Pay = line(statedPay(text), MaxField)
 	}
 	if ad.Closes == "" {
-		ad.Closes = line(closingDate(text), maxField)
+		ad.Closes = line(closingDate(text), MaxField)
 	}
 	if ad.Employment == "" {
 		ad.Employment = statedType(text)
@@ -152,7 +152,7 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 // fetchAdPage is one guarded fetch of an ad's page, its failure reworded to name no more
 // than the address and the reason.
 func fetchAdPage(ctx context.Context, link string) (fetched, error) {
-	if len(link) > maxURL {
+	if len(link) > MaxURL {
 		return fetched{}, &FetchError{Kind: kindBadURL, Message: "the address is too long to be a web address"}
 	}
 	page, err := fetchPage(ctx, link, FetchOptions{UserAgent: adUserAgent, HTMLOnly: true})
@@ -215,5 +215,5 @@ func shownURL(link string) string {
 	if u.Opaque != "" {
 		u.Opaque = "..."
 	}
-	return line(u.String(), maxURL)
+	return line(u.String(), MaxURL)
 }

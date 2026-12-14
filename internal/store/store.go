@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -80,6 +81,15 @@ func (a Application) RepeatedStatusEntries() []StatusEntry {
 // Documents are prepared, built and dismissed only while it is.
 func (a Application) Unsent() bool {
 	return a.Status == StatusLead || a.Status == StatusDraft
+}
+
+// EverSent reports that the status_log shows the Application was sent at some time,
+// whatever its Status is now: it holds an entry past Draft other than Dismissed. One moved
+// to Applied by mistake and undone counts too, since the log keeps both entries.
+func (a Application) EverSent() bool {
+	return slices.ContainsFunc(a.StatusLog, func(e StatusEntry) bool {
+		return e.Status != StatusLead && e.Status != StatusDraft && e.Status != StatusDismissed
+	})
 }
 
 type StatusEntry struct {
