@@ -302,7 +302,7 @@ func TestUpdatePatchesAndKeepsEveryOtherByte(t *testing.T) {
 func TestUpdateRefusesValuesAKeyDoesNotTake(t *testing.T) {
 	session, root := workspaceCopy(t)
 	for key, bad := range map[string][]any{
-		"title": {"", "  ", "​", nil, 7}, "company": {"", nil}, "track": {"", "Nursing", "../SWE", nil},
+		"title": {"", "  ", "\u200b", nil, 7}, "company": {"", nil}, "track": {"", "Nursing", "../SWE", nil},
 		"url":    {"javascript:alert(1)", "file:///etc/passwd", "example.test/1", "https://", " https://example.test/1", 3},
 		"closes": {"31/12/2026", "2026-02-30", "tomorrow", 20_261_231}, "posted": {"14d ago"},
 		"resume_only": {"true", nil, 1}, "applicants": {-1, 1.5, "12", 1e300}, "salary_expected": {-1, "160k", 1e300}, "salary_basis": {"gross", 1},
@@ -390,7 +390,7 @@ func TestCaptureLeadStaysInsideJobs(t *testing.T) {
 	for name, args := range map[string]map[string]any{
 		"a parent track": newLead(map[string]any{"track": "../profile"}), "an absolute track": newLead(map[string]any{"track": "/tmp"}),
 		"the archive": newLead(map[string]any{"track": "_archive"}), "an unlisted track": newLead(map[string]any{"track": "Nursing"}),
-		"no title": newLead(map[string]any{"title": " "}), "no company": newLead(map[string]any{"company": "​"}),
+		"no title": newLead(map[string]any{"title": " "}), "no company": newLead(map[string]any{"company": "\u200b"}),
 		"no ad": newLead(map[string]any{"jd_markdown": " \n"}), "no completeness": newLead(map[string]any{"jd_completeness": ""}),
 		"an odd completeness": newLead(map[string]any{"jd_completeness": "most"}), "a script url": newLead(map[string]any{"url": "javascript:alert(1)"}),
 		"a zero term": newLead(map[string]any{"term_months": 0}), "a currency in words": newLead(map[string]any{"currency": "dollars"}),
