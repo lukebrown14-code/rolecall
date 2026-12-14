@@ -20,7 +20,8 @@ type BlockerMatcher func(adText string) []string
 
 // BlockerCompiler builds the matcher from workspace.json's blockers and
 // drop_default_blockers. The store takes it from its caller, as the matching is the
-// Sweep's (internal/sweep), which the store does not import.
+// Sweep's (internal/sweep), which the store does not import. Its errors reach the client as
+// they are, so they name the entry that failed and never quote it.
 type BlockerCompiler func(configured []any, dropped []string) (BlockerMatcher, error)
 
 // RulesError is a workspace.json whose Search rules or blockers cannot be applied. Reason
@@ -207,8 +208,8 @@ func compileBlockers(w workspace, compile BlockerCompiler) (BlockerMatcher, erro
 	}
 	blockers, err := compile(configured, dropped)
 	if err != nil {
-		// The compiler's error can quote the pattern it failed on.
-		return refuse("blockers or drop_default_blockers holds an entry that cannot be read; see SCHEMA.md")
+		// The compiler's error names the entry and says why, and never quotes it.
+		return refuse(err.Error())
 	}
 	return blockers, nil
 }

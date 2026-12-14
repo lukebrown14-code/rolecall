@@ -15,7 +15,7 @@ each other directly: files are the only link.
   bring-your-own-agent docs. 0.7.2 adds manual Sweep history and per-Track Contact omissions and
   fixes escaped pipes in PDF headlines and Sweep startup on Python 3.9. 0.7.3 is a fix release:
   the Search area works in an installed Plugin, `meta.py create` saves the ad it is given,
-  `check-jobs.py` finds broken Application folders, and errors say what a valid value looks like.
+  the folder check (`check_workspace`) finds broken Application folders, and errors say what a valid value looks like.
   0.7.4 fixes: own `blockers` add to the built-in ones, a `null` Source field is unset,
   `rolecall doctor` checks what the scripts refuse, the same ad URL is a duplicate, and more
   countries are placed by the Search area. It also records the expected salary per Application.
@@ -767,8 +767,8 @@ line. No pop-up, no retry.
 ### URL fetch in Add
 
 - URL becomes the first field of the Add form.
-- `Enter` on a URL: duplicate check first (as on save). If new, run
-  `new-job.py --fetch-only --url <url> --data <workspace>` in captured mode, spinner on the field.
+- `Enter` on a URL: duplicate check first (as on save). If new, read
+  the ad as the `fetch_ad` tool does (in the background), spinner on the field.
 - On success: fill Title, Company and Closes where still empty, and keep the ad text. Visa
   and clearance signals show as a `⚠` line under the URL. They are not stored.
 - On save after a successful fetch: `jd.md` gets the fetched text and `$EDITOR` is skipped.

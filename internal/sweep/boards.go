@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -393,14 +394,14 @@ func FromSmartRecruiters(slug string, get Getter, quiet Quiet, wantsContent func
 		title := text(j["name"])
 		content := ""
 		if wantsContent(title) {
-			content = srContent(slug, text(j["id"]), quiet)
+			content = srContent(slug, idText(j["id"]), quiet)
 		}
 		out = append(out, Candidate{
 			Title:   title,
 			Company: firstNonEmpty(text(nested(j["company"], "name")), DisplayName(slug)),
 			Location: joinNonEmpty(", ", text(loc["city"]), text(loc["region"]),
 				strings.ToUpper(text(loc["country"]))),
-			URL:     fmt.Sprintf("https://jobs.smartrecruiters.com/%s/%s", slug, text(j["id"])),
+			URL:     fmt.Sprintf("https://jobs.smartrecruiters.com/%s/%s", slug, idText(j["id"])),
 			Posted:  PostedDate(j["releasedDate"]),
 			Content: content,
 			Source:  "smartrecruiters:" + slug,
@@ -581,6 +582,15 @@ func nested(obj any, key string) any {
 func text(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// idText is a posting id: a JSON string, or a JSON number written out in full, as Python's
+// str() wrote it. "" for any other value.
+func idText(v any) string {
+	if n, ok := v.(float64); ok {
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	}
+	return text(v)
 }
 
 // truthy is Python's truth test for the JSON values a board API returns.
