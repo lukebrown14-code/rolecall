@@ -21,9 +21,20 @@ func stubRolecall(t *testing.T) (binDir, marker string) {
 	return binDir, marker
 }
 
+// realTempDir is a temporary folder under its real path: macOS's own sits behind a symlink,
+// and the check names the Workspace with every symlink resolved.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestCheckMCPFindsTheCommandAndTheWorkspace(t *testing.T) {
 	_, marker := stubRolecall(t)
-	workspace := t.TempDir()
+	workspace := realTempDir(t)
 
 	check := CheckMCP(workspace)
 	if !check.Found || check.Name != "MCP server" {
@@ -45,7 +56,7 @@ func TestCheckMCPFindsTheCommandAndTheWorkspace(t *testing.T) {
 // A symlinked Workspace is served under its real path.
 func TestCheckMCPResolvesASymlinkedWorkspace(t *testing.T) {
 	stubRolecall(t)
-	real := t.TempDir()
+	real := realTempDir(t)
 	link := filepath.Join(t.TempDir(), "jobs")
 	if err := os.Symlink(real, link); err != nil {
 		t.Skip("this machine does not make symlinks:", err)
@@ -59,7 +70,7 @@ func TestCheckMCPResolvesASymlinkedWorkspace(t *testing.T) {
 
 func TestCheckMCPWarnsWhenTheCommandIsOffPath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	workspace := t.TempDir()
+	workspace := realTempDir(t)
 
 	check := CheckMCP(workspace)
 	if check.Found {
