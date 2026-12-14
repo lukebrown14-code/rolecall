@@ -172,29 +172,31 @@ func (w *writer) values(rules map[string]keyRule, fields map[string]any) (map[st
 // captureLeadInput is a new Lead under SCHEMA.md's meta.yml names, which is how its fields
 // reach captureRules.
 type captureLeadInput struct {
-	Title          string   `json:"title" jsonschema:"the role title as advertised"`
-	Company        string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
-	Track          string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
-	URL            string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
-	JDMarkdown     string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
-	JDCompleteness string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
-	AggregatorURL  string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
-	Closes         string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
-	ClosesUnclear  bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
-	Posted         string   `json:"posted,omitempty" jsonschema:"when the ad was posted, YYYY-MM-DD"`
-	PostedLabel    string   `json:"posted_label,omitempty" jsonschema:"the age exactly as the site shows it, such as 14d ago"`
-	Applicants     *float64 `json:"applicants,omitempty" jsonschema:"the applicant count the site shows"`
-	Source         string   `json:"source,omitempty" jsonschema:"the Source registry name it was found on"`
-	SearchQuery    string   `json:"search_query,omitempty" jsonschema:"the search that found it"`
-	Recruiter      string   `json:"recruiter,omitempty" jsonschema:"the agency that posted the ad, when it is not the employer"`
-	EmploymentType string   `json:"employment_type,omitempty" jsonschema:"permanent, contract, fixed-term, casual or part-time"`
-	TermMonths     *float64 `json:"term_months,omitempty" jsonschema:"the contract or fixed term's length in months"`
-	Extension      string   `json:"extension,omitempty" jsonschema:"yes, no or possible"`
-	Sponsorship    string   `json:"sponsorship,omitempty" jsonschema:"what the ad says about visa sponsorship: offered, not-offered or unknown"`
-	PayMin         *float64 `json:"pay_min,omitempty" jsonschema:"the lowest pay the ad states"`
-	PayMax         *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
-	PayUnit        string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
-	Currency       string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
+	Title           string   `json:"title" jsonschema:"the role title as advertised"`
+	Company         string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
+	Track           string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
+	URL             string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
+	JDMarkdown      string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
+	JDCompleteness  string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+	AggregatorURL   string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
+	Closes          string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
+	ClosesUnclear   bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
+	Posted          string   `json:"posted,omitempty" jsonschema:"when the ad was posted, YYYY-MM-DD"`
+	PostedLabel     string   `json:"posted_label,omitempty" jsonschema:"the age exactly as the site shows it, such as 14d ago"`
+	Applicants      *float64 `json:"applicants,omitempty" jsonschema:"the applicant count the site shows"`
+	Source          string   `json:"source,omitempty" jsonschema:"the Source registry name it was found on"`
+	SearchQuery     string   `json:"search_query,omitempty" jsonschema:"the search that found it"`
+	Location        string   `json:"location,omitempty" jsonschema:"where the role is, as the ad states it, such as Melbourne, VIC; leave out when the ad does not say"`
+	WorkArrangement string   `json:"work_arrangement,omitempty" jsonschema:"on-site, hybrid or remote, only as the ad states it"`
+	Recruiter       string   `json:"recruiter,omitempty" jsonschema:"the agency that posted the ad, when it is not the employer"`
+	EmploymentType  string   `json:"employment_type,omitempty" jsonschema:"permanent, contract, fixed-term, casual or part-time"`
+	TermMonths      *float64 `json:"term_months,omitempty" jsonschema:"the contract or fixed term's length in months"`
+	Extension       string   `json:"extension,omitempty" jsonschema:"yes, no or possible"`
+	Sponsorship     string   `json:"sponsorship,omitempty" jsonschema:"what the ad says about visa sponsorship: offered, not-offered or unknown"`
+	PayMin          *float64 `json:"pay_min,omitempty" jsonschema:"the lowest pay the ad states"`
+	PayMax          *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
+	PayUnit         string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
+	Currency        string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
 	// The two overrides are options of the call, not meta.yml keys.
 	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
 	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`

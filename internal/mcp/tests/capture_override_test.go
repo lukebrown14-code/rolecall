@@ -239,6 +239,7 @@ func TestGetApplicationReturnsEveryWritableKey(t *testing.T) {
 		"title": "Backend Engineer", "company": "Acme", "track": "SWE", "url": "https://example.test/acme/4821",
 		"aggregator_url": "https://example.test/listing/4821", "jd_completeness": "full", "closes": "2099-12-31", "closes_unclear": true,
 		"posted": "2026-12-01", "posted_label": "14d ago", "applicants": 12, "source": "greenhouse", "search_query": "backend",
+		"location": "Melbourne, VIC", "work_arrangement": "hybrid",
 		"recruiter": "Wattle Talent", "employment_type": "contract", "term_months": 6, "extension": "possible", "sponsorship": "offered",
 		"pay_min": 90, "pay_max": 110, "pay_unit": "hour", "currency": "AUD",
 	}

@@ -80,18 +80,20 @@ var updateRules = map[string]keyRule{
 // which only a new folder takes.
 var captureRules = func() map[string]keyRule {
 	rules := map[string]keyRule{
-		"recruiter":       {want: wantText, read: readText},
-		"employment_type": choiceRule(store.EmploymentTypes),
-		"term_months":     {want: "a whole number of 1 or more", read: readWhole(1)},
-		"extension":       choiceRule(store.ExtensionValues),
-		"sponsorship":     choiceRule(store.SponsorshipValues),
-		"pay_min":         {want: wantAmount, read: readAmount},
-		"pay_max":         {want: wantAmount, read: readAmount},
-		"pay_unit":        choiceRule(store.PayUnits),
-		"currency":        {want: "a three-letter code such as AUD", read: readCurrency},
-		"closes_unclear":  {want: wantFlag, required: true, read: readFlag},
-		keyJDCompleteness: choiceRule(store.JDCompleteness),
-		"search_query":    {want: wantText, read: readText, limit: sweep.MaxURL},
+		"location":         {want: wantText, read: readText},
+		"work_arrangement": choiceRule(store.WorkArrangements),
+		"recruiter":        {want: wantText, read: readText},
+		"employment_type":  choiceRule(store.EmploymentTypes),
+		"term_months":      {want: "a whole number of 1 or more", read: readWhole(1)},
+		"extension":        choiceRule(store.ExtensionValues),
+		"sponsorship":      choiceRule(store.SponsorshipValues),
+		"pay_min":          {want: wantAmount, read: readAmount},
+		"pay_max":          {want: wantAmount, read: readAmount},
+		"pay_unit":         choiceRule(store.PayUnits),
+		"currency":         {want: "a three-letter code such as AUD", read: readCurrency},
+		"closes_unclear":   {want: wantFlag, required: true, read: readFlag},
+		keyJDCompleteness:  choiceRule(store.JDCompleteness),
+		"search_query":     {want: wantText, read: readText, limit: sweep.MaxURL},
 	}
 	for _, key := range []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, "closes", "posted", "posted_label", "applicants", "source"} {
 		rules[key] = updateRules[key]

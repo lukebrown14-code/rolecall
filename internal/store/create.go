@@ -10,14 +10,16 @@ import (
 	"time"
 )
 
-// CreateFields contains the fields supplied by the Add form.
-type CreateFields struct{ Title, Company, Track, URL, Closes, Fit string }
+// CreateFields contains the fields supplied by the Add form. Location and WorkArrangement
+// are optional and written only when set.
+type CreateFields struct{ Title, Company, Track, URL, Closes, Fit, Location, WorkArrangement string }
 
 // Create creates a Lead using the supplied clock value and returns its folder.
 func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err error) {
 	return s.create(map[string]string{
 		keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
 		keyURL: fields.URL, keyCloses: fields.Closes, keyFit: fields.Fit,
+		keyLocation: fields.Location, keyWorkArrangement: fields.WorkArrangement,
 		// The TUI's Add is the Owner's own: the Sweep and the agent write their own added_by.
 		keyAddedBy: AddedByOwner,
 	}, nil, now)
@@ -28,7 +30,7 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 // capture_lead sets (SCHEMA.md).
 var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, keyCloses, keyFit,
 	keyPosted, keyPostedLabel, keyApplicants, keySource,
-	keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
+	keyLocation, keyWorkArrangement, keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
 	keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery, keyFilterOverruled}
 
 // Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values

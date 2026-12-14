@@ -348,6 +348,7 @@ func TestCaptureLeadCreatesTheFolder(t *testing.T) {
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
 		"title": "Backend Engineer\n(Remote)", "closes": "2026-12-31", "posted": "2026-12-10", "applicants": 0, "source": "greenhouse", "recruiter": "Wattle Talent",
 		"employment_type": "contract", "term_months": 6, "pay_min": 95.5, "pay_unit": "hour", "currency": "AUD", "search_query": "backend",
+		"location": "Melbourne, VIC", "work_arrangement": "on-site",
 	})))
 	if !regexp.MustCompile(`^SWE/acme-backend-engineer-remote-\d{4}-\d{2}-\d{2}$`).MatchString(out.ID) || len(out.Warnings) != 0 {
 		t.Fatalf("capture = %+v", out)
@@ -362,6 +363,8 @@ closes: "2026-12-31"
 posted: "2026-12-10"
 applicants: "0"
 source: "greenhouse"
+location: "Melbourne, VIC"
+work_arrangement: "on-site"
 recruiter: "Wattle Talent"
 employment_type: "contract"
 term_months: "6"

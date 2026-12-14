@@ -149,8 +149,27 @@ def test_create_writes_the_ad_facts_and_show_reads_them(tmp_path):
     assert shown["JDCompleteness"] == "blurb" and shown["AddedBy"] == "sweep"
 
 
+def test_create_writes_location_and_work_arrangement_and_show_reads_them(tmp_path):
+    ws = workspace(tmp_path)
+    result = run_script(ws, META, "create", "--track", "SWE", "--company", "AGL",
+                        "--title", "Analyst", "--location", "Melbourne, VIC",
+                        "--work-arrangement", "hybrid")
+    assert result.returncode == 0, result.stderr
+    folder = result.stdout.strip()
+    text = (Path(folder) / "meta.yml").read_text()
+    assert 'location: "Melbourne, VIC"\nwork_arrangement: "hybrid"\n' in text
+    shown = json.loads(run_script(ws, META, "show", "--folder", folder).stdout)
+    assert shown["Location"] == "Melbourne, VIC" and shown["WorkArrangement"] == "hybrid"
+    # Without them the keys are not written and read as empty.
+    bare = run_script(ws, META, "create", "--track", "SWE", "--company", "Beta", "--title", "Analyst")
+    assert "location" not in (Path(bare.stdout.strip()) / "meta.yml").read_text()
+    again = json.loads(run_script(ws, META, "show", "--folder", bare.stdout.strip()).stdout)
+    assert again["Location"] == "" and again["WorkArrangement"] == ""
+
+
 @pytest.mark.parametrize("flag, value", [("--term-months", "0"), ("--pay-unit", "fortnight"),
-                                         ("--currency", "aud"), ("--employment-type", "gig")])
+                                         ("--currency", "aud"), ("--employment-type", "gig"),
+                                         ("--work-arrangement", "onsite")])
 def test_create_refuses_a_bad_fact(tmp_path, flag, value):
     ws = workspace(tmp_path)
     result = run_script(ws, META, "create", "--track", "SWE", "--company", "C", "--title", "T",

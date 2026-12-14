@@ -43,6 +43,8 @@ DEFAULTS = {
     "FilterNote": "",
     "FilterOverruled": False,
     "FollowedUp": "",
+    "Location": "",
+    "WorkArrangement": "",
     "Recruiter": "",
     "EmploymentType": "",
     "TermMonths": None,
