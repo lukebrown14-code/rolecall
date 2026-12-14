@@ -13,6 +13,9 @@ const resumeFile = "resume.md"
 const gapsFile = "gaps.md"
 const jdFile = "jd.md"
 
+// metaFile is the file that makes a folder an Application.
+const metaFile = "meta.yml"
+
 // fitFile is the reasoning behind `fit`.
 const fitFile = "fit.md"
 

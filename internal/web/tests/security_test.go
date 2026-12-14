@@ -8,7 +8,6 @@ import (
 	"errors"
 	"html"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"syscall"
@@ -477,7 +477,8 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
-// htmx runs no code or script from markup, asks no other server, and stores no page.
+// htmx runs no code or script from markup, asks no other server, and stores no page. It
+// settles no style attribute, which the Content-Security-Policy would refuse.
 func TestHtmxSettings(t *testing.T) {
 	r := start(t)
 	cookie := r.signIn()
@@ -493,8 +494,9 @@ func TestHtmxSettings(t *testing.T) {
 	want := map[string]any{
 		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
 		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
+		"attributesToSettle": []any{"class", "width", "height"},
 	}
-	if !maps.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("htmx-config = %v, want %v", got, want)
 	}
 }

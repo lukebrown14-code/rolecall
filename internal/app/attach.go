@@ -17,8 +17,8 @@ type attachUndo struct {
 	left string
 }
 
-// maxUndoBytes is the most the undo stack keeps of files replaced or removed. They are held
-// in memory, so that replacing a file leaves no hidden copy in the Workspace.
+// maxUndoBytes is the most the undo stack keeps of files replaced, removed or edited. They
+// are held in memory, so that replacing a file leaves no hidden copy in the Workspace.
 const maxUndoBytes = 5 * store.MaxAttachedSize
 
 // Attach copies the file the Owner picked into slot, replacing the one there, and can be
@@ -55,10 +55,15 @@ func (s *Session) RemoveAttached(slot store.Slot, was string) error {
 	return nil
 }
 
-// pushAttach stacks the undo of a change to an attached file. While the stack keeps more
-// than maxUndoBytes of files, its oldest undo is forgotten. The lock is held.
+// pushAttach stacks the undo of a change to an attached file. The lock is held.
 func (s *Session) pushAttach(a attachUndo) {
-	s.undo = append(s.undo, undoEntry{folder: a.slot.Folder(), attach: &a})
+	s.pushKeeping(undoEntry{folder: a.slot.Folder(), attach: &a})
+}
+
+// pushKeeping stacks an undo that keeps files. While the stack keeps more than
+// maxUndoBytes of them, its oldest undo is forgotten. The lock is held.
+func (s *Session) pushKeeping(e undoEntry) {
+	s.undo = append(s.undo, e)
 	kept := 0
 	for _, e := range s.undo {
 		kept += e.fileBytes()
@@ -69,9 +74,12 @@ func (s *Session) pushAttach(a attachUndo) {
 	}
 }
 
-// fileBytes is how much of a file the entry keeps.
+// fileBytes is how much of files the entry keeps.
 func (e undoEntry) fileBytes() int {
-	if e.attach == nil || e.attach.before == nil {
+	switch {
+	case e.edit != nil:
+		return e.edit.before.Size() + e.edit.after.Size()
+	case e.attach == nil || e.attach.before == nil:
 		return 0
 	}
 	return e.attach.before.Size()

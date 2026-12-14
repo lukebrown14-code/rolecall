@@ -219,9 +219,11 @@ status_log:`}},
 		t.Run(name, func(t *testing.T) {
 			m := editStart(t, editMeta)
 			out := c.edit(m.edit("acme")).save()
-			says(t, out, "Acme", "Saved")
-			silent(t, out, "Undo")
+			says(t, out, "Acme", "Saved", `aria-label="Undo Acme · Edited"`, "Undo last change<small>Acme · Edited")
 			m.wantMeta(replaced(t, editMeta, c.want...))
+			// Undo puts every byte back, comments and unknown keys included.
+			says(t, m.undo(out), "Undone · Acme · Edited")
+			m.wantMeta(editMeta)
 		})
 	}
 }
@@ -391,6 +393,51 @@ func TestEditJobDescription(t *testing.T) {
 	says(t, e.save(), "Saved")
 	if got := read(); got != "Newest ad.\n" {
 		t.Errorf("jd.md is %q", got)
+	}
+}
+
+// Undo of a new ad puts jd.md and meta.yml back as they were, and leaves sent/, out/ and
+// the kept .previous/ copy alone.
+func TestEditUndoOfTheAd(t *testing.T) {
+	meta := replaced(t, editMeta, "closes: 2026-12-01\n", "closes: 2026-12-01\njd_completeness: summary\n")
+	m := editStart(t, meta)
+	folder := m.folder("acme")
+	others := map[string]string{"sent/jd.md": "Old ad.\r\n", "out/Resume.pdf": "PDF", ".previous/jd.md": "An MCP client's copy.\n"}
+	put(t, filepath.Join(folder, "jd.md"), "Old ad.\r\n")
+	for name, text := range others {
+		put(t, filepath.Join(folder, name), text)
+	}
+	out := m.edit("acme").set("jd", "New ad.", "jd_completeness", "full").save()
+	says(t, out, "Saved", "Undo last change<small>Acme · Edited")
+	says(t, m.undo(out), "Undone · Acme · Edited")
+	m.wantMeta(meta)
+	for name, want := range map[string]string{"jd.md": "Old ad.\r\n", "sent/jd.md": others["sent/jd.md"],
+		"out/Resume.pdf": others["out/Resume.pdf"], ".previous/jd.md": others[".previous/jd.md"]} {
+		if b, err := os.ReadFile(filepath.Join(folder, name)); err != nil || string(b) != want {
+			t.Errorf("%s is %q, %v; want %q", name, b, err, want)
+		}
+	}
+}
+
+// A file changed since the save is never written over: the undo says which, and goes.
+func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
+	for _, file := range []string{"meta.yml", "jd.md"} {
+		t.Run(file, func(t *testing.T) {
+			m := editStart(t, editMeta)
+			out := m.edit("acme").set("title", "Staff Engineer", "jd", "New ad.").save()
+			path := filepath.Join(m.folder("acme"), file)
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mine := string(b) + "Mine.\n"
+			put(t, path, mine)
+			meta := m.meta("acme")
+			says(t, m.undo(out), "Acme · Not undone · "+file+" changed since you saved it.", `class="more-undo" hidden`)
+			if b, _ := os.ReadFile(path); string(b) != mine || m.meta("acme") != meta {
+				t.Error("a refused undo wrote a file")
+			}
+		})
 	}
 }
 
