@@ -551,6 +551,8 @@ func (a *app) sessionUndo(who string) undoFunc {
 			return "", lostUndo(who + " · Not undone · its folder is gone.")
 		case u.Changed && u.FollowUp:
 			return "", lostUndo(who + " · Not undone · another follow-up was recorded since.")
+		case u.Changed && u.Edit:
+			return "", lostUndo(who + " · Not undone · " + u.ChangedFile + " changed since you saved it.")
 		case u.Changed:
 			return "", lostUndo(who + " · Not undone · its Status changed since the move.")
 		case err != nil && u.Wrote:

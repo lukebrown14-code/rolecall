@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -123,8 +124,18 @@ var writers = map[string]func(s *Store, folder string) error{
 		return err
 	},
 	"PutNotesBack": func(s *Store, f string) error { return s.PutNotesBack(f, Notes{data: []byte("One.\n"), has: true}, "") },
-	"WriteCV":      func(s *Store, _ string) error { return only(s.WriteCV("general", []byte("New.\n"), true)) },
-	"PublishPDF":   func(s *Store, f string) error { return only(s.PublishPDF(f, "Alex Quinn Resume.pdf", []byte("PDF"))) },
+	"PutEditBack": func(s *Store, f string) error {
+		after, err := s.ReadEditFiles(f, true)
+		if err != nil {
+			return err
+		}
+		before := after
+		before.Meta = FileBytes{data: append(slices.Clone(after.Meta.data), "# was\n"...), has: true}
+		before.JD = FileBytes{}
+		return s.PutEditBack(f, before, after)
+	},
+	"WriteCV":    func(s *Store, _ string) error { return only(s.WriteCV("general", []byte("New.\n"), true)) },
+	"PublishPDF": func(s *Store, f string) error { return only(s.PublishPDF(f, "Alex Quinn Resume.pdf", []byte("PDF"))) },
 	"PublishCVPDF": func(s *Store, _ string) error {
 		return only(s.PublishCVPDF("general", "Alex Quinn Resume.pdf", []byte("PDF")))
 	},

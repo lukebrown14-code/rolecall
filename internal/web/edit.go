@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -15,9 +14,9 @@ import (
 // The Edit dialog of a record (W8). internal/app declares the fields, their rules and what
 // saving them writes; this draws them, reads the answer back and says why it was refused.
 // The form carries each field as it opened beside what the Owner typed, so a save writes
-// only what they changed, and a meta.yml that moved on in the meantime is shown first.
-//
-// There is no Undo: internal/app's Session does not take an edit back.
+// only what they changed, and a meta.yml that moved on in the meantime is shown first. A
+// save can be undone, as a move can: the Session puts meta.yml and jd.md back byte for byte
+// while they still hold what the save left.
 
 const (
 	editPath       = "/edit"
@@ -451,31 +450,76 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 		return
 	}
 	before := a.viewing(r)
-	q := r.URL.Query()
-	id := q.Get(paramApp)
+	id := r.URL.Query().Get(paramApp)
 	state := editState{form: &form, was: r.PostForm, people: people,
 		rev: r.PostForm.Get(editRevision), status: r.PostForm.Get(editStatusWas)}
 
 	// What meta.yml and jd.md hold is read, compared with what the form opened with, and
 	// written under one hold of the Workspace lock, so no other program writes between. The
-	// page is drawn after it is let go.
-	var respond func()
-	err := a.workspace.Exclusively(r.Context(), func(tx *store.Store) error {
-		respond = a.saveEditIn(tx, w, r, t, form, state, before)
-		return nil
+	// Session keeps what the write replaced for Undo, and the page is drawn after the lock is
+	// let go.
+	var save editSave
+	var wrote bool
+	var err error
+	undo := a.undoLog.change(func() (string, undoFunc) {
+		wrote, err = a.session.SaveEdit(r.Context(), a.folderOf(id), func(tx *store.Store) *core.EditPlan {
+			save = a.saveEditIn(tx, w, r, t, form, state, before)
+			if save.respond != nil {
+				return nil
+			}
+			return &save.plan
+		})
+		if !wrote {
+			return "", nil
+		}
+		return save.company + " · Edited", a.sessionUndo(save.company)
 	})
-	if err != nil {
+	switch {
+	case save.respond != nil && err == nil:
+		save.respond()
+	case err != nil:
 		now, _, _ := a.editTarget(id)
 		state.error = "Not saved · " + a.problem(err)
-		respond = func() { draw(w, t, "edit-dialog", a.editViewOf(now, state)) }
+		if wrote {
+			a.changedNow(id)
+			state.error = "Not all of it was saved · " + a.problem(err) + " · Undo under More takes back what was."
+		}
+		draw(w, t, "edit-dialog", a.editViewOf(now, state))
+	default:
+		a.changedNow(id)
+		a.answerChange(w, t, before, feedback{Message: save.message(form), Undo: undo})
 	}
-	respond()
 }
 
-// saveEditIn is saveEdit with the lock held, through tx. It writes, and returns what answers
-// the Owner, which the caller does once the lock is let go.
+// editSave is what saveEditIn found: the plan to write, or what answers the Owner instead.
+type editSave struct {
+	now     store.Application
+	company string
+	plan    core.EditPlan
+	// respond, when not nil, answers without a write.
+	respond func()
+}
+
+// message is what a saved Edit answers with.
+func (s editSave) message(form core.EditForm) string {
+	message := s.company + " · Saved"
+	fit := s.now.Fit
+	if f, ok := s.plan.Patch.Scalars[string(core.KeyFit)]; ok {
+		fit = f
+	}
+	if _, changedFit := s.plan.Patch.Scalars[string(core.KeyFit)]; s.plan.Ad != nil && !changedFit && fit != "" {
+		message += " · " + fit + " fit was judged on the earlier ad: ask your AI client to assess it again"
+	}
+	if reason := form.Typed[core.KeyCloseReason]; reason != form.Opened[core.KeyCloseReason] && !core.CarriesCloseReason(s.now.Status) {
+		message += " · close reason not saved: the Status is " + s.now.Status
+	}
+	return message
+}
+
+// saveEditIn reads, with the lock held, through tx, what saving the form writes, or what
+// answers the Owner instead, which the caller does once the lock is let go. It writes nothing.
 func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request, t *template.Template,
-	form core.EditForm, state editState, before *viewed) func() {
+	form core.EditForm, state editState, before *viewed) editSave {
 	q := r.URL.Query()
 	id := q.Get(paramApp)
 	rev := a.metaRevision(a.folderOf(id))
@@ -483,57 +527,31 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 	switch {
 	case broken != nil:
 		broken.Rescan = false
-		return func() { draw(w, t, "edit-unreadable", editView{Title: "Edit application", ID: id, Broken: broken}) }
+		return editSave{respond: func() { draw(w, t, "edit-unreadable", editView{Title: "Edit application", ID: id, Broken: broken}) }}
 	case problem != "":
-		return func() { a.answerChange(w, t, before, feedback{Message: problem}) }
+		return editSave{respond: func() { a.answerChange(w, t, before, feedback{Message: problem}) }}
 	}
 
-	tracks, _ := a.workspace.Tracks()
+	tracks, _ := tx.Tracks()
 	ad, _ := a.editAdOf(now.Folder)
 	plan, refused := form.Plan(now, ad, tracks, a.clock)
 	company := name(id, now)
-	if len(refused) > 0 {
+	switch {
+	case len(refused) > 0:
 		state.errs, state.error = refused, refused[0].Message
-		return func() { draw(w, t, "edit-dialog", a.editViewOf(now, state)) }
-	}
-	if plan.Empty() {
-		return func() { a.answerChange(w, t, before, feedback{Message: company + " · Nothing changed"}) }
-	}
-	if rev != state.rev && rev != q.Get(paramAnyway) {
+		return editSave{respond: func() { draw(w, t, "edit-dialog", a.editViewOf(now, state)) }}
+	case plan.Empty():
+		return editSave{respond: func() { a.answerChange(w, t, before, feedback{Message: company + " · Nothing changed"}) }}
+	case rev != state.rev && rev != q.Get(paramAnyway):
 		changes := a.editChanges(now, form, state.status, ad)
-		return func() {
+		return editSave{respond: func() {
 			v := a.editViewOf(now, state)
 			v.Draft = true
 			v.Conflict = &editConflict{Changes: changes, Anyway: a.dialogHref(editPath, id, paramAnyway, rev)}
 			draw(w, t, "edit-dialog", v)
-		}
+		}}
 	}
-
-	if err := plan.Apply(tx, now.Folder); err != nil {
-		return func() {
-			a.changedNow(id)
-			state.error = "Not all of it was saved · " + a.problem(err)
-			if errors.Is(err, store.ErrConflict) {
-				state.error = "Not saved · " + a.problem(err)
-			}
-			draw(w, t, "edit-dialog", a.editViewOf(now, state))
-		}
-	}
-	message := company + " · Saved"
-	fit := now.Fit
-	if f, ok := plan.Patch.Scalars[string(core.KeyFit)]; ok {
-		fit = f
-	}
-	if _, changedFit := plan.Patch.Scalars[string(core.KeyFit)]; plan.Ad != nil && !changedFit && fit != "" {
-		message += " · " + fit + " fit was judged on the earlier ad: ask your AI client to assess it again"
-	}
-	if reason := form.Typed[core.KeyCloseReason]; reason != form.Opened[core.KeyCloseReason] && !core.CarriesCloseReason(now.Status) {
-		message += " · close reason not saved: the Status is " + now.Status
-	}
-	return func() {
-		a.changedNow(id)
-		a.answerChange(w, t, before, feedback{Message: message})
-	}
+	return editSave{now: now, company: company, plan: plan}
 }
 
 // editChanges is what meta.yml and jd.md hold now that the form did not open with.
