@@ -381,8 +381,8 @@ The Contact is the `## Contact` section of `profile/master-profile.md`: a two-co
 
 Optional. The answers application forms ask for again and again, so they are given once. The
 Owner or the agent (`create-profile`) writes it; skills read it through the MCP resource
-`rolecall://profile/form-answers`, which serves the file as written. Nothing validates it:
-the skill reading it checks the keys and values below. It is never part of a resume, cover letter or CV:
+`rolecall://profile/form-answers`, which checks it against the keys and values below and
+returns the answers (see `docs/mcp.md`). It is never part of a resume, cover letter or CV:
 the build and the Contact reader do not open it. The TUI does not read it.
 
 ```yaml
@@ -420,8 +420,12 @@ unknown_policy: ask
   `section:`. Values are plain or double-quoted text, as in `meta.yml`.
 - Every answer is optional. A missing or blank one is unknown: a skill asks the Owner and never
   guesses. A missing file means every answer is unknown.
-- An unknown section or key is warned about and ignored. A value that breaks the format, or a
-  closed value outside its list, makes the reader fail, naming the line.
+- An unknown section or key is warned about, naming its line, and left out of the answers.
+  A value that breaks the format, or a closed value outside its list (`schema`,
+  `unknown_policy`, `consents`, `needs_sponsorship`), makes the reader fail, naming the file,
+  line and key. It never quotes an answer.
+- The reader returns `needs_sponsorship` as a boolean and every other answer as text. A blank
+  answer is left out. A missing file is `not_found`.
 
 ## `workspace.json` (read by the TUI, which writes `tracks`, `search_area`, `search_rules`, `sources` and the gates)
 

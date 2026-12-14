@@ -225,9 +225,28 @@ The Owner can still dismiss it in the TUI or the Desktop app.
 | URI | Content |
 |---|---|
 | `rolecall://profile` | the Profile files, read-only |
-| `rolecall://profile/form-answers` | `form-answers.yml` |
+| `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
 | `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Not `visa`, `blockers`, the Source registry or their per-Source `rules`, which the skills read from the file |
+
+**`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
+`form-answers.yml` section of SCHEMA.md:
+
+```json
+{"answers": {"schema": 1, "unknown_policy": "ask", "identity": {"legal_first": "Alex"},
+             "work_rights": {"needs_sponsorship": true}},
+ "warnings": [{"line": 7, "message": "unknown key nickname ignored"}]}
+```
+
+- `answers` holds each answer that is not blank, a section's under its name; `schema` and
+  `unknown_policy` are always there. `needs_sponsorship` is a boolean; the rest is text.
+  An answer that is not there is unknown: ask the Owner.
+- `warnings` is `[]` for a clean file. Each entry names the `line` and the unknown section or
+  key (`identity.legal_frist`) that was left out of `answers`. It never carries a value.
+- A file that breaks the format, or whose `schema`, `unknown_policy`, `consents` or
+  `needs_sponsorship` is outside its list, is a `malformed` error naming the path, line and
+  key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
+  decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
 
 Profile writes (create-profile) stay with the Owner and their Editor in the first stage; a
 `write_profile_file` tool is added only if create-profile needs it.
@@ -240,7 +259,7 @@ the tool, and a script is deleted once no skill calls it.
 | Stage | Tools | Replaces | Go code needed |
 |---|---|---|---|
 | 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` (the last two are deleted) | mostly exists in `internal/store` |
-| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted), `followup.py` | rules partly in store (`search_rules.go`) |
+| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted), `followup.py` | rules partly in store (`search_rules.go`); form answers checked in `store/formanswers.go` |
 | 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |
 | — | not tools | `import_csv.py`, `migrate.py`, `sync-github.py` | become `rolecall import` / `rolecall migrate`, or stay as Owner-run scripts |

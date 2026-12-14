@@ -608,22 +608,31 @@ func TestResourcesAreListedAndRead(t *testing.T) {
 	}
 }
 
-// TestFormAnswersResource reads a present file and reports a missing one.
-func TestFormAnswersResource(t *testing.T) {
+// formAnswersSession serves a Workspace whose form-answers.yml is text.
+func formAnswersSession(t *testing.T, text string) *sdk.ClientSession {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "profile"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	answers := "schema: 1\nidentity: {legal_first: Alex}\n"
-	if err := os.WriteFile(filepath.Join(root, "profile", "form-answers.yml"), []byte(answers), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "profile", "form-answers.yml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readResource(t, newSession(t, s, ""), "rolecall://profile/form-answers"); got != answers {
-		t.Errorf("form-answers = %q, want %q", got, answers)
+	return newSession(t, s, "")
+}
+
+// TestFormAnswersResource reads a clean file as checked answers with no warnings, and
+// reports a missing one as not_found.
+func TestFormAnswersResource(t *testing.T) {
+	session := formAnswersSession(t, "schema: 1\nidentity: {legal_first: Alex}\nwork_rights: {needs_sponsorship: true}\n")
+	got := readResource(t, session, "rolecall://profile/form-answers")
+	want := `{"answers":{"identity":{"legal_first":"Alex"},"schema":1,"unknown_policy":"ask","work_rights":{"needs_sponsorship":true}},"warnings":[]}`
+	if got != want {
+		t.Errorf("form-answers = %s, want %s", got, want)
 	}
 
 	empty := t.TempDir()
@@ -632,8 +641,35 @@ func TestFormAnswersResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = newSession(t, es, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://profile/form-answers"})
-	if err == nil || !strings.Contains(err.Error(), "form-answers.yml") {
+	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: does not exist") {
 		t.Errorf("missing form-answers: err = %v, want one naming the path", err)
+	}
+}
+
+// An unknown key is reported in warnings, naming its line, and left out of the answers.
+func TestFormAnswersResourceWarnsAboutAnUnknownKey(t *testing.T) {
+	session := formAnswersSession(t, "identity: {legal_first: Alex}\nnickname: Al\n")
+
+	got := readResource(t, session, "rolecall://profile/form-answers")
+
+	if !strings.Contains(got, `"warnings":[{"line":2,"message":"unknown key nickname ignored"}]`) || strings.Contains(got, "Al\"") {
+		t.Errorf("form-answers = %s, want a warning for line 2 and no nickname answer", got)
+	}
+}
+
+// A broken file is a malformed error naming the path and line, and never quotes the file.
+func TestFormAnswersResourceRefusesABrokenFileWithoutQuotingIt(t *testing.T) {
+	session := formAnswersSession(t, "identity: {legal_first: Alex}\nconsents: {privacy_statement: sure-thing}\n")
+
+	_, err := session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://profile/form-answers"})
+
+	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: line 2: consents.privacy_statement must be accept or decline") {
+		t.Fatalf("err = %v, want one naming the path, line and key", err)
+	}
+	for _, secret := range []string{"sure-thing", "Alex"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("err = %q quotes %q from the file", err, secret)
+		}
 	}
 }
 

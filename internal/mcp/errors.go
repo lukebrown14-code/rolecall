@@ -53,6 +53,7 @@ func toError(err error) *Error {
 	var notReady *app.NotReadyError
 	var changed *app.ChangedError
 	var rules *store.RulesError
+	var answers *store.FormAnswersError
 	switch {
 	case errors.As(err, &own):
 		return own
@@ -78,6 +79,12 @@ func toError(err error) *Error {
 		return &Error{Code: Malformed, Path: parse.Path, Reason: reason}
 	case errors.As(err, &rules):
 		return &Error{Code: Malformed, Path: rules.Path, Reason: rules.Reason} // names a key, never a value
+	case errors.As(err, &answers):
+		reason := answers.Reason
+		if answers.Line > 0 {
+			reason = fmt.Sprintf("line %d: %s", answers.Line, reason) // names a key, never a value
+		}
+		return &Error{Code: Malformed, Path: answers.Path, Reason: reason}
 	case errors.As(err, &tracks):
 		return &Error{Code: Malformed, Path: tracks.Path, Reason: "the tracks list is not valid"}
 	case errors.As(err, &path) && errors.Is(err, store.ErrLinked):

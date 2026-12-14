@@ -50,7 +50,7 @@ func Resources(s *store.Store, plugin string) []Resource {
 		NewResource(profileURI, "profile", "The Profile files, read-only", "application/json", func(context.Context) (string, error) {
 			return profileText(s)
 		}),
-		NewResource(formAnswersURI, "form-answers", "profile/form-answers.yml", "text/yaml", func(context.Context) (string, error) {
+		NewResource(formAnswersURI, "form-answers", "profile/form-answers.yml, checked: the answers and a warning for each unknown key", "application/json", func(context.Context) (string, error) {
 			return formAnswersText(s)
 		}),
 		NewResource(writingRulesURI, "writing-rules", "The Plugin's writing rules", "text/markdown", func(context.Context) (string, error) {
@@ -92,16 +92,34 @@ func profileText(s *store.Store) (string, error) {
 	return marshal(out)
 }
 
-// formAnswersText is rolecall://profile/form-answers: profile/form-answers.yml.
+// formAnswersResource is rolecall://profile/form-answers: the answers, checked, and a
+// warning for each key nothing reads. A clean file has no warnings.
+type formAnswersResource struct {
+	Answers  map[string]any       `json:"answers"`
+	Warnings []formAnswersWarning `json:"warnings"`
+}
+
+type formAnswersWarning struct {
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+}
+
+// formAnswersText is rolecall://profile/form-answers: profile/form-answers.yml, checked
+// (SCHEMA.md → form-answers.yml). A file that breaks the format is a malformed error naming
+// the line and key, never a value; a missing file is not_found.
 func formAnswersText(s *store.Store) (string, error) {
-	text, err := s.ProfileFileText("form-answers.yml")
+	got, err := s.FormAnswers()
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", &Error{Code: NotFound, Path: "profile/form-answers.yml", Reason: reasonMissing}
 	}
 	if err != nil {
 		return "", toError(err)
 	}
-	return text, nil
+	out := formAnswersResource{Answers: got.Answers, Warnings: []formAnswersWarning{}}
+	for _, w := range got.Warnings {
+		out.Warnings = append(out.Warnings, formAnswersWarning{Line: w.Line, Message: w.Message})
+	}
+	return marshal(out)
 }
 
 // writingRulesText is rolecall://writing-rules: the Plugin's writing rules. The Plugin is

@@ -141,8 +141,8 @@ set while it is, a search-page `url` and a `url` another has. Doctor also checks
 ## Form answers
 
 The skills read `profile/form-answers.yml` (SCHEMA.md) through the MCP resource
-`rolecall://profile/form-answers`, which serves the file as written. A blank or absent key is
-unknown.
+`rolecall://profile/form-answers`, which checks the file and returns `answers` and `warnings`
+(`docs/mcp.md`). A blank or absent key is unknown.
 
 ## Tone layering
 
