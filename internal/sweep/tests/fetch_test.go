@@ -12,10 +12,9 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// These cases are plugin/tests/test_httpfetch.py and plugin/tests/test_fetch_failures.py,
-// driven against an httptest server instead of Python's http.server. A server listens on
-// 127.0.0.1, which Fetch refuses, so each test opens exactly its own (openTestServer);
-// guard_test.go proves the refusal.
+// These cases are those of plugin/tests/test_httpfetch.py, driven against an httptest server
+// instead of Python's http.server. A server listens on 127.0.0.1, which Fetch refuses, so
+// each test opens exactly its own (openTestServer); guard_test.go proves the refusal.
 
 func fetchErrorOf(t *testing.T, err error) *sweep.FetchError {
 	t.Helper()

@@ -1,4 +1,4 @@
-"""httpfetch.fetch is the one guarded web fetch new-job.py and sweep.py share.
+"""httpfetch.fetch is the one guarded web fetch the Plugin's scripts share.
 
 A local HTTP server stands in for the web: only http and https are read, a body is
 capped, and every failure is a one-line FetchError carrying any HTTP status.
@@ -7,11 +7,10 @@ capped, and every failure is a one-line FetchError carrying any HTTP status.
 import http.server
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
-
-from conftest import FIXTURE
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugin" / "scripts"
@@ -29,6 +28,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"no such job")
             return
+        elif self.path == "/slow":
+            time.sleep(3)
+            return
         else:
             body = b"<h1>Data Engineer</h1>"
         self.send_response(200)
@@ -42,7 +44,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 @pytest.fixture(scope="module")
 def server():
-    httpd = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
@@ -63,6 +65,12 @@ def test_fetch_reports_http_status_and_body(server):
     assert "no such job" in caught.value.body
 
 
+def test_fetch_gives_up_on_a_slow_page(server):
+    with pytest.raises(httpfetch.FetchError) as caught:
+        httpfetch.fetch(server + "/slow", timeout=1)
+    assert caught.value.kind == "timeout"
+
+
 @pytest.mark.parametrize("url", ["example.com", "file:///etc/hostname", "ftp://x.test/a", ""])
 def test_fetch_rejects_non_web_urls_before_reading(url, monkeypatch):
     def boom(*args, **kwargs):
@@ -73,21 +81,6 @@ def test_fetch_rejects_non_web_urls_before_reading(url, monkeypatch):
         httpfetch.fetch(url)
     assert caught.value.status is None
     assert "\n" not in str(caught.value)
-
-
-@pytest.mark.parametrize("url", ["example.com", "file:///etc/os-release"])
-def test_new_job_fetch_only_fails_in_one_clean_line(url):
-    import subprocess
-
-    result = subprocess.run(
-        [sys.executable, str(SCRIPTS / "new-job.py"), "--fetch-only", "--url", url,
-         "--data", str(FIXTURE)],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 2
-    assert "Traceback" not in result.stderr
-    assert result.stdout == ""
-    assert f"Could not fetch {url} -- not a web address" in result.stderr
 
 
 class _FakeResponse:

@@ -1,6 +1,7 @@
 """``meta.py create`` saves the ad with the folder, and a refusal writes nothing."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,9 @@ import pytest
 from conftest import ROOT, copy_fixture_workspace, run_script
 
 META = ROOT / "plugin" / "scripts" / "meta.py"
+sys.path.insert(0, str(META.parent))
+import metawrite  # noqa: E402
+
 AD = "We want an engineer to look after our services. " * 20
 ROLE = ("--track", "SWE", "--title", "Lighthouse Engineer", "--company", "Example Beacon")
 
@@ -101,4 +105,23 @@ def test_a_duplicate_is_refused_naming_its_folder_and_writes_nothing(tmp_path):
 
     assert result.returncode == 1
     assert saved in result.stderr
+    assert tree(workspace) == before
+
+
+def test_a_failed_ad_write_leaves_no_folder(tmp_path, monkeypatch):
+    workspace = copy_fixture_workspace(tmp_path)
+    before = tree(workspace)
+    write = metawrite.atomic_write
+
+    def fail_on_jd(path, data, mode):
+        if Path(path).name == "jd.md":
+            raise OSError("no space left for jd.md")
+        write(path, data, mode)
+
+    monkeypatch.setattr(metawrite, "atomic_write", fail_on_jd)
+    fields = {"title": "Lighthouse Engineer", "company": "Example Beacon", "track": "SWE"}
+
+    with pytest.raises(OSError, match="jd.md"):
+        metawrite.create(workspace, fields, jd_text=AD)
+
     assert tree(workspace) == before

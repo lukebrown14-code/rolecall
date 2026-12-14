@@ -14,7 +14,7 @@ import (
 type blockerSpec struct{ pattern, label string }
 
 // defaultBlockerSpecs are the phrases that decide an application before the writing
-// starts: near-certain rejections for a short-contract visa. Shared with new-job capture.
+// starts: near-certain rejections for a short-contract visa. Shared by the Sweep and FetchAd.
 var defaultBlockerSpecs = []blockerSpec{
 	{`australian citizens?(hip)?\b`, "requires Australian citizenship"},
 	{

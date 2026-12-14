@@ -252,8 +252,8 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 
 // savedAlready is the folder of a saved Application the ad looks like, and how, or "":
 // a likely duplicate (SCHEMA.md), or one captured earlier from the same aggregator
-// listing, as new-job.py checks. Either address can be that listing: a client that did
-// not follow it gives it as url.
+// listing. Either address can be that listing: a client that did not follow it gives it
+// as url.
 func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
 	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], jd, keys[keyURL])
 	why = "is likely the same role"

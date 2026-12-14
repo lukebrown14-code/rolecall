@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "tracks": [
+    "SWE"
+  ],
+  "blockers": [
+    "Kubernetes",
+    [
+      "night shifts?",
+      "works nights"
+    ]
+  ],
+  "drop_default_blockers": [
+    "work_rights"
+  ]
+}

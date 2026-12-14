@@ -151,7 +151,7 @@ status_log:
 | `company` | string | ✅ | the real employer. For an agency ad, the client the recruiter is hiring for |
 | `track` | string | ✅ | one of `workspace.json` → `tracks`. Unknown values are shown, not rejected |
 | `url` | string | — | ad URL. The Sweep's dedupe key |
-| `aggregator_url` | string | — | the aggregator listing the ad was found on, when `url` is the employer's own posting that the listing links to. Written by `new-job.py`; `url` stays the dedupe key |
+| `aggregator_url` | string | — | the aggregator listing the ad was found on, when `url` is the employer's own posting that the listing links to. Written by `capture_lead`; `url` stays the dedupe key |
 | `closes` | date `YYYY-MM-DD` | — | application close date |
 | `fit` | enum | — | `Strong` · `Good` · `Marginal` · `Poor`. Empty or missing = not assessed |
 | `resume_only` | bool | — | `true` / `false`. Missing = `false` |
@@ -200,8 +200,8 @@ normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the 
 `the`, `a` and `an` dropped) and they share an employer (`company` or `recruiter`, lower case
 with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
 texts match (sha256 of the text lower-cased with whitespace collapsed, for texts of 200
-characters or more). `meta.py create` and `new-job.py` refuse a likely duplicate unless given
-`--allow-duplicate`; the TUI's Add asks before saving one; `apply_rules` dismisses the later
+characters or more). `meta.py create` and `capture_lead` refuse a likely duplicate unless given
+`--allow-duplicate` (`allow_duplicate`); the TUI's Add asks before saving one; `apply_rules` dismisses the later
 of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
 
 **Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
@@ -214,7 +214,7 @@ user, tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `mc_cid`, `mc_
 `search-results`, `jobsearch`, `job-search` or `search-jobs` segment, or a `q`, `query`,
 `keyword`, `keywords`, `locationsearch`, `searchterm`, `what` or `where` parameter, or ends in
 `jobs`, `careers`, `vacancies` or `positions` with a `location`, `department`, `team`, `page` or
-`search` parameter. `meta.py create` and `new-job.py` save a search-page `url` with a warning.
+`search` parameter. `meta.py create` and `capture_lead` save a search-page `url` with a warning.
 
 A **Filtered** Application is one whose Status is `Dismissed` and that has a `filter_reason`.
 The TUI lists it under Leads → Filtered with its reason. Restoring it (`m`, back to the

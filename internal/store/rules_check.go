@@ -173,6 +173,29 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 	if err != nil {
 		return refuse(err.Error())
 	}
+	blockers, err := compileBlockers(w, compile)
+	if err != nil {
+		return SearchRules{}, nil, err
+	}
+	return rules, blockers, nil
+}
+
+// AdBlockers is the matcher of workspace.json's blockers alone, for reading an ad that is
+// not saved: no other setting can stop it. A missing or unparsable file gives the
+// defaults, as the Plugin's scripts read it; a blocker entry that cannot be read is a
+// *RulesError.
+func (s *Store) AdBlockers(compile BlockerCompiler) (BlockerMatcher, error) {
+	w, err := readWorkspace(s.root)
+	if err != nil {
+		return nil, err
+	}
+	return compileBlockers(w, compile)
+}
+
+func compileBlockers(w workspace, compile BlockerCompiler) (BlockerMatcher, error) {
+	refuse := func(reason string) (BlockerMatcher, error) {
+		return nil, &RulesError{Path: w.Path, Reason: reason}
+	}
 	var configured []any
 	// A blockers value that is not a list reads as none.
 	_ = json.Unmarshal(w.Values["blockers"], &configured)
@@ -185,7 +208,7 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 		// The compiler's error can quote the pattern it failed on.
 		return refuse("blockers or drop_default_blockers holds an entry that cannot be read; see SCHEMA.md")
 	}
-	return rules, blockers, nil
+	return blockers, nil
 }
 
 // strictSearchRules reads search_rules and each Source's own rules as adfacts.py does,
