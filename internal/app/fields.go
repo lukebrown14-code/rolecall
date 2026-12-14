@@ -171,10 +171,17 @@ func workArrangementField(value string) Field {
 	return f
 }
 
+// resumeOnlyField is the Resume only choice, which Edit and the Desktop app's Add share:
+// "true" when the Application needs no Cover letter (SCHEMA.md → resume_only).
+func resumeOnlyField(on bool) Field {
+	return Field{Key: KeyResumeOnly, Label: LabelResumeOnly, Kind: KindChoice, Value: strconv.FormatBool(on),
+		Choices: []FieldChoice{{Value: "false", Label: "No"}, {Value: "true", Label: "Yes"}}}
+}
+
 // DesktopAddFields are the Desktop app's Add fields: AddFields, then the location and work
-// arrangement of the design. The TUI's Add keeps AddFields.
+// arrangement of the design, then Resume only. The TUI's Add keeps AddFields.
 func DesktopAddFields(tracks []string, now func() time.Time) []Field {
-	return append(AddFields(tracks, now), locationField(""), workArrangementField(""))
+	return append(AddFields(tracks, now), locationField(""), workArrangementField(""), resumeOnlyField(false))
 }
 
 // AddFields are the Add form's fields. With no Tracks yet, as in a fresh Workspace, the
@@ -195,8 +202,7 @@ func EditFields(a store.Application, tracks []string, now func() time.Time) []Fi
 		tracks = append(slices.Clone(tracks), a.Track)
 	}
 	fields := append(roleFields(FormAnswers{Title: a.Title, Company: a.Company, Track: a.Track, URL: a.URL, Closes: a.Closes, Fit: a.Fit}, tracks, now),
-		Field{Key: KeyResumeOnly, Label: LabelResumeOnly, Kind: KindChoice, Value: strconv.FormatBool(a.ResumeOnly),
-			Choices: []FieldChoice{{Value: "false", Label: "No"}, {Value: "true", Label: "Yes"}}})
+		resumeOnlyField(a.ResumeOnly))
 	for i := range fields {
 		fields[i].Group = fieldGroupRole
 	}
