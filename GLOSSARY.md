@@ -1,6 +1,6 @@
 # Rolecall
 
-Rolecall: a local, single-Owner job tracker with a Desktop app and a Lite TUI over one core, plus a Plugin that lets the Owner's coding Harness write tailored resumes and cover letters from a locked fact set.
+Rolecall: a local, single-Owner job tracker with a Desktop app over one core, and an MCP server and a Plugin that let the Owner's AI client (their Harness) write tailored resumes and cover letters from a locked fact set.
 
 ## Language
 
@@ -12,7 +12,7 @@ The Owner's private folder holding their Profile, settings and Applications. Nev
 _Avoid_: data dir, project
 
 **Settings**:
-The Owner's local preferences (Workspace location, editor, follow-up threshold, Downloads folder, Plugin, Harness), kept in a private config file outside the Workspace. The Owner reads and changes them on the Settings screen, where Enter saves a change at once and u puts it back, or by editing that file.
+The Owner's local preferences (Workspace location, editor, follow-up threshold, appearance), kept in a private config file outside the Workspace. The Owner reads and changes them on the Settings screen, or by editing that file.
 _Avoid_: preferences, options, config (for the Owner-facing idea)
 
 **Editor**:
@@ -23,29 +23,36 @@ _Avoid_: text editor, IDE
 A kind of role the Owner is pursuing (e.g. SWE, Platform). Every Application belongs to one, and a Sweep searches each one.
 _Avoid_: category, stream, career path
 
-### Front ends
+### Front end
 
 **Desktop app**:
-Rolecall's full UI, one of its two front ends over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It covers the screens a terminal draws poorly (Stats, Profile, Documents, form-heavy edits). It has no AI of its own (ADR-0010, ADR-0012).
+Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and no Harness controls (ADR-0010, ADR-0012, ADR-0013).
 _Avoid_: dashboard, web app (for this)
 
-**Lite TUI**:
-Rolecall's terminal front end, its other front end over the core: only what an Owner does quickly from a terminal — the list of Applications, changing a Status, and opening an Application's documents in the Editor. Screens leave it only once the Desktop app covers them (ADR-0010).
-_Avoid_: CLI, terminal app (for this)
+**TUI**:
+The terminal app that `rolecall` opens. It stays fully featured until the Owner signs off desktop parity, and is then dropped (ADR-0013).
 
 ### Screens
 
-**Leads** (`1`):
+The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Pipeline and Search all, with Stats, Profile and Settings under More.
+
+**Today**:
+The screen of what needs attention now: Applications with a Follow-up due, a deadline close by, or a Next step booked.
+
+**Leads**:
 The screen of Leads, with views for Dismissed and Filtered Applications.
 
-**Drafts** (`2`):
+**Drafts**:
 The screen of Drafts, with a Deadlines view.
 
-**Pipeline** (`3`):
-The screen of sent Applications: views All, Applied, Interviewing, Offer and Closed. The screen is Pipeline so that Applied names only the Status: "Pipeline › Applied" is the Applied view.
+**Pipeline**:
+The screen of sent Applications: views All, Applied, Interviewing, Offer, Closed and Follow-up due. The screen is Pipeline so that Applied names only the Status: "Pipeline › Applied" is the Applied view.
 _Avoid_: Applied (for the screen)
 
-**Stats** (`4`), **Profile** (`5`), **Settings** (`6`):
+**Search all**:
+The screen that searches every Application, and the people on them, across all the other screens.
+
+**Stats**, **Profile**, **Settings**:
 The report on every Application, the Owner's fact set, and the Owner's preferences.
 
 ### Status groups
@@ -130,7 +137,7 @@ The agency that posted an ad for a client. The client is the Application's compa
 _Avoid_: agency (as a field), employer (for the recruiter)
 
 **Person**:
-Someone the Owner writes to about one Application, such as a recruiter, the hiring manager or a referrer: a name, their role, and an email or link (`contacts` in `meta.yml`). The card lists them under PEOPLE and the Edit form edits the first under Person. Never the Owner's Contact.
+Someone the Owner writes to about one Application, such as a recruiter, the hiring manager or a referrer: a name, their role, and an email or link (`contacts` in `meta.yml`). The Desktop app lists them as People, and its Edit form edits every Person. Never the Owner's Contact.
 _Avoid_: contact (for these)
 
 **Likely duplicate**:
@@ -146,7 +153,7 @@ The Stats panel that counts the gaps recorded across every Fit write-up, to show
 _Avoid_: analytics
 
 **Follow-up due**:
-A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up (`l`, kept as `followed_up` in `meta.yml`), and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
+A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up (kept as `followed_up` in `meta.yml`), and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
 _Avoid_: stale, reminder
 
 **Next step**:
@@ -172,7 +179,7 @@ The letter tailored for one Application, written from the Profile: its second Do
 _Avoid_: letter, cover (for these)
 
 **CV**:
-A resume written from the Profile for no Application: the Owner's everyday one (`cv/general.md`) or another kept in `cv/`, such as a long master version. It is built and downloaded from the Profile screen, has no Status and is never one of an Application's documents.
+A resume written from the Profile for no Application: the Owner's everyday one (`cv/general.md`) or another kept in `cv/`, such as a long master version. It is built by `build_cv` (the Desktop app has no Build), has no Status and is never one of an Application's documents.
 _Avoid_: general resume, master resume (as names for the file)
 
 **Document**:
@@ -216,7 +223,7 @@ An Application sent without a cover letter, by choice. It is Ready with the resu
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall only through the MCP server's typed tools, not the Workspace's files. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools, not the Workspace's files. Two things still go by files: the Profile, which the create-profile skill writes itself, and the CSV import, a Plugin script. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
@@ -224,13 +231,13 @@ The AI coding tool the Owner already uses (Claude Code, Codex, Gemini CLI, openc
 _Avoid_: provider (for the harness), AI connection
 
 **MCP server**:
-`rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is how the Harness meets Rolecall, replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/mcp.md` (ADR 0011).
+`rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is the only way an AI client calls Rolecall (ADR 0013), replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/mcp.md` (ADR 0011).
 _Avoid_: API, plugin host (for this)
 
 **Handoff**:
-The Owner passing one Application to the Harness from the TUI to run a Plugin skill. The TUI steps aside while the Owner and the agent talk, then re-reads the folder when the agent exits.
+The Owner passing one Application to the Harness from the TUI to run a Plugin skill. It exists only in the TUI and goes when the TUI is dropped: the Desktop app has none, and an AI client calls the MCP server instead (ADR 0013).
 _Avoid_: AI action, job (for this), task
 
 **Plugin**:
-The skills and templates Rolecall ships for the Harness. Its skills call the MCP server's tools instead of reading and writing the Workspace's files directly, so the Harness meets Rolecall through MCP; the Python scripts are ported to Go in stages (ADR 0011).
+The skills and templates Rolecall ships for the Harness. Its skills call the MCP server's tools instead of reading and writing the Workspace's files directly, so the Harness meets Rolecall through MCP. Most of its Python scripts are now MCP tools; the ones that remain are listed in `docs/mcp.md` (ADR 0011, ADR 0013).
 _Avoid_: extension, integration
