@@ -1,30 +1,49 @@
-"""Record manual Source outcomes without rewriting Workspace settings."""
+#!/usr/bin/env python3
+"""Record manual Source outcomes without rewriting Workspace settings.
 
+    python3 plugin/scripts/manualsweep.py --data <workspace> results.json
+    python3 plugin/scripts/manualsweep.py --data <workspace> -   # read the array from stdin
+
+The input is the JSON array the find-jobs skill builds once its hand searches are done:
+one object per query, with ``source``, ``query``, ``location`` and ``status``, plus
+``count`` for a search that ran or ``note`` for one that was blocked or skipped. The whole
+run is written as one file under ``jobs/manual-sweeps/``.
+
+``sweep.py --record-manual`` used to do this; the Sweep itself is now the MCP server's
+``run_sweep`` tool, so only this one feature stays a script until it has a Go home.
+"""
+
+import argparse
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
+from workspace import add_data_argument, data_from_argv, load, workspace_from_cli
 from workspaceio import atomic_write
 
 
-def search_link(template, location):
-    return template.replace("{location}", quote(location, safe=""))
+def manual_entries(workspace):
+    """The Sources a Sweep cannot fetch, as ``record`` checks a result's ``source`` against
+    them: the registry's browser and manual entries, then the catalogue's older free-text
+    ones; with neither, Seek and LinkedIn, which refuse any fetch."""
+    entries = [{"name": entry["name"], "enabled": entry["enabled"]}
+               for entry in load(workspace).source_registry if entry["type"] != "api"]
+    entries += [{"name": text.strip(), "enabled": True} for text in _catalogue_manual(workspace)]
+    if not entries:
+        entries = [{"name": name, "enabled": True} for name in ("Seek", "LinkedIn")]
+    return entries
 
 
-def valid_template(template):
-    if not isinstance(template, str) or "{location}" not in template:
-        return False
-    expanded = search_link(template, "location")
-    if any(char.isspace() or char in "{}" for char in expanded):
-        return False
-    parsed = urlsplit(template)
-    return (
-        parsed.scheme in ("https", "http") and bool(parsed.hostname)
-        and "{location}" not in parsed.netloc
-        and ("{location}" in parsed.path or "{location}" in parsed.query)
-    )
+def _catalogue_manual(workspace):
+    """``manual_search_sources`` of jobs/roles.json, the older free-text form."""
+    try:
+        catalogue = json.loads((Path(workspace) / "jobs" / "roles.json").read_text())
+    except (OSError, ValueError):
+        return []
+    listed = catalogue.get("manual_search_sources") if isinstance(catalogue, dict) else None
+    return [text for text in listed or [] if isinstance(text, str) and text.strip()]
 
 
 def record(workspace, entries, results):
@@ -69,17 +88,20 @@ def record(workspace, entries, results):
     return path
 
 
-def last_swept(workspace):
-    """Most recent successful search date per Source, from saved runs."""
-    dates = {}
-    for path in (Path(workspace) / "jobs" / "manual-sweeps").glob("*.json"):
-        try:
-            run = json.loads(path.read_text())
-            day = datetime.strptime(run["date"], "%Y-%m-%d").date().isoformat()
-            searched = [result["source"].lower() for result in run["results"]
-                        if result["status"] == "searched"]
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            continue  # a damaged log must not prevent a sweep
-        for name in searched:
-            dates[name] = max(day, dates.get(name, ""))
-    return dates
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("file", help="a JSON array of outcomes, or - for stdin")
+    add_data_argument(parser)
+    args = parser.parse_args(argv)
+    workspace = workspace_from_cli(data_from_argv(argv))
+    try:
+        data = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
+        path = record(workspace, manual_entries(workspace), json.loads(data))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Could not record manual sweep: {error}\n")
+    print(path)
+
+
+if __name__ == "__main__":
+    main()

@@ -49,7 +49,7 @@ rolecall/  (new, private until v1.0)          <workspace>/  (private data repo)
 │  ├─ .claude-plugin/plugin.json
 │  ├─ skills/  create-profile, capture-job, find-jobs, assess-fit, prepare-documents, draft-follow-up,
 │  │            import-applications, interview-prep, answer-questions
-│  ├─ scripts/ sweep.py, new-job.py, sync-github.py, migrate.py, import_csv.py
+│  ├─ scripts/ meta.py, manualsweep.py, sync-github.py, migrate.py, import_csv.py
 │  ├─ templates/ resume.typ, cover-letter.typ, brand.typ, fonts/
 │  ├─ styles/au.md
 │  └─ writing-rules.md
@@ -699,7 +699,7 @@ context-free review. Shared colours and terminal appearance live in `internal/ui
 |---|---|
 | `capture-job` | new folder: `meta.yml` (`title`, `company`, `track`, `url`, `closes` if stated, first `Lead` entry) + `jd.md` |
 | `create-profile` | creates or updates the Owner's Profile from a resume or guided questions, then gets Owner approval |
-| `find-jobs` | runs `sweep.py`, triages, creates a Lead folder per role worth a look (as capture-job; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
+| `find-jobs` | runs the Sweep (`run_sweep`), triages, creates a Lead folder per role worth a look (as capture-job; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
 | `assess-fit` | `fit.md` + `fit:` in `meta.yml` |
 | `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, builds them with `build_documents` |
 | `draft-follow-up` | `follow-up.md` (a message for the Owner to send; the TUI never sends it). It says when the Owner last followed up and tells them to press `l` once sent; recording it is the Owner's action, so the skill never writes `followed_up` |
@@ -1017,7 +1017,7 @@ below are built.
   names once. `Enter` opens the Source's form (name, type, platform, targets, URL, access) and
   saving rewrites those keys in place, keeping its others; `o` turns it off or on (`o turn off`
   on the key line); both save at once with `u` to put it back, and `Enter` never changes whether
-  a Source is on. `c` checks it (`sweep.py --test-source`) and reports `greenhouse: works · 41
+  a Source is on. `c` checks it and reports `greenhouse: works · 41
   jobs`; `t` stays the Track filter.
 - `,` opens Settings from any screen, including the detail view and Stats. `Esc` returns to
   the screen, table, cursor, open detail and filter it was opened from, whether it was opened

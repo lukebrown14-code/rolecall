@@ -1,27 +1,18 @@
 package ui
 
 import (
-	"os/exec"
 	"path/filepath"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
-	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/process/terminal"
 	"github.com/lukebrown14-code/rolecall/internal/ui/settings"
 )
 
 // ExternalRunner substitutes the suspend/run/resume boundary in tests.
 type ExternalRunner = terminal.ExternalRunner
-
-// CapturedResult is a captured run's outcome: what it printed and how it ended.
-type CapturedResult = process.CapturedResult
-
-// CapturedRunner substitutes the background run in tests: it starts a command
-// without suspending the TUI and reports its output through done.
-type CapturedRunner = terminal.CapturedRunner
 
 // ResolveEditor follows the Owner's configured editor preference.
 func ResolveEditor(configured string) string { return config.ResolveEditor(configured) }
@@ -59,23 +50,6 @@ func (m model) runHandoff(folder string, c app.Command, toast string) tea.Cmd {
 	return m.suspend(c, func(err error) tea.Msg {
 		return externalFinished{folder: folder, err: app.HarnessError(err), toast: toast}
 	})
-}
-
-// runCaptured is the other half of the process boundary: it runs a command in the
-// background, without suspending, and keeps its output. The caller supplies done,
-// which builds the message the model handles when the run ends.
-func (m model) runCaptured(c app.Command, done func(CapturedResult) tea.Msg) tea.Cmd {
-	runner := m.captured
-	if runner == nil {
-		runner = runCapturedProcess
-	}
-	return runner(c.Cmd(), done)
-}
-
-// runCapturedProcess is the default captured runner: no suspend, stdout, stderr
-// and the exit status kept.
-func runCapturedProcess(c *exec.Cmd, done func(CapturedResult) tea.Msg) tea.Cmd {
-	return terminal.RunCaptured(c, done)
 }
 
 // runEditor opens path in the Owner's Editor, at line when line > 0 and the Editor takes one.
@@ -124,9 +98,6 @@ type Option func(*model)
 
 // WithExternalRunner injects a runner for external programs.
 func WithExternalRunner(r ExternalRunner) Option { return func(m *model) { m.external = r } }
-
-// WithCapturedRunner injects a runner for captured (background) programs.
-func WithCapturedRunner(r CapturedRunner) Option { return func(m *model) { m.captured = r } }
 
 // WithPlugin sets the path to the Plugin (rolecall/plugin); unset disables b.
 func WithPlugin(path string) Option { return func(m *model) { m.plugin = path } }

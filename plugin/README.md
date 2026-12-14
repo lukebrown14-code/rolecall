@@ -3,7 +3,7 @@
 The skills and scripts a coding harness loads to work a Rolecall Workspace. The skills that
 work on one Application use the `rolecall mcp` server's tools ([docs/mcp.md](../docs/mcp.md)),
 so the Harness [connects that server](../docs/harnesses.md#connect-the-mcp-server) too;
-`find-jobs`, `import-applications` and what has no tool yet still use the scripts. The `help` skill
+`import-applications` and what has no tool yet still use the scripts. The `help` skill
 answers questions about the other skills and the app from `skills/*/SKILL.md` and
 `skills/help/app.md`; keep `app.md` in step when screens, keys or settings change.
 
@@ -135,8 +135,8 @@ not checked.
 
 `rolecall doctor`, and the `check_workspace` tool that `find-jobs` ends with, list folders under
 `jobs/` without a `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit`
-set while it is, a search-page `url` and a `url` another has. Doctor also runs
-`sweep.py --check-config`, which checks the `workspace.json` settings the scripts read.
+set while it is, a search-page `url` and a `url` another has. Doctor also checks the
+`workspace.json` settings the Sweep reads, through the same Go reader the Sweep uses.
 
 ## Form answers
 
@@ -163,12 +163,11 @@ Python identifier, so shared code never lives in a script with a hyphen in its n
 - `meta.py` is the meta.yml CLI and the one import other scripts use. It re-exports
   `metayaml` (the line grammar), `metaread` (reading Applications), `metawrite` (the
   validating writers) and `followup` (Follow-up due).
-- `sweep.py` is the Sweep CLI. Its parts are `boards` (the collectors), `sourceregistry`,
-  `rolecatalogue` (`jobs/roles.json`), `searcharea`, `captured` (what the Workspace holds)
-  and `sweepreport`.
+- `manualsweep.py` records one run's manual Source outcomes under `jobs/manual-sweeps/`. The
+  Sweep itself is the MCP server's `run_sweep` tool, in Go.
 - `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
-  ad breaks, which the Sweep and `meta.py create` apply.
-- `workspace`, `workspaceio`, `httpfetch` and `signals` are shared by several scripts.
+  ad breaks, which `meta.py create` applies.
+- `workspace` and `workspaceio` are shared by several scripts.
 
 ## Tests
 

@@ -22,12 +22,12 @@ import io
 import json
 import re
 import sys
+import urllib.parse
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adfacts  # noqa: E402
-import httpfetch  # noqa: E402
 import meta as meta_store  # noqa: E402
 from workspace import add_data_argument, load, workspace_from_cli  # noqa: E402
 from workspaceio import atomic_write  # noqa: E402
@@ -35,6 +35,13 @@ from workspaceio import atomic_write  # noqa: E402
 FIELDS = ("title", "company", "status", "applied", "url", "notes", "track")
 MAX_BYTES = 5_000_000
 MAX_ROWS = 5000
+
+
+def _web_url(url):
+    """True when url is an http or https address with a host, so a link is saved as an
+    Application's url only when it is one."""
+    parts = urllib.parse.urlsplit(url or "")
+    return parts.scheme.lower() in ("http", "https") and bool(parts.netloc)
 
 # Header names (lower case, punctuation as spaces) each field is detected from. Only these
 # exact names match: a column is never guessed from its contents.
@@ -287,13 +294,10 @@ def plan_rows(workspace, headers, rows, mapping, track, status_map=None, order="
             warnings.append("no date applied: dated the import day (approximate)")
         url = get("url")
         notes = get("notes")
-        if url:
-            try:
-                httpfetch.check_url(url)
-            except httpfetch.FetchError:
-                warnings.append(f"url {url!r} is not a web address, kept in notes")
-                notes = (notes + "\n" if notes else "") + f"Imported link: {url}"
-                url = ""
+        if url and not _web_url(url):
+            warnings.append(f"url {url!r} is not a web address, kept in notes")
+            notes = (notes + "\n" if notes else "") + f"Imported link: {url}"
+            url = ""
         fields = {"title": title, "company": company, "track": row_track, "url": url,
                   "added_by": "agent"}
         skip = ""

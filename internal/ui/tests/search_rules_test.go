@@ -2,12 +2,10 @@ package ui_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/lukebrown14-code/rolecall/internal/ui"
 )
 
@@ -79,15 +77,10 @@ func TestSettingsRulesEditAndUndo(t *testing.T) {
 // Sources rows list the registry; o turns one off and u back on, enter edits it; the add form writes
 // a new entry; c runs the Sweep's check of that Source and reports it.
 func TestSettingsSourcesToggleAddAndCheck(t *testing.T) {
-	var ran []string
-	runner := func(c *exec.Cmd, done func(ui.CapturedResult) tea.Msg) tea.Cmd {
-		ran = c.Args
-		return func() tea.Msg {
-			return done(ui.CapturedResult{Stdout: `{"name":"greenhouse","ok":true,"count":41,"access":"works","note":""}` + "\n"})
-		}
-	}
 	root := fixtureCopy(t, nil)
-	d := newDriver(t, root, fixtureClock, 140, 40, ui.WithPlugin("/opt/plugin"), ui.WithCapturedRunner(runner))
+	web := serveWeb(t)
+	web.page = `{"jobs":[{"title":"Engineer","absolute_url":"https://jobs.example.test/1","content":"x"}]}`
+	d := newDriver(t, root, fixtureClock, 140, 40, ui.WithPlugin("/opt/plugin"))
 	d.Type("6")
 	d.Type("]")
 	d.Type("]")
@@ -98,10 +91,7 @@ func TestSettingsSourcesToggleAddAndCheck(t *testing.T) {
 	}
 	requireAll(t, keyLineOf(d.View()), "enter edit", "o turn off", "c check")
 	d.Type("c")
-	if strings.Join(ran, " ") != "python3 /opt/plugin/scripts/sweep.py --data "+root+" --test-source greenhouse" {
-		t.Fatalf("ran %q", ran)
-	}
-	requireAll(t, d.plain(), "greenhouse: works · 41 jobs")
+	requireAll(t, d.plain(), "greenhouse: works · 2 jobs")
 	d.Type("enter") // enter opens the Source's form; it never turns the Source off
 	requireAll(t, d.plain(), "Edit Source greenhouse")
 	d.Type("esc")

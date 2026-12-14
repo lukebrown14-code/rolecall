@@ -1,7 +1,7 @@
 # Workspace schema
 
 The contract between every writer of a Rolecall workspace: the TUI (Go), the plugin scripts
-(`sweep.py`, Python) and the harness agent following the plugin skills. If a
+(Python) and the harness agent following the plugin skills. If a
 writer disagrees with this file, the writer is wrong. Both codebases test against the shared
 fixtures in `fixtures/`.
 
@@ -436,8 +436,8 @@ saying the requirement does not apply is not a match. The built-ins, by the name
 `drop_default_blockers` (a list) switches each off with: `citizenship`, `clearance`, `residency`,
 `sponsorship` (not offered) and `work_rights` (unrestricted rights asked). An entry or name of
 the wrong shape stops capture, the Sweep and `check_rules`, naming it. `rolecall doctor` checks
-`sources`, `search_rules` and `blockers` by the Plugin's own rules (`sweep.py --check-config`)
-and fails when the scripts would refuse them.
+`sources`, `search_rules` and `blockers` by the Sweep's own rules (the same reader the Sweep
+uses) and fails when the Sweep would refuse them.
 
 ```json
 "blockers": ["COBOL", ["\\bsecret clearance\\b", "requires a secret clearance"]],
@@ -481,9 +481,9 @@ A field set to `null` is the same as one left out. No other field is read. The S
 The Sweep fetches the enabled `api` entries and lists every other one in its report for the
 agent to search. The Settings screen's Sources section lists, adds, tests and disables
 entries; a write converts the older object form to the list, keeping every Platform and
-target. `sweep.py --test-source <name>` checks one entry and prints its access status.
+target. The `c` key checks one entry and reports its access status.
 The Sweep report expands `search_url` once per configured Place, URL-encoding the location.
-`sweep.py --record-manual <file>` saves one run's manual outcomes as a JSON file under
+`manualsweep.py <file>` saves one run's manual outcomes as a JSON file under
 `jobs/manual-sweeps/` with `recorded_at` (Timestamp), `date` (local calendar date), and
 `results`. The input is a JSON array, or use `-` to read it from stdin. Each result has
 `source` (the Source name), `query`, optional `location`, and `status` (`searched`,
@@ -572,7 +572,7 @@ The Desktop app (`rolecall serve`) reads two more keys on every page:
 
 ## `jobs/roles.json` (optional role catalogue)
 
-Read by the Sweep (`sweep.py`) and the `find-jobs` skill. It is not an Application, and
+Read by the Sweep and the `find-jobs` skill. It is not an Application, and
 the TUI ignores it. Absent means the Sweep falls back to its built-in title keywords;
 invalid data stops the Sweep with the reason.
 
@@ -609,7 +609,7 @@ Each role:
 
 ## `jobs/sweep-candidates.md` (Sweep output)
 
-Written, and overwritten, on each Sweep, by `sweep.py` and by the MCP server's `run_sweep`. It is a report for the Owner and
+Written, and overwritten, on each Sweep, by the MCP server's `run_sweep`. It is a report for the Owner and
 the `find-jobs` skill and is not an Application: the TUI ignores it and no reader parses it
 as data. It holds a summary line with the scan time, source health (a FAILED source names
 its access problem: `403`, `login wall` or `cloudflare`), what each Search rule filtered out,
