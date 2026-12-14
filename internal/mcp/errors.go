@@ -1,0 +1,93 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// Code is one of the stable error codes of docs/mcp.md.
+type Code string
+
+const (
+	NotFound       Code = "not_found"
+	Malformed      Code = "malformed"
+	Refused        Code = "refused"
+	Invalid        Code = "invalid"
+	GateFailed     Code = "gate_failed"
+	ExternalFailed Code = "external_failed"
+)
+
+// Error is a failed tool call as the client sees it. Path and Reason are shown to the
+// client, so neither may carry anything read from a file (ADR-0005).
+type Error struct {
+	Code Code
+	// Path is the file or folder the failure is about, or "".
+	Path   string
+	Reason string
+}
+
+func (e *Error) Error() string {
+	if e.Path == "" {
+		return e.Reason
+	}
+	return e.Path + ": " + e.Reason
+}
+
+// toError gives err a code and a message built here. An error's own text is never passed
+// on, because the store's parse errors can quote the file they failed on.
+func toError(err error) *Error {
+	var own *Error
+	var parse *store.ParseError
+	var tracks *store.TrackListError
+	var path *fs.PathError
+	switch {
+	case errors.As(err, &own):
+		return own
+	case errors.As(err, &parse):
+		reason := "cannot be read"
+		if parse.Line > 0 {
+			reason = fmt.Sprintf("line %d cannot be read", parse.Line)
+		}
+		return &Error{Code: Malformed, Path: parse.Path, Reason: reason}
+	case errors.As(err, &tracks):
+		return &Error{Code: Malformed, Path: tracks.Path, Reason: "the tracks list is not valid"}
+	case errors.As(err, &path) && errors.Is(err, fs.ErrNotExist):
+		return &Error{Code: NotFound, Path: path.Path, Reason: "does not exist"}
+	case errors.As(err, &path):
+		return &Error{Code: ExternalFailed, Path: path.Path, Reason: "cannot be accessed"}
+	}
+	return &Error{Code: ExternalFailed, Reason: "the tool failed; the detail is withheld because it may quote a file. Run `rolecall doctor` to check the Workspace"}
+}
+
+// codedErrors gives every failed tool call the same body: {"code": ..., "message": ...}.
+func codedErrors(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		result, err := next(ctx, method, req)
+		call, ok := result.(*sdk.CallToolResult)
+		if !ok || call == nil || !call.IsError {
+			return result, err
+		}
+		var coded *Error
+		if !errors.As(call.GetError(), &coded) {
+			// Only the SDK's argument check fails without one. It quotes the client's
+			// own arguments, not a file.
+			coded = &Error{Code: Invalid, Reason: fmt.Sprint(call.GetError())}
+		}
+		body, err := json.Marshal(struct {
+			Code    Code   `json:"code"`
+			Message string `json:"message"`
+		}{coded.Code, coded.Error()})
+		if err != nil {
+			return nil, err
+		}
+		call.Content = []sdk.Content{&sdk.TextContent{Text: string(body)}}
+		return call, nil
+	}
+}

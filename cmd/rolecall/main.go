@@ -41,6 +41,9 @@ func main() {
 		case "export":
 			exitOn(exportCommand(os.Args[2:], os.Stdout, os.Stderr, time.Now))
 			return
+		case "mcp":
+			exitOn(mcpCommand(os.Args[2:], os.Stderr))
+			return
 		case "serve":
 			exitOn(serveCommand(os.Args[2:], os.Stdout, os.Stderr))
 			return
@@ -108,6 +111,7 @@ func usage() {
        rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]
                                  every Application as CSV or JSON, or next steps and
                                  close dates as an .ics; stdout unless --out names a file
+       rolecall mcp [--dir PATH] serve the Workspace to an MCP client over stdio
        rolecall serve [--dir PATH] [--no-open]
                                  open the Workspace in your browser, on this machine
                                  only; --no-open just prints the link

@@ -1,0 +1,66 @@
+package mcp
+
+import (
+	"context"
+	"fmt"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// Tools is the table of tools `rolecall mcp` serves, one row per tool, each built with
+// NewTool and calling s. A task appends its own rows and never edits another's.
+func Tools(s *store.Store) []Tool {
+	return []Tool{}
+}
+
+// Tool is one row of the table.
+type Tool struct {
+	add func(*sdk.Server)
+}
+
+// NewTool builds a row. The input and output schemas come from In and Out (a field's
+// `jsonschema` tag is its description), and arguments that do not fit In are refused as
+// `invalid` before run is called. An error from run reaches the client as one of the codes
+// in errors.go; return an *Error to choose the code and words.
+func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
+	annotations := effect.annotations()
+	return Tool{add: func(server *sdk.Server) {
+		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
+		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
+			out, err := run(ctx, in)
+			if err != nil {
+				return nil, out, toError(err)
+			}
+			return nil, out, nil
+		})
+	}}
+}
+
+// Effect is what calling a tool does to the Workspace. A client reads it from the tool's
+// annotations, and asks the Owner before a Destructive one.
+type Effect int
+
+const (
+	// ReadOnly changes nothing.
+	ReadOnly Effect = iota + 1
+	// Additive writes something new and replaces nothing.
+	Additive
+	// Idempotent writes only agent-owned files, and a repeat call gives the same result.
+	Idempotent
+	// Destructive appends a Status or dismisses an Application.
+	Destructive
+)
+
+func (e Effect) annotations() *sdk.ToolAnnotations {
+	// MCP reads an absent destructiveHint as true, so a safe write has to say false.
+	destructive := e == Destructive
+	switch e {
+	case ReadOnly:
+		return &sdk.ToolAnnotations{ReadOnlyHint: true}
+	case Additive, Idempotent, Destructive:
+		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive}
+	}
+	panic(fmt.Sprintf("mcp: unknown Effect %d", e))
+}
