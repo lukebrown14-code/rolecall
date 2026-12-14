@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 # The Desktop app is Go and HTMX, served first in the browser
 
