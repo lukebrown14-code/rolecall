@@ -35,9 +35,13 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	s, err := openWorkspace(home, *dir)
+	s, cfg, err := openWorkspaceConfig(home, *dir)
 	if err != nil {
 		return err
 	}
-	return mcp.NewServer(version, mcp.Tools(s)).Run(context.Background(), &sdk.StdioTransport{})
+	// The writing rules come from the Plugin, located as config.Load does; the store
+	// serves every read of the Workspace.
+	server := mcp.NewServer(version, mcp.Tools(s))
+	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
+	return server.Run(context.Background(), &sdk.StdioTransport{})
 }

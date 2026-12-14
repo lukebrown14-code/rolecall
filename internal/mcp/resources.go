@@ -1,0 +1,181 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// The resource URIs of docs/mcp.md → Resources.
+const (
+	profileURI      = "rolecall://profile"
+	formAnswersURI  = "rolecall://profile/form-answers"
+	writingRulesURI = "rolecall://writing-rules"
+	settingsURI     = "rolecall://settings"
+)
+
+// Resource is one row of the resources table, built with NewResource and registered on a
+// server by AddResources.
+type Resource struct {
+	add func(*sdk.Server)
+}
+
+// NewResource builds a row. read returns the resource's text; an error reaches the client
+// as a protocol error whose message names paths, never file contents.
+func NewResource(uri, name, description, mimeType string, read func(context.Context) (string, error)) Resource {
+	return Resource{add: func(server *sdk.Server) {
+		server.AddResource(&sdk.Resource{URI: uri, Name: name, Description: description, MIMEType: mimeType},
+			func(ctx context.Context, _ *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+				text, err := read(ctx)
+				if err != nil {
+					return nil, err
+				}
+				return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: uri, MIMEType: mimeType, Text: text}}}, nil
+			})
+	}}
+}
+
+// Resources is the table of resources `rolecall mcp` serves (docs/mcp.md → Resources).
+// plugin is the resolved Plugin path (config.Config.Plugin); the writing rules come from
+// it and are an error when it is not installed. Every read re-reads the files.
+func Resources(s *store.Store, plugin string) []Resource {
+	return []Resource{
+		NewResource(profileURI, "profile", "The Profile files, read-only", "application/json", func(context.Context) (string, error) {
+			return profileText(s)
+		}),
+		NewResource(formAnswersURI, "form-answers", "profile/form-answers.yml", "text/yaml", func(context.Context) (string, error) {
+			return formAnswersText(s)
+		}),
+		NewResource(writingRulesURI, "writing-rules", "The Plugin's writing rules", "text/markdown", func(context.Context) (string, error) {
+			return writingRulesText(plugin)
+		}),
+		NewResource(settingsURI, "settings", "Tracks, Search area and Search rules from workspace.json", "application/json", func(context.Context) (string, error) {
+			return settingsText(s)
+		}),
+	}
+}
+
+// AddResources registers a resources table on a server built by NewServer.
+func AddResources(server *sdk.Server, resources []Resource) {
+	for _, r := range resources {
+		r.add(server)
+	}
+}
+
+// profileFileResource is one Profile file as a resource.
+type profileFileResource struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+type profileResource struct {
+	Files []profileFileResource `json:"files"`
+}
+
+// profileText is rolecall://profile: the Profile files, read-only.
+func profileText(s *store.Store) (string, error) {
+	files, err := s.ProfileFiles()
+	if err != nil {
+		return "", toError(err)
+	}
+	out := profileResource{Files: []profileFileResource{}}
+	for _, f := range files {
+		out.Files = append(out.Files, profileFileResource{Path: filepath.ToSlash(f.Path), Text: f.Body})
+	}
+	return marshal(out)
+}
+
+// formAnswersText is rolecall://profile/form-answers: profile/form-answers.yml.
+func formAnswersText(s *store.Store) (string, error) {
+	text, err := s.ProfileFileText("form-answers.yml")
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", &Error{Code: NotFound, Path: "profile/form-answers.yml", Reason: reasonMissing}
+	}
+	if err != nil {
+		return "", toError(err)
+	}
+	return text, nil
+}
+
+// writingRulesText is rolecall://writing-rules: the Plugin's writing rules. The Plugin is
+// located as internal/config does; an absent Plugin or file is a clear error.
+func writingRulesText(plugin string) (string, error) {
+	if plugin == "" {
+		return "", &Error{Code: NotFound, Path: "plugin/writing-rules.md", Reason: "the Plugin is not installed"}
+	}
+	path := filepath.Join(plugin, "writing-rules.md")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", &Error{Code: NotFound, Path: path, Reason: reasonMissing}
+	}
+	if err != nil {
+		return "", &Error{Code: ExternalFailed, Path: path, Reason: reasonUnreadable}
+	}
+	return string(b), nil
+}
+
+type searchAreaResource struct {
+	Places []string `json:"places"`
+	Remote string   `json:"remote,omitempty"`
+}
+
+type searchRulesResource struct {
+	MaxPostingAgeDays  int               `json:"max_posting_age_days,omitempty"`
+	ExpiryWarningDays  int               `json:"expiry_warning_days,omitempty"`
+	AmbiguousAgeLabels map[string]string `json:"ambiguous_age_labels,omitempty"`
+	MaxApplicants      map[string]int    `json:"max_applicants,omitempty"`
+	MaxContractMonths  int               `json:"max_contract_months,omitempty"`
+}
+
+type settingsResource struct {
+	Tracks      []string            `json:"tracks"`
+	SearchArea  searchAreaResource  `json:"search_area"`
+	SearchRules searchRulesResource `json:"search_rules"`
+}
+
+// settingsText is rolecall://settings: Tracks, Search area and Search rules from
+// workspace.json. An unreadable workspace.json is a malformed error naming the file.
+func settingsText(s *store.Store) (string, error) {
+	ws, err := s.Settings()
+	if err != nil {
+		return "", toError(err)
+	}
+	if ws.Err != nil {
+		return "", &Error{Code: Malformed, Path: ws.Path, Reason: "cannot be read"}
+	}
+	tracks := ws.Tracks
+	if tracks == nil {
+		tracks = []string{}
+	}
+	out := settingsResource{
+		Tracks: tracks,
+		SearchArea: searchAreaResource{
+			Places: ws.Places,
+			Remote: ws.Remote,
+		},
+		SearchRules: searchRulesResource{
+			MaxPostingAgeDays:  ws.Rules.MaxPostingAgeDays,
+			ExpiryWarningDays:  ws.Rules.ExpiryWarningDays,
+			AmbiguousAgeLabels: ws.Rules.AmbiguousAgeLabels,
+			MaxApplicants:      ws.Rules.MaxApplicants,
+			MaxContractMonths:  ws.Rules.MaxContractMonths,
+		},
+	}
+	return marshal(out)
+}
+
+// marshal encodes a resource body, reporting a failure as external_failed.
+func marshal(v any) (string, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "", &Error{Code: ExternalFailed, Reason: "the resource could not be encoded"}
+	}
+	return string(b), nil
+}
