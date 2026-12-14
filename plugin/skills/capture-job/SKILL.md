@@ -83,7 +83,8 @@ Send:
 - When the ad or its page says them: `posted` (`YYYY-MM-DD`), `posted_label` (the age exactly
   as shown, `14d ago`), `applicants`; `source` (the Source registry name it was found on) and
   `search_query` (the search that found it).
-- The ad's facts, only as stated: `employment_type` (`permanent`, `contract`, `fixed-term`,
+- The ad's facts, only as stated: `location` (where the role is, as the ad says it, such as
+  `Melbourne, VIC`), `work_arrangement` (`on-site`, `hybrid`, `remote`), `employment_type` (`permanent`, `contract`, `fixed-term`,
   `casual`, `part-time`), `term_months`, `extension` (`yes`, `no`, `possible`), `sponsorship`
   (`offered`, `not-offered`, `unknown`), `pay_min`, `pay_max`, `pay_unit` (`hour`, `day`,
   `week`, `month`, `year`) and `currency`. Write the figure and unit the ad gives; do not

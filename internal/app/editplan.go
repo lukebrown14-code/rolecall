@@ -46,7 +46,7 @@ const (
 )
 
 // factKeys are the fields written as plain meta.yml scalars.
-var factKeys = []FieldKey{KeySource, KeyRecruiter, KeyEmploymentType, KeyTermMonths, KeyExtension, KeySponsorship,
+var factKeys = []FieldKey{KeyLocation, KeyWorkArrangement, KeySource, KeyRecruiter, KeyEmploymentType, KeyTermMonths, KeyExtension, KeySponsorship,
 	KeyPayMin, KeyPayMax, KeyPayUnit, KeyCurrency, KeySalaryExpected, KeySalaryBasis, KeySalaryStatedAs, KeyJDCompleteness}
 
 // DesktopEditFields are the Desktop app's Edit fields, filled from a: EditFields without
@@ -54,6 +54,11 @@ var factKeys = []FieldKey{KeySource, KeyRecruiter, KeyEmploymentType, KeyTermMon
 // salary answer.
 func DesktopEditFields(a store.Application, tracks []string, now func() time.Time) []Field {
 	fields := slices.DeleteFunc(EditFields(a, tracks, now), func(f Field) bool { return f.Group == fieldGroupContact })
+	// Where and how it is worked sit with the role, after its last field, as the design has them.
+	role := slices.IndexFunc(fields, func(f Field) bool { return f.Key == KeyResumeOnly }) + 1
+	where, how := locationField(a.Location), workArrangementField(a.WorkArrangement)
+	where.Group, how.Group = fieldGroupRole, fieldGroupRole
+	fields = slices.Insert(fields, role, where, how)
 	text := func(k FieldKey, group, label, value, placeholder string) Field {
 		f := Field{Key: k, Group: group, Label: label, Value: value, Placeholder: placeholder}
 		f.Validate = factRule(k)

@@ -45,6 +45,15 @@
     {"line": "currency: usd", "valid": false},
     {"line": "pay_unit: hour", "valid": true},
     {"line": "pay_unit: fortnight", "valid": false},
+    {"line": "work_arrangement: on-site", "valid": true},
+    {"line": "work_arrangement: hybrid", "valid": true},
+    {"line": "work_arrangement: remote", "valid": true},
+    {"line": "work_arrangement:", "valid": true},
+    {"line": "work_arrangement: onsite", "valid": false},
+    {"line": "work_arrangement: Remote", "valid": false},
+    {"line": "location: Melbourne, VIC", "valid": true},
+    {"line": "location: \"Sydney, NSW\" # note", "valid": true},
+    {"line": "location:", "valid": true},
     {"line": "employment_type: contract", "valid": true},
     {"line": "employment_type: Contract", "valid": false},
     {"line": "listing_checked: 2026-11-01", "valid": true},
@@ -89,6 +98,7 @@
     {"url": "", "key": "", "search": false}
   ],
   "enums": {
+    "work_arrangement": ["on-site", "hybrid", "remote"],
     "employment_type": ["permanent", "contract", "fixed-term", "casual", "part-time"],
     "extension": ["yes", "no", "possible"],
     "sponsorship": ["offered", "not-offered", "unknown"],

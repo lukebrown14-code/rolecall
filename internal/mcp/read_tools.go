@@ -173,6 +173,8 @@ type applicationMeta struct {
 	PostedLabel     string       `json:"posted_label,omitempty"`
 	Applicants      *int         `json:"applicants,omitempty"`
 	Source          string       `json:"source,omitempty"`
+	Location        string       `json:"location,omitempty"`
+	WorkArrangement string       `json:"work_arrangement,omitempty"`
 	Recruiter       string       `json:"recruiter,omitempty"`
 	EmploymentType  string       `json:"employment_type,omitempty"`
 	TermMonths      *int         `json:"term_months,omitempty"`
@@ -282,7 +284,8 @@ func metaOf(a store.Application) applicationMeta {
 		Schema: a.Schema, Title: a.Title, Company: a.Company, Track: a.Track,
 		URL: a.URL, AggregatorURL: a.AggregatorURL, Closes: a.Closes, Fit: a.Fit, ResumeOnly: a.ResumeOnly,
 		Posted: a.Posted, PostedLabel: a.PostedLabel, Applicants: a.Applicants,
-		Source: a.Source, Recruiter: a.Recruiter, EmploymentType: a.EmploymentType,
+		Source: a.Source, Location: a.Location, WorkArrangement: a.WorkArrangement,
+		Recruiter: a.Recruiter, EmploymentType: a.EmploymentType,
 		TermMonths: a.TermMonths, Extension: a.Extension, Sponsorship: a.Sponsorship,
 		PayMin: a.PayMin, PayMax: a.PayMax, PayUnit: a.PayUnit, Currency: a.Currency,
 		ClosesUnclear: a.ClosesUnclear, JDCompleteness: a.JDCompleteness,

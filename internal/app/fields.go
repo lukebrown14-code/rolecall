@@ -41,6 +41,13 @@ const (
 	KeyCloseReason  FieldKey = "close_reason"
 )
 
+// The desktop Add and Edit fields for where the role is and how it is worked
+// (SCHEMA.md → location, work_arrangement).
+const (
+	KeyLocation        FieldKey = "location"
+	KeyWorkArrangement FieldKey = "work_arrangement"
+)
+
 // The fields' labels. The next step's and the first contact's sit under their group's
 // heading, so they need not repeat it: "Their role" is never read as the job's.
 const (
@@ -57,6 +64,9 @@ const (
 	LabelContactRole  = "Their role"
 	LabelContactReach = "Email/link"
 	LabelCloseReason  = "Reason"
+	// The Desktop app's extra fields, worded as the design words them.
+	LabelLocation        = "Location"
+	LabelWorkArrangement = "Work arrangement"
 )
 
 // The Edit form's groups, named as the card's sections they edit. An Application's contacts
@@ -129,6 +139,43 @@ func CheckRequired(label, value string) error {
 
 // FitUnassessed is a Fit not yet assessed, as it reads on screen.
 const FitUnassessed = "not assessed"
+
+// WorkArrangementUnknown is a work arrangement not recorded, as it reads on screen.
+const WorkArrangementUnknown = "not recorded"
+
+// WorkArrangementLabel is a work arrangement as the Desktop app words it, or "" for none.
+func WorkArrangementLabel(v string) string {
+	switch v {
+	case store.WorkOnSite:
+		return "On-site"
+	case store.WorkHybrid:
+		return "Hybrid"
+	case store.WorkRemote:
+		return "Remote"
+	}
+	return ""
+}
+
+// locationField and workArrangementField are the two fields the Desktop app's Add and Edit
+// share. Both are optional: an empty one writes no key.
+func locationField(value string) Field {
+	return Field{Key: KeyLocation, Label: LabelLocation, Value: value, Placeholder: "e.g. Melbourne, VIC"}
+}
+
+func workArrangementField(value string) Field {
+	f := Field{Key: KeyWorkArrangement, Label: LabelWorkArrangement, Kind: KindChoice, Value: value,
+		Choices: []FieldChoice{{Value: "", Label: WorkArrangementUnknown}}}
+	for _, v := range store.WorkArrangements {
+		f.Choices = append(f.Choices, FieldChoice{Value: v, Label: WorkArrangementLabel(v)})
+	}
+	return f
+}
+
+// DesktopAddFields are the Desktop app's Add fields: AddFields, then the location and work
+// arrangement of the design. The TUI's Add keeps AddFields.
+func DesktopAddFields(tracks []string, now func() time.Time) []Field {
+	return append(AddFields(tracks, now), locationField(""), workArrangementField(""))
+}
 
 // AddFields are the Add form's fields. With no Tracks yet, as in a fresh Workspace, the
 // Track is typed in rather than chosen.
@@ -323,6 +370,9 @@ func fieldCloseReasonChoices(saved string) []FieldChoice {
 // FormAnswers are an Add or Edit form's answers, with dates as meta.yml holds them.
 type FormAnswers struct {
 	Title, Company, Track, URL, Closes, Fit, ResumeOnly string
+	// Location and WorkArrangement are the Desktop app's two extra fields; "" on a form
+	// without them.
+	Location, WorkArrangement string
 	// The Edit form's next step and first contact.
 	NextAt, NextWhat, ContactName, ContactRole, ContactReach string
 	CloseReason                                              string
@@ -336,13 +386,15 @@ func ReadAnswers(value func(FieldKey) string, now time.Time) FormAnswers {
 		Closes: normaliseFieldDate(value(KeyCloses), now), Fit: value(KeyFit), ResumeOnly: value(KeyResumeOnly),
 		NextAt: normaliseFieldDateTime(value(KeyNextAt), now), NextWhat: trimmed(KeyNextWhat), ContactName: trimmed(KeyContactName),
 		ContactRole: trimmed(KeyContactRole), ContactReach: trimmed(KeyContactReach),
-		CloseReason: value(KeyCloseReason)}
+		CloseReason: value(KeyCloseReason),
+		Location:    trimmed(KeyLocation), WorkArrangement: value(KeyWorkArrangement)}
 }
 
 // CreateFields are the store's create fields for the Add form's answers.
 func (v FormAnswers) CreateFields() store.CreateFields {
 	return store.CreateFields{Title: strings.TrimSpace(v.Title), Company: strings.TrimSpace(v.Company), Track: strings.TrimSpace(v.Track),
-		URL: strings.TrimSpace(v.URL), Closes: v.Closes, Fit: v.Fit}
+		URL: strings.TrimSpace(v.URL), Closes: v.Closes, Fit: v.Fit,
+		Location: strings.TrimSpace(v.Location), WorkArrangement: v.WorkArrangement}
 }
 
 // EditProblem is a rule of the Edit form that spans fields, as the field and why: a next
