@@ -26,6 +26,9 @@ const (
 	// addFetchPath fetches the ad at the form's URL. It is a token-checked POST like every
 	// other change, so it passes security.go's Origin and page-token checks.
 	addFetchPath = "/leads/add/fetch"
+	// addClosesPath answers the Closes field as it is typed with the date it reads, as
+	// Edit's does (editWhenPath).
+	addClosesPath = "/leads/add/closes"
 
 	// adField is the job-description textarea: the fetched or pasted ad, which becomes
 	// jd.md.
@@ -56,7 +59,7 @@ var addKeys = []core.FieldKey{core.KeyURL, core.KeyTitle, core.KeyCompany, core.
 type addView struct {
 	Action, Fetch string
 	Nonce, From   string
-	URL           field
+	URL           addText
 	Top           []field   // Company and Role title
 	Role          []addPart // Track, Fit and Closing date, in the design's order
 	Ad            field
@@ -64,12 +67,29 @@ type addView struct {
 	FetchErr      string
 	Signals       []string
 	Warning       *addWarning
-	Actions       dialogActions
+	// Draft is set on every redraw that holds the Owner's text (a refusal, a duplicate
+	// warning, a fetch): the typed values come back as the form's defaults, so the browser
+	// cannot tell they were typed, and Escape and Cancel must still ask first.
+	Draft   bool
+	Actions dialogActions
 }
 
-// addPart is one control of the role fieldset: a field or a select, never both.
+// addText is a text input the shared "field" part cannot draw: one that takes the focus
+// when the dialog opens (the URL) or answers as it is typed (Closes, with the date it
+// reads).
+type addText struct {
+	field
+	Focus bool
+	// EchoHref is where the typed date is read back from; Echoed is what it said for the
+	// value drawn. Both empty for a field with no echo.
+	EchoHref, Echoed string
+}
+
+// addPart is one control of the role fieldset: a field, a text input or a select, never
+// more than one.
 type addPart struct {
 	Field  *field
+	Text   *addText
 	Select *selectBox
 }
 
@@ -95,10 +115,12 @@ type addInput struct {
 }
 
 // addAnswer is a successful write: feedback always, and the Leads list re-drawn with the
-// new Lead selected when the dialog was opened from Leads.
+// new Lead selected when the dialog was opened from Leads. From any other screen the
+// feedback links to the Lead on Leads instead (Open, Href).
 type addAnswer struct {
 	Selection *page
 	Feedback  feedback
+	Open      *link
 }
 
 // addRoutes registers the Add dialog: its form (GET), its fetch (POST) and its create
@@ -109,6 +131,7 @@ func (a *app) addRoutes(r router) {
 	r.get(addPath, func(w http.ResponseWriter, req *http.Request) {
 		draw(w, t, "add-lead", a.buildAddView(addInput{}, rand.Text(), a.addOrigin(req.Header.Get("HX-Current-URL"))))
 	})
+	r.get(addClosesPath, a.addCloses)
 	r.post(addFetchPath, func(w http.ResponseWriter, req *http.Request) { a.fetchAdd(w, req, t) })
 	r.post(addPath, func(w http.ResponseWriter, req *http.Request) { a.createAdd(w, req, t, submits) })
 }
@@ -125,17 +148,21 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 			}
 		}
 	}
-	url := addWebField(fieldByKey(fields, core.KeyURL), in.errs[core.KeyURL])
+	// The URL takes the focus unless a refusal or the duplicate warning has a better place
+	// for it: the refused field and the "different role" box ask for it themselves.
+	url := addText{field: addWebField(fieldByKey(fields, core.KeyURL), in.errs[core.KeyURL]),
+		Focus: len(in.errs) == 0 && in.warning == nil}
 	company := addWebField(fieldByKey(fields, core.KeyCompany), in.errs[core.KeyCompany])
 	title := addWebField(fieldByKey(fields, core.KeyTitle), in.errs[core.KeyTitle])
 	view := addView{
 		Action: a.path(addPath), Fetch: a.path(addFetchPath), Nonce: nonce, From: from,
 		URL: url, Top: []field{company, title},
-		Role:    roleParts(fields, in.errs),
+		Role:    a.roleParts(fields, in.errs),
 		Ad:      field{ID: addFieldPrefix + adField, Name: adField, Label: "Job description", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the job ad here"},
 		AdOpen:  strings.TrimSpace(in.ad) != "",
 		Signals: in.signals, Warning: in.warning,
 		FetchErr: in.fetchErr,
+		Draft:    in.typed != nil && addDrafted(fields, a.addFieldsFrom(nil), in.ad),
 	}
 	if in.dialog != "" {
 		view.Actions = dialogActions{Commit: "Add Lead", Error: in.dialog}
@@ -147,7 +174,7 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 
 // roleParts are the role fieldset's controls in the design's order (DESIGN.md's Add):
 // Track, Fit and the closing date.
-func roleParts(fields []core.Field, errs map[core.FieldKey]string) []addPart {
+func (a *app) roleParts(fields []core.Field, errs map[core.FieldKey]string) []addPart {
 	var parts []addPart
 	track := fieldByKey(fields, core.KeyTrack)
 	if track.Choices != nil {
@@ -159,9 +186,37 @@ func roleParts(fields []core.Field, errs map[core.FieldKey]string) []addPart {
 	}
 	fit := addWebSelect(fieldByKey(fields, core.KeyFit), errs[core.KeyFit])
 	parts = append(parts, addPart{Select: &fit})
-	closes := addWebField(fieldByKey(fields, core.KeyCloses), errs[core.KeyCloses])
-	parts = append(parts, addPart{Field: &closes})
+	closesField := fieldByKey(fields, core.KeyCloses)
+	closes := addText{field: addWebField(closesField, errs[core.KeyCloses]), EchoHref: a.path(addClosesPath)}
+	if closesField.Echo != nil {
+		closes.Echoed = closesField.Echo(closesField.Value)
+	}
+	parts = append(parts, addPart{Text: &closes})
 	return parts
+}
+
+// addDrafted reports whether the form holds anything the Owner put there: a value that
+// differs from the fresh form's, or an ad.
+func addDrafted(fields, fresh []core.Field, ad string) bool {
+	if strings.TrimSpace(ad) != "" {
+		return true
+	}
+	for _, f := range fields {
+		if f.Value != fieldByKey(fresh, f.Key).Value {
+			return true
+		}
+	}
+	return false
+}
+
+// addCloses is GET /leads/add/closes?closes=…: the date as understood, drawn under the
+// field as it is typed.
+func (a *app) addCloses(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", htmlType)
+	f := fieldByKey(a.addFieldsFrom(nil), core.KeyCloses)
+	if f.Echo != nil {
+		_, _ = w.Write([]byte(template.HTMLEscapeString(f.Echo(r.URL.Query().Get(string(core.KeyCloses))))))
+	}
 }
 
 // fieldByKey is one of internal/app's fields, or a zero one when it is not there.
@@ -233,6 +288,19 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if err := fieldByKey(fields, core.KeyURL).Check(typed[core.KeyURL]); err != nil {
 		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: map[core.FieldKey]string{core.KeyURL: err.Error()}}, nonce, from))
 		return
+	}
+	// A saved URL warns before any request is made, as internal/ui does; ticking "This is
+	// a different role" fetches it anyway.
+	if r.FormValue(addOverride) == "" {
+		saved, err := a.workspace.FindByURL(strings.TrimSpace(typed[core.KeyURL]))
+		if err != nil {
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, dialog: err.Error()}, nonce, from))
+			return
+		}
+		if len(saved) > 0 {
+			draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, warning: a.addWarningFor(saved)}, nonce, from))
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), addFetchLimit)
 	defer cancel()
@@ -383,10 +451,14 @@ func addDisplay(create store.CreateFields) string {
 }
 
 // answerAdd writes a successful save: the feedback, and, when the dialog was opened from
-// Leads, the queue and record re-drawn with the new Lead selected.
+// Leads, the queue and record re-drawn with the new Lead selected; from any other screen
+// the feedback links to the Lead on Leads.
 func (a *app) answerAdd(w http.ResponseWriter, t *template.Template, answer addAnswer, from, folder string) {
 	if addFromScreen(from) == leadsScreen.Path && folder != "" {
 		answer.Selection = a.addSelection(folder, from)
+	}
+	if answer.Selection == nil && folder != "" {
+		answer.Open = &link{Label: "Open on Leads", Href: a.path(leadsScreen.Path) + "?app=" + url.QueryEscape(a.id(folder))}
 	}
 	draw(w, t, "add-answer", answer)
 }
