@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -20,7 +21,7 @@ type rowCache struct {
 
 	tracks   []string // filterTracks
 	tracksOK bool
-	lower    []string                 // each Application's searchText, lower-cased, by index in apps
+	index    *app.Index               // apps indexed for app's queries
 	gaps     map[int][]store.GapCount // Stats' gaps from fit.md, by Track filter (statsCommonGaps)
 	rows     map[rowKey][]store.Application
 	totals   map[rowKey]int
@@ -129,31 +130,55 @@ func (m model) memoTotal(k rowKey, count func() int) int {
 	return n
 }
 
-// matcher is the Track and text filters as one test of the i-th Application, with the
-// Track resolved and the needle lower-cased once rather than per row.
-func (m model) matcher() func(i int, a store.Application) bool {
-	track, on := m.selectedTrack()
-	needle := strings.ToLower(m.text)
-	var lower []string
-	if c := m.cache(); c != nil {
-		if c.lower == nil {
-			c.lower = make([]string, len(m.apps))
-			for i, a := range m.apps {
-				c.lower[i] = strings.ToLower(m.searchText(a))
-			}
-		}
-		lower = c.lower
-	}
-	return func(i int, a store.Application) bool {
-		if on && a.Track != track {
-			return false
-		}
-		if needle == "" {
-			return true
-		}
-		if lower != nil {
-			return strings.Contains(lower[i], needle)
-		}
-		return strings.Contains(strings.ToLower(m.searchText(a)), needle)
-	}
+// env is what app's list rules read from the model besides the Applications.
+func (m model) env() app.Env {
+	return app.Env{Root: m.store.Root(), Rules: m.rules, Now: m.now(), FollowUpDays: m.followUpDays}
 }
+
+// filters is the Owner's Track and text filters and Leads sort as an app.Query.
+func (m model) filters() app.Query {
+	q := app.Query{Search: m.text, Env: m.env()}
+	if t, ok := m.selectedTrack(); ok {
+		q.Track = app.OnTrack(t)
+	}
+	if m.leadsNewest {
+		q.Sort = app.SortNewest
+	}
+	return q
+}
+
+// query is filters for one view of a screen.
+func (m model) query(screen int, table string) app.Query {
+	q := m.filters()
+	q.Screen, q.View = app.Screen(screenDefs[screen].name), app.View(table)
+	return q
+}
+
+// index is the Applications indexed for app, once per Workspace state.
+func (m model) index() *app.Index {
+	c := m.cache()
+	if c == nil {
+		return app.NewIndex(m.apps)
+	}
+	if c.index == nil {
+		c.index = app.NewIndex(m.apps)
+	}
+	return c.index
+}
+
+// deadlineGroup is a Deadlines section.
+type deadlineGroup = app.DeadlineGroup
+
+const (
+	deadlineLive    = app.DeadlineLive
+	deadlinePast    = app.DeadlinePast
+	deadlineUnclear = app.DeadlineUnclear
+)
+
+// deadlineGroupOf is app.DeadlineGroupOf under the model's Search rules and clock.
+func (m model) deadlineGroupOf(a store.Application) (deadlineGroup, bool) {
+	return app.DeadlineGroupOf(a, m.rules, m.now())
+}
+
+// beforeApplied reports whether a table holds Applications not yet sent: Leads and Draft.
+func beforeApplied(table string) bool { return app.BeforeApplied(app.View(table)) }

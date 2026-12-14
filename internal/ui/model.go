@@ -6,22 +6,19 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
-	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // allView is the Pipeline screen's first view: every Application past Draft, one
 // section per table in appliedGroups order.
-const allView = "All"
-
-var appliedGroups = []string{tableApplied, tableInterviewing, tableOffer, tableClosed}
+const allView = string(app.ViewAll)
 
 // defaultFollowUpDays applies when the Owner configures none.
 const defaultFollowUpDays = 14
@@ -180,121 +177,45 @@ func (m model) rows() []store.Application {
 	return m.rowsOf(m.screen, m.views()[m.table])
 }
 
-// rowsOf lists one view of a screen. All groups the Pipeline screen's tables in
-// appliedGroups order; Leads and Draft put expired close dates last. The rows are derived
-// once per model state (rowCache); callers must not change them in place.
+// rowsOf lists one view of a screen, as app orders it. The rows are derived once per
+// model state (rowCache); callers must not change them in place.
 func (m model) rowsOf(screen int, table string) []store.Application {
 	return m.memoRows(rowKey{screen: screen, table: table, track: m.track}, func() []store.Application {
 		return m.deriveRows(screen, table)
 	})
 }
 
-// deriveRows is rowsOf without the cache.
+// deriveRows is rowsOf without the cache. All is put together from the cached rows of
+// its parts.
 func (m model) deriveRows(screen int, table string) []store.Application {
-	if table == allView {
+	if parts := app.Parts(app.View(table)); parts != nil {
 		var out []store.Application
-		for _, g := range appliedGroups {
-			out = append(out, m.rowsOf(screen, g)...)
+		for _, v := range parts {
+			out = append(out, m.rowsOf(screen, string(v))...)
 		}
 		return out
 	}
 	if table == tableDeadlines {
 		return m.deadlineRows(true)
 	}
-	var out []store.Application
-	match := m.matcher()
-	for i, a := range m.apps {
-		s, t := appLocation(a)
-		if s == screenDefs[screen].name && t == table && match(i, a) {
-			out = append(out, a)
-		}
-	}
-	if table == tableLeads && m.leadsNewest {
-		sortNewest(out)
-		return out
-	}
-	m.order().sort(out, table)
-	if beforeApplied(table) {
-		var live, old []store.Application
-		for _, a := range out {
-			if m.expired(a) {
-				old = append(old, a)
-			} else {
-				live = append(live, a)
-			}
-		}
-		out = append(live, old...)
-	}
-	return out
+	return m.index().Rows(m.query(screen, table))
 }
 
-// deadlineRows is the Deadlines view: every Lead and Draft with a deadline still to
-// come (a close date, or a Lead's ad within expiry_warning_days of max_posting_age_days),
-// soonest first; then those whose close date has passed; then those whose ad left the
-// close date unclear. filter applies the Track and text filters.
+// deadlineRows is the Deadlines view. filter applies the Track and text filters.
 func (m model) deadlineRows(filter bool) []store.Application {
 	k := rowKey{screen: -1, table: tableDeadlines, track: m.track, all: !filter}
 	if !filter {
 		k.track = 0
 	}
-	return m.memoRows(k, func() []store.Application { return m.deriveDeadlineRows(filter) })
-}
-
-// deriveDeadlineRows is deadlineRows without the cache.
-func (m model) deriveDeadlineRows(filter bool) []store.Application {
-	groups := map[deadlineGroup][]store.Application{}
-	match := m.matcher()
-	for i, a := range m.apps {
-		if a.Malformed != nil || !beforeApplied(tableOf(a)) || (filter && !match(i, a)) {
-			continue
+	return m.memoRows(k, func() []store.Application {
+		q := m.filters()
+		q.Screen, q.View = app.Drafts, app.ViewDeadlines
+		if !filter {
+			q.Track, q.Search = app.TrackFilter{}, ""
 		}
-		if g, ok := m.deadlineGroupOf(a); ok {
-			groups[g] = append(groups[g], a)
-		}
-	}
-	var out []store.Application
-	for _, g := range []deadlineGroup{deadlineLive, deadlinePast, deadlineUnclear} {
-		m.order().sort(groups[g], tableDraft)
-		out = append(out, groups[g]...)
-	}
-	return out
+		return m.index().Rows(q)
+	})
 }
-
-// deadlineGroup is a Deadlines section.
-type deadlineGroup int
-
-const (
-	deadlineLive    deadlineGroup = iota // a deadline still to come
-	deadlinePast                         // the close date has passed: Expired
-	deadlineUnclear                      // the ad left the close date unclear
-)
-
-// deadlineGroupOf is the Deadlines section a Lead or Draft belongs in, and whether it
-// belongs in Deadlines at all. A Lead nearing max_posting_age_days is in it as soon as
-// its row warns "expires in N days"; one already past the age limit with no close date
-// is not, as it has no date left to meet.
-func (m model) deadlineGroupOf(a store.Application) (deadlineGroup, bool) {
-	hasCloses := schedule.HasCloses(a)
-	expiring := m.postingExpiring(a)
-	switch {
-	case m.expired(a):
-		return deadlinePast, hasCloses
-	case hasCloses || expiring:
-		return deadlineLive, true
-	case a.ClosesUnclear:
-		return deadlineUnclear, true
-	}
-	return 0, false
-}
-
-// postingExpiring reports a Lead whose ad is within expiry_warning_days of
-// max_posting_age_days and not yet at it: the rows that read "expires in N days".
-func (m model) postingExpiring(a store.Application) bool {
-	return schedule.PostingExpiring(a, m.rules, m.now())
-}
-
-// beforeApplied reports whether a table holds Applications not yet sent: Leads and Draft.
-func beforeApplied(table string) bool { return table == tableLeads || table == tableDraft }
 
 func (m model) count(screen int, table string) int { return len(m.rowsOf(screen, table)) }
 
@@ -302,32 +223,14 @@ func (m model) count(screen int, table string) int { return len(m.rowsOf(screen,
 // header and tab counts stay totals; the scope line shows the filtered number beside them.
 func (m model) totalCount(screen int, table string) int {
 	return m.memoTotal(rowKey{screen: screen, table: table, total: true}, func() int {
-		if table == allView {
-			n := 0
-			for _, g := range appliedGroups {
-				n += m.totalCount(screen, g)
-			}
-			return n
-		}
-		if table == tableDeadlines {
-			return len(m.deadlineRows(false))
-		}
-		n := 0
-		for _, a := range m.apps {
-			s, t := appLocation(a)
-			if s == screenDefs[screen].name && t == table {
-				n++
-			}
-		}
-		return n
+		q := m.query(screen, table)
+		q.Track, q.Search = app.TrackFilter{}, ""
+		return m.index().Count(q)
 	})
 }
 
 // matches reports whether a passes the Track and text filters.
-func (m model) matches(a store.Application) bool {
-	track, on := m.selectedTrack()
-	return (!on || a.Track == track) && strings.Contains(strings.ToLower(m.searchText(a)), strings.ToLower(m.text))
-}
+func (m model) matches(a store.Application) bool { return m.filters().Matches(a) }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.markView()
 	next, cmd := m.update(msg)

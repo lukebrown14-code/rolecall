@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -218,10 +219,7 @@ func tableOf(a store.Application) string { _, t := appLocation(a); return t }
 // expired is a Lead or Draft whose deadline has passed: its close date, or a Lead's ad
 // past max_posting_age_days (the row reads "past the age limit").
 func (m model) expired(a store.Application) bool {
-	if !beforeApplied(tableOf(a)) {
-		return false
-	}
-	return schedule.Passed(a, m.rules, m.now())
+	return app.Expired(a, m.rules, m.now())
 }
 
 // scroll fills h lines with blocks, keeping block cur in view. "↑/↓ n more" appear only
