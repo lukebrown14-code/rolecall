@@ -188,32 +188,34 @@ func decodeSources(raw json.RawMessage) []Source {
 // "linkedin 100, seek 50" and ambiguous_age_labels "1mo ago = discard, 4w ago = keep".
 // Every other key keeps its value and place; a refused value writes nothing.
 func (s *Store) SetSearchRule(key, text string) error {
-	text = strings.TrimSpace(text)
-	var value json.RawMessage
-	if text != "" {
-		var err error
-		if value, err = ruleValue(key, text); err != nil {
+	return s.exclusively(func(s *Store) error {
+		text = strings.TrimSpace(text)
+		var value json.RawMessage
+		if text != "" {
+			var err error
+			if value, err = ruleValue(key, text); err != nil {
+				return err
+			}
+		} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
+			return fmt.Errorf("unknown Search rule %q", key)
+		}
+		w, err := readWorkspace(s.root)
+		if err != nil {
 			return err
 		}
-	} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
-		return fmt.Errorf("unknown Search rule %q", key)
-	}
-	w, err := readWorkspace(s.root)
-	if err != nil {
-		return err
-	}
-	if w.ParseErr != nil {
-		return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
-	}
-	obj := []byte("{}")
-	if raw, ok := w.Values["search_rules"]; ok {
-		obj = raw
-	}
-	next, err := setObjectKey(obj, key, value)
-	if err != nil {
-		return fmt.Errorf("search_rules: %w", err)
-	}
-	return s.setWorkspaceKey("search_rules", next)
+		if w.ParseErr != nil {
+			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
+		}
+		obj := []byte("{}")
+		if raw, ok := w.Values["search_rules"]; ok {
+			obj = raw
+		}
+		next, err := setObjectKey(obj, key, value)
+		if err != nil {
+			return fmt.Errorf("search_rules: %w", err)
+		}
+		return s.setWorkspaceKey("search_rules", next)
+	})
 }
 
 // ruleValue is the JSON a Search rule's typed text stands for, or why it is refused.
@@ -469,39 +471,41 @@ func (s *Store) SetSourcesRaw(raw json.RawMessage) error {
 // changeSources rewrites sources as a list through change. The list form keeps every
 // entry as written; the legacy object becomes one api entry per platform.
 func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage, error)) error {
-	w, err := readWorkspace(s.root)
-	if err != nil {
-		return err
-	}
-	if w.ParseErr != nil {
-		return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
-	}
-	raw := w.Values["sources"]
-	var list []json.RawMessage
-	if raw != nil && json.Unmarshal(raw, &list) != nil {
-		if _, _, err := orderedObject(raw); err != nil {
-			return fmt.Errorf("%s: sources is neither a list nor an object", w.Path)
+	return s.exclusively(func(s *Store) error {
+		w, err := readWorkspace(s.root)
+		if err != nil {
+			return err
 		}
-		for _, src := range decodeSources(raw) {
-			item, err := json.Marshal(src)
-			if err != nil {
-				return err
+		if w.ParseErr != nil {
+			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
+		}
+		raw := w.Values["sources"]
+		var list []json.RawMessage
+		if raw != nil && json.Unmarshal(raw, &list) != nil {
+			if _, _, err := orderedObject(raw); err != nil {
+				return fmt.Errorf("%s: sources is neither a list nor an object", w.Path)
 			}
-			list = append(list, item)
+			for _, src := range decodeSources(raw) {
+				item, err := json.Marshal(src)
+				if err != nil {
+					return err
+				}
+				list = append(list, item)
+			}
 		}
-	}
-	list, err = change(list)
-	if err != nil {
-		return err
-	}
-	if list == nil {
-		list = []json.RawMessage{}
-	}
-	value, err := json.Marshal(list)
-	if err != nil {
-		return err
-	}
-	return s.setWorkspaceKey("sources", value)
+		list, err = change(list)
+		if err != nil {
+			return err
+		}
+		if list == nil {
+			list = []json.RawMessage{}
+		}
+		value, err := json.Marshal(list)
+		if err != nil {
+			return err
+		}
+		return s.setWorkspaceKey("sources", value)
+	})
 }
 
 // setObjectKey sets key in a JSON object, keeping the other keys and their order; a nil

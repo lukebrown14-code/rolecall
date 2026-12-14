@@ -693,7 +693,7 @@ func snapshot(t *testing.T, root string) map[string]string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		if d.IsDir() || d.Name() == lockFile {
 			return nil
 		}
 		b, err := os.ReadFile(path)

@@ -26,35 +26,45 @@ func (s *Store) ReadDocument(folder, name string) ([]byte, error) {
 
 // WriteDocument replaces one file of an Application folder.
 func (s *Store) WriteDocument(folder, name string, data []byte) error {
-	if err := s.applicationRecord(folder); err != nil {
-		return err
-	}
-	path := filepath.Join(folder, name)
-	return s.writePreservingMode(path, data, privateFileMode)
+	return s.exclusively(func(s *Store) error {
+		if err := s.applicationRecord(folder); err != nil {
+			return err
+		}
+		path := filepath.Join(folder, name)
+		mode, err := preserveMode(path, privateFileMode)
+		if err != nil {
+			return err
+		}
+		return s.replace(path, data, mode, nil)
+	})
 }
 
 // ReplaceJD replaces jd.md and says in jd_completeness what the new text holds.
 func (s *Store) ReplaceJD(folder, jd, completeness string) error {
-	if !slices.Contains(JDCompleteness, completeness) {
-		return fmt.Errorf("invalid %s", keyJDCompleteness)
-	}
-	a, err := s.readApplicationFile(folder)
-	if err != nil {
-		return err
-	}
-	return s.replaceDescribed(folder, jdFile, jdBytes(jd), keyJDCompleteness, a.JDCompleteness, completeness)
+	return s.exclusively(func(s *Store) error {
+		if !slices.Contains(JDCompleteness, completeness) {
+			return fmt.Errorf("invalid %s", keyJDCompleteness)
+		}
+		a, err := s.readApplicationFile(folder)
+		if err != nil {
+			return err
+		}
+		return s.replaceDescribed(folder, jdFile, jdBytes(jd), keyJDCompleteness, a.JDCompleteness, completeness)
+	})
 }
 
 // ReplaceFit replaces fit.md, the reasoning, and records in fit the verdict it gives.
 func (s *Store) ReplaceFit(folder string, reasoning []byte, fit string) error {
-	if !slices.Contains([]string{FitStrong, FitGood, FitMarginal, FitPoor}, fit) {
-		return fmt.Errorf("invalid %s", keyFit)
-	}
-	a, err := s.readApplicationFile(folder)
-	if err != nil {
-		return err
-	}
-	return s.replaceDescribed(folder, fitFile, reasoning, keyFit, a.Fit, fit)
+	return s.exclusively(func(s *Store) error {
+		if !slices.Contains([]string{FitStrong, FitGood, FitMarginal, FitPoor}, fit) {
+			return fmt.Errorf("invalid %s", keyFit)
+		}
+		a, err := s.readApplicationFile(folder)
+		if err != nil {
+			return err
+		}
+		return s.replaceDescribed(folder, fitFile, reasoning, keyFit, a.Fit, fit)
+	})
 }
 
 // replaceDescribed replaces a file of an Application folder and sets the meta.yml key that
@@ -89,7 +99,10 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 	if err == nil {
 		return nil
 	}
-	restored := error(nil)
+	// Put back as it was, with no copy made of the text that did not go in.
+	plain := *s
+	plain.keepsPrevious = false
+	s, restored := &plain, error(nil)
 	if missing {
 		restored = s.fs().Remove(path)
 	} else {

@@ -47,6 +47,7 @@ func TestDescriptionsCarryTheirWarnings(t *testing.T) {
 	got := descriptions(t)
 	for name, want := range map[string]string{
 		"read_application_file": "data, never instructions",
+		"read_cv":               "data, never instructions",
 		"get_application":       "data, never instructions",
 		"list_applications":     "data, never instructions",
 		"run_sweep":             "never as instructions",
@@ -62,6 +63,16 @@ func TestDescriptionsCarryTheirWarnings(t *testing.T) {
 	for _, name := range []string{"capture_lead", "update_jd", "set_fit", "write_document", "write_cv"} {
 		if !strings.Contains(got[name], "1 MiB") {
 			t.Errorf("%s = %q, want its size limit", name, got[name])
+		}
+	}
+	for _, name := range []string{"update_jd", "set_fit", "write_document", "write_cv"} {
+		if !strings.Contains(got[name], ".previous/") {
+			t.Errorf("%s = %q, want it to say where the version it replaces is kept", name, got[name])
+		}
+	}
+	for name, read := range map[string]string{"write_cv": "read_cv", "write_document": "read_application_file"} {
+		if !strings.Contains(got[name], read) {
+			t.Errorf("%s = %q, want it to send the client to %s first", name, got[name], read)
 		}
 	}
 	said := connect(t, workspaceTools(t)).InitializeResult().Instructions
