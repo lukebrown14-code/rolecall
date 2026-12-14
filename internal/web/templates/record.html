@@ -41,7 +41,7 @@
 {{- end}}
 {{- with .Timing.Facts}}
 <dl class="record-facts">
-{{- range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end -}}
+{{- range .}}<div><dt>{{.Label}}</dt><dd{{if .Struck}} class="struck"{{end}}>{{.Value}}</dd></div>{{end -}}
 </dl>
 {{- end}}
 {{- block "record-timing" .}}{{end}}

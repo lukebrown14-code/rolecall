@@ -145,12 +145,17 @@ func TestReadingTabsFollowTheFilesAndTheAddress(t *testing.T) {
 		t.Error("the Markdown files are not those with text")
 	}
 
-	// A blank gaps.md is no Gaps tab: the first tab shows, and the choice is kept for the
-	// next Application that has one.
+	// A blank gaps.md is no Gaps tab on its own, but an address that asks for it is
+	// answered by name rather than falling back to Overview without a word (D21). The
+	// choice is still kept for the next Application that has gaps.
 	other := s.get("/drafts?app=SWE%2Forbit&tab=gaps", "")
 	all, open = tabs(other)
-	if slices.Contains(all, "gaps") || open != "overview" {
+	if !slices.Contains(all, "gaps") || open != "gaps" || !strings.Contains(pane(t, other), "gaps.md is gone") {
 		t.Errorf("orbit: tabs %v, open %q", all, open)
+	}
+	// With no tab named, a blank gaps.md still leaves the Gaps tab out.
+	if all, open = tabs(s.get("/drafts?app=SWE%2Forbit", "")); slices.Contains(all, "gaps") || open != "overview" {
+		t.Errorf("orbit without a named tab: tabs %v, open %q", all, open)
 	}
 	row := address(t, other, "href", "app=SWE%2Ffern")
 	if !strings.Contains(row, "tab=gaps") {
@@ -363,5 +368,157 @@ func TestDetailDrawsOnEveryListScreen(t *testing.T) {
 		if all, _ := tabs(s.get(path, "")); len(all) < 5 {
 			t.Errorf("%s: tabs %v", path, all)
 		}
+	}
+}
+
+// The Applied date is a fact only while the Application is Applied or later: one moved
+// back to Draft was not sent (D2).
+func TestAppliedDateShowsOnlyOnceSent(t *testing.T) {
+	const back = `title: Platform Engineer
+company: Fern Systems
+track: SWE
+status_log:
+  - {status: Lead, at: 2025-12-01}
+  - {status: Applied, at: 2025-01-01}
+  - {status: Draft, at: 2026-01-01}
+`
+	draft := startLists(t, workspaceWith(t, record{"SWE/back", back, nil}))
+	if page := pane(t, draft.get("/drafts", "")); strings.Contains(page, "<dt>Applied</dt>") {
+		t.Error("a Draft moved back from Applied still shows an Applied fact")
+	}
+	sent := startLists(t, workspaceWith(t, record{"SWE/sent", strings.Replace(back, "status: Draft", "status: Applied", 1), nil}))
+	if page := pane(t, sent.get("/pipeline", "")); !strings.Contains(page, "<dt>Applied</dt>") {
+		t.Error("a sent record does not show its Applied date")
+	}
+}
+
+// A next step whose day has passed stays, struck through as "was …"; a closed record keeps
+// its step with "· closed" (D16).
+func TestPastAndClosedNextStepsStayInView(t *testing.T) {
+	root := workspaceWith(t,
+		record{"SWE/past", `title: Platform Engineer
+company: Fern Systems
+track: SWE
+next_step: {at: 2026-10-01T10:30, what: Phone screen}
+status_log:
+  - {status: Lead, at: 2025-12-01}
+  - {status: Applied, at: 2026-01-01}
+`, nil},
+		record{"SWE/closed", `title: Backend Engineer
+company: Orbit Labs
+track: SWE
+next_step: {at: 2026-12-01}
+status_log:
+  - {status: Lead, at: 2025-12-01}
+  - {status: Applied, at: 2026-01-01}
+  - {status: Rejected, at: 2026-06-01}
+close_reason: salary
+`, nil},
+	)
+	s := startLists(t, root)
+	past := between(t, pane(t, s.get("/pipeline?app=SWE%2Fpast", "")), `<dl class="record-facts">`, `</dl>`)
+	if !strings.Contains(past, `class="struck"`) || !strings.Contains(past, "was 1 Oct · 10:30 · Phone screen") {
+		t.Errorf("a past next step is not shown struck through: %s", past)
+	}
+	closed := between(t, pane(t, s.get("/pipeline?app=SWE%2Fclosed", "")), `<dl class="record-facts">`, `</dl>`)
+	if !strings.Contains(closed, `class="struck"`) || !strings.Contains(closed, "1 Dec · closed") {
+		t.Errorf("a closed record does not keep its next step with · closed: %s", closed)
+	}
+}
+
+// A timeline that spans years gives every stop its year, so two stops on one day of
+// different years never read alike (D3).
+func TestActivitySpansYears(t *testing.T) {
+	root := workspaceWith(t,
+		record{"SWE/old", `title: Platform Engineer
+company: Fern Systems
+track: SWE
+status_log:
+  - {status: Lead, at: 2025-01-01}
+  - {status: Applied, at: 2026-01-01}
+`, nil},
+		record{"SWE/one-year", strings.Replace(draftMeta, "Fern Systems", "Orbit Labs", 1), nil},
+	)
+	s := startLists(t, root)
+	history := between(t, pane(t, s.get("/pipeline?tab=activity", "")), `<ol class="history">`, `</ol>`)
+	for _, want := range []string{"1 Jan 2026 · Applied", "1 Jan 2025 · Lead"} {
+		if !strings.Contains(history, want) {
+			t.Errorf("a multi-year timeline lacks %q: %s", want, history)
+		}
+	}
+	single := between(t, pane(t, s.get("/drafts?tab=activity", "")), `<ol class="history">`, `</ol>`)
+	if !strings.Contains(single, "3 Oct · Draft") || strings.Contains(single, "2026 · Draft") {
+		t.Errorf("a one-year timeline should keep the short date: %s", single)
+	}
+}
+
+// An unreadable record names the rule the failing line broke, and never the file's text
+// (D19).
+func TestUnreadableRecordNamesTheRule(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/broken", "title: Broken\ncompany: Example\n  unexpected: nesting\n", nil})
+	s := startLists(t, root)
+	page := s.get("/leads?app=SWE%2Fbroken", "")
+	if !strings.Contains(page, "invalid status_log entry or unexpected nesting") {
+		t.Errorf("the error state does not name the rule: %s", page)
+	}
+	for _, secret := range []string{"title: Broken", "unexpected: nesting"} {
+		if strings.Contains(page, secret) {
+			t.Errorf("the error state shows the file's text: %q", secret)
+		}
+	}
+}
+
+// A reading tab whose file is gone or empty says so by name rather than falling back to
+// another tab without a word (D21).
+func TestReadingTabSaysWhenItsFileIsGone(t *testing.T) {
+	s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
+	for _, c := range []struct{ tab, gone string }{
+		{"jd", "jd.md is gone"},
+		{"fit", "fit.md is gone"},
+		{"notes", "notes.md is gone"},
+	} {
+		if page := pane(t, s.get("/drafts?tab="+c.tab, "")); !strings.Contains(page, c.gone) {
+			t.Errorf("the %s tab does not say its file is gone: %s", c.tab, page)
+		}
+	}
+}
+
+// The Job ad shows its stored values in words, not their meta.yml spelling (D15).
+func TestJobAdValuesAreWords(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/ad", `title: Platform Engineer
+company: Fern Systems
+track: SWE
+sponsorship: not-offered
+jd_completeness: full
+added_by: sweep
+listing: live
+status_log:
+  - {status: Lead, at: 2026-01-01}
+`, map[string]string{"jd.md": "Job text.\n"}})
+	s := startLists(t, root)
+	page := s.get("/leads", "")
+	_, ad := s.fetch(address(t, page, "hx-get", "/record/ad"))
+	for _, want := range []string{"Not offered", "Full", "Sweep", "Live"} {
+		if !strings.Contains(ad, want) {
+			t.Errorf("the Job ad lacks the word %q: %s", want, ad)
+		}
+	}
+	for _, raw := range []string{"not-offered", ">full<", ">sweep<", ">live<"} {
+		if strings.Contains(ad, raw) {
+			t.Errorf("the Job ad shows the stored value %q", raw)
+		}
+	}
+}
+
+// The record's actions keep Focus on their own row, and the Job ad labels are bold: both
+// are laid out in CSS, so this guards the rules that carry them (fix-up 15).
+func TestRecordActionsAndAdLabelsAreStyled(t *testing.T) {
+	lede := between(t, read(t, "../static/app.css"), "\n.lede {", "}")
+	if !strings.Contains(lede, "grid-template-columns: minmax(0, 1fr) auto") {
+		t.Errorf("the lede does not give the actions their own width: %s", lede)
+	}
+	labels := between(t, read(t, "../static/screens/detail.css"), "\n.ad-facts dt {", "}")
+	if !strings.Contains(labels, "font-weight: 600") {
+		t.Errorf("the Job ad labels are not bold: %s", labels)
 	}
 }

@@ -197,6 +197,23 @@ func upcomingStep(a store.Application, env core.Env) *store.NextStep {
 	return a.NextStep
 }
 
+// struckStep is the next step to show struck through: one whose day has passed on a record
+// still open, or the step of a closed record (Rejected or Withdrawn), which meta.yml keeps
+// though the appointment no longer holds. nil when the step is already the record's main
+// date, or the record is Dismissed: nothing is booked for a role that is not pursued.
+func struckStep(a store.Application, env core.Env) (step *store.NextStep, closed bool) {
+	if a.NextStep == nil || a.Status == store.StatusDismissed {
+		return nil, false
+	}
+	if !schedule.OpenStatus(a.Status) {
+		return a.NextStep, true
+	}
+	if _, days, ok := schedule.DaysFrom(a.NextStep.Day(), env.Now); ok && days < 0 {
+		return a.NextStep, false
+	}
+	return nil, false
+}
+
 // nextStepName is what a booked next step is called when its Status gives it no other name.
 const nextStepName = "Next step"
 
@@ -242,7 +259,8 @@ func task(item core.TodayItem, env core.Env) string {
 }
 
 // unreadableAt is the file a malformed Application failed on, from the Workspace folder,
-// and the line, 0 when unknown. The store's reason is never shown: it can quote the file.
+// and the line, 0 when unknown. The file's text is never shown; unreadableReason gives the
+// rule the line broke (ADR-0005).
 func (a *app) unreadableAt(r store.Application) (string, int) {
 	path, line := r.Folder, 0
 	var parse *store.ParseError
@@ -253,4 +271,27 @@ func (a *app) unreadableAt(r store.Application) (string, int) {
 		path = filepath.ToSlash(rel)
 	}
 	return path, line
+}
+
+// unreadableReason is the store's reason for a meta.yml it could not read: the rule the
+// failing line broke, such as "unknown Status". It is built from the reader's constants
+// and key names, never a line of the file, so it is safe to show (ADR-0005). "" for an
+// error that is not a parse failure, whose text is withheld.
+func unreadableReason(err error) string {
+	var parse *store.ParseError
+	if errors.As(err, &parse) && parse.Reason != nil {
+		return parse.Reason.Error()
+	}
+	return ""
+}
+
+// sentStatus reports a Status past Draft: the Application was sent, so its Applied date is
+// a fact of the record. Lead, Draft and Dismissed are unsent.
+func sentStatus(status string) bool {
+	switch status {
+	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer,
+		store.StatusRejected, store.StatusWithdrawn:
+		return true
+	}
+	return false
 }

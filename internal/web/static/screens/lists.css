@@ -75,12 +75,18 @@
 
 .record-facts dt {
   color: var(--gray);
+  white-space: nowrap;
 }
 
 .record-facts dd {
   margin: 0;
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+/* A next step whose day has passed, or one a closed record still carries (D16). */
+.record-facts dd.struck {
+  text-decoration: line-through;
 }
 
 @media (max-width: 57rem) {

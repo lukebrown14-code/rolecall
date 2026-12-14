@@ -152,13 +152,14 @@ type emptyState struct {
 	Setup         *setupSummary
 }
 
-// errorState is a file that could not be used: File is its path, Line 0 when unknown.
-// Rescan draws the Rescan button, for a record that will read again once the file is
-// fixed. Edit, when set, opens the broken file in the Owner's Editor at the line.
+// errorState is a file that could not be used: File is its path, Line 0 when unknown, and
+// Reason the rule the failing line broke ("" when there is none to name). Rescan draws the
+// Rescan button, for a record that will read again once the file is fixed. Edit, when set,
+// opens the broken file in the Owner's Editor at the line.
 type errorState struct {
-	Heading, Problem, File string
-	Line                   int
-	Rescan                 bool
-	Edit                   *editorButton
-	Actions                []link
+	Heading, Problem, File, Reason string
+	Line                           int
+	Rescan                         bool
+	Edit                           *editorButton
+	Actions                        []link
 }
