@@ -1,7 +1,7 @@
 # Workspace schema
 
 The contract between every writer of a Rolecall workspace: the TUI (Go), the plugin scripts
-(`build.py`, `sweep.py`, Python) and the harness agent following the plugin skills. If a
+(`sweep.py`, Python) and the harness agent following the plugin skills. If a
 writer disagrees with this file, the writer is wrong. Both codebases test against the shared
 fixtures in `fixtures/`.
 
@@ -60,7 +60,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 
 | File | Required | Written by | Meaning |
 |---|---|---|---|
-| `meta.yml` | ✅ | TUI, agent, `build.py` | the record (below) |
+| `meta.yml` | ✅ | TUI, agent, `build_documents` | the record (below) |
 | `jd.md` | ✅ (may be empty) | TUI (Add), agent | job description, plain Markdown |
 | `notes.md` | — | TUI (`$EDITOR`), Owner | free-text notes |
 | `fit.md` | — | agent | the reasoning behind `fit`. Its `## Gaps` section (any `##` heading starting `Gaps`) lists one gap per `- ` bullet, name first, then ` — ` and the detail; Insights counts the names |
@@ -70,7 +70,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `answers.md` | — | agent (`answer-questions`) | answers to the employer's application-form questions, from `jd.md` and the Profile. Additive: as `prep.md` |
 | `resume.md` | — | agent | resume source (writing-rules Markdown format) |
 | `cover-letter.md` | — | agent | cover letter source |
-| `out/*.pdf` | — | `build.py` | built documents, upload-ready names |
+| `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `sent/` | — | TUI and `rolecall move` (on → Applied) | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md` and `out/*.pdf`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | TUI and `rolecall move` (on → Applied) | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | TUI (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
@@ -116,7 +116,7 @@ Document). Each has two steps the TUI counts, "○ 2/4 ready": Written (`resume.
 `cover-letter.md` has non-whitespace text) and Built (its PDF is in `out/`). Every needed
 Document Built is Ready. `jd.md` and `gaps.md` are inputs and never counted.
 
-PDF names come from `build.py`: `<Owner name> Resume <label>.pdf` and
+PDF names come from `build_documents`: `<Owner name> Resume <label>.pdf` and
 `<Owner name> <label> Cover Letter.pdf`. To classify a file, readers match `Resume` /
 `Cover Letter` in the name.
 
@@ -278,7 +278,7 @@ Each entry is a flow map on one line:
 | MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `check_listings` writes `listing` and `listing_checked` on a Lead | any other key; `status_log` except through `capture_lead`, `move_application` and `apply_rules`; `notes.md`; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; any other key; moving a folder |
-| `build.py` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
+| `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
 ### Format rules (both languages)
 
@@ -590,12 +590,12 @@ untailored resume, or a long master version. Each `cv/<name>.md` is one, in the 
 Markdown as an Application's `resume.md`. Nothing else in `cv/` is a CV, so the resume or
 export `create-profile` imported stays there untouched.
 
-- `build.py --cv <name>` builds `cv/<name>.md` into `cv/out/<name>/`, replacing the PDF that
+- `build_cv` builds `cv/<name>.md` into `cv/out/<name>/`, replacing the PDF that
   folder held: `<Owner> Resume.pdf` for `general`, `<Owner> Resume <Name>.pdf` for any other.
   It runs every gate that needs no JD (Contact, Key Skills, facts, the PDF text check) and
   writes no `meta.yml` and no Status.
 - The headline is the Profile's `General` row in its `## Headlines` table, unless
-  `--headline` names one. With neither, the build fails and says which to add.
+  `headline` names one. With neither, the build fails and says which to add.
 - The Profile screen lists each CV, `general` first: `b` builds it, `d` copies its PDF to the
   downloads folder, `e` opens the Markdown. A CV edited after its last build is marked ⚠.
 
@@ -622,7 +622,7 @@ the Plugin default for the rest, and names the overrides it used.
 
 `fixtures/workspace/` holds a fictional workspace that covers: every Status; Ready, Written and
 no docs; `resume_only`; unknown keys; `approx` entries; an empty log; one malformed
-`meta.yml`; and a Profile with a Contact table. The Go store tests and the Python `build.py`
+`meta.yml`; and a Profile with a Contact table. The Go store tests and the Go `build`
 tests both load it. Any change to this file updates the fixtures in the same commit.
 
 `examples/workspace/` is the showcase: a fictional Owner with a complete Profile and CV, and

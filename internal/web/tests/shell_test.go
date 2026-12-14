@@ -114,6 +114,9 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
 	for _, s := range screens {
+		if s.name == "Stats" { // built: internal/web/stats.go
+			continue
+		}
 		page := r.page(s.path)
 		if !strings.Contains(page, "This screen is not built yet.") {
 			t.Errorf("%s: no placeholder", s.name)

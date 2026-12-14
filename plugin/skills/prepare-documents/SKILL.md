@@ -1,6 +1,6 @@
 ---
 name: prepare-documents
-description: Write an Application's tailored resume, cover letter and gaps.md from the Owner's Profile, then run the build and fix any gate failures. Use when a fit verdict says to proceed, when the Owner asks to prepare, tailor, write or rewrite the documents for a role, or when a task names prepare-documents. Reads jd.md, fit.md and the Profile; writes resume.md, cover-letter.md and gaps.md, then proves them with build.py.
+description: Write an Application's tailored resume, cover letter and gaps.md from the Owner's Profile, then run the build and fix any gate failures. Use when a fit verdict says to proceed, when the Owner asks to prepare, tailor, write or rewrite the documents for a role, or when a task names prepare-documents. Reads jd.md, fit.md and the Profile; writes resume.md, cover-letter.md and gaps.md, then proves them with build_documents or build_cv.
 ---
 
 # Prepare documents
@@ -129,17 +129,14 @@ or from a previous Application.
 When — and only when — the Owner has chosen it, call `update_application` with `id` and
 `fields: {resume_only: true}`. Otherwise keep the key absent or `false`.
 
-## 8. Prove it: run the build
+## 8. Prove it: build it
 
-The build turns the Markdown into PDFs **and** is what proves the documents are sound:
+The build turns the Markdown into PDFs **and** is what proves the documents are sound. Call
+`build_documents` with `id`; it returns the PDFs it built and the gate results it ran.
 
-```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/build.py" <id> --data <workspace>
-```
-
-`build.py` **refuses** to produce a document that breaks a hard rule, naming the file and the fix.
-Fix the document, save it with `write_document` and build again until it prints `built …`. The
-hard gates are:
+`build_documents` **refuses** to produce a document that breaks a hard rule, returning the gate's
+own message with `gate_failed`, which names the file and the fix. Fix the document, save it with
+`write_document` and call `build_documents` again until it returns the PDFs. The hard gates are:
 
 - **Cover letter over the maximum word count** (default 350, `letterWordCap` in `workspace.json`). Cut words;
   never shrink the template.
@@ -158,14 +155,18 @@ hard gates are:
 Page count is a **warning**, not a failure: the AU norm is two pages (three for senior roles), and
 a one-page resume reads as junior. Fix it with content, not by shrinking the template.
 
+A `refused` result naming a file means that input changed while the build ran, so nothing was
+published. Read the Application again with `get_application` and `read_application_file`, then
+call `build_documents` once more. If it is refused again, stop and say what changed.
+
 ### After a Profile edit
 
 Whenever the Profile changes, call `profile_drift`. It lists every unsent draft (a Lead or a
 Draft) whose `resume.md` or `cover-letter.md` now breaks the fact rules against the current
 Profile, with the reasons. Rewrite each listed draft from the Profile, save it with
-`write_document` and build again. The build also checks every URL in a document and fails on a
-dead one (404 or 410); a site that merely refuses the check (403, 429) only warns, and
-`--skip-url-check` skips it.
+`write_document` and call `build_documents` again. The build also checks every URL in a
+document and fails on a dead one (404 or 410); a site that merely refuses the check (403, 429)
+only warns, and `skip_url_check: true` skips it.
 
 ### A CV (no Application)
 
@@ -188,14 +189,14 @@ Owner downloads it from the app's Profile screen with `d`.
 
 ## 9. Writer rules
 
-- **Never append to `status_log` from this skill.** `build.py` appends `Draft` on its own when the
-  current Status is `Lead` and the build produced PDFs. That is the only Status change a document
-  run makes; any other Status is the Owner's decision. Call `move_application` only when the
-  Owner explicitly asks in this session.
+- **Never append to `status_log` from this skill.** `build_documents` appends `Draft` on its own
+  when the current Status is `Lead` and the build produced PDFs. That is the only Status change a
+  document run makes; any other Status is the Owner's decision. Call `move_application` only when
+  the Owner explicitly asks in this session.
 - Never touch `notes.md`, `sent/`, or the Profile fact table (`profile/projects.md`).
 - Never write `meta.yml` by hand; the only key you may set is `resume_only`, after the Owner's
   explicit choice.
-- Never touch `out/` by hand; `build.py` owns it.
+- Never touch `out/` by hand; `build_documents` owns it.
 - Do not skip the build. A document that has not passed the gates is not finished.
 
 ## 10. Worked example

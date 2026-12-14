@@ -104,26 +104,12 @@ def test_a_missing_file_answers_nothing(tmp_path):
     assert "ask the Owner" in result.stderr
 
 
-def test_documents_and_the_contact_never_see_the_file(tmp_path):
-    import sys
-
-    sys.path.insert(0, str(ROOT / "plugin" / "scripts"))
-    import build  # noqa: PLC0415
-
-    workspace = copy_fixture_workspace(tmp_path)
-    before = build.Profile.read(workspace)
-    write(
-        workspace,
-        "identity: {legal_first: Someone, legal_last: Else}\n"
-        'phone: {display: "212-555-0198"}\n'
-        "## Contact\n| Name | Someone Else |\n",
-    )
-
-    after = build.Profile.read(workspace)
-
-    assert after == before
-    assert after.contact().name == before.contact().name == "Alex Quinn"
-    builders = ("build.py", "contact.py")
-    assert not any(
-        "form-answers" in (ROOT / "plugin" / "scripts" / name).read_text() for name in builders
-    )
+def test_only_form_answers_reads_the_file():
+    """No other plugin script touches profile/form-answers.yml: it is the Owner's alone."""
+    scripts = [
+        path
+        for path in (ROOT / "plugin" / "scripts").glob("*.py")
+        if path.name != "form-answers.py"
+    ]
+    readers = [path.name for path in scripts if "form-answers" in path.read_text()]
+    assert readers == []

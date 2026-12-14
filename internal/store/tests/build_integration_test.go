@@ -7,18 +7,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/build"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// TestBuildProducesReadyApplication drives the real build.py end to end against
-// a temporary Workspace. It needs pandoc and typst (and python3); the regular CI
-// job installs only Go and Python, so it skips there. Install the tools locally
+// TestBuildProducesReadyApplication builds a Lead with the real tools in a temporary
+// Workspace, then reads it back. It needs pandoc and typst; the regular CI job has
+// neither, so it skips there. Install the tools locally
 // to run it: brew install pandoc typst poppler.
 func TestBuildProducesReadyApplication(t *testing.T) {
-	tools := []string{"python3", "pandoc", "typst"}
+	tools := []string{"pandoc", "typst"}
 	for _, tool := range tools {
 		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("skipping build integration test: %s not installed (needs python3, pandoc and typst)", tool)
+			t.Skipf("skipping build integration test: %s not installed", tool)
 		}
 	}
 
@@ -40,20 +41,19 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	mustWrite(t, filepath.Join(folder, "resume.md"), buildResume)
 	mustWrite(t, filepath.Join(folder, "cover-letter.md"), buildLetter)
 
-	script, err := filepath.Abs("../../../plugin/scripts/build.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("python3", script, folder, "--data", root)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("build.py failed: %v\n%s", err, output)
-	}
-
 	s, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builder := build.Builder{Store: s, Plugin: plugin}
+	if _, err := builder.Application(t.Context(), folder, build.Options{}); err != nil {
+		t.Fatalf("the Build failed: %v", err)
+	}
+
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)
