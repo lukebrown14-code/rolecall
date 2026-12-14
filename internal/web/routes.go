@@ -23,7 +23,11 @@ type app struct {
 	followUpDays int
 	// now is the clock, so a test can fix the day the reports are read for; nil is
 	// time.Now. Its zone is the Owner's.
-	now func() time.Time
+	now      func() time.Time
+	snapshot snapshot
+	lists    listMemory
+	// undoLog is the last undoable change, shared across every tab of this run.
+	undoLog *undoHolder
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
@@ -99,14 +103,28 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
-	r.get(todayScreen.Path, a.placeholder(todayScreen))
-	r.get(searchScreen.Path, a.placeholder(searchScreen))
-	r.get(leadsScreen.Path, a.placeholder(leadsScreen))
-	r.get(draftsScreen.Path, a.placeholder(draftsScreen))
-	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))
+	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
 	stats := a.parse("templates/stats.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 	r.get(profileScreen.Path, a.placeholder(profileScreen))
-	r.get(settingsScreen.Path, a.placeholder(settingsScreen))
+
+	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
+	// groups. The frame is parsed once; every group's form is one of its templates.
+	settingsT := a.parse("templates/desk.html", "templates/settings.html")
+	partsT := a.parse()
+	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
+	r.get("/settings/search/places", a.placesHandler(settingsT))
+	r.post("/settings/search/places", a.savePlaces(settingsT))
+	r.get("/settings/search/remote", a.remoteHandler(settingsT))
+	r.post("/settings/search/remote", a.saveRemote(settingsT))
+	r.get("/settings/rule", a.ruleHandler(settingsT))
+	r.post("/settings/rule", a.saveRule(settingsT))
+	r.get("/settings/source/new", a.sourceNewHandler(settingsT))
+	r.get("/settings/source/edit", a.sourceEditHandler(settingsT))
+	r.post("/settings/source/save", a.saveSource(settingsT))
+	r.post("/settings/source/toggle", a.toggleSource(settingsT))
+	r.post("/settings/source/remove", a.removeSource(settingsT))
+	r.post("/settings/source/check", a.checkSource(settingsT))
+	r.post("/undo", a.undo(partsT))
 	return mux
 }

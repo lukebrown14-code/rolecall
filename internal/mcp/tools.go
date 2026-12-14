@@ -26,6 +26,8 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
+	// Listings (docs/mcp.md → Search): check_listings.
+	tools = append(tools, listingTools(w)...)
 	return tools
 }
 

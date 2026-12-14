@@ -84,6 +84,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
 		followUpDays: cfg.followUpDays, now: cfg.now}
+	a.undoLog = newUndoHolder(a.path)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
 

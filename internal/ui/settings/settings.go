@@ -171,22 +171,13 @@ func FileSource(set bool) string {
 
 // RemoteLabel is search_area.remote as the Owner reads it; missing means the default.
 func RemoteLabel(remote string) string {
-	if l, ok := RemoteLabels[remote]; ok {
-		return l
-	}
-	return RemoteLabels[store.RemoteInPlaces]
+	return store.RemoteLabel(remote)
 }
 
 // SplitPlaces turns the Places answer into its list, dropping blanks. An empty answer is
 // no Search area: every location is kept.
 func SplitPlaces(s string) []string {
-	var places []string
-	for _, p := range strings.Split(s, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			places = append(places, p)
-		}
-	}
-	return places
+	return store.SplitPlaces(s)
 }
 
 // ValidFollowUpDays is the follow-up rule, checked as the Owner leaves the field.
@@ -225,11 +216,7 @@ func GateRange(ws store.WorkspaceSettings, key string) string {
 }
 
 // Remote rule labels: how search_area.remote reads, here and in the Search area form.
-var RemoteLabels = map[string]string{
-	store.RemoteInPlaces: "count if in my Places",
-	store.RemoteAnywhere: "count from anywhere",
-	store.RemoteNo:       "never count",
-}
+var RemoteLabels = store.RemoteLabels
 
 // WarnSep leads a row's warning after its source.
 const WarnSep = "  ⚠ "
@@ -520,33 +507,12 @@ var VisaRules = []Rule{
 // VisaText is a visa row as the Owner types it: "" while unset, "true" or "false" for
 // sponsorship.
 func VisaText(v store.Visa, key string) string {
-	if !v.Set[key] {
-		return ""
-	}
-	if key == store.VisaNeedsSponsorship {
-		return strconv.FormatBool(v.NeedsSponsorship)
-	}
-	return strconv.Itoa(v.MaxContractMonths)
+	return store.VisaText(v, key)
 }
 
 // RuleText is a Search rule as the Owner types it: "" while unset.
 func RuleText(r store.SearchRules, key string) string {
-	if !r.Set[key] {
-		return ""
-	}
-	switch key {
-	case store.RuleMaxPostingAge:
-		return strconv.Itoa(r.MaxPostingAgeDays)
-	case store.RuleExpiryWarning:
-		return strconv.Itoa(r.ExpiryWarningDays)
-	case store.RuleMaxContract:
-		return strconv.Itoa(r.MaxContractMonths)
-	case store.RuleMaxApplicants:
-		return store.FormatApplicantCaps(r.MaxApplicants)
-	case store.RuleAmbiguousLabels:
-		return store.FormatAgeLabels(r.AmbiguousAgeLabels)
-	}
-	return ""
+	return store.RuleText(r, key)
 }
 
 // ruleRows lists the Search rules with their values. The expiry warning shows its

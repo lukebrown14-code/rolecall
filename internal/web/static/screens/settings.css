@@ -1,0 +1,25 @@
+/* Settings' own styles. Colours come from the tokens only (app.css). */
+
+/* A row's local actions, and the progress a Source check shows while it runs. */
+.fact-actions {
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.row-action {
+  display: inline;
+}
+
+.settings-progress {
+  display: none;
+  color: var(--gray);
+}
+
+/* htmx marks the indicator element while its request is in flight. */
+.settings-progress.htmx-request {
+  display: inline;
+}
+
+.settings-add {
+  margin-top: 1.4rem;
+}

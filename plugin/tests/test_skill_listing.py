@@ -102,7 +102,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("get_application", "read_application_file", "write_document")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
-    ("find-jobs", ("check_workspace",)),
+    ("find-jobs", ("check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):
     text = (ROOT / "plugin" / "skills" / name / "SKILL.md").read_text()

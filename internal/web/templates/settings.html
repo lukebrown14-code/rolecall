@@ -1,0 +1,81 @@
+{{- /* Settings: the desk frame with a directory of groups (DESIGN.md, "Secondary
+   workspaces"). Search, Rules and Sources are built here; Appearance, Documents, Tracking
+   and This machine keep the honest placeholder until W13b builds them. */ -}}
+
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/settings.css"}}">{{end}}
+
+{{define "desk-actions"}}{{template "rescan" .Screen.Rescan}}{{end}}
+
+{{define "desk-directory"}}
+{{- range .Data.Groups}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>
+{{- end}}
+{{end}}
+
+{{define "desk-main"}}{{template "settings-main" .Data}}{{end}}
+
+{{define "desk-rail"}}
+<div class="rail-block"><h3>{{.Data.Rail.File}}</h3><p>{{.Data.Rail.Note}}</p></div>
+<div class="rail-block"><h3>Workspace</h3><p class="mono">{{.Data.Workspace}}</p></div>
+{{end}}
+
+{{- /* settings-main (*settingsPage): the current group. A live refresh re-reads it, and a
+   POST replaces it out of band (OOB). */}}
+{{define "settings-main"}}<div id="settings-main"{{if .OOB}} hx-swap-oob="true"{{end}} hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#settings-main" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
+{{- template "settings-body" .}}</div>{{end}}
+
+{{define "settings-body"}}
+{{- with .Error}}{{template "error-state" .}}
+{{- else}}
+<div class="sub"><h2>{{.Group}}</h2></div>
+{{- with .Placeholder}}<div class="state"><h2>Not built yet</h2><p>{{.}}</p></div>{{end}}
+{{- range .Rows}}{{template "settings-row" .}}{{end}}
+{{- with .Add}}{{template "settings-add" .}}{{end}}
+{{- end}}
+{{end}}
+
+{{- /* settings-row (settingRow): its label, its value with unit, where the value comes
+   from, and its own local actions. */}}
+{{define "settings-row"}}
+<div class="fact">
+<strong>{{.Label}}</strong>
+<div><span>{{.ValueText}}</span>
+{{- with .Origin}}<small>{{.}}</small>{{end}}
+{{- with .Detail}}<small>{{.}}</small>{{end}}
+{{- if .ReadOnly}}{{with .Reason}}<small class="origin">{{.}}</small>{{end}}{{end}}
+{{- with .Warning}}<small class="error-text">{{.}}</small>{{end}}
+</div>
+{{- if .Actions}}<div class="cluster fact-actions">{{range .Actions}}{{template "settings-action" .}}{{end}}</div>
+{{- else}}<span></span>{{end}}
+</div>
+{{end}}
+
+{{- /* settings-action (rowAction): a dialog it opens, or a POST it sends with the row's
+   identity in a hidden field. A POST carries no revision: it is an immediate action, not a
+   form with a draft. */}}
+{{define "settings-action"}}
+{{- if .Post}}<form class="row-action" hx-post="{{.Href}}" hx-target="#settings-main" hx-swap="none"{{if .Indicator}} hx-indicator="#{{.Indicator}}"{{end}}><input type="hidden" name="{{.Field}}" value="{{.Value}}"><button type="submit" class="link">{{.Label}}</button></form>{{if .Progress}}<span class="settings-progress" id="{{.Indicator}}" role="status">{{.Progress}}</span>{{end}}
+{{- else}}<button type="button" class="link" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button>{{end}}
+{{end}}
+
+{{define "settings-add"}}
+<div class="settings-add"><button type="button" class="button-outline" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button></div>
+{{end}}
+
+{{- /* settings-form (settingsForm): one dialog form. A refused value keeps what was typed
+   and says how to fix it; a conflict shows the value now on disk beside the Owner's. */}}
+{{define "settings-form"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+{{with .Conflict}}<p class="warning" role="alert">{{.}}</p>{{end}}
+<div class="field-grid">
+{{- range .Fields}}{{template "field" .}}{{end}}
+{{- range .Selects}}{{template "select" .}}{{end}}
+</div>
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+
+{{- /* settings-answer (settingsAnswer): a POST's success. Every element is out of band, so
+   a dialog form closes and a row action leaves its target alone. */}}
+{{define "settings-answer"}}{{template "settings-main" .Page}}{{template "feedback" .Feedback}}{{end}}

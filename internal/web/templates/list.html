@@ -1,0 +1,74 @@
+{{- /* The list screens: Today, Leads, Drafts, Pipeline and Search all, in the queue and
+   record frame (split.html). The data is listPageData (lists.go).
+
+   The form asks for the screen's own address and takes the rows, the record, the pane
+   name and the foot from it. The selects, and what the form carries for the chosen
+   Application, are in #selects, which every answer replaces (hx-swap-oob), so the view
+   counts and Tracks follow live refresh too. The Add button goes in "queue-add", defined
+   in a template parsed after this one; it takes the headView. */ -}}
+
+{{define "styles"}}
+<link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">
+<script src="{{path "/static/screens/lists.js"}}" defer></script>
+{{- end}}
+
+{{- define "queue-head"}}
+{{- with .Data.Head}}
+{{- /* The design shows no screen title; this one is for a screen reader. */}}
+{{- with .Heading}}<div class="visually-hidden"><h1>{{.}}</h1></div>{{end}}
+{{- if .Title}}
+<div class="queue-title-block">
+{{- with .Back}}<a class="link queue-back" href="{{.Href}}">{{.Label}}</a>{{end}}
+{{- if .Heading}}
+<h2>{{.Title}}</h2>
+{{- else}}
+<h1>{{.Title}}</h1>
+{{- end}}
+{{- with .Sub}}<small>{{.}}</small>{{end}}
+</div>
+{{- end}}
+<form id="list-form" role="search" method="get" action="{{.Path}}" hx-get="{{.Path}}" hx-target="#row-list" hx-select="#row-list" hx-select-oob="#record-body,#pane-name,#queue-foot" hx-swap="outerHTML" hx-sync="this:replace" hx-trigger="input changed delay:150ms from:#q, search from:#q, change from:#selects, submit"{{if .Focus}} data-focus-entry{{end}}>
+{{- template "search" .Search}}
+{{- block "queue-add" .}}{{end}}
+<div class="queue-selects" id="selects" hx-swap-oob="innerHTML">
+{{- template "select" .View}}
+{{- template "select" .Track}}
+{{- template "select" .Sort}}
+<input type="hidden" name="app" id="chosen" value="{{.Chosen}}">
+{{- if $.Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}
+</div>
+{{- with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
+</form>
+{{- end}}
+{{- end}}
+
+{{- define "queue-rows"}}
+{{- with .Data}}
+{{- if .Rows}}
+<ul class="queue-list">
+{{- range .Rows}}{{template "queue-row" .}}{{end}}
+</ul>
+{{- end}}
+{{- if .Expired}}
+<details id="expired" class="queue-expired"{{if .ExpiredOpen}} open{{end}}>
+<summary>Expired deadlines · {{len .Expired}}</summary>
+<ul class="queue-list">
+{{- range .Expired}}{{template "queue-row" .}}{{end}}
+</ul>
+</details>
+{{- end}}
+{{- with .Empty}}
+<div class="queue-empty" hx-boost="false">{{template "state" .}}</div>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{- define "queue-foot"}}
+{{- with .Data.Foot}}
+<span>{{.Count}}</span>
+{{- range .Notes}}<span class="muted">{{.}}</span>{{end}}
+<a class="link" href="{{.Clear}}" data-clear-filters>Clear filters</a>
+{{- end}}
+{{- end}}
+
+{{- define "record-name"}}{{.Data.Name}}{{end}}
