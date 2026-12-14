@@ -10,8 +10,12 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// recordFact is one dated line under the record's timing.
-type recordFact struct{ Label, Value string }
+// recordFact is one dated line under the record's timing. Struck draws the value through:
+// a next step whose day has passed, or one on a record that is closed (D16).
+type recordFact struct {
+	Label, Value string
+	Struck       bool
+}
 
 // timing is the date that matters most now, then the rest.
 type timing struct {
@@ -44,7 +48,11 @@ type recordView struct {
 // record is the pane for one Application.
 func (a *app) record(r store.Application, env core.Env) recordView {
 	if r.Malformed != nil {
-		return recordView{ID: a.id(r.Folder), Broken: a.unreadable(r)}
+		b := a.unreadable(r)
+		// The store's reason names the rule the line broke, never the file's text: the
+		// reader builds its reasons from constants and key names alone (ADR-0005).
+		b.Reason = unreadableReason(r.Malformed)
+		return recordView{ID: a.id(r.Folder), Broken: b}
 	}
 	v := recordView{App: &r, ID: a.id(r.Folder), Status: r.Status, Track: core.TrackLabel(r.Track),
 		Company: r.CompanyLabel(), Title: r.Title, Ad: webAddress(r.URL), Timing: timingOf(r, env)}
@@ -90,7 +98,7 @@ func timingOf(a store.Application, env core.Env) timing {
 	}
 	fact := func(label, date string) {
 		if date != "" {
-			t.Facts = append(t.Facts, recordFact{label, day(date, env.Now)})
+			t.Facts = append(t.Facts, recordFact{Label: label, Value: day(date, env.Now)})
 		}
 	}
 	changed := core.EntryAt(schedule.LastChange(a))
@@ -101,7 +109,8 @@ func timingOf(a store.Application, env core.Env) timing {
 	}
 	stepLine := func() {
 		if step != nil {
-			t.Facts = append(t.Facts, recordFact{stepName(a.Status), join([]string{day(step.Day(), env.Now), step.Time(), step.What})})
+			t.Facts = append(t.Facts, recordFact{Label: stepName(a.Status),
+				Value: join([]string{day(step.Day(), env.Now), step.Time(), step.What})})
 		}
 	}
 	switch {
@@ -136,12 +145,12 @@ func timingOf(a store.Application, env core.Env) timing {
 	case schedule.FollowUpDue(a, env.Now, env.FollowUpDays):
 		on, _ := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays)
 		main(followUpDue, on.Format(time.DateOnly))
-	case step != nil:
+	case step != nil && schedule.OpenStatus(a.Status):
 		main(stepName(a.Status), step.Day())
 		t.Day = step.Day()
 		t.Date = join([]string{t.Date, step.Time()})
 		if step.What != "" {
-			t.Facts = append(t.Facts, recordFact{"For", step.What})
+			t.Facts = append(t.Facts, recordFact{Label: "For", Value: step.What})
 		}
 	default:
 		main(a.Status, changed)
@@ -149,7 +158,22 @@ func timingOf(a store.Application, env core.Env) timing {
 			fact(followUpDue, on.Format(time.DateOnly))
 		}
 	}
-	fact("Applied", applied)
+	// A step that has passed, or one a closed record still carries, stays in view struck
+	// through rather than silently going (D16).
+	if past, closed := struckStep(a, env); past != nil {
+		value := join([]string{day(past.Day(), env.Now), past.Time(), past.What})
+		if closed {
+			value += " · closed"
+		} else {
+			value = "was " + value
+		}
+		t.Facts = append(t.Facts, recordFact{Label: stepName(a.Status), Value: value, Struck: true})
+	}
+	// The Applied date shows only while the Application is Applied or later: one moved back
+	// to Draft (or dismissed) was not sent (D2).
+	if sentStatus(a.Status) {
+		fact("Applied", applied)
+	}
 	fact("Followed up", a.FollowedUp)
 	fact("Posted", a.Posted)
 	return t

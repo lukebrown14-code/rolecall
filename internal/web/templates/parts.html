@@ -144,10 +144,12 @@
 {{- else}}<a class="button button-primary" href="{{.Href}}">{{.Label}}</a>{{end}}
 {{- end}}
 
-{{- /* error-state (errorState): a file rolecall could not use, and where. Never its contents. */}}
+{{- /* error-state (errorState): a file rolecall could not use, and where. Reason names the
+   rule the failing line broke; never the file's contents. */}}
 {{- define "error-state"}}
 <div class="state">
 <h2>{{.Heading}}</h2>
+{{- with .Reason}}<p class="error-text">{{.}}</p>{{end}}
 <p class="error-text">{{.Problem}}</p>
 <p class="mono">{{.File}}{{if .Line}} · line {{.Line}}{{end}}</p>
 {{- with .Edit}}<button type="button" class="button-outline" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>{{end}}

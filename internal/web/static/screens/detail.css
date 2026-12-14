@@ -171,7 +171,8 @@ button.record-date {
 }
 
 .ad-facts dt {
-  color: var(--gray);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .ad-facts dd {

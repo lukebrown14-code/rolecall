@@ -53,7 +53,6 @@ var markdownFiles = []string{fileJD, fileFit, fileGaps, fileResume, fileLetter, 
 const (
 	noJD        = "No job description recorded."
 	noReasoning = "No reasoning recorded."
-	noNotes     = "No notes yet."
 	// recentEvents is how many of the history the Overview shows.
 	recentEvents = 3
 	// gone answers a request for an Application or a file that is not there any more.
@@ -164,7 +163,9 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	shown := tabOverview
 	d.Tabs = tabStrip{Label: "Application sections", Target: "#record-body"}
 	for _, t := range readingTabs {
-		if t.id == tabGaps && !r.GapsHasText {
+		// Gaps appears only once it is written, but an address that asks for it is still
+		// answered below, by name, rather than falling back to Overview without a word (D21).
+		if t.id == tabGaps && !r.GapsHasText && state.tab != tabGaps {
 			continue
 		}
 		there := state
@@ -193,21 +194,19 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
 		}
 	case tabJD:
-		d.Doc = a.document(r.Folder, fileJD, noJD)
+		d.Doc = a.tabFile(r.Folder, fileJD)
 	case tabFit:
 		d.FitHead = fitHeading(r.Fit)
-		d.Doc = a.document(r.Folder, fileFit, noReasoning)
+		d.Doc = a.tabFile(r.Folder, fileFit)
 		d.Gap = a.gap(r)
 	case tabGaps:
-		d.Doc = a.document(r.Folder, fileGaps, "No gaps recorded.")
+		d.Doc = a.tabFile(r.Folder, fileGaps)
 	case tabNotes:
 		switch {
 		case notesProblem != "":
 			d.Doc = document{Empty: notesProblem}
-		case len(written) == 0:
-			d.Doc = document{Empty: noNotes}
 		default:
-			d.Doc = document{HTML: prose(notes)}
+			d.Doc = a.tabFile(r.Folder, fileNotes)
 		}
 	case tabActivity:
 		d.History = history
@@ -284,6 +283,20 @@ func (a *app) document(folder, name, empty string) document {
 	return document{HTML: prose(text)}
 }
 
+// tabFile is a reading tab's own file: its HTML, or the words for one that is gone or
+// empty. A reader names its file, so a tab whose file is not there says so rather than
+// falling back to another tab without a word (D21).
+func (a *app) tabFile(folder, name string) document {
+	text, problem := a.readingText(folder, name)
+	switch {
+	case problem != "":
+		return document{Empty: problem}
+	case strings.TrimSpace(string(text)) == "":
+		return document{Empty: name + " is gone"}
+	}
+	return document{HTML: prose(text)}
+}
+
 // excerpt is the first paragraph of what readingText gave.
 func excerpt(text []byte, problem string) document {
 	if problem != "" {
@@ -313,6 +326,16 @@ func adLine(r store.Application, ws workspaceFacts) string {
 	return join([]string{core.TermText(r.AdFacts), pay, recruiter})
 }
 
+// adWord words an ad-fact value the meta.yml reader keeps as one token: "not-offered" as
+// "Not offered". The reference shows each value in words, not its stored spelling.
+func adWord(value string) string {
+	words := strings.NewReplacer("-", " ", "_", " ").Replace(value)
+	if words == "" {
+		return ""
+	}
+	return strings.ToUpper(words[:1]) + words[1:]
+}
+
 // summaryOf is what a sent Application asks of the Owner now.
 func summaryOf(r store.Application, env core.Env) string {
 	step := upcomingStep(r, env)
@@ -339,13 +362,23 @@ func closeReason(r store.Application) string {
 }
 
 // historyOf is the timeline, newest first: each Status of status_log, undone moves taken
-// out, and the last follow-up the Owner recorded.
+// out, and the last follow-up the Owner recorded. When the stops span years every one
+// carries its year, so two stops on the same day of different years never read alike (D3).
 func historyOf(r store.Application, env core.Env) []string {
 	type event struct{ on, line string }
 	log := schedule.EffectiveLog(r)
+	years := spansYears(log, env.Now)
+	date := func(at string) string {
+		if years {
+			if t, ok := store.LocalDay(at, env.Now.Location()); ok {
+				return t.Format(fullDate)
+			}
+		}
+		return day(at, env.Now)
+	}
 	events := make([]event, 0, len(log)+1)
 	for i, e := range log {
-		at := day(e.At, env.Now)
+		at := date(e.At)
 		if e.Approx {
 			at = "About " + at
 		}
@@ -356,7 +389,7 @@ func historyOf(r store.Application, env core.Env) []string {
 		events = append(events, event{e.At, join([]string{at, e.Status, reason})})
 	}
 	if r.FollowedUp != "" {
-		events = append(events, event{r.FollowedUp, join([]string{day(r.FollowedUp, env.Now), "Followed up"})})
+		events = append(events, event{r.FollowedUp, join([]string{date(r.FollowedUp), "Followed up"})})
 	}
 	// By day, so a follow-up sits among the moves; on one day the log's order stands.
 	dayOf := func(at string) string { return at[:min(len(at), len(time.DateOnly))] }
@@ -366,6 +399,18 @@ func historyOf(r store.Application, env core.Env) []string {
 		lines = append(lines, e.line)
 	}
 	return lines
+}
+
+// fullDate is a date in full as the timeline words it: "25 Sep 2026".
+const fullDate = "2 Jan 2006"
+
+// spansYears reports whether a Status log has an entry outside this year, so its timeline
+// gives every stop its year.
+func spansYears(log []store.StatusEntry, now time.Time) bool {
+	return slices.ContainsFunc(log, func(e store.StatusEntry) bool {
+		t, ok := store.LocalDay(e.At, now.Location())
+		return ok && t.Year() != now.Year()
+	})
 }
 
 func peopleOf(r store.Application) []personView {
@@ -441,7 +486,7 @@ func (a *app) adDialog(t *template.Template) http.HandlerFunc {
 			{Label: "Source", Value: or(r.Source, "Unknown")},
 			{Label: "Terms", Value: or(core.TermText(r.AdFacts), "Unknown")},
 			{Label: "Salary", Value: or(pay, "Not listed"), Warn: warn},
-			{Label: "Sponsorship", Value: or(r.Sponsorship, "Unknown")},
+			{Label: "Sponsorship", Value: or(adWord(r.Sponsorship), "Unknown")},
 			{Label: "Posted", Value: or(join([]string{posted, r.PostedLabel}), "Unknown")},
 			{Label: "Closes", Value: or(closes, "Unknown")},
 		}, URL: webAddress(r.URL), Text: r.URL, Aggregator: webAddress(r.AggregatorURL)}
@@ -457,17 +502,17 @@ func (a *app) adDialog(t *template.Template) http.HandlerFunc {
 		if r.ListingChecked != "" {
 			checked = "checked " + day(r.ListingChecked, env.Now)
 		}
-		more("Listing", join([]string{r.Listing, checked}))
+		more("Listing", join([]string{adWord(r.Listing), checked}))
 		if r.JDCompleteness == store.JDBlurb {
 			more("Ad text", core.AdBadgeBlurbText)
 		} else {
-			more("Ad text", r.JDCompleteness)
+			more("Ad text", adWord(r.JDCompleteness))
 		}
 		query := ""
 		if r.SearchQuery != "" {
 			query = strconv.Quote(r.SearchQuery)
 		}
-		more("Added by", join([]string{r.AddedBy, query}))
+		more("Added by", join([]string{adWord(r.AddedBy), query}))
 		if r.Filtered() {
 			more("Filtered", join([]string{core.FilterReasonLabel(r.FilterReason), r.FilterNote}))
 		}
