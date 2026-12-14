@@ -128,6 +128,10 @@ func TestStringsAvoidGlossaryAvoidTerms(t *testing.T) {
 			if s == "writing-preferences.md" || s == "profile/writing-preferences.md" {
 				return true
 			}
+			// SCHEMA.md fixes this section of form-answers.yml; it is not Settings wording.
+			if s == "identity" {
+				return true
+			}
 			for _, rule := range avoid {
 				if rule.re.MatchString(s) {
 					t.Errorf("%s: %q uses %q, which GLOSSARY.md avoids", fs.Position(lit.Pos()), s, rule.term)
