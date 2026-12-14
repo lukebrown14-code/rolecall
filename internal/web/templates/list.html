@@ -9,6 +9,7 @@
 
 {{define "styles"}}
 <link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">
+<link rel="stylesheet" href="{{path "/static/screens/move.css"}}">
 <script src="{{path "/static/screens/lists.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/detail.css"}}">
 <script src="{{path "/static/screens/detail.js"}}" defer></script>
@@ -32,6 +33,15 @@
 <form id="list-form" role="search" method="get" action="{{.Path}}" hx-get="{{.Path}}" hx-target="#row-list" hx-select="#row-list" hx-select-oob="#record-body,#pane-name,#queue-foot" hx-swap="outerHTML" hx-sync="this:replace" hx-trigger="input changed delay:150ms from:#q, search from:#q, change from:#selects, submit"{{if .Focus}} data-focus-entry{{end}}>
 {{- template "search" .Search}}
 {{- block "queue-add" .}}{{end}}
+{{- template "queue-selects" $}}
+{{- with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
+</form>
+{{- end}}
+{{- end}}
+
+{{- /* queue-selects: drawn alone too, when a POST changes the view counts (move.go). */}}
+{{- define "queue-selects"}}
+{{- with .Data.Head}}
 <div class="queue-selects" id="selects" hx-swap-oob="innerHTML">
 {{- template "select" .View}}
 {{- template "select" .Track}}
@@ -40,8 +50,6 @@
 {{- if $.Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}
 {{- with .Tab}}<input type="hidden" name="tab" value="{{.}}">{{end}}
 </div>
-{{- with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
-</form>
 {{- end}}
 {{- end}}
 

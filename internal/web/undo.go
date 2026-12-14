@@ -19,10 +19,19 @@ type undoHolder struct {
 	mu     sync.Mutex
 	seq    uint64
 	action *undoAction
-	undo   func() error
+	undo   undoFunc
 	// path builds an address under this run's random path, as app.path does.
 	path func(string) string
 }
+
+// undoFunc takes a change back. note, when not "", says what else the Owner should know.
+type undoFunc func() (note string, err error)
+
+// lostUndo is an undo that can never be done, as the file has changed since: the button
+// goes, and the text says why.
+type lostUndo string
+
+func (l lostUndo) Error() string { return string(l) }
 
 func newUndoHolder(path func(string) string) *undoHolder { return &undoHolder{path: path} }
 
@@ -31,6 +40,24 @@ func newUndoHolder(path func(string) string) *undoHolder { return &undoHolder{pa
 func (h *undoHolder) record(label string, undo func() error) *undoAction {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.hold(label, func() (string, error) { return "", undo() })
+}
+
+// change makes one change with the holder held, so that changes are recorded in the order
+// they were made, which is the order a Session stacked them in. write returns a nil undo
+// when it wrote nothing; the last change then stays. write must not use the holder.
+func (h *undoHolder) change(write func() (label string, undo undoFunc)) *undoAction {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	label, undo := write()
+	if undo == nil {
+		return nil
+	}
+	return h.hold(label, undo)
+}
+
+// hold takes the slot for a new change. The lock is held.
+func (h *undoHolder) hold(label string, undo undoFunc) *undoAction {
 	h.seq++
 	h.undo = undo
 	h.action = &undoAction{Label: label, Href: h.path("/undo") + "?n=" + strconv.FormatUint(h.seq, 10)}
@@ -46,7 +73,7 @@ func (h *undoHolder) current() *undoAction {
 }
 
 // run undoes the change n names and returns its label. A stale n undoes nothing; a failed
-// undo keeps the change available so it can be tried again.
+// undo keeps the change available so it can be tried again, unless it is a lostUndo.
 func (h *undoHolder) run(n uint64) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -54,9 +81,17 @@ func (h *undoHolder) run(n uint64) (string, error) {
 		return "", errStaleUndo
 	}
 	action, undo := h.action, h.undo
-	if err := undo(); err != nil {
+	note, err := undo()
+	if err != nil {
+		var lost lostUndo
+		if errors.As(err, &lost) {
+			h.action, h.undo = nil, nil
+		}
 		return action.Label, err
 	}
 	h.action, h.undo = nil, nil
+	if note != "" {
+		return action.Label + " · " + note, nil
+	}
 	return action.Label, nil
 }

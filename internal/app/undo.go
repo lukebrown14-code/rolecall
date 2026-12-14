@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -19,6 +20,8 @@ type undoEntry struct {
 	// the one a reopen removed. The undo puts them back.
 	filterReason, filterNote string
 	closeReason              string
+	// booking is the next step the move set or cleared, or nil when it left it alone.
+	booking *bookingChange
 	// followUp marks a recorded follow-up, not a move: the undo puts back followedUp, the
 	// day that recorded replaced ("" removes the key), while the file still says recorded.
 	followUp             bool
@@ -33,6 +36,19 @@ type undoEntry struct {
 	attach *attachUndo
 	// bulk is the moves of one bulk action, in the order they were made.
 	bulk []undoEntry
+}
+
+// bookingChange is a next step a move changed: the one before it and the one it left, nil
+// for none.
+type bookingChange struct{ before, after *store.NextStep }
+
+// sameStep reports that two next steps read alike, as meta.yml gives them back.
+func sameStep(a, b *store.NextStep) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	what := func(n *store.NextStep) string { return store.DisplayText(strings.TrimSpace(n.What)) }
+	return a.At == b.At && what(a) == what(b)
 }
 
 // ErrNothingToUndo reports an Undo with nothing on the stack.
@@ -60,6 +76,9 @@ type Undone struct {
 	// What the undo of a move also put back: the Search rule a restore overruled, the close
 	// reason a reopen removed, and the sent/ the move made, set aside.
 	FilterRestored, CloseReasonRestored, SentSetAside bool
+	// NextStepRestored says the next step the move changed was put back. It stays false when
+	// the Application has been booked differently since, which is kept.
+	NextStepRestored bool
 }
 
 // UndoResult is what one Undo did. On an error the last of Items is the one that failed,
@@ -115,9 +134,20 @@ func (s *Session) undoTop() (Undone, error) {
 }
 
 // takeBack does what is left of one undo, noting each step in e.done as it is done.
-func (s *Session) takeBack(e *undoEntry) (Undone, error) {
+func (s *Session) takeBack(e *undoEntry) (u Undone, err error) {
+	// Said even when another program keeps the Workspace and nothing is tried.
+	u = e.done
+	u.Folder, u.Status, u.FollowUp = e.folder, e.status, e.followUp
+	err = s.exclusively(func(tx *store.Store) error {
+		u, err = s.takeBackIn(tx, e)
+		return err
+	})
+	return u, err
+}
+
+func (s *Session) takeBackIn(tx *store.Store, e *undoEntry) (Undone, error) {
 	if e.attach != nil && e.folder == "" {
-		return s.undoAttach(e)
+		return s.undoAttach(tx, e)
 	}
 	u := &e.done
 	u.Folder, u.Status, u.FollowUp = e.folder, e.status, e.followUp
@@ -125,7 +155,7 @@ func (s *Session) takeBack(e *undoEntry) (Undone, error) {
 		u.Attached = &e.attach.slot
 	}
 	// Read the file itself: what the front end shows can lag behind another writer.
-	now, err := s.store.Rescan(e.folder)
+	now, err := tx.Rescan(e.folder)
 	switch {
 	case err != nil:
 		return *u, err
@@ -134,16 +164,16 @@ func (s *Session) takeBack(e *undoEntry) (Undone, error) {
 	case now.Malformed != nil:
 		return *u, now.Malformed
 	case e.attach != nil:
-		return s.undoAttach(e)
+		return s.undoAttach(tx, e)
 	case e.movedOn(*now):
 		return Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp, Changed: true}, nil
 	}
 	if e.followUp {
-		err := s.store.SetFollowedUp(e.folder, e.followedUp)
+		err := tx.SetFollowedUp(e.folder, e.followedUp)
 		u.Wrote = err == nil
 		return *u, err
 	}
-	return s.undoMove(e, *now)
+	return s.undoMove(tx, e, *now)
 }
 
 // movedOn reports that another writer changed what e would put back: the undo would
@@ -159,34 +189,40 @@ func (e *undoEntry) movedOn(now store.Application) bool {
 }
 
 // undoMove is takeBack for a move whose Application, now, is where it was left.
-func (s *Session) undoMove(e *undoEntry, now store.Application) (Undone, error) {
+func (s *Session) undoMove(tx *store.Store, e *undoEntry, now store.Application) (Undone, error) {
 	u := &e.done
 	// A reason set since an earlier try failed is the Owner's newer one, and is kept.
 	newerReason := e.statusBack && now.CloseReason != e.reasonThen
 	if !e.statusBack {
 		// Only an append: a move back to Applied freezes nothing new.
-		wrote, err := s.store.AppendStatus(e.folder, e.status, s.now())
+		wrote, err := tx.AppendStatus(e.folder, e.status, s.now())
 		if err != nil {
 			return *u, err
 		}
 		u.Wrote, e.statusBack, e.reasonThen = wrote, true, now.CloseReason
 	}
 	if e.filterReason != "" && !u.FilterRestored {
-		if err := s.store.SetFilter(e.folder, e.filterReason, e.filterNote); err != nil {
+		if err := tx.SetFilter(e.folder, e.filterReason, e.filterNote); err != nil {
 			return *u, err
 		}
 		u.FilterRestored = true
 	}
 	if e.closeReason != "" && !u.CloseReasonRestored && !newerReason {
-		if err := s.store.SetCloseReason(e.folder, e.closeReason); err != nil {
+		if err := tx.SetCloseReason(e.folder, e.closeReason); err != nil {
 			return *u, err
 		}
 		u.CloseReasonRestored = true
 	}
+	if e.booking != nil && !u.NextStepRestored && sameStep(now.NextStep, e.booking.after) {
+		if err := tx.SetNextStep(e.folder, e.booking.before); err != nil {
+			return *u, err
+		}
+		u.NextStepRestored = true
+	}
 	// A sent/ deleted by hand since needs no setting aside.
 	if e.madeSent && now.HasSent {
 		// A later real Applied then freezes what is really sent.
-		if _, err := s.store.SetAsideSent(e.folder, s.now()); err != nil {
+		if _, err := tx.SetAsideSent(e.folder, s.now()); err != nil {
 			return *u, err
 		}
 		u.SentSetAside = true

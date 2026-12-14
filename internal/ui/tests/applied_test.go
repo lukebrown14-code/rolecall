@@ -327,3 +327,49 @@ func TestAppliedSaysAnEarlierSentCopyWasKept(t *testing.T) {
 	wait("earlier sent copy kept")
 	quit(t, tm)
 }
+
+// A PDF older than its document shows as such, and the move to Applied asks first, naming it.
+func TestOutOfDatePDFIsShownAndAsksFirst(t *testing.T) {
+	root, folder := appliedWorkspace(t, map[string]string{
+		"resume.md": "newer text", "cover-letter.md": "letter",
+		"out/Owner Resume Role.pdf": "pdf", "out/Owner Role Cover Letter.pdf": "pdf",
+	})
+	built := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	for path, at := range map[string]time.Time{
+		"resume.md": built.Add(time.Hour), "cover-letter.md": built.Add(-time.Hour),
+		"out/Owner Resume Role.pdf": built, "out/Owner Role Cover Letter.pdf": built,
+	} {
+		if err := os.Chtimes(filepath.Join(folder, path), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tm, wait := appliedSession(t, root)
+	wait("3/4 ready")
+
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait("⚠ PDF")
+	tm.Type("]]]]]")
+	for range 8 {
+		if strings.Contains(tm.plain(), "out of date") {
+			break
+		}
+		tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
+	}
+	wait("⚠ Owner Resume Role.pdf · out of date")
+	if strings.Contains(tm.plain(), "not built yet") {
+		t.Errorf("an out of date PDF is listed as not built:\n%s", tm.plain())
+	}
+
+	tm.Type("ma")
+	wait("Docs not Ready")
+	// The pop-up wraps, so its words are matched without the frame.
+	said := strings.Join(strings.Fields(strings.ReplaceAll(tm.plain(), "│", " ")), " ")
+	for _, want := range []string{"3 of 4 Document steps finished", "Resume PDF out of date", "the AI client should build it again", "Mark it Applied anyway?"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the question lacks %q:\n%s", want, tm.plain())
+		}
+	}
+	tm.Type("y")
+	wait("Moved to Applied")
+	quit(t, tm)
+}

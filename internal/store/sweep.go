@@ -305,7 +305,7 @@ func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 // ManualSweeps is each recorded manual-search run under jobs/manual-sweeps/. One that
 // cannot be read is left out, so a damaged log never stops a Sweep.
 func (s *Store) ManualSweeps() [][]byte {
-	dir := filepath.Join(s.root, "jobs", "manual-sweeps")
+	dir := filepath.Join(s.root, "jobs", manualSweepsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil

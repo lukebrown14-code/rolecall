@@ -70,10 +70,6 @@ before sweeping.
 Platforms are code; which of them a Workspace sweeps is config. `list_sources` names the
 platform each api Source reads and the boards it defaults to.
 
-The only script this skill runs is `manualsweep.py`, which takes the Workspace from
-`--data <path>` or `ROLECALL_WORKSPACE`; set the environment variable so its command stays
-short.
-
 ## 2. Sweep
 
 **Check the saved Leads first.** At the start of every sweep, call `check_listings`: it fetches
@@ -120,13 +116,11 @@ actual duties and seniority before recommending. Record families searched with n
 results separately from families not searched or blocked by access.
 
 Use the location-specific links in the report when supplied. Once manual searches
-are done, pass one JSON array for the run to
-`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/manualsweep.py" --data <workspace> <file>`
-using the same Workspace as the sweep. Pass `-` instead of the file to read the array
-from stdin. For each query, use the Source name from the report. For example:
+are done, call `record_manual_search` once for the run, with one result per query. Use the
+Source name from the report. For example:
 
 ```json
-[{"source":"Seek","query":"Business Analyst","location":"Melbourne","status":"searched","count":0}]
+{"results": [{"source":"Seek","query":"Business Analyst","location":"Melbourne","status":"searched","count":0}]}
 ```
 
 Use `blocked` or `skipped` with a reason in `note` and omit `count` for queries you

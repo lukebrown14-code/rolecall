@@ -16,6 +16,10 @@ type Application struct {
 	PDFs                                  []string
 	// ResumeBuilt and CoverLetterBuilt report a built PDF of each Document in out/.
 	ResumeBuilt, CoverLetterBuilt bool
+	// ResumeOutOfDate and CoverLetterOutOfDate report a built PDF older than its document
+	// (SCHEMA.md, Documents state), which keeps Documents from Ready. Worked out from the
+	// file times on each read, and not in the scan shape meta.py shares.
+	ResumeOutOfDate, CoverLetterOutOfDate bool `json:"-"`
 	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
 	// have no part in Documents, and are not in the scan shape meta.py shares.
 	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`

@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
 	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -147,20 +146,11 @@ var writers = map[string]func(s *Store, folder string) error{
 	"SetTracks":        func(s *Store, _ string) error { return s.SetTracks([]string{"SWE"}) },
 	"AddTrack":         func(s *Store, _ string) error { return s.AddTrack("Design") },
 	"RenameTrack":      func(s *Store, _ string) error { return only(s.RenameTrack("SWE", "Platform")) },
+	"WriteManualSweep": func(s *Store, _ string) error { return only(s.WriteManualSweep("one.json", []byte("[]\n"))) },
 	"WriteSweepReport": func(s *Store, _ string) error { return only(s.WriteSweepReport([]byte("{}\n"))) },
 	"Exclusively": func(s *Store, f string) error {
 		return s.Exclusively(context.Background(), func(s *Store) error { return s.WriteDocument(f, "resume.md", []byte("New.\n")) })
 	},
-}
-
-// notWriters are the exported methods that write nothing in the Workspace. CopyPDF and
-// CopyCVPDF write where the Owner says, outside it.
-var notWriters = []string{
-	"AdBlockers", "Attached", "BrokenFolders", "CVs", "CheckCapture", "CheckRules", "CheckSweepReport", "CommonGaps", "ContactOmit",
-	"CopyCVPDF", "CopyPDF", "Drift", "Expect", "FindByURL", "KeepingPrevious", "LegacyFiles", "LikelyDuplicates", "ManualSweeps",
-	"OpenAttached", "OpenKept", "Profile", "ProfileFileText", "ProfileFiles", "ReadAttachedText", "ReadBuildFile", "ReadDocument", "ReadNotes", "ReadText", "SameAsSent", "SentCopy", "Rescan", "RoleCatalogue", "Root",
-	"SavedFromListing", "Scan", "ScanFolder", "Settings", "SettingsRevision", "SourcesRaw", "SweepSettings", "TrackRenameImpact",
-	"TrackUse", "TrackUseAll", "Tracks", "WorkspaceRevision",
 }
 
 func sibling(folder, name string) string { return filepath.Join(filepath.Dir(folder), name) }
@@ -207,16 +197,14 @@ func prepare(t *testing.T, name, folder string) {
 	}
 }
 
-// A new exported method is put in one of the two lists, so a writer cannot be added without the lock.
-func TestEveryExportedMethodIsKnownToWriteOrNot(t *testing.T) {
-	var got []string
-	for m := range reflect.TypeFor[*Store]().Methods() {
-		got = append(got, m.Name)
-	}
-	want := slices.Sorted(maps.Keys(writers))
-	want = slices.Sorted(slices.Values(append(want, notWriters...)))
-	if !slices.Equal(got, want) {
-		t.Errorf("methods = %v\nwant %v", got, want)
+// Every exported method that writes is called by the test below, so a new one is added to writers.
+func TestEveryWriterIsInTheTable(t *testing.T) {
+	p := parseStore(t)
+	for name := range p.funcs {
+		f := p.funcs[name]
+		if f.method && ast.IsExported(name) && !unlocked[name] && p.writes(name, false, nil) != "" && writers[name] == nil {
+			t.Errorf("Store.%s writes to the Workspace: add a call of it to writers", name)
+		}
 	}
 }
 

@@ -273,7 +273,7 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if newest(held).Version() != was {
 		return nil, nil, ErrAttachedChanged
 	}
-	dir, err := s.slotDir(slot, true)
+	dir, err := s.slotDir(slot, s.fs())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -403,7 +403,7 @@ func (s *Store) clear(dir string, held []*Attached) error {
 // is what a crash left part way through a replacement, or another process where the disk has
 // no locks.
 func (s *Store) held(slot Slot) ([]*Attached, string, error) {
-	dir, err := s.slotDir(slot, false)
+	dir, err := s.slotDir(slot, nil)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", nil
 	}
@@ -438,14 +438,10 @@ func newest(held []*Attached) *Attached {
 	return held[0]
 }
 
-// slotDir is the folder a Slot's file is in, made if create is set. Every level below the
-// Workspace must be a real folder, so nothing is reached through a link. Without create a
-// missing one satisfies os.IsNotExist.
-func (s *Store) slotDir(slot Slot, create bool) (string, error) {
-	var files FileSystem
-	if create {
-		files = s.fs()
-	}
+// slotDir is the folder a Slot's file is in, made through files. Every level below the
+// Workspace must be a real folder, so nothing is reached through a link. With nil files a
+// missing one satisfies os.IsNotExist, and nothing is written.
+func (s *Store) slotDir(slot Slot, files FileSystem) (string, error) {
 	if slot == CVSlot() {
 		return realDir(s.root, files, cvDir, attachedDir)
 	}

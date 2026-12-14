@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -465,6 +466,7 @@ type writeDocumentInput struct {
 type writeDocumentOutput struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
+	Warning  string `json:"warning,omitempty"`
 	Previous string `json:"previous,omitempty" jsonschema:"where the file as it was is kept, relative to the Workspace"`
 }
 
@@ -486,11 +488,33 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	if err != nil {
 		return out, err
 	}
-	if err := w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], markdownBytes(in.Markdown)); err != nil {
-		return writeDocumentOutput{}, about(path, err)
+	// The same text again is not written: a new file time would make its PDF look out of date.
+	data := markdownBytes(in.Markdown)
+	was, readErr := w.store.ReadBuildFile(path)
+	same := readErr == nil && bytes.Equal(was, data)
+	if !same {
+		if err := w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data); err != nil {
+			return writeDocumentOutput{}, about(path, err)
+		}
 	}
-	out.ID, out.Kind = in.ID, in.Kind
+	out.ID, out.Kind, out.Warning = in.ID, in.Kind, pdfWarning(a, in.Kind, !same)
 	return out, nil
+}
+
+// pdfWarning says that the PDF built from a Document is out of date, or "": a, as it was
+// before the write, has one and the text changed, or it was out of date already.
+func pdfWarning(a store.Application, kind string, changed bool) string {
+	var built, old bool
+	switch kind {
+	case store.AttachedResume: // the kinds are the names the slots have
+		built, old = a.ResumeBuilt, a.ResumeOutOfDate
+	case store.AttachedCoverLetter:
+		built, old = a.CoverLetterBuilt, a.CoverLetterOutOfDate
+	}
+	if !old && (!built || !changed) {
+		return ""
+	}
+	return "the PDF of " + applicationFiles[kind] + " in out/ is now out of date: build it again with build_documents before it is sent"
 }
 
 // documentPath is where one of applicationFiles is, when it may be replaced with text, the

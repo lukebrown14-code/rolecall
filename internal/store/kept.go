@@ -35,6 +35,9 @@ func (s *Store) OpenKept(folder, name string) (*os.File, os.FileInfo, error) {
 		return nil, nil, &os.PathError{Op: opRead, Path: name, Err: os.ErrNotExist}
 	}
 	parts := strings.Split(name, "/")
+	if slices.Contains(parts, previousDir) { // a replaced version is no file of the Application
+		return nil, nil, &os.PathError{Op: opRead, Path: name, Err: os.ErrNotExist}
+	}
 	dir, err := realDir(folder, nil, parts[:len(parts)-1]...)
 	if err != nil {
 		return nil, nil, err

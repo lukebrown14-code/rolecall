@@ -234,7 +234,8 @@ func (a *app) href(s screen) string {
 // both use the one set.
 func (a *app) listTemplates() *template.Template {
 	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
-		"templates/detail.html", "templates/empty.html", "templates/add.html")
+		"templates/detail.html", "templates/empty.html", "templates/add.html",
+		"templates/move-dialog.html")
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.
@@ -242,6 +243,7 @@ func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
 	t := a.listTemplates()
 	a.detailRoutes(r, t)
+	a.moveRoutes(r, t)
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
