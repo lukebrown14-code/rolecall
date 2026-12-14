@@ -16,6 +16,8 @@ func Tools(s *store.Store) []Tool {
 	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
 	tools = append(tools, readTools(s)...)
+	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
+	tools = append(tools, rulesTools(s)...)
 	return tools
 }
 
