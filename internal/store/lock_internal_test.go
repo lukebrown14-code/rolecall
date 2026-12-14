@@ -34,6 +34,7 @@ func lockBench(t *testing.T) (s *Store, folder string) {
 		"jobs/SWE/sent/jd.md":       "# Developer\n",
 		"jobs/SWE/sent/out/Old.pdf": "PDF",
 		"cv/general.md":             "# Alex Quinn\n",
+		"profile/master-profile.md": "# Alex Quinn\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Alex Quinn |\n| Email | old@example.test |\n\n## Summary\n\nA developer.\n",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
@@ -127,9 +128,32 @@ var writers = map[string]func(s *Store, folder string) error{
 	"PublishCVPDF": func(s *Store, _ string) error {
 		return only(s.PublishCVPDF("general", "Alex Quinn Resume.pdf", []byte("PDF")))
 	},
-	"Attach":           attachOne,
-	"RemoveAttached":   removeOne,
-	"SetContact":       func(s *Store, _ string) error { return s.SetContact(map[string]string{"name": "Alex Quinn"}) },
+	"Attach":         attachOne,
+	"RemoveAttached": removeOne,
+	"SetContact":     func(s *Store, _ string) error { return s.SetContact(map[string]string{"name": "Alex Quinn"}) },
+	"SetProfileSection": func(s *Store, _ string) error {
+		p, err := s.ReadMasterProfile()
+		if err != nil {
+			return err
+		}
+		_, _, err = s.SetProfileSection(1, "A new summary.", p.Revision())
+		return err
+	},
+	"SetProfileContact": func(s *Store, _ string) error {
+		p, err := s.ReadMasterProfile()
+		if err != nil {
+			return err
+		}
+		_, _, err = s.SetProfileContact(map[string]string{"Email": "alex@example.test"}, p.Revision())
+		return err
+	},
+	"PutMasterProfileBack": func(s *Store, _ string) error {
+		p, err := s.ReadMasterProfile()
+		if err != nil {
+			return err
+		}
+		return s.PutMasterProfileBack([]byte("# Restored\n"), p.Revision())
+	},
 	"SetGate":          func(s *Store, _ string) error { return s.SetGate(GateLetterCap, "300") },
 	"SetVisa":          func(s *Store, _ string) error { return s.SetVisa("needs_sponsorship", "true") },
 	"SetSearchArea":    func(s *Store, _ string) error { return s.SetSearchArea([]string{"Sydney"}, "anywhere") },

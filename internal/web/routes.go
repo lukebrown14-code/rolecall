@@ -43,6 +43,9 @@ type app struct {
 	// machine is this computer's settings (config.toml), read afresh so a change in
 	// Settings takes effect without a restart. nil when serve was given none.
 	machine *Machine
+	// external is the process boundary the Editor is opened through (external.go). nil
+	// uses internal/process; a test passes its own and starts no program.
+	external *External
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
@@ -122,7 +125,11 @@ func (a *app) routes() http.Handler {
 	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
-	r.get(profileScreen.Path, a.placeholder(profileScreen))
+
+	// Profile (W12): the desk frame, its directory, the section reader and the one write.
+	// It draws "state" for a missing Profile, so it parses empty.html too.
+	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/empty.html")
+	a.profileRoutes(r, profileT)
 
 	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
 	// groups. The frame is parsed once; every group's form is one of its templates.
@@ -155,5 +162,6 @@ func (a *app) routes() http.Handler {
 	r.get("/settings/config", a.configHandler(settingsT))
 	r.post("/settings/config", a.saveConfig(settingsT))
 	r.post("/undo", a.undo(partsT))
+	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	return mux
 }

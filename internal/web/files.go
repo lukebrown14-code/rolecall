@@ -40,8 +40,8 @@ var documentLabels = map[string]string{store.AttachedResume: "Resume", store.Att
 var documentFiles = map[string]string{store.AttachedResume: fileResume, store.AttachedCoverLetter: fileLetter}
 
 // fileLink is one file and what can be done with it. Read is "" for one the app cannot
-// show.
-type fileLink struct{ Name, Read, Download string }
+// show, Open "" for one the Owner's Editor cannot open.
+type fileLink struct{ Name, Read, Download, Open string }
 
 // slotView is one Document's place for a file to send.
 type slotView struct {
@@ -157,7 +157,9 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 		}
 		link := fileLink{Name: held.Name, Download: a.dialogHref("/files/download", id, "kind", kindAttached, "document", document)}
 		if readable(held.Name) {
+			// Only a text file is worth opening in the Owner's Editor; a PDF is not.
 			link.Read = a.dialogHref("/files/read", id, "document", document)
+			link.Open = a.openHref(id, editKindDocument, "", document, 0)
 		}
 		s.Attached, s.Remove = &link, a.dialogHref("/files/remove", id, "document", document, "was", held.Version())
 		return s
@@ -494,11 +496,14 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
 		markdown := func(label, name, state, missing string) fileRow {
+			// A file that is not written yet still opens in the Editor: writing it is the
+			// normal next step, as the TUI's o does.
+			open := a.openHref(id, editKindPage, name, "", 0)
 			text, problem := a.readingText(r.Folder, name)
 			if problem == "" && strings.TrimSpace(string(text)) == "" {
-				return fileRow{Label: label, State: missing}
+				return fileRow{Label: label, State: missing, File: fileLink{Open: open}}
 			}
-			return fileRow{Label: label, State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name)}}
+			return fileRow{Label: label, State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name), Open: open}}
 		}
 		for _, name := range []string{fileJD, fileFit, fileGaps} {
 			v.Inputs = append(v.Inputs, markdown(name, name, "Ready", "Missing"))

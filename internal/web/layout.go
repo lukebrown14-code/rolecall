@@ -105,9 +105,3 @@ func draw(w http.ResponseWriter, t *template.Template, name string, data any) {
 	w.Header().Set("Content-Type", htmlType)
 	_, _ = body.WriteTo(w) // an error here means the browser has gone
 }
-
-// placeholder is a screen that is not built yet.
-func (a *app) placeholder(s screen) http.HandlerFunc {
-	layout := a.parse()
-	return func(w http.ResponseWriter, _ *http.Request) { a.render(w, layout, s, nil) }
-}
