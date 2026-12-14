@@ -282,7 +282,7 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// sourceKind is a Source's kind and access, as its row's detail reads.
+// sourceDetail is a Source's kind and access, as its row's detail reads.
 func sourceDetail(src store.Source) string {
 	parts := []string{src.Type}
 	if src.Type == store.SourceAPI {

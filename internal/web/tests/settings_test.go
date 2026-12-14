@@ -219,6 +219,10 @@ func TestSettingsRuleWritesAndRefusals(t *testing.T) {
 	if ws := s.file(); !strings.Contains(ws, `"needs_sponsorship": false`) {
 		t.Errorf("the visa rule did not land: %s", ws)
 	}
+	// The form opens on the value in effect: No while it is unset or false.
+	if form := s.get("/settings/rule?key=needs_sponsorship"); !strings.Contains(form, `value="false" selected`) {
+		t.Errorf("the sponsorship form does not show the current value:\n%s", form)
+	}
 	// An unknown key writes nothing.
 	if out := s.post("/settings/rule", url.Values{"key": {"nonsense"}, "value": {"1"}}); !strings.Contains(out, "no such Search rule") {
 		t.Errorf("an unknown rule key said %q", out)

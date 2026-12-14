@@ -170,9 +170,10 @@ func (a *app) ruleForm(rl searchRule, value string, rev store.Revision, errMsg, 
 		Conflict: conflict,
 	}
 	if rl.Key == store.VisaNeedsSponsorship {
-		selected := store.VisaNeedsSponsorship
-		if value == "false" {
-			selected = ""
+		// The effective value while unset is No, as the row reads it.
+		selected := "false"
+		if value == "true" {
+			selected = "true"
 		}
 		box := selectBox{ID: fieldValue, Name: fieldValue, Label: rl.Label,
 			Options: []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, Selected: selected}
