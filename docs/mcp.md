@@ -110,8 +110,35 @@ parse, as the TUI does.
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/` or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
+| `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
+
+**Checking listings.** `check_listings` fetches each Lead's `url` and records what it shows:
+
+| `state` | When | Written |
+|---|---|---|
+| `gone` | the fetch answers 404 or 410 | yes |
+| `closed` | a sentence a reader sees says so: a short notice ("Position filled"), or one naming the ad ("this job is no longer available"). Not "until the position is filled", and nothing in a script, menu or template | yes |
+| `live` | the page reads as an ad, and neither of the above | yes |
+| `unchecked` | anything else | no |
+
+The `reason` of an `unchecked` row is one word, never the page's own:
+
+| `reason` | Meaning |
+|---|---|
+| `login_wall` | a site `fetch_ad` will not ask (Seek, LinkedIn, Indeed, Glassdoor), a redirect to a sign-in address, or a sign-in page |
+| `thin_page` | too little text to be the ad, as for `fetch_ad` |
+| `blocked`, `timeout`, `unreachable`, `non_html`, `local_address`, `bad_url`, `credentials` | the fetch failed, as for `fetch_ad` |
+| `time_limit`, `cancelled` | the call ended first |
+| `not_a_lead`, `no_url`, `not_found`, `invalid`, `malformed`, `refused`, `external_failed` | the id is not a Lead with an ad address that can be written |
+| `changed` | it stopped being that Lead with that `url` while the ad was fetched |
+| `write_failed` | `meta.yml` could not be written |
+
+One call runs at a time, for at most 5 minutes, fetching 4 pages at once and one at a time
+from any host, a second apart, each for at most 20 seconds, with `fetch_ad`'s public-address
+guard. Each result is written as soon as it is known, so what a run found stays when it is
+cancelled or runs out of time. The ads checked longest ago go first.
 
 **Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
 `capture_lead` takes two options, both `false` by default. They are options of the call, never

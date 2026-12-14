@@ -190,15 +190,6 @@ func watched(t *testing.T, tools []mcp.Tool) (session *sdk.ClientSession, arrive
 	return session, arrived, ended
 }
 
-func await(t *testing.T, c <-chan struct{}, what string) {
-	t.Helper()
-	select {
-	case <-c:
-	case <-time.After(patience):
-		t.Fatalf("never happened: %s", what)
-	}
-}
-
 func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 	_, root := workspaceCopy(t)
 	files := holdRename("resume.md")
@@ -208,8 +199,8 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 	}
 	session, arrived, ended := watched(t, mcp.Tools(s, defaultDays))
 	start(t, session, files.release, "write_document", map[string]any{"id": "SWE/fern", "kind": "resume", "markdown": "x"})
-	await(t, arrived, "the first call")
-	files.wait(t) // it has the turn
+	await(t, arrived) // the first call
+	files.wait(t)     // it has the turn
 	before := read(t, inJobs(root, "SWE/orbit/meta.yml"))
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -220,7 +211,7 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 			Arguments: map[string]any{"id": "SWE/orbit", "fields": map[string]any{"title": "Changed"}}})
 		cancelled <- err
 	}()
-	await(t, arrived, "the second call")
+	await(t, arrived) // the second call
 	cancel()
 	if err := <-cancelled; !errors.Is(err, context.Canceled) {
 		t.Fatalf("the cancelled call = %v", err)
@@ -230,8 +221,8 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	files.release()
-	await(t, ended, "the end of one call")
-	await(t, ended, "the end of the other")
+	await(t, ended) // the end of one call
+	await(t, ended) // the end of the other
 	if got := read(t, inJobs(root, "SWE/orbit/meta.yml")); got != before {
 		t.Errorf("the cancelled call wrote:\n%s", got)
 	}
@@ -253,10 +244,10 @@ func TestSweepsRunOneAtATime(t *testing.T) {
 		}
 	}
 	first := start(t, session, unstick, "run_sweep", nil)
-	await(t, arrived, "the first Sweep")
-	await(t, fetching, "its fetch")
+	await(t, arrived)  // the first Sweep
+	await(t, fetching) // its fetch
 	second := start(t, session, unstick, "run_sweep", nil)
-	await(t, arrived, "the second Sweep")
+	await(t, arrived) // the second Sweep
 	select {
 	case <-fetching:
 		t.Error("the second Sweep fetched while the first was running")
@@ -437,7 +428,7 @@ func TestASignalStopsWorkAndLeavesNoTempFiles(t *testing.T) {
 			if err := cmd.Process.Signal(signal); err != nil {
 				t.Fatal(err)
 			}
-			await(t, called, "the answer, or the end of the server")
+			await(t, called) // the answer, or the end of the server
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
 			select {
