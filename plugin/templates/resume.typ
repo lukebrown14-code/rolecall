@@ -1,7 +1,7 @@
 // Default resume template -- "Header Band". Colours, fonts and the band live in
 // brand.typ, shared with the cover letter.
-// Fed by scripts/build.py: pandoc converts resume.md to Typst markup, which is
-// injected at the body marker near the foot of this file. build.py also swaps
+// Fed by the build: pandoc converts resume.md to Typst markup, which is
+// injected at the body marker near the foot of this file. The build also swaps
 // the Key Skills paragraph for a skill-chips() call.
 //
 // ATS safety: single column, real text, no tables for layout, no icons.
@@ -49,7 +49,7 @@
 #show heading.where(level: 4): set block(above: 0.2em, below: 0.55em)
 
 // Level 2, not 1: pandoc maps markdown "## Heading" to Typst "==". The level-1
-// slot is the document title, which build.py strips before injection.
+// slot is the document title, which the build strips before injection.
 #show heading.where(level: 2): it => section-heading(it.body)
 
 // Role lines: "Title — Employer", then the dates on the same line. The dates
