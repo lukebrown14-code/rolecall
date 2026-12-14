@@ -128,13 +128,15 @@ func (a *app) configProblem() *errorState {
 	}
 	var fe *configfile.FileError
 	if errors.As(err, &fe) {
-		return &errorState{Heading: configCouldNotReload, Problem: fe.Reason, File: fe.Path, Line: fe.Line}
+		return &errorState{Heading: configCouldNotReload, Problem: fe.Reason, File: fe.Path, Line: fe.Line,
+			Edit: a.settingsFileButton(editKindConfig, configFileName, fe.Line)}
 	}
 	path := configFileName
 	if a.machine != nil && a.machine.Path != "" {
 		path = a.machine.Path
 	}
-	return &errorState{Heading: configCouldNotReload, Problem: err.Error(), File: path}
+	return &errorState{Heading: configCouldNotReload, Problem: err.Error(), File: path,
+		Edit: a.settingsFileButton(editKindConfig, configFileName, 0)}
 }
 
 // configProblemText is a config.toml error on a row that still draws, such as Tracking's

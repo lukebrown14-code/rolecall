@@ -291,3 +291,65 @@ func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
 		t.Errorf("a javascript: url drew an action: %s", dialog)
 	}
 }
+
+// A workspace.json or config.toml that cannot be read offers Open in editor, at the line of
+// the error, and the Editor is started through the process boundary.
+func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
+	t.Run("workspace.json", func(t *testing.T) {
+		root := workspaceWith(t)
+		writeFile(t, filepath.Join(root, "workspace.json"), "{\n  \"tracks\": [\n")
+		s, e := externalStart(t, root, "nano", "nano", "xdg-terminal-exec")
+		page := s.get("/settings", "")
+		if !strings.Contains(page, "Settings could not reload") || !strings.Contains(page, "Open in editor workspace.json") {
+			t.Fatalf("the broken workspace.json offers no editor: %s", page)
+		}
+		button := editAddress(t, page, "kind=workspace")
+		if answer := s.form(button, nil); !strings.Contains(answer, "Opening workspace.json in your editor") {
+			t.Fatalf("the answer: %s", answer)
+		}
+		if len(e.started) != 1 {
+			t.Fatalf("started %d programs, want 1", len(e.started))
+		}
+		if got := e.started[0].Args[len(e.started[0].Args)-1]; got != filepath.Join(root, "workspace.json") {
+			t.Errorf("opened %q, want workspace.json", got)
+		}
+	})
+	t.Run("config.toml", func(t *testing.T) {
+		root := workspaceWith(t)
+		path := filepath.Join(t.TempDir(), "config.toml")
+		writeFile(t, path, "follow_up_days = \n")
+		// The configured Editor cannot be read from a broken file, so $VISUAL is used.
+		t.Setenv("VISUAL", "code --wait")
+		t.Setenv("EDITOR", "")
+		e := &recordingEditor{installed: map[string]bool{"code": true}}
+		machine := web.Machine{Path: path, Read: func() (config.Config, error) {
+			return config.Config{}, &config.FileError{Path: path, Line: 1, Reason: "no value"}
+		}}
+		r := startIn(t, root, web.WithMachine(machine), web.WithExternal(e.external()))
+		s := signed{r, r.signIn()}
+		page := s.get("/settings?group=This%20machine", "")
+		if !strings.Contains(page, "Open in editor config.toml") {
+			t.Fatalf("the broken config.toml offers no editor: %s", page)
+		}
+		button := editAddress(t, page, "kind=config")
+		if !strings.Contains(button, "line=1") {
+			t.Errorf("the button carries no line: %q", button)
+		}
+		if answer := s.form(button, nil); !strings.Contains(answer, "Opening config.toml in your editor") {
+			t.Fatalf("the answer: %s", answer)
+		}
+		if len(e.started) != 1 || e.started[0].Args[len(e.started[0].Args)-1] != path {
+			t.Fatalf("started %v, want the Editor on %s", e.started, path)
+		}
+	})
+	t.Run("the browser names no path", func(t *testing.T) {
+		root := workspaceWith(t)
+		s, e := externalStart(t, root, "code --wait", "code")
+		editPost(t, s, url.Values{"kind": {"workspace"}, "name": {"../../etc/passwd"}, "app": {"SWE/x"}})
+		for _, c := range e.started {
+			if strings.Contains(strings.Join(c.Args, " "), "passwd") {
+				t.Errorf("a path from the browser reached the Editor: %q", c.Args)
+			}
+		}
+	})
+}

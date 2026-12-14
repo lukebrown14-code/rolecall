@@ -157,6 +157,7 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 			Problem: ws.Err.Error(),
 			File:    ws.Path,
 			Line:    ws.ErrLine,
+			Edit:    a.settingsFileButton(editKindWorkspace, settingsFileName, ws.ErrLine),
 		}
 		return page, nil
 	}
