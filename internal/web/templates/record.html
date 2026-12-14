@@ -1,9 +1,9 @@
 {{- /* The record pane of a list screen (recordView, record.go): the heading, Status,
    Track, dates and the job ad's link.
 
-   To add to it, define "record-main" (the reading column, for the tabs) or "record-rail"
-   (rail blocks under the timing) in a template parsed after this one (lists.go). Both take
-   the recordView: .App is the Application and .ID its id. */ -}}
+   To add to it, define "record-main" (the reading column, for the tabs), "record-rail"
+   (rail blocks under the timing) or "record-actions" (buttons before Focus) in a template
+   parsed after this one (lists.go). Each takes the recordView: .App is the Application and .ID its id. */ -}}
 {{define "record"}}
 {{- with .Data.Pane}}
 <div class="record-page" data-url="{{.URL}}">
@@ -23,6 +23,7 @@
 {{- end}}
 </section>
 <div class="lede-actions">
+{{- block "record-actions" .}}{{end}}
 <button type="button" id="focus-record" data-focus-record aria-label="Toggle focus" title="Toggle focus" aria-pressed="false">{{template "icon-expand"}}</button>
 </div>
 </div>

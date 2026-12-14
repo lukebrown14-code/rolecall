@@ -4,7 +4,8 @@
    The form asks for the screen's own address and takes the rows, the record, the pane
    name and the foot from it. The selects, and what the form carries for the chosen
    Application, are in #selects, which every answer replaces (hx-swap-oob), so the view
-   counts and Tracks follow live refresh too. */ -}}
+   counts and Tracks follow live refresh too. The Add button goes in "queue-add", defined
+   in a template parsed after this one; it takes the headView. */ -}}
 
 {{define "styles"}}
 <link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">
@@ -28,6 +29,7 @@
 {{- end}}
 <form id="list-form" role="search" method="get" action="{{.Path}}" hx-get="{{.Path}}" hx-target="#row-list" hx-select="#row-list" hx-select-oob="#record-body,#pane-name,#queue-foot" hx-swap="outerHTML" hx-sync="this:replace" hx-trigger="input changed delay:150ms from:#q, search from:#q, change from:#selects, submit"{{if .Focus}} data-focus-entry{{end}}>
 {{- template "search" .Search}}
+{{- block "queue-add" .}}{{end}}
 <div class="queue-selects" id="selects" hx-swap-oob="innerHTML">
 {{- template "select" .View}}
 {{- template "select" .Track}}
