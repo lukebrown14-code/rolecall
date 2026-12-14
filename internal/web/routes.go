@@ -14,12 +14,18 @@ var staticFiles embed.FS
 // app is what every page needs.
 type app struct {
 	workspace *store.Store
+	base      string // this run's random path; only path reads it
 	postToken string
 	hub       *hub
 	keepAlive time.Duration
 }
 
-// screen is one entry in the nav.
+// path is the one way to build an address. Every page, file and action is under this run's
+// random path, so an address written out by hand, such as "/leads", answers 404. Go code
+// calls a.path("/leads"), and a template writes {{path "/leads"}}.
+func (a *app) path(p string) string { return a.base + p }
+
+// screen is one entry in the nav. Path is what path takes, not a whole address.
 type screen struct{ Name, Path string }
 
 // The screens, named as in GLOSSARY.md.
@@ -34,22 +40,47 @@ var (
 	nav = []screen{leadsScreen, draftsScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen}
 )
 
+// router registers routes by method. A pattern without a method would also answer GET,
+// which skips the Origin and token checks a POST passes, so there is no way to add one.
+type router struct {
+	app *app
+	mux *http.ServeMux
+}
+
+// get registers a page or a file. A GET never changes anything.
+func (r router) get(pattern string, h http.HandlerFunc) {
+	r.mux.HandleFunc("GET "+r.app.path(pattern), h)
+}
+
+// post registers a change. It has already passed the checks in security.go, so it must be
+// sent by htmx from a rolecall page.
+func (r router) post(pattern string, h http.HandlerFunc) {
+	r.mux.HandleFunc("POST "+r.app.path(pattern), h)
+}
+
 // routes lists every address the Desktop app answers. Each screen's task swaps its own
-// placeholder line for the real handler and adds its other routes below. Start every
-// pattern with "GET " or "POST ": a GET never changes anything, and a POST has already
-// passed the checks in security.go, so it must be sent by htmx from a rolecall page.
+// placeholder line for the real handler and adds its other routes below. Patterns here are
+// written without the random path, which get and post add; everywhere else path adds it.
+//
+// Two rules for a screen:
+//   - Escape an id with url.PathEscape before it goes in an address:
+//     a.path("/leads/" + url.PathEscape(id)). An id holds a slash, and its folder's name
+//     can hold "?" or "#".
+//   - Wrap rendered Workspace Markdown in an element with hx-disable. Otherwise an hx- or
+//     data-hx- attribute in a saved job ad could send a POST with this page's token.
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.FileServerFS(staticFiles))
-	mux.Handle("GET /{$}", http.RedirectHandler(leadsScreen.Path, http.StatusSeeOther))
-	mux.HandleFunc("GET /events", a.events)
-	mux.HandleFunc("POST /rescan", a.rescan)
+	r := router{app: a, mux: mux}
+	r.get("/static/", http.StripPrefix(a.path(""), http.FileServerFS(staticFiles)).ServeHTTP)
+	r.get("/{$}", http.RedirectHandler(a.path(leadsScreen.Path), http.StatusSeeOther).ServeHTTP)
+	r.get("/events", a.events)
+	r.post("/rescan", a.rescan)
 
-	mux.HandleFunc("GET /leads", a.placeholder(leadsScreen))
-	mux.HandleFunc("GET /drafts", a.placeholder(draftsScreen))
-	mux.HandleFunc("GET /pipeline", a.placeholder(pipelineScreen))
-	mux.HandleFunc("GET /stats", a.placeholder(statsScreen))
-	mux.HandleFunc("GET /profile", a.placeholder(profileScreen))
-	mux.HandleFunc("GET /settings", a.placeholder(settingsScreen))
+	r.get(leadsScreen.Path, a.placeholder(leadsScreen))
+	r.get(draftsScreen.Path, a.placeholder(draftsScreen))
+	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))
+	r.get(statsScreen.Path, a.placeholder(statsScreen))
+	r.get(profileScreen.Path, a.placeholder(profileScreen))
+	r.get(settingsScreen.Path, a.placeholder(settingsScreen))
 	return mux
 }

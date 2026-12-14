@@ -87,6 +87,18 @@ func Output(name string, args ...string) (stdout, stderr string, status int, err
 	return out.String(), errOut.String(), 0, err
 }
 
+// Run runs a program to completion and returns its exit status, discarding what it prints:
+// for a program that can run for long and print without end. A program that could not be
+// run at all is an error.
+func Run(name string, args ...string) (status int, err error) {
+	err = Command(name, args...).Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), nil
+	}
+	return 0, err
+}
+
 // ErrNoClipboard means no clipboard program was found for this system.
 var ErrNoClipboard = errors.New("no clipboard program found (pbcopy, wl-copy, xclip or xsel)")
 

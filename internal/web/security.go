@@ -1,13 +1,19 @@
 package web
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"html/template"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -18,6 +24,9 @@ const (
 	// this server never agrees.
 	postTokenHeader = "X-Rolecall-Token"
 	maxBodyBytes    = 1 << 20
+
+	browserFileName = "open-rolecall.html"
+	browserFileMode = 0o600
 )
 
 // contentPolicy lets a page load only this server's own files, run no inline script or
@@ -27,6 +36,7 @@ const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; 
 
 const (
 	wrongHost    = "This address is not rolecall's. Open the link rolecall printed in the terminal."
+	wrongPath    = "There is nothing at this address. Open the link rolecall printed in the terminal."
 	wrongMethod  = "rolecall answers GET and POST only."
 	wrongToken   = "This link does not work, or was already used. Open the link rolecall printed in the terminal."
 	notSignedIn  = "Open the link rolecall printed in the terminal. It starts with http://127.0.0.1 and ends with a token."
@@ -37,24 +47,38 @@ const (
 // gate decides which requests reach the Desktop app. It holds one run's secrets, in
 // memory only, so nothing it gave out works once the process ends.
 //
-// What it defends against: a web page open in the Owner's browser (cross-site requests,
-// DNS rebinding, framing), and another user of this machine, who can connect to the port
-// and read the arguments of running programs.
+// What it defends against:
+//   - A web page open in the Owner's browser: cross-site requests, DNS rebinding, framing.
+//   - Another user of this machine, who can connect to the port and read the arguments of
+//     running programs. No secret is ever an argument: the program that opens the browser
+//     gets the address of a private file that holds a link (browserFile).
+//   - A server another user runs on another port of 127.0.0.1. Browsers do not keep
+//     cookies apart by port, and SameSite counts every port as one site, so the cookie's
+//     Path is this run's random one: a browser sends the cookie nowhere else, and the
+//     Referrer-Policy tells no other origin the path.
 //
-// What it cannot: browsers do not keep cookies apart by port, so a server another user
-// runs on 127.0.0.1 receives the session cookie if the Owner visits it, and could then
-// use it here until this run ends. SameSite does not help, since every port on 127.0.0.1
-// is one site.
+// What it cannot: anything that runs as the Owner can read the Owner's files, terminal
+// and browser.
 type gate struct {
 	host       string // "127.0.0.1:PORT", the only Host answered
-	token      string // in the printed link; the other secrets derive from it
+	base       string // "/RANDOM", which every address starts with; tells nothing of the token
+	token      string // in the printed link; the session and postToken derive from it
 	session    string // the cookie's value
 	postToken  string // in each page, sent back with a POST
 	cookieName string
 
-	mu           sync.Mutex
-	browserToken string // works once, then is empty
+	mu      sync.Mutex
+	browser browserLink
 }
+
+// browserLink is what the program that opens the browser was given: a token that works
+// once, and the private folder of the page that holds it. Zero when there is none.
+type browserLink struct{ token, folder string }
+
+// movePage takes the browser on to the address it is drawn with. It needs no script, so
+// it works in a file and under contentPolicy, and a browser that moves on at once keeps no
+// history entry for it. The link is for a browser set not to move on by itself.
+var movePage = template.Must(template.ParseFS(templateFiles, "templates/move.html"))
 
 func newGate(host string) *gate {
 	token := rand.Text()
@@ -62,6 +86,7 @@ func newGate(host string) *gate {
 	_, port, _ := net.SplitHostPort(host)
 	return &gate{
 		host:       host,
+		base:       "/" + rand.Text(),
 		token:      token,
 		session:    derive(token, "session"),
 		postToken:  derive(token, "post"),
@@ -77,11 +102,48 @@ func derive(token, use string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (g *gate) newBrowserToken() string {
+// link is the address that signs a browser in with token.
+func (g *gate) link(token string) string {
+	u := url.URL{Scheme: "http", Host: g.host, Path: g.base + "/", RawQuery: url.Values{tokenParam: {token}}.Encode()}
+	return u.String()
+}
+
+// browserFile writes a page only the Owner can read, which moves on to a link with a token
+// of its own. The page goes when its token is used, and in dropBrowserLink.
+func (g *gate) browserFile() (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.browserToken = rand.Text()
-	return g.browserToken
+	g.dropLocked()
+	token := rand.Text()
+	var content bytes.Buffer
+	if err := movePage.Execute(&content, g.link(token)); err != nil {
+		return "", err
+	}
+	folder, err := os.MkdirTemp("", "rolecall-") // only the Owner can enter it
+	if err != nil {
+		return "", err
+	}
+	g.browser = browserLink{token: token, folder: folder}
+	file := filepath.Join(folder, browserFileName)
+	if err := os.WriteFile(file, content.Bytes(), browserFileMode); err != nil {
+		g.dropLocked()
+		return "", err
+	}
+	return file, nil
+}
+
+// dropBrowserLink ends the browser's link: its token stops working and its page is removed.
+func (g *gate) dropBrowserLink() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.dropLocked()
+}
+
+func (g *gate) dropLocked() {
+	if g.browser.folder != "" {
+		_ = os.RemoveAll(g.browser.folder) // if it stays, its token is worthless and only the Owner can read it
+	}
+	g.browser = browserLink{}
 }
 
 // useToken reports whether a link's token is good, and uses up the browser's.
@@ -91,10 +153,10 @@ func (g *gate) useToken(given string) bool {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.browserToken == "" || !sameSecret(given, g.browserToken) {
+	if g.browser.token == "" || !sameSecret(given, g.browser.token) {
 		return false
 	}
-	g.browserToken = ""
+	g.dropLocked()
 	return true
 }
 
@@ -104,7 +166,7 @@ func sameSecret(given, want string) bool {
 }
 
 // protect puts every check in front of next. Nothing, static files included, is served
-// before the Host and the session are right.
+// before the Host, the path and the session are right.
 func (g *gate) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setSecurityHeaders(w.Header())
@@ -112,12 +174,16 @@ func (g *gate) protect(next http.Handler) http.Handler {
 			http.Error(w, wrongHost, http.StatusForbidden)
 			return
 		}
+		if !g.inside(r.URL.Path) {
+			http.Error(w, wrongPath, http.StatusNotFound)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 			w.Header().Set("Allow", "GET, HEAD, POST")
 			http.Error(w, wrongMethod, http.StatusMethodNotAllowed)
 			return
 		}
-		if r.Method == http.MethodGet && r.URL.Path == "/" && r.URL.Query().Has(tokenParam) {
+		if r.Method == http.MethodGet && r.URL.Path == g.base+"/" && r.URL.Query().Has(tokenParam) {
 			g.signIn(w, r)
 			return
 		}
@@ -142,11 +208,25 @@ func (g *gate) protect(next http.Handler) http.Handler {
 	})
 }
 
-// signIn swaps a link's token for the session cookie and redirects to the plain address,
-// so the token does not stay in the address bar or the page's own history entry.
+// inside reports whether a path is under this run's random one.
+func (g *gate) inside(path string) bool {
+	first, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	return sameSecret("/"+first, g.base)
+}
+
+// signIn swaps a link's token for the session cookie, and answers with a page that moves
+// on to the plain address, so the token does not stay in the address bar or the tab's
+// history. It is a page and not a redirect because a browser withholds a SameSite=Strict
+// cookie from every step of a navigation that another site or a file began. The page
+// begins a new one, from here.
 func (g *gate) signIn(w http.ResponseWriter, r *http.Request) {
 	if !g.useToken(r.URL.Query().Get(tokenParam)) {
 		http.Error(w, wrongToken, http.StatusUnauthorized)
+		return
+	}
+	var content bytes.Buffer
+	if err := movePage.Execute(&content, g.base+"/"); err != nil {
+		http.Error(w, cannotDraw, http.StatusInternalServerError)
 		return
 	}
 	// Not Secure: this is plain HTTP on loopback, and Safari would drop the cookie. No
@@ -154,11 +234,14 @@ func (g *gate) signIn(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     g.cookieName,
 		Value:    g.session,
-		Path:     "/",
+		Path:     g.base,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	// This page's own address holds the token, so the next request must not name it.
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Type", htmlType)
+	_, _ = content.WriteTo(w) // an error here means the browser has gone
 }
 
 // signedIn looks at every cookie of the name: another server on 127.0.0.1 can set one
