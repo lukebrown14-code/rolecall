@@ -195,7 +195,7 @@ The design every document is built with. The Plugin ships a default; a Workspace
 _Avoid_: brand, theme
 
 **Build**:
-The Plugin's script that turns an Application's documents into PDFs. The verb is "build", and "Built N PDFs" reports one. It is not a synonym for Written, which is about the text alone; a build of a Lead appends Draft.
+The step that turns an Application's documents into PDFs, run by `build_documents` (and `build_cv` for a CV). The verb is "build", and "Built N PDFs" reports one. It is not a synonym for Written, which is about the text alone; a build of a Lead appends Draft.
 _Avoid_: compile, render
 
 **Ready**:

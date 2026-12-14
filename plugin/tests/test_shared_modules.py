@@ -21,7 +21,6 @@ def test_workspace_load_reads_the_shared_fields(tmp_path):
             {
                 "tracks": ["SWE", "Platform"],
                 "search_area": {"places": ["Australia"], "remote": "in-places"},
-                "letterWordCap": 300,
                 "blockers": ["x"],
                 "sources": {"greenhouse": ["a"]},
             }
@@ -30,7 +29,6 @@ def test_workspace_load_reads_the_shared_fields(tmp_path):
     cfg = workspace.load(tmp_path)
     assert cfg.tracks == ["SWE", "Platform"]
     assert cfg.search_area == {"places": ["Australia"], "remote": "in-places"}
-    assert cfg.gates == {"letterWordCap": 300}
     assert cfg.blockers == ["x"]
     assert cfg.sources == {"greenhouse": ["a"]}
 
@@ -39,7 +37,7 @@ def test_workspace_load_defaults_on_missing_or_broken_file(tmp_path):
     assert workspace.load(tmp_path).tracks == []
     (tmp_path / "workspace.json").write_text("{not json")
     cfg = workspace.load(tmp_path)
-    assert cfg.tracks == [] and cfg.gates == {} and cfg.sources == {}
+    assert cfg.tracks == [] and cfg.sources == {}
 
 
 def test_signals_own_blockers_add_to_the_defaults():

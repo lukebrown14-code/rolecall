@@ -1,6 +1,6 @@
 package build
 
-// The Build itself: build.py's main, from the Profile and a Document's Markdown to a PDF
+// The Build itself: from the Profile and a Document's Markdown to a PDF
 // in out/. Markdown goes through pandoc to Typst markup, into the Template, through
 // typst to a PDF, and the PDF's text is checked before anything is published.
 
@@ -42,7 +42,7 @@ type Options struct {
 
 // Result is what a Build did. On a failure it holds what was done before it.
 type Result struct {
-	Notes []string // the lines build.py prints, in order
+	Notes []string // the lines the Build reports, in order
 	PDFs  []string // the PDFs published, as paths
 	// MovedToDraft reports that the Build moved a Lead to Draft.
 	MovedToDraft bool
@@ -67,7 +67,7 @@ const (
 	Changed
 )
 
-// Failure is why a Build stopped. Message is what build.py exits with, less a tool's own
+// Failure is why a Build stopped. Message is the gate's own words, less a tool's own
 // output, which Detail holds: it can quote the document it failed on.
 type Failure struct {
 	Kind            Kind
