@@ -61,8 +61,20 @@ func SearchText(root string, a store.Application) string {
 
 // Matches reports whether a passes the Track and text filters.
 func (q Query) Matches(a store.Application) bool {
-	return (!q.Track.on || a.Track == q.Track.name) &&
-		(q.Search == "" || strings.Contains(strings.ToLower(SearchText(q.Env.Root, a)), strings.ToLower(q.Search)))
+	if q.Track.on && a.Track != q.Track.name {
+		return false
+	}
+	needle := strings.ToLower(q.Search)
+	return needle == "" || strings.Contains(strings.ToLower(SearchText(q.Env.Root, a)), needle) ||
+		(q.People && peopleMatch(a, needle))
+}
+
+// peopleMatch reports that a contact's name or email holds needle, which is lower-case. A
+// malformed Application is found by its folder only, as SearchText has it.
+func peopleMatch(a store.Application, needle string) bool {
+	return a.Malformed == nil && slices.ContainsFunc(a.Contacts, func(c store.Contact) bool {
+		return strings.Contains(strings.ToLower(c.Name), needle) || strings.Contains(strings.ToLower(c.Email), needle)
+	})
 }
 
 // matcher is Matches as a test of the i-th Application, with the needle lower-cased once
@@ -79,7 +91,7 @@ func (x *Index) matcher(q Query) func(i int) bool {
 		if q.Track.on && x.apps[i].Track != q.Track.name {
 			return false
 		}
-		return needle == "" || strings.Contains(x.lower[i], needle)
+		return needle == "" || strings.Contains(x.lower[i], needle) || (q.People && peopleMatch(x.apps[i], needle))
 	}
 }
 

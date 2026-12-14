@@ -1645,3 +1645,8 @@ input:is([type="radio"], [type="checkbox"]) {
     outline-offset: -3px !important;
   }
 }
+
+/* The count beside Today is the link's own child, so its sup sits as the design has it. */
+.due-count {
+  display: contents;
+}

@@ -74,10 +74,6 @@ func TestMastheadOrder(t *testing.T) {
 	if !strings.Contains(more, `<div id="more-undo" class="more-undo" hidden></div>`) {
 		t.Error("More keeps no hidden place for Undo")
 	}
-	// The count beside Today is for the screen that knows what is due.
-	if strings.Contains(page, "<sup>") {
-		t.Error("the placeholder counts something due")
-	}
 }
 
 // More is a button, so it marks itself when one of its screens is open.
@@ -111,11 +107,13 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 }
 
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
+// The screens still to be built say so.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
+	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all"}
 	for _, s := range screens {
 		page := r.page(s.path)
-		if !strings.Contains(page, "This screen is not built yet.") {
+		if !slices.Contains(built, s.name) && !strings.Contains(page, "This screen is not built yet.") {
 			t.Errorf("%s: no placeholder", s.name)
 		}
 		for _, part := range []string{`id="feedback" class="feedback" role="status"></div>`, `<dialog id="dialog"`, `<div id="dialog-body" class="dialog-body"></div>`} {

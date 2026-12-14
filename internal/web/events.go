@@ -117,7 +117,12 @@ func applicationIDs(jobs string, folders []string) (ids []string, full bool) {
 // backlog into a single refresh, so a slow or dead page never blocks the watcher, the hub
 // or the other pages.
 type hub struct {
+	// watching is whether a Watcher reports changes, so what was read stays good until
+	// it says otherwise.
+	watching bool
+
 	mu      sync.Mutex
+	before  func() // runs before pages are told of a change (onChange)
 	pages   map[chan event]struct{}
 	done    chan struct{}
 	stopped bool
@@ -126,7 +131,7 @@ type hub struct {
 // newHub starts the fan-out over w, which may be nil when the Watcher could not start: a
 // hub with no watcher still serves reconnects and Rescan.
 func newHub(w *watch.Watcher, jobs string) *hub {
-	h := &hub{pages: map[chan event]struct{}{}, done: make(chan struct{})}
+	h := &hub{pages: map[chan event]struct{}{}, done: make(chan struct{}), watching: w != nil}
 	if w != nil {
 		go h.fanOut(w.Batches(), jobs)
 	}
@@ -174,10 +179,21 @@ func (h *hub) unsubscribe(c chan event) {
 	h.mu.Unlock()
 }
 
+// onChange sets what runs before any page is told that the Workspace changed, so what a
+// page then asks for is read afresh.
+func (h *hub) onChange(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.before = f
+}
+
 // broadcast hands one event to every page, collapsing any page that has fallen behind.
 func (h *hub) broadcast(e event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.before != nil {
+		h.before()
+	}
 	for c := range h.pages {
 		select {
 		case c <- e:

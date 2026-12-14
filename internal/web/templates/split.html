@@ -21,7 +21,7 @@
 <div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
 </aside>
 <article id="record" class="record" tabindex="-1">
-<div id="record-body" hx-get="" hx-trigger="rolecall:refresh"{{with .Data.Record}} data-rolecall-app="{{.}}"{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" .}}</div>
+<div id="record-body" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" .}}</div>
 </article>
 </div>
 {{end}}

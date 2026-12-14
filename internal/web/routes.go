@@ -18,6 +18,11 @@ type app struct {
 	postToken string
 	hub       *hub
 	keepAlive time.Duration
+
+	followUpDays func() int       // nil for the default period
+	clock        func() time.Time // nil for time.Now
+	snapshot     snapshot
+	lists        listMemory
 }
 
 // path is the one way to build an address. Every page, file and action is under this run's
@@ -85,11 +90,7 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
-	r.get(todayScreen.Path, a.placeholder(todayScreen))
-	r.get(searchScreen.Path, a.placeholder(searchScreen))
-	r.get(leadsScreen.Path, a.placeholder(leadsScreen))
-	r.get(draftsScreen.Path, a.placeholder(draftsScreen))
-	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))
+	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
 	r.get(statsScreen.Path, a.placeholder(statsScreen))
 	r.get(profileScreen.Path, a.placeholder(profileScreen))
 	r.get(settingsScreen.Path, a.placeholder(settingsScreen))
