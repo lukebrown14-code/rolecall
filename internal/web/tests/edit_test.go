@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"golang.org/x/net/html"
 )
 
@@ -468,4 +470,36 @@ func TestEditEchoesADate(t *testing.T) {
 	m := editStart(t, editMeta)
 	says(t, m.get("/edit/when?closes=tomorrow"), "Sat 21 Nov 2026")
 	says(t, m.get("/edit/when?next_step_at=2026-12-01+09%3A00"), "Tue 1 Dec 2026 09:00")
+}
+
+// A save waits for another writer of the Workspace, then reads meta.yml again: what that
+// writer put there is asked about, and never written over.
+func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
+	m := editStart(t, editMeta)
+	path := filepath.Join(m.folder("acme"), "meta.yml")
+	e := m.edit("acme").set("title", "Staff Engineer")
+	disk := replaced(t, editMeta, "company: Acme", "company: Initech")
+
+	other, err := store.Open(m.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, saved := make(chan struct{}), make(chan string, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- other.Exclusively(t.Context(), func(*store.Store) error {
+			close(held)
+			// The save is posted while this holds the lock, and cannot read until it lets go.
+			go func() { saved <- e.save() }()
+			time.Sleep(300 * time.Millisecond)
+			put(t, path, disk)
+			return nil
+		})
+	}()
+	<-held
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	says(t, <-saved, "meta.yml changed since you opened this", "Initech")
+	m.wantMeta(disk)
 }

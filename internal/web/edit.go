@@ -453,18 +453,39 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	before := a.viewing(r)
 	q := r.URL.Query()
 	id := q.Get(paramApp)
-	rev := a.metaRevision(a.folderOf(id))
-	now, broken, problem := a.editTarget(id)
 	state := editState{form: &form, was: r.PostForm, people: people,
 		rev: r.PostForm.Get(editRevision), status: r.PostForm.Get(editStatusWas)}
+
+	// What meta.yml and jd.md hold is read, compared with what the form opened with, and
+	// written under one hold of the Workspace lock, so no other program writes between. The
+	// page is drawn after it is let go.
+	var respond func()
+	err := a.workspace.Exclusively(r.Context(), func(tx *store.Store) error {
+		respond = a.saveEditIn(tx, w, r, t, form, state, before)
+		return nil
+	})
+	if err != nil {
+		now, _, _ := a.editTarget(id)
+		state.error = "Not saved · " + a.problem(err)
+		respond = func() { draw(w, t, "edit-dialog", a.editViewOf(now, state)) }
+	}
+	respond()
+}
+
+// saveEditIn is saveEdit with the lock held, through tx. It writes, and returns what answers
+// the Owner, which the caller does once the lock is let go.
+func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request, t *template.Template,
+	form core.EditForm, state editState, before *viewed) func() {
+	q := r.URL.Query()
+	id := q.Get(paramApp)
+	rev := a.metaRevision(a.folderOf(id))
+	now, broken, problem := a.editTarget(id)
 	switch {
 	case broken != nil:
 		broken.Rescan = false
-		draw(w, t, "edit-unreadable", editView{Title: "Edit application", ID: id, Broken: broken})
-		return
+		return func() { draw(w, t, "edit-unreadable", editView{Title: "Edit application", ID: id, Broken: broken}) }
 	case problem != "":
-		a.answerChange(w, t, before, feedback{Message: problem})
-		return
+		return func() { a.answerChange(w, t, before, feedback{Message: problem}) }
 	}
 
 	tracks, _ := a.workspace.Tracks()
@@ -473,29 +494,30 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	company := name(id, now)
 	if len(refused) > 0 {
 		state.errs, state.error = refused, refused[0].Message
-		draw(w, t, "edit-dialog", a.editViewOf(now, state))
-		return
+		return func() { draw(w, t, "edit-dialog", a.editViewOf(now, state)) }
 	}
 	if plan.Empty() {
-		a.answerChange(w, t, before, feedback{Message: company + " · Nothing changed"})
-		return
+		return func() { a.answerChange(w, t, before, feedback{Message: company + " · Nothing changed"}) }
 	}
 	if rev != state.rev && rev != q.Get(paramAnyway) {
-		v := a.editViewOf(now, state)
-		v.Draft = true
-		v.Conflict = &editConflict{Changes: a.editChanges(now, form, state.status, ad), Anyway: a.dialogHref(editPath, id, paramAnyway, rev)}
-		draw(w, t, "edit-dialog", v)
-		return
+		changes := a.editChanges(now, form, state.status, ad)
+		return func() {
+			v := a.editViewOf(now, state)
+			v.Draft = true
+			v.Conflict = &editConflict{Changes: changes, Anyway: a.dialogHref(editPath, id, paramAnyway, rev)}
+			draw(w, t, "edit-dialog", v)
+		}
 	}
 
-	if err := plan.Apply(a.workspace, now.Folder); err != nil {
-		a.changedNow(id)
-		state.error = "Not all of it was saved · " + a.problem(err)
-		if errors.Is(err, store.ErrConflict) {
-			state.error = "Not saved · " + a.problem(err)
+	if err := plan.Apply(tx, now.Folder); err != nil {
+		return func() {
+			a.changedNow(id)
+			state.error = "Not all of it was saved · " + a.problem(err)
+			if errors.Is(err, store.ErrConflict) {
+				state.error = "Not saved · " + a.problem(err)
+			}
+			draw(w, t, "edit-dialog", a.editViewOf(now, state))
 		}
-		draw(w, t, "edit-dialog", a.editViewOf(now, state))
-		return
 	}
 	message := company + " · Saved"
 	fit := now.Fit
@@ -508,8 +530,10 @@ func (a *app) saveEdit(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if reason := form.Typed[core.KeyCloseReason]; reason != form.Opened[core.KeyCloseReason] && !core.CarriesCloseReason(now.Status) {
 		message += " · close reason not saved: the Status is " + now.Status
 	}
-	a.changedNow(id)
-	a.answerChange(w, t, before, feedback{Message: message})
+	return func() {
+		a.changedNow(id)
+		a.answerChange(w, t, before, feedback{Message: message})
+	}
 }
 
 // editChanges is what meta.yml and jd.md hold now that the form did not open with.
