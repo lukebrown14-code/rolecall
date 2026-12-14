@@ -2,6 +2,7 @@
 package store
 
 import (
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +16,10 @@ type Application struct {
 	PDFs                                  []string
 	// ResumeBuilt and CoverLetterBuilt report a built PDF of each Document in out/.
 	ResumeBuilt, CoverLetterBuilt bool
+	// ResumeOutOfDate and CoverLetterOutOfDate report a built PDF older than its document
+	// (SCHEMA.md, Documents state), which keeps Documents from Ready. Worked out from the
+	// file times on each read, and not in the scan shape meta.py shares.
+	ResumeOutOfDate, CoverLetterOutOfDate bool `json:"-"`
 	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
 	// have no part in Documents, and are not in the scan shape meta.py shares.
 	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
@@ -100,14 +105,20 @@ type StatusEntry struct {
 type Store struct {
 	root  string
 	files FileSystem
-	// metaMu is held while a meta.yml is read, changed and published, so two writers in
-	// this process never publish over each other. Another process is what updateReport's
-	// look at the bytes is for. The locks are pointers so Expect can hand out a Store that
-	// shares them rather than copying a lock.
-	metaMu *sync.Mutex
+	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
+	// Exclusively handed out, which has it. The locks are pointers so that Exclusively and
+	// Expect can hand out a Store that shares them rather than copying a lock.
+	lock   *workspaceLock
+	locked bool
 	// attachMu is held while an attached file is looked up, opened, replaced or frozen, so in
-	// this process none of them sees another half done.
+	// this process none of them sees another half done. It is apart from lock because a read
+	// takes it too, and a read never needs the Workspace lock.
 	attachMu *sync.Mutex
+	// keepsPrevious marks a Store from KeepingPrevious, kept is who it tells, and own is what
+	// this process wrote through one.
+	keepsPrevious bool
+	kept          func(string)
+	own           *ownWrites
 	// expect, when set by Expect, is the workspace.json revision a screen read: a
 	// workspace.json write is refused when the file no longer holds it.
 	expect *Revision
@@ -126,7 +137,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, metaMu: &sync.Mutex{}, attachMu: &sync.Mutex{}}, nil
+	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}}}, nil
 }
 
 // Scan reads every Application under jobs/ (the archive aside). A folder that fails to

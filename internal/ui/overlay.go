@@ -102,13 +102,16 @@ func (m model) confirmBox(p pal, cm *confirmMode) string {
 	// Name what is missing, as that is what the Owner weighs before y.
 	var missing []string
 	for _, c := range docChips(a) {
-		if !c.ready {
+		if !c.ready && !c.outOfDate {
 			missing = append(missing, c.todo())
 		}
 	}
 	state := fmt.Sprintf("%d of %d Document steps finished", n, total)
 	if len(missing) > 0 {
 		state += ". Still to do: " + strings.Join(missing, ", ")
+	}
+	if old := app.OutOfDate(a); old != "" {
+		state += ". " + old
 	}
 	name := appName(a.Title)
 	if c := strings.TrimSpace(a.Company); c != "" {

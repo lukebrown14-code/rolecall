@@ -42,6 +42,10 @@ func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
 // sent/ it makes. Given an ID, a move that would make no sent/ is refused with
 // ErrNoNewSent before anything is written, so the ID is never silently dropped.
 func (s *Store) MoveWithID(folder, status string, at time.Time, applicationID string) (MoveResult, error) {
+	return writing(s, func(s *Store) (MoveResult, error) { return s.move(folder, status, at, applicationID) })
+}
+
+func (s *Store) move(folder, status string, at time.Time, applicationID string) (MoveResult, error) {
 	var r MoveResult
 	if !validStatus(status) {
 		return r, fmt.Errorf("invalid Status %q", status)
@@ -92,13 +96,16 @@ func (s *Store) MoveWithID(folder, status string, at time.Time, applicationID st
 // as readRegular refuses it), and the files the Owner attached, with a manifest.yml
 // listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
-	_, err := s.recordSent(folder, time.Now(), "")
-	return err
+	return s.exclusively(func(s *Store) error {
+		_, err := s.recordSent(folder, time.Now(), "")
+		return err
+	})
 }
 
 // recordSent is RecordSent, also reporting whether it created sent/. The copy is built
 // in a sent.tmp-* folder beside it and renamed to sent/ only when whole, so a failure
-// leaves no sent/ (and no staging folder) and the next call starts again.
+// leaves no sent/ (and no staging folder) and the next call starts again. The caller has
+// the Workspace lock.
 func (s *Store) recordSent(folder string, at time.Time, applicationID string) (bool, error) {
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
@@ -177,7 +184,7 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 }
 
 // freezeAttached copies the files the Owner attached into dir/attached/. Unlike the rest, one
-// that goes missing meanwhile is an error: another process is replacing it, and sent/ would
+// that goes missing meanwhile is an error: something else took it away, and sent/ would
 // say nothing was attached.
 func (s *Store) freezeAttached(folder, dir string) ([]sentCopy, error) {
 	s.attachMu.Lock()
@@ -239,23 +246,25 @@ func lexists(path string) (bool, error) {
 // real Apply then freezes a fresh sent/, instead of the mistaken move's copy standing as
 // what was sent. Nothing is deleted. It returns the new folder name.
 func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
-	if err := s.applicationRecord(folder); err != nil {
-		return "", err
-	}
-	base := "sent.undone-" + at.Format("2006-01-02")
-	name := base
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
-			break
-		} else if err != nil {
+	return writing(s, func(s *Store) (string, error) {
+		if err := s.applicationRecord(folder); err != nil {
 			return "", err
 		}
-		name = fmt.Sprintf("%s-%d", base, n)
-	}
-	if err := s.fs().Rename(filepath.Join(folder, "sent"), filepath.Join(folder, name)); err != nil {
-		return "", err
-	}
-	return name, nil
+		base := "sent.undone-" + at.Format("2006-01-02")
+		name := base
+		for n := 2; ; n++ {
+			if _, err := os.Lstat(filepath.Join(folder, name)); errors.Is(err, os.ErrNotExist) {
+				break
+			} else if err != nil {
+				return "", err
+			}
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		if err := s.fs().Rename(filepath.Join(folder, "sent"), filepath.Join(folder, name)); err != nil {
+			return "", err
+		}
+		return name, nil
+	})
 }
 
 // copyIfPresent copies a regular file byte for byte with its Owner's permission bits,

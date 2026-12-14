@@ -203,6 +203,10 @@ func TestSweepToolsAreListed(t *testing.T) {
 	if a == nil || a.ReadOnlyHint || !a.IdempotentHint || a.DestructiveHint == nil || *a.DestructiveHint {
 		t.Errorf("run_sweep annotations = %+v, want an idempotent, non-destructive write", a)
 	}
+	a = got["record_manual_search"]
+	if a == nil || a.ReadOnlyHint || a.IdempotentHint || a.DestructiveHint == nil || *a.DestructiveHint {
+		t.Errorf("record_manual_search annotations = %+v, want an additive write", a)
+	}
 }
 
 func TestRunSweepWritesTheReportSweepPyWrites(t *testing.T) {

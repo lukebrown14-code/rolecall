@@ -20,39 +20,41 @@ const (
 // minimum, Key Skills minimum at most the maximum. A refused value returns the reason and
 // writes nothing.
 func (s *Store) SetGate(key, text string) error {
-	ws, err := s.Settings()
-	if err != nil {
-		return err
-	}
-	if ws.Err != nil {
-		return ws.Err
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(text))
-	if err != nil || n < 0 {
-		return errors.New("enter a whole number")
-	}
-	switch key {
-	case GateLetterCap:
-		if n <= 0 {
-			return errors.New("the maximum words must be above 0")
+	return s.exclusively(func(s *Store) error {
+		ws, err := s.Settings()
+		if err != nil {
+			return err
 		}
-		if n <= ws.LetterWordMin {
-			return fmt.Errorf("the maximum words must be above the minimum (%d)", ws.LetterWordMin)
+		if ws.Err != nil {
+			return ws.Err
 		}
-	case GateLetterMin:
-		if n >= ws.LetterWordCap {
-			return fmt.Errorf("the minimum words must be below the maximum (%d)", ws.LetterWordCap)
+		n, err := strconv.Atoi(strings.TrimSpace(text))
+		if err != nil || n < 0 {
+			return errors.New("enter a whole number")
 		}
-	case GateSkillsMin:
-		if n > ws.KeySkillsMax {
-			return fmt.Errorf("Key Skills minimum must be at most the maximum (%d)", ws.KeySkillsMax)
+		switch key {
+		case GateLetterCap:
+			if n <= 0 {
+				return errors.New("the maximum words must be above 0")
+			}
+			if n <= ws.LetterWordMin {
+				return fmt.Errorf("the maximum words must be above the minimum (%d)", ws.LetterWordMin)
+			}
+		case GateLetterMin:
+			if n >= ws.LetterWordCap {
+				return fmt.Errorf("the minimum words must be below the maximum (%d)", ws.LetterWordCap)
+			}
+		case GateSkillsMin:
+			if n > ws.KeySkillsMax {
+				return fmt.Errorf("Key Skills minimum must be at most the maximum (%d)", ws.KeySkillsMax)
+			}
+		case GateSkillsMax:
+			if n < ws.KeySkillsMin {
+				return fmt.Errorf("Key Skills maximum must be at least the minimum (%d)", ws.KeySkillsMin)
+			}
+		default:
+			return fmt.Errorf("unknown gate %q", key)
 		}
-	case GateSkillsMax:
-		if n < ws.KeySkillsMin {
-			return fmt.Errorf("Key Skills maximum must be at least the minimum (%d)", ws.KeySkillsMin)
-		}
-	default:
-		return fmt.Errorf("unknown gate %q", key)
-	}
-	return s.setWorkspaceKey(key, []byte(strconv.Itoa(n)))
+		return s.setWorkspaceKey(key, []byte(strconv.Itoa(n)))
+	})
 }

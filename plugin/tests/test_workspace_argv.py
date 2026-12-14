@@ -6,7 +6,6 @@ The bug this guards: ``main(argv)`` parsed ``argv`` but then resolved the Worksp
 """
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -58,15 +57,6 @@ def test_migrate_resolves_data_from_argv(tmp_path, capsys):
     ws = copy_fixture_workspace(tmp_path, ROOT / "fixtures" / "dashboard-era")
     load("migrate.py").main(["--data", str(ws), "--dry-run"])
     assert capsys.readouterr().out != ""
-
-
-def test_manualsweep_resolves_data_from_argv(tmp_path, capsys):
-    ws = copy_fixture_workspace(tmp_path)
-    results = tmp_path / "results.json"
-    results.write_text(json.dumps(
-        [{"source": "linkedin", "query": "Analyst", "status": "searched", "count": 0}]))
-    load("manualsweep.py").main(["--data", str(ws), str(results)])
-    assert list((ws / "jobs" / "manual-sweeps").glob("*.json"))
 
 
 def test_sync_github_resolves_data_from_argv(tmp_path, monkeypatch):

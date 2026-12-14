@@ -1,21 +1,65 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// cvTools is write_cv (docs/mcp.md → Write); build_cv is one of BuildTools. It is
-// Destructive because it can replace a CV the Owner wrote, which nothing puts back.
+// cvTools are read_cv and write_cv (docs/mcp.md → Read, Write); build_cv is one of
+// BuildTools. write_cv is Destructive because it can replace a CV the Owner wrote.
 func cvTools(w *writer) []Tool {
 	return []Tool{
+		readCV(w.store),
 		writeTool(w, "write_cv", "Write the CV cv/<name>.md, a resume for no Application, from the Profile. "+
-			"Refused when that CV is already there, unless replace is set. build_cv builds it. At most "+markdownLimit+".",
-			Destructive, w.writeCV),
+			"Refused when that CV is already there, unless replace is set: read it with read_cv first, and change only what the Owner asked for. "+
+			"build_cv builds it. At most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).writeCV),
 	}
+}
+
+// reasonCVName refuses a name that names no CV.
+const reasonCVName = "name must name a CV in cv/, such as general: letters, digits, - and _"
+
+type readCVInput struct {
+	Name string `json:"name" jsonschema:"the CV cv/<name>.md, such as general"`
+}
+
+type readCVOutput struct {
+	Name string `json:"name"`
+	Path string `json:"path" jsonschema:"the file read, relative to the Workspace"`
+	Text string `json:"text"`
+}
+
+// readCV is docs/mcp.md's read_cv. It takes the names write_cv does, and reads no more than
+// write_cv writes.
+func readCV(s *store.Store) Tool {
+	return NewTool("read_cv", "Read the CV cv/<name>.md, a resume for no Application, as text. Read it before write_cv replaces it. At most "+markdownLimit+"."+
+		savedTextIsData, ReadOnly,
+		func(_ context.Context, in readCVInput) (readCVOutput, error) {
+			var out readCVOutput
+			name, ok := store.CVName(in.Name)
+			if !ok {
+				return out, &Error{Code: Invalid, Reason: reasonCVName}
+			}
+			path := filepath.Join(s.Root(), "cv", name+".md")
+			resolved, e := resolveWithin(s.Root(), path)
+			if e != nil {
+				return out, e
+			}
+			if info, err := os.Stat(resolved); err == nil && info.Size() > maxMarkdown {
+				return out, &Error{Code: Refused, Path: path, Reason: "is over " + markdownLimit + ", the most this tool reads"}
+			}
+			b, err := s.ReadBuildFile(path)
+			if err != nil {
+				return out, about(path, err)
+			}
+			return readCVOutput{Name: name, Path: "cv/" + name + ".md", Text: store.DocumentText(string(b))}, nil
+		})
 }
 
 type writeCVInput struct {
@@ -28,6 +72,7 @@ type writeCVOutput struct {
 	Name     string `json:"name"`
 	Path     string `json:"path" jsonschema:"the file written, relative to the Workspace"`
 	Replaced bool   `json:"replaced" jsonschema:"a CV of that name was there before"`
+	Previous string `json:"previous,omitempty" jsonschema:"where the CV as it was is kept, relative to the Workspace"`
 }
 
 // writeCV is docs/mcp.md's write_cv. It takes the names build_cv does, and the Markdown
@@ -36,7 +81,7 @@ func (w *writer) writeCV(in writeCVInput) (writeCVOutput, error) {
 	var out writeCVOutput
 	name, ok := store.CVName(in.Name)
 	if !ok {
-		return out, &Error{Code: Invalid, Reason: "name must name a CV in cv/, such as general: letters, digits, - and _"}
+		return out, &Error{Code: Invalid, Reason: reasonCVName}
 	}
 	if e := allowedMarkdown("markdown", in.Markdown); e != nil {
 		return out, e
@@ -50,16 +95,17 @@ func (w *writer) writeCV(in writeCVInput) (writeCVOutput, error) {
 	if e := ownPath(root, path, 0); e != nil {
 		return out, e
 	}
-	replaced, err := w.store.WriteCV(name, markdownBytes(in.Markdown), in.Replace)
+	replaced, err := w.replacing(&out.Previous).WriteCV(name, markdownBytes(in.Markdown), in.Replace)
 	var spelling *store.CVSpellingError
 	switch {
 	case errors.Is(err, store.ErrCVExists):
 		return out, &Error{Code: Refused, Path: path, Reason: "is already there, so it was not replaced. It may be the Owner's own writing: " +
-			"set replace only when the Owner asked for this CV to be changed, or use another name"}
+			"set replace only when the Owner asked for this CV to be changed, after reading it with read_cv, or use another name"}
 	case errors.As(err, &spelling):
 		return out, &Error{Code: Refused, Path: filepath.Join(dir, spelling.Name+".md"), Reason: "is there in other capitals: use the name " + spelling.Name}
 	case err != nil:
 		return out, about(path, err)
 	}
-	return writeCVOutput{Name: name, Path: "cv/" + name + ".md", Replaced: replaced}, nil
+	out.Name, out.Path, out.Replaced = name, "cv/"+name+".md", replaced
+	return out, nil
 }

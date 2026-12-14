@@ -305,7 +305,7 @@ func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 // ManualSweeps is each recorded manual-search run under jobs/manual-sweeps/. One that
 // cannot be read is left out, so a damaged log never stops a Sweep.
 func (s *Store) ManualSweeps() [][]byte {
-	dir := filepath.Join(s.root, "jobs", "manual-sweeps")
+	dir := filepath.Join(s.root, "jobs", manualSweepsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -353,18 +353,20 @@ func (s *Store) CheckSweepReport() error {
 // WriteSweepReport replaces jobs/sweep-candidates.md, private to the Owner, and returns its
 // path. It refuses what CheckSweepReport does, so nothing is written through a link.
 func (s *Store) WriteSweepReport(report []byte) (string, error) {
-	if err := s.CheckSweepReport(); err != nil {
-		return "", err
-	}
-	dir := filepath.Join(s.root, "jobs")
-	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, sweepReportFile)
-	// Looked at again just before the rename, as the file took time to write.
-	err := atomicWriteIf(s.files, path, report, privateFileMode, func(string) error { return s.CheckSweepReport() })
-	if err != nil {
-		return "", err
-	}
-	return path, nil
+	return writing(s, func(s *Store) (string, error) {
+		if err := s.CheckSweepReport(); err != nil {
+			return "", err
+		}
+		dir := filepath.Join(s.root, "jobs")
+		if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
+			return "", err
+		}
+		path := filepath.Join(dir, sweepReportFile)
+		// Looked at again just before the rename, as the file took time to write.
+		err := atomicWriteIf(s.files, path, report, privateFileMode, func(string) error { return s.CheckSweepReport() })
+		if err != nil {
+			return "", err
+		}
+		return path, nil
+	})
 }

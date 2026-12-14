@@ -16,6 +16,7 @@ defined in `GLOSSARY.md`.
 ```
 <workspace>/
 ├─ workspace.json              # tracks, gates, Search rules, Source registry
+├─ .rolecall-lock              # empty; held by the program that is writing (see below)
 ├─ templates/                  # optional document Template overrides (see below)
 │  ├─ brand.typ
 │  ├─ resume.typ
@@ -30,6 +31,7 @@ defined in `GLOSSARY.md`.
 ├─ cv/                         # CVs: general resumes for no Application (see below)
 │  ├─ general.md
 │  ├─ attached/                # the general CV file the Owner attached (see below)
+│  ├─ .previous/               # the CV version an MCP client last replaced (see below)
 │  └─ out/<name>/              # built CV PDFs
 └─ jobs/
    ├─ roles.json               # optional role catalogue (see below)
@@ -48,6 +50,16 @@ defined in `GLOSSARY.md`.
   `jobs/_archive/README.md`, a notice that the folder is a read-only archive.
 - `<track>` is where the folder was created. After that, the `track` key in `meta.yml` wins.
   Folders are never moved when the track changes.
+
+### The Workspace lock
+
+`.rolecall-lock` is an empty private file (`0600`) in the Workspace folder. The TUI, the desktop
+app, `rolecall move` and the MCP server hold the system's lock on it (`flock`) while they read,
+change and replace files, so one program writes at a time. They wait at most 10 seconds, then
+refuse the write and name the file. The lock goes when its program ends, so one left behind locks
+nothing. The first write makes the file; a symlink there is refused. Readers neither need it nor
+make it. Editors and the Plugin's scripts do not take it, so a writer also checks that a file is
+unchanged just before replacing it. On a disk without such locks, writes go on with that check alone.
 
 ### Folder name
 
@@ -73,6 +85,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `cover-letter.md` | — | agent | cover letter source |
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
 | `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. Never read for Ready, Written or Built |
+| `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
 | `sent/` | — | every move to Applied: the TUI, the desktop app, `rolecall move` and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
 | `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
 | `sent.undone-<YYYY-MM-DD>/` | — | TUI and desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
@@ -131,14 +144,19 @@ Worked out from files, never stored:
 
 | State | Rule |
 |---|---|
-| **Ready** | `out/` holds a resume PDF, plus a cover letter PDF unless `resume_only: true` |
+| **Ready** | `out/` holds a resume PDF, plus a cover letter PDF unless `resume_only: true`, and neither is out of date |
 | **Written** | not Ready, and `resume.md` has non-whitespace text |
 | *(none)* | otherwise |
 
 The Documents are the Resume and, unless `resume_only: true`, the Cover letter (GLOSSARY →
 Document). Each has two steps the TUI counts, "○ 2/4 ready": Written (`resume.md` /
-`cover-letter.md` has non-whitespace text) and Built (its PDF is in `out/`). Every needed
-Document Built is Ready. `jd.md` and `gaps.md` are inputs and never counted.
+`cover-letter.md` has non-whitespace text) and Built (its PDF is in `out/` and is not out of
+date). Every needed Document Built is Ready. `jd.md` and `gaps.md` are inputs and never counted.
+
+A PDF is **out of date** when its Document (`resume.md` or `cover-letter.md`) has
+non-whitespace text and a modification time more than 2 seconds after that of the newest PDF of
+its kind in `out/`. Closer times say nothing: a file clock can be coarse, and a clone or copy
+writes the files one after another. Building again clears it.
 
 PDF names come from `build_documents`: `<Owner name> Resume <label>.pdf` and
 `<Owner name> <label> Cover Letter.pdf`. To classify a file, readers match `Resume` /
@@ -300,9 +318,9 @@ Each entry is a flow map on one line:
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). `--application-id` records the employer's reference in the manifest, and the move is refused when it would make no new `sent/`. Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
 | Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `check_listings` writes `listing` and `listing_checked` on a Lead | any other key; `status_log` except through `capture_lead`, `move_application` and `apply_rules`; `notes.md`; `_archive/`; anything reached through a symlink |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft whose `status_log` holds no `Applied` or later Status. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below) | any other key; `status_log` except through `capture_lead`, `move_application` and `apply_rules`; `notes.md`; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
-| `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; any other key; moving a folder |
+| `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
 ### Format rules (both languages)
@@ -483,12 +501,15 @@ agent to search. The Settings screen's Sources section lists, adds, tests and di
 entries; a write converts the older object form to the list, keeping every Platform and
 target. The `c` key checks one entry and reports its access status.
 The Sweep report expands `search_url` once per configured Place, URL-encoding the location.
-`manualsweep.py <file>` saves one run's manual outcomes as a JSON file under
+The MCP server's `record_manual_search` saves one run's manual outcomes as a JSON file under
 `jobs/manual-sweeps/` with `recorded_at` (Timestamp), `date` (local calendar date), and
-`results`. The input is a JSON array, or use `-` to read it from stdin. Each result has
+`results`. Each result has
 `source` (the Source name), `query`, optional `location`, and `status` (`searched`,
 `blocked` or `skipped`). A searched result requires a non-negative integer `count`.
-A blocked or skipped result requires a `note` and leaves `count` empty. The next report
+A blocked or skipped result requires a `note` and leaves `count` empty. The tool
+limits `query` and `location` to 300 characters, `note` to 2,000, a run to 500 results
+and the file to 1 MiB, saves each text on one line without control or hidden characters, and
+writes through no symlink. The next report
 shows the latest successful search date, taking the later of recorded runs and the
 configured baseline.
 The catalogue's `additional_sources` and `manual_search_sources` (below) still work when
@@ -634,6 +655,8 @@ export `create-profile` imported stays there untouched.
 - `cv/attached/` holds the general CV as the Owner's own file, at most one, by the rules of
   [Attached files](#attached-files). It is not a CV in the `cv/<name>.md` sense: it is never
   listed or built with them, whatever its name.
+- `cv/.previous/<name>.md` is a CV as it was before an MCP client last replaced it, by the rules
+  of an Application's `.previous/`. It is not a CV either.
 
 ## `templates/` (optional document Template overrides)
 

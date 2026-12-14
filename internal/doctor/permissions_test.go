@@ -120,6 +120,31 @@ func TestCollapsePermissionsFoldsPerPathWarnings(t *testing.T) {
 	}
 }
 
+// .previous/ is hidden, and holds the Owner's own words, so a copied Workspace must not leave it open.
+func TestKeptCopiesAreCheckedAndFixed(t *testing.T) {
+	root := t.TempDir()
+	kept := filepath.Join(root, "cv", ".previous")
+	if err := os.MkdirAll(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(kept, "general.md")
+	if err := os.WriteFile(file, []byte("fictional"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for path, mode := range map[string]os.FileMode{root: 0o700, kept: 0o755, file: 0o644} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warnings, err := Check(root, nil)
+	if err != nil || len(warnings) != 2 {
+		t.Errorf("Check = %v, %v, want .previous/ and the file in it", warnings, err)
+	}
+	if fixed, err := Fix(root); err != nil || fixed != 2 {
+		t.Errorf("Fix = %d, %v", fixed, err)
+	}
+}
+
 // Fix tightens exactly what Check reports, so Check is quiet after it. A hidden folder
 // (git's) and a symlink's target are left as they were.
 func TestFixMakesTheWorkspacePrivate(t *testing.T) {
