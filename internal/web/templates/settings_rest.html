@@ -14,3 +14,14 @@
 {{- /* settings-rest-note (settingsForm): the quiet line under a dialog's title, for a
    Track rename's affected count before it commits. */}}
 {{define "settings-rest-note"}}{{with .Note}}<p class="note">{{.}}</p>{{end}}{{end}}
+
+{{- /* settings-track-in-use (trackInUseView): why a Track cannot be removed yet, with the
+   button that lists its Applications (the design's "Track in use" dialog). */}}
+{{define "settings-track-in-use"}}
+<div>
+{{template "dialog-head" .Title}}
+<p>{{.Text}}</p>
+{{- with .Includes}}<p class="muted">{{.}}</p>{{end}}
+<div class="dialog-end"><a class="button button-primary button-wide" href="{{.ViewHref}}">View applications</a></div>
+</div>
+{{end}}

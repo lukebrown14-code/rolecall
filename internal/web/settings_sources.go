@@ -30,7 +30,7 @@ func (a *app) sourceRows(ws store.WorkspaceSettings) []settingRow {
 				{Label: sourceToggleVerb(src), Href: a.path("/settings/source/toggle"), Post: true, Field: fieldName, Value: src.Name},
 				{Label: "Check", Href: a.path("/settings/source/check"), Post: true, Field: fieldName, Value: src.Name,
 					Indicator: "check-" + itoa(i), Progress: "Checking " + src.Name + "…"},
-				{Label: "Remove", Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name},
+				{Label: labelRemove, Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name},
 			},
 		}
 	}

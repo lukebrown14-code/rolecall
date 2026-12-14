@@ -430,3 +430,34 @@ func TestSettingsEditorRowWarnsWhenNotOnPath(t *testing.T) {
 		t.Errorf("a save of an Editor not on PATH said %q", out)
 	}
 }
+
+// A Track's row says how its count adds up, and the Track in use dialog opens from Remove.
+func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
+	s := restStart(t)
+	page := s.get("/settings?group=Tracking")
+	row := between(t, page, "<strong>SWE</strong>", "</div>\n</div>")
+	if !strings.Contains(row, "14 applications · 9 active · 2 closed · 2 dismissed · 1 unreadable") {
+		t.Errorf("the SWE row does not break its count down: %s", row)
+	}
+	// Remove on a Track in use opens the dialog rather than posting.
+	if !strings.Contains(row, `hx-get="`+s.base+`/settings/track/in-use?name=SWE"`) || strings.Contains(row, "/settings/track/remove") {
+		t.Errorf("Remove on a Track in use does not open its dialog: %s", row)
+	}
+	dialog := s.get("/settings/track/in-use?name=SWE")
+	for _, want := range []string{"Track in use", "SWE · 14 applications including ", "more", "View applications", "Dismissed", "unreadable"} {
+		if !strings.Contains(dialog, want) {
+			t.Errorf("the Track in use dialog lacks %q: %s", want, dialog)
+		}
+	}
+	view := address(t, dialog, "href", "/search")
+	if !strings.Contains(view, "track=t%3ASWE") {
+		t.Errorf("View applications goes to %s, want the list filtered to SWE", view)
+	}
+	if list := s.get(strings.TrimPrefix(view, s.base)); !strings.Contains(list, "SWE") {
+		t.Errorf("the filtered list: %s", list)
+	}
+	// An unused Track still removes at once, and a stale page cannot remove one in use.
+	if other := s.get("/settings/track/in-use?name=Nowhere"); !strings.Contains(other, "no such Track") {
+		t.Errorf("an unknown Track said %q", other)
+	}
+}

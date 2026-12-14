@@ -158,6 +158,7 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/track/rename", a.renameTrack(settingsT))
 	r.post("/settings/track/adopt", a.adoptTrack(settingsT))
 	r.post("/settings/track/move", a.moveTrack(settingsT))
+	r.get("/settings/track/in-use", a.trackInUseHandler(settingsT))
 	r.post("/settings/track/remove", a.removeTrack(settingsT))
 	r.get("/settings/config", a.configHandler(settingsT))
 	r.post("/settings/config", a.saveConfig(settingsT))

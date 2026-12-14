@@ -401,7 +401,8 @@ func (a *app) undoGate(key, was string) func() error {
 // Follow-up row.
 func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 	counts, _ := a.workspace.TrackUseAll()
-	rows := a.trackRows(ws.Tracks, counts)
+	apps, _ := a.applications(false)
+	rows := a.trackRows(ws.Tracks, counts, apps)
 	// The Add button draws among the rows, before the Reminders heading, as the design has it.
 	rows = append(rows, settingRow{Add: true, Actions: []rowAction{{Label: labelAddTrack, Href: a.path("/settings/track/new")}}})
 	rows = append(rows, a.followUpRow())
@@ -409,15 +410,15 @@ func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 }
 
 // trackRows are one row per Track with its actions, then the Tracks only Applications name.
-func (a *app) trackRows(tracks []string, counts map[string]int) []settingRow {
+func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.Application) []settingRow {
 	rows := make([]settingRow, 0, len(tracks)+1)
 	for i, t := range tracks {
 		actions := []rowAction{a.trackRenameAction(t)}
 		if i > 0 {
 			actions = append(actions, a.trackMoveAction(t))
 		}
-		actions = append(actions, a.trackRemoveAction(t))
-		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications"), Actions: actions})
+		actions = append(actions, a.trackRemoveAction(t, counts[t] > 0))
+		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps), Actions: actions})
 	}
 	for _, t := range offListTracks(tracks, counts) {
 		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + " · not listed",
@@ -476,9 +477,154 @@ func (a *app) trackMoveAction(name string) rowAction {
 	return rowAction{Label: "Move up", Href: a.path("/settings/track/move"), Post: true, Field: fieldName, Value: name}
 }
 
-// trackRemoveAction takes a Track off the list, refused while Applications still carry it.
-func (a *app) trackRemoveAction(name string) rowAction {
-	return rowAction{Label: "Remove", Href: a.path("/settings/track/remove"), Post: true, Field: fieldName, Value: name}
+// labelRemove is the row action that takes a Track or a Source away.
+const labelRemove = "Remove"
+
+// trackRemoveAction takes a Track off the list. A Track Applications still carry cannot go,
+// so its Remove opens the Track in use dialog instead of posting.
+func (a *app) trackRemoveAction(name string, inUse bool) rowAction {
+	if inUse {
+		return rowAction{Label: labelRemove, Href: a.path("/settings/track/in-use") + "?" + fieldName + "=" + urlQueryEscape(name)}
+	}
+	return rowAction{Label: labelRemove, Href: a.path("/settings/track/remove"), Post: true, Field: fieldName, Value: name}
+}
+
+// trackBreakdown is how a Track's count adds up, so the number matches the lists and the
+// rename dialog: " · 9 active · 2 closed · 2 dismissed · 1 unreadable". Closed is Rejected
+// or Withdrawn, as the Pipeline screen's Closed view holds them; an unreadable meta.yml is
+// counted by its raw Track. Applications the lists do not hold (archived) stay in active,
+// as the use count has them. "" while nothing is known of the Track.
+func trackBreakdown(track string, use int, apps []store.Application) string {
+	closed, dismissed, unreadable := 0, 0, 0
+	for _, x := range apps {
+		if x.Track != track {
+			continue
+		}
+		switch {
+		case x.Malformed != nil:
+			unreadable++
+		case x.Status == store.StatusRejected, x.Status == store.StatusWithdrawn:
+			closed++
+		case x.Status == store.StatusDismissed:
+			dismissed++
+		}
+	}
+	closed = min(closed, use)
+	dismissed = min(dismissed, use-closed)
+	unreadable = min(unreadable, use-closed-dismissed)
+	out := " · " + strconv.Itoa(use-closed-dismissed-unreadable) + " active"
+	for _, part := range []struct {
+		n     int
+		label string
+	}{{closed, "closed"}, {dismissed, "dismissed"}, {unreadable, "unreadable"}} {
+		if part.n > 0 {
+			out += " · " + strconv.Itoa(part.n) + " " + part.label
+		}
+	}
+	return out
+}
+
+// trackInUseView is the dialog that says why a Track cannot be removed and where its
+// Applications are.
+type trackInUseView struct {
+	Title, Text, Includes, ViewHref string
+}
+
+// trackShown is how many Applications the Track in use dialog names before "and n more".
+const trackShown = 3
+
+// trackInUseHandler serves GET /settings/track/in-use?name=…: the Track in use dialog, with
+// the first Applications on the Track and a button that lists them all.
+func (a *app) trackInUseHandler(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimSpace(r.URL.Query().Get(fieldName))
+		ws, err := a.workspace.Settings()
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
+			return
+		}
+		if !slices.Contains(ws.Tracks, name) {
+			draw(w, t, "feedback", feedback{Message: notSuchTrack})
+			return
+		}
+		use, err := a.workspace.TrackUse(name)
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		if use == 0 {
+			draw(w, t, "feedback", feedback{Message: name + " is not used by any Application."})
+			return
+		}
+		apps, _ := a.applications(false)
+		draw(w, t, "settings-track-in-use", a.trackInUse(name, use, apps))
+	}
+}
+
+// trackInUse words the Track in use dialog: "SWE · 14 applications including A, B and C",
+// then what the lists do not show at first sight (Dismissed, unreadable, archived).
+func (a *app) trackInUse(track string, use int, apps []store.Application) trackInUseView {
+	var names []string
+	listed, dismissed, unreadable := 0, 0, 0
+	for _, x := range apps {
+		if x.Track != track {
+			continue
+		}
+		listed++
+		switch {
+		case x.Malformed != nil:
+			unreadable++
+			continue
+		case x.Status == store.StatusDismissed:
+			dismissed++
+		}
+		names = append(names, applicationName(x))
+	}
+	text := track + " · " + plural(use, "application", "applications")
+	if shown := names[:min(len(names), trackShown)]; len(shown) > 0 {
+		text += " including " + joinWords(shown)
+		if more := use - len(shown); more > 0 {
+			text += " and " + strconv.Itoa(more) + " more"
+		}
+	}
+	var includes []string
+	if dismissed > 0 {
+		includes = append(includes, strconv.Itoa(dismissed)+" Dismissed")
+	}
+	if unreadable > 0 {
+		includes = append(includes, strconv.Itoa(unreadable)+" unreadable")
+	}
+	if archived := use - listed; archived > 0 {
+		includes = append(includes, strconv.Itoa(archived)+" archived")
+	}
+	view := trackInUseView{Title: "Track in use", Text: text + ". Move them to another Track before removing it.",
+		ViewHref: a.address(searchScreen, listState{track: trackPrefix + track})}
+	if len(includes) > 0 {
+		view.Includes = "Includes " + strings.Join(includes, ", ") + "."
+	}
+	return view
+}
+
+// applicationName names an Application in a sentence: its company and title.
+func applicationName(x store.Application) string {
+	switch {
+	case x.Company == "":
+		return x.Title
+	case x.Title == "":
+		return x.Company
+	}
+	return x.Company + " · " + x.Title
+}
+
+// joinWords is a list as words: "A", "A and B", "A, B and C".
+func joinWords(items []string) string {
+	switch len(items) {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 // trackNameForm is the Add a Track and the refused Rename dialog: one Name field.
