@@ -623,27 +623,48 @@ func TestBuildCV(t *testing.T) {
 }
 
 // `rolecall --dir ./ws` opens a relative Workspace: the paths reported are still whole.
+// The working folder may be reached through a link, as every temp folder is on macOS.
 func TestBuildInARelativeWorkspace(t *testing.T) {
-	w := newWorkspace(t)
-	w.write("cv/general.md", pipelineResume)
-	t.Chdir(filepath.Dir(w.root))
-	s, err := store.Open("./" + filepath.Base(w.root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.builder.Store = s
-	cv, err := w.builder.CV(t.Context(), "general", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	application, err := w.builder.Application(t.Context(), filepath.Join(s.Root(), "jobs", "SWE", "acme-developer"), build.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range append(cv.PDFs, application.PDFs...) {
-		if !filepath.IsAbs(path) {
-			t.Errorf("%q is relative", path)
-		}
+	for _, tc := range []struct {
+		name string
+		// cwd is the folder, beside the Workspace, the working directory links to.
+		cwd, dir string
+	}{
+		{"beside it", ".", "./"},
+		{"through a link to beside it, then up", "elsewhere", "../"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.write("cv/general.md", pipelineResume)
+			target := filepath.Join(filepath.Dir(w.root), tc.cwd)
+			if err := os.MkdirAll(target, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(link)
+			s, err := store.Open(tc.dir + filepath.Base(w.root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.builder.Store = s
+			cv, err := w.builder.CV(t.Context(), "general", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder := filepath.Join(s.Root(), "jobs", "SWE", "acme-developer")
+			application, err := w.builder.Application(t.Context(), folder, build.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range append(cv.PDFs, application.PDFs...) {
+				if _, err := os.Stat(path); err != nil || !filepath.IsAbs(path) {
+					t.Errorf("%q is not a whole path to the PDF: %v", path, err)
+				}
+			}
+		})
 	}
 }
 

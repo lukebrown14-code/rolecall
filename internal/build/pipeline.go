@@ -142,10 +142,10 @@ func (b Builder) start() (*run, error) {
 	}
 	r := &run{Builder: b}
 	var err error
-	if r.root, err = filepath.Abs(b.Store.Root()); err != nil {
+	if r.root, err = store.Absolute(b.Store.Root()); err != nil {
 		return nil, unusable(err)
 	}
-	if r.plugin, err = filepath.Abs(b.Plugin); err != nil {
+	if r.plugin, err = store.Absolute(b.Plugin); err != nil {
 		return nil, unusable(err)
 	}
 	settings, err := b.Store.Settings()
@@ -212,7 +212,7 @@ func (b Builder) Application(ctx context.Context, folder string, opts Options) (
 }
 
 func (r *run) application(ctx context.Context, folder string, opts Options) error {
-	folder, err := filepath.Abs(folder)
+	folder, err := store.Absolute(folder)
 	if err != nil {
 		return unusable(err)
 	}
@@ -379,7 +379,7 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 	}
 	published, err := r.Store.PublishCVPDF(stem, d.pdfName, pdf)
 	if err == nil {
-		published, err = filepath.Abs(published)
+		published, err = store.Absolute(published)
 	}
 	if err != nil {
 		return unusable(err)

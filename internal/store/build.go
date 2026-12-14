@@ -45,21 +45,32 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 	return os.ReadFile(resolved)
 }
 
+// Absolute is filepath.Abs, but it starts from where the working folder really is, not
+// from the name it was reached by. When that name is a link (every macOS temp folder),
+// a relative path then means what the system takes it to mean.
+func Absolute(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path), nil
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if wd, err = filepath.EvalSymlinks(wd); err != nil {
+		return "", err
+	}
+	return filepath.Join(wd, path), nil
+}
+
 // inside resolves path's links and refuses one that ends outside the Workspace.
 func (s *Store) inside(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
+	// Both made absolute before their links are followed, so that they compare.
+	resolved, err := resolve(path)
 	if err != nil {
 		return "", err
 	}
-	root, err := filepath.EvalSymlinks(s.root)
+	root, err := resolve(s.root)
 	if err != nil {
-		return "", err
-	}
-	// Both made absolute: a relative link target and a relative root must compare.
-	if resolved, err = filepath.Abs(resolved); err != nil {
-		return "", err
-	}
-	if root, err = filepath.Abs(root); err != nil {
 		return "", err
 	}
 	rel, err := filepath.Rel(root, resolved)
@@ -67,6 +78,15 @@ func (s *Store) inside(path string) (string, error) {
 		return "", &os.PathError{Op: opRead, Path: path, Err: ErrOutsideWorkspace}
 	}
 	return resolved, nil
+}
+
+// resolve is path as an absolute path with every link followed.
+func resolve(path string) (string, error) {
+	absolute, err := Absolute(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(absolute)
 }
 
 // ContactOmit is the Contact fields workspace.json's contactOmit leaves off the header

@@ -48,7 +48,7 @@ type builtOutput struct {
 func builtOf(root string, r build.Result) builtOutput {
 	out := builtOutput{PDFs: []string{}, GateResults: []string{}}
 	// The Build names the PDFs by absolute path.
-	if abs, err := filepath.Abs(root); err == nil {
+	if abs, err := store.Absolute(root); err == nil {
 		root = abs
 	}
 	for _, pdf := range r.PDFs {
