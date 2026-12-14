@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -255,13 +256,13 @@ func (m model) metaDates(p pal, a store.Application, st func(color.Color) lipglo
 		// lead them (adBadges). Amber and red stay for time: a blocker is ⚠ and bold in the
 		// text colour, a visa fit green, a note muted.
 		for _, b := range m.adBadges(a) {
-			switch b.tone {
-			case toneBlock:
-				out = append(out, st(p.Fg).Bold(true).Render(glyphWarn+" "+b.text))
-			case toneOK:
-				out = append(out, st(p.Ok).Render(b.text))
+			switch b.Tone {
+			case app.AdBadgeBlock:
+				out = append(out, st(p.Fg).Bold(true).Render(glyphWarn+" "+b.Text))
+			case app.AdBadgeOK:
+				out = append(out, st(p.Ok).Render(b.Text))
 			default:
-				out = append(out, dim.Render(b.text))
+				out = append(out, dim.Render(b.Text))
 			}
 		}
 	case tableDismissed:
