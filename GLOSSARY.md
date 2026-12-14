@@ -30,7 +30,7 @@ Rolecall's UI and its one front end over the core (`internal/store`): a Go app t
 _Avoid_: dashboard, web app (for this)
 
 **TUI**:
-The terminal app that `rolecall` opens. It stays fully featured until the Owner signs off desktop parity, and is then dropped; there is no Lite TUI (ADR-0013).
+The terminal app that `rolecall` opens. It stays fully featured until the Owner signs off desktop parity, and is then dropped (ADR-0013).
 
 ### Screens
 
