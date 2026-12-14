@@ -443,6 +443,29 @@ func (s *Store) RemoveSource(name string) error {
 	})
 }
 
+// SourcesRaw is the `sources` key of workspace.json as written, or nil when the key is
+// absent. It lets a removal be undone with every key an entry had, including the ones this
+// build does not know.
+func (s *Store) SourcesRaw() (json.RawMessage, error) {
+	w, err := readWorkspace(s.root)
+	if err != nil {
+		return nil, err
+	}
+	if w.ParseErr != nil {
+		return nil, fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
+	}
+	return w.Values["sources"], nil
+}
+
+// SetSourcesRaw replaces the `sources` key with raw, as SourcesRaw read it. An absent raw
+// is written as an empty list, so a removal never leaves the key missing.
+func (s *Store) SetSourcesRaw(raw json.RawMessage) error {
+	if raw == nil {
+		raw = json.RawMessage("[]")
+	}
+	return s.setWorkspaceKey("sources", raw)
+}
+
 // changeSources rewrites sources as a list through change. The list form keeps every
 // entry as written; the legacy object becomes one api entry per platform.
 func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage, error)) error {

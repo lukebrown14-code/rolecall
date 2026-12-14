@@ -92,11 +92,15 @@ type Store struct {
 	files FileSystem
 	// metaMu is held while a meta.yml is read, changed and published, so two writers in
 	// this process never publish over each other. Another process is what updateReport's
-	// look at the bytes is for.
-	metaMu sync.Mutex
+	// look at the bytes is for. The locks are pointers so Expect can hand out a Store that
+	// shares them rather than copying a lock.
+	metaMu *sync.Mutex
 	// attachMu is held while an attached file is looked up, opened, replaced or frozen, so in
 	// this process none of them sees another half done.
-	attachMu sync.Mutex
+	attachMu *sync.Mutex
+	// expect, when set by Expect, is the workspace.json revision a screen read: a
+	// workspace.json write is refused when the file no longer holds it.
+	expect *Revision
 }
 
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }
@@ -112,7 +116,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files}, nil
+	return &Store{root: root, files: files, metaMu: &sync.Mutex{}, attachMu: &sync.Mutex{}}, nil
 }
 
 // Scan reads every Application under jobs/ (the archive aside). A folder that fails to

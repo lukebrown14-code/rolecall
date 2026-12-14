@@ -111,10 +111,12 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 }
 
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
+// Stats and Settings are built (internal/web/stats.go and settings.go), so they are no
+// longer placeholders; their own tests cover them.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
 	for _, s := range screens {
-		if s.name == "Stats" { // built: internal/web/stats.go
+		if s.name == "Stats" || s.name == "Settings" {
 			continue
 		}
 		page := r.page(s.path)
