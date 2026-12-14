@@ -90,6 +90,7 @@ parse, as the TUI does.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
+| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
@@ -105,10 +106,11 @@ parse, as the TUI does.
 | `allow_duplicate` | the likely-duplicate and same-listing refusals |
 | `ignore_search_rules` | the age-limit and applicant-cap refusals |
 
-The save returns a warning naming what was overridden, with the duplicate's id or the rule. It
-does not set `filter_overruled`, which only the Owner's restore of a dismissed Application writes
-(SCHEMA.md), so the Search rules may still dismiss the Lead: `check_rules` can list it, and the
-client leaves it out of `apply_rules` unless the Owner agrees.
+The save returns a warning naming what was overridden, with the duplicate's id or the rule.
+When an option did override a refusal, the new `meta.yml` also gets `filter_overruled: true`
+(SCHEMA.md), so no Search rule dismisses the Lead: `check_rules` does not list it, and
+`apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
+the key itself.
 
 ### Rank (assess-fit)
 
@@ -125,7 +127,7 @@ server keeps no ranking of its own beyond Fit.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
-| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does); `destructiveHint` for that Status |
+| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed. Touches no other file in `cv/` |
 | `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |

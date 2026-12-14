@@ -49,7 +49,7 @@ rolecall/  (new, private until v1.0)          <workspace>/  (private data repo)
 │  ├─ .claude-plugin/plugin.json
 │  ├─ skills/  create-profile, capture-job, find-jobs, assess-fit, prepare-documents, draft-follow-up,
 │  │            import-applications, interview-prep, answer-questions
-│  ├─ scripts/ build.py, sweep.py, new-job.py, sync-github.py, migrate.py, import_csv.py
+│  ├─ scripts/ sweep.py, new-job.py, sync-github.py, migrate.py, import_csv.py
 │  ├─ templates/ resume.typ, cover-letter.typ, brand.typ, fonts/
 │  ├─ styles/au.md
 │  └─ writing-rules.md
@@ -701,7 +701,7 @@ context-free review. Shared colours and terminal appearance live in `internal/ui
 | `create-profile` | creates or updates the Owner's Profile from a resume or guided questions, then gets Owner approval |
 | `find-jobs` | runs `sweep.py`, triages, creates a Lead folder per role worth a look (as capture-job; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
 | `assess-fit` | `fit.md` + `fit:` in `meta.yml` |
-| `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, runs `build.py` |
+| `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, builds them with `build_documents` |
 | `draft-follow-up` | `follow-up.md` (a message for the Owner to send; the TUI never sends it). It says when the Owner last followed up and tells them to press `l` once sent; recording it is the Owner's action, so the skill never writes `followed_up` |
 | `import-applications` | new folders from a CSV export through `import_csv.py` (approximate `status_log`, `notes.md` from the notes column); dry run first, Owner confirms the column and status mapping |
 | `interview-prep` | `prep.md` (likely questions, a STAR story from the Profile per gap, questions to ask; nothing the Profile cannot evidence) |
@@ -717,7 +717,10 @@ Automated
 - Go `ui`: `Update` driven directly (key in → model and disk state out) for Add → Move →
   Undo and Dismiss → restore, plus a few whole-program `teatest` smoke tests; rendering
   goldens are ANSI-stripped except one palette golden.
-- Python: `build.py` tests on the same fixtures (Lead → Draft append, no tracker writes, gates unchanged). `ruff` clean.
+- Go `build`: the gates and the pipeline on `fixtures/workspace` (Lead → Draft append, no tracker
+  writes, gates unchanged), with `pandoc`, `typst` and `pdftotext` stubbed; the real Templates are
+  built when those tools are installed.
+- Python: the remaining scripts' tests on `fixtures/workspace`. `ruff` clean.
 - CI runs both; see `CONTRIBUTING.md` for the checks.
 
 ## Harness, Build, Fetch and Stats
@@ -753,11 +756,11 @@ line. No pop-up, no retry.
 
 ### Build: `b`
 
-- Runs `python3 <plugin>/scripts/build.py <dir> --data <workspace>` in captured mode. It needs only
-  the Plugin, not a Harness: a `resume.md` written by hand builds the same way.
+- Runs the Build (`internal/build`) in process in captured mode. It needs only the Plugin, not a
+  Harness: a `resume.md` written by hand builds the same way.
 - Shown only on Lead or Draft whose Documents state is Written or Ready (rebuilds Ready).
-- Spinner in the feedback line, then `Built 2 PDFs`. If the build fails (e.g. a gate), a pop-up shows
-  `build.py`'s output.
+- Spinner in the feedback line, then `Built 2 PDFs`. If the build fails (e.g. a gate), a pop-up
+  shows the Build's output.
 - A build of a Lead appends `Draft` (SCHEMA). The view stays on the current screen and says
   `Built 2 PDFs · moved to Draft`. This is not the Owner's move, so `u` does not undo it.
 

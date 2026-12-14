@@ -3,7 +3,8 @@ package ui_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,54 +16,72 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 	"github.com/lukebrown14-code/rolecall/internal/ui"
 )
 
-// fakeFetch stands in for the captured process runner on the URL fetch path: it
-// records the commands it was asked to run and reports configured output.
-type fakeFetch struct {
+// fakeWeb stands in for the web on the URL fetch path: it records the addresses asked for
+// and answers each with the configured page.
+type fakeWeb struct {
 	mu     sync.Mutex
-	calls  [][]string
-	stdout string
-	stderr string
-	err    error
-	block  chan struct{} // when set, the run waits for a close before finishing
-	run    bool          // when set, the command really runs and its output is reported
+	calls  []string
+	status int // 0 is 200
+	page   string
+	block  chan struct{} // when set, the reply waits for a close
 }
 
-func (f *fakeFetch) runner(c *exec.Cmd, done func(ui.CapturedResult) tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		f.mu.Lock()
-		f.calls = append(f.calls, append([]string(nil), c.Args...))
-		f.mu.Unlock()
-		if f.block != nil {
-			<-f.block
-		}
-		if f.run {
-			var stdout, stderr strings.Builder
-			c.Stdout, c.Stderr = &stdout, &stderr
-			err := c.Run()
-			return done(ui.CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err})
-		}
-		return done(ui.CapturedResult{Stdout: f.stdout, Stderr: f.stderr, Err: f.err})
+func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, r.URL.String())
+	status, page, block := f.status, f.page, f.block
+	f.mu.Unlock()
+	if block != nil {
+		<-block
 	}
+	if status == 0 {
+		status = http.StatusOK
+	}
+	return &http.Response{StatusCode: status, Request: r, Header: http.Header{"Content-Type": {"text/html"}},
+		Body: io.NopCloser(strings.NewReader(page))}, nil
 }
 
-// fetchHarness drives the TUI on a temp copy of the fixture Workspace with a fake
-// captured runner and a recording editor.
+// serveWeb sends every fetch of the test to a fakeWeb, so nothing reaches the network.
+func serveWeb(t *testing.T) *fakeWeb {
+	t.Helper()
+	f := &fakeWeb{}
+	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return f }))
+	return f
+}
+
+// longEnough pads an ad past the length a page needs to be read as one.
+var longEnough = strings.Repeat("Run the fictional services of the team. ", 16)
+
+// adPage is a page whose JSON-LD names a role, with body as the ad's text.
+func adPage(t *testing.T, body, role, company, closes string) string {
+	t.Helper()
+	posting, err := json.Marshal(map[string]any{"@type": "JobPosting", "title": role,
+		"hiringOrganization": map[string]string{"name": company}, "validThrough": closes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `<script type="application/ld+json">` + string(posting) + `</script><body><p>` + body + `</p></body>`
+}
+
+// fetchHarness drives the TUI on a temp copy of the fixture Workspace with a fake web
+// and a recording editor.
 type fetchHarness struct {
 	t      *testing.T
 	root   string
 	store  *store.Store
 	tm     *driver
-	fake   *fakeFetch
+	web    *fakeWeb
 	mu     sync.Mutex
 	edited []string
 }
 
 func newFetchHarness(t *testing.T, opts ...ui.Option) *fetchHarness {
 	t.Helper()
-	h := &fetchHarness{t: t, root: t.TempDir(), fake: &fakeFetch{}}
+	h := &fetchHarness{t: t, root: t.TempDir(), web: serveWeb(t)}
 	if err := os.CopyFS(h.root, os.DirFS("../../../fixtures/workspace")); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +99,7 @@ func newFetchHarness(t *testing.T, opts ...ui.Option) *fetchHarness {
 			return done(os.WriteFile(path, []byte("Pasted JD"), 0600))
 		}
 	}
-	base := []ui.Option{ui.WithEditor("myeditor"), ui.WithExternalRunner(editor), ui.WithCapturedRunner(h.fake.runner)}
+	base := []ui.Option{ui.WithEditor("myeditor"), ui.WithExternalRunner(editor)}
 	h.tm = newDriver(t, h.root, fixtureClock, 120, 40, append(base, opts...)...)
 	h.wait("Leads 7")
 	return h
@@ -107,24 +126,10 @@ func (h *fetchHarness) editedNow() []string {
 	return append([]string(nil), h.edited...)
 }
 
-func (h *fetchHarness) calls() [][]string {
-	h.fake.mu.Lock()
-	defer h.fake.mu.Unlock()
-	return append([][]string(nil), h.fake.calls...)
-}
-
-// fetchJSON is new-job.py --fetch-only's output for a fake Fetched page.
-func fetchJSON(t *testing.T, jd string, signals [][]string, role, company, closes string) string {
-	t.Helper()
-	b, err := json.Marshal(map[string]any{
-		"jd":      jd,
-		"signals": signals,
-		"meta":    map[string]string{"role": role, "company": company, "closes": closes, "description": ""},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
+func (h *fetchHarness) calls() []string {
+	h.web.mu.Lock()
+	defer h.web.mu.Unlock()
+	return append([]string(nil), h.web.calls...)
 }
 
 // addURLLeads types a URL and starts the fetch in the Add form.
@@ -137,7 +142,7 @@ func (h *fetchHarness) openAddWithURL(url string) {
 
 // Add and Edit share one field order, URL first, so the fields sit in the same place.
 func TestAddAndEditPutURLFirst(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
+	h := newFetchHarness(t)
 	h.tm.Type("a")
 	h.wait("Add a Lead")
 	view := h.tm.plain()
@@ -155,12 +160,12 @@ func TestAddAndEditPutURLFirst(t *testing.T) {
 }
 
 func TestAddURLFetchFillsSignalsWritesJDAndSelectsRow(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
-	h.fake.stdout = fetchJSON(t, "Fetched job description text",
-		[][]string{{"Security clearance required", "BLOCKER"}, {"No visa sponsorship", "BLOCKER"}},
-		"Site Reliability Engineer", "Acme", "2028-02-02")
+	h := newFetchHarness(t)
+	ad := longEnough + "You need a security clearance. We do not offer sponsorship."
+	h.web.page = adPage(t, ad, "Site Reliability Engineer", "Acme", "2028-02-02")
 	h.openAddWithURL("https://example.test/sre")
-	h.wait("Site Reliability Engineer", "Acme", "2028-02-02", "Security clearance required", "No visa sponsorship", "⚠")
+	h.wait("Site Reliability Engineer", "Acme", "2028-02-02", "requires an AU security clearance",
+		"states sponsorship is not available", "⚠")
 
 	for range 5 {
 		h.tab() // URL → Title → Company → Track → Closes → Fit
@@ -168,15 +173,14 @@ func TestAddURLFetchFillsSignalsWritesJDAndSelectsRow(t *testing.T) {
 	h.enter() // save on the last field
 
 	folder := filepath.Join(h.root, "jobs", "SWE", "acme-site-reliability-engineer-"+fixtureDay)
-	if got := readFile(t, filepath.Join(folder, "jd.md")); got != "Fetched job description text" {
+	if got := readFile(t, filepath.Join(folder, "jd.md")); got != ad {
 		t.Fatalf("jd.md = %q", got)
 	}
 	if edited := h.editedNow(); len(edited) != 0 {
 		t.Fatalf("editor opened after a successful fetch: %v", edited)
 	}
-	want := "python3 /plugin/scripts/new-job.py --fetch-only --url https://example.test/sre --data " + h.root
-	if calls := h.calls(); len(calls) != 1 || strings.Join(calls[0], " ") != want {
-		t.Fatalf("fetch command = %v, want %q", calls, want)
+	if calls := h.calls(); len(calls) != 1 || calls[0] != "https://example.test/sre" {
+		t.Fatalf("fetched %v", calls)
 	}
 	if row := selectedRow(t, h.tm.plain()); !strings.HasPrefix(row, "Site Reliability Engineer") {
 		t.Fatalf("selected row = %q", row)
@@ -188,8 +192,8 @@ func TestAddURLFetchFillsSignalsWritesJDAndSelectsRow(t *testing.T) {
 }
 
 func TestAddURLFetchFillsOnlyEmptyFields(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
-	h.fake.stdout = fetchJSON(t, "Fetched text", nil, "Fetched Title", "Fetched Co", "2028-02-02")
+	h := newFetchHarness(t)
+	h.web.page = adPage(t, longEnough, "Fetched Title", "Fetched Co", "2028-02-02")
 	h.tm.Type("a")
 	h.wait("Add a Lead")
 	h.tm.Type("https://example.test/x")
@@ -214,29 +218,28 @@ func TestAddURLFetchFillsOnlyEmptyFields(t *testing.T) {
 }
 
 func TestAddURLFetchReFetchesOnEdit(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
-	h.fake.stdout = fetchJSON(t, "First text", [][]string{{"alpha signal", "BLOCKER"}}, "Role A", "Co A", "")
+	h := newFetchHarness(t)
+	h.web.page = adPage(t, longEnough+"You must be an Australian citizen.", "Role A", "Co A", "")
 	h.openAddWithURL("https://example.test/a")
-	h.wait("alpha signal")
+	h.wait("requires Australian citizenship")
 
-	h.fake.stdout = fetchJSON(t, "Second text", [][]string{{"beta signal", "BLOCKER"}}, "Role A", "Co A", "")
+	h.web.page = adPage(t, longEnough+"You need a security clearance.", "Role A", "Co A", "")
 	h.tm.Type("b") // edit the URL (focus is still on it)
 	h.enter()      // fetch again
-	h.wait("beta signal")
+	h.wait("requires an AU security clearance")
 	if calls := h.calls(); len(calls) != 2 {
 		t.Fatalf("fetch calls = %d, want 2", len(calls))
 	}
-	if strings.Contains(h.tm.plain(), "alpha signal") {
+	if strings.Contains(h.tm.plain(), "requires Australian citizenship") {
 		t.Fatal("stale signals survived the re-fetch")
 	}
 }
 
 func TestAddURLFetchFailureShowsReasonAndOpensEditor(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
-	h.fake.stderr = "example.test serves job ads behind a login, so fetching it will not work.\nmore detail"
-	h.fake.err = errors.New("exit status 1")
+	h := newFetchHarness(t)
+	h.web.status = http.StatusForbidden
 	h.openAddWithURL("https://example.test/walled")
-	h.wait("example.test serves job ads behind")
+	h.wait("The site refused the request")
 
 	// The form goes on by hand; save opens $EDITOR as in v0.1.
 	h.tab()
@@ -256,19 +259,19 @@ func TestAddURLFetchFailureShowsReasonAndOpensEditor(t *testing.T) {
 	}
 }
 
-func TestAddURLFetchUnparsableOutputShowsGenericReason(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
-	h.fake.stdout = "not json"
-	h.openAddWithURL("https://example.test/broken")
-	h.wait("Could not fetch the job description")
+func TestAddURLFetchThinPageShowsItsReason(t *testing.T) {
+	h := newFetchHarness(t)
+	h.web.page = "<p>Loading...</p>"
+	h.openAddWithURL("https://example.test/thin")
+	h.wait("its ad is built in the")
 	if edited := h.editedNow(); len(edited) != 0 {
 		t.Fatalf("editor opened during fetch: %v", edited)
 	}
 }
 
 func TestAddURLFetchSkippedWhenDuplicate(t *testing.T) {
-	h := newFetchHarness(t, ui.WithPlugin("/plugin"))
-	h.fake.stdout = fetchJSON(t, "Fetched text", nil, "Fetched", "Fetched", "")
+	h := newFetchHarness(t)
+	h.web.page = adPage(t, longEnough, "Fetched", "Fetched", "")
 	h.openAddWithURL("https://example.com/status-dismissed")
 	h.wait("Duplicate URL")
 	if calls := h.calls(); len(calls) != 0 {
@@ -283,18 +286,12 @@ func TestAddURLFetchSkippedWhenDuplicate(t *testing.T) {
 	}
 }
 
-func TestAddURLWithoutPluginAdvances(t *testing.T) {
-	h := newFetchHarness(t) // no plugin
-	h.tm.Type("a")
-	h.wait("Add a Lead")
-	h.tm.Type("up") // the form opens on Title without a Plugin
-	h.tm.Type("https://example.test/x")
-	h.enter() // no fetch: moves to Title
-	h.enter() // Title is next and empty
-	h.wait("Title is required")
-	if calls := h.calls(); len(calls) != 0 {
-		t.Fatalf("fetched without a plugin: %v", calls)
-	}
+// The fetch is rolecall's own: it needs no Plugin, so the form always opens on the URL.
+func TestAddURLFetchNeedsNoPlugin(t *testing.T) {
+	h := newFetchHarness(t, ui.WithPlugin(""))
+	h.web.page = adPage(t, longEnough, "Harbour Planner", "Example Ferries", "")
+	h.openAddWithURL("https://example.test/x")
+	h.wait("Harbour Planner", "Example Ferries")
 }
 
 // TestAddURLFetchSpinnerKeepsFormResponsive checks the spinner on the URL field and
@@ -309,9 +306,10 @@ func TestAddURLFetchSpinnerKeepsFormResponsive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeFetch{block: make(chan struct{})}
-	fake.stdout = fetchJSON(t, "Fetched text", nil, "Role", "Co", "")
-	m, err := ui.New(s, fixtureClock, ui.WithCapturedRunner(fake.runner), ui.WithPlugin("/plugin"))
+	web := serveWeb(t)
+	web.block = make(chan struct{})
+	web.page = adPage(t, longEnough, "Harbour Planner", "Example Ferries", "")
+	m, err := ui.New(s, fixtureClock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,28 +323,22 @@ func TestAddURLFetchSpinnerKeepsFormResponsive(t *testing.T) {
 		return bytes.Contains(seen, []byte("Fetching"))
 	}, teatest.WithDuration(3*time.Second))
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab}) // the form keeps taking keys while fetching
-	close(fake.block)
+	close(web.block)
 	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
 		seen = append(seen, b...)
-		return bytes.Contains(seen, []byte("Role"))
+		return bytes.Contains(seen, []byte("Harbour Planner"))
 	}, teatest.WithDuration(3*time.Second))
 	if err := tm.Quit(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TestAddURLFetchShowsTheRealReasonNotTheWarningBanner runs the real new-job.py on a
-// file:// URL (rejected before anything is read) and checks the form shows the plain-language
-// message for the script's bad_url kind, not its WARNING banner or raw JSON.
-func TestAddURLFetchShowsTheRealReasonNotTheWarningBanner(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 not installed")
-	}
-	h := newFetchHarness(t, ui.WithPlugin("../../../plugin"))
-	h.fake.run = true
+// A file address is refused before anything is read, in the words the form shows.
+func TestAddURLFetchRefusesAFileAddress(t *testing.T) {
+	h := newFetchHarness(t)
 	h.openAddWithURL("file:///etc/os-release")
 	h.wait("not a web address")
-	if view := h.tm.plain(); strings.Contains(view, "WARNING") || strings.Contains(view, `"kind"`) {
-		t.Fatalf("raw script output on screen:\n%s", view)
+	if calls := h.calls(); len(calls) != 0 {
+		t.Fatalf("fetched %v", calls)
 	}
 }

@@ -86,13 +86,11 @@ committing them.
 
 ## Fetching an ad
 
-`new-job.py --url` fetches the raw page through `httpfetch` (http and https only, size-capped).
-It follows a known aggregator listing (Jora, Adzuna, Jooble ...) to the employer's posting,
-which becomes `url`, and keeps the listing as `aggregator_url`. `--fetch-only` prints the ad as
-JSON and saves nothing: the Add form runs it, and `capture-job` does before saving with
-`capture_lead`. On failure its last stderr line is `{"error": "...", "kind": "..."}`, where `kind` is
-`login_wall`, `blocked`, `not_found`, `timeout`, `bad_url`, `non_html`, `unreachable`,
-`thin_page` or `too_short`; the Add form shows a plain-language message for each.
+The app fetches an ad, not the Plugin: `rolecall mcp`'s `fetch_ad` tool, which `capture-job`
+calls before saving with `capture_lead`, and the TUI's Add form. It reads the raw page from a
+public http or https address (size and time capped), follows a known aggregator listing (Jora,
+Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the listing as
+`aggregator_url`, and saves nothing ([docs/mcp.md](../docs/mcp.md)).
 
 ## One-time migration from the dashboard era
 
@@ -113,10 +111,11 @@ Unmappable Fit values are reported for the Owner to set. The full mapping is in
 
 ## Building documents
 
-`build.py` turns an Application's `resume.md` and `cover-letter.md` into PDFs in `out/`. It
-needs `pandoc` and `typst`, and uses `pdftotext` (poppler) for the ATS/contact check when
-present. On macOS: `brew install pandoc typst poppler`. The templates and Hanken Grotesk fonts
-(with their OFL licence) ship in `plugin/templates/`.
+`build_documents` and `build_cv` turn an Application's `resume.md` and `cover-letter.md`, or a
+`cv/<name>.md`, into PDFs. The build runs inside Rolecall and needs `pandoc` and `typst`, and
+uses `pdftotext` (poppler) for the ATS/contact check when present. On macOS:
+`brew install pandoc typst poppler`. The templates and Hanken Grotesk fonts (with their OFL
+licence) ship in `plugin/templates/`.
 
 The build gates every document before compiling either one, and publishes to `out/` only when
 every gate, build and ATS check has passed.
@@ -127,9 +126,9 @@ every gate, build and ATS check has passed.
 Lead or Draft with a `resume.md` or `cover-letter.md`, and lists the drifted ones with reasons.
 Fit is not yet re-checked when evidence leaves the Profile.
 
-`build.py` also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
+The build also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
 unverified, no network a warning. It fails only on a dead link, and skips the check with
-`--skip-url-check`.
+`skip_url_check`.
 
 ## Folder check
 
@@ -158,7 +157,7 @@ No file may override the facts-only rule in `plugin/writing-rules.md`.
 
 The skills and the app run only the CLIs. Each one puts `plugin/scripts/` on `sys.path`, so it
 imports the shared modules beside it from any working directory. A module name must be a valid
-Python identifier, which is why shared code never lives in `new-job.py`.
+Python identifier, so shared code never lives in a script with a hyphen in its name.
 
 - `meta.py` is the meta.yml CLI and the one import other scripts use. It re-exports
   `metayaml` (the line grammar), `metaread` (reading Applications), `metawrite` (the
@@ -168,11 +167,10 @@ Python identifier, which is why shared code never lives in `new-job.py`.
   and `sweepreport`.
 - `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
   ad breaks, which the Sweep and `meta.py create` apply.
-- `workspace`, `workspaceio`, `httpfetch`, `signals`, `aggregator`, `contact` and `urlcheck`
-  are shared by several scripts.
+- `workspace`, `workspaceio`, `httpfetch` and `signals` are shared by several scripts.
 
 ## Tests
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-checks). The Python tests stub `pandoc`,
-`typst` and `pdftotext`; `internal/store/tests/build_integration_test.go` runs `build.py` for
-real and skips when `python3`, `pandoc` or `typst` is missing.
+See [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-checks). The Go build tests stub `pandoc`,
+`typst` and `pdftotext` (`internal/testenv`); `internal/build/tests` builds the real Templates
+when the tools are installed and skips otherwise.

@@ -31,15 +31,10 @@ func (m *model) openAdd() tea.Cmd {
 	}
 	f := forms.Render("Add a Lead", app.AddFields(m.tracks, m.now))
 	for i := range f.Fields {
-		switch {
-		case m.plugin != "" && f.Fields[i].Label == fieldURL:
-			// With the Plugin, enter on a URL fetches the ad and fills the fields below
-			// it, so the form opens there.
+		if f.Fields[i].Label == fieldURL {
+			// Enter on a URL fetches the ad and fills the fields below it, so the form
+			// opens there.
 			f.Fields[i].Note = "optional · enter fetches the ad"
-		case m.plugin == "" && f.Fields[i].Label == fieldTitle:
-			// Without it the URL is only an optional link, so the form opens on the
-			// first field it needs: a title typed straight away lands in Title.
-			f.Focus = i
 		}
 	}
 	m.overlay = &formMode{form: f}

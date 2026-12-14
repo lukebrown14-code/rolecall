@@ -6,7 +6,6 @@ The bug this guards: ``main(argv)`` parsed ``argv`` but then resolved the Worksp
 """
 
 import importlib.util
-import io
 import sys
 from pathlib import Path
 
@@ -75,13 +74,3 @@ def test_sync_github_resolves_data_from_argv(tmp_path, monkeypatch):
         sync.main(["--data", str(ws)])
     # Resolved the Workspace, then refused the missing GitHub owner.
     assert "ROLECALL_GITHUB_OWNER" in str(exc.value)
-
-
-def test_new_job_resolves_data_from_argv(tmp_path, monkeypatch):
-    ws = copy_fixture_workspace(tmp_path)
-    new_job = load("new-job.py")
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    with pytest.raises(SystemExit) as exc:
-        new_job.main(["--data", str(ws), "--fetch-only", "--paste"])
-    # Resolved the Workspace, then refused the too-short job description.
-    assert "Job description" in str(exc.value)

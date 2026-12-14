@@ -85,7 +85,8 @@ func TestAddAndEditDrawEmptyFieldsAlike(t *testing.T) {
 			t.Errorf("%s shows %q, want %q", name, got, hint)
 		}
 	}
-	if a, e := fieldText(add, "URL"), fieldText(edit, "URL"); a != e {
+	// Add says what enter does there; Edit never fetches.
+	if a, e := fieldText(add, "URL"), fieldText(edit, "URL"); a != e+" · enter fetches the ad" {
 		t.Errorf("an empty URL differs: Add %q, Edit %q", a, e)
 	}
 	for name, v := range map[string]string{"Add": add, "Edit": edit} {

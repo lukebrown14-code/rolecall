@@ -276,6 +276,12 @@ func TestBuildPublishesNamedPDFsAndMovesALeadToDraft(t *testing.T) {
 	if again := w.mustBuild(); again.MovedToDraft || w.metaText() != after {
 		t.Errorf("a Draft was appended twice:\n%s", w.metaText())
 	}
+	// The build writes only out/ and the one Status entry: no legacy tracker or sent/.
+	for _, path := range []string{filepath.Join(w.folder, "sent"), filepath.Join(w.root, "jobs", "SWE", "TRACKER.md")} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the build made %s: %v", path, err)
+		}
+	}
 }
 
 func TestBuildAddsNoStatusToAnythingButALead(t *testing.T) {
@@ -361,6 +367,18 @@ func TestBuildCompilesInsideAScratchRoot(t *testing.T) {
 	}
 }
 
+// A wrongly shaped contactOmit omits nothing, as the Python reader did.
+func TestBuildIgnoresMalformedContactOmit(t *testing.T) {
+	for _, value := range []string{`[]`, `{"SWE": "GitHub"}`, `{"SWE": [1]}`, `"GitHub"`} {
+		w := newWorkspace(t)
+		w.write("workspace.json", `{"contactOmit": `+value+`}`)
+		w.mustBuild()
+		if source := w.read(outDir + "/" + resumeFile); !strings.Contains(source, "github.com/alexquinn") {
+			t.Errorf("contactOmit %s dropped a Contact field", value)
+		}
+	}
+}
+
 func TestBuildUsesTheWorkspaceTemplates(t *testing.T) {
 	w := newWorkspace(t)
 	w.write("brand.typ", "// root brand\n")
@@ -437,6 +455,9 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 			build.ExternalFailed, []string{"A build loads no Typst packages."}},
 		{"the PDF lacks the Contact", func(w *workspace) { w.tools.PDFText("Someone Else\n") },
 			build.GateFailed, []string{"resume.md fails the contact gate: the Profile name 'Alex Quinn'"}},
+		{"the PDF text fails the ATS check", func(w *workspace) {
+			w.tools.PDFText("Alex Quinn\nalex.quinn@example.test\nProfessional Summary\n")
+		}, build.GateFailed, []string{"fails the ATS check"}},
 		{"a title that is not a file name", func(w *workspace) { w.meta("DevOps/Platform", "Acme", store.StatusLead, "") },
 			build.GateFailed, []string{"the PDF name 'Alex Quinn Resume Acme DevOps/Platform.pdf' is not a file name"}},
 		{"a company that climbs out", func(w *workspace) {

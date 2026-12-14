@@ -1,0 +1,636 @@
+{
+ "fetch": {
+  "jsonld-full": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nGo\nPostgreSQL & Kubernetes\nAustralian citizenship is required. This is a 6 month contract.",
+   "signals": [
+    [
+     "requires Australian citizenship",
+     "BLOCKER"
+    ],
+    [
+     "Kubernetes",
+     "BLOCKER"
+    ],
+    [
+     "short contract term — suits a short-contract visa",
+     "in your favour"
+    ],
+    [
+     "contract role — the contract-term limit is a non-issue",
+     "in your favour"
+    ]
+   ],
+   "meta": {
+    "role": "Senior Platform Engineer",
+    "company": "Example Widgets Pty Ltd",
+    "salary": "AUD 120000-140000 year",
+    "closes": "2031-11-15",
+    "posted": "2031-10-01",
+    "type": "Contractor, Full Time",
+    "seniority": "senior"
+   }
+  },
+  "jsonld-graph": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nAbout you\nCurious.",
+   "signals": [],
+   "meta": {
+    "role": "Data & Insights Analyst",
+    "company": "Example Analytics",
+    "salary": "NZD 45.5 hour",
+    "closes": "soon",
+    "type": "Part Time"
+   }
+  },
+  "jsonld-min-only": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Support Officer",
+    "company": "Example Care",
+    "salary": "GBP 80000"
+   }
+  },
+  "jsonld-value-only": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Tester",
+    "company": "Example Care",
+    "salary": "EUR 90000 year"
+   }
+  },
+  "jsonld-no-company": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Release Engineer",
+    "company": "Example Rockets"
+   }
+  },
+  "jsonld-duplicate-keys": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Kept Title",
+    "company": "Example Co"
+   }
+  },
+  "next-data": {
+   "jd": "Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data.\nPermanent role",
+   "signals": [],
+   "meta": {
+    "role": "Data Engineer",
+    "company": "Example Data",
+    "type": "Permanent"
+   }
+  },
+  "next-data-short": {
+   "error": "thin_page"
+  },
+  "plain-html": {
+   "jd": "Lead Developer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nSalary: $130,000 - $150,000 per annum plus super\nEmployment type: Fixed term\nApplications close 31 October 2031.\nSydney\nHybrid",
+   "signals": [
+    [
+     "contract role — the contract-term limit is a non-issue",
+     "in your favour"
+    ]
+   ],
+   "meta": {
+    "role": "Lead Developer",
+    "company": "Example Freight",
+    "salary": "$130,000 - $150,000 per annum",
+    "closes": "2031-10-31",
+    "type": "Fixed term",
+    "seniority": "senior"
+   }
+  },
+  "title-tag": {
+   "jd": "QA Analyst | Example Careers\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nWe ask for 3 years experience.",
+   "signals": [],
+   "meta": {
+    "role": "QA Analyst",
+    "company": "Example"
+   }
+  },
+  "title-dash-site": {
+   "jd": "Intermediate Designer — Example Studio Jobs\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Intermediate Designer",
+    "company": "Example Studio",
+    "seniority": "mid"
+   }
+  },
+  "meta-name-first": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Backend Developer",
+    "company": "Example Mail"
+   }
+  },
+  "header-lenient": {
+   "jd": "Graduate Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {}
+  },
+  "header-ats": {
+   "jd": "Short intro. You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.\nGraduate Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {}
+  },
+  "header-not-ats": {
+   "jd": "Short intro. You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {}
+  },
+  "entities-and-breaks": {
+   "jd": "Café & bar – R&D team\nLine one\nLine two\nLine three\n\nYou will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team. a < b and x > y typed <b>text</b> <p>framed</p>",
+   "signals": [],
+   "meta": {}
+  },
+  "blurb": {
+   "jd": "Junior Developer at Example Pets\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Junior Developer",
+    "company": "Example Pets",
+    "seniority": "junior"
+   }
+  },
+  "latin1": {
+   "jd": "Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter.",
+   "signals": [],
+   "meta": {}
+  },
+  "unknown-charset": {
+   "jd": "Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter.",
+   "signals": [],
+   "meta": {}
+  },
+  "plain-text-type": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nClosing date: 2031-12-01\nDay rate $850 per day, contract.",
+   "signals": [
+    [
+     "contract role — the contract-term limit is a non-issue",
+     "in your favour"
+    ]
+   ],
+   "meta": {
+    "salary": "$850 per day",
+    "closes": "2031-12-01",
+    "type": "Contract"
+   }
+  },
+  "no-content-type": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {}
+  },
+  "redirected": {
+   "jd": "Moved Role at Example Movers\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Moved Role",
+    "company": "Example Movers"
+   }
+  },
+  "signals": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nYou must be an Australian citizen with an NV1 clearance. We are unable to sponsor visas.\nUnrestricted work rights are needed.\nKubernetes experience is essential. Night shifts apply.\nThis is a three month contract.",
+   "signals": [
+    [
+     "requires Australian citizenship",
+     "BLOCKER"
+    ],
+    [
+     "requires an AU security clearance (citizens only)",
+     "BLOCKER"
+    ],
+    [
+     "states sponsorship is not available",
+     "BLOCKER"
+    ],
+    [
+     "Kubernetes",
+     "BLOCKER"
+    ],
+    [
+     "works nights",
+     "BLOCKER"
+    ],
+    [
+     "short contract term — suits a short-contract visa",
+     "in your favour"
+    ],
+    [
+     "contract role — the contract-term limit is a non-issue",
+     "in your favour"
+    ]
+   ],
+   "meta": {
+    "type": "Contract"
+   }
+  },
+  "signals-negated": {
+   "jd": "You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nAustralian citizenship is not required. No Kubernetes experience is needed. We welcome permanent residents and visa holders.\nPR review is part of the job.",
+   "signals": [],
+   "meta": {
+    "type": "Permanent"
+   }
+  },
+  "listing-follow": {
+   "jd": "Senior Engineer at Example Widgets\nSenior Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nPay is $140k. Applications close 2031-01-31.",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "salary": "$140k",
+    "closes": "2031-01-31",
+    "seniority": "senior",
+    "url": "https://employer.example.test/jobs/42",
+    "aggregator_url": "https://listing.example.test/listing-follow"
+   }
+  },
+  "listing-ats-wins": {
+   "jd": "Senior Engineer at Example Widgets\nSenior Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nPay is $140k. Applications close 2031-01-31.",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "salary": "$140k",
+    "closes": "2031-01-31",
+    "seniority": "senior",
+    "url": "https://boards.ats.example.test/acme/jobs/7",
+    "aggregator_url": "https://listing.example.test/listing-ats-wins"
+   }
+  },
+  "listing-unwrap": {
+   "jd": "Senior Engineer at Example Widgets\nSenior Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nPay is $140k. Applications close 2031-01-31.",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "salary": "$140k",
+    "closes": "2031-01-31",
+    "seniority": "senior",
+    "url": "https://employer.example.test/jobs/42",
+    "aggregator_url": "https://listing.example.test/listing-unwrap"
+   }
+  },
+  "listing-dead-link": {
+   "jd": "Senior Engineer - Example Widgets\nSenior Engineer\nBuild services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Apply",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "seniority": "senior",
+    "completeness": "summary",
+    "original_unreachable": "https://employer.example.test/jobs/gone"
+   }
+  },
+  "listing-short-original": {
+   "jd": "Senior Engineer - Example Widgets\nSenior Engineer\nBuild services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Apply",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "seniority": "senior",
+    "completeness": "summary",
+    "original_unreachable": "https://employer.example.test/jobs/short"
+   }
+  },
+  "listing-file-original": {
+   "jd": "Senior Engineer - Example Widgets\nSenior Engineer\nBuild services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Apply",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "seniority": "senior",
+    "completeness": "summary",
+    "original_unreachable": "https://employer.example.test/jobs/pdf"
+   }
+  },
+  "listing-no-link": {
+   "jd": "Senior Engineer - Example Widgets\nSenior Engineer\nBuild services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Share Apply Apply",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "seniority": "senior",
+    "completeness": "summary"
+   }
+  },
+  "listing-long-no-link": {
+   "jd": "Senior Engineer - Example Widgets\nSenior Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "seniority": "senior",
+    "completeness": "summary"
+   }
+  },
+  "listing-thin": {
+   "error": "thin_page"
+  },
+  "listing-thin-follow": {
+   "jd": "Senior Engineer at Example Widgets\nSenior Engineer\nYou will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team.\nPay is $140k. Applications close 2031-01-31.",
+   "signals": [],
+   "meta": {
+    "role": "Senior Engineer",
+    "company": "Example Widgets",
+    "salary": "$140k",
+    "closes": "2031-01-31",
+    "seniority": "senior",
+    "url": "https://employer.example.test/jobs/42",
+    "aggregator_url": "https://listing.example.test/listing-thin-follow"
+   }
+  },
+  "login-seek": {
+   "error": "login_wall"
+  },
+  "login-linkedin-no-scheme": {
+   "error": "login_wall"
+  },
+  "not-found": {
+   "error": "not_found"
+  },
+  "gone": {
+   "error": "not_found"
+  },
+  "forbidden": {
+   "error": "blocked"
+  },
+  "too-many": {
+   "error": "blocked"
+  },
+  "server-error": {
+   "error": "unreachable"
+  },
+  "timeout": {
+   "error": "timeout"
+  },
+  "unreachable": {
+   "error": "unreachable"
+  },
+  "pdf": {
+   "error": "non_html"
+  },
+  "json": {
+   "error": "non_html"
+  },
+  "thin": {
+   "error": "thin_page"
+  },
+  "empty": {
+   "error": "thin_page"
+  },
+  "schemeless": {
+   "error": "bad_url"
+  },
+  "file-scheme": {
+   "error": "bad_url"
+  },
+  "ftp-scheme": {
+   "error": "bad_url"
+  }
+ },
+ "pages": {
+  "self-closing": {
+   "text": "a\n\nb",
+   "meta": {}
+  },
+  "nested-skip": {
+   "text": "z\nw",
+   "meta": {}
+  },
+  "noscript-markup": {
+   "text": "one\n\ntwo",
+   "meta": {}
+  },
+  "comment-split": {
+   "text": "be fore after",
+   "meta": {}
+  },
+  "script-with-tags": {
+   "text": "a b c",
+   "meta": {}
+  },
+  "unterminated-script": {
+   "text": "kept",
+   "meta": {}
+  },
+  "unterminated-comment": {
+   "text": "kept",
+   "meta": {}
+  },
+  "uppercase": {
+   "text": "One\nTwo\nThree",
+   "meta": {}
+  },
+  "stray-brackets": {
+   "text": "a < b, c < = d, e < 3 f > g",
+   "meta": {}
+  },
+  "ends-mid-entity": {
+   "text": "Perks",
+   "meta": {}
+  },
+  "title-inside": {
+   "text": "Role | Co body",
+   "meta": {
+    "role": "Role",
+    "company": "Co"
+   }
+  },
+  "ld-array": {
+   "text": "Plain words.",
+   "meta": {
+    "role": "Spaced",
+    "company": "Example & Sons",
+    "description": "Plain words."
+   }
+  },
+  "ld-not-object": {
+   "text": "Fallback at Example",
+   "meta": {
+    "role": "Fallback",
+    "company": "Example"
+   }
+  },
+  "ld-nested-first": {
+   "text": "",
+   "meta": {
+    "role": "Outer",
+    "company": "E"
+   }
+  },
+  "ld-zero-and-null": {
+   "text": "",
+   "meta": {
+    "role": "T",
+    "salary": "AUD 0-0"
+   }
+  },
+  "ld-float": {
+   "text": "",
+   "meta": {
+    "role": "T",
+    "salary": "USD 45.5-60.0 hour"
+   }
+  },
+  "ld-salary-empty": {
+   "text": "",
+   "meta": {
+    "role": "T"
+   }
+  },
+  "meta-unquoted": {
+   "text": "Real Title at Example",
+   "meta": {
+    "role": "Real Title",
+    "company": "Example"
+   }
+  },
+  "title-noise": {
+   "text": "Careers | Example Widgets Jobs | Apply now",
+   "meta": {
+    "role": "Example Widgets"
+   }
+  },
+  "title-only-noise": {
+   "text": "Jobs | Careers",
+   "meta": {}
+  },
+  "next-ties": {
+   "text": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+   "meta": {}
+  }
+ },
+ "facts": [
+  {
+   "salary": "$120,000 - $140,000 per annum"
+  },
+  {
+   "salary": "$130k"
+  },
+  {
+   "salary": "$850 per day"
+  },
+  {},
+  {},
+  {
+   "salary": "AUD $95,000 to AUD $105,000 p.a"
+  },
+  {
+   "salary": "$55 - $65 per hour"
+  },
+  {
+   "salary": "$70"
+  },
+  {
+   "salary": "$800/day"
+  },
+  {
+   "salary": "$1,500"
+  },
+  {
+   "salary": "$110K – $130K"
+  },
+  {
+   "salary": "$2,000"
+  },
+  {},
+  {
+   "salary": "$ 45.50 ph"
+  },
+  {},
+  {
+   "salary": "$100,000"
+  },
+  {
+   "closes": "2031-10-31"
+  },
+  {
+   "closes": "2031-12-01"
+  },
+  {
+   "closes": "2031-11-05"
+  },
+  {
+   "closes": "2031-11-03"
+  },
+  {
+   "closes": "2031-09-05"
+  },
+  {
+   "closes": "2031-08-01"
+  },
+  {
+   "closes": "2031-03-12"
+  },
+  {
+   "closes": "31 February 2031"
+  },
+  {
+   "closes": "45/13/2031"
+  },
+  {
+   "closes": "2031-09-09"
+  },
+  {
+   "closes": "2031-03-03"
+  },
+  {},
+  {},
+  {
+   "closes": "5 Janu 2031"
+  },
+  {
+   "type": "Fixed term"
+  },
+  {
+   "type": "Contract"
+  },
+  {
+   "type": "Permanent"
+  },
+  {
+   "type": "Part time"
+  },
+  {
+   "type": "Casual"
+  },
+  {
+   "type": "Temporary"
+  },
+  {},
+  {
+   "seniority": "senior"
+  },
+  {
+   "seniority": "senior"
+  },
+  {
+   "seniority": "senior"
+  },
+  {
+   "seniority": "senior"
+  },
+  {
+   "seniority": "junior"
+  },
+  {
+   "seniority": "junior"
+  },
+  {
+   "seniority": "mid"
+  },
+  {},
+  {},
+  {
+   "seniority": "senior"
+  },
+  {}
+ ]
+}

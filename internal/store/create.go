@@ -24,11 +24,12 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 }
 
 // captureKeys are the keys a new Application can start with, in file order, as
-// metawrite.py's CREATE_KEYS has them.
+// metawrite.py's CREATE_KEYS has them, then filter_overruled, which only an override of
+// capture_lead sets (SCHEMA.md).
 var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, keyCloses, keyFit,
 	keyPosted, keyPostedLabel, keyApplicants, keySource,
 	keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
-	keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery}
+	keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery, keyFilterOverruled}
 
 // Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values
 // (captureKeys; any other is refused), and jd is the ad, saved as jd.md. The folder appears

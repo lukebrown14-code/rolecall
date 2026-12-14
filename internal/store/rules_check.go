@@ -105,7 +105,8 @@ func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd
 
 // duplicateOfOlder is the finding for apps[i] when an Application saved before it, and not
 // Dismissed, looks like the same ad. Older is by the first status_log entry, then folder,
-// so of two duplicates only the later is dismissed.
+// so of two duplicates only the later is dismissed. In the same second a filter_overruled
+// one is not the older: capture_lead saved it over the other.
 func duplicateOfOlder(apps []Application, keys []adKey, i int) (RuleFinding, bool) {
 	saved := func(a Application) string {
 		if len(a.StatusLog) == 0 {
@@ -119,7 +120,11 @@ func duplicateOfOlder(apps []Application, keys []adKey, i int) (RuleFinding, boo
 			continue
 		}
 		why := sameAd(keys[i], keys[j])
-		if len(why) > 0 && cmp.Or(cmp.Compare(saved(other), saved(a)), cmp.Compare(other.Folder, a.Folder)) < 0 {
+		order := cmp.Compare(saved(other), saved(a))
+		if order == 0 && !other.FilterOverruled {
+			order = cmp.Compare(other.Folder, a.Folder)
+		}
+		if len(why) > 0 && order < 0 {
 			note := strings.Join(why, ", ") + " as " + other.Folder
 			return RuleFinding{Reason: FilterDuplicate, Note: note, Certain: true}, true
 		}
@@ -168,6 +173,29 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 	if err != nil {
 		return refuse(err.Error())
 	}
+	blockers, err := compileBlockers(w, compile)
+	if err != nil {
+		return SearchRules{}, nil, err
+	}
+	return rules, blockers, nil
+}
+
+// AdBlockers is the matcher of workspace.json's blockers alone, for reading an ad that is
+// not saved: no other setting can stop it. A missing or unparsable file gives the
+// defaults, as the Plugin's scripts read it; a blocker entry that cannot be read is a
+// *RulesError.
+func (s *Store) AdBlockers(compile BlockerCompiler) (BlockerMatcher, error) {
+	w, err := readWorkspace(s.root)
+	if err != nil {
+		return nil, err
+	}
+	return compileBlockers(w, compile)
+}
+
+func compileBlockers(w workspace, compile BlockerCompiler) (BlockerMatcher, error) {
+	refuse := func(reason string) (BlockerMatcher, error) {
+		return nil, &RulesError{Path: w.Path, Reason: reason}
+	}
 	var configured []any
 	// A blockers value that is not a list reads as none.
 	_ = json.Unmarshal(w.Values["blockers"], &configured)
@@ -180,7 +208,7 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 		// The compiler's error can quote the pattern it failed on.
 		return refuse("blockers or drop_default_blockers holds an entry that cannot be read; see SCHEMA.md")
 	}
-	return rules, blockers, nil
+	return blockers, nil
 }
 
 // strictSearchRules reads search_rules and each Source's own rules as adfacts.py does,

@@ -3,7 +3,6 @@ package ui_test
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,23 +15,15 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/ui"
 )
 
-// fakeBuild stands in for the captured process runner and the build runner: it records
-// what it was asked to run and can write files as a real build would. A blocked run is
-// held as a pending callback so the test can inspect the model while it is in flight.
+// fakeBuild stands in for the build runner: it records what it was asked to run and can
+// write files as a real build would. A blocked run is held as a pending callback so the
+// test can inspect the model while it is in flight.
 type fakeBuild struct {
-	calls    [][]string
-	pending  []func() tea.Msg
-	block    bool
-	run      func(dir string) error
-	output   string
-	fetch    string
-	fetchErr error
-}
-
-// runner is the captured runner, which only the URL fetch uses here.
-func (f *fakeBuild) runner(c *exec.Cmd, done func(ui.CapturedResult) tea.Msg) tea.Cmd {
-	f.calls = append(f.calls, append([]string(nil), c.Args...))
-	return f.held(func() tea.Msg { return done(ui.CapturedResult{Stdout: f.fetch, Err: f.fetchErr}) })
+	calls   [][]string
+	pending []func() tea.Msg
+	block   bool
+	run     func(dir string) error
+	output  string
 }
 
 // builder records a build as "build <folder>" or "cv <name>"; run gets the Application
@@ -64,7 +55,7 @@ func (f *fakeBuild) held(finish func() tea.Msg) tea.Cmd {
 }
 
 // buildHarness drives the model on a temp copy of the fixture Workspace with the fake
-// captured runner. A Draft and a Lead are given Written documents so b has something to
+// build runner. A Draft and a Lead are given Written documents so b has something to
 // build.
 type buildHarness struct {
 	t     *testing.T
@@ -88,7 +79,7 @@ func newBuildHarness(t *testing.T, opts ...ui.Option) *buildHarness {
 		t.Fatal(err)
 	}
 	h.store = s
-	base := []ui.Option{ui.WithCapturedRunner(h.fake.runner), ui.WithBuildRunner(h.fake.builder)}
+	base := []ui.Option{ui.WithBuildRunner(h.fake.builder)}
 	h.m = driveStart(t, h.root, fixtureClock, 120, 40, append(base, opts...)...)
 	return h
 }
@@ -340,13 +331,16 @@ func TestBuildReportsPDFsAndRefreshesDocs(t *testing.T) {
 // form that started the fetch has been closed.
 func TestBuildRefusedWhileFetchRuns(t *testing.T) {
 	h := newBuildHarness(t, ui.WithPlugin("/plugin"))
+	web := serveWeb(t)
+	web.page = adPage(t, longEnough, "Harbour Planner", "Example Ferries", "")
 	h.fake.block = true
 	h.fake.run = writePDFs
-	h.fake.fetch = `{"jd":"Fetched text"}`
 	h.key("a")
 	h.wait("Add a Lead")
 	h.key("https://example.test/role")
-	h.key("enter")
+	// The fetch is held back, not run, so it stays in flight.
+	next, fetch := h.m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	h.m = next
 	h.wait("Fetching")
 	h.key("esc") // close the form while the fetch is still running
 	h.wait("Discard changes?")
@@ -357,7 +351,7 @@ func TestBuildRefusedWhileFetchRuns(t *testing.T) {
 	h.wait("Engineer #1")
 	h.key("b")
 	h.wait("A fetch is already running")
-	h.release() // the closed form drops the fetch result, but the run is over
+	h.sendCmd(fetch) // the closed form drops the fetch result, but the run is over
 	h.key("b")
 	h.wait("Building Engineer #1")
 	h.release()
@@ -368,9 +362,9 @@ func TestBuildRefusedWhileFetchRuns(t *testing.T) {
 // while a build is in flight, and no fetch starts.
 func TestFetchRefusedWhileBuildRuns(t *testing.T) {
 	h := newBuildHarness(t, ui.WithPlugin("/plugin"))
+	web := serveWeb(t)
 	h.fake.block = true
 	h.fake.run = writePDFs
-	h.fake.fetch = `{"jd":"Fetched text"}`
 	h.key("/Engineer")
 	h.key("enter")
 	h.key("2")
@@ -382,8 +376,8 @@ func TestFetchRefusedWhileBuildRuns(t *testing.T) {
 	h.key("https://example.test/role")
 	h.key("enter")
 	h.wait("A build is already running")
-	if len(h.fake.calls) != 1 {
-		t.Fatalf("fetch started during a build: %v", h.fake.calls)
+	if len(web.calls) != 0 {
+		t.Fatalf("fetch started during a build: %v", web.calls)
 	}
 	h.release()
 	h.wait("Built 2 PDFs")

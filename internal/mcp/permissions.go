@@ -39,6 +39,8 @@ const (
 	keyURL     = "url"
 	keyFit     = "fit"
 	keyAddedBy = "added_by"
+	// keyFilterOverruled is never a client's to set: capture_lead writes it after an override.
+	keyFilterOverruled = "filter_overruled"
 	// keyAggregatorURL is the listing an ad was found on, when url is the employer's own posting.
 	keyAggregatorURL = "aggregator_url"
 	// keyJDCompleteness is what jd.md holds.
