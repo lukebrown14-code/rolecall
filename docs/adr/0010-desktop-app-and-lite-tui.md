@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 supersedes: 0001
 ---
 # A desktop app beside a lite TUI, over one core

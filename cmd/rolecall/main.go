@@ -44,6 +44,9 @@ func main() {
 		case "mcp":
 			exitOn(mcpCommand(os.Args[2:], os.Stderr))
 			return
+		case "serve":
+			exitOn(serveCommand(os.Args[2:], os.Stdout, os.Stderr))
+			return
 		}
 	}
 	if len(os.Args) > 1 && os.Args[1] == "doctor" {
@@ -109,6 +112,9 @@ func usage() {
                                  every Application as CSV or JSON, or next steps and
                                  close dates as an .ics; stdout unless --out names a file
        rolecall mcp [--dir PATH] serve the Workspace to an MCP client over stdio
+       rolecall serve [--dir PATH] [--no-open]
+                                 open the Workspace in your browser, on this machine
+                                 only; --no-open just prints the link
 
 Flags:
 `)

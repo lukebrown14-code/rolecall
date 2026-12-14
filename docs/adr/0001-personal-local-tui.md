@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: 0010
 ---
 # A personal, local TUI instead of a hosted web dashboard
 
