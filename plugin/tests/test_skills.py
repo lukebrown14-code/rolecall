@@ -58,7 +58,7 @@ def test_prepare_documents_states_the_tone_layering_order():
 def test_prepare_documents_keeps_resume_only_explicit():
     text = read(PREPARE)
 
-    assert "resume_only=true" in text
+    assert "resume_only: true" in text
     assert "only when" in text.lower()
     assert "never infer" in text.lower() or "not infer" in text.lower()
 

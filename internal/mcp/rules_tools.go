@@ -46,7 +46,7 @@ type checkRulesOutput struct {
 	Borderline   []ruleRow `json:"borderline" jsonschema:"kept until the Owner decides"`
 }
 
-// checkRules is docs/mcp.md's check_rules, `rules.py check` without --apply.
+// checkRules is docs/mcp.md's check_rules: the Search rules over saved Applications, dry.
 func checkRules(s *store.Store) Tool {
 	return NewTool("check_rules", "Dry run of the Search rules over saved Leads and Drafts: what a rule would dismiss and why. Writes nothing; show the Owner before apply_rules.", ReadOnly,
 		func(_ context.Context, in checkRulesInput) (checkRulesOutput, error) {
@@ -103,7 +103,7 @@ type applyRulesOutput struct {
 	Results   []ruleResult `json:"results" jsonschema:"one per id"`
 }
 
-// applyRules is docs/mcp.md's apply_rules, `rules.py check --apply` over the named ids.
+// applyRules is docs/mcp.md's apply_rules: the same check, dismissing the named ids.
 // The rules are run again here, so an id dismisses only what a rule still rules out. One
 // id's failure does not stop the others. It takes its turn with the write tools, so no
 // other call moves an Application between its verdict and its dismissal.
@@ -207,7 +207,7 @@ type profileDriftOutput struct {
 	Stale []driftedDocument `json:"stale"`
 }
 
-// profileDrift is docs/mcp.md's profile_drift, drift.py without its URL check.
+// profileDrift is docs/mcp.md's profile_drift: drift without a URL check.
 func profileDrift(s *store.Store) Tool {
 	return NewTool("profile_drift", "List the unsent Resumes and Cover letters (Leads and Drafts) that state facts the Profile no longer backs. Run it after a Profile edit.", ReadOnly,
 		func(_ context.Context, in profileDriftInput) (profileDriftOutput, error) {

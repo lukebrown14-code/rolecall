@@ -205,7 +205,7 @@ func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 	}
 }
 
-// A Lead's posting age reads the shared vectors as rules.py check does: SCHEMA's days_left
+// A Lead's posting age reads the shared vectors as check_rules does: SCHEMA's days_left
 // (0 or less is expired), the row's "expires in N days" warning and the Deadlines day.
 func TestPostingAgeMatchesTheSharedConformanceFixture(t *testing.T) {
 	c := readDerivedConformance(t)

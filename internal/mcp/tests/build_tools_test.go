@@ -42,6 +42,12 @@ Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux
 // only, with stand-ins for pandoc and typst.
 func buildSession(t *testing.T) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
 	t.Helper()
+	return buildSessionOn(t, nil)
+}
+
+// buildSessionOn is buildSession with a Store that publishes through files; nil is the OS.
+func buildSessionOn(t *testing.T, files store.FileSystem) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
+	t.Helper()
 	tools = testenv.FakeBuildTools(t)
 	root = t.TempDir()
 	for rel, text := range map[string]string{
@@ -54,12 +60,12 @@ func buildSession(t *testing.T) (session *sdk.ClientSession, root string, tools 
 	} {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWithFileSystem(root, files)
 	if err != nil {
 		t.Fatal(err)
 	}
 	clientSide, serverSide := sdk.NewInMemoryTransports()
-	server := mcp.NewServer("1.2.3", mcp.Tools(s))
+	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))
 	mcp.AddTools(server, mcp.BuildTools(s, pluginDir(t)))
 	connected, err := server.Connect(t.Context(), serverSide, nil)
 	if err != nil {

@@ -112,16 +112,16 @@ are edited on the same screen. **Rules** sets the age limit for postings, the ap
 Source, how borderline labels such as "1mo ago" are decided and the preferred contract length.
 **Sources** lists every place the Sweep or the Harness searches; add one, edit one (`Enter`),
 check it (`c`: its access status, works, 403, login wall or cloudflare) or turn it off (`o`) there. A changed rule removes nothing
-by itself: the find-jobs skill runs a dry run (`rules.py check`) and asks before dismissing.
+by itself: the find-jobs skill runs a dry run (`check_rules`) and asks before dismissing.
 To hide a link on Application PDFs for a Track, edit `contactOmit` in
 `workspace.json`, for example `"contactOmit": {"Analyst": ["GitHub"]}`.
 
 ## When something does not show
 
 - **A new Lead is missing.** Check the Track filter (`t` → All) and the view (`s`).
-  Then compare the folder the skill printed with the Workspace in `rolecall doctor`: Plugin
-  scripts use `--data` or `ROLECALL_WORKSPACE`, not `config.toml`, so a mismatch writes
-  elsewhere. A footer warning about `SHORTLIST.md` means the Harness has old instructions.
+  Then compare the Workspace in `rolecall doctor` with where the skill wrote: the tools use
+  the one `rolecall mcp` serves (`--dir`, else `config.toml`), and Plugin scripts use `--data`
+  or `ROLECALL_WORKSPACE`, so a mismatch writes elsewhere. A footer warning about `SHORTLIST.md` means the Harness has old instructions.
 - **The app changes live** when files under `jobs/` change; `workspace.json` and `profile/`
   are re-read when their screen opens.
 - **A row reads "Can't read …"**: its `meta.yml` is malformed; the row says the line and fix.

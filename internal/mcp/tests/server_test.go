@@ -46,13 +46,16 @@ func connect(t *testing.T, tools []mcp.Tool) *sdk.ClientSession {
 	return client
 }
 
+// defaultDays is follow_up_days as config.toml leaves it when it says nothing.
+func defaultDays() int { return 14 }
+
 func workspaceTools(t *testing.T) []mcp.Tool {
 	t.Helper()
 	s, err := store.Open(fixtures)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mcp.Tools(s)
+	return mcp.Tools(s, defaultDays)
 }
 
 type echoInput struct {

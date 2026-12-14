@@ -30,8 +30,9 @@ of quotes; don't put it inside a `$(...)` or backtick substitution of your own.
 
 `rolecall mcp` is an MCP server over stdio that your Harness starts itself and does its work
 through: capture a Lead, read your Profile, set a Fit, write a Document. Its tools and
-permissions are in [docs/mcp.md](mcp.md). The Plugin's skills still read and write your
-Workspace's files; they switch to these tools in a later change.
+permissions are in [docs/mcp.md](mcp.md). The Plugin's skills that work on one Application read
+and write it through these tools, and stop when the server is not connected. `find-jobs` and
+`import-applications` still save through the Plugin's scripts.
 
 Each client adds the server with one command:
 
