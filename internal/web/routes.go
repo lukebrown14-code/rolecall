@@ -18,6 +18,20 @@ type app struct {
 	postToken string
 	hub       *hub
 	keepAlive time.Duration
+	// followUpDays is the Owner's Follow-up period (config.toml's follow_up_days), which
+	// Stats counts Responses against. Zero means reporting's own default.
+	followUpDays int
+	// now is the clock, so a test can fix the day the reports are read for; nil is
+	// time.Now. Its zone is the Owner's.
+	now func() time.Time
+}
+
+// clock is the moment a page is drawn for, in the Owner's time zone.
+func (a *app) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
 }
 
 // path is the one way to build an address. Every page, file and action is under this run's
@@ -90,7 +104,8 @@ func (a *app) routes() http.Handler {
 	r.get(leadsScreen.Path, a.placeholder(leadsScreen))
 	r.get(draftsScreen.Path, a.placeholder(draftsScreen))
 	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))
-	r.get(statsScreen.Path, a.placeholder(statsScreen))
+	stats := a.parse("templates/stats.html")
+	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 	r.get(profileScreen.Path, a.placeholder(profileScreen))
 	r.get(settingsScreen.Path, a.placeholder(settingsScreen))
 	return mux
