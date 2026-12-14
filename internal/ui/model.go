@@ -32,7 +32,7 @@ type model struct {
 	text                  string
 	overlay               mode // the pop-up, prompt or search input that owns the keyboard
 	selectAfter           string
-	undo                  []undoMove
+	session               *app.Session
 	marks                 *markSet  // rows marked for a bulk action, in one view (bulk.go)
 	marksNote             bool      // marks dropped while the search input hid the feedback line
 	toast                 string    // feedback line: what just happened (cleared on the next key)
@@ -69,9 +69,8 @@ type model struct {
 	watch                 *watch.Watcher
 	downloads             string
 	md                    *mdCache
-	rowMemo               *rowCache    // the list rows derived from this state; see rowsOf
-	reloadLater           *batchReload // set during a batch: targeted reloads wait for its end
-	rulesGen              int          // bumps when the Search rules are loaded; part of rowCache's key
+	rowMemo               *rowCache // the list rows derived from this state; see rowsOf
+	rulesGen              int       // bumps when the Search rules are loaded; part of rowCache's key
 	plugin                string
 	harness               string
 	captured              CapturedRunner
@@ -100,7 +99,7 @@ func New(s *store.Store, now func() time.Time, options ...Option) (tea.Model, er
 		now = time.Now
 	}
 	th, _ := themeFromEnv()
-	m := model{store: s, now: now, followUpDays: defaultFollowUpDays, md: &mdCache{}, rowMemo: &rowCache{}, stats: &statsCache{}, theme: th,
+	m := model{store: s, session: app.NewSession(s, now), now: now, followUpDays: defaultFollowUpDays, md: &mdCache{}, rowMemo: &rowCache{}, stats: &statsCache{}, theme: th,
 		spinner: spinner.New(spinner.WithSpinner(spinner.MiniDot))}
 	for _, option := range options {
 		option(&m)
@@ -546,11 +545,6 @@ func (m *model) dropBodies() { m.gen++ }
 // the whole Workspace. A failed scan is reported through m.err and leaves the rows as
 // they were.
 func (m *model) reload(keep string, changed ...string) bool {
-	if p := m.reloadLater; p != nil && len(changed) > 0 {
-		// A batch (undoBatch) reloads once at its end; a targeted reload cannot fail.
-		p.keep, p.folders, m.err = keep, append(p.folders, changed...), nil
-		return true
-	}
 	var apps []store.Application
 	if len(changed) > 0 {
 		apps = rescanPaths(m.apps, changed, func(folder string, _ *store.Application) *store.Application {
@@ -568,31 +562,6 @@ func (m *model) reload(keep string, changed ...string) bool {
 	m.dropBodies()
 	m.keepCursor(keep)
 	return true
-}
-
-// batchReload is the targeted reloads a batch put off: every folder written, and the
-// cursor folder the last of them asked to keep.
-type batchReload struct {
-	keep    string
-	folders []string
-}
-
-// deferReloads starts putting targeted reloads off; the returned func does them all as
-// one, keeping whatever error the batch left on the feedback line.
-func (m *model) deferReloads() (flush func()) {
-	p := &batchReload{}
-	m.reloadLater = p
-	return func() {
-		m.reloadLater = nil
-		if len(p.folders) == 0 {
-			return
-		}
-		err := m.err
-		m.reload(p.keep, p.folders...)
-		if err != nil {
-			m.err = err
-		}
-	}
 }
 
 // loadRules re-reads the Search rules. A workspace.json that does not read leaves the

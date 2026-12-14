@@ -69,13 +69,9 @@ func (cr *closeReasonMode) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 
 // pick writes reason to every Application that moved and closes the pop-up.
 func (cr *closeReasonMode) pick(m *model, reason string) (mode, tea.Cmd) {
-	var written []string
-	for _, a := range cr.apps {
-		if err := m.store.SetCloseReason(a.Folder, reason); err != nil {
-			m.err = err
-			break
-		}
-		written = append(written, a.Folder)
+	written, err := m.session.SetCloseReason(cr.apps, reason)
+	if err != nil {
+		m.err = err
 	}
 	m.reload(m.cursorFolder(), written...) // none written: a full rescan, as before
 	if m.err == nil {

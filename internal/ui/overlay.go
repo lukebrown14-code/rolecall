@@ -68,25 +68,25 @@ func (m model) moveBox(p pal, mv *moveMode) string {
 // Applied without Ready Documents.
 func (m model) bulkBox(p pal, bm *bulkMode) string {
 	cw := popSmall - popInset
-	verb := "Move " + applications(len(bm.apps)) + " to " + bm.status + "?"
+	verb := "Move " + applications(len(bm.Apps)) + " to " + bm.status + "?"
 	if bm.status == store.StatusDismissed {
-		verb = "Dismiss " + applications(len(bm.apps)) + "?"
+		verb = "Dismiss " + applications(len(bm.Apps)) + "?"
 	}
 	var lines []string
 	lines = append(lines, p.Text(p.Fg).Bold(true).Render(xansi.Truncate(verb, cw, "…")), "")
 	const listed = 5
-	for i, a := range bm.apps {
+	for i, a := range bm.Apps {
 		if i == listed {
-			lines = append(lines, p.Text(p.Dim).Render(fmt.Sprintf("+%d more", len(bm.apps)-listed)))
+			lines = append(lines, p.Text(p.Dim).Render(fmt.Sprintf("+%d more", len(bm.Apps)-listed)))
 			break
 		}
 		lines = append(lines, p.StatusMark(a.Status)+" "+p.Text(p.Sub).Render(xansi.Truncate(moveName(a), cw-statusMarkWidth, "…")))
 	}
-	if bm.skipped > 0 {
-		lines = append(lines, "", p.Text(p.Dim).Render(fmt.Sprintf("%d marked left out: already there, malformed, or not a Lead or Draft.", bm.skipped)))
+	if bm.Skipped > 0 {
+		lines = append(lines, "", p.Text(p.Dim).Render(fmt.Sprintf("%d marked left out: already there, malformed, or not a Lead or Draft.", bm.Skipped)))
 	}
-	if bm.notRdy > 0 {
-		lines = append(lines, "", p.Text(p.Warn).Render(fmt.Sprintf("⚠ %d without Ready Documents.", bm.notRdy)))
+	if bm.NotReady > 0 {
+		lines = append(lines, "", p.Text(p.Warn).Render(fmt.Sprintf("⚠ %d without Ready Documents.", bm.NotReady)))
 	}
 	lines = append(lines, "", p.Text(p.Dim).Render("u undoes them all at once."))
 	if bm.askedY {
@@ -96,7 +96,7 @@ func (m model) bulkBox(p pal, bm *bulkMode) string {
 	if bm.status == store.StatusDismissed {
 		title = "Dismiss"
 	}
-	return popup(p, title, bm.notRdy > 0, popSmall, m.viewWidth(), strings.Join(lines, "\n"), p.Keys(bm.Keys()))
+	return popup(p, title, bm.NotReady > 0, popSmall, m.viewWidth(), strings.Join(lines, "\n"), p.Keys(bm.Keys()))
 }
 
 func (m model) confirmBox(p pal, cm *confirmMode) string {

@@ -229,9 +229,8 @@ func (m *model) dismissFromDetail(a store.Application) tea.Cmd {
 	if at := slices.IndexFunc(rows, func(r store.Application) bool { return r.Folder == a.Folder }); at >= 0 && at+1 < len(rows) {
 		next = rows[at+1].Folder
 	}
-	undos := len(m.undo)
-	cmd := m.move(a, store.StatusDismissed, false)
-	if len(m.undo) == undos {
+	cmd, moved := m.dismiss(a)
+	if !moved {
 		return cmd // not moved: the error or note says why, and the detail stays
 	}
 	if next == "" {

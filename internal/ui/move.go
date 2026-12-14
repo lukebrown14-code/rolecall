@@ -1,99 +1,58 @@
 package ui
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 var statusLetters = map[string]string{store.StatusLead: "l", store.StatusDraft: "d", store.StatusApplied: "a", store.StatusInterviewing: "i", store.StatusOffer: "o", store.StatusRejected: "r", store.StatusWithdrawn: "w", store.StatusDismissed: "x"}
 
-// MoveOptions returns likely next Statuses first, excluding the current Status.
-func MoveOptions(from, previous string) []string {
-	priorities := map[string][]string{
-		store.StatusLead: {store.StatusDraft, store.StatusApplied, store.StatusDismissed}, store.StatusDraft: {store.StatusApplied, store.StatusLead, store.StatusDismissed},
-		store.StatusApplied:      {store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn, store.StatusOffer},
-		store.StatusInterviewing: {store.StatusOffer, store.StatusRejected, store.StatusWithdrawn, store.StatusApplied},
-		store.StatusOffer:        {store.StatusWithdrawn, store.StatusRejected}, store.StatusRejected: {store.StatusInterviewing, store.StatusApplied},
-		store.StatusWithdrawn: {store.StatusInterviewing, store.StatusApplied}, store.StatusDismissed: {previous},
-	}
-	seen := map[string]bool{from: true, "": true}
-	var out []string
-	for _, s := range append(priorities[from], store.Statuses...) {
-		if !seen[s] {
-			out = append(out, s)
-			seen[s] = true
-		}
-	}
-	return out
-}
-
-// undoMove is one move u can undo: the Application, the Status it goes back to, the
-// Status the move left it at (an undo is refused once it is elsewhere), and
-// whether the move created sent/, which the undo then sets aside. filterReason and
-// filterNote are the Search rule a restore overruled, which the undo puts back.
-// closeReason is the close_reason a Rejected or Withdrawn Application had before the
-// move (a reopen removes it), which the undo puts back too.
-type undoMove struct {
-	folder, status, target   string
-	sent                     bool
-	filterReason, filterNote string
-	closeReason              string
-	// followUp marks a recorded follow-up (l), not a move: the undo puts back followedUp,
-	// the followed_up day it replaced ("" removes the key).
-	followUp   bool
-	followedUp string
-	// batch is a bulk move (bulk.go): one u puts back every move in it.
-	batch []undoMove
-}
-
 // requestMove moves immediately, except that a non-Ready Application going to Applied
-// first asks the Owner, returning the confirm mode. A malformed Application skips the
-// prompt so the store's error shows.
+// first asks the Owner, returning the confirm mode.
 func (m *model) requestMove(a store.Application, status string) (mode, tea.Cmd) {
-	if status == store.StatusApplied && a.Malformed == nil && a.Documents != store.DocsReady {
+	if app.NeedsForce(a, status) {
 		return &confirmMode{app: a, status: status}, nil
 	}
-	before := len(m.undo)
-	cmd := m.move(a, status, false)
-	if (status == store.StatusRejected || status == store.StatusWithdrawn) && m.err == nil && len(m.undo) > before {
+	cmd, moved := m.move(a, status)
+	if moved && endedStatus(status) {
 		// The move happened; asking why it ended is optional, and esc skips it.
 		return m.closeReasonPopup([]store.Application{a}, status), cmd
 	}
 	return nil, cmd
 }
 
-// move appends a Status and says so in a toast. It returns the command that ends the
-// moved row's flash.
-func (m *model) move(a store.Application, status string, undo bool) tea.Cmd {
-	r, err := m.writeMove(a, status, undo)
+// move moves an Application whatever its Documents, as the Owner has been asked, and says
+// so in a toast. It returns the command that ends the moved row's flash and whether the
+// Application moved.
+func (m *model) move(a store.Application, status string) (tea.Cmd, bool) {
+	r, err := m.session.Move(a, status, app.MoveOptions{Force: true})
+	return m.afterMove(a, status, r, err)
+}
+
+// dismiss is move to Dismissed, for a Lead or Draft.
+func (m *model) dismiss(a store.Application) (tea.Cmd, bool) {
+	r, err := m.session.Dismiss(a)
+	return m.afterMove(a, store.StatusDismissed, r, err)
+}
+
+func (m *model) afterMove(a store.Application, status string, r store.MoveResult, err error) (tea.Cmd, bool) {
 	if err != nil {
 		m.err = err
-		return nil
+		return nil, false
 	}
 	m.reload(a.Folder, a.Folder)
-	return m.moved(a, status, undo, r)
+	return m.moved(a, status, r), r.Wrote
 }
 
-// writeMove writes a move to the Application's folder and nothing else: move and
-// moveMany reload after it.
-func (m *model) writeMove(a store.Application, status string, undo bool) (r store.MoveResult, err error) {
-	if undo {
-		// An undo only appends: the sent/ the move made is set aside by undoLast, and a
-		// move back to Applied freezes nothing new.
-		r.Wrote, err = m.store.AppendStatus(a.Folder, status, m.now())
-		return r, err
-	}
-	// store.Move freezes sent/ before it appends, so a failed copy moves nothing.
-	return m.store.Move(a.Folder, status, m.now())
-}
-
-// moved is what follows a written move once the rows are reloaded: the toast, the undo
-// entry, the offer to follow the row and its flash.
-func (m *model) moved(a store.Application, status string, undo bool, r store.MoveResult) tea.Cmd {
+// moved is what follows a written move once the rows are reloaded: the toast, the offer to
+// follow the row and its flash.
+func (m *model) moved(a store.Application, status string, r store.MoveResult) tea.Cmd {
 	if !r.Wrote {
 		// The Application was already there (the rows were stale): nothing to undo.
 		m.toast, m.toastHint, m.toastKind = "Already "+status+" · "+moveName(a), "", toastNote
@@ -110,23 +69,9 @@ func (m *model) moved(a store.Application, status string, undo bool, r store.Mov
 	if hidden {
 		where += hiddenNote
 	}
-	if undo {
-		// undoLast words the toast once the undo is whole (a Search rule put back, sent
-		// set aside).
-		m.toastKind = toastUndo
-		return m.startFlash(a.Folder)
-	}
 	if r.KeptSent {
 		where += keptSentNote
 	}
-	u := undoMove{folder: a.Folder, status: a.Status, target: status, sent: r.MadeSent}
-	if a.Filtered() && status != store.StatusDismissed {
-		u.filterReason, u.filterNote = a.FilterReason, a.FilterNote
-	}
-	if endedStatus(a.Status) {
-		u.closeReason = a.CloseReason
-	}
-	m.undo = append(m.undo, u)
 	m.toast, m.toastHint, m.movedTo = where+" · "+name, undoHint, status
 	if status == store.StatusOffer {
 		m.toast, m.toastKind = m.offerToast(a), toastOffer
@@ -228,67 +173,73 @@ func (m model) shown(folder string) bool {
 	return slices.ContainsFunc(m.rows(), func(r store.Application) bool { return r.Folder == folder })
 }
 
-// undoLast is u: it moves the last moved Application back, and sets aside the sent/ that
-// move created, so a later real Apply freezes what is really sent.
+// undoLast is u: it takes back the last move, follow-up or bulk move (app.Session.Undo).
 func (m *model) undoLast() tea.Cmd {
-	if len(m.undo) == 0 {
+	res, err := m.session.Undo()
+	if errors.Is(err, app.ErrNothingToUndo) {
 		m.toast, m.toastKind = "Nothing to undo", toastNote
 		return nil
 	}
-	last := m.undo[len(m.undo)-1]
-	if last.batch != nil {
-		return m.undoBatch(last.batch)
+	if res.Bulk > 0 {
+		return m.undoneBulk(res, err)
 	}
-	a, ok := m.application(last.folder)
-	if !ok {
-		return nil
-	}
-	if last.followUp {
-		return m.undoFollowUp(a, last.followedUp)
-	}
-	// Read the file itself: the rows can lag behind another writer.
-	if now, err := m.store.Rescan(a.Folder); err == nil && now != nil && now.Status != last.target {
-		m.undo = m.undo[:len(m.undo)-1]
+	u := res.Items[0]
+	a, ok := m.application(u.Folder)
+	switch {
+	case !ok:
+		return nil // its folder is gone, and its row with it
+	case u.FollowUp:
+		return m.undoneFollowUp(a, err)
+	case u.Changed:
 		m.reload(a.Folder, a.Folder)
 		m.toast, m.toastHint, m.toastKind = "Not undone · "+moveName(a)+" changed since the move", "", toastNote
 		return nil
+	case err != nil && !u.Wrote:
+		m.err = err // nothing written, and u can try again
+		return nil
 	}
-	cmd := m.move(a, last.status, true)
-	if m.err != nil {
+	if u.FilterRestored {
+		// The row goes back by way of Dismissed, so the cursor follows it only there and
+		// stays put on the Filtered view it ends on.
+		m.showUnfiltered(a.Folder)
+		m.reload(m.cursorFolder(), a.Folder)
+	} else {
+		m.reload(a.Folder, a.Folder)
+	}
+	var cmd tea.Cmd
+	m.toastKind = toastNote
+	if u.Wrote {
+		m.toastKind = toastUndo
+		cmd = m.startFlash(a.Folder)
+	}
+	if err != nil {
+		m.err = err
 		return cmd
 	}
-	m.undo = m.undo[:len(m.undo)-1]
-	if last.filterReason != "" {
-		if err := m.store.SetFilter(a.Folder, last.filterReason, last.filterNote); err != nil {
-			m.err = err
-			return cmd
-		}
-		m.reload(m.cursorFolder(), a.Folder)
-	}
-	if last.closeReason != "" {
-		if err := m.store.SetCloseReason(a.Folder, last.closeReason); err != nil {
-			m.err = err
-			return cmd
-		}
-		m.reload(m.cursorFolder(), a.Folder)
-	}
-	if last.sent {
-		if _, err := m.store.SetAsideSent(a.Folder, m.now()); err != nil {
-			m.err = err
-			return cmd
-		}
-		m.reload(m.cursorFolder(), a.Folder)
-	}
-	m.toast, m.toastHint = m.undoToast(a, last), ""
+	m.toast, m.toastHint = m.undoToast(a, u), ""
 	m.offerFollow(a.Folder)
 	return cmd
+}
+
+// showUnfiltered puts the cursor on folder's row as a plain Dismissed one, when the view on
+// screen would list it.
+func (m *model) showUnfiltered(folder string) {
+	m.apps = rescanPaths(m.apps, []string{folder}, func(folder string, _ *store.Application) *store.Application {
+		a := m.store.ScanFolder(folder)
+		if a != nil {
+			a.FilterReason, a.FilterNote, a.FilterOverruled = "", "", true
+		}
+		return a
+	})
+	m.dropBodies()
+	m.keepCursor(folder)
 }
 
 // undoToast says what an undo did in the Owner's words, where the Application went first
 // so a short footer cuts the name: "Undone · back to Draft · on Drafts · Backend
 // Engineer (Numbat Health)". A set-aside sent copy is named as such, never by its folder.
-func (m model) undoToast(a store.Application, u undoMove) string {
-	toast := "Undone · back to " + u.status
+func (m model) undoToast(a store.Application, u app.Undone) string {
+	toast := "Undone · back to " + u.Status
 	if where := m.whereNow(a.Folder); where != "" {
 		toast += " · on " + where
 	}
@@ -296,7 +247,7 @@ func (m model) undoToast(a store.Application, u undoMove) string {
 		toast += hiddenNote
 	}
 	toast += " · " + moveName(a)
-	if u.sent {
+	if u.SentSetAside {
 		toast += " · its sent copy set aside"
 	}
 	return toast
@@ -365,19 +316,3 @@ type Ticker func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
 
 // WithTicker replaces tea.Tick for the row flash, so tests fire it by hand.
 func WithTicker(t Ticker) Option { return func(m *model) { m.tick = t } }
-
-// statusBeforeDismissed is the Status the Owner restores to: the one before the last Dismissed
-// entry of the log, skipping any run of Dismissed entries stacked at that point. A log with
-// nothing earlier restores to Lead.
-func statusBeforeDismissed(log []store.StatusEntry) string {
-	i := len(log) - 1
-	for i >= 0 && log[i].Status != store.StatusDismissed {
-		i--
-	}
-	for i--; i >= 0; i-- {
-		if log[i].Status != store.StatusDismissed {
-			return log[i].Status
-		}
-	}
-	return store.StatusLead
-}

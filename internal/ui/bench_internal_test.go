@@ -192,13 +192,13 @@ func BenchmarkBulkDismiss(b *testing.B) {
 			}
 		}
 		dismiss := func(mm *model) {
-			if mm.moveMany(leads, store.StatusDismissed); mm.err != nil || len(mm.undo) != 1 {
-				b.Fatalf("bulk dismiss: err %v, %d undo entries", mm.err, len(mm.undo))
+			if mm.moveMany(leads, store.StatusDismissed); mm.err != nil || mm.session.UndoCount() != 1 {
+				b.Fatalf("bulk dismiss: err %v, %d undo entries", mm.err, mm.session.UndoCount())
 			}
 		}
 		undo := func(mm *model) {
-			if mm.undoLast(); mm.err != nil || len(mm.undo) != 0 {
-				b.Fatalf("bulk undo: err %v, %d undo entries", mm.err, len(mm.undo))
+			if mm.undoLast(); mm.err != nil || mm.session.UndoCount() != 0 {
+				b.Fatalf("bulk undo: err %v, %d undo entries", mm.err, mm.session.UndoCount())
 			}
 		}
 		restore := func() {

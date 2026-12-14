@@ -1,0 +1,199 @@
+package app
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/schedule"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// Session is one front end's moves, from when it starts until it exits: the move rules
+// and the stack one undo takes from. Every front end changes a Status through it, so the
+// rules are kept in one place; what it says about the result, and any question it asks
+// first, is the front end's own.
+//
+// A Session is safe for concurrent use. Each method holds one lock from its first read to
+// its last change of the stack, so moves never interleave and the stack is in the order
+// they were written. Undo takes whatever was written last, whichever caller wrote it. The
+// lock covers this Session only: another front end, or an Editor, can change the same
+// files, which the store's conflict check and Undo's own look at the file are for.
+//
+// Methods taking a store.Application want it as the caller last read it. Its Status and
+// Documents decide what is allowed and its Status is what an undo goes back to, so a
+// caller without live rows reads it (store.Rescan) right before the call. The clock given
+// to NewSession is only called with the lock held.
+type Session struct {
+	store *store.Store
+	now   func() time.Time
+
+	mu   sync.Mutex
+	undo []undoEntry // newest last
+}
+
+// NewSession starts a Session over s with nothing to undo. A nil clock is time.Now.
+func NewSession(s *store.Store, now func() time.Time) *Session {
+	if now == nil {
+		now = time.Now
+	}
+	return &Session{store: s, now: now}
+}
+
+// ErrNotDismissable reports a Dismiss of an Application that is no longer a Lead or Draft.
+var ErrNotDismissable = errors.New("only Leads and Drafts can be dismissed")
+
+// ErrNoFollowUp reports a follow-up on an Application that is not waiting for an answer.
+var ErrNoFollowUp = errors.New("only Applied and Interviewing Applications take a follow-up")
+
+// NotReadyError refuses a move to Applied while the Documents are not Ready (ADR-0004). The
+// front end asks the Owner and, on a yes, makes the move again with Force.
+type NotReadyError struct {
+	Missing string // the PDFs not built, in words: "Resume PDF and Cover Letter PDF not built"
+}
+
+func (e *NotReadyError) Error() string { return "Documents are not Ready (" + e.Missing + ")" }
+
+// notReady is the refusal for a.
+func notReady(a store.Application) error {
+	var missing []string
+	if !a.ResumeBuilt {
+		missing = append(missing, "Resume PDF")
+	}
+	if !a.CoverLetterBuilt && !a.ResumeOnly {
+		missing = append(missing, "Cover Letter PDF")
+	}
+	return &NotReadyError{Missing: strings.Join(missing, " and ") + " not built"}
+}
+
+// NeedsForce reports a move the Owner is asked about first: to Applied without Ready
+// Documents. A malformed Application is not asked about, so the store's error shows.
+func NeedsForce(a store.Application, status string) bool {
+	return status == store.StatusApplied && a.Status != status && a.Malformed == nil && a.Documents != store.DocsReady
+}
+
+// MoveTargets is where an Application can move: every Status but its own, the likely next
+// ones first. A Dismissed one leads with the Status it goes back to.
+func MoveTargets(a store.Application) []string {
+	likely := map[string][]string{
+		store.StatusLead:         {store.StatusDraft, store.StatusApplied, store.StatusDismissed},
+		store.StatusDraft:        {store.StatusApplied, store.StatusLead, store.StatusDismissed},
+		store.StatusApplied:      {store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn, store.StatusOffer},
+		store.StatusInterviewing: {store.StatusOffer, store.StatusRejected, store.StatusWithdrawn, store.StatusApplied},
+		store.StatusOffer:        {store.StatusWithdrawn, store.StatusRejected},
+		store.StatusRejected:     {store.StatusInterviewing, store.StatusApplied},
+		store.StatusWithdrawn:    {store.StatusInterviewing, store.StatusApplied},
+		store.StatusDismissed:    {statusBeforeDismissed(a.StatusLog)},
+	}
+	var out []string
+	for _, s := range append(likely[a.Status], store.Statuses...) {
+		if s != a.Status && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// statusBeforeDismissed is the Status the Owner restores to: the one before the last Dismissed
+// entry of the log, skipping any run of Dismissed entries stacked at that point. A log with
+// nothing earlier restores to Lead.
+func statusBeforeDismissed(log []store.StatusEntry) string {
+	i := len(log) - 1
+	for i >= 0 && log[i].Status != store.StatusDismissed {
+		i--
+	}
+	for i--; i >= 0; i-- {
+		if log[i].Status != store.StatusDismissed {
+			return log[i].Status
+		}
+	}
+	return store.StatusLead
+}
+
+// MoveOptions is what a move can be given beyond its Status.
+type MoveOptions struct {
+	Force bool // move to Applied even when the Documents are not Ready
+	// ApplicationID is the employer's reference, recorded in sent/. A move that makes no new
+	// sent/ is refused with store.ErrNoNewSent.
+	ApplicationID string
+}
+
+// Move moves a to status. On Applied it freezes sent/ first, so a failed copy moves
+// nothing, and without Force it refuses Documents that are not Ready with a *NotReadyError.
+// A result with Wrote false means the file was already at status: nothing was written and
+// there is nothing to undo.
+func (s *Session) Move(a store.Application, status string, o MoveOptions) (store.MoveResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !o.Force && NeedsForce(a, status) {
+		return store.MoveResult{}, notReady(a)
+	}
+	r, u, err := s.move(a, status, o.ApplicationID)
+	if r.Wrote {
+		s.undo = append(s.undo, u)
+	}
+	return r, err
+}
+
+// Dismiss moves a Lead or Draft to Dismissed, and refuses any other with ErrNotDismissable.
+func (s *Session) Dismiss(a store.Application) (store.MoveResult, error) {
+	if !a.Unsent() {
+		return store.MoveResult{}, ErrNotDismissable
+	}
+	return s.Move(a, store.StatusDismissed, MoveOptions{})
+}
+
+// move writes one move and returns the entry that undoes it, for the caller to stack. The
+// lock is held.
+func (s *Session) move(a store.Application, status, applicationID string) (store.MoveResult, undoEntry, error) {
+	r, err := s.store.MoveWithID(a.Folder, status, s.now(), applicationID)
+	if err != nil || !r.Wrote {
+		return r, undoEntry{}, err
+	}
+	u := undoEntry{folder: a.Folder, status: a.Status, target: status, madeSent: r.MadeSent}
+	if a.Filtered() && status != store.StatusDismissed {
+		u.filterReason, u.filterNote = a.FilterReason, a.FilterNote
+	}
+	if CarriesCloseReason(a.Status) {
+		u.closeReason = a.CloseReason
+	}
+	return r, u, nil
+}
+
+// SetCloseReason records one reason on every Application a move to Rejected or Withdrawn
+// just closed. Asking is optional and follows the move, so it is no undo entry of its own:
+// undoing the move takes the reason away again. It stops at the first failure and returns
+// the folders written.
+func (s *Session) SetCloseReason(apps []store.Application, reason string) (written []string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, a := range apps {
+		if err := s.store.SetCloseReason(a.Folder, reason); err != nil {
+			return written, err
+		}
+		written = append(written, a.Folder)
+	}
+	return written, nil
+}
+
+// RecordFollowUp records that the Owner followed up today on an Applied or Interviewing
+// Application, with no Status change, and can be undone like a move. A second one the same
+// day writes nothing and reports false.
+func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !schedule.FollowUpStatus(a.Status) {
+		return false, ErrNoFollowUp
+	}
+	today := store.Today(s.now()).Format(time.DateOnly)
+	if a.FollowedUp == today {
+		return false, nil
+	}
+	if err := s.store.SetFollowedUp(a.Folder, today); err != nil {
+		return false, err
+	}
+	s.undo = append(s.undo, undoEntry{folder: a.Folder, followUp: true, followedUp: a.FollowedUp})
+	return true, nil
+}
