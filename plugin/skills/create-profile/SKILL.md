@@ -111,11 +111,10 @@ declines.
   never infer gender, a diversity answer or a declaration from anything else.
 - Write `unknown_policy: ask`. Show the file for approval before saving it, and ask before
   replacing one.
-- Check it reads, and fix any line it names or warns about:
-
-```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/form-answers.py" --data <workspace>
-```
+- Check it reads: read the resource `rolecall://profile/form-answers` and compare it with
+  what you showed the Owner. Each key must be one `SCHEMA.md` lists, `consents` values must be
+  `accept` or `decline`, and `needs_sponsorship` must be `true` or `false`. Fix any line that
+  is not.
 
 ## Writer rules
 

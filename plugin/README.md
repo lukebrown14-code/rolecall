@@ -133,15 +133,16 @@ not checked.
 
 ## Folder check
 
-`rolecall doctor`, and the `check_workspace` tool that `find-jobs` ends with, list folders under
-`jobs/` without a `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit`
+`rolecall doctor`, and the `check_workspace` tool that `find-jobs` ends with, name a symlinked track or
+Application folder (`symlink, not read`) and list folders under `jobs/` without a `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit`
 set while it is, a search-page `url` and a `url` another has. Doctor also checks the
 `workspace.json` settings the Sweep reads, through the same Go reader the Sweep uses.
 
 ## Form answers
 
-`python3 plugin/scripts/form-answers.py --data <workspace>` (read-only) prints
-`profile/form-answers.yml` (SCHEMA.md) as JSON for the skills. What it leaves out is unknown.
+The skills read `profile/form-answers.yml` (SCHEMA.md) through the MCP resource
+`rolecall://profile/form-answers`, which serves the file as written. A blank or absent key is
+unknown.
 
 ## Tone layering
 
