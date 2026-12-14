@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
@@ -43,7 +44,13 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	server, err := web.Listen(workspace, web.WithFollowUpDays(cfg.FollowUpDays))
+	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
+	// follow a change in Settings at once; the value read here is only the first one.
+	server, err := web.Listen(workspace,
+		web.WithFollowUpDays(cfg.FollowUpDays),
+		web.WithMachine(web.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+			return config.Load(home, workspace.Root())
+		}}))
 	if err != nil {
 		return err
 	}
