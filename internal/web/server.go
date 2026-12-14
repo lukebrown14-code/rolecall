@@ -45,8 +45,10 @@ type Server struct {
 type Option func(*config)
 
 type config struct {
-	watchWindow time.Duration
-	keepAlive   time.Duration
+	watchWindow  time.Duration
+	keepAlive    time.Duration
+	followUpDays int
+	now          func() time.Time
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -55,6 +57,14 @@ func WithWatchWindow(d time.Duration) Option { return func(c *config) { c.watchW
 
 // WithKeepAlive sets how often an idle /events stream is kept open with a comment.
 func WithKeepAlive(d time.Duration) Option { return func(c *config) { c.keepAlive = d } }
+
+// WithFollowUpDays sets the Owner's Follow-up period, which Stats counts Responses
+// against (config.toml's follow_up_days). Zero keeps reporting's own default.
+func WithFollowUpDays(days int) Option { return func(c *config) { c.followUpDays = days } }
+
+// WithClock fixes the clock a page is drawn for, in the Owner's time zone. Tests use it;
+// production leaves it nil for time.Now.
+func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
 // Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
 // refresh, and serves it. Serve starts answering.
@@ -72,7 +82,8 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
-	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive}
+	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
+		followUpDays: cfg.followUpDays, now: cfg.now}
 	a.undoLog = newUndoHolder(a.path)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
