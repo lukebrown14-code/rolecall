@@ -256,6 +256,18 @@ func holdAds(t *testing.T) (arrived chan string, release chan struct{}) {
 	return arrived, release
 }
 
+// await is the next value of ch, or a failure when the fetch it stands for never happens.
+func await[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was fetched")
+		panic("unreachable")
+	}
+}
+
 type answered struct {
 	result *sdk.CallToolResult
 	err    error
@@ -287,7 +299,7 @@ func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
 	session := rulesSession(t, root)
 	done := startCheck(t.Context(), session, nil)
 	for range 4 {
-		<-arrived
+		await(t, arrived)
 	}
 
 	// Each of these waits for the writer lock, so it would hang if a fetch held it.
@@ -324,7 +336,7 @@ func TestCheckListingsRunsOneAtATime(t *testing.T) {
 	root := listingWorkspace(t, "first", "second")
 	session := rulesSession(t, root)
 	first := startCheck(t.Context(), session, map[string]any{"ids": []string{"SWE/first"}})
-	<-arrived
+	await(t, arrived)
 	second := startCheck(t.Context(), session, map[string]any{"ids": []string{"SWE/second"}})
 	select {
 	case host := <-arrived:
@@ -361,7 +373,7 @@ func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := startCheck(ctx, session, nil)
-	<-started
+	await(t, started)
 	cancel()
 	if got := <-done; got.err == nil {
 		t.Error("want the cancelled call to fail")
