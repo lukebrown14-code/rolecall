@@ -43,7 +43,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	server, err := web.Listen(workspace, web.WithFollowUpDays(followUpDays(home, workspace.Root(), cfg.FollowUpDays)))
+	server, err := web.Listen(workspace, web.WithFollowUpDays(cfg.FollowUpDays))
 	if err != nil {
 		return err
 	}

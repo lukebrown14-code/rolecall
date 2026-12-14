@@ -5,14 +5,10 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
-
-// defaultFollowUpDays applies when the server is given none, as in the TUI.
-const defaultFollowUpDays = 14
 
 // snapshot holds the last Scan, so the fragments of one change do not each read the
 // Workspace again. The watcher drops it before it tells any page of a change, and a page
@@ -70,16 +66,6 @@ func (a *app) env() (core.Env, workspaceFacts) {
 	if err != nil {
 		settings = store.WorkspaceSettings{}
 	}
-	env := core.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.now(), FollowUpDays: defaultFollowUpDays}
-	if a.followUpDays != nil {
-		env.FollowUpDays = a.followUpDays()
-	}
+	env := core.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.statsFollowUpDays()}
 	return env, workspaceFacts{tracks: settings.Tracks, payFX: settings.PayFX}
-}
-
-func (a *app) now() time.Time {
-	if a.clock != nil {
-		return a.clock()
-	}
-	return time.Now()
 }

@@ -112,6 +112,9 @@ func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
 	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all"}
 	for _, s := range screens {
+		if s.name == "Stats" { // built: internal/web/stats.go
+			continue
+		}
 		page := r.page(s.path)
 		if !slices.Contains(built, s.name) && !strings.Contains(page, "This screen is not built yet.") {
 			t.Errorf("%s: no placeholder", s.name)
