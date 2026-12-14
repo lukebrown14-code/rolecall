@@ -18,6 +18,8 @@ type app struct {
 	postToken string
 	hub       *hub
 	keepAlive time.Duration
+	// undoLog is the last undoable change, shared across every tab of this run.
+	undoLog *undoHolder
 }
 
 // path is the one way to build an address. Every page, file and action is under this run's
@@ -92,6 +94,24 @@ func (a *app) routes() http.Handler {
 	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))
 	r.get(statsScreen.Path, a.placeholder(statsScreen))
 	r.get(profileScreen.Path, a.placeholder(profileScreen))
-	r.get(settingsScreen.Path, a.placeholder(settingsScreen))
+
+	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
+	// groups. The frame is parsed once; every group's form is one of its templates.
+	settingsT := a.parse("templates/desk.html", "templates/settings.html")
+	partsT := a.parse()
+	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
+	r.get("/settings/search/places", a.placesHandler(settingsT))
+	r.post("/settings/search/places", a.savePlaces(settingsT))
+	r.get("/settings/search/remote", a.remoteHandler(settingsT))
+	r.post("/settings/search/remote", a.saveRemote(settingsT))
+	r.get("/settings/rule", a.ruleHandler(settingsT))
+	r.post("/settings/rule", a.saveRule(settingsT))
+	r.get("/settings/source/new", a.sourceNewHandler(settingsT))
+	r.get("/settings/source/edit", a.sourceEditHandler(settingsT))
+	r.post("/settings/source/save", a.saveSource(settingsT))
+	r.post("/settings/source/toggle", a.toggleSource(settingsT))
+	r.post("/settings/source/remove", a.removeSource(settingsT))
+	r.post("/settings/source/check", a.checkSource(settingsT))
+	r.post("/undo", a.undo(partsT))
 	return mux
 }

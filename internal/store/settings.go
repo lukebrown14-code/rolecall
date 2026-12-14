@@ -1,9 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"path/filepath"
 )
 
 // Default Build gates, as plugin/scripts/build.py applies them when workspace.json sets none.
@@ -19,6 +20,7 @@ const (
 type WorkspaceSettings struct {
 	Path          string
 	Err           error // parse or schema error for a workspace.json this build cannot use
+	ErrLine       int   // the line Err names, or 0 when unknown
 	Tracks        []string
 	Places        []string
 	Remote        string
@@ -46,29 +48,45 @@ type WorkspaceSettings struct {
 // Settings reads workspace.json without writing it. Invalid JSON is reported in Err, not
 // returned, so the screen can show it; only an I/O failure is an error.
 func (s *Store) Settings() (WorkspaceSettings, error) {
+	ws, _, err := s.SettingsRevision()
+	return ws, err
+}
+
+// SettingsRevision is Settings together with the revision of the exact workspace.json
+// bytes it was read from, so a later write can be refused when the file changed after the
+// page was drawn (Expect). The settings and the revision come from one read, so a form can
+// never carry a revision that does not match the values it shows.
+func (s *Store) SettingsRevision() (WorkspaceSettings, Revision, error) {
+	w, err := readWorkspace(s.root)
+	if err != nil {
+		return WorkspaceSettings{}, "", err
+	}
+	return settingsFrom(w), revisionOf(w.Raw), nil
+}
+
+// settingsFrom projects the fields the Settings screen shows from one read of
+// workspace.json.
+func settingsFrom(w workspace) WorkspaceSettings {
 	out := WorkspaceSettings{
-		Path:          filepath.Join(s.root, "workspace.json"),
+		Path:          w.Path,
 		Schema:        1,
 		LetterWordCap: DefaultLetterWordCap, LetterWordMin: DefaultLetterWordMin,
 		KeySkillsMin: DefaultKeySkillsMin, KeySkillsMax: DefaultKeySkillsMax,
 		Rules: SearchRules{ExpiryWarningDays: DefaultExpiryWarningDays, Set: map[string]bool{}},
 	}
-	w, err := readWorkspace(s.root)
-	if err != nil {
-		return out, err
-	}
 	if w.Raw == nil {
-		return out, nil
+		return out
 	}
 	if w.ParseErr != nil {
 		out.Err = w.ParseErr
-		return out, nil
+		out.ErrLine = syntaxLine(w.Raw, w.ParseErr)
+		return out
 	}
 	// A schema this build cannot use stops the screen: it must not offer edits that would
 	// be refused, and the Owner needs to see why.
 	if version, err := w.schema(); err != nil {
 		out.Schema, out.Err, out.NewerSchema = version, err, version > 1
-		return out, nil
+		return out
 	} else {
 		out.Schema = version
 	}
@@ -85,17 +103,20 @@ func (s *Store) Settings() (WorkspaceSettings, error) {
 		return true
 	}
 	if !decode("tracks", &out.Tracks) {
-		return out, nil
+		return out
 	}
 	var area struct {
 		Places []string `json:"places"`
 		Remote string   `json:"remote"`
 	}
 	if !decode("search_area", &area) {
-		return out, nil
+		return out
 	}
 	out.Places, out.Remote = area.Places, area.Remote
 	out.Set = map[string]bool{}
+	if _, ok := w.Values["search_area"]; ok {
+		out.Set["search_area"] = true
+	}
 	for _, g := range []struct {
 		key string
 		dst *int
@@ -104,7 +125,7 @@ func (s *Store) Settings() (WorkspaceSettings, error) {
 		{GateSkillsMin, &out.KeySkillsMin}, {GateSkillsMax, &out.KeySkillsMax},
 	} {
 		if !decode(g.key, g.dst) {
-			return out, nil
+			return out
 		}
 		if _, ok := w.Values[g.key]; ok {
 			out.Set[g.key] = true
@@ -113,20 +134,30 @@ func (s *Store) Settings() (WorkspaceSettings, error) {
 	rules, err := decodeSearchRules(w.Values["search_rules"])
 	if err != nil {
 		out.Err = fmt.Errorf("%s: search_rules: %w", w.Path, err)
-		return out, nil
+		return out
 	}
 	if out.Visa, err = decodeVisa(w.Values[keyVisa]); err != nil {
 		out.Err = fmt.Errorf("%s: visa: %w", w.Path, err)
-		return out, nil
+		return out
 	}
 	if out.PayFX, err = decodePayFX(w.Values[keyPayFX]); err != nil {
 		out.Err = fmt.Errorf("%s: pay_fx: %w", w.Path, err)
-		return out, nil
+		return out
 	}
 	out.SourceList = decodeSources(w.Values["sources"])
 	out.Rules = rules.WithSources(out.SourceList)
 	out.Sources, out.Blockers = entryCount(w.Values["sources"]), entryCount(w.Values["blockers"])
-	return out, nil
+	return out
+}
+
+// syntaxLine is the 1-based line a JSON syntax error names, or 0 when the error carries no
+// offset (a structural error, such as a top level that is not an object).
+func syntaxLine(b []byte, err error) int {
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) || syntax.Offset <= 0 || syntax.Offset > int64(len(b)) {
+		return 0
+	}
+	return bytes.Count(b[:syntax.Offset-1], []byte{'\n'}) + 1
 }
 
 // entryCount counts the elements of a JSON array or the keys of an object; anything else is 0.

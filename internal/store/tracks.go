@@ -68,6 +68,11 @@ func (s *Store) setWorkspaceKey(key string, value json.RawMessage) error {
 			return err
 		}
 	}
+	// A write the caller expected to land on the file it read is refused when another
+	// writer got there first, so neither change silently overwrites the other.
+	if s.workspaceChanged(w) {
+		return ErrWorkspaceChanged
+	}
 	if _, ok := values[key]; !ok {
 		keys = append(keys, key)
 	}
@@ -89,7 +94,19 @@ func (s *Store) setWorkspaceKey(key string, value json.RawMessage) error {
 		return err
 	}
 	pretty.WriteByte('\n')
-	return s.atomicWrite(w.Path, pretty.Bytes(), mode)
+	// Even with no Expect, the file is only published while it still holds the bytes the
+	// change was applied to: a writer in another process is refused, not overwritten.
+	unchanged := func() error {
+		now, err := os.ReadFile(w.Path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if !bytes.Equal(now, w.Raw) {
+			return ErrWorkspaceChanged
+		}
+		return nil
+	}
+	return atomicWriteIf(s.files, w.Path, pretty.Bytes(), mode, unchanged)
 }
 
 // orderedObject parses a JSON object keeping the order of its keys.

@@ -73,6 +73,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive}
+	a.undoLog = newUndoHolder(a.path)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
 

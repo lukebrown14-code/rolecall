@@ -111,9 +111,13 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 }
 
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
+// Settings is built (W13a), so it is no longer a placeholder; its own test covers it.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
 	for _, s := range screens {
+		if s.name == "Settings" {
+			continue
+		}
 		page := r.page(s.path)
 		if !strings.Contains(page, "This screen is not built yet.") {
 			t.Errorf("%s: no placeholder", s.name)
