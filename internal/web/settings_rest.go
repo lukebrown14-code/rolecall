@@ -792,11 +792,35 @@ func (a *app) machineSettings(page *settingsPage) {
 		rows = append(rows, settingRow{Label: configLabel(key), Value: value, Origin: origin,
 			Warning: configWarning(cfg, key), Actions: []rowAction{a.editAction(a.configHref(key))}})
 	}
-	add(cfgKeyEditor, valueOrNotSet(cfg.Editor), sourceLabel(cfg.EditorSource))
+	rows = append(rows, a.editorRow(cfg))
 	add(cfgKeyDownloads, cfg.Downloads, sourceLabel(cfg.DownloadsSource))
 	add(cfgKeyHarness, valueOrNotSet(cfg.Harness), sourceLabel(cfg.HarnessSource))
 	add(cfgKeyPlugin, valueOrNotSet(cfg.Plugin), sourceLabel(cfg.PluginSource))
 	page.Rows = rows
+}
+
+// editorNotOnPath is the warning for an Editor whose program cannot be found. It never
+// stops a save: the Owner may be setting it up.
+const editorNotOnPath = "not found on PATH"
+
+// editorRow is the Editor in effect and where it comes from: config.toml, $VISUAL, $EDITOR
+// or the vi default (configfile.ResolveEditor), so an Editor the Owner never set still
+// reads as what will open a file. A command that is not on PATH adds a warning.
+func (a *app) editorRow(cfg configfile.Config) settingRow {
+	editor := configfile.ResolveEditor(cfg.Editor)
+	source := cfg.EditorSource
+	if source == "" {
+		source = configfile.SourceDefault
+		if cfg.Editor != "" {
+			source = configfile.SourceConfig
+		}
+	}
+	warning := configWarning(cfg, cfgKeyEditor)
+	if warning == "" && !a.editorOnPath(editor) {
+		warning = editorNotOnPath
+	}
+	return settingRow{Label: configLabel(cfgKeyEditor), Value: editor, Origin: sourceLabel(source),
+		Warning: warning, Actions: []rowAction{a.editAction(a.configHref(cfgKeyEditor))}}
 }
 
 // configSetting is one editable config.toml row: its key, its label, the Settings group it

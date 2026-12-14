@@ -24,6 +24,13 @@ type rest struct {
 // period and a key rolecall does not know, all kept by a write.
 func restStart(t *testing.T) *rest {
 	t.Helper()
+	return restStartWith(t, "editor = \"nvim\"\n")
+}
+
+// restStartWith is restStart with the given lines in place of the Editor line, and more
+// options for the server.
+func restStartWith(t *testing.T, lines string, opts ...web.Option) *rest {
+	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
@@ -34,12 +41,13 @@ func restStart(t *testing.T) *rest {
 	if err := config.Ensure(path); err != nil {
 		t.Fatal(err)
 	}
-	body := "# fixture machine settings\nworkspace = " + strconv.Quote(root) + "\nfollow_up_days = 14\neditor = \"nvim\"\nnotes = \"keep me\"\n"
+	body := "# fixture machine settings\nworkspace = " + strconv.Quote(root) + "\nfollow_up_days = 14\n" + lines + "notes = \"keep me\"\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := startIn(t, root, web.WithFollowUpDays(14), web.WithMachine(web.Machine{Path: path,
-		Read: func() (config.Config, error) { return config.Load(home, root) }}))
+	opts = append([]web.Option{web.WithFollowUpDays(14), web.WithMachine(web.Machine{Path: path,
+		Read: func() (config.Config, error) { return config.Load(home, root) }})}, opts...)
+	r := startIn(t, root, opts...)
 	cookie := r.signIn()
 	page := r.page("/today")
 	m := pageToken.FindStringSubmatch(page)
@@ -379,5 +387,46 @@ func TestSettingsInvalidConfigValuesFallBack(t *testing.T) {
 	}
 	if tracking := s.get("/settings?group=Tracking"); !strings.Contains(tracking, "90 days") {
 		t.Errorf("the clamped Follow-up days are not shown: %s", tracking)
+	}
+}
+
+// The Editor row shows the Editor in effect and where it comes from, never "not set".
+func TestSettingsEditorRowShowsTheEffectiveEditorAndItsSource(t *testing.T) {
+	onPath := web.WithExternal(web.External{Lookup: func(string) bool { return true }})
+	for _, c := range []struct {
+		name, lines, visual, editor, value, source string
+	}{
+		{"config", "editor = \"nvim\"\n", "code --wait", "nano", "nvim", "config.toml"},
+		{"visual", "", "code --wait", "nano", "code --wait", "$VISUAL"},
+		{"editor", "", "", "nano", "nano", "$EDITOR"},
+		{"default", "", "", "", "vi", "default"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("VISUAL", c.visual)
+			t.Setenv("EDITOR", c.editor)
+			page := restStartWith(t, c.lines, onPath).get("/settings?group=This%20machine")
+			row := between(t, page, "<strong>Editor</strong>", "</div>")
+			if !strings.Contains(row, "<span>"+c.value+"</span>") || !strings.Contains(row, "<small>"+c.source+"</small>") {
+				t.Errorf("the Editor row = %s, want %s from %s", row, c.value, c.source)
+			}
+			if strings.Contains(row, "not set") || strings.Contains(row, "not found on PATH") {
+				t.Errorf("the Editor row = %s", row)
+			}
+		})
+	}
+}
+
+// An Editor that is not on PATH carries a warning, and a save still goes through.
+func TestSettingsEditorRowWarnsWhenNotOnPath(t *testing.T) {
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	missing := web.WithExternal(web.External{Lookup: func(name string) bool { return name != "nowhere-edit" }})
+	s := restStartWith(t, "editor = \"nowhere-edit --wait\"\n", missing)
+	row := between(t, s.get("/settings?group=This%20machine"), "<strong>Editor</strong>", "</div>\n</div>")
+	if !strings.Contains(row, `<small class="error-text">not found on PATH</small>`) {
+		t.Errorf("the Editor row does not warn: %s", row)
+	}
+	if out := s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"nowhere-edit --wait"}}); !strings.Contains(out, "Saved Editor") {
+		t.Errorf("a save of an Editor not on PATH said %q", out)
 	}
 }
