@@ -56,7 +56,7 @@
 {{define "add-selected"}}
 {{- $page := .}}
 <div id="row-list" hx-swap-oob="outerHTML" hx-boost="true" hx-target="#record" hx-select="#record" hx-swap="outerHTML" hx-select-oob="#row-list,#pane-name,#queue-foot">{{template "queue-rows" $page}}</div>
-<div id="record-body" hx-swap-oob="outerHTML" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" $page}}</div>
+<div id="record-body" tabindex="-1" hx-swap-oob="outerHTML" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" $page}}</div>
 <strong id="pane-name" hx-swap-oob="outerHTML">{{template "record-name" $page}}</strong>
 <div id="queue-foot" class="queue-foot" hx-swap-oob="outerHTML">{{template "queue-foot" $page}}</div>
 <div class="queue-selects" id="selects" hx-swap-oob="innerHTML">{{template "select" .Data.Head.View}}{{template "select" .Data.Head.Track}}{{template "select" .Data.Head.Sort}}<input type="hidden" name="app" id="chosen" value="{{.Data.Head.Chosen}}">{{if .Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}</div>

@@ -120,6 +120,9 @@
 {{- end}}
 {{- end}}
 
+{{- /* undo-clear: takes the button under More away, in answer to a POST. */}}
+{{- define "undo-clear"}}<div hx-swap-oob="outerHTML:#more-undo">{{template "undo-slot" false}}</div>{{end}}
+
 {{- /* state (emptyState): nothing to show, and what to do about it. */}}
 {{- define "state"}}
 <div class="state">

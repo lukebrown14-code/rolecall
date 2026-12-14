@@ -139,6 +139,22 @@ One native `<dialog>` serves every screen. Swap a form into `#dialog-body` and i
 - `page.Undo` and `page.DueToday` (layout.go) are not filled yet. The task that adds them
   fills them in `render`.
 
+## Changes that can be undone
+
+One `app.Session` per run (`a.session`) makes Status changes and changes to attached files.
+Record its Undo in the same step, so buttons are drawn in the order the Session stacked
+the changes:
+
+```go
+undo := a.undoLog.change(func() (string, undoFunc) {
+    // write through a.session; return "", nil when nothing was written
+    return "Fern · Dismissed", a.sessionUndo("Fern")
+})
+```
+
+On a list screen, read `a.viewing(r)` before the write and answer with `a.answerChange`
+(move.go): it redraws the list, keeps the filters and chooses the next row when theirs left.
+
 ## Live refresh
 
 Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -19,6 +20,8 @@ type undoEntry struct {
 	// the one a reopen removed. The undo puts them back.
 	filterReason, filterNote string
 	closeReason              string
+	// booking is the next step the move set or cleared, or nil when it left it alone.
+	booking *bookingChange
 	// followUp marks a recorded follow-up, not a move: the undo puts back followedUp, the
 	// day that recorded replaced ("" removes the key), while the file still says recorded.
 	followUp             bool
@@ -33,6 +36,19 @@ type undoEntry struct {
 	attach *attachUndo
 	// bulk is the moves of one bulk action, in the order they were made.
 	bulk []undoEntry
+}
+
+// bookingChange is a next step a move changed: the one before it and the one it left, nil
+// for none.
+type bookingChange struct{ before, after *store.NextStep }
+
+// sameStep reports that two next steps read alike, as meta.yml gives them back.
+func sameStep(a, b *store.NextStep) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	what := func(n *store.NextStep) string { return store.DisplayText(strings.TrimSpace(n.What)) }
+	return a.At == b.At && what(a) == what(b)
 }
 
 // ErrNothingToUndo reports an Undo with nothing on the stack.
@@ -60,6 +76,9 @@ type Undone struct {
 	// What the undo of a move also put back: the Search rule a restore overruled, the close
 	// reason a reopen removed, and the sent/ the move made, set aside.
 	FilterRestored, CloseReasonRestored, SentSetAside bool
+	// NextStepRestored says the next step the move changed was put back. It stays false when
+	// the Application has been booked differently since, which is kept.
+	NextStepRestored bool
 }
 
 // UndoResult is what one Undo did. On an error the last of Items is the one that failed,
@@ -182,6 +201,12 @@ func (s *Session) undoMove(e *undoEntry, now store.Application) (Undone, error) 
 			return *u, err
 		}
 		u.CloseReasonRestored = true
+	}
+	if e.booking != nil && !u.NextStepRestored && sameStep(now.NextStep, e.booking.after) {
+		if err := s.store.SetNextStep(e.folder, e.booking.before); err != nil {
+			return *u, err
+		}
+		u.NextStepRestored = true
 	}
 	// A sent/ deleted by hand since needs no setting aside.
 	if e.madeSent && now.HasSent {

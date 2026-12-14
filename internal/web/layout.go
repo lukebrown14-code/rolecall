@@ -42,6 +42,8 @@ type page struct {
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
 	RootClass string
 	Data      any
+	// OOB marks a list screen's parts for the out-of-band swap a POST answers with.
+	OOB bool
 
 	hrefs map[string]string // where each screen's masthead link goes, by its path
 }

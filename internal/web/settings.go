@@ -291,13 +291,21 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 			return
 		}
 		label, err := a.undoLog.run(n)
+		// The button under More goes once there is nothing left to undo.
+		spent := func() {
+			if a.undoLog.current() == nil {
+				draw(w, t, "undo-clear", nil)
+			}
+		}
 		if err != nil {
 			draw(w, t, "feedback", feedback{Message: err.Error()})
+			spent()
 			return
 		}
 		// Other tabs see the change, and this one re-reads the group it is showing.
 		a.hub.broadcast(fullRefresh)
 		draw(w, t, "feedback", feedback{Message: "Undone · " + label})
+		spent()
 	}
 }
 
