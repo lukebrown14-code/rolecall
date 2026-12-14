@@ -96,7 +96,7 @@ func (s *Store) setWorkspaceKey(key string, value json.RawMessage) error {
 	pretty.WriteByte('\n')
 	// Even with no Expect, the file is only published while it still holds the bytes the
 	// change was applied to: a writer in another process is refused, not overwritten.
-	unchanged := func() error {
+	unchanged := func(string) error {
 		now, err := os.ReadFile(w.Path)
 		if err != nil && !os.IsNotExist(err) {
 			return err
