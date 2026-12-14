@@ -134,6 +134,7 @@ func (a *app) unreadable(r store.Application) *errorState {
 		File:    file,
 		Line:    line,
 		Rescan:  true,
+		Edit:    a.openButton(a.id(r.Folder), editKindMeta, "meta.yml", "", line),
 	}
 }
 

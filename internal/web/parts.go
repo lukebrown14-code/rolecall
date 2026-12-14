@@ -146,10 +146,11 @@ type emptyState struct {
 
 // errorState is a file that could not be used: File is its path, Line 0 when unknown.
 // Rescan draws the Rescan button, for a record that will read again once the file is
-// fixed.
+// fixed. Edit, when set, opens the broken file in the Owner's Editor at the line.
 type errorState struct {
 	Heading, Problem, File string
 	Line                   int
 	Rescan                 bool
+	Edit                   *editorButton
 	Actions                []link
 }

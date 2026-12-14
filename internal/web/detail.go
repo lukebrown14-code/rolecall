@@ -99,6 +99,9 @@ type detailView struct {
 	Doc     document
 	History []string
 	AddNote string // opens the Add note dialog
+	// Open is the "Open in editor" button for the open tab's file, nil for a tab that
+	// shows no Markdown file (Overview, Activity).
+	Open *editorButton
 
 	Submitted *submittedView
 	Files     filesView
@@ -177,6 +180,9 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 		d.Tabs.Tabs = append(d.Tabs.Tabs, tab)
 	}
 	d.Tabs.Current = shown
+	if name, ok := editorTabFiles[shown]; ok {
+		d.Open = a.openButton(id, editKindPage, name, "", 0)
+	}
 
 	history := historyOf(r, env)
 	switch shown {
