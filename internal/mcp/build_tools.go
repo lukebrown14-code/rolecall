@@ -14,9 +14,10 @@ import (
 )
 
 // BuildTools are build_documents and build_cv (docs/mcp.md → Write): the Build
-// (internal/build) with the Templates of the Plugin folder plugin.
+// (internal/build) with the Templates of the Plugin folder plugin. They share the write
+// tools' lock while they read and publish (build.Builder.Writers).
 func BuildTools(s *store.Store, plugin string) []Tool {
-	builder := build.Builder{Store: s, Plugin: plugin}
+	builder := build.Builder{Store: s, Plugin: plugin, Writers: &writerFor(s).mu}
 	return []Tool{buildDocuments(builder), buildCV(builder)}
 }
 
@@ -111,6 +112,7 @@ var buildCodes = map[build.Kind]Code{
 	build.NotFound:       NotFound,
 	build.Invalid:        Invalid,
 	build.Malformed:      Malformed,
+	build.Changed:        Refused,
 }
 
 // buildError is a failed Build as a client sees it: the gate's own words, never what
