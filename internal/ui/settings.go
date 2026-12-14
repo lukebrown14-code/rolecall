@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -409,10 +408,7 @@ func (m model) checkSource(name string) (model, tea.Cmd, error) {
 		return m, nil, nil
 	}
 	m.toast, m.toastHint, m.toastKind = "Checking "+name+"…", "", toastNote
-	args := []string{filepath.Join(m.plugin, "scripts", "sweep.py"), dataFlag, m.store.Root(), "--test-source", name}
-	return m, m.runCaptured("python3", args, func(r CapturedResult) tea.Msg {
-		return sourceChecked{name: name, result: r}
-	}), nil
+	return m, m.runSourceCheck(name), nil
 }
 
 // showTrack leaves Settings for the list that holds most of a Track's Applications,

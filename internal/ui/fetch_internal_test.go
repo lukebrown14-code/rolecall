@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/app"
 )
 
 // failedFetch is a failed new-job.py --fetch-only run: its stderr as the script prints it
@@ -31,12 +33,12 @@ func TestParseFetchShowsAMessageForEachFailureKind(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.kind, func(t *testing.T) {
 			stderr := "\n  WARNING\n  The first human line.\n  Paste instead.\n\n" + c.line + "\n"
-			got := parseFetch("https://x.test/a", failedFetch(stderr))
-			if !strings.Contains(got.failed, c.want) {
-				t.Fatalf("failed = %q, want it to contain %q", got.failed, c.want)
+			got := app.ParseFetch("https://x.test/a", failedFetch(stderr))
+			if !strings.Contains(got.Failed, c.want) {
+				t.Fatalf("failed = %q, want it to contain %q", got.Failed, c.want)
 			}
-			if strings.Contains(got.failed, "{") || strings.Contains(got.failed, "WARNING") {
-				t.Fatalf("failed = %q shows raw script output", got.failed)
+			if strings.Contains(got.Failed, "{") || strings.Contains(got.Failed, "WARNING") {
+				t.Fatalf("failed = %q shows raw script output", got.Failed)
 			}
 		})
 	}
@@ -44,26 +46,26 @@ func TestParseFetchShowsAMessageForEachFailureKind(t *testing.T) {
 
 func TestParseFetchUnknownKindShowsItsErrorText(t *testing.T) {
 	stderr := "\n  WARNING\n  ignored\n\n" + `{"error": "Something new went wrong.", "kind": "from_the_future"}` + "\n"
-	if got := parseFetch("u", failedFetch(stderr)); got.failed != "Something new went wrong." {
-		t.Fatalf("failed = %q", got.failed)
+	if got := app.ParseFetch("u", failedFetch(stderr)); got.Failed != "Something new went wrong." {
+		t.Fatalf("failed = %q", got.Failed)
 	}
 }
 
 // A failure without the JSON line (an older plugin, a crash) still shows its text.
 func TestParseFetchWithoutJSONFallsBackToTheFirstLine(t *testing.T) {
 	stderr := "\n  WARNING\n  example.test serves job ads behind a login.\n  more\n"
-	if got := parseFetch("u", failedFetch(stderr)); got.failed != "example.test serves job ads behind a login." {
-		t.Fatalf("failed = %q", got.failed)
+	if got := app.ParseFetch("u", failedFetch(stderr)); got.Failed != "example.test serves job ads behind a login." {
+		t.Fatalf("failed = %q", got.Failed)
 	}
-	if got := parseFetch("u", failedFetch("")); got.failed != fetchGenericReason {
-		t.Fatalf("failed = %q", got.failed)
+	if got := app.ParseFetch("u", failedFetch("")); got.Failed != app.FetchGenericReason {
+		t.Fatalf("failed = %q", got.Failed)
 	}
 }
 
 func TestParseFetchSuccessIgnoresFailureParsing(t *testing.T) {
 	out := `{"jd": "Some ad", "signals": [], "meta": {"role": "R", "company": "C", "closes": ""}}`
-	got := parseFetch("u", CapturedResult{Stdout: out})
-	if got.failed != "" || got.jd != "Some ad" {
+	got := app.ParseFetch("u", CapturedResult{Stdout: out})
+	if got.Failed != "" || got.JD != "Some ad" {
 		t.Fatalf("got %+v", got)
 	}
 }

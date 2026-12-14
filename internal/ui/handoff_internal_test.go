@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/app"
 )
 
 // hostileDir makes a real folder whose name would run commands or break quoting if it
@@ -25,7 +27,7 @@ func hostileDir(t *testing.T) string {
 func runHarness(t *testing.T, template, skill, dir string) []string {
 	t.Helper()
 	work := t.TempDir()
-	c := exec.Command("/bin/sh", harnessArgs(template, skill, dir)...)
+	c := exec.Command("/bin/sh", app.Harness(template, skill, dir, work).Args...)
 	c.Dir = work
 	out, err := c.Output()
 	if err != nil {
@@ -63,8 +65,8 @@ func TestHarnessPassesHostileDirAsOneLiteralArgument(t *testing.T) {
 
 func TestHarnessScriptNeverContainsTheFolder(t *testing.T) {
 	dir := hostileDir(t)
-	args := harnessArgs(`claude "/rolecall:{skill} {dir}"`, "assess-fit", dir)
-	want := []string{"-c", `claude "/rolecall:${2} ${1}"`, harnessArgZero, dir, "assess-fit"}
+	args := app.Harness(`claude "/rolecall:{skill} {dir}"`, "assess-fit", dir, "").Args
+	want := []string{"-c", `claude "/rolecall:${2} ${1}"`, "rolecall-harness", dir, "assess-fit"}
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("args = %q, want %q", args, want)
 	}
