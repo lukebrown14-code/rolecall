@@ -28,10 +28,10 @@ func moveCommand(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("move", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
-	force := flags.Bool("force", false, "move to Applied even when the documents are not Ready (PDFs not built)")
+	force := flags.Bool("force", false, "move to Applied even when the documents are not Ready (PDFs not built or out of date)")
 	applicationID := flags.String("application-id", "", "the employer's reference for this application, recorded in sent/manifest.yml (Applied only)")
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall move [--dir PATH] [--force] [--application-id ID] <folder> <status>\n\nMoves an Application to a Status as the app does; moving to Applied also saves sent/,\nand is refused while its PDFs are not built unless --force is given.\nfolder is an absolute path or relative to the Workspace; status is one of: "+strings.Join(store.Statuses, ", ")+".")
+		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall move [--dir PATH] [--force] [--application-id ID] <folder> <status>\n\nMoves an Application to a Status as the app does; moving to Applied also saves sent/,\nand is refused while its PDFs are not built or are older than its documents unless --force is given.\nfolder is an absolute path or relative to the Workspace; status is one of: "+strings.Join(store.Statuses, ", ")+".")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

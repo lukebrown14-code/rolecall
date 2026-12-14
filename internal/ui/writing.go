@@ -83,6 +83,8 @@ func (m model) chipText(p pal, a store.Application, c docChip) string {
 		return m.spinner.View() + p.Text(p.Fg).Render(" "+name) + p.Text(p.Dim).Render(busy)
 	case c.ready:
 		return p.Text(p.Ok).Render(glyphReady) + p.Text(p.Fg).Render(" "+name)
+	case c.outOfDate:
+		return p.Text(p.Warn).Render(glyphWarn + " " + name)
 	}
 	return p.Text(p.Dim).Render(glyphMissing + " " + name)
 }

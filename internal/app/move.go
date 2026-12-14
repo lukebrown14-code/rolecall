@@ -85,7 +85,9 @@ func (s *Session) current(a store.Application) (store.Application, error) {
 // NotReadyError refuses a move to Applied while the Documents are not Ready (ADR-0004). The
 // front end asks the Owner and, on a yes, makes the move again with Force.
 type NotReadyError struct {
-	Missing string // the PDFs not built, in words: "Resume PDF and Cover Letter PDF not built"
+	// Missing is why, in words: "Resume PDF and Cover Letter PDF not built", or what
+	// OutOfDate says, or both.
+	Missing string
 }
 
 func (e *NotReadyError) Error() string { return "Documents are not Ready (" + e.Missing + ")" }
@@ -94,12 +96,46 @@ func (e *NotReadyError) Error() string { return "Documents are not Ready (" + e.
 func notReady(a store.Application) error {
 	var missing []string
 	if !a.ResumeBuilt {
-		missing = append(missing, "Resume PDF")
+		missing = append(missing, resumePDF)
 	}
 	if !a.CoverLetterBuilt && !a.ResumeOnly {
-		missing = append(missing, "Cover Letter PDF")
+		missing = append(missing, coverLetterPDF)
 	}
-	return &NotReadyError{Missing: strings.Join(missing, " and ") + " not built"}
+	var why []string
+	if len(missing) > 0 {
+		why = append(why, strings.Join(missing, " and ")+" not built")
+	}
+	if old := OutOfDate(a); old != "" {
+		why = append(why, old)
+	}
+	return &NotReadyError{Missing: strings.Join(why, "; ")}
+}
+
+// The built PDFs as a refusal names them.
+const (
+	resumePDF      = "Resume PDF"
+	coverLetterPDF = "Cover Letter PDF"
+)
+
+// OutOfDate says which of the PDFs a needs are older than their documents, and what to do
+// about it, or "" when none is. Such a PDF keeps the Documents from Ready, so a move to
+// Applied is refused without Force: sent/ would keep new text beside a PDF of the old.
+func OutOfDate(a store.Application) string {
+	var old []string
+	if a.ResumeOutOfDate {
+		old = append(old, resumePDF)
+	}
+	if a.CoverLetterOutOfDate && !a.ResumeOnly {
+		old = append(old, coverLetterPDF)
+	}
+	if len(old) == 0 {
+		return ""
+	}
+	again := "it"
+	if len(old) > 1 {
+		again = "them"
+	}
+	return strings.Join(old, " and ") + " out of date, so the AI client should build " + again + " again"
 }
 
 // NeedsForce reports a move the Owner is asked about first: to Applied without Ready

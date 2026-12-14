@@ -132,11 +132,22 @@ const (
 	docNotWritten = "not written"
 )
 
+// outOfDate reports a PDF in out/ that is older than its document.
+func (e docEntry) outOfDate(a store.Application) bool {
+	return e.pdf() && e.group() == groupPDFs &&
+		(a.ResumeOutOfDate && strings.Contains(e.name, "Resume") || a.CoverLetterOutOfDate && strings.Contains(e.name, "Cover Letter"))
+}
+
+// pdfOutOfDate follows the name of a PDF in out/ that is older than its document.
+const pdfOutOfDate = "out of date"
+
 // displayStatus is a source file's state and whether it is done: a Document is written
 // or not written, an input ready or missing (an empty file is missing or not written).
-// Built and sent files are done by being there.
+// Built and sent files are done by being there, unless a PDF is out of date.
 func (e docEntry) displayStatus(a store.Application) (string, bool) {
 	switch {
+	case e.outOfDate(a):
+		return pdfOutOfDate, false
 	case !e.markdown():
 		return "", true
 	case e.name == coverLetterFile && a.ResumeOnly && !e.hasText:
@@ -876,7 +887,7 @@ func (m model) detailContent(p pal, a store.Application, paneW int) string {
 	unbuilt := func() {
 		var rows []string
 		for _, c := range docChips(a) {
-			if c.step == stepBuilt && !c.ready {
+			if c.step == stepBuilt && !c.ready && !c.outOfDate {
 				rows = append(rows, "  "+p.Text(p.Dim).Render(glyphMissing+" "+padRight(c.doc+" PDF", docColumn)+pdfNotBuilt))
 			}
 		}
@@ -901,12 +912,17 @@ func (m model) detailContent(p pal, a store.Application, paneW int) string {
 		switch {
 		case status == resumeOnlyNote:
 			mark, nameC = p.Text(p.Dim).Render(glyphNone+" "), p.Dim
+		case status == pdfOutOfDate:
+			mark = p.Text(p.Warn).Render(glyphWarn + " ")
 		case !ready:
 			mark, nameC = p.Text(p.Dim).Render(glyphMissing+" "), p.Dim
 		}
 		// The name, then its state, then the file it lives in, muted: what o opens.
 		name := e.title()
 		file := ""
+		if status == pdfOutOfDate {
+			name += " · " + status
+		}
 		if e.markdown() {
 			name = padRight(name, docColumn) + padRight(status, stateW)
 			file = e.name

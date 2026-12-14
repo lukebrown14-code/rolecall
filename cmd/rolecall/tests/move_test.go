@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // moveWorkspace is a scratch copy of the fixture Workspace, so a move writes nothing real.
@@ -189,5 +190,33 @@ func TestCLIMoveToAppliedFreezesAttachedFiles(t *testing.T) {
 	}
 	if manifest := readFile(t, filepath.Join(folder, "sent", "manifest.yml")); !strings.Contains(manifest, file) {
 		t.Errorf("manifest = %s", manifest)
+	}
+}
+
+// A resume rewritten after its PDF was built is not sent unasked, and the refusal says so.
+func TestCLIMoveWithAnOutOfDatePDFNeedsForce(t *testing.T) {
+	ws := moveWorkspace(t)
+	folder := filepath.Join(ws, "jobs", "SWE", "fern")
+	buildPDFs(t, folder)
+	resume := filepath.Join(folder, "resume.md")
+	if err := os.WriteFile(resume, []byte("newer text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	built := time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)
+	for path, at := range map[string]time.Time{
+		filepath.Join(folder, "out", "Owner Resume Role.pdf"):       built,
+		filepath.Join(folder, "out", "Owner Role Cover Letter.pdf"): built,
+		resume: built.Add(time.Hour),
+	} {
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := runMove(t, ws, "fern", "applied")
+	if err == nil || !strings.Contains(out, "Resume PDF out of date, so the AI client should build it again") || !strings.Contains(out, "--force") {
+		t.Fatalf("out = %q, err = %v; want a refusal naming the PDF and --force", out, err)
+	}
+	if out, err = runMove(t, ws, "--force", "fern", "applied"); err != nil || out != "Applied: jobs/SWE/fern (sent/ saved)\n" {
+		t.Fatalf("--force: out = %q, err = %v", out, err)
 	}
 }
