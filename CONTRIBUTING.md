@@ -69,8 +69,9 @@ The repository holds no personal data
 - [GLOSSARY.md](GLOSSARY.md) defines the terms to use in code, issues and docs.
 - [docs/adr/](docs/adr/) holds the architecture decisions. Read the relevant ADR before
   changing a rule it sets; propose a new ADR to change one.
-- Only `store` reads or writes Workspace files and only `internal/process/process.go` launches
-  processes. Colours live in `internal/ui/theme/theme.go` and UI styling in
+- Only `store` reads or writes Workspace files and only `internal/process` launches processes:
+  `process.go`, and `terminal/terminal.go` for what needs Bubble Tea, so shared packages never
+  import it. Colours live in `internal/ui/theme/theme.go` and UI styling in
   `internal/ui/styles.go`; the check script enforces the last two.
 
 ## Releasing (maintainers)

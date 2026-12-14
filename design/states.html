@@ -1,0 +1,74 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rolecall · Desktop state reference</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="primitives.css">
+<style>
+body{height:auto;min-height:100dvh;padding:1rem var(--pad);display:block}
+h1{font-size:2.1rem}
+.controls{border-block:2px solid var(--ink);padding:.6rem 0;margin:1rem 0;display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.controls label{display:flex;align-items:center}
+.controls select{max-width:50vw}
+.stage{overflow:hidden;background:var(--index);margin:1rem auto;width:100%;border:1px solid var(--gray)}
+iframe{display:block;transform-origin:0 0;border:0}
+a{color:var(--link)}
+#note{font:1.18rem/1.4 var(--serif)}
+</style>
+<div class="space wrap"><h1>Desktop states</h1><div class="flex wrap"><a href="components/index.html">Components</a><a id=full href="approved/index.html">Open example →</a></div></div>
+<div class=controls>
+<label>Example<select id=example></select></label>
+<label>Window<select id=windowSize><option>1280 × 800</option><option>1440 × 900</option><option>1024 × 768</option><option>800 × 640</option><option>640 × 400</option></select></label>
+<button id=theme aria-pressed=false>Dark theme</button>
+<button id=size aria-pressed=false>Larger text</button>
+<button class=outline id=reset>Reset</button></div>
+<p id=note aria-live=polite></p>
+<div class=stage><iframe title="Interactive desktop example"></iframe></div>
+<small>Simulated local data · Changing any review control restarts the sample. Open an example directly for a full-size keyboard review.</small>
+<script>
+const examples={
+ 'Workspace':{
+ today:['Today','The first due application opens. Record a follow-up, then undo it from Profile.'],
+ stats:['Stats','Compare the weekly series with eligible responses. A single Track removes the comparison table.'],
+ profile:['Profile','Edit a section, then open master-profile.md to see how the content reads.'],
+ settings:['Settings','Change a rule or inspect how a Track in use is protected.'],
+ files:['Files and inputs','Read job evidence and inspect attachment availability. Editor actions are simulated.'],
+ bulk:['Bulk move','Confirm the named records. A move to Applied requires an explicit declaration of external submission.']},
+ 'Getting started':{
+ setup:['Choose a folder','The folder belongs to the owner. The picker and workspace creation are simulated.'],
+ firstRun:['First contact','Cancel setup to see the reminder. Enter a name and email to complete the sample.'],
+ empty:['Empty list','Add the first lead manually. The import preview uses fictional data.'],
+ emptyStats:['Empty Stats','A section with no applications offers a first action instead of a zero chart.'],
+ loading:['Reading folders','The progress indicator is illustrative. Stopping leaves the sample unchanged.']},
+ 'Recovery':{
+ unreadable:['Unreadable application','The message identifies the affected file and line. The editor handoff is a preview.'],
+ offline:['Unavailable folder','Keep edits paused until the local folder is available. Retry is simulated.'],
+ config:['Invalid settings','Keep prior values and identify the offending field before editing.'],
+ refresh:['External update','Keep the selected application and defer disruptive changes.'],
+ conflict:['Conflicting edits','Compare values. Keep editing restores the draft, while the disk choice restores the recorded value.'],
+ changed:['Unsaved close','The host close request is simulated. Keep editing reopens the form.'],
+ collision:['File collision','Choose a scope before replacing anything. No download is performed here.'],
+ failure:['Submission failure','A failed snapshot leaves the application in Draft. No file has been written.'],
+ partial:['Partial bulk result','Successful items and the skipped record are named. Recovery actions preview the host flow.']}}
+const $=s=>document.querySelector(s),select=$('#example'),frame=$('iframe')
+const flat=Object.assign({},...Object.values(examples))
+for(const [title,items] of Object.entries(examples)){
+ const group=document.createElement('optgroup');group.label=title
+ for(const [key,item] of Object.entries(items))group.append(new Option(item[0],key))
+ select.append(group)
+}
+if(Object.hasOwn(flat,location.hash.slice(1)))select.value=location.hash.slice(1)
+function fit(){
+ const [w,h]=$('#windowSize').value.split(' × ').map(Number)
+ const stage=$('.stage');stage.style.maxWidth=w+2+'px'
+ frame.width=w;frame.height=h;frame.style.transform='scale('+stage.clientWidth/w+')'
+ stage.style.height=Math.ceil(h*stage.clientWidth/w)+2+'px'
+}
+function show(){
+ const params=new URLSearchParams({state:select.value,theme:$('#theme').ariaPressed==='true'?'dark':'light',size:$('#size').ariaPressed==='true'?'large':'normal'})
+ $('#note').textContent=flat[select.value][1]
+ frame.src=$('#full').href='approved/index.html?'+params
+ fit()
+}
+for(const id of ['#theme','#size'])$(id).onclick=e=>{e.target.ariaPressed=String(e.target.ariaPressed!=='true');show()}
+select.onchange=$('#windowSize').onchange=$('#reset').onclick=show
+new ResizeObserver(fit).observe(document.body);show()
+</script></html>

@@ -1,0 +1,68 @@
+/* Rolecall approved desktop reference. Canonical values shared by both local entries. */
+:root {
+  color-scheme: light;
+  --paper: #fffdf6;
+  --index: #f5f2e7;
+  --ink: #1b201e;
+  --gray: #5f6263;
+  --line: #cfcec5;
+  --blue: #273fd0;
+  --hover: #e6e8f6;
+  --red: #aa2911;
+  --acid: #ffdc32;
+  --on-selection: #15181e;
+  --selection-muted: #373727;
+  --backdrop: #10131962;
+  --focus: var(--blue);
+  --link: var(--blue);
+  --action: var(--blue);
+  --selection: var(--acid);
+  --feedback: var(--ink);
+  --serif: "Liberation Serif", Georgia, serif;
+  --sans: "Liberation Sans", Arial, sans-serif;
+  --mono: "Liberation Mono", monospace;
+  --company: 3.25rem;
+  --body: .94rem;
+  --reading: 1.14rem;
+  --small: .855rem;
+  --unit: .25rem;
+  --gap: .75rem;
+  --space: 1rem;
+  --rule: 1px;
+  --divider: 2px;
+  --ring: 3px;
+  --target: 24px;
+  --control: 2.55em;
+  --icon: 1.28em;
+  --head: 4rem;
+  --pad: clamp(20px,2.45vw,48px);
+  --w: max(23rem,30vw);
+  --rail: clamp(15.8rem,20vw,21rem);
+  --measure: 66ch;
+  --row-y: .9rem;
+  --motion: 140ms;
+}
+:root.dark {
+  color-scheme: dark;
+  --paper: #202320;
+  --index: #191c19;
+  --ink: #f6f4e9;
+  --gray: #b9bab6;
+  --line: #46494b;
+  --blue: #a7b5ff;
+  --hover: #303c50;
+  --red: #ffa58e;
+}
+:root.large {font-size:120%}
+@media(max-width:84rem){
+  :root {--head:3.65rem;--pad:2.1vw;--w:max(23rem,31vw);--company:2.87rem;--row-y:.68rem}
+}
+@media(prefers-reduced-motion:reduce){:root{--motion:0s}}
+/* Secondary views and selection mode */
+:root {
+  --desk-width: 83rem;
+  --directory: 12rem;
+  --datum: 2.35rem;
+  --selection-gutter: 2rem;
+  --row-compact: .34rem;
+}

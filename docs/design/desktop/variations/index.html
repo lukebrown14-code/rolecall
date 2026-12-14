@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rolecall · Variations on C</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#191c21;--blue:#2247cf;--line:#bdc1b8;--paper:#fffef8;--yellow:#ffdd42}
+body{margin:0 auto;padding:0 clamp(14px,3vw,60px);max-width:1900px;background:var(--paper);color:var(--ink);font:16px/1.5 Arial,sans-serif}
+header,nav,.group,.label,footer,.title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.label,.title{justify-content:space-between}
+header{padding:16px 0;border-bottom:2px solid var(--ink);font-size:14px}
+header strong{font-size:21px;letter-spacing:-1px}
+header strong:before{content:"";display:inline-block;transform:skew(-17deg);height:16px;width:5px;background:var(--blue);box-shadow:7px 0 var(--blue);margin:0 18px 0 3px}
+a{color:var(--blue);text-underline-offset:4px}
+h1,h2,h3,p{margin:0}
+h1,h2{font:normal 44px/1.1 Georgia,serif;letter-spacing:-.04em}
+h2{font-size:30px}
+.title{margin:24px 0}
+button,.launch,select{font:14px/1.25 Arial,sans-serif;border:1px solid var(--line);border-radius:2px;background:none;color:inherit;padding:9px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.group{gap:4px}
+nav{justify-content:space-between;padding:11px 0;border-block:1px solid var(--line)}
+nav .group{gap:3px}
+nav button{border-color:transparent}
+nav button[aria-pressed=true]{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
+#gallery,.notes{display:grid;grid-template-columns:1fr 1fr;column-gap:2vw;row-gap:22px;margin:22px 0}
+article{min-width:0}
+.label{margin:0 0 12px;font-size:18px;font-weight:bold;letter-spacing:-.03em}
+.launch{background:var(--blue);text-decoration:none;color:white;border-color:var(--blue);letter-spacing:0}
+.launch:hover{background:var(--ink)}
+.shot{width:100%;padding:0;display:block;cursor:zoom-in;overflow:hidden;background:#eeeee8}
+.shot img{display:block;width:100%;height:auto}
+article p{margin:12px 0;max-width:74ch}
+small{color:#505358;font-size:13px}
+section{margin:28px 0;padding-top:20px;border-top:2px solid var(--ink)}
+h3{font:italic 24px/1.2 Georgia,serif}
+footer{margin:24px 0;padding:15px 0;border-top:1px solid var(--line);font-size:14px}
+dialog{width:98vw;max-width:1780px;border:0;background:var(--paper);padding:10px}
+dialog::backdrop{background:#111419de}
+dialog img{width:100%;max-height:80vh;object-fit:contain;display:block}
+dialog .label{font-size:16px}
+#facts{overflow:auto;margin-top:16px}
+table{width:100%;border-collapse:collapse;min-width:650px;text-align:left;font-size:15px}
+th,td{padding:10px 16px 10px 0;vertical-align:top;border-bottom:1px solid var(--line);width:40%}th:first-child{width:20%}
+#limits{font-size:14px;max-width:96ch;margin:20px 0;color:#484a4f}
+@media(max-width:800px){#gallery,.notes{grid-template-columns:1fr}h1{font-size:34px}button,.launch{padding:8px}header{font-size:13px}article p{margin:8px 0}.label{font-size:16px}}
+</style>
+<header><strong>Rolecall</strong><div class="group"><a href="../concepts/C/index.html" target="_blank" rel="noopener">Original C ↗</a>　<a href="design-review-report.html">Independent review</a></div></header>
+<main>
+<div class="title"><h1>Two takes on C</h1><div class="group" id="pairs" aria-label="Compare prototypes"></div></div>
+<nav aria-label="Screen"><div id="screens" class="group"></div><small id="size"></small></nav>
+<div id="gallery"></div>
+<small>Click an image to enlarge it. Use the arrow keys in the enlarged view to switch versions. Open either prototype to try it live.</small>
+<section><h2>What to try</h2><div class="notes" id="notes"></div></section>
+<section><h2>What changes in daily use</h2><div id="facts"><table><thead><tr><th>Task</th><th>C1</th><th>C2</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p id="limits"></p></section>
+</main>
+<footer><a href="REPORT.md">Findings</a><a href="BRIEF.md">Design brief</a><a href="INVENTORY.md">Review tasks</a><a href="../report/index.html">First exploration</a></footer>
+<dialog id="zoom" aria-label="Compare full-size captures"><div class="label"><span id="caption"></span><div class="group"><button id="swap">Switch version　↔</button><button id="close">Close　Esc</button></div></div><img id="big" alt=""></dialog>
+<script>
+const content={"C": {"name": "Original C · Editorial Functionalism", "intro": "The original keeps a draft list on the left, evidence in the centre and deadlines and documents in the margin.", "try": "The original workspace shows the selected application’s closing date. Notes open in a plain editor."}, "C1": {"name": "C1 · Weekly edition", "intro": "The week runs across the top of the page. The selected draft and its deadline light up together, even when other Tracks have appointments on the same day.", "try": "Press W, then Left and Enter. Tuesday has a closing ad at Lumen Ferry and a 10am interview at Relay House. Jump to the interview, or correct the selected draft’s date and press U to undo.", "cost": "The week costs about 100 pixels of reading height. It stays global during a search, and opening a calendar item clears the list filters. Press Enter from the record to hide the planner and read."}, "C2": {"name": "C2 · Airmail", "intro": "Illustrated stamps replace the vertical list. Each opens into a postcard with the role on the left, the case for applying in the middle and the practical details on the right.", "try": "Hover over the Northline train. Press N to flip the card and choose Research to change its postmark. Write a note, save it and press U to undo. The note stays local.", "cost": "The scene gives each draft a visual cue, but six drawings repeat across the full set. Long titles truncate on the stamps. Select one to see its full title. Press Enter to tuck away the strip."}, "rows": [["Find a role", "Scan a familiar list or enter through the day’s appointments.", "Recognise the picture or scan names across the stamp strip."], ["Plan the week", "Deadlines and booked next steps share a timeline across Tracks.", "The small calendar stays local to the selected role."], ["Read and compare", "The original column order survives. The week disappears in focus mode.", "The large travel print gives the company a strong identity and leaves less width for text."], ["Record research", "Keep the existing notes flow alongside the role.", "Flip the postcard. The postmark doubles as a note label, saved as a text prefix."], ["Interpret progress", "A yellow date and row connect a role to a deadline. Marks count document steps.", "Stamp edges and artwork identify records. Separate square marks count document steps."], ["Long sessions", "A sparse week still takes a full row. The keyboard route helps on crowded days.", "Motion respects reduced-motion preferences. The illustration competes with reading and scanning."], ["Keyboard recovery", "Clearing search drops focus. Leaving the reader keeps the article focused.", "The same focus issues apply. An empty strip still shows navigation."], ["Input safety", "Looking at Tuesday and changing a deadline share a popover. The date change supports Undo.", "Edit accepted 31 February. Reviewers also found unnamed edit and note dialogs."], ["Review · UI / UX", "8.1 / 7.4 for elements. 8.1 / 7.8 for journeys.", "8.1 / 6.8 for elements. 7.9 / 7.3 for journeys."]], "limits": "Two independent design explorations, using the same 18 fictional records and fixed December sample as C. The calendar and illustrated filing system are proposals. Changes reset on reload. PDF builds and external actions are simulated. No production data, persistence or user testing. The first three concepts remain unchanged. Three independent reviewers scored seven elements and four journeys out of ten. Ratings are sample averages. Neither version is approved."}
+const $=id=>document.getElementById(id)
+const pairs={'C1 + C2':['C1','C2'],'Original + C1':['C','C1'],'Original + C2':['C','C2']}
+const views={workspace:'Workspace',signature:'New interaction',detail:'Reading',move:'Move',edit:'Edit',stats:'Stats',compact:'Smaller window',dark:'Dark'}
+let pair='C1 + C2',view='workspace',selected=0
+const source=k=>'../concepts/'+k+'/screenshots/'+(k==='C'&&view==='signature'?'workspace':view)+'.png'
+function buttons(id,map,update){
+ for(const key of Object.keys(map)){
+  const button=document.createElement('button')
+  button.textContent=id==='screens'?map[key]:key
+  button.dataset.key=key
+  button.onclick=()=>{update(key);render()}
+  $(id).append(button)
+ }
+}
+function enlarge(index){
+ selected=index
+ const k=pairs[pair][index]
+ $('big').src=source(k)
+ $('caption').textContent=content[k].name+' · '+(view==='signature'&&k==='C'?'Workspace':views[view])
+ $('big').alt=$('caption').textContent
+ if(!$('zoom').open)$('zoom').showModal()
+}
+function render(){
+ for(const [id,state] of [['pairs',pair],['screens',view]])for(const button of $(id).children)button.setAttribute('aria-pressed',button.dataset.key===state)
+ $('size').textContent=['compact','dark'].includes(view)?'1280 × 800':'1440 × 900'
+ $('gallery').replaceChildren()
+ pairs[pair].forEach((k,index)=>{
+  const article=document.createElement('article'),record=content[k]
+  article.innerHTML='<div class="label"><span>'+record.name+'</span><a class="launch" target="_blank" rel="noopener" href="../concepts/'+k+'/index.html">Open '+k+' ↗</a></div><button class="shot"><img src="'+source(k)+'" alt="Enlarge '+k+' '+views[view]+'"></button><p>'+record[view==='signature'?'try':'intro']+'</p>'
+  article.querySelector('button').onclick=()=>enlarge(index)
+  $('gallery').append(article)
+ })
+}
+buttons('pairs',pairs,k=>pair=k)
+buttons('screens',views,k=>view=k)
+$('swap').onclick=()=>enlarge(1-selected)
+$('close').onclick=()=>$('zoom').close()
+$('zoom').onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();enlarge(1-selected)}}
+for(const k of ['C1','C2']){
+ const r=content[k]
+ $('notes').innerHTML+='<article><h3>'+r.name+'</h3><p>'+r.try+'</p><p>'+r.cost+'</p><a href="../concepts/'+k+'/RATIONALE.md">Rationale</a>　<a href="../concepts/'+k+'/DESIGN.md">Design notes</a>　<a href="../concepts/'+k+'/SELF-REVIEW.md">Self-review</a></article>'
+}
+for(const [task,a,b] of content.rows)$('matrix').innerHTML+='<tr><th>'+task+'</th><td>'+a+'</td><td>'+b+'</td></tr>'
+$('limits').textContent=content.limits
+render()
+</script>
+</html>

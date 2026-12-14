@@ -144,6 +144,7 @@ func applications(n int) string {
 // move, which are skipped and which will be sent without Ready Documents (app.PlanBulk).
 type bulkMode struct {
 	app.BulkPlan
+	marked []store.Application // every row asked about, those left out too
 	status string
 	// askedY is set by enter, which does not confirm: the pop-up then says to press y.
 	askedY bool
@@ -151,7 +152,7 @@ type bulkMode struct {
 
 // newBulk builds the confirmation for moving the marked rows to status.
 func newBulk(marked []store.Application, status string) *bulkMode {
-	return &bulkMode{BulkPlan: app.PlanBulk(marked, status), status: status}
+	return &bulkMode{BulkPlan: app.PlanBulk(marked, status), marked: marked, status: status}
 }
 
 func (bm *bulkMode) Keys() [][2]string { return confirmKeys }
@@ -191,11 +192,12 @@ func (m *model) bulkDismiss() (mode, tea.Cmd) {
 	return bm, nil
 }
 
-// bulkMove is a Status picked in the Move pop-up for several marked rows. The pick is the
+// bulkMove is a Status picked in the Move pop-up for several marked rows: the ones it was
+// opened for, even one a change elsewhere has since taken out of the view. The pick is the
 // confirmation, so the rows move at once; only a move to Applied without Ready Documents
 // asks again, as it does for one row.
-func (m *model) bulkMove(status string) (mode, tea.Cmd) {
-	bm := newBulk(m.markedHere(), status)
+func (m *model) bulkMove(marked []store.Application, status string) (mode, tea.Cmd) {
+	bm := newBulk(m.asNow(marked), status)
 	if len(bm.Apps) == 0 {
 		m.toast, m.toastKind = fmt.Sprintf("Nothing to move to %s · %d marked already there or can't be", status, bm.Skipped), toastNote
 		return nil, nil
@@ -212,7 +214,7 @@ func (m *model) bulkMove(status string) (mode, tea.Cmd) {
 func (bm *bulkMode) apply(m *model) (mode, tea.Cmd) {
 	cmd, moved := m.moveMany(bm.Apps, bm.status, bm.NotReady > 0)
 	if isNotReady(m.err) && len(moved) == 0 {
-		if again := newBulk(m.markedHere(), bm.status); again.NotReady > 0 {
+		if again := newBulk(m.asNow(bm.marked), bm.status); again.NotReady > 0 {
 			m.err = nil
 			return again, nil
 		}

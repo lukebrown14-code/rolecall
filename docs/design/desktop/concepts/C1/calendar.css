@@ -1,0 +1,121 @@
+/* C1 · Weekly edition */
+:root{--paper:#fffdf6;--index:#f5f2e7;--ink:#1b201e;--acid:#ffdc32;--blue:#273fd0;--pad:clamp(20px,2.45vw,48px);--w:max(23rem,30vw);--head:4rem;--foot:2.5rem}
+.dark{--paper:#202320;--index:#191c19;--ink:#f6f4e9;--blue:#a7b5ff}
+.brand{font:bold 2.1rem var(--serif);letter-spacing:-.065em}
+.brand svg{width:1em;height:1em}
+header{height:var(--head);border-bottom:2px solid}
+header [aria-pressed=true]:after{bottom:-2px}
+header time{white-space:nowrap}
+footer{height:var(--foot)}
+body{height:100dvh;display:flex;flex-direction:column}
+header,footer,#planner{flex:none}
+main{flex:1;min-height:0;height:auto}
+aside{width:var(--w);min-width:0}
+#filters{padding:1.1rem 1.5vw .6rem}
+#sel{margin-top:.85rem}
+#asideEnd{padding:.72rem 1.5vw}
+.row{padding:.9rem 1.5vw;gap:.32rem .55rem}
+.row .title{font-size:.89rem}
+.row .meter i{width:9px}
+.row[aria-current=true]:before{border-width:6px;border-left-width:8px}
+.spread{padding-top:1.35rem}
+.lede{margin-bottom:1.35rem}
+.lede h1{font-size:3.25rem;margin:.25rem 0 .35rem}
+.lede h2{font-size:1.3rem}
+.lede .facts{margin-top:.48rem}
+.tabs{margin-bottom:1.2rem}
+.tabs button{min-height:2.85rem}
+.sub{padding-top:1rem;margin:1.4rem 0 .68rem}
+.copy{font-size:1.2rem;line-height:1.4}
+.rail>div{padding-top:.65rem;margin-bottom:1.3rem}
+.rail .doc{padding:.7rem 0}
+#planner{display:grid;grid-template-columns:var(--w) repeat(7,minmax(0,1fr));border-bottom:1px solid var(--ink)}
+#planner:empty{display:none}
+.month{display:flex;align-items:center;justify-content:space-between;gap:.4rem;padding:0 1.5vw}
+.month h2{font-size:2rem}
+.month .caps{color:var(--blue);margin-bottom:.25rem}
+.month .flex{gap:0}
+.month button{padding:.45rem}
+.month [data-do=today]{font-size:.86rem;text-decoration:underline;text-underline-offset:3px}
+.month svg{width:1.1rem}
+.month [data-do=earlier] svg{rotate:180deg}
+.day{display:flex;flex-direction:column;align-items:stretch;justify-content:start;gap:0;min-height:6.35rem;border-left:1px solid var(--line);text-align:left;padding:.8rem .9vw .5rem;overflow:hidden;font-weight:400;position:relative;align-content:start}
+.day:first-of-type{border-color:var(--ink)}
+.date{display:flex;align-items:baseline;gap:.38rem;margin-bottom:.45rem}
+.date strong{font:1.84rem/1 var(--serif);letter-spacing:-.05em}
+.date .caps{font-size:.73rem}
+.day .event{display:block;font-size:.84rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.event b{font:1em var(--mono);margin-right:.36rem}
+.day.active{background:var(--acid);color:#15181e}
+.day.active .event.chosen{font-weight:bold}
+.day.current .date{color:var(--blue)}
+.day.current.active .date{color:#1d30ac}
+.day.current .date .caps{border-bottom:2px solid}
+.day.quiet:not(:hover){color:var(--gray)}
+.day:hover,.day:focus-visible{box-shadow:inset 0 -4px var(--blue)}
+.day.active:focus-visible{outline-color:#15181e}
+.day.active:hover{box-shadow:inset 0 -4px #15181e}
+.deadline{justify-content:start;width:100%;padding:0;gap:.58rem;font-weight:400;margin-top:.25rem}
+.deadline span{font:1.75rem var(--serif);letter-spacing:-.04em}
+.deadline svg{margin-left:auto}
+.agenda .option{text-align:left;padding:.88rem .4rem;gap:1rem}
+.agenda .option strong,.agenda .option small{display:block}
+.agenda .option strong{font:1.42rem var(--serif);letter-spacing:-.025em}
+.agenda .option.currentRole{border-left:5px solid var(--acid);padding-left:.85rem}
+.agenda p{margin:1.25rem 0 0}
+.agenda .caption{font-size:.9rem;color:var(--gray)}
+.agenda .appointment{text-align:right;flex:none}
+.agenda .end{justify-content:space-between;border-top:2px solid;padding-top:1.2rem}
+.agenda .end strong{display:block;margin-bottom:.3rem}
+.agenda .primary{flex:none}
+.agenda :is(span,p,strong,small){overflow-wrap:anywhere}
+#toast{max-width:94vw}
+@media(max-width:84rem){
+:root{--head:3.65rem;--foot:2.35rem;--pad:2.1vw;--w:max(23rem,31vw)}
+.day{min-height:5.62rem;padding:.5rem .72vw}
+.date{margin-bottom:.26rem}
+.month h2{font-size:1.8rem}
+.month .flex button{padding:.35rem}
+.row{padding-block:.77rem}
+.spread{padding-top:.92rem}
+.lede h1{font-size:2.87rem;margin:.1rem 0 .22rem}
+.lede .facts{margin-top:.35rem}
+.lede{margin-bottom:1rem}
+.copy{font-size:1.14rem;line-height:1.37}
+.sub{padding-top:.79rem;margin:.85rem 0 .45rem}
+.tabs{margin-bottom:.78rem}
+.rail>div{margin-bottom:1.05rem}
+.rail .doc{padding:.58rem 0}
+}
+@media(max-width:75rem){
+#planner{grid-template-columns:repeat(7,minmax(0,1fr))}
+.month{grid-column:1/-1;border-bottom:1px solid var(--line)}
+.month .caps{display:none}
+.month h2{font-size:1.38rem}
+.day{min-height:5.5rem}
+}
+@media(max-width:57rem){
+#planner,[data-do=week]{display:none}
+aside{width:100%;height:36%}
+.row{padding-inline:1rem}
+header{white-space:nowrap}
+}
+.large .day{padding-inline:.55vw}
+.large .day .event{font-size:.78rem}
+.large .month{padding-inline:1vw}
+.large .month button{padding:.32rem}
+.large .month h2{font-size:1.65rem}
+.large .month .caps{font-size:.72rem}
+
+.month small{font-size:.77rem}
+.month .caps{margin-bottom:.05rem}
+.day.quiet.current .date strong{color:var(--blue)}
+.agenda .option:hover{color:var(--blue)}
+dialog:has(.agenda){margin:0;right:auto;bottom:auto;position:fixed;top:var(--y);left:var(--x);border-width:2px 1px 1px}
+dialog:has(.agenda)::backdrop{background:#12101a36}
+dialog:has(.agenda) .head{margin-bottom:.75rem}
+dialog:has(.agenda) form{padding:1.22rem 1.55rem 1.6rem}
+body:has(.agenda) .day[aria-expanded=true]{background:var(--blue);color:var(--paper)}
+body:has(.agenda) .day[aria-expanded=true] .date{color:inherit}
+@media(max-width:75rem){.month small{display:none}}
+@media(max-width:84rem){.month small{font-size:.75rem}.month h2{font-size:1.65rem}}

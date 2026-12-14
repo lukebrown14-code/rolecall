@@ -391,11 +391,13 @@ macOS). Feedback line: `Saved 2 PDFs → ~/Downloads`.
 
 ### External programs
 
-Every external program is started through the `process` package (ADR-0003), the only place
-that launches processes. In the UI, `runExternal` runs a command in interactive mode
-(`process.Exec`, Bubble Tea's `tea.ExecProcess`: suspend the TUI, run, resume) and then rescans
-the affected folder; it serves `$EDITOR`, the system viewer and Handoffs. A second, captured mode
-(`process.RunCaptured`) runs in the background and reports a message when done; see
+Every external program is started through the `process` package or its `process/terminal`
+subpackage (ADR-0003), the only places that launch processes. `process` imports nothing of the
+terminal UI; `terminal` holds what runs a program as a Bubble Tea command. In the UI,
+`runExternal` runs a command in interactive mode (`terminal.Exec`, Bubble Tea's
+`tea.ExecProcess`: suspend the TUI, run, resume) and then rescans the affected folder; it
+serves `$EDITOR`, the system viewer and Handoffs. A second, captured mode
+(`terminal.RunCaptured`) runs in the background and reports a message when done; see
 [Harness, Build, Fetch and Stats](#harness-build-fetch-and-stats).
 
 ### Live refresh

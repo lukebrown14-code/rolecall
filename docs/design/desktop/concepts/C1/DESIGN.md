@@ -1,0 +1,8 @@
+# C1 · Exploratory visual notes
+
+- **Grid** — A 30–31% index aligns with the month. Seven equal day columns span the reading area. Fine rules divide days and entries. Heavier lines mark the masthead, reading sections and agenda actions.
+- **Type** — Liberation Serif carries the masthead, date figures, company and reading text. Company names lead at 46–52px, body copy at 18–19px. Liberation Sans labels controls. Mono distinguishes weekdays, document counts and keyboard cues.
+- **Colour** — Warm paper #fffdf6, index #f5f2e7, ink #1b201e. Yellow #ffdc32 links the selected role and date with a notch and bold name. Cobalt #273fd0 highlights today, section, action and focus. Dark mode uses #202320 with #a7b5ff accents and retains dark text on yellow.
+- **Rhythm** — The week occupies 90–102px. Day figures align along the top. Two entries fit below, with overflow summarised as a count. A single native dialog opens under the chosen day. Long titles wrap in the dialog and detail.
+- **Density** — At 1280px tighter gaps keep all six drafts visible. Below 1200px the month spans a separate line and the action margin follows the text. At 912px and below the weekly strip drops out and the index stacks above the article. Larger text moves actions down earlier.
+- **Controls** — W targets the week, arrows cross dates and Enter opens one. Escape dismisses dialogs. Search, Track, sort and reading tabs remain local to the list. A legend separates closing dates from next steps. Native focus, textual validation, disabled build states and reversible feedback carry through. Meter hover motion respects reduced motion.
