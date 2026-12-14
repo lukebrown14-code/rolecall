@@ -79,7 +79,8 @@ func (w *Watcher) Batches() <-chan Changed { return w.batches }
 
 // loop never blocks on the reader, so a folder that appears while nobody reads is still
 // watched. What has not fitted in batches waits as the one batch next, which later changes
-// are merged into, each folder and document once, so it never outgrows the Workspace.
+// are merged into, each folder and document once, so it grows with the paths touched and
+// not with the number of changes.
 func (w *Watcher) loop() {
 	defer close(w.batches)
 	var next Changed
