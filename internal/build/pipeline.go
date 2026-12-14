@@ -5,6 +5,7 @@ package build
 // typst to a PDF, and the PDF's text is checked before anything is published.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -27,6 +29,11 @@ type Builder struct {
 	Plugin string // the Plugin folder
 	// Transport fetches the links the Documents name; nil means PublicTransport.
 	Transport http.RoundTripper
+	// Writers, when set, is the lock a Build shares with the Workspace's other writers.
+	// It holds it while it reads its inputs and again while it publishes, not while it
+	// checks links or runs pandoc and typst, and publishes nothing if an input changed
+	// in between.
+	Writers sync.Locker
 }
 
 // Options are what one Application Build can be asked to leave out.
@@ -57,6 +64,8 @@ const (
 	Invalid
 	// Malformed is a meta.yml the store cannot read.
 	Malformed
+	// Changed is an input written while the Build ran; only a Build with Writers says so.
+	Changed
 )
 
 // Failure is why a Build stopped. Message is what build.py exits with, less a tool's own
@@ -126,6 +135,73 @@ type run struct {
 	gates        Gates
 	contact      Contact
 	result       Result
+	turn         *turn
+	// inputs are the Workspace files the Build is made from, as it first found them, and
+	// paths names them in that order.
+	inputs map[string]input
+	paths  []string
+}
+
+type input struct {
+	data []byte
+	err  error
+}
+
+// turn is a Build's hold on Builder.Writers; without a lock it does nothing.
+type turn struct {
+	lock sync.Locker
+	held bool
+}
+
+func (t *turn) take() {
+	if t.lock != nil && !t.held {
+		t.lock.Lock()
+		t.held = true
+	}
+}
+
+func (t *turn) yield() {
+	if t.held {
+		t.lock.Unlock()
+		t.held = false
+	}
+}
+
+// file reads a Workspace file once, so every step of a Build sees the same bytes.
+func (r *run) file(path string) ([]byte, error) {
+	in, ok := r.inputs[path]
+	if !ok {
+		in.data, in.err = r.Store.ReadBuildFile(path)
+		r.inputs[path] = in
+		r.paths = append(r.paths, path)
+	}
+	return in.data, in.err
+}
+
+// publishTurn takes the turn to publish in. With Writers, it refuses when the call was
+// cancelled or an input no longer reads as it did.
+func (r *run) publishTurn(ctx context.Context) error {
+	if r.Writers == nil {
+		return nil
+	}
+	r.turn.take()
+	if ctx.Err() != nil {
+		return &Failure{Kind: ExternalFailed, Message: "the build was cancelled before anything was published"}
+	}
+	for _, path := range r.paths {
+		was := r.inputs[path]
+		now, err := r.Store.ReadBuildFile(path)
+		if bytes.Equal(now, was.data) && (err == nil) == (was.err == nil) {
+			continue
+		}
+		name, relErr := filepath.Rel(r.root, path)
+		if relErr != nil {
+			name = path
+		}
+		return &Failure{Kind: Changed, Message: filepath.ToSlash(name) + " changed while this was being built, so nothing was published. " +
+			"Check what it holds now, then build again if the PDF is still wanted"}
+	}
+	return nil
 }
 
 func (r *run) note(lines ...string) { r.result.Notes = append(r.result.Notes, lines...) }
@@ -140,7 +216,7 @@ func (b Builder) start() (*run, error) {
 	if b.Plugin == "" {
 		return nil, &Failure{Kind: ExternalFailed, Message: "no Plugin set: the Templates come from it. Set plugin in config.toml."}
 	}
-	r := &run{Builder: b}
+	r := &run{Builder: b, inputs: map[string]input{}}
 	var err error
 	if r.root, err = store.Absolute(b.Store.Root()); err != nil {
 		return nil, unusable(err)
@@ -148,6 +224,9 @@ func (b Builder) start() (*run, error) {
 	if r.plugin, err = store.Absolute(b.Plugin); err != nil {
 		return nil, unusable(err)
 	}
+	// The store parses workspace.json itself (Settings, ContactOmit); this records what
+	// it held, for publishTurn.
+	_, _ = r.file(filepath.Join(r.root, "workspace.json"))
 	settings, err := b.Store.Settings()
 	if err != nil {
 		return nil, unusable(err)
@@ -181,7 +260,7 @@ func gateFailed(err error) error {
 
 // lookup reads a Workspace file as Python's read_text does; ok is false when there is none.
 func (r *run) lookup(path string) (text string, ok bool, err error) {
-	b, err := r.Store.ReadBuildFile(path)
+	b, err := r.file(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", false, nil
 	}
@@ -203,10 +282,14 @@ func (r *run) read(path string) (string, error) {
 // Application builds the Resume and Cover letter of the Application in folder into its
 // out/, and moves a Lead to Draft. Nothing is published unless every Document passes.
 func (b Builder) Application(ctx context.Context, folder string, opts Options) (Result, error) {
+	held := &turn{lock: b.Writers}
+	held.take()
+	defer held.yield()
 	r, err := b.start()
 	if err != nil {
 		return Result{}, err
 	}
+	r.turn = held
 	err = r.application(ctx, folder, opts)
 	return r.result, err
 }
@@ -287,6 +370,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 			return gateFailed(err)
 		}
 	}
+	// The links and the programs take seconds, so other writers get their turn meanwhile.
+	r.turn.yield()
 	if !opts.SkipURLCheck {
 		notes, err := checkLinks(ctx, r.Transport, documents)
 		r.note(notes...)
@@ -308,6 +393,9 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		if pdfs[i], err = r.compile(ctx, d, values); err != nil {
 			return err
 		}
+	}
+	if err := r.publishTurn(ctx); err != nil {
+		return err
 	}
 	for i, d := range documents {
 		path, err := r.Store.PublishPDF(folder, d.pdfName, pdfs[i])
@@ -333,10 +421,14 @@ var cvName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 // every gate that needs no JD, and writes no meta.yml. headline overrides the Profile's
 // General one when not nil.
 func (b Builder) CV(ctx context.Context, name string, headline *string) (Result, error) {
+	held := &turn{lock: b.Writers}
+	held.take()
+	defer held.yield()
 	r, err := b.start()
 	if err != nil {
 		return Result{}, err
 	}
+	r.turn = held
 	err = r.cv(ctx, name, headline)
 	return r.result, err
 }
@@ -373,8 +465,12 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 		return gateFailed(err)
 	}
 	d := document{mdName, resumeTemplate, cvPDF(r.contact.Name(), stem), text}
+	r.turn.yield()
 	pdf, err := r.compile(ctx, d, values)
 	if err != nil {
+		return err
+	}
+	if err := r.publishTurn(ctx); err != nil {
 		return err
 	}
 	published, err := r.Store.PublishCVPDF(stem, d.pdfName, pdf)
@@ -428,7 +524,7 @@ func (r *run) template(name string) (TemplateFile, error) {
 		candidates = append(candidates, filepath.Join(r.root, name))
 	}
 	for _, candidate := range candidates {
-		own, err := r.Store.ReadBuildFile(candidate)
+		own, err := r.file(candidate)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

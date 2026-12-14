@@ -23,16 +23,26 @@ import (
 //
 // The SDK runs a session's calls in parallel, and each of these reads, decides and then
 // writes: two captures of one ad would both find no duplicate. So they take turns, with
-// apply_rules too (Tools gives them all the same writer).
+// apply_rules and the builds too (writerFor gives them all the same writer).
 type writer struct {
 	store *store.Store
 	mu    sync.Mutex
 }
 
+// writers holds the one writer of each Store, so that Tools and BuildTools, which are
+// made apart, take turns on the same lock.
+var writers sync.Map
+
+func writerFor(s *store.Store) *writer {
+	w, _ := writers.LoadOrStore(s, &writer{store: s})
+	return w.(*writer)
+}
+
 func writeTools(w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
-			"or when the ad is past the Search rules' age limit or applicant cap. Pass on any warnings to the Owner.",
+			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
+			"only when the Owner asked for this ad to be saved anyway. Pass on any warnings to the Owner.",
 			Additive, w.captureLead),
 		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
 			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+
@@ -140,14 +150,24 @@ type captureLeadInput struct {
 	PayMax         *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
 	PayUnit        string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
 	Currency       string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
+	// The two overrides are options of the call, not meta.yml keys.
+	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
+	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`
 }
+
+// The arguments of capture_lead that are not meta.yml keys.
+const (
+	argumentAllowDuplicate    = "allow_duplicate"
+	argumentIgnoreSearchRules = "ignore_search_rules"
+)
 
 type captureLeadOutput struct {
 	ID       string   `json:"id" jsonschema:"the new Application folder, relative to jobs/"`
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// fields are the meta.yml keys the client gave: all of the input but the ad's text.
+// fields are the meta.yml keys the client gave: all of the input but the ad's text and the
+// overrides.
 func (in captureLeadInput) fields() (map[string]any, error) {
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -155,7 +175,9 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 	}
 	var out map[string]any
 	err = json.Unmarshal(b, &out)
-	delete(out, argumentJD)
+	for _, argument := range []string{argumentJD, argumentAllowDuplicate, argumentIgnoreSearchRules} {
+		delete(out, argument)
+	}
 	return out, err
 }
 
@@ -179,31 +201,58 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
 		return out, e
 	}
-	if err := w.notSaved(keys, in.JDMarkdown); err != nil {
+	// overridden is the refusals the Owner asked to have set aside.
+	var overridden []string
+	same, why, err := w.savedAlready(keys, in.JDMarkdown)
+	if err != nil {
 		return out, err
+	}
+	if same != "" {
+		id := applicationID(w.store.Root(), same)
+		if !in.AllowDuplicate {
+			return out, &Error{Code: Refused, Path: same, Reason: why + ", so the ad was not saved again. Use " + id +
+				". To save it anyway, ask the Owner first, then set " + argumentAllowDuplicate}
+		}
+		overridden = append(overridden, argumentAllowDuplicate+": saved although "+id+" "+why)
 	}
 	now := time.Now()
-	if out.Warnings, err = w.ruleWarnings(keys, in.JDMarkdown, now); err != nil {
+	broken, warnings, err := w.ruleFindings(keys, in.JDMarkdown, now)
+	if err != nil {
 		return out, err
 	}
+	if len(broken) > 0 {
+		rules := strings.Join(broken, "; ")
+		if !in.IgnoreSearchRules {
+			return out, &Error{Code: Refused, Reason: "a Search rule rules it out, so it was not saved (" + rules +
+				"). To save it anyway, ask the Owner first, then set " + argumentIgnoreSearchRules}
+		}
+		overridden = append(overridden, argumentIgnoreSearchRules+": saved although a Search rule rules it out ("+rules+")")
+	}
+	out.Warnings = warnings
 	keys[keyAddedBy] = "agent"
 	folder, err := w.store.Capture(keys, in.JDMarkdown, now)
 	if err != nil {
 		return out, about(filepath.Join(w.store.Root(), "jobs", keys[keyTrack]), err)
 	}
 	out.ID = applicationID(w.store.Root(), folder)
+	if len(overridden) > 0 {
+		// Only the Owner's restore sets filter_overruled (SCHEMA.md), so the rules still apply.
+		out.Warnings = append(out.Warnings, overridden...)
+		out.Warnings = append(out.Warnings, "the Search rules may still dismiss "+out.ID+": leave it out of apply_rules unless the Owner agrees")
+	}
 	if store.IsSearchURL(keys[keyURL]) {
 		out.Warnings = append(out.Warnings, "url is a page of search results, not the ad: find the ad's own address and set it with update_application")
 	}
 	return out, nil
 }
 
-// notSaved refuses an ad that a saved Application looks like, as new-job.py does: a likely
-// duplicate (SCHEMA.md), or one captured earlier from the same aggregator listing. Either
-// address can be that listing: a client that did not follow it gives it as url.
-func (w *writer) notSaved(keys map[string]string, jd string) error {
+// savedAlready is the folder of a saved Application the ad looks like, and how, or "":
+// a likely duplicate (SCHEMA.md), or one captured earlier from the same aggregator
+// listing, as new-job.py checks. Either address can be that listing: a client that did
+// not follow it gives it as url.
+func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
 	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], jd, keys[keyURL])
-	why := "is likely the same role"
+	why = "is likely the same role"
 	for _, listing := range []string{keys[keyAggregatorURL], keys[keyURL]} {
 		if err != nil || len(same) > 0 {
 			break
@@ -212,22 +261,21 @@ func (w *writer) notSaved(keys map[string]string, jd string) error {
 		why = "was captured from the same listing"
 	}
 	if err != nil || len(same) == 0 {
-		return err
+		return "", "", err
 	}
-	id := applicationID(w.store.Root(), same[0].Folder)
-	return &Error{Code: Refused, Path: same[0].Folder, Reason: why + ", so the ad was not saved again. Use " + id}
+	return same[0].Folder, why, nil
 }
 
-// ruleWarnings refuses a Lead that search_rules rules out, with the split `meta.py create`
-// makes: past the age limit or over the applicant cap is refused, and a borderline age is
-// saved with a warning for the Owner. What the ad itself says against it (a blocker, a close
-// date gone by) is a warning too: neither script refuses on those, and the Owner decides.
-func (w *writer) ruleWarnings(keys map[string]string, jd string, now time.Time) ([]string, error) {
+// ruleFindings is what search_rules says about a Lead before it is saved, with the split
+// `meta.py create` makes: past the age limit or over the applicant cap is broken, which
+// refuses the Lead, and a borderline age is a warning for the Owner. What the ad itself
+// says against it (a blocker, a close date gone by) is a warning too: neither script
+// refuses on those, and the Owner decides.
+func (w *writer) ruleFindings(keys map[string]string, jd string, now time.Time) (broken, warnings []string, err error) {
 	findings, err := w.store.CheckCapture(compileBlockers, keys, jd, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var broken, warnings []string
 	for _, f := range findings {
 		finding := f.Reason + ": " + f.Note
 		switch {
@@ -239,10 +287,7 @@ func (w *writer) ruleWarnings(keys map[string]string, jd string, now time.Time) 
 			warnings = append(warnings, "ask the Owner whether to keep it, "+finding)
 		}
 	}
-	if len(broken) > 0 {
-		return nil, &Error{Code: Refused, Reason: "a Search rule rules it out, so it was not saved (" + strings.Join(broken, "; ") + ")"}
-	}
-	return warnings, nil
+	return broken, warnings, nil
 }
 
 // writableTrack refuses a Track whose folder, or jobs/ itself, leads somewhere else.

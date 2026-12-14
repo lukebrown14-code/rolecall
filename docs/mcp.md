@@ -46,6 +46,12 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005).
 - **Size.** A Markdown argument over 1 MiB is `invalid`.
+- **Parallel calls.** Tools that write take turns. A build takes its turn to read its inputs and
+  again to publish, so other writes go on while pandoc and typst run. If an input changed in
+  between (a Document, `jd.md`, `meta.yml` with its Status, the Profile, `workspace.json` or a
+  Workspace Template), by any program, the build publishes nothing and returns `refused`, naming
+  the file: check it, then build again. Of two builds of one Lead at once, the second is
+  `refused` this way when the first has made it a Draft.
 - **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
   anything outside it with `refused`; a skill cannot write a key it is not allowed to.
 
@@ -67,10 +73,24 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | |
 | `run_sweep` | `track?`, `source?`, `all_locations?` | candidates: title, company, url, track, signals, rule verdict | also writes `jobs/sweep-candidates.md` for the front ends |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning |
+| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`; runs the rules again first |
+
+**Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
+`capture_lead` takes two options, both `false` by default. They are options of the call, never
+`meta.yml` keys, and each overrides only its own refusal. Validation still applies.
+
+| Option | Overrides |
+|---|---|
+| `allow_duplicate` | the likely-duplicate and same-listing refusals |
+| `ignore_search_rules` | the age-limit and applicant-cap refusals |
+
+The save returns a warning naming what was overridden, with the duplicate's id or the rule. It
+does not set `filter_overruled`, which only the Owner's restore of a dismissed Application writes
+(SCHEMA.md), so the Search rules may still dismiss the Lead: `check_rules` can list it, and the
+client leaves it out of `apply_rules` unless the Owner agrees.
 
 ### Rank (assess-fit)
 
