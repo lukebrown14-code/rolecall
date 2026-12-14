@@ -163,8 +163,6 @@ Python identifier, so shared code never lives in a script with a hyphen in its n
 - `meta.py` is the meta.yml CLI and the one import other scripts use. It re-exports
   `metayaml` (the line grammar), `metaread` (reading Applications), `metawrite` (the
   validating writers) and `followup` (Follow-up due).
-- `manualsweep.py` records one run's manual Source outcomes under `jobs/manual-sweeps/`. The
-  Sweep itself is the MCP server's `run_sweep` tool, in Go.
 - `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
   ad breaks, which `meta.py create` applies.
 - `workspace` and `workspaceio` are shared by several scripts.

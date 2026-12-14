@@ -77,6 +77,8 @@ const (
 type docChip struct {
 	doc, step, file string
 	ready           bool
+	// outOfDate marks a Built step whose PDF is older than its document: it is not done.
+	outOfDate bool
 }
 
 // todo is what the step still wants, as the Docs-not-Ready prompt names it: "write the
@@ -93,13 +95,13 @@ func (c docChip) todo() string {
 // are inputs, shown on their own tabs and never counted.
 func docChips(a store.Application) []docChip {
 	chips := []docChip{
-		{docResume, stepWritten, resumeFile, a.ResumeHasText},
-		{docResume, stepBuilt, watch.PDFDocument, a.ResumeBuilt},
+		{docResume, stepWritten, resumeFile, a.ResumeHasText, false},
+		{docResume, stepBuilt, watch.PDFDocument, a.ResumeBuilt && !a.ResumeOutOfDate, a.ResumeOutOfDate},
 	}
 	if !a.ResumeOnly {
 		chips = append(chips,
-			docChip{docCoverLetter, stepWritten, coverLetterFile, a.CoverLetterHasText},
-			docChip{docCoverLetter, stepBuilt, watch.PDFDocument, a.CoverLetterBuilt})
+			docChip{docCoverLetter, stepWritten, coverLetterFile, a.CoverLetterHasText, false},
+			docChip{docCoverLetter, stepBuilt, watch.PDFDocument, a.CoverLetterBuilt && !a.CoverLetterOutOfDate, a.CoverLetterOutOfDate})
 	}
 	return chips
 }

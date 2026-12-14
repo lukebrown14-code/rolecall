@@ -21,7 +21,7 @@ const archiveDir = "_archive"
 
 // nonTrackJobsEntries are the folders directly under jobs/ that hold no Applications
 // (SCHEMA.md): the migration archive and the manual Sweep records.
-var nonTrackJobsEntries = []string{archiveDir, "manual-sweeps"}
+var nonTrackJobsEntries = []string{archiveDir, manualSweepsDir}
 
 // BrokenFolders reports the folders under jobs/ that hold no meta.yml, and, among
 // Applications not Dismissed, an empty jd.md, a fit set while jd.md is empty, a url that is

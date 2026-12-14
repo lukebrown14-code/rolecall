@@ -128,9 +128,9 @@ func rowOf(root string, a store.Application) applicationRow {
 // and Built for the Resume and, unless it is Resume only, the Cover letter (SCHEMA.md →
 // Documents state). It projects the store's already-worked-out flags; it applies no rule.
 func readySteps(a store.Application) (done, total int) {
-	steps := []bool{a.ResumeHasText, a.ResumeBuilt}
+	steps := []bool{a.ResumeHasText, a.ResumeBuilt && !a.ResumeOutOfDate}
 	if !a.ResumeOnly {
-		steps = append(steps, a.CoverLetterHasText, a.CoverLetterBuilt)
+		steps = append(steps, a.CoverLetterHasText, a.CoverLetterBuilt && !a.CoverLetterOutOfDate)
 	}
 	for _, ready := range steps {
 		if ready {
@@ -213,8 +213,9 @@ type contactOut struct {
 
 // documentState is one Document's two steps.
 type documentState struct {
-	Written bool `json:"written"`
-	Built   bool `json:"built"`
+	Written   bool `json:"written"`
+	Built     bool `json:"built"`
+	OutOfDate bool `json:"out_of_date,omitempty" jsonschema:"its PDF is older than its text, so the Built step is not done: build it again"`
 }
 
 // documentsOutput is which Documents are Written and Built, and the steps done.
@@ -312,8 +313,8 @@ func documentsOf(a store.Application) documentsOutput {
 	done, total := readySteps(a)
 	return documentsOutput{
 		State:       a.Documents,
-		Resume:      documentState{Written: a.ResumeHasText, Built: a.ResumeBuilt},
-		CoverLetter: documentState{Written: a.CoverLetterHasText, Built: a.CoverLetterBuilt},
+		Resume:      documentState{Written: a.ResumeHasText, Built: a.ResumeBuilt, OutOfDate: a.ResumeOutOfDate},
+		CoverLetter: documentState{Written: a.CoverLetterHasText, Built: a.CoverLetterBuilt, OutOfDate: a.CoverLetterOutOfDate},
 		Steps:       fmt.Sprintf("%d/%d", done, total),
 	}
 }
