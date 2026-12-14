@@ -234,6 +234,31 @@ def test_an_overruled_application_is_never_dismissed_by_a_rule(tmp_path):
     assert meta.rescan(kept).status == "Lead"
 
 
+def test_no_rule_dismisses_a_lead_saved_despite_a_refusal(tmp_path):
+    workspace = workspace_with(tmp_path, {"max_posting_age_days": 30,
+                                          "max_applicants": {"linkedin": 100}})
+    facts = {"url": "https://jobs.example.test/acme/4821", "closes": "2026-11-10",
+             "posted": "2026-09-01", "source": "linkedin", "applicants": "250"}
+    original = lead(workspace, "Acme", url=facts["url"])
+    saved = lead(workspace, "Acme")
+    meta.patch(saved, {**facts, "listing": "gone"})
+    (saved / "jd.md").write_text("Applicants must hold Australian citizenship.\n")
+    loaded = rules.load_rules(workspace)
+
+    def reasons(folder):
+        return [f.reason for app, found in rules._plan(workspace, loaded, TODAY)
+                if Path(app.folder) == folder for f in found]
+
+    assert reasons(saved) == ["closed", "pulled", "expired", "applicant_cap", "blocker", "duplicate"]
+    # As capture_lead writes it, into a new folder's meta.yml.
+    text = (saved / "meta.yml").read_text()
+    (saved / "meta.yml").write_text(
+        text.replace("status_log:\n", 'filter_overruled: "true"\nstatus_log:\n'))
+    assert reasons(saved) == [] and reasons(original) == []
+    assert rules.check(workspace, apply=True, include_drafts=True, today=TODAY) == 0
+    assert meta.rescan(saved).status == "Lead" and meta.rescan(original).status == "Lead"
+
+
 def test_blockers_in_the_ad_text_are_a_rule_too(tmp_path):
     workspace = workspace_with(tmp_path, {})
     folder = lead(workspace, "Agency")

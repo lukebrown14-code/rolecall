@@ -219,6 +219,17 @@ func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
 	}
 }
 
+// Saved in the same second, the one the Owner asked to have saved anyway came second,
+// whatever its folder is called, so the other is not its duplicate.
+func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
+	s := rulesStore(t, `{}`)
+	writeLead(t, s, "z-original", savedMeta("Hassett", ""))
+	writeLead(t, s, "a-saved-anyway", savedMeta("Hassett", "filter_overruled: true\n"))
+	if got := verdictLines(t, s); len(got) != 0 {
+		t.Fatalf("verdicts = %q, want none", got)
+	}
+}
+
 func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 	for _, c := range []struct{ name, config, key string }{
 		{"age of zero", `{"search_rules":{"max_posting_age_days":0}}`, "max_posting_age_days"},

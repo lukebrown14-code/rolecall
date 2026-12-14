@@ -211,7 +211,7 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 		{"SWE/old", "", ""},
 		{"SWE/edge", mcp.Refused, "borderline"},
 		{"SWE/drafted", mcp.Refused, "include_drafts"},
-		{"SWE/kept", mcp.Refused, "restored by the Owner"},
+		{"SWE/kept", mcp.Refused, "the Owner restored it"},
 		{"SWE/sent", mcp.Refused, "Applied"},
 		{"SWE/fresh", mcp.Refused, "no Search rule"},
 		{"SWE/broken", mcp.Malformed, "meta.yml"},
