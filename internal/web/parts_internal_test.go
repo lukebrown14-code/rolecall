@@ -108,15 +108,15 @@ func showcase(t *testing.T) map[string]string {
 		},
 		Meters: []meter{two, four},
 		Report: []reportRow{{Label: "Lead", Count: 18, Total: 18}, {Label: "Applied", Count: 5, Total: 18}, {Label: "Offer", Count: 1, Total: 180}},
-		Empty:  emptyState{Heading: "No matching applications", Text: "Try another company, title or Track.", Actions: []link{{"Clear filters", a.path("/leads")}}},
-		Error:  errorState{Heading: "Can’t read SWE / Cedar Lake", Problem: "An indented field belongs inside the status log.", File: "jobs/SWE/cedar-lake/meta.yml", Line: 4, Actions: []link{{"Try again", a.path("/leads")}}},
+		Empty:  emptyState{Heading: "No matching applications", Text: "Try another company, title or Track.", Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")}, Actions: []link{{"Clear filters", a.path("/leads")}}, Setup: &setupSummary{Missing: []string{"Plugin — set plugin in config.toml"}, Connect: mcpConnect, Docs: "https://example.test/mcp"}},
+		Error:  errorState{Heading: "Can’t read SWE / Cedar Lake", Problem: "An indented field belongs inside the status log.", File: "jobs/SWE/cedar-lake/meta.yml", Line: 4, Rescan: true, Actions: []link{{"Try again", a.path("/leads")}}},
 		Undo:   undo,
 	}
-	page("desk.html", parse("templates/desk.html"), profileScreen, desk)
+	page("desk.html", parse("templates/desk.html", "templates/empty.html"), profileScreen, desk)
 
 	part := func(name, template string, data any) {
 		w := httptest.NewRecorder()
-		draw(w, parse("templates/desk.html"), template, data)
+		draw(w, parse("templates/desk.html", "templates/empty.html"), template, data)
 		if w.Code != 200 {
 			t.Fatalf("%s: status %d: %s", name, w.Code, w.Body)
 		}
@@ -155,6 +155,9 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`aria-describedby="url-hint">`, `<textarea id="note" name="note"`,
 			`<select id="fit" name="fit" aria-invalid="true" aria-describedby="fit-error" autofocus>`,
 			`<div class="report-row">`, `<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
+			`<button type="button" class="button-primary" hx-get="/leads/add" hx-target="#dialog-body"`,
+			`<details class="setup-summary" open>`, `<summary>Set up Rolecall</summary>`, `<code>claude mcp add rolecall -- rolecall mcp</code>`,
+			`<button type="button" class="button-outline" hx-post="/rescan" hx-swap="none">Rescan</button>`,
 			`Undo last change<small>Fern &amp; Fig · Follow-up recorded</small>`,
 		},
 		"dialog": {
