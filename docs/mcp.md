@@ -97,7 +97,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
-| `check_workspace` | — | the folders that need attention: no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one |
+| `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one |
 
 **`follow_up`.** Where an Applied or Interviewing Application stands against the follow-up
 period (SCHEMA.md, Follow-up due), worked out on each call by the rules of the TUI's `⚑`
@@ -240,7 +240,7 @@ the tool, and a script is deleted once no skill calls it.
 | Stage | Tools | Replaces | Go code needed |
 |---|---|---|---|
 | 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` (the last two are deleted) | mostly exists in `internal/store` |
-| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py`, `followup.py` | rules partly in store (`search_rules.go`) |
+| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted), `followup.py` | rules partly in store (`search_rules.go`) |
 | 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |
 | — | not tools | `import_csv.py`, `migrate.py`, `sync-github.py` | become `rolecall import` / `rolecall migrate`, or stay as Owner-run scripts |

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,7 +24,12 @@ const archiveDir = "_archive"
 // (SCHEMA.md): the migration archive and the manual Sweep records.
 var nonTrackJobsEntries = []string{archiveDir, manualSweepsDir}
 
-// BrokenFolders reports the folders under jobs/ that hold no meta.yml, and, among
+// symlinkProblem is the finding for a track or Application folder that is a symlink. No
+// reader follows one (docs/mcp.md), so its Applications are never seen.
+const symlinkProblem = "symlink, not read"
+
+// BrokenFolders reports a track or Application folder that is a symlink (named, never
+// followed), the folders under jobs/ that hold no meta.yml, and, among
 // Applications not Dismissed, an empty jd.md, a fit set while jd.md is empty, a url that is
 // a page of search results, and a url another Application already has. `rolecall doctor` and
 // the check_workspace tool show it. Read-only: it writes nothing.
@@ -38,7 +44,14 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 	var found []BrokenFolder
 	addresses := map[string][]string{} // url_key -> the folders saved with it, in scan order
 	for _, track := range tracks {
-		if !track.IsDir() || isNonTrack(track.Name()) {
+		if isNonTrack(track.Name()) {
+			continue
+		}
+		if track.Type()&fs.ModeSymlink != 0 {
+			found = append(found, BrokenFolder{s.relativePath(filepath.Join(s.root, "jobs", track.Name())), symlinkProblem})
+			continue
+		}
+		if !track.IsDir() {
 			continue
 		}
 		folders, err := os.ReadDir(filepath.Join(s.root, "jobs", track.Name()))
@@ -46,10 +59,17 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 			return nil, err
 		}
 		for _, folder := range folders {
-			if !folder.IsDir() || strings.HasPrefix(folder.Name(), ".") {
+			if strings.HasPrefix(folder.Name(), ".") {
 				continue
 			}
 			dir := filepath.Join(s.root, "jobs", track.Name(), folder.Name())
+			if folder.Type()&fs.ModeSymlink != 0 {
+				found = append(found, BrokenFolder{s.relativePath(dir), symlinkProblem})
+				continue
+			}
+			if !folder.IsDir() {
+				continue
+			}
 			name := s.relativePath(dir)
 			a := s.ScanFolder(dir) // nil when the folder holds no meta.yml
 			if a == nil {

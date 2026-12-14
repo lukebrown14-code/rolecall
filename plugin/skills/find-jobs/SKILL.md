@@ -217,7 +217,8 @@ dismissing is the Owner's call, never a tidy-up.
 
 ## 6. Hand back
 
-First call `check_workspace`. It lists folders without a `meta.yml`, empty `jd.md` files,
+First call `check_workspace`. It lists symlinked folders (`symlink, not read`: Rolecall does not follow links, so move the
+folder into the Workspace), folders without a `meta.yml`, empty `jd.md` files,
 verdicts set without an ad, search-page URLs and shared URLs; report any it names.
 
 Report how many roles you saved as Leads, the top pick and why, and anything notable about the

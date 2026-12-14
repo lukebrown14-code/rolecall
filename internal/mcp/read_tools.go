@@ -434,7 +434,7 @@ type checkWorkspaceOutput struct {
 // checkWorkspace is docs/mcp.md's check_workspace: what plugin/scripts/check-jobs.py
 // reports today, read through the store's port of that check.
 func checkWorkspace(s *store.Store) Tool {
-	return NewTool("check_workspace", "Report the Application folders that need attention: no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2.", ReadOnly,
+	return NewTool("check_workspace", "Report the Application folders that need attention: a symlinked track or folder (named, not read), no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2.", ReadOnly,
 		func(_ context.Context, _ struct{}) (checkWorkspaceOutput, error) {
 			out := checkWorkspaceOutput{Findings: []workspaceFinding{}}
 			broken, err := s.BrokenFolders()
