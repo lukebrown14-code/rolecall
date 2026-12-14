@@ -20,7 +20,7 @@ import (
 // its last change of the stack, so moves never interleave and the stack is in the order
 // they were written. Undo takes whatever was written last, whichever caller wrote it. The
 // lock covers this Session only: another front end, or an Editor, can change the same
-// files, which the store's conflict check and Undo's own look at the file are for.
+// files, which the store's conflict check and each method's own look at the folder are for.
 //
 // Methods taking a store.Application want it as the caller last read it, and use it only to
 // tell whether the caller knew where the Application is. Each reads the folder again with

@@ -35,7 +35,7 @@ func (failFS) RemoveAll(p string) error                  { return os.RemoveAll(p
 func (failFS) SyncDir(string) error                      { return nil }
 
 // safetyBench is a model over a Workspace holding only Applications safe-1, safe-2… of one
-// Status, newest title first in no order that matters, opened on their screen.
+// Status, opened on their screen.
 type safetyBench struct {
 	t     *testing.T
 	root  string
