@@ -125,8 +125,16 @@
 <div class="state">
 <h2>{{.Heading}}</h2>
 <p>{{.Text}}</p>
+{{- with .Primary}}{{template "state-action" .}}{{end}}
 {{- template "state-actions" .Actions}}
+{{- with .Setup}}{{template "setup-summary" .}}{{end}}
 </div>
+{{- end}}
+
+{{- /* state-action (emptyAction): the one primary action, a link or a dialog button. */}}
+{{- define "state-action"}}
+{{- if .Get}}<button type="button" class="button-primary" hx-get="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" hx-disinherit="hx-target hx-select hx-swap hx-select-oob">{{.Label}}</button>
+{{- else}}<a class="button button-primary" href="{{.Href}}">{{.Label}}</a>{{end}}
 {{- end}}
 
 {{- /* error-state (errorState): a file rolecall could not use, and where. Never its contents. */}}
@@ -135,6 +143,7 @@
 <h2>{{.Heading}}</h2>
 <p class="error-text">{{.Problem}}</p>
 <p class="mono">{{.File}}{{if .Line}} · line {{.Line}}{{end}}</p>
+{{- if .Rescan}}{{template "rescan" "Rescan"}}{{end}}
 {{- template "state-actions" .Actions}}
 </div>
 {{- end}}

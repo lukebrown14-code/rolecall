@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
@@ -43,7 +45,14 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	server, err := web.Listen(workspace, web.WithFollowUpDays(cfg.FollowUpDays))
+	server, err := web.Listen(workspace,
+		web.WithFollowUpDays(cfg.FollowUpDays),
+		// What the first-run summary checks, when the Workspace holds no Applications.
+		web.WithSetup(doctor.Setup{
+			Workspace: workspace.Root(), Plugin: cfg.Plugin, Harness: cfg.Harness,
+			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
+			ConfigPath: config.Path(home),
+		}, nil))
 	if err != nil {
 		return err
 	}
