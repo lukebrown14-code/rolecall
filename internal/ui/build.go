@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,7 +18,7 @@ type buildState struct {
 	folder, title, status, cv string
 }
 
-// buildFinished is a captured build's outcome, delivered to the model.
+// buildFinished is a build's outcome, delivered to the model.
 type buildFinished struct {
 	folder, output, cv string
 	err                error
@@ -78,7 +79,7 @@ func (m *model) startCVBuild(cv store.CV) tea.Cmd {
 	}
 	m.capturedRun = true
 	m.building = &buildState{folder: m.store.Root(), title: cv.FileName(), cv: cv.Name}
-	return tea.Batch(m.runBuild(app.BuildCV(m.plugin, m.store.Root(), cv.Name), m.store.Root(), cv.Name), m.spinner.Tick)
+	return tea.Batch(m.runBuild(m.store.Root(), cv.Name), m.spinner.Tick)
 }
 
 // finishCVBuild rereads the Profile so the CV shows its new PDF, and reports the build:
@@ -102,15 +103,36 @@ func (m model) finishCVBuild(done buildFinished) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// build runs the Plugin's build.py on the Application in captured mode.
-func (m model) build(a store.Application) tea.Cmd {
-	return m.runBuild(app.BuildApplication(m.plugin, m.store.Root(), a.Folder), a.Folder, "")
+// BuildRunner runs one build off the model's loop and delivers its result through
+// done: of the Application in folder, or of the CV cv/<cv>.md when cv is named.
+type BuildRunner func(folder, cv string, done func(app.BuildResult) tea.Msg) tea.Cmd
+
+// WithBuildRunner injects a runner for builds.
+func WithBuildRunner(r BuildRunner) Option { return func(m *model) { m.builder = r } }
+
+// goBuild is the default BuildRunner. Bubble Tea runs the returned command on its own
+// goroutine, so the screen keeps drawing while pandoc and typst work.
+func goBuild(s *store.Store, plugin string) BuildRunner {
+	return func(folder, cv string, done func(app.BuildResult) tea.Msg) tea.Cmd {
+		return func() tea.Msg {
+			if cv != "" {
+				return done(app.BuildCV(context.Background(), s, plugin, cv))
+			}
+			return done(app.BuildApplication(context.Background(), s, plugin, folder))
+		}
+	}
 }
 
+// build builds the Application's Documents.
+func (m model) build(a store.Application) tea.Cmd { return m.runBuild(a.Folder, "") }
+
 // runBuild runs a build and delivers its outcome as buildFinished.
-func (m model) runBuild(c app.Command, folder, cv string) tea.Cmd {
-	return m.runCaptured(c, func(r CapturedResult) tea.Msg {
-		res := app.ParseBuild(r)
+func (m model) runBuild(folder, cv string) tea.Cmd {
+	runner := m.builder
+	if runner == nil {
+		runner = goBuild(m.store, m.plugin)
+	}
+	return runner(folder, cv, func(res app.BuildResult) tea.Msg {
 		return buildFinished{folder: folder, cv: cv, output: res.Output, err: res.Err}
 	})
 }

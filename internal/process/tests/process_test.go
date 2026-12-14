@@ -2,12 +2,14 @@ package tests
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
 )
@@ -130,5 +132,45 @@ func TestRunCapturedReturnsOutputAndError(t *testing.T) {
 	got := cmd().(process.CapturedResult)
 	if got.Stdout != "out\n" || got.Stderr != "err\n" || got.Err == nil {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Capture runs in the folder asked for, hands over stdin and the added environment, and
+// passes each argument as it is: no shell reads them.
+func TestCaptureRunsWithoutAShell(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := process.Capture(t.Context(), time.Minute, process.Job{
+		Name:  "/bin/sh",
+		Args:  []string{"-c", `pwd; /bin/cat; echo "$ADDED $1" >&2; exit 3`, "sh", "a b $(echo no)"},
+		Dir:   dir,
+		Stdin: "from stdin\n",
+		Env:   []string{"ADDED=extra"},
+	})
+	var exit *exec.ExitError
+	if !errors.As(got.Err, &exit) || exit.ExitCode() != 3 {
+		t.Errorf("err = %v, want exit 3", got.Err)
+	}
+	if got.Stdout != dir+"\nfrom stdin\n" || got.Stderr != "extra a b $(echo no)\n" {
+		t.Errorf("stdout %q, stderr %q", got.Stdout, got.Stderr)
+	}
+}
+
+func TestCaptureStopsOnTimeoutAndCancel(t *testing.T) {
+	// The sleep is the shell's child, which keeps the output open after the shell dies.
+	slow := process.Job{Name: "/bin/sh", Args: []string{"-c", "/bin/sleep 30; echo late"}}
+	start := time.Now()
+	if got := process.Capture(t.Context(), 100*time.Millisecond, slow); !errors.Is(got.Err, context.DeadlineExceeded) {
+		t.Errorf("timeout: err = %v", got.Err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	if got := process.Capture(ctx, time.Minute, slow); !errors.Is(got.Err, context.Canceled) {
+		t.Errorf("cancel: err = %v", got.Err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("took %s: the program was waited for", took)
 	}
 }

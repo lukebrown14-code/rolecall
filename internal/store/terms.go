@@ -35,3 +35,11 @@ const (
 	keyCompany = "company"
 	keyTrack   = "track"
 )
+
+// Optional meta.yml keys about the ad and the verdict on it (SCHEMA.md).
+const (
+	keyURL           = "url"
+	keyAggregatorURL = "aggregator_url"
+	keyCloses        = "closes"
+	keyFit           = "fit"
+)

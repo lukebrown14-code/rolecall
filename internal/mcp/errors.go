@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -47,21 +49,36 @@ func toError(err error) *Error {
 	var parse *store.ParseError
 	var tracks *store.TrackListError
 	var path *fs.PathError
+	var link *os.LinkError
+	var notReady *app.NotReadyError
+	var rules *store.RulesError
 	switch {
 	case errors.As(err, &own):
 		return own
+	case errors.Is(err, store.ErrConflict):
+		return &Error{Code: Refused, Reason: "another program kept changing meta.yml, so the change was not made. Read the Application again and retry"}
+	case errors.Is(err, store.ErrNoNewSent):
+		return &Error{Code: Refused, Reason: "this move saves no new sent/, so there is nowhere to record application_id. Move without it"}
+	case errors.Is(err, app.ErrNotDismissable):
+		return &Error{Code: Refused, Reason: "only a Lead or a Draft can be Dismissed"}
+	case errors.As(err, &notReady):
+		return &Error{Code: Refused, Reason: "the Documents are not Ready (" + notReady.Missing + "). Build them first, or pass force when the Owner says to move it anyway"}
 	case errors.As(err, &parse):
 		reason := "cannot be read"
 		if parse.Line > 0 {
 			reason = fmt.Sprintf("line %d cannot be read", parse.Line)
 		}
 		return &Error{Code: Malformed, Path: parse.Path, Reason: reason}
+	case errors.As(err, &rules):
+		return &Error{Code: Malformed, Path: rules.Path, Reason: rules.Reason} // names a key, never a value
 	case errors.As(err, &tracks):
 		return &Error{Code: Malformed, Path: tracks.Path, Reason: "the tracks list is not valid"}
 	case errors.As(err, &path) && errors.Is(err, fs.ErrNotExist):
 		return &Error{Code: NotFound, Path: path.Path, Reason: "does not exist"}
 	case errors.As(err, &path):
 		return &Error{Code: ExternalFailed, Path: path.Path, Reason: "cannot be accessed"}
+	case errors.As(err, &link):
+		return &Error{Code: ExternalFailed, Path: link.New, Reason: "cannot be written"}
 	}
 	return &Error{Code: ExternalFailed, Reason: "the tool failed; the detail is withheld because it may quote a file. Run `rolecall doctor` to check the Workspace"}
 }

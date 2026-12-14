@@ -3,12 +3,14 @@ package process
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -34,6 +36,41 @@ func RunCaptured(c *exec.Cmd, done func(CapturedResult) tea.Msg) tea.Cmd {
 		err := c.Run()
 		return done(CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err})
 	}
+}
+
+// Job is one background run with no terminal: a program, its arguments, the folder it
+// starts in, what it reads and what its environment adds to ours. The arguments reach
+// the program as they are; no shell reads them.
+type Job struct {
+	Name  string
+	Args  []string
+	Dir   string // empty means the caller's own
+	Stdin string
+	Env   []string // "KEY=value", over the inherited environment
+}
+
+// killWait bounds the wait for the output of a killed program's own children.
+const killWait = time.Second
+
+// Capture runs job to completion and captures what it printed. The program is killed
+// when ctx ends or after timeout, and Err then wraps the context's error.
+func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, job.Name, job.Args...)
+	c.Dir = job.Dir
+	c.Stdin = strings.NewReader(job.Stdin)
+	if len(job.Env) > 0 {
+		c.Env = append(os.Environ(), job.Env...)
+	}
+	c.WaitDelay = killWait
+	var stdout, stderr bytes.Buffer
+	c.Stdout, c.Stderr = &stdout, &stderr
+	err := c.Run()
+	if err != nil && ctx.Err() != nil {
+		err = fmt.Errorf("%s was stopped: %w", job.Name, ctx.Err())
+	}
+	return CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err}
 }
 
 // Output runs a program to completion and returns what it printed and its exit status.
