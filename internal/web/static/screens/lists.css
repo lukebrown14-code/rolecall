@@ -1,0 +1,87 @@
+/* The list screens' own rules. Colours come from the tokens in app.css. */
+
+/* A long queue draws only what is near the window. */
+.queue-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 5.6rem;
+}
+
+/* Today's date is the screen's second heading. */
+.queue-title-block h2 {
+  font-size: 2rem;
+  line-height: 1.16;
+}
+
+.queue-back {
+  margin-bottom: .6rem;
+}
+
+.queue-expired {
+  margin-top: .45rem;
+  border-top: 1px solid var(--gray);
+}
+
+.queue-expired > summary {
+  padding: 1rem 1.5vw;
+  font-weight: 600;
+}
+
+/* In a wide window the record pane says why the list is empty; a narrow one shows only
+   the list. */
+.queue-empty {
+  display: none;
+}
+
+.queue-foot a {
+  margin-left: auto;
+}
+
+.record-notice {
+  padding: .65rem var(--pad);
+  border-bottom: var(--rule) solid var(--line);
+}
+
+.record-date {
+  margin-top: .25rem;
+  font: 1.75rem var(--serif);
+  letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+
+.record-date small {
+  margin-left: .5rem;
+  font: var(--small) var(--sans);
+  letter-spacing: 0;
+}
+
+.record-facts {
+  margin: .65rem 0 0;
+}
+
+.record-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .4rem 0;
+  border-top: var(--rule) solid var(--line);
+}
+
+.record-facts dt {
+  color: var(--gray);
+}
+
+.record-facts dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 57rem) {
+  .queue-title-block h2 {
+    font-size: 1.4rem;
+  }
+
+  .queue-empty {
+    display: block;
+  }
+}
