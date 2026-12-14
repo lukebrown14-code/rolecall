@@ -19,6 +19,8 @@ func Tools(s *store.Store) []Tool {
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(s)...)
+	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
+	tools = append(tools, rulesTools(s)...)
 	return tools
 }
 

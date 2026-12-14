@@ -67,8 +67,8 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | |
 | `run_sweep` | `track?`, `source?`, `all_locations?` | candidates: title, company, url, track, signals, rule verdict | also writes `jobs/sweep-candidates.md` for the front ends |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id | creates the folder and its first `Lead` entry; refuses a likely duplicate or a Lead a Search rule rules out |
-| `check_rules` | `include_drafts?` | Applications a Search rule would dismiss, with reason | dry run only |
-| `apply_rules` | `ids` (from a `check_rules` result) | dismissed ids | `destructiveHint`; appends `Dismissed` with `filter_reason` |
+| `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
+| `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`; runs the rules again first |
 
 ### Rank (assess-fit)
 
@@ -87,7 +87,7 @@ server keeps no ranking of its own beyond Fit.
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
 | `build_documents` | `id` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does) |
 | `write_cv` / `build_cv` | `name`, `markdown` / `name`, `headline?` | — / PDFs | CVs, no Status |
-| `profile_drift` | `id?` | facts in Documents not found in the Profile | |
+| `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
 
 ### Status
 

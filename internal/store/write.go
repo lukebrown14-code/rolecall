@@ -24,33 +24,28 @@ func (s *Store) Patch(folder string, keys map[string]string) error {
 			if !keyPattern.MatchString(k) || k == "status_log" || k == keyContacts || k == keyNextStep {
 				return nil, fmt.Errorf("invalid scalar key %q", k)
 			}
-			value := quoteScalar(keys[k])
-			found := false
-			for i, line := range lines {
-				if strings.HasPrefix(line, k+":") {
-					// Keep the exact whitespace and inline comment after the old scalar.
-					raw := line[len(k)+1:]
-					_, suffix, _ := scalarToken(raw)
-					lines[i] = k + ": " + value + suffix
-					found = true
-					break
-				}
-			}
-			if !found {
-				i := len(lines)
-				for j, l := range lines {
-					if strings.HasPrefix(l, "status_log:") {
-						i = j
-						break
-					}
-				}
-				lines = append(lines, "")
-				copy(lines[i+1:], lines[i:])
-				lines[i] = k + ": " + value
-			}
+			lines = setScalar(lines, k, keys[k])
 		}
 		return lines, nil
 	})
+}
+
+// setScalar sets one scalar key in meta.yml's lines, keeping the exact whitespace and
+// inline comment after the old scalar; a missing key goes just before status_log.
+func setScalar(lines []string, k, v string) []string {
+	value := quoteScalar(v)
+	for i, line := range lines {
+		if strings.HasPrefix(line, k+":") {
+			_, suffix, _ := scalarToken(line[len(k)+1:])
+			lines[i] = k + ": " + value + suffix
+			return lines
+		}
+	}
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "status_log:") })
+	if i < 0 {
+		i = len(lines)
+	}
+	return slices.Insert(lines, i, k+": "+value)
 }
 
 // ErrConflict reports that meta.yml kept changing under a write, so the write gave up
@@ -157,15 +152,20 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 			// (and so when the move to it is undone).
 			lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyCloseReason+":") })
 		}
-		index, end := statusLogSpan(lines)
-		if index < 0 {
-			lines = append(lines, "status_log:")
-			index, end = len(lines)-1, len(lines)
-		}
-		lines[index] = "status_log:"
-		entry := "  - {status: " + status + ", at: " + at.UTC().Format(time.RFC3339) + "}"
-		return slices.Insert(lines, end, entry), nil
+		return appendEntry(lines, status, at), nil
 	})
+}
+
+// appendEntry adds a status_log entry at the end of the log, its time normalised to UTC.
+func appendEntry(lines []string, status string, at time.Time) []string {
+	index, end := statusLogSpan(lines)
+	if index < 0 {
+		lines = append(lines, "status_log:")
+		index, end = len(lines)-1, len(lines)
+	}
+	lines[index] = "status_log:"
+	entry := "  - {status: " + status + ", at: " + at.UTC().Format(time.RFC3339) + "}"
+	return slices.Insert(lines, end, entry)
 }
 
 // overruleFilter drops filter_reason and filter_note and sets filter_overruled: true,
