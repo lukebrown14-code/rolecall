@@ -54,9 +54,13 @@
 </div>
 {{- end}}
 
-{{- /* queue-row (queueRow): one Application in a queue, inside <ul class="queue-list">. */}}
+{{- /* queue-row (queueRow): one Application in a queue, inside <ul class="queue-list">. The
+   checkbox is the work lists' bulk selection (bulk.js); it stays out of the way until
+   Select mode. */}}
 {{- define "queue-row"}}
-<li><a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}">
+<li>
+{{- if .Pick}}<input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">{{end}}
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}">
 <strong>{{.Company}}</strong>
 <span class="queue-tag">{{if .Meter}}{{template "meter" .Meter}}{{else}}{{.Tag}}{{end}}</span>
 <span class="queue-title">{{.Title}}</span>

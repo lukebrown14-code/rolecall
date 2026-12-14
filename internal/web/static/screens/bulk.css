@@ -1,0 +1,95 @@
+/* W6: selecting several Applications on a work list (bulk.go, templates/bulk.html). The
+   design's 2rem checkbox gutter, the foot's Select all / Move / Cancel bar, and the batch
+   dialog's list of records. Colours come from the tokens in app.css. */
+
+/* The checkbox gutter. It is out of the way — display:none takes it out of the tab order
+   and the accessibility tree — until Select mode puts it in its own column. */
+.queue-pick {
+  display: none;
+  align-self: center;
+  justify-self: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: var(--selection);
+}
+
+.queue.bulk .queue-list > li:has(.queue-pick) {
+  display: grid;
+  grid-template-columns: var(--selection-gutter) minmax(0, 1fr);
+}
+
+.queue.bulk .queue-pick {
+  display: block;
+}
+
+/* The foot's two faces: what it always shows, and the selection bar. The bar replaces the
+   count, the notes and Clear filters while Select mode is on. */
+.queue.bulk .queue-foot > span,
+.queue.bulk .queue-foot > a[data-clear-filters],
+.queue.bulk .queue-foot > [data-bulk-start] {
+  display: none;
+}
+
+.queue-foot .bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+}
+
+.queue-foot .bulk-bar[hidden] {
+  display: none;
+}
+
+.queue-foot .bulk-bar [data-bulk-move] {
+  margin-inline: auto;
+  padding-block: .35rem;
+}
+
+.queue-foot .bulk-bar [data-bulk-move]:disabled {
+  opacity: .52;
+}
+
+/* A narrow window hides the queue's foot; the batch selection needs a home, so the foot
+   stays where it holds the Select control. */
+@media (max-width: 57rem) {
+  .queue-foot:has([data-bulk-start]) {
+    display: flex;
+  }
+}
+
+/* The batch dialog's list of records. */
+.bulk-list {
+  max-height: 13rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.bulk-list .bulk-pick {
+  padding: .45rem 0;
+  border-bottom: var(--rule) solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.bulk-list .bulk-status {
+  color: var(--gray);
+  font-size: var(--small);
+}
+
+.bulk-list .bulk-why {
+  display: block;
+  color: var(--gray);
+  font-size: var(--small);
+}
+
+.bulk-list .bulk-pick.skipped strong,
+.bulk-list .bulk-pick.skipped .bulk-status {
+  color: var(--gray);
+}
+
+.bulk-list .bulk-pick.skipped .bulk-why {
+  color: var(--red);
+}
