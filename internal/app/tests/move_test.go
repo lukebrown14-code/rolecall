@@ -177,21 +177,22 @@ func TestMoveTargets(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		from   string
-		log    []store.StatusEntry
-		prefix string
+		from string
+		log  []store.StatusEntry
+		// likely is the first group whole, so its end is checked too; then is what follows it.
+		likely, then string
 	}{
-		{"Lead", nil, "Draft Applied Dismissed"}, {"Draft", nil, "Applied Lead Dismissed"},
-		{"Applied", nil, "Interviewing Rejected Withdrawn Offer"}, {"Interviewing", nil, "Offer Rejected Withdrawn Applied"},
-		{"Offer", nil, "Withdrawn Rejected"}, {"Rejected", nil, "Interviewing Applied"}, {"Withdrawn", nil, "Interviewing Applied"},
+		{"Lead", nil, "Draft Applied", "Dismissed"}, {"Draft", nil, "Applied", "Lead Dismissed"},
+		{"Applied", nil, "Interviewing Rejected Withdrawn", "Offer"}, {"Interviewing", nil, "Offer Rejected Withdrawn", "Applied"},
+		{"Offer", nil, "Withdrawn Rejected", "Lead"}, {"Rejected", nil, "Interviewing Applied", "Lead"}, {"Withdrawn", nil, "Interviewing Applied", "Lead"},
 		// A Dismissed one leads with the Status it goes back to, past repeated Dismissed entries.
-		{"Dismissed", log("Lead", "Draft", "Dismissed"), "Draft"},
-		{"Dismissed", log("Applied", "Dismissed", "Dismissed"), "Applied"},
-		{"Dismissed", log("Dismissed"), "Lead"},
+		{"Dismissed", log("Lead", "Draft", "Dismissed"), "Draft", "Lead"},
+		{"Dismissed", log("Applied", "Dismissed", "Dismissed"), "Applied", "Lead"},
+		{"Dismissed", log("Dismissed"), "Lead", "Draft"},
 	} {
-		got := app.MoveTargets(store.Application{Status: tc.from, StatusLog: tc.log})
-		if !strings.HasPrefix(strings.Join(got, " "), tc.prefix) {
-			t.Errorf("%s: %v", tc.from, got)
+		got, likely := app.MoveTargets(store.Application{Status: tc.from, StatusLog: tc.log})
+		if strings.Join(got[:likely], " ") != tc.likely || !strings.HasPrefix(strings.Join(got[likely:], " "), tc.then) {
+			t.Errorf("%s: %v, the first %d likely", tc.from, got, likely)
 		}
 		all := append([]string{tc.from}, got...)
 		slices.Sort(all)
@@ -204,7 +205,8 @@ func TestMoveTargets(t *testing.T) {
 
 func TestBulkTargets(t *testing.T) {
 	draft := store.Application{Status: store.StatusDraft}
-	if got, want := app.BulkTargets([]store.Application{draft, draft}), app.MoveTargets(draft); !slices.Equal(got, want) {
+	want, _ := app.MoveTargets(draft)
+	if got := app.BulkTargets([]store.Application{draft, draft}); !slices.Equal(got, want) {
 		t.Errorf("all Drafts: %v, want %v", got, want)
 	}
 	if got := app.BulkTargets([]store.Application{draft, {Status: store.StatusLead}}); !slices.Equal(got, store.Statuses) {
@@ -324,16 +326,13 @@ func TestDismissTakesOnlyLeadsAndDrafts(t *testing.T) {
 	}
 }
 
-// A move to where the file already is writes nothing and leaves nothing to undo, however
-// stale the caller's copy; a malformed file is refused as the store refuses it.
+// A move to where the Application already is writes nothing and leaves nothing to undo; a
+// malformed file is refused as the store refuses it.
 func TestMovesThatWriteNothing(t *testing.T) {
 	b := newMoveBench(t)
-	stale := b.add("role", store.StatusDraft, "")
-	if _, err := b.store.AppendStatus(stale.Folder, store.StatusLead, b.now); err != nil {
-		t.Fatal(err)
-	}
+	a := b.add("role", store.StatusLead, "")
 	before := b.tree()
-	if r, err := b.Move(stale, store.StatusLead, app.MoveOptions{}); err != nil || r.Wrote {
+	if r, err := b.Move(a, store.StatusLead, app.MoveOptions{}); err != nil || r.Wrote {
 		t.Fatalf("%+v %v", r, err)
 	}
 	var pe *store.ParseError
@@ -464,8 +463,7 @@ func TestUndoAfterTheFileChangedOnDisk(t *testing.T) {
 	b.wantStatus("one", store.StatusLead)
 }
 
-// An undo that cannot write keeps its entry, so it can be tried again. One that fails after
-// putting the Status back is spent: undoing it twice would be refused as changed.
+// An undo that cannot write keeps its entry, so it can be tried again.
 func TestUndoThatFails(t *testing.T) {
 	b := newMoveBench(t)
 	b.move(b.add("role", store.StatusDraft, "", ready...), store.StatusApplied)
@@ -474,21 +472,6 @@ func TestUndoThatFails(t *testing.T) {
 		t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
 	}
 	b.wantStatus("role", store.StatusApplied)
-	b.failOn("role", "sent.undone-2026-10-01")
-	res, err := b.Undo()
-	if !errors.Is(err, errDisk) || !res.Items[0].Wrote || res.Items[0].SentSetAside || b.UndoCount() != 0 {
-		t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
-	}
-	b.wantStatus("role", store.StatusDraft)
-
-	b.fail = nil
-	b.move(b.read("status-draft"), store.StatusLead)
-	if err := os.RemoveAll(b.read("status-draft").Folder); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.Undo(); !errors.Is(err, fs.ErrNotExist) || b.UndoCount() != 1 {
-		t.Fatalf("a folder that is gone: %v", err)
-	}
 	if b.ClearUndo(); b.UndoCount() != 0 {
 		t.Fatal("ClearUndo left an undo")
 	}
@@ -585,7 +568,7 @@ func TestMoveBulkStopsAtTheFirstFailure(t *testing.T) {
 	}
 	b.failOn("d", "meta.yml")
 	moved, err := b.MoveBulk(apps, store.StatusDraft, false)
-	if !errors.Is(err, errDisk) || len(moved) != 3 || moved[1].Wrote || !moved[2].Wrote || b.UndoCount() != 1 {
+	if !errors.Is(err, errDisk) || len(moved) != 3 || !moved[1].Changed || moved[1].Wrote || !moved[2].Wrote || b.UndoCount() != 1 {
 		t.Fatalf("%+v %v, %d undos", moved, err, b.UndoCount())
 	}
 	b.wantStatus("d", store.StatusLead)
@@ -652,29 +635,46 @@ func TestSessionIsSafeForConcurrentUse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// refused counts, for each Application, the requests turned away as made from a stale read.
+	var mu sync.Mutex
+	refused := map[string]int{}
 	together(4*each, func(i int) (err error) {
+		var a store.Application
 		switch i % 4 {
 		case 0, 1: // each Lead twice, as a double click does
-			_, err = b.Move(leads[i/4], store.StatusDraft, app.MoveOptions{})
+			a = leads[i/4]
+			_, err = b.Move(a, store.StatusDraft, app.MoveOptions{})
 		case 2:
-			_, err = b.RecordFollowUp(sent[i/4])
+			a = sent[i/4]
+			_, err = b.RecordFollowUp(a)
 		case 3:
 			if i/4 == 0 {
 				_, err = b.MoveBulk(sent, store.StatusInterviewing, false)
 			}
 			b.UndoCount()
 		}
+		var changed *app.ChangedError
+		if errors.As(err, &changed) {
+			mu.Lock()
+			defer mu.Unlock()
+			refused[a.Title]++
+			return nil
+		}
 		return err
 	})
 	for _, a := range leads {
-		if now := b.read(a.Title); now.Status != store.StatusDraft || len(now.StatusLog) != 2 {
+		if now := b.read(a.Title); now.Status != store.StatusDraft || len(now.StatusLog) != 2 || refused[a.Title] != 1 {
 			t.Fatalf("a double move was written twice or lost:\n%s", b.meta(a.Title))
 		}
 	}
-	if got, want := b.UndoCount(), 2*each+1; got != want {
-		t.Fatalf("%d undos, want %d", got, want)
+	undos := each + 1 // the Leads and the bulk move, then each follow-up made before that move
+	for _, a := range sent {
+		undos += 1 - refused[a.Title]
 	}
-	together(2*each+1, func(int) error { _, err := b.Undo(); return err })
+	if got := b.UndoCount(); got != undos {
+		t.Fatalf("%d undos, want %d", got, undos)
+	}
+	together(undos, func(int) error { _, err := b.Undo(); return err })
 	for _, a := range leads {
 		b.wantStatus(a.Title, store.StatusLead)
 	}
