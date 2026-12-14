@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	core "github.com/lukebrown14-code/rolecall/internal/app"
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -39,8 +40,6 @@ const (
 	cfgKeyFollowUp  = "follow_up_days"
 	cfgKeyEditor    = "editor"
 	cfgKeyDownloads = "downloads"
-	cfgKeyHarness   = "harness"
-	cfgKeyPlugin    = "plugin"
 )
 
 // The row labels the design shows.
@@ -52,8 +51,6 @@ const (
 	labelWorkspace = "Workspace"
 	labelEditor    = "Editor"
 	labelDownloads = "Downloads"
-	labelHarness   = "Harness"
-	labelPlugin    = "Plugin"
 	labelAddTrack  = "+ add a Track"
 )
 
@@ -197,14 +194,6 @@ func sourceLabel(src string) string {
 		return src
 	}
 	return configFileName
-}
-
-// valueOrNotSet is a config value as its row reads, or "not set" while it is empty.
-func valueOrNotSet(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return notSet
-	}
-	return value
 }
 
 // Appearance
@@ -930,24 +919,21 @@ func (a *app) undoTracks(was []string) func() error {
 
 // This machine
 
-// machineSettings lists the Workspace path read-only, then the config.toml rows. No row
-// opens a Harness; Harness is only the program's name.
+// machineSettings lists the Workspace path read-only, then the Editor. It draws no Harness
+// or Plugin row: the approved desktop design has no Harness controls, because AI clients
+// call Rolecall over MCP. It draws no Downloads row either, until a native app can offer
+// Download all (docs/desktop-parity.md K17). Their config.toml keys and edit paths stay in
+// this file, and an existing value is left untouched by every other row's save.
 func (a *app) machineSettings(page *settingsPage) {
 	cfg, err := a.machineConfig()
 	if err != nil {
 		page.Error = a.configProblem()
 		return
 	}
-	rows := []settingRow{{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"}}
-	add := func(key, value, origin string) {
-		rows = append(rows, settingRow{Label: configLabel(key), Value: value, Origin: origin,
-			Warning: configWarning(cfg, key), Actions: []rowAction{a.editAction(a.configHref(key))}})
+	page.Rows = []settingRow{
+		{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"},
+		a.editorRow(cfg),
 	}
-	rows = append(rows, a.editorRow(cfg))
-	add(cfgKeyDownloads, cfg.Downloads, sourceLabel(cfg.DownloadsSource))
-	add(cfgKeyHarness, valueOrNotSet(cfg.Harness), sourceLabel(cfg.HarnessSource))
-	add(cfgKeyPlugin, valueOrNotSet(cfg.Plugin), sourceLabel(cfg.PluginSource))
-	page.Rows = rows
 }
 
 // editorNotOnPath is the warning for an Editor whose program cannot be found. It never
@@ -956,7 +942,9 @@ const editorNotOnPath = "not found on PATH"
 
 // editorRow is the Editor in effect and where it comes from: config.toml, $VISUAL, $EDITOR
 // or the vi default (configfile.ResolveEditor), so an Editor the Owner never set still
-// reads as what will open a file. A command that is not on PATH adds a warning.
+// reads as what will open a file. It says plainly that a terminal Editor cannot open from
+// here, and warns on the row when the Editor in effect is one. A command that is not on
+// PATH adds a warning too.
 func (a *app) editorRow(cfg configfile.Config) settingRow {
 	editor := configfile.ResolveEditor(cfg.Editor)
 	source := cfg.EditorSource
@@ -966,12 +954,18 @@ func (a *app) editorRow(cfg configfile.Config) settingRow {
 			source = configfile.SourceConfig
 		}
 	}
-	warning := configWarning(cfg, cfgKeyEditor)
-	if warning == "" && !a.editorOnPath(editor) {
-		warning = editorNotOnPath
+	row := settingRow{Label: configLabel(cfgKeyEditor), Value: editor, Origin: sourceLabel(source),
+		Detail: terminalEditorNote, Actions: []rowAction{a.editAction(a.configHref(cfgKeyEditor))}}
+	switch {
+	case configWarning(cfg, cfgKeyEditor) != "":
+		row.Warning = configWarning(cfg, cfgKeyEditor)
+	case core.TerminalEditor(editor):
+		// The note already says why on the row; no need to repeat it as a Detail.
+		row.Warning, row.Detail = terminalEditorNote, ""
+	case !a.editorOnPath(editor):
+		row.Warning = editorNotOnPath
 	}
-	return settingRow{Label: configLabel(cfgKeyEditor), Value: editor, Origin: sourceLabel(source),
-		Warning: warning, Actions: []rowAction{a.editAction(a.configHref(cfgKeyEditor))}}
+	return row
 }
 
 // configSetting is one editable config.toml row: its key, its label, the Settings group it
@@ -984,7 +978,9 @@ type configSetting struct {
 }
 
 // configSettings are the editable config.toml rows: Appearance first, then Follow-up due
-// after, then This machine's.
+// after, then This machine's. Harness and Plugin are deliberately absent (no desktop
+// controls), and Downloads is kept but drawn by no row until a native app can offer
+// Download all (docs/desktop-parity.md K17); its edit path stays reachable for then.
 var configSettings = []configSetting{
 	{Key: cfgKeyTheme, Label: labelTheme, Group: groupAppearance, Choices: []choice{
 		{Value: configfile.ThemeSystem, Label: "System"},
@@ -1003,8 +999,6 @@ var configSettings = []configSetting{
 		Hint: fmt.Sprintf("whole days, %d to %d", configfile.MinFollowUpDays, configfile.MaxFollowUpDays)},
 	{Key: cfgKeyEditor, Label: labelEditor, Group: groupMachine, Placeholder: "nvim, code --wait"},
 	{Key: cfgKeyDownloads, Label: labelDownloads, Group: groupMachine, Placeholder: "~/Downloads"},
-	{Key: cfgKeyHarness, Label: labelHarness, Group: groupMachine, Placeholder: `claude "/{skill} {dir}"`},
-	{Key: cfgKeyPlugin, Label: labelPlugin, Group: groupMachine, Placeholder: "~/rolecall/plugin"},
 }
 
 // configSettingByKey is the editable setting a config.toml key names.
@@ -1045,10 +1039,8 @@ func configText(set configSetting, cfg configfile.Config) string {
 		return cfg.Editor
 	case cfgKeyDownloads:
 		return cfg.Downloads
-	case cfgKeyHarness:
-		return cfg.Harness
 	}
-	return cfg.Plugin
+	return ""
 }
 
 // configValue is a typed value as config.toml holds it. A refused value names how to fix it
@@ -1100,10 +1092,8 @@ func configRaw(set configSetting, cfg configfile.Config) any {
 		return cfg.Editor
 	case cfgKeyDownloads:
 		return cfg.Downloads
-	case cfgKeyHarness:
-		return cfg.Harness
 	}
-	return cfg.Plugin
+	return ""
 }
 
 // configDisplay is a written config value as a message names it.

@@ -125,25 +125,27 @@ func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
 	}
 }
 
-func TestOpenInEditorRunsATerminalEditorInATerminal(t *testing.T) {
+// A terminal Editor has no route on the desktop: Open in editor says to choose a windowed
+// one and names the file, and starts nothing even when a terminal launcher is installed.
+func TestOpenInEditorSaysWhenTheEditorIsATerminalOne(t *testing.T) {
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
-	s, e := externalStart(t, root, "vim", "vim", "xdg-terminal-exec")
-	if answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"meta"}}); !strings.Contains(answer, "in your editor") {
-		t.Fatalf("the answer: %s", answer)
+	s, e := externalStart(t, root, "nano", "nano", "xdg-terminal-exec")
+	answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"fit.md"}})
+	if !strings.Contains(answer, "Choose an Editor that opens in its own window") ||
+		!strings.Contains(answer, "Terminal editors (vi, nano) cannot open from here") {
+		t.Errorf("a terminal editor is not explained:\n%s", answer)
 	}
-	if len(e.started) != 1 {
-		t.Fatalf("started %d programs, want 1", len(e.started))
+	if !strings.Contains(answer, "fit.md") {
+		t.Errorf("the answer does not name the file:\n%s", answer)
 	}
-	folder := filepath.Join(root, "jobs", "SWE", "fern")
-	want := []string{"xdg-terminal-exec", "--", "/bin/sh", "-c", `exec vim "$1"`, "rolecall-editor", filepath.Join(folder, "meta.yml")}
-	if !slices.Equal(e.started[0].Args, want) {
-		t.Errorf("terminal command %q\nwant %q", e.started[0].Args, want)
+	if len(e.started) != 0 {
+		t.Errorf("a program was started for a terminal editor: %v", commandText(e))
 	}
 }
 
 func TestOpenInEditorOpensMetaAtTheErrorsLine(t *testing.T) {
 	root := workspaceWith(t, record{"SWE/cedar", "company: Cedar Lake\n  bad: indent\n", nil})
-	s, e := externalStart(t, root, "vim", "vim", "xdg-terminal-exec")
+	s, e := externalStart(t, root, "code", "code")
 	page := s.get("/leads?app=SWE%2Fcedar", "")
 	if !strings.Contains(page, "Can’t read") || !strings.Contains(page, "Open in editor meta.yml") {
 		t.Fatalf("the unreadable record draws no editor button: %s", page)
@@ -159,21 +161,9 @@ func TestOpenInEditorOpensMetaAtTheErrorsLine(t *testing.T) {
 	if got := e.started[0].Args[len(e.started[0].Args)-1]; !strings.HasSuffix(got, "meta.yml") {
 		t.Errorf("opened %q, want meta.yml", got)
 	}
-	// The Editor is told the line, in the form a terminal editor takes (+N).
-	if !strings.Contains(strings.Join(e.started[0].Args, " "), "+2") {
+	// The Editor is told the line, in the form a windowed editor takes (path:N).
+	if !strings.Contains(strings.Join(e.started[0].Args, " "), ":2") {
 		t.Errorf("the line is not passed to the editor: %q", e.started[0].Args)
-	}
-}
-
-func TestOpenInEditorSaysWhenATerminalEditorHasNoTerminal(t *testing.T) {
-	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
-	s, e := externalStart(t, root, "nano", "nano") // no terminal program is installed
-	answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"fit.md"}})
-	if !strings.Contains(answer, "needs a terminal window") || !strings.Contains(answer, "fit.md") {
-		t.Errorf("a terminal editor with no terminal: %s", answer)
-	}
-	if len(e.started) != 0 {
-		t.Errorf("a program was started: %v", e.started)
 	}
 }
 
@@ -298,7 +288,7 @@ func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
 	t.Run("workspace.json", func(t *testing.T) {
 		root := workspaceWith(t)
 		writeFile(t, filepath.Join(root, "workspace.json"), "{\n  \"tracks\": [\n")
-		s, e := externalStart(t, root, "nano", "nano", "xdg-terminal-exec")
+		s, e := externalStart(t, root, "code", "code")
 		page := s.get("/settings", "")
 		if !strings.Contains(page, "Settings could not reload") || !strings.Contains(page, "Open in editor workspace.json") {
 			t.Fatalf("the broken workspace.json offers no editor: %s", page)

@@ -332,9 +332,15 @@ func TestSettingsThisMachineRows(t *testing.T) {
 	if !strings.Contains(page, "fixed this session") {
 		t.Error("the Workspace row is not marked read-only")
 	}
-	for _, label := range []string{"Editor", "Downloads", "Harness", "Plugin"} {
-		if !strings.Contains(page, label) {
-			t.Errorf("This machine has no %q row", label)
+	if !strings.Contains(page, "<strong>Editor</strong>") {
+		t.Error("This machine has no Editor row")
+	}
+	// The desktop Settings draw no Harness, Plugin or Downloads row: the approved design has
+	// no Harness controls (AI clients call Rolecall over MCP), and Downloads waits for a
+	// native app that can offer Download all.
+	for _, label := range []string{"Harness", "Plugin", "Downloads"} {
+		if strings.Contains(page, "<strong>"+label+"</strong>") {
+			t.Errorf("This machine still draws a %s row", label)
 		}
 	}
 	if strings.Contains(page, "Open Harness") || strings.Contains(page, "Open in Harness") {
@@ -346,6 +352,69 @@ func TestSettingsThisMachineRows(t *testing.T) {
 	}
 	if cfg := s.configText(); !strings.Contains(cfg, `editor = "hx"`) || !strings.Contains(cfg, `notes = "keep me"`) || !strings.Contains(cfg, "follow_up_days = 14") {
 		t.Errorf("the Editor write did not land or dropped another key: %s", cfg)
+	}
+}
+
+// The desktop Settings offer no Harness or Plugin control, even by a hand-typed address: a
+// value already in config.toml stays, but nothing here can change it.
+func TestSettingsHasNoHarnessOrPluginControl(t *testing.T) {
+	s := restStart(t)
+	before := s.configText()
+	for _, key := range []string{"harness", "plugin"} {
+		if out := s.post("/settings/config", url.Values{"key": {key}, "value": {"changed"}}); !strings.Contains(out, "no such setting") {
+			t.Errorf("a %s control still exists: %q", key, out)
+		}
+	}
+	if cfg := s.configText(); cfg != before {
+		t.Errorf("a refused Harness or Plugin write changed config.toml: %s", cfg)
+	}
+}
+
+// The Editor row says plainly that a terminal Editor cannot open from here, and warns on the
+// row when the Editor in effect is one.
+func TestSettingsEditorRowExplainsTerminalEditors(t *testing.T) {
+	onPath := web.WithExternal(web.External{Lookup: func(string) bool { return true }})
+	row := func(editor string) string {
+		t.Helper()
+		s := restStartWith(t, "editor = "+strconv.Quote(editor)+"\n", onPath)
+		return between(t, s.get("/settings?group=This%20machine"), "<strong>Editor</strong>", "</div>")
+	}
+	windowed := row("code")
+	if !strings.Contains(windowed, "Choose an Editor that opens in its own window. Terminal editors (vi, nano) cannot open from here.") {
+		t.Errorf("the Editor row does not explain terminal editors: %s", windowed)
+	}
+	if strings.Contains(windowed, `<small class="error-text">`) {
+		t.Errorf("a windowed Editor carries a terminal warning: %s", windowed)
+	}
+	terminal := row("nano")
+	if !strings.Contains(terminal, `<small class="error-text">Choose an Editor that opens in its own window. Terminal editors (vi, nano) cannot open from here.</small>`) {
+		t.Errorf("a terminal Editor is not warned about on its row: %s", terminal)
+	}
+}
+
+// A save of any config row leaves the hidden keys byte-identical: the desktop never rewrites
+// a harness, plugin or downloads value it does not draw.
+func TestSettingsSaveLeavesHiddenConfigKeys(t *testing.T) {
+	s := restStartWith(t, "editor = \"code\"\nharness = \"claude --print\"\nplugin = \"/opt/rolecall/plugin\"\ndownloads = \"/tmp/rolecall-downloads\"\n")
+	before := s.configText()
+	if out := s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"code --wait"}}); !strings.Contains(out, "Saved Editor") {
+		t.Fatalf("saving the Editor said %q", out)
+	}
+	after := s.configText()
+	configLine := func(text, key string) string {
+		for _, l := range strings.Split(text, "\n") {
+			if strings.HasPrefix(l, key+" = ") {
+				return l
+			}
+		}
+		return ""
+	}
+	for _, key := range []string{"harness", "plugin", "downloads", "notes"} {
+		if got, want := configLine(after, key), configLine(before, key); want == "" {
+			t.Fatalf("the fixture has no %s line", key)
+		} else if got != want {
+			t.Errorf("%s changed on a save: %q, want %q", key, got, want)
+		}
 	}
 }
 
