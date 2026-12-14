@@ -419,7 +419,7 @@ func TestProfileCVAttachRefusesUnsupported(t *testing.T) {
 	}
 }
 
-func TestProfileFileAndCVRenderedReadOnly(t *testing.T) {
+func TestProfileFileHasNoSectionEditorAndCVIsReadOnly(t *testing.T) {
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"profile/projects.md": "# Projects\n\n## One\n\nbody\n",
 		"cv/general.md":       "# Sam\n\n## Summary\n\nbody\n",
@@ -427,7 +427,7 @@ func TestProfileFileAndCVRenderedReadOnly(t *testing.T) {
 	s := startLists(t, root)
 	file := s.get("/profile?file=projects.md", "")
 	if !strings.Contains(file, "profile/projects.md") || strings.Contains(file, `hx-get="`+s.base+`/profile/section`) {
-		t.Errorf("an other Profile file is not read-only: %s", file)
+		t.Errorf("an other Profile file offers the section editor: %s", file)
 	}
 	cv := s.get("/profile?cv=general", "")
 	if !strings.Contains(cv, "cv/general.md") || strings.Contains(cv, `hx-get="`+s.base+`/profile/section`) {

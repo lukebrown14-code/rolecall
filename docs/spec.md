@@ -961,6 +961,13 @@ prose, so the 1.x edit form covers the Contact only.
 - Refresh: re-read on entering the screen, after `$EDITOR` closes, and on `r`. `profile/` is
   not watched.
 - The Contact table is a file contract: see `SCHEMA.md`.
+- Desktop app only: each of `projects.md`, `writing-preferences.md` and `phrasing-bank.md` has an
+  Edit button (Create while the file is missing) that opens the whole file in a dialog's text box,
+  with Save, Cancel and a `Discard changes?` question when it was edited. A save is refused, with
+  the text kept and the file named, when the file changed since it was opened, is a symlink or
+  mixes line endings; otherwise it is written byte for byte, keeping one copy of what it replaced
+  in `profile/.previous/`, and Undo puts the exact bytes back unless the file changed since. No
+  other Profile file, no CV and no document is written from here.
 
 ### Settings screen
 
