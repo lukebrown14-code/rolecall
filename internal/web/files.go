@@ -152,10 +152,11 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 			}
 			return s
 		}
-		link := fileLink{Name: held.Name, Download: a.dialogHref("/files/download", id, "kind", kindAttached, "document", document),
-			Open: a.openHref(id, editKindDocument, "", document, 0)}
+		link := fileLink{Name: held.Name, Download: a.dialogHref("/files/download", id, "kind", kindAttached, "document", document)}
 		if readable(held.Name) {
+			// Only a text file is worth opening in the Owner's Editor; a PDF is not.
 			link.Read = a.dialogHref("/files/read", id, "document", document)
+			link.Open = a.openHref(id, editKindDocument, "", document, 0)
 		}
 		s.Attached, s.Remove = &link, a.dialogHref("/files/remove", id, "document", document, "was", held.Version())
 		return s
@@ -178,8 +179,7 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 		if problem == "" && strings.TrimSpace(string(text)) == "" {
 			continue
 		}
-		v.Pages = append(v.Pages, fileLink{Name: name, Read: a.dialogHref("/files/read", id, "name", name),
-			Open: a.openHref(id, editKindPage, name, "", 0)})
+		v.Pages = append(v.Pages, fileLink{Name: name, Read: a.dialogHref("/files/read", id, "name", name)})
 	}
 	return v
 }
