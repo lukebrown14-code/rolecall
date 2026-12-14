@@ -185,13 +185,14 @@ func settingsGroupNamed(name string) string {
 	return settingsGroups[0]
 }
 
-// directory is the group links, the current one marked.
+// directory is the group links, the current one marked, then Help: its own page under
+// Settings (help.go), not a group of workspace.json or config.toml.
 func (a *app) directory(current string) []settingsGroup {
 	out := make([]settingsGroup, len(settingsGroups))
 	for i, name := range settingsGroups {
 		out[i] = settingsGroup{Name: name, Href: a.path("/settings") + "?group=" + url.QueryEscape(name), Current: name == current}
 	}
-	return out
+	return append(out, settingsGroup{Name: helpGroup, Href: a.path(helpPath), Current: current == helpGroup})
 }
 
 // settingsRailFor names the file a group is kept in and what it is for.

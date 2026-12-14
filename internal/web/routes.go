@@ -162,6 +162,11 @@ func (a *app) routes() http.Handler {
 	r.get("/settings/config", a.configHandler(settingsT))
 	r.post("/settings/config", a.saveConfig(settingsT))
 	r.post("/undo", a.undo(partsT))
+
+	// Help (W14): the Settings frame's own page, reached from its directory.
+	helpT := a.parse("templates/desk.html", "templates/help.html")
+	a.helpRoutes(r, helpT)
+
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	return mux
 }
