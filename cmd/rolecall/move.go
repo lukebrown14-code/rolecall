@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -134,7 +135,7 @@ func resolveFolder(workspace, value string) (string, error) {
 	return "", fmt.Errorf("%q matches more than one folder (%s); give a path", value, strings.Join(found, ", "))
 }
 
-// moveApplication is the TUI's move through store.Move: append the Status, and on Applied
+// moveApplication is the TUI's move, through app.Session: append the Status, and on Applied
 // freeze sent/. A not-Ready Application is refused Applied unless force, as the TUI asks.
 func moveApplication(s *store.Store, folder, status string, at time.Time, force bool, applicationID string, out io.Writer) error {
 	a, err := s.Rescan(folder)
@@ -151,10 +152,12 @@ func moveApplication(s *store.Store, folder, status string, at time.Time, force 
 	if rel, err := filepath.Rel(s.Root(), folder); err == nil && !strings.HasPrefix(rel, "..") {
 		name = filepath.ToSlash(rel)
 	}
-	if status == store.StatusApplied && a.Status != status && a.Documents != store.DocsReady && !force {
-		return fmt.Errorf("%s is not Ready (%s); build its PDFs first, or pass --force to mark it Applied anyway", name, notReadyReason(*a))
+	session := app.NewSession(s, func() time.Time { return at })
+	r, err := session.Move(*a, status, app.MoveOptions{Force: force, ApplicationID: applicationID})
+	var notReady *app.NotReadyError
+	if errors.As(err, &notReady) {
+		return fmt.Errorf("%s is not Ready (%s); build its PDFs first, or pass --force to mark it Applied anyway", name, notReady.Missing)
 	}
-	r, err := s.MoveWithID(folder, status, at, applicationID)
 	if err != nil {
 		// store.Move undoes its own half: nothing was appended, no sent/ was left.
 		return fmt.Errorf("%s not moved: %w", name, err)
@@ -171,16 +174,4 @@ func moveApplication(s *store.Store, folder, status string, at time.Time, force 
 	}
 	_, err = fmt.Fprintln(out, line)
 	return err
-}
-
-// notReadyReason names the PDFs a not-Ready Application still lacks.
-func notReadyReason(a store.Application) string {
-	var missing []string
-	if !a.ResumeBuilt {
-		missing = append(missing, "Resume PDF")
-	}
-	if !a.CoverLetterBuilt && !a.ResumeOnly {
-		missing = append(missing, "Cover Letter PDF")
-	}
-	return strings.Join(missing, " and ") + " not built"
 }

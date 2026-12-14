@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"time"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -32,29 +30,27 @@ func (m model) followUpQuiet(a store.Application) string {
 // recordFollowUp is l: today becomes the Application's followed_up day, with u to take it
 // back. A second l the same day changes nothing and says so.
 func (m *model) recordFollowUp(a store.Application) tea.Cmd {
-	today := store.Today(m.now()).Format(time.DateOnly)
-	if a.FollowedUp == today {
-		m.toast, m.toastKind = "Follow-up already recorded today · "+moveName(a), toastNote
-		return nil
-	}
-	if err := m.store.SetFollowedUp(a.Folder, today); err != nil {
+	recorded, err := m.session.RecordFollowUp(a)
+	if err != nil {
 		m.err = err
 		return nil
 	}
+	if !recorded {
+		m.toast, m.toastKind = "Follow-up already recorded today · "+moveName(a), toastNote
+		return nil
+	}
 	m.reload(a.Folder, a.Folder)
-	m.undo = append(m.undo, undoMove{folder: a.Folder, followUp: true, followedUp: a.FollowedUp})
 	next := store.Today(m.now()).AddDate(0, 0, m.followUpDays)
 	m.toast, m.toastHint = "Followed up · "+moveName(a)+" · next due "+shortDate(next, m.now()), undoHint
 	return m.startFlash(a.Folder)
 }
 
-// undoFollowUp puts back the followed_up day an l replaced, or removes the key it added.
-func (m *model) undoFollowUp(a store.Application, was string) tea.Cmd {
-	if err := m.store.SetFollowedUp(a.Folder, was); err != nil {
+// undoneFollowUp says a recorded follow-up was taken back, or why it was not.
+func (m *model) undoneFollowUp(a store.Application, err error) tea.Cmd {
+	if err != nil {
 		m.err = err
 		return nil
 	}
-	m.undo = m.undo[:len(m.undo)-1]
 	m.reload(a.Folder, a.Folder)
 	m.toast, m.toastKind = "Undone · follow-up not recorded · "+moveName(a), toastUndo
 	return m.startFlash(a.Folder)

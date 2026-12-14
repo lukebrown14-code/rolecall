@@ -213,7 +213,8 @@ func (cm *confirmMode) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 	}
 	switch k.String() {
 	case "y":
-		return nil, m.move(cm.app, cm.status, false)
+		cmd, _ := m.move(cm.app, cm.status)
+		return nil, cmd
 	case "n", "esc":
 		return nil, nil
 	case "enter":

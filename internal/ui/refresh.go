@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
@@ -63,7 +64,7 @@ func (m *model) syncMove() {
 		return
 	}
 	mv.app = a
-	mv.options = MoveOptions(a.Status, statusBeforeDismissed(a.StatusLog))
+	mv.options = app.MoveTargets(a)
 	mv.sel = min(mv.sel, len(mv.options)-1)
 }
 

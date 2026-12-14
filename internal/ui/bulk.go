@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -140,32 +141,17 @@ func applications(n int) string {
 }
 
 // bulkMode asks before moving every marked Application to one Status. It names how many
-// move, which are skipped and which will be sent without Ready Documents.
+// move, which are skipped and which will be sent without Ready Documents (app.PlanBulk).
 type bulkMode struct {
-	apps    []store.Application // those that will move
-	status  string
-	skipped int // marked rows that do not apply (already there, or malformed, or not a Lead or Draft)
-	notRdy  int // moving to Applied without Ready Documents
+	app.BulkPlan
+	status string
 	// askedY is set by enter, which does not confirm: the pop-up then says to press y.
 	askedY bool
 }
 
-// newBulk builds the confirmation for moving the marked rows to status. Rows already at the
-// Status, malformed rows and, for Dismissed, anything past Draft are left out.
-func (m model) newBulk(marked []store.Application, status string) *bulkMode {
-	bm := &bulkMode{status: status}
-	for _, a := range marked {
-		switch {
-		case a.Malformed != nil, a.Status == status, status == store.StatusDismissed && !a.Unsent():
-			bm.skipped++
-		default:
-			bm.apps = append(bm.apps, a)
-			if status == store.StatusApplied && a.Documents != store.DocsReady {
-				bm.notRdy++
-			}
-		}
-	}
-	return bm
+// newBulk builds the confirmation for moving the marked rows to status.
+func newBulk(marked []store.Application, status string) *bulkMode {
+	return &bulkMode{BulkPlan: app.PlanBulk(marked, status), status: status}
 }
 
 func (bm *bulkMode) Keys() [][2]string { return confirmKeys }
@@ -192,14 +178,15 @@ func (bm *bulkMode) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 // confirmation; several ask first, naming the count.
 func (m *model) bulkDismiss() (mode, tea.Cmd) {
 	marked := m.markedHere()
-	bm := m.newBulk(marked, store.StatusDismissed)
-	if len(bm.apps) == 0 {
+	bm := newBulk(marked, store.StatusDismissed)
+	if len(bm.Apps) == 0 {
 		m.toast, m.toastKind = "x: none of the marked can be dismissed (only Leads and Drafts) · m to move", toastNote
 		return nil, nil
 	}
 	if len(marked) == 1 {
 		m.marks = nil
-		return nil, m.move(bm.apps[0], store.StatusDismissed, false)
+		cmd, _ := m.dismiss(bm.Apps[0])
+		return nil, cmd
 	}
 	return bm, nil
 }
@@ -208,12 +195,12 @@ func (m *model) bulkDismiss() (mode, tea.Cmd) {
 // confirmation, so the rows move at once; only a move to Applied without Ready Documents
 // asks again, as it does for one row.
 func (m *model) bulkMove(status string) (mode, tea.Cmd) {
-	bm := m.newBulk(m.markedHere(), status)
-	if len(bm.apps) == 0 {
-		m.toast, m.toastKind = fmt.Sprintf("Nothing to move to %s · %d marked already there or can't be", status, bm.skipped), toastNote
+	bm := newBulk(m.markedHere(), status)
+	if len(bm.Apps) == 0 {
+		m.toast, m.toastKind = fmt.Sprintf("Nothing to move to %s · %d marked already there or can't be", status, bm.Skipped), toastNote
 		return nil, nil
 	}
-	if bm.notRdy > 0 {
+	if bm.NotReady > 0 {
 		return bm, nil
 	}
 	return bm.apply(m)
@@ -221,11 +208,11 @@ func (m *model) bulkMove(status string) (mode, tea.Cmd) {
 
 // apply moves the confirmed rows and, for Rejected or Withdrawn, asks one reason for all.
 func (bm *bulkMode) apply(m *model) (mode, tea.Cmd) {
-	cmd, moved := m.moveMany(bm.apps, bm.status)
-	if bm.skipped > 0 && len(moved) > 0 && m.err == nil {
-		m.toast += fmt.Sprintf(" · %d left out", bm.skipped)
+	cmd, moved := m.moveMany(bm.Apps, bm.status)
+	if bm.Skipped > 0 && len(moved) > 0 && m.err == nil {
+		m.toast += fmt.Sprintf(" · %d left out", bm.Skipped)
 	}
-	if (bm.status == store.StatusRejected || bm.status == store.StatusWithdrawn) && len(moved) > 0 && m.err == nil {
+	if endedStatus(bm.status) && len(moved) > 0 && m.err == nil {
 		// One reason for every Application that ended; skip or esc leaves them as moved.
 		return m.closeReasonPopup(moved, bm.status), cmd
 	}
@@ -233,59 +220,42 @@ func (bm *bulkMode) apply(m *model) (mode, tea.Cmd) {
 }
 
 // moveMany moves each Application to status, as one action: the toast counts them and one u
-// puts every one back. It returns those that moved. It stops at the first failure, which stays on the feedback line, and
-// what moved before it stays one undoable group.
+// puts every one back. It returns those that moved. It stops at the first failure, which
+// stays on the feedback line, and what moved before it stays one undoable group.
 func (m *model) moveMany(apps []store.Application, status string) (tea.Cmd, []store.Application) {
-	start := len(m.undo)
-	// Write every move first, then reload the written folders once: a reload per row
-	// makes a Sweep's worth of rows slow in a large Workspace.
-	var written []store.Application
-	var results []store.MoveResult
-	var failed error
-	for _, a := range apps {
-		// A move to Applied was asked for once, for all of them: no per-row prompt.
-		r, err := m.writeMove(a, status, false)
-		if err != nil {
-			failed = err
-			break
-		}
-		written, results = append(written, a), append(results, r)
-	}
-	if len(written) > 0 {
-		folders := make([]string, len(written))
-		for i, a := range written {
-			folders[i] = a.Folder
+	// A move to Applied was asked for once, for all of them: no per-row prompt. Every move is
+	// written first, then the written folders reload once: a reload per row makes a Sweep's
+	// worth of rows slow in a large Workspace.
+	reached, err := m.session.MoveBulk(apps, status, true)
+	if len(reached) > 0 {
+		folders := make([]string, len(reached))
+		for i, r := range reached {
+			folders[i] = r.App.Folder
 		}
 		m.reload(folders[len(folders)-1], folders...)
 	}
-	if failed != nil {
-		m.err = failed // the first failure stays on the feedback line
+	if err != nil {
+		m.err = err // the first failure stays on the feedback line
 	}
 	var cmds []tea.Cmd
-	done, kept := 0, 0
+	kept := 0
 	var moved []store.Application
-	for i, a := range written {
-		if results[i].KeptSent {
+	for _, r := range reached {
+		if r.KeptSent {
 			kept++
 		}
-		cmd := m.moved(a, status, false, results[i])
-		if len(m.undo) > start+done { // moved (not "already there")
-			done++
-			moved = append(moved, a)
+		cmds = append(cmds, m.moved(r.App, status, r.MoveResult))
+		if r.Wrote { // moved (not "already there")
+			moved = append(moved, r.App)
 		}
-		cmds = append(cmds, cmd)
-	}
-	if done > 1 {
-		group := append([]undoMove(nil), m.undo[start:]...)
-		m.undo = append(m.undo[:start], undoMove{batch: group})
 	}
 	m.marks = nil
-	if done > 0 {
+	if len(moved) > 0 {
 		verb := "Moved to " + status
 		if status == store.StatusDismissed {
 			verb = "Dismissed"
 		}
-		m.toast, m.toastHint, m.movedTo, m.toastKind, m.follow = fmt.Sprintf("%s · %s", verb, applications(done)), undoHint, status, toastPlain, ""
+		m.toast, m.toastHint, m.movedTo, m.toastKind, m.follow = fmt.Sprintf("%s · %s", verb, applications(len(moved))), undoHint, status, toastPlain, ""
 		if kept > 0 {
 			m.toast += fmt.Sprintf(" · %d kept an earlier sent copy", kept)
 		}
@@ -293,40 +263,53 @@ func (m *model) moveMany(apps []store.Application, status string) (tea.Cmd, []st
 	return tea.Batch(cmds...), moved
 }
 
-// undoBatch puts every move of a bulk action back, newest first, and says how many.
-func (m *model) undoBatch(group []undoMove) tea.Cmd {
-	m.undo = m.undo[:len(m.undo)-1]
-	m.undo = append(m.undo, group...)
+// undoneBulk says what undoing a bulk move did, and how many it put back. The rows reload
+// once, after every undo, rather than once per Application.
+func (m *model) undoneBulk(res app.UndoResult, err error) tea.Cmd {
 	var cmds []tea.Cmd
-	back := 0
-	// The rows reload once, after the last undo, rather than once per Application: until
-	// then each undo's own toast reads rows not yet reloaded, so the batch's toast below
-	// replaces them all, and an error puts back the toast the last undo would have shown.
-	flush := m.deferReloads()
-	var last *undoMove
-	for i := range group {
-		u := group[len(group)-1-i] // undoLast takes them newest first
-		cmds = append(cmds, m.undoLast())
-		if m.err != nil {
+	var folders []string
+	var last *app.Undone // the last one put back
+	back, keep := 0, ""
+	for i, u := range res.Items {
+		failed := err != nil && i == len(res.Items)-1
+		if failed && !u.Wrote {
 			break
 		}
+		folders, keep = append(folders, u.Folder), u.Folder
+		if u.FilterRestored || u.CloseReasonRestored || u.SentSetAside {
+			keep = m.cursorFolder()
+		}
+		m.toastKind = toastNote
+		if u.Wrote {
+			m.toastKind = toastUndo
+			cmds = append(cmds, m.startFlash(u.Folder))
+			if !failed {
+				back, last = back+1, &u
+			}
+		}
+	}
+	if len(folders) > 0 {
+		m.reload(keep, folders...)
+	}
+	if err != nil {
+		if _, ok := m.application(res.Items[len(res.Items)-1].Folder); ok {
+			m.err = err
+			if last != nil {
+				a, _ := m.application(last.Folder)
+				m.toast, m.toastHint = m.undoToast(a, *last), ""
+				m.offerFollow(a.Folder)
+			}
+			return tea.Batch(cmds...)
+		}
+		// A folder that is gone, and its row with it, is no error on screen. It and the moves
+		// not reached are counted as the one before them was.
 		if m.toastKind == toastUndo {
-			back++
-			last = &u
+			back += res.Bulk - len(res.Items) + 1
 		}
 	}
-	flush()
-	if m.err != nil && last != nil {
-		if a, ok := m.application(last.folder); ok {
-			m.toast, m.toastHint = m.undoToast(a, *last), ""
-			m.offerFollow(a.Folder)
-		}
-	}
-	if m.err == nil {
-		m.toast, m.toastKind, m.toastHint, m.follow = fmt.Sprintf("Undone · %s moved back", applications(back)), toastUndo, "", ""
-		if back < len(group) {
-			m.toast += fmt.Sprintf(" · %d changed since", len(group)-back)
-		}
+	m.toast, m.toastKind, m.toastHint, m.follow = fmt.Sprintf("Undone · %s moved back", applications(back)), toastUndo, "", ""
+	if back < res.Bulk {
+		m.toast += fmt.Sprintf(" · %d changed since", res.Bulk-back)
 	}
 	return tea.Batch(cmds...)
 }
@@ -347,27 +330,4 @@ func bulkSubject(apps []store.Application) (title, now string) {
 		parts[i] = fmt.Sprintf("%s %d", s, count[s])
 	}
 	return applications(len(apps)) + " marked", strings.Join(parts, " · ")
-}
-
-// bulkOptions are the Statuses the Move pop-up offers for several rows: those some marked
-// row is not already at, in the Status order. With one Status among them it is that Status's
-// usual order.
-func bulkOptions(apps []store.Application) []string {
-	same := true
-	for _, a := range apps {
-		same = same && a.Status == apps[0].Status
-	}
-	if same {
-		return MoveOptions(apps[0].Status, statusBeforeDismissed(apps[0].StatusLog))
-	}
-	var out []string
-	for _, s := range store.Statuses {
-		for _, a := range apps {
-			if a.Status != s {
-				out = append(out, s)
-				break
-			}
-		}
-	}
-	return out
 }

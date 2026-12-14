@@ -61,3 +61,17 @@ func TestHelpSaysUndoLastsThisSession(t *testing.T) {
 		}
 	}
 }
+
+// Undoing the restore of a Filtered Application from Leads › Dismissed takes the cursor to
+// where its row would be as a plain Dismissed one, though it ends on Filtered.
+func TestUndoOfAFilteredRestoreKeepsTheDismissedCursor(t *testing.T) {
+	m := driveStart(t, fixtureCopy(t, nil), fixtureClock, 120, 36)
+	m = driveModel(t, m, "1", "right", "right", "ml", "left", "G")
+	if view := chipped(m.View().Content); !strings.Contains(lineWith(view, "▌"), "Engineer #1") {
+		t.Fatalf("not on the last Dismissed row:\n%s", view)
+	}
+	view := chipped(driveModel(t, m, "u").View().Content)
+	if !strings.Contains(view, "on Leads › Filtered") || !strings.Contains(lineWith(view, "▌"), "docs-dismissed") {
+		t.Fatalf("the cursor moved elsewhere:\n%s", view)
+	}
+}

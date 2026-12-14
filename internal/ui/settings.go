@@ -382,7 +382,7 @@ func (sp *settingsPopup) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 // and Settings follow. Skipped files keep the pop-up open to report them.
 func (m *model) renameTrack(p *settings.Popup, r settings.RenameTrack) mode {
 	res, err := m.store.RenameTrack(r.Old, r.New)
-	m.undo = nil // a rename is not a move: u must not reach back across it
+	m.session.ClearUndo() // a rename is not a move: u must not reach back across it
 	m.rescanAll()
 	*m = m.loadSettings()
 	if err != nil {

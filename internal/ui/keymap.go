@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
-	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // keyBackspace is the named key the search input and command palette edit with.
@@ -198,12 +198,12 @@ var listActions = []listAction{
 			switch marked := m.markedHere(); {
 			case len(marked) > 1:
 				// Marked rows move together: the pop-up names the count, and the pick moves them.
-				m.overlay = &moveMode{app: marked[0], options: bulkOptions(marked), bulk: marked}
+				m.overlay = &moveMode{app: marked[0], options: app.BulkTargets(marked), bulk: marked}
 				return nil
 			case len(marked) == 1:
 				// One marked row moves as a plain m on it would.
 				a := marked[0]
-				m.overlay = &moveMode{app: a, options: MoveOptions(a.Status, statusBeforeDismissed(a.StatusLog))}
+				m.overlay = &moveMode{app: a, options: app.MoveTargets(a)}
 				return nil
 			}
 			a, ok := m.current()
@@ -214,7 +214,7 @@ var listActions = []listAction{
 				return nil
 			}
 			if ok {
-				m.overlay = &moveMode{app: a, options: MoveOptions(a.Status, statusBeforeDismissed(a.StatusLog))}
+				m.overlay = &moveMode{app: a, options: app.MoveTargets(a)}
 			}
 			return nil
 		},
@@ -226,7 +226,7 @@ var listActions = []listAction{
 		group: groupAction, prio: fixed(prioCore), alwaysInHelp: true,
 		// Undo acts on the last move, not the row under the cursor, so it stays listed on a
 		// malformed row too.
-		listed:  func(m model) bool { return len(m.undo) > 0 },
+		listed:  func(m model) bool { return m.session.UndoCount() > 0 },
 		enabled: always,
 		run:     func(m *model, _ string) tea.Cmd { return m.undoLast() },
 	},
@@ -252,7 +252,8 @@ var listActions = []listAction{
 			case m.detail != nil:
 				return m.dismissFromDetail(a)
 			}
-			return m.move(a, store.StatusDismissed, false)
+			cmd, _ := m.dismiss(a)
+			return cmd
 		},
 	},
 	{
