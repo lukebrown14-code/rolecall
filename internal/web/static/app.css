@@ -1732,3 +1732,12 @@ input:is([type="radio"], [type="checkbox"]) {
   color: inherit;
   white-space: nowrap;
 }
+
+/* Settings rows line up. The last column was `auto`, so each row sized it to its own
+   buttons and slid its value column with it. A fixed track gives every row of a group the
+   same columns; the narrow window keeps its two-column layout above. */
+@media (min-width: 57.01rem) {
+  .fact {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 14rem);
+  }
+}

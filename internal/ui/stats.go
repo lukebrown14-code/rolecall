@@ -427,7 +427,7 @@ func (m model) statsNow(p pal, w int) []string {
 
 // statsFunnel is the funnel: one bar per Status in its colour and glyph, counts
 // right-aligned, and beside each rung after the first how it relates to the previous rung
-// (see funnelNote). Lead and Draft are optional starts, so where a rung holds
+// (see reporting.FunnelNote). Lead and Draft are optional starts, so where a rung holds
 // Applications that skipped the one before, a caption says a bar can outgrow the one
 // above. Then Closed (Rejected and Withdrawn) and, on its own line, Dismissed, muted.
 // funnelCaption says what the funnel counts: every Application that ever reached a
@@ -440,7 +440,7 @@ func (m model) statsFunnel(p pal, r reporting.StatsReport, w, cells int) []strin
 	for i, step := range r.Funnel {
 		most = max(most, step.Count)
 		if i > 0 {
-			notes[i] = funnelNote(step, r.Funnel[i-1].Status, i == 1)
+			notes[i] = reporting.FunnelNote(step, r.Funnel[i-1].Status, i == 1)
 			if step.Skipped > 0 {
 				caption = funnelCaption + ". Any Status can be a start, so a bar can outgrow the one above"
 			}
@@ -493,40 +493,6 @@ func (m model) statsFunnel(p pal, r reporting.StatsReport, w, cells int) []strin
 		}
 	}
 	return lines
-}
-
-// funnelNote explains a rung against the previous one. Where every Application on the
-// rung came through the previous one, it is the share of that rung: "29% of Applied".
-// Lead and Draft are optional starts, so a rung can hold Applications that never were on
-// the one before; a share of the previous rung would then read as a drop beside a full
-// bar ("0% of Lead" beside 2), so it says how they arrived, as counts: on the rung after
-// the first, "2 from Leads · 1 started at Draft"; later, "3 via Draft · 8 never a Draft", or
-// "11 never a Draft" when none came through. Never a drop-off, which a rising
-// ever-reached count makes a lie, and nothing when the previous rung is empty.
-func funnelNote(step reporting.FunnelStep, prev string, second bool) string {
-	switch {
-	case step.Skipped == 0 && step.ConversionOK:
-		return fmt.Sprintf("%d%% of %s", step.Conversion, prev)
-	case step.Skipped == 0:
-		return ""
-	case second && step.Through == 0:
-		return fmt.Sprintf("%d started at %s", step.Skipped, step.Status)
-	case second:
-		return fmt.Sprintf("%d from %s · %d started at %s", step.Through, statusPlural(prev), step.Skipped, step.Status)
-	case step.Through == 0:
-		return fmt.Sprintf("%d never a %s", step.Skipped, prev)
-	default:
-		return fmt.Sprintf("%d via %s · %d never a %s", step.Through, prev, step.Skipped, prev)
-	}
-}
-
-// statusPlural is a Status as a group of Applications: Leads and Drafts read as nouns,
-// the later Statuses as states ("came from Applied").
-func statusPlural(status string) string {
-	if status == store.StatusLead || status == store.StatusDraft {
-		return status + "s"
-	}
-	return status
 }
 
 // statsResponse is the Response rate on the funnel's bar, then the Applications left out

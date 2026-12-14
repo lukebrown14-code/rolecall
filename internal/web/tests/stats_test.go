@@ -138,15 +138,30 @@ func statsOnTrack(apps []store.Application, track string) []store.Application {
 // The funnel: every rung's ever-reached count beside how many are there now.
 func statsCheckFunnel(t *testing.T, page string, want reporting.StatsReport) {
 	t.Helper()
-	rows := statsMatches(page, `(?s)<div class="rung">\s*<b>([^<]+)</b>.*?<strong class="rung-count">(\d+)</strong>\s*<span class="rung-now">(\d+) now</span>`)
+	rows := statsMatches(page, `(?s)<div class="rung">\s*<b>([^<]+)</b>.*?<strong class="rung-count">(\d+)</strong>\s*<span class="rung-now">(\d+) now</span>(?:\s*<small class="rung-note">([^<]*)</small>)?`)
 	if len(rows) != len(want.Funnel) {
 		t.Fatalf("the page draws %d rungs, reporting has %d", len(rows), len(want.Funnel))
 	}
+	noted := 0
 	for i, m := range rows {
 		step := want.Funnel[i]
 		if m[1] != step.Status || statsInt(t, m[2]) != step.Count || statsInt(t, m[3]) != step.Current {
 			t.Errorf("rung %d is %s %s ever, %s now; reporting says %s %d ever, %d now", i, m[1], m[2], m[3], step.Status, step.Count, step.Current)
 		}
+		// The note beside a rung is the one the terminal app draws (reporting.FunnelNote).
+		wantNote := ""
+		if i > 0 {
+			wantNote = reporting.FunnelNote(step, want.Funnel[i-1].Status, i == 1)
+		}
+		if m[4] != wantNote {
+			t.Errorf("rung %s note = %q, want %q", step.Status, m[4], wantNote)
+		}
+		if wantNote != "" {
+			noted++
+		}
+	}
+	if noted == 0 && want.Counted > 0 {
+		t.Error("no rung carries a note")
 	}
 }
 

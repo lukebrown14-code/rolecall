@@ -38,7 +38,7 @@
 <div class="stats-col">
 <section class="stats-block">
 <div class="stats-head"><h2>Ever reached</h2></div>
-<p class="stats-caption">Ever reached each Status. “Now” is how many are at it today, so a rung is never below it.</p>
+<p class="stats-caption">Ever reached each Status. “Now” is how many are at it today, so a rung is never below it.{{if .Data.FunnelSkips}} Any Status can be a start, so a bar can outgrow the one above.{{end}}</p>
 <div class="funnel">
 {{- range .Data.Funnel}}
 <div class="rung">
@@ -46,6 +46,7 @@
 <span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
 <strong class="rung-count">{{.Ever}}</strong>
 <span class="rung-now">{{.Now}} now</span>
+{{- with .Note}}<small class="rung-note">{{.}}</small>{{end}}
 </div>
 {{- end}}
 </div>

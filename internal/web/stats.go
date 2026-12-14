@@ -69,13 +69,27 @@ type statsView struct {
 	Unreadable string
 }
 
+// FunnelSkips reports a rung that holds Applications which skipped the one above it, so
+// a bar can outgrow the bar above it and the caption says that any Status can be a start.
+func (v statsView) FunnelSkips() bool {
+	for i, step := range v.Report.Funnel {
+		if i > 0 && step.Skipped > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // statsRung is one rung of the ever-reached funnel: the Status, how many Applications ever
 // reached it, how many are at it now, and the strip's segments. Every rung shares one
 // denominator (the busiest rung), as DESIGN.md's "Reports" asks, so the rungs compare.
 type statsRung struct {
-	Status   string
-	Ever     int
-	Now      int
+	Status string
+	Ever   int
+	Now    int
+	// Note says how the rung relates to the one above (reporting.FunnelNote), "" for the
+	// first rung and where there is nothing true to say.
+	Note     string
 	Segments []bool
 }
 
@@ -260,6 +274,9 @@ func statsFunnel(report reporting.StatsReport) []statsRung {
 			Ever:     step.Count,
 			Now:      step.Current,
 			Segments: reportRow{Count: step.Count, Total: most}.Segments(),
+		}
+		if i > 0 {
+			rungs[i].Note = reporting.FunnelNote(step, report.Funnel[i-1].Status, i == 1)
 		}
 	}
 	return rungs
