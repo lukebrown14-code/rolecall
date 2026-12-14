@@ -420,16 +420,7 @@ func (v FormAnswers) contactChanges(saved []store.Contact) *[]store.Contact {
 	if len(saved) > 0 {
 		was = saved[0]
 	}
-	c := was
-	c.Name, c.Role = v.ContactName, v.ContactRole
-	if v.ContactReach != c.Reach() {
-		c.Email, c.URL = "", ""
-		if isReachLink(v.ContactReach) {
-			c.URL = v.ContactReach
-		} else {
-			c.Email = v.ContactReach
-		}
-	}
+	c := editedContact(was, v.ContactName, v.ContactRole, v.ContactReach)
 	if c == was {
 		return nil
 	}
@@ -441,6 +432,22 @@ func (v FormAnswers) contactChanges(saved []store.Contact) *[]store.Contact {
 		list = append(list, saved[1:]...)
 	}
 	return &list
+}
+
+// editedContact is was with the name, role and address a form holds. The address is
+// replaced only when it was changed, so a contact with both an email and a link keeps both.
+func editedContact(was store.Contact, name, role, reach string) store.Contact {
+	c := was
+	c.Name, c.Role = name, role
+	if reach != c.Reach() {
+		c.Email, c.URL = "", ""
+		if isReachLink(reach) {
+			c.URL = reach
+		} else {
+			c.Email = reach
+		}
+	}
+	return c
 }
 
 // Empty reports that the patch changes nothing.
