@@ -43,21 +43,22 @@ func writeTools(w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
 			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
-			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner.",
+			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
+			textLimits+" jd_markdown takes at most "+markdownLimit+".",
 			Additive, w.captureLead),
 		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
-			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+
+			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+textLimits+" "+
 			"Write the salary_* keys only with what the Owner says they gave this employer.",
 			Idempotent, w.updateApplication),
 		writeTool(w, "update_jd", "Replace the ad's text, jd.md, and say how complete it is, such as when the full ad is found for a blurb. "+
-			"The Fit is left as it is; the result says when there is one to assess again.",
+			"The Fit is left as it is; the result says when there is one to assess again. At most "+markdownLimit+".",
 			Idempotent, w.updateJD),
-		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty.",
+		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty. The reasoning takes at most "+markdownLimit+".",
 			Idempotent, w.setFit),
-		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+".",
+		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+". At most "+markdownLimit+".",
 			Idempotent, w.writeDocument),
 		writeTool(w, "move_application", "Move an Application to another Status. Only when the Owner asks for it in this session. "+
-			"Moving to Applied also saves a copy of what was sent, and is refused while the Documents are not Ready. Only a Lead or a Draft can be Dismissed.",
+			"Moving to Applied also saves a copy of what was sent, and is refused while the Documents are not Ready. Only a Lead or a Draft that was never sent can be Dismissed.",
 			Destructive, w.moveApplication),
 	}
 }
@@ -386,8 +387,7 @@ type setFitOutput struct {
 	Fit string `json:"fit"`
 }
 
-// setFit is docs/mcp.md's set_fit. The reasoning is saved first, so a failure between the
-// two writes never leaves a verdict with no reasons.
+// setFit is docs/mcp.md's set_fit.
 func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	var out setFitOutput
 	fit := choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
@@ -401,10 +401,10 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if !a.JDHasText {
 		return out, &Error{Code: Refused, Path: filepath.Join(a.Folder, applicationFiles["jd"]), Reason: "is empty, so there is no ad to judge"}
 	}
-	if err := w.saveMarkdown(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
+	if _, err := w.documentPath(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
 		return out, err
 	}
-	if err := w.store.Patch(a.Folder, map[string]string{keyFit: in.Fit}); err != nil {
+	if err := w.store.ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit); err != nil {
 		return out, about(a.Folder, err)
 	}
 	return setFitOutput{ID: in.ID, Fit: in.Fit}, nil
@@ -435,27 +435,31 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	if err != nil {
 		return out, err
 	}
-	if err := w.saveMarkdown(a, in.Kind, "markdown", in.Markdown); err != nil {
+	path, err := w.documentPath(a, in.Kind, "markdown", in.Markdown)
+	if err != nil {
 		return out, err
+	}
+	if err := w.store.WriteDocument(a.Folder, applicationFiles[in.Kind], markdownBytes(in.Markdown)); err != nil {
+		return out, about(path, err)
 	}
 	return writeDocumentOutput{ID: in.ID, Kind: in.Kind}, nil
 }
 
-// saveMarkdown replaces one of applicationFiles with text, the client's argument called
-// argument.
-func (w *writer) saveMarkdown(a store.Application, file, argument, text string) error {
+// documentPath is where one of applicationFiles is, when it may be replaced with text, the
+// client's argument called argument.
+func (w *writer) documentPath(a store.Application, file, argument, text string) (string, error) {
 	if e := allowedMarkdown(argument, text); e != nil {
-		return e
+		return "", e
 	}
 	path := filepath.Join(a.Folder, applicationFiles[file])
 	if e := ownPath(w.store.Root(), path, 0); e != nil {
-		return e
+		return "", e
 	}
-	if err := w.store.WriteDocument(a.Folder, applicationFiles[file], []byte(strings.TrimRight(text, "\n")+"\n")); err != nil {
-		return about(path, err)
-	}
-	return nil
+	return path, nil
 }
+
+// markdownBytes is a client's Markdown as a file holds it: with one newline at the end.
+func markdownBytes(text string) []byte { return []byte(strings.TrimRight(text, "\n") + "\n") }
 
 type moveApplicationInput struct {
 	ID            string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
@@ -463,6 +467,9 @@ type moveApplicationInput struct {
 	ApplicationID string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
 	Force         bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
 }
+
+// reasonEverSent refuses to dismiss a Lead or Draft whose status_log says otherwise.
+const reasonEverSent = "was sent before, by its status_log, so it is not dismissed here. The Owner can dismiss it in Rolecall"
 
 type moveApplicationOutput struct {
 	ID     string `json:"id"`
@@ -474,7 +481,7 @@ type moveApplicationOutput struct {
 }
 
 // moveApplication is docs/mcp.md's move_application: `rolecall move`, except that only a
-// Lead or a Draft can be Dismissed. There is no undo tool, so like that command each call
+// Lead or a Draft that was never sent can be Dismissed. There is no undo tool, so like that command each call
 // is an app.Session of its own.
 func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput, error) {
 	var out moveApplicationOutput
@@ -482,6 +489,9 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 		return out, &Error{Code: Invalid, Reason: fmt.Sprintf("status %q is not a Status: %s", in.Status, strings.Join(store.Statuses, ", "))}
 	}
 	reference, _ := readText(in.ApplicationID)
+	if e := allowedLength("application_id", reference, sweep.MaxField); e != nil {
+		return out, e
+	}
 	if reference != "" && in.Status != store.StatusApplied {
 		return out, &Error{Code: Invalid, Reason: "application_id is recorded only on a move to Applied"}
 	}
@@ -495,6 +505,10 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	session := app.NewSession(w.store, nil)
 	var moved store.MoveResult
 	if in.Status == store.StatusDismissed {
+		// Moving a sent Application back to Lead first does not make it unsent.
+		if a.Unsent() && a.EverSent() {
+			return out, &Error{Code: Refused, Path: a.Folder, Reason: reasonEverSent}
+		}
 		moved, err = session.Dismiss(a)
 	} else {
 		moved, err = session.Move(a, in.Status, app.MoveOptions{Force: in.Force, ApplicationID: reference})

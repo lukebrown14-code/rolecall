@@ -11,7 +11,7 @@ import (
 )
 
 // sentFiles are the Application files frozen into sent/ when it is first created.
-var sentFiles = []string{resumeFile, coverLetterFile, jdFile, "fit.md", gapsFile, "answers.md"}
+var sentFiles = []string{resumeFile, coverLetterFile, jdFile, fitFile, gapsFile, "answers.md"}
 
 // sentStagingPrefix names the folder sent/ is built in before it is renamed into place.
 // One left behind by a crash is never read and may be deleted.
