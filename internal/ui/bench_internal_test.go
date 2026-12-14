@@ -10,7 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // Benchmarks for the costs that grow with the Workspace: a frame, a keypress, a watcher
