@@ -13,6 +13,16 @@
 {{- end}}
 {{- end}}
 
+{{- /* record-primary (recordView): the primary action of the record's Status, under the main
+   date. It reads a tab or opens a dialog; the follow-up and Draft's "I've applied" are
+   drawn where they are (move-dialog.html, "record-slots"). */}}
+{{define "record-primary"}}
+{{- with .Detail}}{{with .Primary}}
+{{- if .Tab}}<button type="button" class="button-primary button-wide" id="{{.ID}}" hx-get="{{.Tab}}" hx-target="#record-body" hx-select="#record-body" hx-swap="outerHTML" hx-push-url="true">{{.Label}}</button>
+{{- else}}<button type="button" class="button-primary button-wide" id="{{.ID}}" hx-get="{{.Dialog}}" hx-target="#dialog-body" aria-haspopup="dialog">{{.Label}}</button>{{end}}
+{{- end}}{{end}}
+{{- end}}
+
 {{define "record-date"}}
 {{- if and .Detail .Detail.Agenda}}
 <button type="button" class="record-date deadline" id="agenda" hx-get="{{.Detail.Agenda}}" hx-target="#dialog-body" aria-haspopup="dialog" title="See everything on this day"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}{{template "icon-move"}}</button>

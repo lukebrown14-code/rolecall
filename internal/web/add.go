@@ -53,7 +53,8 @@ const (
 )
 
 // addKeys are the Add form's internal/app fields, the keys its answers are read by.
-var addKeys = []core.FieldKey{core.KeyURL, core.KeyTitle, core.KeyCompany, core.KeyTrack, core.KeyCloses, core.KeyFit}
+var addKeys = []core.FieldKey{core.KeyURL, core.KeyTitle, core.KeyCompany, core.KeyTrack, core.KeyCloses, core.KeyFit,
+	core.KeyLocation, core.KeyWorkArrangement, core.KeyResumeOnly}
 
 // addView is what templates/add.html draws: the form, and what the last fetch or save said.
 type addView struct {
@@ -61,7 +62,8 @@ type addView struct {
 	Nonce, From   string
 	URL           addText
 	Top           []field   // Company and Role title
-	Role          []addPart // Track, Fit and Closing date, in the design's order
+	Role          []addPart // Track, Fit, Closing date, Location and Work arrangement, in the design's order
+	ResumeOnly    addCheck
 	Ad            field
 	AdOpen        bool
 	FetchErr      string
@@ -83,6 +85,12 @@ type addText struct {
 	// EchoHref is where the typed date is read back from; Echoed is what it said for the
 	// value drawn. Both empty for a field with no echo.
 	EchoHref, Echoed string
+}
+
+// addCheck is a tick box: Resume only, whose unticked state the browser sends as nothing.
+type addCheck struct {
+	ID, Name, Label string
+	Checked         bool
 }
 
 // addPart is one control of the role fieldset: a field, a text input or a select, never
@@ -140,7 +148,7 @@ func (a *app) addRoutes(r router) {
 // saving it writes; this only draws them, filling empty fields from the fetch.
 func (a *app) buildAddView(in addInput, nonce, from string) addView {
 	tracks, _ := a.workspace.Tracks()
-	fields := core.AddFields(tracks, a.clock)
+	fields := core.DesktopAddFields(tracks, a.clock)
 	if in.typed != nil {
 		for i := range fields {
 			if v, ok := in.typed[fields[i].Key]; ok {
@@ -157,7 +165,9 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 	view := addView{
 		Action: a.path(addPath), Fetch: a.path(addFetchPath), Nonce: nonce, From: from,
 		URL: url, Top: []field{company, title},
-		Role:    a.roleParts(fields, in.errs),
+		Role: a.roleParts(fields, in.errs),
+		ResumeOnly: addCheck{ID: addFieldPrefix + string(core.KeyResumeOnly), Name: string(core.KeyResumeOnly),
+			Label: core.LabelResumeOnly, Checked: fieldByKey(fields, core.KeyResumeOnly).Value == "true"},
 		Ad:      field{ID: addFieldPrefix + adField, Name: adField, Label: "Job description", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the job ad here"},
 		AdOpen:  strings.TrimSpace(in.ad) != "",
 		Signals: in.signals, Warning: in.warning,
@@ -173,7 +183,7 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 }
 
 // roleParts are the role fieldset's controls in the design's order (DESIGN.md's Add):
-// Track, Fit and the closing date.
+// Track, Fit, the closing date, Location and Work arrangement.
 func (a *app) roleParts(fields []core.Field, errs map[core.FieldKey]string) []addPart {
 	var parts []addPart
 	track := fieldByKey(fields, core.KeyTrack)
@@ -192,6 +202,10 @@ func (a *app) roleParts(fields []core.Field, errs map[core.FieldKey]string) []ad
 		closes.Echoed = closesField.Echo(closesField.Value)
 	}
 	parts = append(parts, addPart{Text: &closes})
+	where := addWebField(fieldByKey(fields, core.KeyLocation), errs[core.KeyLocation])
+	parts = append(parts, addPart{Field: &where})
+	how := addWebSelect(fieldByKey(fields, core.KeyWorkArrangement), errs[core.KeyWorkArrangement])
+	parts = append(parts, addPart{Select: &how})
 	return parts
 }
 
@@ -256,12 +270,25 @@ func addWebSelect(f core.Field, errMsg string) selectBox {
 		Options: options, Selected: f.Value, Error: errMsg}
 }
 
+// addValue reads one answer of the posted form. A tick box left unticked sends nothing, which
+// is Resume only being "false".
+func addValue(r *http.Request) func(core.FieldKey) string {
+	return func(k core.FieldKey) string {
+		v := r.FormValue(string(k))
+		if k == core.KeyResumeOnly && v != "true" {
+			return "false"
+		}
+		return v
+	}
+}
+
 // addTypedValues is every Add field's answer, trimmed of nothing: what the Owner typed is
 // kept exactly, so a refused form loses nothing.
 func addTypedValues(r *http.Request) map[core.FieldKey]string {
 	values := make(map[core.FieldKey]string, len(addKeys))
+	value := addValue(r)
 	for _, k := range addKeys {
-		values[k] = r.FormValue(string(k))
+		values[k] = value(k)
 	}
 	return values
 }
@@ -337,7 +364,7 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	ad := r.FormValue(adField)
 	nonce, from := r.FormValue(addNonce), r.FormValue(addFrom)
 	fields := a.addFieldsFrom(typed)
-	value := func(k core.FieldKey) string { return r.FormValue(string(k)) }
+	value := addValue(r)
 	if errs := addFieldErrors(fields, value); len(errs) > 0 {
 		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: errs, dialog: firstError(fields, errs)}, nonce, from))
 		return
@@ -369,6 +396,13 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	// The folder exists now, so a jd.md failure is said in the feedback rather than
 	// retried, which would make a second Lead.
 	message := "Added Lead · " + addDisplay(create)
+	if answers.ResumeOnly == "true" {
+		// resume_only is not a key a new folder starts with (store.CreateFields), so it is
+		// set on the folder just made, like jd.md below.
+		if err := a.workspace.Patch(folder, map[string]string{string(core.KeyResumeOnly): "true"}); err != nil {
+			message += " · but Resume only could not be saved"
+		}
+	}
 	if strings.TrimSpace(ad) != "" {
 		if err := a.workspace.WriteDocument(folder, "jd.md", []byte(strings.TrimSpace(ad)+"\n")); err != nil {
 			message += " · but its ad could not be saved"
@@ -397,7 +431,7 @@ func (a *app) createLead(create store.CreateFields) (string, error) {
 // addFieldsFrom is internal/app's Add fields with the request's typed values over them.
 func (a *app) addFieldsFrom(typed map[core.FieldKey]string) []core.Field {
 	tracks, _ := a.workspace.Tracks()
-	fields := core.AddFields(tracks, a.clock)
+	fields := core.DesktopAddFields(tracks, a.clock)
 	for i := range fields {
 		if v, ok := typed[fields[i].Key]; ok {
 			fields[i].Value = v

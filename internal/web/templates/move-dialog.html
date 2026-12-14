@@ -4,6 +4,7 @@
 {{- /* record-timing (recordView): the follow-up, under the dates that ask for it. The POSTs
    here and below answer out of band, so they swap nothing. */}}
 {{define "record-timing"}}
+{{- template "record-primary" .}}
 {{- if .CanFollowUp}}
 <form class="record-follow-up" hx-post="{{path "/move/followed-up"}}" hx-swap="none" hx-disabled-elt="find button">
 <input type="hidden" name="app" value="{{.ID}}">

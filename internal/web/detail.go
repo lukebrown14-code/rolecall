@@ -102,9 +102,48 @@ type detailView struct {
 	// shows no Markdown file (Overview, Activity).
 	Open *editorButton
 
+	// Primary is the one filled button the design puts under the record's main date, for the
+	// Status it is in; nil where the Status has none that needs no AI client.
+	Primary *railPrimary
+
 	Submitted *submittedView
 	Files     filesView
 	People    []personView
+}
+
+// railPrimary is the rail's primary action. It goes to a reading tab (Tab) or opens a dialog
+// (Dialog); the template draws whichever is set.
+type railPrimary struct {
+	ID, Label   string
+	Tab, Dialog string
+}
+
+// primaryOf is the design's primary action for r (design/approved: primaryAction), as far as
+// the Desktop app can take it. A Draft's "I've applied" sits with its files and a due
+// follow-up's button with the timing (move-dialog.html), so neither is here. "Prepare for
+// interview" is left out: what it shows is written by the AI client, not by Rolecall.
+func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpDue bool) *railPrimary {
+	switch r.Status {
+	case store.StatusLead:
+		if d.Tabs.Current == tabJD || d.Tabs.Current == tabFit {
+			return &railPrimary{ID: "record-start-draft", Label: "Start draft →", Dialog: a.dialogHref("/move", id, fieldTo, store.StatusDraft)}
+		}
+		return &railPrimary{ID: "record-review", Label: "Review opportunity →", Tab: d.To[tabJD]}
+	case store.StatusApplied, store.StatusOffer:
+		if followUpDue {
+			return nil
+		}
+		label := "Add next step"
+		if r.NextStep != nil && r.NextStep.At != "" {
+			label = "Edit next step"
+		}
+		return &railPrimary{ID: "record-next-step", Label: label, Dialog: a.dialogHref(editPath, id, paramFocus, string(core.KeyNextAt))}
+	case store.StatusRejected, store.StatusWithdrawn:
+		return &railPrimary{ID: "record-change-status", Label: "Change status", Dialog: a.dialogHref("/move", id)}
+	case store.StatusDismissed:
+		return &railPrimary{ID: "record-restore", Label: "Restore lead", Dialog: a.dialogHref("/move", id)}
+	}
+	return nil
 }
 
 // gotoLink is a link from one reading tab to another.
@@ -211,6 +250,8 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	case tabActivity:
 		d.History = history
 	}
+
+	d.Primary = a.primaryOf(r, d, id, timingOf(r, env).Heading == followUpDue)
 
 	sent := a.sentCopy(r)
 	d.Submitted = a.submitted(r, id, sent, env)

@@ -245,7 +245,9 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 		if f.Echo != nil {
 			out.Echo, out.Echoed = a.path(editWhenPath), f.Echo(out.Value)
 		}
-		if f.Key == core.KeyTrack && out.Value != "" {
+		// A Track the form opened with, or a value a refusal sends back, stays in its select, so
+		// what was typed is shown rather than dropped for the first choice.
+		if out.Value != "" && len(out.Options) > 0 && (f.Key == core.KeyTrack || out.Error != "") {
 			out.Options = withChoice(out.Options, out.Value)
 		}
 		inMore := out.Error != "" || out.Focus

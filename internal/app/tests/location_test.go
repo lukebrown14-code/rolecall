@@ -19,7 +19,7 @@ func TestDesktopFormsDeclareLocationAndWorkArrangement(t *testing.T) {
 		}
 	}
 	add := app.DesktopAddFields(tracks, fieldClock)
-	if got := fieldLayout(add)[len(add)-2:]; !reflect.DeepEqual(got, []string{"location/Location/", "work_arrangement/Work arrangement/"}) {
+	if got := fieldLayout(add)[len(add)-3:]; !reflect.DeepEqual(got, []string{"location/Location/", "work_arrangement/Work arrangement/", "resume_only/Resume only/"}) {
 		t.Errorf("Add ends with %q", got)
 	}
 	saved := store.Application{Track: "SWE", AdFacts: store.AdFacts{Location: "Melbourne, VIC", WorkArrangement: store.WorkHybrid}}
