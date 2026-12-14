@@ -49,6 +49,7 @@ type config struct {
 	keepAlive    time.Duration
 	followUpDays int
 	now          func() time.Time
+	machine      *Machine
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -65,6 +66,11 @@ func WithFollowUpDays(days int) Option { return func(c *config) { c.followUpDays
 // WithClock fixes the clock a page is drawn for, in the Owner's time zone. Tests use it;
 // production leaves it nil for time.Now.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
+
+// WithMachine names this computer's config.toml and how to read it, so Settings can show
+// and change it and the running server picks up follow_up_days as it stands now, without a
+// restart. serve passes config.Path(home); tests pass their own config dir.
+func WithMachine(m Machine) Option { return func(c *config) { c.machine = &m } }
 
 // Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
 // refresh, and serves it. Serve starts answering.
@@ -83,7 +89,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
-		followUpDays: cfg.followUpDays, now: cfg.now}
+		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine}
 	a.undoLog = newUndoHolder(a.path)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }

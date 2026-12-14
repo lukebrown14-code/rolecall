@@ -105,7 +105,8 @@ set it, and `h` opens Settings › This machine on the Harness row.
 
 Machine settings live in `~/.config/rolecall/config.toml`: `workspace`, `editor`,
 `follow_up_days`, `downloads`, `plugin`, `harness`, `ascii`, `inherit_terminal`, `compact_rows`
-(list rows on a single line at wide sizes; `z` toggles it). Screen `6`
+(list rows on a single line at wide sizes; `z` toggles it), `theme` and `text_size` (the desktop
+app's colour scheme and base type size). Screen `6`
 shows each value and where it came from; select This machine and press `e` to edit the file.
 Workspace settings (Tracks, Search area, Search rules, Sources) live in `workspace.json` and
 are edited on the same screen. **Rules** sets the age limit for postings, the applicant cap per
