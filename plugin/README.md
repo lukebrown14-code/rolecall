@@ -1,11 +1,20 @@
 # Rolecall plugin
 
-The skills and scripts a coding harness loads to work a Rolecall Workspace. The skills that
-work on one Application use the `rolecall mcp` server's tools ([docs/mcp.md](../docs/mcp.md)),
-so the Harness [connects that server](../docs/harnesses.md#connect-the-mcp-server) too;
-`import-applications` and what has no tool yet still use the scripts. The `help` skill
-answers questions about the other skills and the app from `skills/*/SKILL.md` and
-`skills/help/app.md`; keep `app.md` in step when screens, keys or settings change.
+The skills and scripts a coding harness loads to work a Rolecall Workspace. The skills capture,
+assess, write and build through the `rolecall mcp` server's tools ([docs/mcp.md](../docs/mcp.md)),
+so the Harness [connects that server](../docs/harnesses.md#connect-the-mcp-server) too. Only
+`import-applications` runs a script (`import_csv.py`). You review the results in the desktop app,
+`rolecall serve`. The `help` skill answers questions about the other skills and the app from
+`skills/*/SKILL.md` and `skills/help/app.md`; keep `app.md` in step when screens or settings
+change.
+
+## Scripts take no Workspace lock
+
+`import_csv.py`, `meta.py create` and `migrate.py` take no Workspace lock (`rolecall serve` and
+`rolecall mcp` do). **Stop `rolecall serve` and every MCP client using `rolecall mcp` before
+running one, and start them again afterwards.** Otherwise a write from one can collide with a
+write from the other. The rest of `meta.py`'s writing commands (`patch`, `append-status`) and
+`sync-github.py` take no lock either.
 
 ## Registering the local marketplace (Claude Code)
 
@@ -51,8 +60,8 @@ they do not change an Application's Documents or Ready state.
 
 ## Importing an existing list
 
-`scripts/import_csv.py` imports a CSV or TSV export. The `import-applications` skill drives
-it, or run it by hand:
+`scripts/import_csv.py` imports a CSV or TSV export. Stop `rolecall serve` and MCP clients first
+(it takes no lock). The `import-applications` skill drives it, or run it by hand:
 
 ```sh
 python3 plugin/scripts/import_csv.py --data <workspace> --file export.csv --inspect
@@ -70,7 +79,7 @@ python3 plugin/scripts/import_csv.py --data <workspace> --file export.csv --trac
 ## Search rules
 
 `search_rules` and the Source registry (SCHEMA.md) rule a role out without judgement. The
-Sweep, `meta.py create` and `capture_lead` apply them to a new role; `check_rules` and
+Sweep (`run_sweep`), `meta.py create` and `capture_lead` apply them to a new role; `check_rules` and
 `apply_rules` apply them to saved Applications, through `rolecall mcp`.
 
 - `check_rules`: dry run listing the Leads a rule would dismiss, the borderline ones it keeps
@@ -86,8 +95,9 @@ committing them.
 
 ## Fetching an ad
 
-The app fetches an ad, not the Plugin: `rolecall mcp`'s `fetch_ad` tool, which `capture-job`
-calls before saving with `capture_lead`, and the TUI's Add form. It reads the raw page from a
+Rolecall fetches an ad, not the Plugin: the `fetch_ad` tool of `rolecall mcp`, which
+`capture-job` calls before saving with `capture_lead`, and the Add form's Fetch the ad in the
+desktop app (and in the terminal app). It reads the raw page from a
 public http or https address (size and time capped), follows a known aggregator listing (Jora,
 Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the listing as
 `aggregator_url`, and saves nothing ([docs/mcp.md](../docs/mcp.md)).
@@ -95,8 +105,8 @@ Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the 
 ## One-time migration from the dashboard era
 
 `plugin/scripts/migrate.py` converts an older Workspace (job folders with `jd.md` front matter
-plus `TRACKER.md`, `SHORTLIST.md` and `DISMISSED.md`) to SCHEMA v1. Close the TUI and print the
-plan first; `--dry-run` writes nothing:
+plus `TRACKER.md`, `SHORTLIST.md` and `DISMISSED.md`) to SCHEMA v1. Stop `rolecall serve` and any
+MCP client, close the terminal app, and print the plan first; `--dry-run` writes nothing:
 
 ```sh
 python3 plugin/scripts/migrate.py --data /path/to/workspace --dry-run
@@ -157,7 +167,7 @@ No file may override the facts-only rule in `plugin/writing-rules.md`.
 
 ## Script modules
 
-The skills and the app run only the CLIs. Each one puts `plugin/scripts/` on `sys.path`, so it
+The skills run only the CLIs. Each one puts `plugin/scripts/` on `sys.path`, so it
 imports the shared modules beside it from any working directory. A module name must be a valid
 Python identifier, so shared code never lives in a script with a hyphen in its name.
 
