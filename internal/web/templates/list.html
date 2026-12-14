@@ -14,6 +14,8 @@
 <script src="{{path "/static/screens/lists.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/detail.css"}}">
 <script src="{{path "/static/screens/detail.js"}}" defer></script>
+<link rel="stylesheet" href="{{path "/static/screens/bulk.css"}}">
+<script src="{{path "/static/screens/bulk.js"}}" defer></script>
 {{- end}}
 
 {{- define "queue-head"}}
@@ -80,6 +82,14 @@
 <span>{{.Count}}</span>
 {{- range .Notes}}<span class="muted">{{.}}</span>{{end}}
 <a class="link" href="{{.Clear}}" data-clear-filters>Clear filters</a>
+{{- if .Bulk}}
+<button type="button" class="link" id="bulk-start" data-bulk-start>Select</button>
+<div class="bulk-bar" id="bulk-bar" data-bulk-bar hidden aria-live="polite">
+<button type="button" class="link" data-bulk-all>Select all</button>
+<button type="button" class="button-primary" data-bulk-move hx-get="{{path "/bulk/move"}}" hx-include="#rows" hx-target="#dialog-body">Move (0)</button>
+<button type="button" class="link" data-bulk-cancel>Cancel</button>
+</div>
+{{- end}}
 {{- end}}
 {{- end}}
 

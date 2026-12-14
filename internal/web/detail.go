@@ -571,7 +571,25 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 			return
 		}
 		env, _ := a.env()
-		before, wrote, err := a.workspace.AddNote(r.Folder, env.Now.Format("2 Jan 2006"), v.Value, v.Was)
+		folder := r.Folder
+		var before store.Notes
+		var wrote string
+		var err error
+		// The write and its Undo are recorded together, as a move's are (undo.go): another
+		// tab's change in between must not leave the button naming the wrong one.
+		undo := a.undoLog.change(func() (string, undoFunc) {
+			before, wrote, err = a.workspace.AddNote(folder, env.Now.Format("2 Jan 2006"), v.Value, v.Was)
+			if err != nil {
+				return "", nil
+			}
+			return name(id, r) + " · Note added", func() (string, error) {
+				if err := a.workspace.PutNotesBack(folder, before, wrote); err != nil {
+					return "", err
+				}
+				a.changedNow(id)
+				return "", nil
+			}
+		})
 		if err != nil {
 			v.Actions.Error = "notes.md could not be saved. Your note is kept here."
 			if errors.Is(err, store.ErrNotesChanged) {
@@ -583,14 +601,6 @@ func (a *app) addNote(t *template.Template) http.HandlerFunc {
 			draw(w, t, "record-note", v)
 			return
 		}
-		folder := r.Folder
-		undo := a.undoLog.record(name(id, r)+" · Note added", func() error {
-			if err := a.workspace.PutNotesBack(folder, before, wrote); err != nil {
-				return err
-			}
-			a.changedNow(id)
-			return nil
-		})
 		a.changedNow(id)
 		draw(w, t, "feedback", feedback{Message: "Note saved", Undo: undo})
 	}

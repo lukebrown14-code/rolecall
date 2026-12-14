@@ -26,18 +26,32 @@ type BulkPlan struct {
 	NotReady int                 // of Apps, those going to Applied without Ready Documents
 }
 
+// SkipWhy is why a bulk move of a to status would leave it out, in the words a front end
+// shows, or "" when it would move. It is PlanBulk's rule in one place, for the one dialog
+// that names each record and why it is skipped.
+func SkipWhy(a store.Application, status string) string {
+	switch {
+	case a.Malformed != nil:
+		return "can’t be read"
+	case a.Status == status:
+		return "already " + status
+	case status == store.StatusDismissed && !a.Unsent():
+		return "only Leads and Drafts can be dismissed"
+	}
+	return ""
+}
+
 // PlanBulk works out a bulk move of apps to status. Nothing is written.
 func PlanBulk(apps []store.Application, status string) BulkPlan {
 	var p BulkPlan
 	for _, a := range apps {
-		switch {
-		case a.Malformed != nil, a.Status == status, status == store.StatusDismissed && !a.Unsent():
+		if SkipWhy(a, status) != "" {
 			p.Skipped++
-		default:
-			p.Apps = append(p.Apps, a)
-			if NeedsForce(a, status) {
-				p.NotReady++
-			}
+			continue
+		}
+		p.Apps = append(p.Apps, a)
+		if NeedsForce(a, status) {
+			p.NotReady++
 		}
 	}
 	return p

@@ -62,6 +62,9 @@ type filesView struct {
 	MaxBytes  int
 	Pages     []fileLink // the Markdown files with text
 	All       string     // opens the list of every file
+	// Applied opens the Move dialog at Applied, under a Draft whose files are all there
+	// (the design's "I've applied"). Empty for any other Application.
+	Applied string
 }
 
 // submittedView is what was sent, from sent/.
@@ -163,6 +166,9 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	}
 	for _, d := range coverage.Documents {
 		v.Slots = append(v.Slots, slot(d.Document, documentLabels[d.Document], d.Attached))
+	}
+	if r.Status == store.StatusDraft && coverage.Have == coverage.Need() {
+		v.Applied = a.dialogHref("/move", id, "to", store.StatusApplied)
 	}
 	if r.ResumeOnly {
 		v.Note = "Resume only · Cover letter not required"
@@ -347,10 +353,22 @@ func (a *app) attach(t *template.Template) http.HandlerFunc {
 			return
 		}
 		filename, part, err := uploadedFile(q)
-		if err == nil {
-			_, err = a.session.Attach(slot, filename, part, query.Get("was"))
-		}
 		id := a.id(r.Folder)
+		done := documentLabels[document] + " attached"
+		if query.Get("was") != "" {
+			done = documentLabels[document] + " replaced"
+		}
+		// The write and its Undo are recorded together, so another tab's change in between
+		// cannot leave the button naming the wrong one.
+		var undo *undoAction
+		if err == nil {
+			undo = a.undoLog.change(func() (string, undoFunc) {
+				if _, err = a.session.Attach(slot, filename, part, query.Get("was")); err != nil {
+					return "", nil
+				}
+				return name(id, r) + " · " + done, a.undoFile(id)
+			})
+		}
 		if err != nil {
 			if errors.Is(err, store.ErrAttachedChanged) {
 				a.changedNow(id)
@@ -358,36 +376,31 @@ func (a *app) attach(t *template.Template) http.HandlerFunc {
 			say("Not attached: " + refusedFile(err) + ".")
 			return
 		}
-		done := documentLabels[document] + " attached"
-		if query.Get("was") != "" {
-			done = documentLabels[document] + " replaced"
-		}
-		undo := a.undoLog.record(name(id, r)+" · "+done, a.undoFile(id))
 		a.changedNow(id)
 		draw(w, t, "feedback", feedback{Message: done, Undo: undo})
 	}
 }
 
 // undoFile takes back the Session's last change, an attached file's.
-func (a *app) undoFile(id string) func() error {
+func (a *app) undoFile(id string) undoFunc {
 	var moved error
-	return func() error {
+	return func() (string, error) {
 		// The Session forgets a change it could not undo, so it is not asked twice.
 		if moved != nil {
-			return moved
+			return "", moved
 		}
 		res, err := a.session.Undo()
 		if err != nil {
-			return errors.New("rolecall could not put the file back")
+			return "", errors.New("rolecall could not put the file back")
 		}
 		for _, u := range res.Items {
 			if u.Changed || u.Gone {
 				moved = errors.New("the file changed since, so it was left as it is")
-				return moved
+				return "", moved
 			}
 		}
 		a.changedNow(id)
-		return nil
+		return "", nil
 	}
 }
 
@@ -439,17 +452,24 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 			return
 		}
 		id := a.id(r.Folder)
-		if err := a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil {
-			if errors.Is(err, store.ErrAttachedChanged) || errors.Is(err, os.ErrNotExist) {
-				err = store.ErrAttachedChanged
-				a.changedNow(id)
+		done := documentLabels[slot.Document()] + " removed"
+		// The write and its Undo are recorded together, as a move's are (undo.go).
+		var err error
+		undo := a.undoLog.change(func() (string, undoFunc) {
+			if err = a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil {
+				if errors.Is(err, store.ErrAttachedChanged) || errors.Is(err, os.ErrNotExist) {
+					err = store.ErrAttachedChanged
+					a.changedNow(id)
+				}
+				return "", nil
 			}
+			return name(id, r) + " · " + done, a.undoFile(id)
+		})
+		if err != nil {
 			v.Actions.Error = "Not removed: " + refusedFile(err) + "."
 			draw(w, t, "record-remove", v)
 			return
 		}
-		done := documentLabels[slot.Document()] + " removed"
-		undo := a.undoLog.record(name(id, r)+" · "+done, a.undoFile(id))
 		a.changedNow(id)
 		draw(w, t, "feedback", feedback{Message: done, Undo: undo})
 	}

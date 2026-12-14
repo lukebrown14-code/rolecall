@@ -91,6 +91,12 @@ var (
 	listSpecs = []*listSpec{todayList, leadsList, draftsList, pipelineList, searchList}
 )
 
+// supportsBulk reports that a screen takes the bulk selection: the work lists whose rows
+// are one kind of work, not Today (several kinds) or Search all.
+func (s *listSpec) supportsBulk() bool {
+	return s == leadsList || s == draftsList || s == pipelineList
+}
+
 // searchViews is every Status, then each of internal/app's groups.
 func searchViews() []viewChoice {
 	out := []viewChoice{{label: "All applications"}}
@@ -235,7 +241,8 @@ func (a *app) href(s screen) string {
 func (a *app) listTemplates() *template.Template {
 	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
 		"templates/detail.html", "templates/empty.html", "templates/add.html",
-		"templates/move-dialog.html", "templates/edit.html", "templates/external.html")
+		"templates/move-dialog.html", "templates/edit.html", "templates/external.html",
+		"templates/bulk.html")
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.
@@ -245,6 +252,7 @@ func (a *app) listRoutes(r router) {
 	a.detailRoutes(r, t)
 	a.moveRoutes(r, t)
 	a.editRoutes(r, t)
+	a.bulkRoutes(r, t)
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
@@ -340,6 +348,8 @@ type footView struct {
 	Count string
 	Notes []string
 	Clear string // the address without the Track and text filters
+	// Bulk draws the Select control and its bar, for a work list with rows (bulk.js).
+	Bulk bool
 }
 
 // listPageData is what a list screen's templates draw.
@@ -433,7 +443,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			row := a.row(e, spec, v, env, ws)
 			picked := state
 			picked.app, picked.auto = id, false
-			row.App, row.Href, row.Current = id, a.address(spec.screen, picked), id == state.app
+			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked), id == state.app, spec.supportsBulk()
 			out = append(out, row)
 		}
 		return out
@@ -546,7 +556,8 @@ func plural(n int, one, many string) string {
 func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {
 	cleared := state
 	cleared.track, cleared.text, cleared.auto = "", "", false
-	f := footView{Clear: a.address(spec.screen, cleared)}
+	f := footView{Clear: a.address(spec.screen, cleared),
+		Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired) > 0}
 	listed, unreadable, complete := 0, 0, 0
 	for _, e := range found.rows {
 		if e.app.Malformed != nil {

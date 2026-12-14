@@ -1,0 +1,34 @@
+{{- /* W6 (bulk.go): the Move dialog for several Applications. It reuses the single Move's
+   parts (templates/move-dialog.html): the target select, the not-Ready confirmation and the
+   list of what is skipped and why. The selection itself is drawn by the list screens, and
+   sent here as hidden picks, one for each id; nothing about it is kept on the server. */ -}}
+
+{{define "bulk-dialog"}}
+<form class="move-form bulk-form" hx-post="{{path "/bulk/move"}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
+{{- template "dialog-head" .Title}}
+{{- range .Picks}}<input type="hidden" name="pick" value="{{.ID}}">{{end}}
+<input type="hidden" name="seen" value="{{.Seen}}">
+<div class="field">
+<label for="bulk-to">New status</label>
+<select id="bulk-to" name="to" hx-get="{{path "/bulk/move"}}" hx-trigger="change" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace">
+{{- range .Targets}}<option value="{{.Value}}"{{if eq .Value $.Target}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
+</div>
+<ul class="bulk-list">
+{{- range .Picks}}
+<li class="bulk-pick{{if .Why}} skipped{{end}}">
+<strong>{{.Name}}</strong> <span class="bulk-status">· {{.Status}}</span>
+{{- if .Why}}<small class="bulk-why">{{.Why}}</small>{{else if .Booked}}<small class="bulk-why">Booked appointment kept</small>{{end}}
+</li>
+{{- end}}
+</ul>
+{{- if .NotReady}}
+<p class="warning">{{.NotReady}}: not every PDF is built.</p>
+<label class="pick"><input type="checkbox" name="force" value="1"{{if eq .Focus "force"}} autofocus{{end}}>Move them anyway</label>
+{{- end}}
+{{- if .Booked}}
+<p class="warning">{{.Booked}}. A bulk move leaves appointments as they are.</p>
+{{- end}}
+{{- template "dialog-actions" .Actions}}
+</form>
+{{- end}}

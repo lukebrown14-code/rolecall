@@ -73,6 +73,8 @@ type queueRow struct {
 	Note           string // quiet metadata
 	Detail         string // a date, at the row's end
 	Current        bool
+	// Pick draws the row's bulk-selection checkbox (the work lists, bulk.go).
+	Pick bool
 }
 
 // meter is a segmented count of Done out of Total. Label says it in words.

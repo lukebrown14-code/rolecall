@@ -171,6 +171,7 @@
 {{- end}}
 </div>
 {{- end}}
+{{- with .Applied}}<button type="button" class="button-primary button-wide" id="record-applied" hx-get="{{.}}" hx-target="#dialog-body">I’ve applied</button>{{end}}
 {{- with .Note}}<small class="files-note">{{.}}</small>{{end}}
 {{- end}}
 
