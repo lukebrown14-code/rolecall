@@ -2,7 +2,8 @@
    Track, dates and the job ad's link.
 
    To add to it, define "record-main" (the reading column, for the tabs), "record-rail"
-   (rail blocks under the timing) or "record-actions" (buttons before Focus) in a template
+   (rail blocks under the timing), "record-timing" (an action on the timing block) or
+   "record-actions" (buttons before Focus) in a template
    parsed after this one (lists.go). Each takes the recordView: .App is the Application and .ID its id. */ -}}
 {{define "record"}}
 {{- with .Data.Pane}}
@@ -37,6 +38,7 @@
 {{- range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end -}}
 </dl>
 {{- end}}
+{{- block "record-timing" .}}{{end}}
 </div>
 {{- block "record-rail" .}}{{end}}
 </section>

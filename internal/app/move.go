@@ -158,12 +158,16 @@ type MoveOptions struct {
 	// ApplicationID is the employer's reference, recorded in sent/. A move that makes no new
 	// sent/ is refused with store.ErrNoNewSent.
 	ApplicationID string
+	// NextStep, when not nil, sets or clears the booked next step along with the move, as the
+	// Owner chose. An undo puts the earlier one back while the file still holds this choice.
+	NextStep *NextStepChange
 }
 
 // Move moves a to status. On Applied it freezes sent/ first, so a failed copy moves
 // nothing, and without Force it refuses Documents that are not Ready with a *NotReadyError.
 // A result with Wrote false means a was already at status: nothing was written and there is
-// nothing to undo.
+// nothing to undo. An error with Wrote true means the Status moved but o.NextStep was not
+// written; the move can still be undone.
 func (s *Session) Move(a store.Application, status string, o MoveOptions) (store.MoveResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -203,6 +207,12 @@ func (s *Session) move(a store.Application, status string, o MoveOptions) (store
 	}
 	if CarriesCloseReason(now.Status) {
 		u.closeReason = now.CloseReason
+	}
+	if o.NextStep != nil {
+		if err := s.store.SetNextStep(now.Folder, o.NextStep.To); err != nil {
+			return r, u, err
+		}
+		u.booking = &bookingChange{before: now.NextStep, after: o.NextStep.To}
 	}
 	return r, u, nil
 }
