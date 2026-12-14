@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -414,9 +413,6 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	return nil
 }
 
-// cvName is what may name a CV file.
-var cvName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
-
 // CV builds cv/<name>.md into cv/out/<name>/, replacing what that folder held. It runs
 // every gate that needs no JD, and writes no meta.yml. headline overrides the Profile's
 // General one when not nil.
@@ -434,8 +430,8 @@ func (b Builder) CV(ctx context.Context, name string, headline *string) (Result,
 }
 
 func (r *run) cv(ctx context.Context, name string, override *string) error {
-	stem := strings.TrimSuffix(strings.TrimPrefix(strip(name), "cv/"), ".md")
-	if !cvName.MatchString(stem) {
+	stem, ok := store.CVName(strip(name))
+	if !ok {
 		return &Failure{Kind: Invalid, Message: "rolecall: --cv " + repr(name) + " -- name a CV in cv/, such as --cv general"}
 	}
 	path := filepath.Join(r.root, "cv", stem+".md")

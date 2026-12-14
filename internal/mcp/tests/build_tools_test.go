@@ -65,7 +65,7 @@ func buildSessionOn(t *testing.T, files store.FileSystem) (session *sdk.ClientSe
 		t.Fatal(err)
 	}
 	clientSide, serverSide := sdk.NewInMemoryTransports()
-	server := mcp.NewServer("1.2.3", mcp.Tools(s))
+	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))
 	mcp.AddTools(server, mcp.BuildTools(s, pluginDir(t)))
 	connected, err := server.Connect(t.Context(), serverSide, nil)
 	if err != nil {
