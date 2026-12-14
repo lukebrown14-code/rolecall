@@ -1,7 +1,8 @@
-// Package sweep ports the Sweep's job-board readers from the Plugin's Python: the
-// guarded HTTP fetch (httpfetch.py), the board collectors (boards.py), the aggregator
-// listing follow (aggregator.py) and the visa/clearance signals (signals.py). It only
-// reads the web; the Workspace rules that decide what to keep live in other packages.
+// Package sweep is the Sweep, ported from the Plugin's Python: the guarded HTTP fetch
+// (httpfetch.py), the board collectors (boards.py), the aggregator listing follow
+// (aggregator.py), the visa/clearance signals (signals.py), and the run and its report
+// (sweep.py, sweepreport.py). It reads and writes the Workspace only through
+// internal/store, which also holds the Search rules and duplicate keys it applies.
 package sweep
 
 import (
@@ -14,8 +15,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
+	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lukebrown14-code/rolecall/internal/build"
 )
 
 const (
@@ -48,6 +53,8 @@ const (
 	kindBlocked     = "blocked"
 	kindNonHTML     = "non_html"
 	kindUnreachable = "unreachable"
+	// kindLocal is a refused address: this machine or a local network.
+	kindLocal = "local_address"
 
 	// defaultCharset is what an absent or unusable charset falls back to.
 	defaultCharset = "utf-8"
@@ -56,7 +63,7 @@ const (
 // FetchError is a fetch that produced no page, mirroring httpfetch.FetchError. Status is
 // 0 when there was no HTTP answer, Body holds the start of an HTTP error's page and Kind
 // names the failure in one word (bad_url, timeout, not_found, blocked, non_html,
-// unreachable) so a caller never parses the message.
+// unreachable, local_address) so a caller never parses the message.
 type FetchError struct {
 	Message string
 	Status  int
@@ -120,12 +127,14 @@ func (o FetchOptions) withDefaults() FetchOptions {
 }
 
 // Fetch returns the decoded body of raw: at most opts.MaxBytes bytes, read within
-// opts.Timeout, following redirects as urllib does. Every failure is a *FetchError.
+// opts.Timeout and until ctx is done, following redirects as urllib does. Every failure is
+// a *FetchError.
 //
-// Like httpfetch.py, this is a guarded GET, not an SSRF guard: a URL is read whatever its
-// host resolves to, so a loopback or private address is fetched the same as any other.
-// The Python side does not refuse them, and the recorded tests drive it over 127.0.0.1.
-func Fetch(raw string, opts FetchOptions) (string, error) {
+// Unlike httpfetch.py it connects only to public addresses (build.PublicTransport): the
+// address is checked as each connection is dialled, after the name is resolved, so a
+// loopback, private or link-local one is refused however it was reached, a redirect or a
+// DNS name included. No proxy is used, which would resolve names out of the check's sight.
+func Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
 	opts = opts.withDefaults()
 	if err := CheckURL(raw); err != nil {
 		return "", err
@@ -140,7 +149,7 @@ func Fetch(raw string, opts FetchOptions) (string, error) {
 			return nil
 		},
 	}
-	req, err := http.NewRequest(http.MethodGet, raw, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return "", &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindBadURL}
 	}
@@ -185,19 +194,39 @@ func IsWebPage(contentType string) bool {
 	}
 }
 
-// transport is a fresh transport that does not request gzip, since urllib does not.
-func transport() *http.Transport {
-	tr, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return &http.Transport{Proxy: http.ProxyFromEnvironment, DisableCompression: true}
+// testTransport, set only by a test binary, stands in for the guarded transport.
+var testTransport atomic.Pointer[func(*http.Transport) http.RoundTripper]
+
+// WrapTransportForTests passes every fetch's guarded transport through wrap until restore
+// is called, so a test can serve recorded responses or open one local test server. It
+// panics outside a test binary (testing.Testing), so nothing a release build runs can
+// switch the address guard off.
+func WrapTransportForTests(wrap func(guarded *http.Transport) http.RoundTripper) (restore func()) {
+	if !testing.Testing() {
+		panic("sweep: WrapTransportForTests called outside a test")
 	}
-	clone := tr.Clone()
-	clone.DisableCompression = true
-	return clone
+	previous := testTransport.Swap(&wrap)
+	return func() { testTransport.Store(previous) }
+}
+
+// transport is a fresh guarded transport that does not request gzip, since urllib does not.
+func transport() http.RoundTripper {
+	guarded := build.PublicTransport()
+	guarded.DisableCompression = true
+	if wrap := testTransport.Load(); wrap != nil {
+		return (*wrap)(guarded)
+	}
+	return guarded
 }
 
 // transportError turns a client error into the same one-word kind httpfetch uses.
 func transportError(raw string, opts FetchOptions, err error) error {
+	if errors.Is(err, build.ErrNotPublic) {
+		return &FetchError{
+			Message: fmt.Sprintf("%s -- not fetched: a local network address", raw),
+			Kind:    kindLocal,
+		}
+	}
 	var netErr net.Error
 	if (errors.As(err, &netErr) && netErr.Timeout()) || errors.Is(err, context.DeadlineExceeded) {
 		return &FetchError{

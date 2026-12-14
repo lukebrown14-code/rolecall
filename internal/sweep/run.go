@@ -1,0 +1,476 @@
+package sweep
+
+// The Sweep itself, a port of plugin/scripts/sweep.py: fetch every Source, keep what
+// matches a Track and the Search area, drop roles already captured or ruled out by a
+// Search rule, flag visa signals and write jobs/sweep-candidates.md. It judges nothing
+// else; that is the Harness's triage.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+const (
+	// DefaultTimeLimit is how long a whole Sweep may run. What has not been fetched by
+	// then is reported as failed.
+	DefaultTimeLimit = 5 * time.Minute
+	// The deadlines of one request: a board, and one optional ad page.
+	boardTimeout = 25 * time.Second
+	adTimeout    = 20 * time.Second
+	// The most of each value from a job ad or a server that is kept, in characters.
+	maxField = 300
+	maxURL   = 2000
+)
+
+// Request says what to Sweep.
+type Request struct {
+	// Track is one Workspace Track to sweep for; "" is all of them.
+	Track string
+	// Source is one platform to fetch; "" is every Source.
+	Source string
+	// AllLocations keeps every location, whatever the Search area.
+	AllLocations bool
+	// Plugin is the Plugin's folder, which holds the gazetteer.
+	Plugin string
+	// TimeLimit is how long the whole Sweep may run; <= 0 uses DefaultTimeLimit.
+	TimeLimit time.Duration
+}
+
+// InputError is a Request naming something the Workspace or the Sweep does not have.
+type InputError struct{ Reason string }
+
+func (e *InputError) Error() string { return e.Reason }
+
+// Role is a posting the Sweep kept.
+type Role struct {
+	Candidate
+	Tracks  []string
+	Matches []Match
+	// Favourable and Blockers are the visa and clearance signals in the ad.
+	Favourable, Blockers []string
+}
+
+// FilteredRole is a posting a Search rule removed.
+type FilteredRole struct {
+	Title, Company, Reason, Note string
+}
+
+// SourceHealth is how one board's fetch went. A failed one is never counted as empty.
+type SourceHealth struct {
+	Platform, Target string
+	OK               bool
+	Count            int
+	Note             string
+	// Access says why a fetch failed, in the registry's words.
+	Access string
+}
+
+// Result is what a Sweep found.
+type Result struct {
+	// Report is the path of jobs/sweep-candidates.md.
+	Report string
+	Tracks []string
+	// ToAssess are the roles kept, favourable signals first; Blocked those whose ad asks
+	// for something that rules the Owner out.
+	ToAssess, Blocked []Role
+	Filtered          []FilteredRole
+	// Fetched counts every posting read; the rest say why some were not kept.
+	Fetched, Known, OffTrack, OutsideArea int
+	// Unrecognised counts kept roles whose location names no known place.
+	Unrecognised int
+	Health       []SourceHealth
+	Warnings     []string
+}
+
+// noSearchArea is the note a Sweep with no Search area carries.
+const noSearchArea = "no Search area set: all locations kept"
+
+// workspaceView is the Workspace as the Sweep and list_sources read it.
+type workspaceView struct {
+	settings store.SweepSettings
+	// tracks are the Workspace's, or the built-in ones when it names none.
+	tracks []string
+	// roles is nil without jobs/roles.json.
+	roles *catalogue
+}
+
+func viewOf(s *store.Store) (workspaceView, error) {
+	var view workspaceView
+	settings, err := s.SweepSettings(CompileBlockers)
+	if err != nil {
+		return view, err
+	}
+	view.settings = settings
+	if view.tracks = settings.Tracks; len(view.tracks) == 0 {
+		view.tracks = builtInTracks()
+	}
+	data, path, err := s.RoleCatalogue()
+	if err != nil || data == nil {
+		return view, err
+	}
+	if view.roles, err = parseCatalogue(data, view.tracks); err != nil {
+		return view, &store.RulesError{Path: path, Reason: err.Error()}
+	}
+	return view, nil
+}
+
+// Run sweeps the Workspace and writes its report. One Source failing does not stop it.
+// Cancelling ctx abandons the Sweep and writes nothing.
+func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
+	var out Result
+	view, err := viewOf(s)
+	if err != nil {
+		return out, err
+	}
+	out.Tracks = view.tracks
+	if req.Track != "" {
+		if !slices.Contains(view.tracks, req.Track) {
+			return out, &InputError{"track is not one of: " + strings.Join(view.tracks, ", ")}
+		}
+		out.Tracks = []string{req.Track}
+	}
+	if req.Source != "" && !isPlatform(req.Source) {
+		return out, &InputError{"source is not a platform: " + strings.Join(PlatformNames(), ", ")}
+	}
+	var places *area
+	if !req.AllLocations {
+		if places, err = newArea(view.settings.Places, view.settings.Remote, req.Plugin); err != nil {
+			return out, err
+		}
+	}
+	captured, err := capturedRoles(s)
+	if err != nil {
+		return out, err
+	}
+	out.Warnings = view.settings.Warnings
+	if len(view.settings.Places) == 0 {
+		out.Warnings = append(out.Warnings, noSearchArea)
+	}
+
+	jobs, health := fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	out.Fetched, out.Health = len(jobs), health
+	coverage := coverageRows(view.roles, out.Tracks, health, req.Source)
+	now := time.Now()
+	sift(&out, jobs, view, places, captured, coverage, now)
+
+	report := renderReport(reportData{
+		request: req, result: out, rules: view.settings.Rules, coverage: coverage,
+		manual:       manualSources(view.settings, view.roles, s.ManualSweeps()),
+		catalogued:   view.roles != nil,
+		noSearchArea: len(view.settings.Places) == 0,
+		today:        now.Format(time.DateOnly),
+		scannedAt:    now.UTC().Format("2006-01-02 15:04 UTC"),
+	})
+	out.Report, err = s.WriteSweepReport(report)
+	return out, err
+}
+
+// fetchAll reads every board of the plan, one request at a time so no host is hurried.
+func fetchAll(ctx context.Context, plan []planned, tracks []string, roles *catalogue, req Request) ([]Candidate, []SourceHealth) {
+	limit := req.TimeLimit
+	if limit <= 0 {
+		limit = DefaultTimeLimit
+	}
+	runCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	get := func(url string) (string, error) { return Get(runCtx, url, boardTimeout) }
+	quiet := func(url string) string { return GetQuiet(runCtx, url, adTimeout) }
+	wants := func(title string) bool { return len(roles.matchesTrack(title, tracks)) > 0 }
+	platforms := Platforms(runCtx, get, quiet, wants)
+
+	outOfTime := fmt.Sprintf("the Sweep's %s time limit ran out", limit)
+	var jobs []Candidate
+	var health []SourceHealth
+	for _, p := range plan {
+		i := slices.IndexFunc(platforms, func(platform Platform) bool { return platform.Name == p.platform })
+		if i < 0 || req.Source != "" && req.Source != p.platform {
+			continue
+		}
+		for _, target := range p.targets {
+			h := SourceHealth{Platform: p.platform, Target: target}
+			var got []Candidate
+			var err error
+			switch {
+			case ctx.Err() != nil:
+				return jobs, health
+			case runCtx.Err() != nil:
+				err = NewSourceError("not fetched: "+outOfTime, "")
+			default:
+				got, err = platforms[i].Collect(target)
+			}
+			if err != nil {
+				var source *SourceError
+				h.Access = accessError
+				if errors.As(err, &source) {
+					h.Access = source.Access
+				}
+				h.Note = err.Error()
+				if runCtx.Err() != nil {
+					h.Note = "not fetched: " + outOfTime
+				}
+				h.Note = line(h.Note, maxURL)
+				health = append(health, h)
+				continue
+			}
+			h.OK, h.Count = true, len(got)
+			switch {
+			case runCtx.Err() != nil:
+				h.Note = "cut short, so some ads have no text: " + outOfTime
+			case len(got) >= MaxPostings:
+				h.Note = fmt.Sprintf("reached the %d-posting cap; any more were left out", MaxPostings)
+			case p.platform == platformMichaelPage && len(got) > MPMaxAds:
+				h.Note = fmt.Sprintf("%d ads over the %d-fetch cap listed without ad text", len(got)-MPMaxAds, MPMaxAds)
+			}
+			for _, job := range got {
+				jobs = append(jobs, cleanCandidate(job))
+			}
+			health = append(health, h)
+		}
+	}
+	return jobs, health
+}
+
+// cleanCandidate makes what a board sent safe to show: one bounded line a value, with no
+// control or reordering characters. Content is only searched for signals, never shown.
+func cleanCandidate(j Candidate) Candidate {
+	j.Title, j.Company, j.Location = line(j.Title, maxField), line(j.Company, maxField), line(j.Location, maxField)
+	j.URL, j.Closes, j.Source = line(j.URL, maxURL), line(j.Closes, maxField), line(j.Source, maxField)
+	j.TypeHint = line(j.TypeHint, maxField)
+	return j
+}
+
+// line is text from outside as one line of at most limit characters.
+func line(text string, limit int) string {
+	// Cut before the work, so a huge value costs no more than a long one.
+	if len(text) > 8*limit {
+		text = text[:8*limit]
+	}
+	text = strings.Join(strings.Fields(store.DisplayText(strings.ToValidUTF8(text, ""))), " ")
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-1]) + "…"
+	}
+	return text
+}
+
+// capturedSet is what the Workspace already holds, so a Sweep never offers a role twice.
+type capturedSet struct{ urls, roles map[string]bool }
+
+// capturedRoles reads every Application, whatever its Status: a Dismissed one is still a
+// role the Owner has dealt with.
+func capturedRoles(s *store.Store) (capturedSet, error) {
+	out := capturedSet{urls: map[string]bool{}, roles: map[string]bool{}}
+	apps, err := s.Scan()
+	if err != nil {
+		return out, err
+	}
+	for _, a := range apps {
+		// aggregator_url is the listing the same ad was captured from, when url names the
+		// employer's own posting; capture_lead would refuse it.
+		for _, address := range []string{a.URL, a.AggregatorURL} {
+			if key := adURLKey(address); key != "" {
+				out.urls[key] = true
+			}
+		}
+		title := store.TitleKey(a.Title)
+		if a.Malformed != nil || title == "" {
+			continue
+		}
+		// For an agency ad the employer is the company and the recruiter too.
+		for _, employer := range []string{a.Company, a.Recruiter} {
+			if company := store.CompanyKey(employer); company != "" {
+				out.roles[company+"|"+title] = true
+			}
+		}
+	}
+	return out, nil
+}
+
+// adURLKey is the store's ad URL key, or the text itself when it is not a web address.
+func adURLKey(raw string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), ".,);")
+	if key := store.URLKey(trimmed); key != "" {
+		return key
+	}
+	return trimmed
+}
+
+var runNoise = regexp.MustCompile(`(?i)\s+via\s+.*$|\(client undisclosed\)|\b(pty|ltd|limited|inc)\b`)
+
+// runKey is company|title with case, punctuation, "via X" and Pty Ltd noise removed, to
+// spot one role listed twice in a run. Unlike the store's TitleKey it keeps a trailing
+// "(…)", so two teams' openings stay two roles.
+func runKey(company, title string) string {
+	clean := func(text string) string { return normaliseTitle(runNoise.ReplaceAllString(text, " ")) }
+	return clean(company) + "|" + clean(title)
+}
+
+// sift sorts the fetched postings into out, counting why each other one was not kept.
+func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captured capturedSet,
+	coverage []coverageRow, now time.Time) {
+	seen := map[string]bool{}
+	count := func(matches []Match, add func(*coverageRow)) {
+		for _, m := range matches {
+			if i := slices.IndexFunc(coverage, func(r coverageRow) bool { return r.id == m.ID }); i >= 0 {
+				add(&coverage[i])
+			}
+		}
+	}
+	for _, j := range jobs {
+		url, key := adURLKey(j.URL), runKey(j.Company, j.Title)
+		if url != "" && seen[url] || seen[key] {
+			continue // the same role under two category pages, or on two boards
+		}
+		seen[key] = true
+		if url != "" {
+			seen[url] = true
+		}
+		matches := view.roles.roleMatches(j.Title, out.Tracks)
+		count(matches, func(r *coverageRow) { r.matched++ })
+		known := !store.IsSearchURL(j.URL) && captured.urls[url] ||
+			captured.roles[store.CompanyKey(j.Company)+"|"+store.TitleKey(j.Title)]
+		if known {
+			count(matches, func(r *coverageRow) { r.known++ })
+			out.Known++
+			continue
+		}
+		tracks := view.roles.matchesTrack(j.Title, out.Tracks)
+		if len(tracks) == 0 {
+			out.OffTrack++
+			continue
+		}
+		inside, recognised := places.judge(j.Location)
+		if !inside {
+			count(matches, func(r *coverageRow) { r.outside++ })
+			out.OutsideArea++
+			continue
+		}
+		// A board gives a posting date, never an age label, so no age is borderline.
+		if f, ruled := view.settings.Rules.Judge(j.Source, j.Posted, now).Deciding(); ruled {
+			out.Filtered = append(out.Filtered, FilteredRole{Title: j.Title, Company: j.Company, Reason: f.Reason, Note: f.Note})
+			continue
+		}
+		role := Role{Candidate: j, Tracks: tracks, Matches: matches}
+		if !recognised {
+			out.Unrecognised++
+		}
+		text := j.Content
+		if text == "" {
+			text = j.Title
+		}
+		role.Blockers = view.settings.Blockers(text)
+		for _, signal := range Scan(text, []Blocker{}, DefaultFavourable) {
+			role.Favourable = append(role.Favourable, signal.Label)
+		}
+		if len(role.Blockers) > 0 {
+			count(matches, func(r *coverageRow) { r.blocked++ })
+			out.Blocked = append(out.Blocked, role)
+			continue
+		}
+		count(matches, func(r *coverageRow) { r.candidates++ })
+		out.ToAssess = append(out.ToAssess, role)
+	}
+	// Favourable signals (short contracts) float to the top: the visa is moot there.
+	slices.SortStableFunc(out.ToAssess, func(a, b Role) int {
+		if x, y := len(a.Favourable) > 0, len(b.Favourable) > 0; x != y {
+			if x {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Title, b.Title)
+	})
+}
+
+// coverageRow counts the fetched postings of one role family.
+type coverageRow struct {
+	id, title, track, priority                   string
+	matched, known, outside, blocked, candidates int
+	coverage                                     string
+}
+
+// coverageRows are the families of the catalogue with nothing counted yet. A source filter
+// or failure limits every active family's coverage.
+func coverageRows(c *catalogue, tracks []string, health []SourceHealth, sourceFilter string) []coverageRow {
+	if c == nil {
+		return nil
+	}
+	partial := sourceFilter != "" || slices.ContainsFunc(health, func(h SourceHealth) bool { return !h.OK })
+	out := make([]coverageRow, len(c.roles))
+	for i, r := range c.roles {
+		out[i] = coverageRow{id: r.id, title: r.title, track: r.track, priority: r.priority, coverage: "Fetched boards"}
+		switch {
+		case !slices.Contains(tracks, r.track) || len(health) == 0:
+			out[i].coverage = "Not searched"
+		case partial:
+			out[i].coverage = "Partial"
+		}
+	}
+	return out
+}
+
+// ListedSource is one Source of the registry as a client sees it.
+type ListedSource struct {
+	ManualSource
+	// Fetched is true for a Source a Sweep reads; the others, if enabled, are searched
+	// by hand.
+	Fetched bool
+	// MaxApplicants and MaxPostingAgeDays are the Search rules for this Source; nil and 0
+	// are no rule.
+	MaxApplicants     *int
+	MaxPostingAgeDays int
+}
+
+// Listing is the Source registry, and what was ignored in reading it.
+type Listing struct {
+	Sources  []ListedSource
+	Warnings []string
+}
+
+// ListSources is the Workspace's Sources: its registry, or the default boards and hand
+// searches when it sets none. It fetches nothing.
+func ListSources(s *store.Store) (Listing, error) {
+	var out Listing
+	view, err := viewOf(s)
+	if err != nil {
+		return out, err
+	}
+	out.Warnings = view.settings.Warnings
+	var entries []ListedSource
+	if view.settings.SourcesSet {
+		for _, src := range view.settings.Sources {
+			if src.Type == store.SourceAPI {
+				entries = append(entries, ListedSource{ManualSource: ManualSource{RegistrySource: src}, Fetched: src.On()})
+			}
+		}
+	} else {
+		for _, p := range sourcePlan(view.settings, view.roles) {
+			if len(p.targets) == 0 {
+				continue
+			}
+			src := store.RegistrySource{Source: store.Source{Name: p.platform, Type: store.SourceAPI,
+				Platform: p.platform, Targets: p.targets, Access: store.AccessUnknown}}
+			entries = append(entries, ListedSource{ManualSource: ManualSource{RegistrySource: src}, Fetched: true})
+		}
+	}
+	for _, src := range manualSources(view.settings, view.roles, s.ManualSweeps()) {
+		entries = append(entries, ListedSource{ManualSource: src})
+	}
+	for i := range entries {
+		if limit, ok := view.settings.Rules.ApplicantCap(entries[i].Name); ok {
+			entries[i].MaxApplicants = &limit
+		}
+		entries[i].MaxPostingAgeDays = view.settings.Rules.AgeLimit(entries[i].Name)
+	}
+	out.Sources = entries
+	return out, nil
+}

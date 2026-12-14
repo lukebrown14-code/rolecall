@@ -242,7 +242,7 @@ func TestMichaelPageCompanyAndCap(t *testing.T) {
 		}
 		return "<p>Permanent role</p>", nil
 	}
-	jobs, err := sweep.FromMichaelPage("https://www.michaelpage.com.au/jobs/technology", get, quietOf(get), 0)
+	jobs, err := sweep.FromMichaelPage(t.Context(), "https://www.michaelpage.com.au/jobs/technology", get, quietOf(get), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
 		}
 		return "", nil
 	}
-	jobs, err := sweep.FromMichaelPage("https://www.michaelpage.com.au/jobs/technology", get, quietOf(get), 0)
+	jobs, err := sweep.FromMichaelPage(t.Context(), "https://www.michaelpage.com.au/jobs/technology", get, quietOf(get), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestMichaelPageDedupesAndSortsPaths(t *testing.T) {
 }
 
 func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
-	platforms := sweep.Platforms(getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
+	platforms := sweep.Platforms(t.Context(), getterReturning("{}"), func(string) string { return "" }, func(string) bool { return false })
 	if len(platforms) != 5 {
 		t.Fatalf("got %d platforms", len(platforms))
 	}
@@ -320,7 +320,7 @@ func TestPlatformsRegistryCoversEveryPlatform(t *testing.T) {
 
 func TestPlatformsBindTheCollectors(t *testing.T) {
 	get := getterReturning(`{"jobs": [{"title": "Dev", "content": ""}]}`)
-	platforms := sweep.Platforms(get, quietOf(get), func(string) bool { return false })
+	platforms := sweep.Platforms(t.Context(), get, quietOf(get), func(string) bool { return false })
 	var greenhouse sweep.Platform
 	for _, p := range platforms {
 		if p.Name == "greenhouse" {
@@ -408,7 +408,7 @@ func TestClassifyAccess(t *testing.T) {
 
 func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
 	// A refused connection has no status: a SourceError with access "error".
-	_, err := sweep.Get("http://127.0.0.1:1/", time.Second)
+	_, err := sweep.Get(t.Context(), "http://127.0.0.1:1/", time.Second)
 	var sourceErr *sweep.SourceError
 	if !errors.As(err, &sourceErr) || sourceErr.Access != "error" {
 		t.Fatalf("err = %v", err)
