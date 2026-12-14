@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -28,6 +29,8 @@ type app struct {
 	lists    listMemory
 	// undoLog is the last undoable change, shared across every tab of this run.
 	undoLog *undoHolder
+	// session makes the changes to Applications that can be undone, for every tab.
+	session *core.Session
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.

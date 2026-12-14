@@ -84,8 +84,8 @@ func readFolder(a *Application) error {
 			continue
 		}
 		a.PDFs = append(a.PDFs, e.Name())
-		resume = resume || strings.Contains(e.Name(), "Resume")
-		letter = letter || strings.Contains(e.Name(), "Cover Letter")
+		resume = resume || pdfOf(e.Name(), AttachedResume)
+		letter = letter || pdfOf(e.Name(), AttachedCoverLetter)
 	}
 	a.ResumeBuilt, a.CoverLetterBuilt = resume, letter
 	if resume && (letter || a.ResumeOnly) {
