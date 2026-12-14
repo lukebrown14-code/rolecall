@@ -58,6 +58,17 @@ func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult
 	return CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err}
 }
 
+// Start begins c and returns at once, without waiting for it: the Owner's Editor runs on
+// after the request that opened it, and the request never blocks on it. The child is reaped
+// when it exits. c's standard streams are the null device unless the caller set them.
+func Start(c *exec.Cmd) error {
+	if err := c.Start(); err != nil {
+		return err
+	}
+	go func() { _ = c.Wait() }()
+	return nil
+}
+
 // Output runs a program to completion and returns what it printed and its exit status.
 // A program that could not be run at all is an error.
 func Output(name string, args ...string) (stdout, stderr string, status int, err error) {

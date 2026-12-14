@@ -146,6 +146,7 @@
 <h2>{{.Heading}}</h2>
 <p class="error-text">{{.Problem}}</p>
 <p class="mono">{{.File}}{{if .Line}} · line {{.Line}}{{end}}</p>
+{{- with .Edit}}<button type="button" class="button-outline" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>{{end}}
 {{- if .Rescan}}{{template "rescan" "Rescan"}}{{end}}
 {{- template "state-actions" .Actions}}
 </div>

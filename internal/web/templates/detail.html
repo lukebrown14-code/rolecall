@@ -38,6 +38,7 @@
 {{- template "record-document" .Gap}}
 {{- end}}
 {{- end}}
+{{- with .Open}}<div class="cluster reading-actions">{{template "open-in-editor" .}}</div>{{end}}
 </div>
 {{- end}}
 {{- end}}
@@ -158,6 +159,7 @@
 {{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
 <a class="link small" href="{{.Attached.Download}}" download aria-label="Download {{.Label}}">Download</a>
 <button type="button" class="link small" id="remove-{{.Document}}" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove {{.Label}}">Remove</button>
+{{- template "edit-file" .Attached}}
 </div>
 {{- else}}
 {{- $label := .Label}}
@@ -253,6 +255,7 @@
 <span class="cluster">
 {{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
 {{- with .File.Download}}<a class="link small" href="{{.}}" download>Download</a>{{end}}
+{{- template "edit-file" .File}}
 </span>
 </div>
 {{- end}}

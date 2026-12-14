@@ -201,6 +201,22 @@ func EditConfig(editor, path string) (Command, error) {
 	return EditFile(editor, path, 0), nil
 }
 
+// terminalEditors are the Editors that draw in a terminal and so need a terminal window:
+// the families editorLineArgs numbers with +N, plus the Helix family (which numbers with
+// path:N but is still a terminal program). A front end without a terminal of its own must
+// start one for these, or hand the path to the Owner instead.
+var terminalEditors = map[string]bool{
+	"vi": true, "vim": true, "nvim": true, "view": true, "nano": true, "pico": true,
+	"emacs": true, "emacsclient": true, "micro": true, "kak": true, "joe": true, "mg": true,
+	"ne": true, "hx": true, "helix": true,
+}
+
+// TerminalEditor reports whether an Editor command runs in a terminal, and so needs one.
+// A GUI Editor, or one rolecall does not know, is not one.
+func TerminalEditor(editor string) bool {
+	return terminalEditors[filepath.Base(FirstShellWord(editor))]
+}
+
 // editorLineArgs is how an Editor is told to open at a line: +N for the vi and Emacs
 // families and nano, path:N for Sublime Text, Zed and Helix, -g path:N for VS Code.
 // Any other Editor, or line 0, opens at the top.
