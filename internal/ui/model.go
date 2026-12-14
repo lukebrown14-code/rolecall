@@ -73,7 +73,6 @@ type model struct {
 	rulesGen              int       // bumps when the Search rules are loaded; part of rowCache's key
 	plugin                string
 	harness               string
-	captured              CapturedRunner
 	builder               BuildRunner // nil builds with internal/build; tests substitute it
 	capturedRun           bool        // a build or fetch is in flight; only one captured run at a time
 	building              *buildState

@@ -21,23 +21,6 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
-func TestActionPluginCommands(t *testing.T) {
-	const plugin, workspace = "/plugin", "/work space"
-	script := func(name string) string { return filepath.Join(plugin, "scripts", name) }
-	for _, tc := range []struct {
-		name string
-		got  app.Command
-		args []string
-	}{
-		{"check a Source", app.CheckSource(plugin, workspace, "greenhouse"),
-			[]string{script("sweep.py"), "--data", workspace, "--test-source", "greenhouse"}},
-	} {
-		if want := (app.Command{Name: "python3", Args: tc.args}); !reflect.DeepEqual(tc.got, want) {
-			t.Errorf("%s: got %+v, want %+v", tc.name, tc.got, want)
-		}
-	}
-}
-
 func TestActionCommandBecomesAnUnstartedProcess(t *testing.T) {
 	c := app.Command{Name: "/bin/sh", Args: []string{"-c", "true"}, Dir: "/somewhere"}.Cmd()
 	if !reflect.DeepEqual(c.Args, []string{"/bin/sh", "-c", "true"}) || c.Dir != "/somewhere" || c.Process != nil {
@@ -63,7 +46,7 @@ func TestActionBuildable(t *testing.T) {
 	}
 }
 
-// A Build runs in process, not build.py: with stand-ins for pandoc and typst and no
+// A Build runs in process, in Go: with stand-ins for pandoc and typst and no
 // python3 on PATH it publishes a PDF, and a failure keeps the notes before the reason.
 func TestActionBuildRunsThePipeline(t *testing.T) {
 	testenv.FakeBuildTools(t)
@@ -97,27 +80,6 @@ func TestActionBuildRunsThePipeline(t *testing.T) {
 	cv := app.BuildCV(t.Context(), s, plugin, "general")
 	if cv.Err == nil || !strings.HasPrefix(cv.Output, "headline: profile/master-profile.md has no General row") {
 		t.Fatalf("CV build = %+v, want the headline gate", cv)
-	}
-}
-
-func TestActionParseSourceCheck(t *testing.T) {
-	got, err := app.ParseSourceCheck("greenhouse", process.CapturedResult{
-		Stdout: "noise\n" + `{"name":"other","ok":true,"count":41,"access":"works","note":"n"}` + "\n"})
-	want := app.SourceCheck{Name: "greenhouse", OK: true, Count: 41, Access: "works", Note: "n"}
-	if err != nil || got != want {
-		t.Fatalf("got %+v, %v; want %+v", got, err, want)
-	}
-	for _, tc := range []struct {
-		r    process.CapturedResult
-		want string
-	}{
-		{process.CapturedResult{Stderr: "\n boom \nmore", Err: errors.New("exit status 1")}, "checking greenhouse failed: boom"},
-		{process.CapturedResult{Err: errors.New("python3 not found")}, "checking greenhouse failed: python3 not found"},
-		{process.CapturedResult{}, "checking greenhouse failed: no output"},
-	} {
-		if _, err := app.ParseSourceCheck("greenhouse", tc.r); err == nil || err.Error() != tc.want {
-			t.Errorf("err = %v, want %q", err, tc.want)
-		}
 	}
 }
 

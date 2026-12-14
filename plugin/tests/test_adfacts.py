@@ -17,7 +17,6 @@ sys.path.insert(0, str(SCRIPTS))
 
 import adfacts  # noqa: E402
 import meta  # noqa: E402
-import signals  # noqa: E402
 
 LONG_AD = "Design and run data pipelines for a large retailer. " * 10
 
@@ -258,7 +257,7 @@ def test_contract_length_is_advisory_only():
 def test_blockers_in_the_ad_text_are_a_rule_too():
     found = adfacts.rules_from({})
     hits = adfacts.evaluate(found, text="Applicants must hold Australian citizenship.",
-                            blockers=signals.BLOCKERS)
+                            blockers=adfacts.BLOCKERS)
     assert adfacts.deciding(hits).reason == "blocker"
 
 
