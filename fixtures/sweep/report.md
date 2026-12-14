@@ -133,7 +133,7 @@ Visa, citizenship or clearance signals found in the ad text.
   https://jobs.smartrecruiters.com/InventedPty/900001
 - match: `sre` · Platform Engineer · Platform · secondary · title contains `platform engineer`
 
-## Not reachable by this script
+## Not reachable by the Sweep
 
 - **LinkedIn** — browser · access: login wall · https://www.linkedin.com/jobs/search/
   - posting age reads like: 2 weeks ago
@@ -148,6 +148,6 @@ Visa, citizenship or clearance signals found in the ad text.
   - last swept: 2026-02-01
   - rules: posted under 30 days ago
 - ~~Old Site~~ (disabled)
-- Sources without a public API need the skill's WebFetch path. Record every one
+- Sources without a public API need the skill's WebSearch path. Record every one
   searched, and why any could not be (403, login wall, Cloudflare), in the hand-back.
 

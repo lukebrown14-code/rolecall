@@ -567,7 +567,7 @@ func TestBuildChecksTheLinks(t *testing.T) {
 	t.Run("a dead link", func(t *testing.T) {
 		w := withLinks(t, answers{"https://a.test/p": 404, "https://b.test/q": 410})
 		w.failure(build.GateFailed, "dead link(s):\n    - https://a.test/p in resume.md: https://a.test/p -- HTTP Error 404: Not Found",
-			"https://b.test/q in resume.md", "build with --skip-url-check.")
+			"https://b.test/q in resume.md", "build with skip_url_check.")
 		if result, err := w.build(build.Options{SkipURLCheck: true}); err != nil || strings.Contains(strings.Join(result.Notes, "\n"), "links:") {
 			t.Errorf("skipping the check: %v %q", err, result.Notes)
 		}

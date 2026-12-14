@@ -282,7 +282,7 @@ func sortedNames(m map[string]int) []string {
 
 // manualLines are the Sources to search by hand, with what it takes to read them.
 func manualLines(entries []ManualSource, rules store.SearchRules) []string {
-	lines := []string{"## Not reachable by this script", ""}
+	lines := []string{"## Not reachable by the Sweep", ""}
 	for _, e := range entries {
 		if !e.On() {
 			lines = append(lines, fmt.Sprintf("- ~~%s~~ (disabled)", flat(e.Name)))
@@ -322,7 +322,7 @@ func manualLines(entries []ManualSource, rules store.SearchRules) []string {
 			lines = append(lines, "  - "+flat(e.Notes))
 		}
 	}
-	return append(lines, "- Sources without a public API need the skill's WebFetch path. Record every one",
+	return append(lines, "- Sources without a public API need the skill's WebSearch path. Record every one",
 		"  searched, and why any could not be (403, login wall, Cloudflare), in the hand-back.",
 		"")
 }

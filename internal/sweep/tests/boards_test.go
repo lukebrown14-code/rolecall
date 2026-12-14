@@ -414,3 +414,33 @@ func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A posting id that is a JSON number still makes the posting's own URL, and the ad body is
+// fetched under it: without the id every posting got one URL and the Sweep kept the first.
+func TestSmartRecruitersAcceptsNumericIds(t *testing.T) {
+	listing := `{"content": [
+		{"id": 7430001, "name": "Software Engineer", "location": {}},
+		{"id": 7430002, "name": "Platform Engineer", "location": {}}
+	]}`
+	detail := `{"jobAd": {"sections": {"jobDescription": {"text": "<p>Build things.</p>"}}}}`
+	var calls []string
+	get := func(url string) (string, error) {
+		calls = append(calls, url)
+		if strings.HasSuffix(url, "/7430002") {
+			return detail, nil
+		}
+		return listing, nil
+	}
+	jobs, err := sweep.FromSmartRecruiters("wise", get, quietOf(get), func(title string) bool { return title == "Platform Engineer" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 ||
+		jobs[0].URL != "https://jobs.smartrecruiters.com/wise/7430001" ||
+		jobs[1].URL != "https://jobs.smartrecruiters.com/wise/7430002" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	if !strings.Contains(jobs[1].Content, "Build things.") {
+		t.Errorf("content = %q, calls %v", jobs[1].Content, calls)
+	}
+}

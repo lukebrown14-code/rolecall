@@ -273,7 +273,7 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 	}
 	if len(dead) > 0 {
 		return notes, &Failure{Kind: GateFailed, Message: "\n  dead link(s):\n    - " + strings.Join(dead, "\n    - ") +
-			"\n  Fix or remove the link, or build with --skip-url-check."}
+			"\n  Fix or remove the link, or build with skip_url_check."}
 	}
 	if len(all) == 0 && len(unlisted) > 0 {
 		return notes, nil // nothing was checked, so nothing is ok

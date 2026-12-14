@@ -449,7 +449,14 @@ missing key such as `tracks`, means no track filter and the plugin's defaults.
 
 `blockers` lists what rules a role out on its ad text, **added to** the built-in ones. An entry
 is a text, matched as whole words in any case (`"COBOL"`), or a `[pattern, label]` pair whose
-pattern is a regular expression; a pair with a built-in label replaces that built-in. A sentence
+pattern is an [RE2](https://github.com/google/re2/wiki/Syntax) regular expression, matched in
+any case; a pair with a built-in label replaces that built-in. RE2 has no lookahead,
+lookbehind, backreferences or `\Z`, and a repeat count is at most 1000. Its `\s`, `\b`, `\d`
+and `\w` are ASCII only (a no-break space is not `\s`, and `\b` does not see `é` as a letter;
+write `[\s\x{a0}]` or `\p{L}` where that matters), and `{,n}` is the literal text, not "up to n"
+(write `{0,n}`). A pattern RE2 refuses stops capture, the Sweep, `fetch_ad`, `list_sources`,
+`check_rules` and `apply_rules` with `blockers entry N is not valid RE2` (N counts from 1; the
+pattern is not quoted), and `check_workspace` reports the same entry. A sentence
 saying the requirement does not apply is not a match. The built-ins, by the name
 `drop_default_blockers` (a list) switches each off with: `citizenship`, `clearance`, `residency`,
 `sponsorship` (not offered) and `work_rights` (unrestricted rights asked). An entry or name of
@@ -472,7 +479,7 @@ Owner searches:
 | `type` | `api` · `browser` · `manual` | ✅ | `api`: the Sweep fetches it. `browser`: a site the agent reads in a browser. `manual`: searched by hand |
 | `platform` | string | `api` | a registered Platform (`greenhouse`, `ashby`, `lever`, `smartrecruiters`, `michaelpage`) |
 | `targets` | list of strings | `api` | that Platform's boards |
-| `url` | string | — | the search page, for `browser` and `manual` Sources: a full `http://` or `https://` address, fetched as written by `--test-source` |
+| `url` | string | — | the search page, for `browser` and `manual` Sources: a full `http://` or `https://` address, used as written |
 | `access` | `works` · `403` · `login wall` · `cloudflare` · `unknown` | — | what happens when it is fetched. Default `unknown` |
 | `enabled` | bool | — | `false` keeps the entry but skips it. Default `true` |
 | `age_format` | string | — | how the site shows posting age, e.g. `14d ago · 1mo ago · Posted 30+ Days Ago` |
@@ -484,7 +491,7 @@ Owner searches:
 | `role_ids` | list of strings | — | the role ids in `jobs/roles.json` this Source is worth searching for; read by the agent |
 
 A field set to `null` is the same as one left out. No other field is read. The Sweep and
-`--test-source` name any other (usually a typo) in one warning and carry on; the file keeps it.
+`list_sources` name any other (usually a typo) in one warning and carry on; the file keeps it.
 
 ```json
 "sources": [
@@ -566,7 +573,7 @@ A missing `search_area` means no filter: the Sweep keeps every location and repo
 `no Search area set: all locations kept`. A built-in gazetteer (`plugin/gazetteer.json`) maps
 countries to their states and major cities, so `Australia` covers `Sydney, NSW`. A role is kept
 if it names a Place, dropped if it names only known places outside the Places, and kept if its
-location is empty or unknown. `--all-locations` bypasses the filter.
+location is empty or unknown. `run_sweep`'s `all_locations` bypasses the filter.
 
 ## `config.toml` (machine settings, outside the Workspace)
 
@@ -635,7 +642,7 @@ the `find-jobs` skill and is not an Application: the TUI ignores it and no reade
 as data. It holds a summary line with the scan time, source health (a FAILED source names
 its access problem: `403`, `login wall` or `cloudflare`), what each Search rule filtered out,
 role coverage, a `## To assess` list (one `### <title> — <company>` block per candidate), a
-`## Blocked` list, and a `## Not reachable by this script` note.
+`## Blocked` list, and a `## Not reachable by the Sweep` note.
 
 ## `cv/` (CVs)
 

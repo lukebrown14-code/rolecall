@@ -568,3 +568,46 @@ func TestPDFCheckWithoutPDFFonts(t *testing.T) {
 		build.PDF{Layout: "Dear Sam,\n"}, build.Contact{}, "")
 	checkResult(t, notes, err, []string{"        ATS: ok (characters, hyphens), 2 words, 1 page(s)"}, "")
 }
+
+// --- letter length boundaries -----------------------------------------------------
+
+// The cap is a hard stop above it, and the minimum a warning below it; the words at the
+// cap and at the minimum themselves pass.
+func TestLetterLengthBoundaries(t *testing.T) {
+	const bareLetterErr = "\n  cover-letter.md fails the letter checks:\n    - no 'Dear ...' line or subject line"
+	for _, c := range []struct {
+		name  string
+		n     int
+		notes []string
+		err   string
+	}{
+		{name: "at the cap", n: 350, notes: []string{"        length: 350 words (cap 350)"}, err: bareLetterErr},
+		{name: "over the cap", n: 351,
+			err: "\n  cover-letter.md is 351 words. The hard cap is 350 (letterWordCap in workspace.json)." +
+				"\n  Cut 1 words and build again."},
+		{name: "at the minimum", n: 150, notes: []string{"        length: 150 words (cap 350)"}, err: bareLetterErr},
+		{name: "under the minimum", n: 149,
+			notes: []string{"        WARNING: 149 words, under the 150-word guide."}, err: bareLetterErr},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			notes, err := gates(build.Profile{}).CheckLetter("# Alex Quinn\n\n"+words(c.n)+"\n", "")
+			checkResult(t, notes, err, c.notes, c.err)
+		})
+	}
+}
+
+// --- always-forbidden terms -------------------------------------------------------
+
+// Four terms are forbidden whatever the Profile's NOT-available list says.
+func TestAlwaysForbiddenTermsAreRefused(t *testing.T) {
+	for _, term := range []string{"certification", "incident response", "threat detection", "security operations"} {
+		for name, master := range map[string]string{"a Profile with a list": profile, "a Profile with no list": "# Master Profile\n"} {
+			t.Run(name+"/"+term, func(t *testing.T) {
+				got := gates(build.Profile{Master: master}).FactErrors("Led "+term+" work at Acme.", false)
+				if !slices.Contains(got, notAvailable(term)) {
+					t.Errorf("errors = %q, want %q", got, notAvailable(term))
+				}
+			})
+		}
+	}
+}

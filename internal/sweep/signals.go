@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -135,7 +136,7 @@ const noWindowReach = 40
 func BlockersFor(configured []any, dropped []string) ([]Blocker, error) {
 	for _, name := range dropped {
 		if !slices.Contains(DefaultBlockerNames, name) {
-			return nil, fmt.Errorf("workspace.json drop_default_blockers: want a list of %s",
+			return nil, fmt.Errorf("drop_default_blockers: want a list of %s",
 				strings.Join(DefaultBlockerNames, ", "))
 		}
 	}
@@ -178,9 +179,11 @@ func CompileBlockers(configured []any, dropped []string) (store.BlockerMatcher, 
 }
 
 // ownBlocker compiles one `blockers` entry: a text, matched as whole words in any case,
-// or a [pattern, label] pair whose pattern is a regular expression.
+// or a [pattern, label] pair whose pattern is an RE2 regular expression. Its errors name the
+// entry (counted from 1, as the Owner reads the list) and never quote it: the store passes
+// them to the client as they are.
 func ownBlocker(index int, item any) (Blocker, error) {
-	where := fmt.Sprintf("workspace.json blockers[%d]", index)
+	where := fmt.Sprintf("blockers entry %d", index+1)
 	if s, ok := item.(string); ok {
 		if text := strings.TrimSpace(s); text != "" {
 			pattern := plainPattern(text)
@@ -193,7 +196,9 @@ func ownBlocker(index int, item any) (Blocker, error) {
 		if ok1 && ok2 && strings.TrimSpace(pattern) != "" && strings.TrimSpace(label) != "" {
 			re, err := regexp.Compile("(?i)" + pattern)
 			if err != nil {
-				return Blocker{}, fmt.Errorf("%s: not a regular expression: %v", where, err)
+				// err quotes the pattern, so it is left out.
+				return Blocker{}, fmt.Errorf("%s is not valid RE2: no lookahead, lookbehind, "+
+					"backreferences, \\Z or repeat count over 1000", where)
 			}
 			return Blocker{Label: label, Pattern: pattern, re: re}, nil
 		}
@@ -238,7 +243,8 @@ func negationMatch(s string) bool {
 }
 
 // negationNoWindow matches `\bno\b` up to 40 units before required/necessary/needed,
-// where the units cannot include ";" and a "." must not be followed by whitespace.
+// where the units are characters, not bytes, and cannot include ";" and a "." must not be
+// followed by whitespace.
 func negationNoWindow(s string) bool {
 	needs := needWordRe.FindAllStringIndex(s, -1)
 	if len(needs) == 0 {
@@ -257,7 +263,7 @@ func negationNoWindow(s string) bool {
 			continue
 		}
 		start := nos[next][1]
-		if need[0]-start > noWindowReach {
+		if utf8.RuneCountInString(s[start:need[0]]) > noWindowReach {
 			continue
 		}
 		if windowOK(s, start, need[0]) {

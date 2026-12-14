@@ -118,3 +118,17 @@ func TestRenameTrackFailingPartwayReportsAndResumes(t *testing.T) {
 		t.Fatalf("tracks = %v", tracks)
 	}
 }
+
+// An ad with no company and no recruiter names no employer, so a shared title alone is no
+// duplicate.
+func TestLikelyDuplicatesNeedsAnEmployerToMatchATitle(t *testing.T) {
+	s := fixtureProfileStore(t) // lead-contract: Quokka Energy via Wattle Talent, Data Engineer
+	// A saved ad that names a company but no recruiter, as most do.
+	writeLead(t, s, "no-recruiter", savedMeta("Acme", ""))
+	if got, _ := s.LikelyDuplicates("", "", "Engineer", "", ""); len(got) != 0 {
+		t.Errorf("an ad naming no employer matched %d", len(got))
+	}
+	if got, _ := s.LikelyDuplicates("Acme", "", "Engineer", "", ""); len(got) != 1 {
+		t.Errorf("the same employer and title matched %d, want 1", len(got))
+	}
+}
