@@ -125,3 +125,9 @@ def test_draft_follow_up_reads_what_is_due_from_the_tools():
     text = (ROOT / "plugin" / "skills" / "draft-follow-up" / "SKILL.md").read_text()
     assert "`follow_up_due: true`" in text and "`held_by`" in text
     assert "meta.py" not in text
+
+
+def test_find_jobs_records_hand_searches_with_the_tool():
+    text = (ROOT / "plugin" / "skills" / "find-jobs" / "SKILL.md").read_text()
+    assert "call `record_manual_search`" in text
+    assert ".py" not in text
