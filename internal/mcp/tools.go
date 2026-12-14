@@ -13,11 +13,16 @@ import (
 // NewTool and calling s. A task appends its own rows and never edits another's.
 func Tools(s *store.Store) []Tool {
 	tools := []Tool{}
+	// Every tool that writes takes its turn on this one lock.
+	w := &writer{store: s}
 	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
 	tools = append(tools, readTools(s)...)
+	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
+	// says what they may write.
+	tools = append(tools, writeTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
-	tools = append(tools, rulesTools(s)...)
+	tools = append(tools, rulesTools(s, w)...)
 	return tools
 }
 

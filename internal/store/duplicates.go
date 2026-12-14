@@ -132,3 +132,18 @@ func (s *Store) LikelyDuplicates(company, recruiter, title, jdText, adURL string
 	}
 	return out, nil
 }
+
+// SavedFromListing lists the Applications captured from the listing at address (their
+// aggregator_url, compared as ad URLs are): the same ad, though url names the employer's
+// own posting. A search page lists many ads, so it matches none.
+func (s *Store) SavedFromListing(address string) ([]Application, error) {
+	key := URLKey(address)
+	if key == "" || IsSearchURL(address) {
+		return nil, nil
+	}
+	apps, err := s.Scan()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(apps, func(a Application) bool { return URLKey(a.AggregatorURL) != key }), nil
+}

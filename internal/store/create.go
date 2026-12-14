@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -14,29 +15,69 @@ type CreateFields struct{ Title, Company, Track, URL, Closes, Fit string }
 
 // Create creates a Lead using the supplied clock value and returns its folder.
 func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err error) {
-	if strings.TrimSpace(fields.Title) == "" || strings.TrimSpace(fields.Company) == "" {
-		return "", fmt.Errorf("Title and Company are required")
+	return s.create(map[string]string{
+		keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
+		keyURL: fields.URL, keyCloses: fields.Closes, keyFit: fields.Fit,
+		// The TUI's Add is the Owner's own: the Sweep and the agent write their own added_by.
+		keyAddedBy: AddedByOwner,
+	}, nil, now)
+}
+
+// captureKeys are the keys a new Application can start with, in file order, as
+// metawrite.py's CREATE_KEYS has them.
+var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, keyCloses, keyFit,
+	keyPosted, keyPostedLabel, keyApplicants, keySource,
+	keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
+	keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery}
+
+// Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values
+// (captureKeys; any other is refused), and jd is the ad, saved as jd.md. The folder appears
+// with both files or not at all. The caller has looked for a likely duplicate and
+// run CheckCapture.
+func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folder string, err error) {
+	return s.create(keys, jdBytes(jd), now)
+}
+
+// newMeta is the meta.yml of a new Application with keys and one Lead entry, and what it
+// reads back as. Keys a new one cannot start with, and values no reader takes, are refused.
+func newMeta(keys map[string]string, now time.Time) (string, Application, error) {
+	refuse := func(err error) (string, Application, error) { return "", Application{}, err }
+	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
+		return refuse(fmt.Errorf("Title and Company are required"))
 	}
-	if err := ValidTrackName(fields.Track, nil); err != nil {
-		return "", err
+	if err := ValidTrackName(keys[keyTrack], nil); err != nil {
+		return refuse(err)
 	}
-	text := "schema: 1\n"
-	for _, pair := range [][2]string{{keyTitle, fields.Title}, {keyCompany, fields.Company}, {keyTrack, fields.Track}, {"url", fields.URL}, {"closes", fields.Closes}, {"fit", fields.Fit}} {
-		if pair[1] != "" {
-			text += pair[0] + ": " + quoteScalar(pair[1]) + "\n"
+	for k := range keys {
+		if !slices.Contains(captureKeys, k) {
+			return refuse(fmt.Errorf("a new Application cannot start with the key %q", k))
 		}
 	}
-	// The TUI's Add is the Owner's own: the Sweep and the agent write their own added_by.
-	text += keyAddedBy + ": " + AddedByOwner + "\n"
-	text += "status_log:\n  - {status: Lead, at: " + now.UTC().Format(time.RFC3339) + "}\n"
-	if a := readApplication("", []byte(text)); a.Malformed != nil {
-		return "", a.Malformed
+	text := "schema: 1\n"
+	for _, k := range captureKeys {
+		if v := keys[k]; v != "" {
+			text += k + ": " + quoteScalar(v) + "\n"
+		}
 	}
-	parent := filepath.Join(s.root, "jobs", fields.Track)
+	text += "status_log:\n  - {status: Lead, at: " + now.UTC().Format(time.RFC3339) + "}\n"
+	a := readApplication("", []byte(text))
+	if a.Malformed != nil {
+		return refuse(a.Malformed)
+	}
+	return text, a, nil
+}
+
+// create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
+func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder string, err error) {
+	text, _, err := newMeta(keys, now)
+	if err != nil {
+		return "", err
+	}
+	parent := filepath.Join(s.root, "jobs", keys[keyTrack])
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
 	}
-	slug := folderSlug(fields.Company, fields.Title, now)
+	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
 	for n := 1; ; n++ {
 		name := slug
 		if n > 1 {
@@ -58,7 +99,7 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 			_ = s.fs().RemoveAll(created)
 		}
 	}()
-	if err = s.atomicWrite(filepath.Join(folder, "jd.md"), nil, privateFileMode); err != nil {
+	if err = s.atomicWrite(filepath.Join(folder, jdFile), jd, privateFileMode); err != nil {
 		return "", err
 	}
 	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(text), privateFileMode); err != nil {

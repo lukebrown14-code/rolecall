@@ -75,12 +75,7 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 		if a.Malformed != nil || !a.Unsent() || a.FilterOverruled {
 			continue
 		}
-		findings := rules.findings(a, Today(now))
-		if texts[i] != "" {
-			if hits := blockers(texts[i]); len(hits) > 0 {
-				findings = append(findings, RuleFinding{Reason: FilterBlocker, Note: strings.Join(hits, "; "), Certain: true})
-			}
-		}
+		findings := rules.findings(a, texts[i], blockers, Today(now))
 		if a.Status == StatusLead {
 			if f, ok := duplicateOfOlder(apps, keys, i); ok {
 				findings = append(findings, f)
@@ -91,6 +86,21 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 		}
 	}
 	return out, nil
+}
+
+// CheckCapture is the Search rules a Lead breaks before it is saved, by the keys and ad
+// Capture would save: CheckRules' findings, apart from the duplicate one, which
+// LikelyDuplicates and SavedFromListing answer. It writes nothing.
+func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
+	_, a, err := newMeta(keys, now)
+	if err != nil {
+		return nil, err
+	}
+	rules, blockers, err := s.checkSettings(compile)
+	if err != nil {
+		return nil, err
+	}
+	return rules.findings(a, jd, blockers, Today(now)), nil
 }
 
 // duplicateOfOlder is the finding for apps[i] when an Application saved before it, and not
@@ -288,9 +298,9 @@ func whole(v json.RawMessage, what string, least int) (int, error) {
 	return n, nil
 }
 
-// findings is the rules an Application's meta.yml breaks on today: closed, pulled, too old
-// and over the applicant cap, in that order.
-func (r SearchRules) findings(a Application, today time.Time) []RuleFinding {
+// findings is the rules an Application's meta.yml and its ad's text break on today: closed,
+// pulled, too old, over the applicant cap and blocked, in that order.
+func (r SearchRules) findings(a Application, text string, blockers BlockerMatcher, today time.Time) []RuleFinding {
 	var out []RuleFinding
 	certain := func(reason, note string) { out = append(out, RuleFinding{Reason: reason, Note: note, Certain: true}) }
 	if closes, err := time.Parse(time.DateOnly, a.Closes); err == nil && closes.Before(today) {
@@ -307,6 +317,11 @@ func (r SearchRules) findings(a Application, today time.Time) []RuleFinding {
 	}
 	if limit, ok := r.MaxApplicants[sourceKey(a.Source)]; ok && a.Applicants != nil && *a.Applicants > limit {
 		certain(FilterApplicantCap, fmt.Sprintf("%d applicants; %s cap %d", *a.Applicants, sourceKey(a.Source), limit))
+	}
+	if text != "" {
+		if hits := blockers(text); len(hits) > 0 {
+			certain(FilterBlocker, strings.Join(hits, "; "))
+		}
 	}
 	return out
 }

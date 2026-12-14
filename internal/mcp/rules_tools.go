@@ -14,10 +14,10 @@ import (
 
 // rulesTools is the Search rules and drift part of the table (docs/mcp.md): check_rules
 // and profile_drift only read, apply_rules dismisses. None reaches the network.
-func rulesTools(s *store.Store) []Tool {
+func rulesTools(s *store.Store, w *writer) []Tool {
 	return []Tool{
 		checkRules(s),
-		applyRules(s),
+		applyRules(w),
 		profileDrift(s),
 	}
 }
@@ -80,12 +80,7 @@ func ruleRowOf(root string, v store.RuleVerdict) ruleRow {
 
 // verdictsNow runs the Search rules over the Workspace with the Sweep's blocker matching.
 func verdictsNow(s *store.Store, now time.Time) ([]store.RuleVerdict, error) {
-	verdicts, err := s.CheckRules(compileBlockers, now)
-	var bad *store.RulesError
-	if errors.As(err, &bad) {
-		return nil, &Error{Code: Malformed, Path: bad.Path, Reason: bad.Reason}
-	}
-	return verdicts, err
+	return s.CheckRules(compileBlockers, now)
 }
 
 func compileBlockers(configured []any, dropped []string) (store.BlockerMatcher, error) {
@@ -124,10 +119,12 @@ type applyRulesOutput struct {
 
 // applyRules is docs/mcp.md's apply_rules, `rules.py check --apply` over the named ids.
 // The rules are run again here, so an id dismisses only what a rule still rules out. One
-// id's failure does not stop the others.
-func applyRules(s *store.Store) Tool {
-	return NewTool("apply_rules", "Dismiss the named Applications that a Search rule still rules out, recording filter_reason. Ids come from check_rules.", Destructive,
-		func(_ context.Context, in applyRulesInput) (applyRulesOutput, error) {
+// id's failure does not stop the others. It takes its turn with the write tools, so no
+// other call moves an Application between its verdict and its dismissal.
+func applyRules(w *writer) Tool {
+	s := w.store
+	return writeTool(w, "apply_rules", "Dismiss the named Applications that a Search rule still rules out, recording filter_reason. Ids come from check_rules.", Destructive,
+		func(in applyRulesInput) (applyRulesOutput, error) {
 			out := applyRulesOutput{Dismissed: []string{}, Results: []ruleResult{}}
 			if len(in.IDs) == 0 {
 				return out, &Error{Code: Invalid, Reason: "apply_rules needs ids from a check_rules result"}
@@ -164,7 +161,7 @@ func applyRules(s *store.Store) Tool {
 // dismissByRule dismisses one Application the verdicts rule out, or says why not.
 func dismissByRule(s *store.Store, id string, found map[string]store.RuleVerdict, includeDrafts bool, now time.Time) (store.RuleFinding, *Error) {
 	var none store.RuleFinding
-	folder, e := resolveApplicationID(s.Root(), id)
+	folder, e := writableApplication(s.Root(), id)
 	if e != nil {
 		return none, e
 	}
