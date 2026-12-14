@@ -507,7 +507,7 @@ func TestWorkspaceTextIsEscaped(t *testing.T) {
 	}
 	r := startIn(t, root)
 	cookie := r.signIn()
-	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
+	page := body(t, r.send(http.MethodGet, "/settings", func(q *http.Request) { q.AddCookie(cookie) }))
 	if strings.Contains(page, "<img") || !strings.Contains(page, "&lt;img src=x onerror=alert(1)&gt;") {
 		t.Error("the Workspace's path is drawn as markup")
 	}
@@ -520,40 +520,47 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		res := r.send(http.MethodGet, target, func(q *http.Request) { q.AddCookie(cookie) })
 		return res.StatusCode, body(t, res)
 	}
-	if res := r.send(http.MethodGet, "/", func(q *http.Request) { q.AddCookie(cookie) }); res.Header.Get("Location") != r.base+"/leads" {
-		t.Errorf("/ goes to %q, want /leads under this run's path", res.Header.Get("Location"))
+	if res := r.send(http.MethodGet, "/", func(q *http.Request) { q.AddCookie(cookie) }); res.Header.Get("Location") != r.base+"/today" {
+		t.Errorf("/ goes to %q, want /today under this run's path", res.Header.Get("Location"))
 	}
-	screens := []string{"Leads", "Drafts", "Pipeline", "Stats", "Profile", "Settings"}
-	for _, name := range screens {
-		status, page := get("/" + strings.ToLower(name))
-		if status != http.StatusOK || !strings.Contains(page, "<h1>"+name+"</h1>") {
-			t.Errorf("%s: status %d, or no heading", name, status)
+	for _, s := range screens {
+		status, page := get(s.path)
+		if status != http.StatusOK || !strings.Contains(page, "<h1>"+s.name+"</h1>") {
+			t.Errorf("%s: status %d, or no heading", s.name, status)
 		}
-		if want := `aria-current="page">` + name + "</a>"; strings.Count(page, "aria-current") != 1 || !strings.Contains(page, want) {
-			t.Errorf("%s: the nav does not mark only this screen as current", name)
+		current := regexp.MustCompile(`href="` + r.base + s.path + `" aria-current="page"`)
+		if strings.Count(page, "aria-current") != 1 || !current.MatchString(page) {
+			t.Errorf("%s: the nav does not mark only this screen as current", s.name)
 		}
 		for _, other := range screens {
-			if !strings.Contains(page, `href="`+r.base+`/`+strings.ToLower(other)+`"`) {
-				t.Errorf("%s: the nav has no link to %s", name, other)
+			if !strings.Contains(page, `href="`+r.base+other.path+`"`) {
+				t.Errorf("%s: the nav has no link to %s", s.name, other.name)
 			}
 		}
 		if strings.Contains(page, "//") {
-			t.Errorf("%s: the page names an address on another host", name)
+			t.Errorf("%s: the page names an address on another host", s.name)
 		}
 		for _, link := range regexp.MustCompile(`(?:href|src|hx-[a-z]+|data-events)="(/[^"]*)"`).FindAllStringSubmatch(page, -1) {
 			if !strings.HasPrefix(link[1], r.base+"/") {
-				t.Errorf("%s: %q is written by hand; build it with path", name, link[1])
+				t.Errorf("%s: %q is written by hand; build it with path", s.name, link[1])
 			}
+		}
+		// The policy allows no inline script or style, so a page must not rely on one.
+		if found := regexp.MustCompile(`(?i)<[^>]*\s(style|on[a-z]+)\s*=|<style|<script>|javascript:`).FindString(page); found != "" {
+			t.Errorf("%s: inline script or style: %s", s.name, found)
 		}
 	}
 	if status, js := get("/static/htmx.min.js"); status != http.StatusOK || !strings.Contains(js, `version:"2.0.11"`) {
 		t.Errorf("htmx: status %d, or not version 2.0.11", status)
 	}
+	if status, _ := get("/static/shell.js"); status != http.StatusOK {
+		t.Errorf("shell.js: status %d, want 200", status)
+	}
 	status, css := get("/static/app.css")
-	if status != http.StatusOK || !strings.Contains(css, "color-scheme: light dark") || strings.Contains(css, "url(") || strings.Contains(css, "@import") {
+	if status != http.StatusOK || !strings.Contains(css, "prefers-color-scheme: dark") || strings.Contains(css, "url(") || strings.Contains(css, "@import") {
 		t.Errorf("app.css: status %d, or not both themes, or it loads another file", status)
 	}
-	defined := regexp.MustCompile(`(?m)^\s*(--[\w-]+):`).FindAllStringSubmatch(css, -1)
+	defined := regexp.MustCompile(`(?m)(?:^|[{;])\s*(--[\w-]+):`).FindAllStringSubmatch(css, -1)
 	names := map[string]bool{}
 	for _, d := range defined {
 		names[d[1]] = true

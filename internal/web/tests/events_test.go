@@ -321,11 +321,11 @@ func TestRescanRefreshesEveryPage(t *testing.T) {
 	stream.next("refresh")
 }
 
-// The shell wires the mechanism: our own EventSource client and the Rescan control, with
-// no inline script and the CSP untouched.
+// The shell wires the mechanism: our own EventSource client on every page, and the Rescan
+// control, with no inline script and the CSP untouched.
 func TestShellCarriesLiveRefresh(t *testing.T) {
 	l := startLive(t)
-	page := body(t, l.get("/leads"))
+	page := body(t, l.get("/settings"))
 	path := strings.TrimPrefix(l.base, l.origin)
 	for _, want := range []string{`src="` + path + `/static/events.js" data-events="` + path + `/events"`, `hx-post="` + path + `/rescan"`} {
 		if !strings.Contains(page, want) {
