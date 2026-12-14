@@ -41,12 +41,11 @@ def tree(workspace):
 # --- #288 blockers
 
 
-@pytest.mark.parametrize("script, args", [(SWEEP, ()), (SCRIPTS / "rules.py", ("check",))])
-def test_a_broken_blocker_stops_the_script_with_a_message(tmp_path, script, args):
+def test_a_broken_blocker_stops_the_sweep_with_a_message(tmp_path):
     workspace = copy_fixture_workspace(tmp_path)
     configure(workspace, blockers=[42], sources=[])
 
-    result = run_script(workspace, script, *args)
+    result = run_script(workspace, SWEEP)
 
     assert result.returncode == 1
     assert "blockers[0]" in result.stderr and "Traceback" not in result.stderr

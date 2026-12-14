@@ -49,7 +49,6 @@ from metawrite import (  # noqa: E402
     create,
     create_migrated,
     dedupe_status_log,
-    dismiss_by_rule,
     duplicate_status_entries,
     patch,
     set_status_log,
@@ -72,7 +71,7 @@ __all__ = [
     "FOLLOW_UP_STATUSES", "RFC3339", "SALARY", "STATUSES", "UNDO_WINDOW", "Application",
     "FolderError",
     "MetaError", "StatusEntry", "append_status", "atomic_write", "create", "create_migrated",
-    "decode_quoted", "dedupe_status_log", "dismiss_by_rule", "duplicate_status_entries",
+    "decode_quoted", "dedupe_status_log", "duplicate_status_entries",
     "duplicates_of", "effective_log", "fact_value", "find_by_url", "follow_up_from",
     "follow_up_status", "parse_moment", "patch", "quote_scalar", "read_meta",
     "rescan", "resolve_folder", "rule_findings", "scan", "set_status_log", "unique_folder",
@@ -88,12 +87,12 @@ class FolderError(Exception):
 
 
 def rule_findings(workspace, fields, today=None):
-    """The Search rules a new Lead with these fields breaks (rules.py), as Findings."""
-    import rules  # noqa: PLC0415 -- rules imports meta lazily; keep the cycle out of import time
+    """The Search rules a new Lead with these fields breaks, as Findings."""
+    import adfacts  # noqa: PLC0415 -- only a capture needs the rules
 
     applicants = fields.get("applicants")
-    found = rules.evaluate(
-        rules.load_rules(workspace),
+    found = adfacts.evaluate(
+        adfacts.load_rules(workspace),
         source=fields.get("source", ""),
         posted=fields.get("posted", ""),
         posted_label=fields.get("posted_label", ""),
@@ -282,13 +281,6 @@ def _parser():
     dup_parser.add_argument("--url", default="")
     dup_parser.add_argument("--jd-file")
 
-    dismiss_parser = commands.add_parser(
-        "dismiss-by-rule", help="dismiss an Application a Search rule rules out"
-    )
-    dismiss_parser.add_argument("--folder", required=True)
-    dismiss_parser.add_argument("--reason", required=True, choices=sorted(FILTER_REASONS))
-    dismiss_parser.add_argument("--note", default="")
-
     find_parser = commands.add_parser("find-url", help="find Applications by URL")
     find_parser.add_argument("url")
     return parser
@@ -411,10 +403,6 @@ def main(argv=None):
             json.dump([{"Folder": str(app.folder), "Why": why} for app, why in found],
                       sys.stdout, indent=2)
             print()
-        elif args.command == "dismiss-by-rule":
-            folder = resolve_folder(workspace, args.folder)
-            if not dismiss_by_rule(folder, args.reason, args.note):
-                print("rolecall: left as it is (already Dismissed, or the Owner overruled the rules)")
         elif args.command == "find-url":
             json.dump(
                 [app.to_dict() for app in find_by_url(workspace, args.url)],

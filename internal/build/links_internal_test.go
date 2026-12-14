@@ -100,7 +100,7 @@ func TestProbeVerdicts(t *testing.T) {
 	}
 }
 
-// From plugin/tests/test_drift.py.
+// From the Plugin's urlcheck tests.
 func TestURLsInTrimsMarkdownPunctuation(t *testing.T) {
 	text := "See [site](https://a.test/p) and https://b.test/x_(y). Also https://c.test/z, ok. https://c.test/z"
 	want := []string{"https://a.test/p", "https://b.test/x_(y)", "https://c.test/z"}

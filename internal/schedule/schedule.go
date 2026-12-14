@@ -1,7 +1,7 @@
 // Package schedule holds the rules derived from an Application's dates: Follow-up due and
 // the next-step hold, close dates and posting expiry, and Now, what wants doing today. The
 // TUI and the CLI read them here, so a row's ⚑, Stats → Now and `rolecall now` can never
-// count differently, and plugin/scripts/meta.py and rules.py mirror them against
+// count differently, and plugin/scripts/meta.py and adfacts.py mirror them against
 // fixtures/conformance.json. Every function is pure: the clock comes in as now, and the
 // Owner's time zone is now's own.
 package schedule

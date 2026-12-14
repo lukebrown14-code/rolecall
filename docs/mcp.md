@@ -143,7 +143,7 @@ server keeps no ranking of its own beyond Fit.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml` |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules (from `workspace.json`) |
+| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Not `visa`, `blockers`, the Source registry or their per-Source `rules`, which the skills read from the file |
 
 Profile writes (create-profile) stay with the Owner and their Editor in the first stage; a
 `write_profile_file` tool is added only if create-profile needs it.

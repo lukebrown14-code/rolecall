@@ -41,21 +41,19 @@ and say so.
   finds.
 - `get_application`: the recruiter and real employer (`company`), contract terms, pay and
   sponsorship, in `meta`. Judge the real employer, not the agency. Weigh the terms against
-  `workspace.json` `visa` (`max_contract_months`, `needs_sponsorship`): a 12-month term against
-  a 6-month cap, or no sponsorship when the Owner needs it, is a blocker; say so in
-  `## Blockers`.
-- **Check the ad's age.** When `posted` is older than the posting-age limit
-  (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/rules.py" --data <workspace> show`,
-  `max_posting_age_days`), say so at the top of the verdict's case: the ad may be closed.
+  `workspace.json` `visa` (`max_contract_months`, `needs_sponsorship`; `rolecall://settings`
+  leaves it out): a 12-month term against a 6-month cap, or no sponsorship when the Owner needs
+  it, is a blocker; say so in `## Blockers`.
+- **Check the ad's age.** When `posted` is older than the posting-age limit, say so at the top
+  of the verdict's case: the ad may be closed. The limit is `search_rules.max_posting_age_days`
+  in `rolecall://settings`, or the Lead's own Source's `rules.max_posting_age_days` in
+  `workspace.json` when it sets one.
 - **If `jd.md` is empty, stop** (`inputs.jd` is false). There is no ad to judge, and `set_fit`
   refuses the Application. Get the ad into `jd.md` first, as for a blurb below.
 - **If `jd_completeness` is `blurb`, stop.** A blurb cannot carry a verdict. Ask the Owner for
   the full ad (or fetch it as step 2 of `${CLAUDE_PLUGIN_ROOT}/skills/capture-job/SKILL.md`
   does), save it with `update_jd` (`id`, `jd_markdown`, `jd_completeness: "full"`), then assess.
   With `summary`, assess but say the ad was condensed.
-
-The script takes the Workspace from `--data <path>` or `ROLECALL_WORKSPACE`; it must be the one
-the tools serve. Do not guess a path.
 
 ## 2. Rules
 
