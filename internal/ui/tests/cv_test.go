@@ -34,7 +34,7 @@ func newCVHarness(t *testing.T, built bool) (*buildHarness, string, *[][]string)
 	return h, downloads, &runs
 }
 
-// writeCVPDF is what `build.py --cv general` leaves behind, stamped at.
+// writeCVPDF is what a build of the general CV leaves behind, stamped at.
 func writeCVPDF(t *testing.T, root string, at time.Time) {
 	t.Helper()
 	path := filepath.Join(root, "cv", "out", "general", cvPDF)
@@ -119,7 +119,7 @@ func TestBOnACVRunsBuildWithCVAndReportsThePDF(t *testing.T) {
 	if len(h.fake.calls) != 1 {
 		t.Fatalf("calls = %v", h.fake.calls)
 	}
-	want := []string{"python3", filepath.Join("/plugin", "scripts", "build.py"), "--cv", "general", "--data", h.root}
+	want := []string{"cv", "general"}
 	if strings.Join(h.fake.calls[0], "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("build run = %q, want %q", h.fake.calls[0], want)
 	}

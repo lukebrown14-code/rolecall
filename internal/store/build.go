@@ -1,0 +1,174 @@
+package store
+
+// What the Build (internal/build) reads from a Workspace and writes back to it.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ErrOutsideWorkspace marks a path that is a link leading out of the Workspace.
+var ErrOutsideWorkspace = errors.New("is a link that leads outside the Workspace")
+
+const (
+	pdfExt = ".pdf"
+	outDir = "out"
+	// opRead is the operation an os.PathError from here names.
+	opRead = "read"
+)
+
+// ReadBuildFile reads a file a Build is made from, as it is on disk. A missing file, or
+// one that would be a folder, satisfies os.IsNotExist. The Build's inputs may be written
+// by an AI, so a link that leads outside the Workspace is ErrOutsideWorkspace.
+func (s *Store) ReadBuildFile(path string) ([]byte, error) {
+	resolved, err := s.inside(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, &os.PathError{Op: opRead, Path: path, Err: os.ErrNotExist}
+	}
+	// A pipe or device would block the Build, or never end.
+	if !info.Mode().IsRegular() {
+		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("is not a regular file")}
+	}
+	return os.ReadFile(resolved)
+}
+
+// inside resolves path's links and refuses one that ends outside the Workspace.
+func (s *Store) inside(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(s.root)
+	if err != nil {
+		return "", err
+	}
+	// Both made absolute: a relative link target and a relative root must compare.
+	if resolved, err = filepath.Abs(resolved); err != nil {
+		return "", err
+	}
+	if root, err = filepath.Abs(root); err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", &os.PathError{Op: opRead, Path: path, Err: ErrOutsideWorkspace}
+	}
+	return resolved, nil
+}
+
+// ContactOmit is the Contact fields workspace.json's contactOmit leaves off the header
+// of a Track's Application documents. A missing or wrongly shaped value omits nothing.
+func (s *Store) ContactOmit(track string) ([]string, error) {
+	w, err := readWorkspace(s.root)
+	if err != nil {
+		return nil, err
+	}
+	var omit map[string][]string
+	if json.Unmarshal(w.Values["contactOmit"], &omit) != nil {
+		return nil, nil
+	}
+	return omit[track], nil
+}
+
+// PublishPDF writes a built PDF to out/name in an Application folder, replacing one of
+// that name in one step, and returns where it is.
+func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
+	if err := s.applicationRecord(folder); err != nil {
+		return "", err
+	}
+	return s.publish(filepath.Join(folder, outDir), name, data)
+}
+
+// PublishCVPDF writes cv/out/<cv>/name and removes that folder's other PDFs: a CV has
+// one, so an older one (a renamed Owner) is replaced, not kept.
+func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
+	if cv != filepath.Base(cv) || strings.HasPrefix(cv, ".") {
+		return "", fmt.Errorf("invalid CV name %q", cv)
+	}
+	dir := filepath.Join(s.root, cvDir, outDir, cv)
+	path, err := s.publish(dir, name, data)
+	if err != nil {
+		return "", err
+	}
+	written, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if entry.Name() == name || !strings.HasSuffix(entry.Name(), pdfExt) {
+			continue
+		}
+		old := filepath.Join(dir, entry.Name())
+		// On a filesystem that ignores case, a differently spelled name is the new file.
+		if info, err := os.Lstat(old); err != nil || os.SameFile(info, written) {
+			continue
+		}
+		if err := s.fs().Remove(old); err != nil {
+			return "", err
+		}
+	}
+	return path, nil
+}
+
+// publish writes a PDF into dir, which it makes private if it is new. dir must lie in
+// the Workspace once its links are followed.
+func (s *Store) publish(dir, name string, data []byte) (string, error) {
+	if name != filepath.Base(name) || !strings.HasSuffix(name, pdfExt) {
+		return "", fmt.Errorf("invalid PDF name %q", name)
+	}
+	// The nearest folder that exists is checked first, so nothing is made outside.
+	existing := dir
+	for {
+		if _, err := os.Lstat(existing); !errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		existing = filepath.Dir(existing)
+	}
+	if _, err := s.inside(existing); err != nil {
+		return "", err
+	}
+	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	if err := s.atomicWrite(path, data, privateFileMode); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// AppendDraft records that an Application's Documents were built: a Lead becomes a
+// Draft. Any other Status is left alone, judged when the file is written, so a move made
+// while the Build ran stands. It reports whether it wrote.
+func (s *Store) AppendDraft(folder string, at time.Time) (bool, error) {
+	return s.updateReport(folder, func(lines []string) ([]string, error) {
+		if readApplication(folder, []byte(strings.Join(lines, "\n")+"\n")).Status != StatusLead {
+			return lines, nil
+		}
+		index, end := statusLogSpan(lines)
+		if index < 0 {
+			lines = append(lines, "status_log:")
+			index, end = len(lines)-1, len(lines)
+		}
+		lines[index] = "status_log:"
+		entry := "  - {status: " + StatusDraft + ", at: " + at.UTC().Format(time.RFC3339) + "}"
+		return slices.Insert(lines, end, entry), nil
+	})
+}

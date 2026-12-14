@@ -18,6 +18,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestActionPluginCommands(t *testing.T) {
@@ -28,10 +29,6 @@ func TestActionPluginCommands(t *testing.T) {
 		got  app.Command
 		args []string
 	}{
-		{"build an Application", app.BuildApplication(plugin, workspace, "/work space/jobs/SWE/a b"),
-			[]string{script("build.py"), "/work space/jobs/SWE/a b", "--data", workspace}},
-		{"build a CV", app.BuildCV(plugin, workspace, "general"),
-			[]string{script("build.py"), "--cv", "general", "--data", workspace}},
 		{"fetch an ad", app.FetchAd(plugin, workspace, "https://example.test/a?b=1&c=$(x)"),
 			[]string{script("new-job.py"), "--fetch-only", "--url", "https://example.test/a?b=1&c=$(x)", "--data", workspace}},
 		{"check a Source", app.CheckSource(plugin, workspace, "greenhouse"),
@@ -68,11 +65,40 @@ func TestActionBuildable(t *testing.T) {
 	}
 }
 
-func TestActionParseBuild(t *testing.T) {
-	failed := errors.New("exit status 1")
-	got := app.ParseBuild(process.CapturedResult{Stdout: "\nbuilding\n\n", Stderr: " no template \n", Err: failed})
-	if want := (app.BuildResult{Output: "building\nno template", Err: failed}); got != want {
-		t.Fatalf("got %+v, want %+v", got, want)
+// A Build runs in process, not build.py: with stand-ins for pandoc and typst and no
+// python3 on PATH it publishes a PDF, and a failure keeps the notes before the reason.
+func TestActionBuildRunsThePipeline(t *testing.T) {
+	testenv.FakeBuildTools(t)
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "jobs", "SWE", "fern")
+	if err := os.MkdirAll(filepath.Join(root, "cv"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(folder, "resume.md"), filepath.Join(root, "cv", "general.md")} {
+		if err := os.WriteFile(path, []byte("Too short.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := app.BuildApplication(t.Context(), s, plugin, folder)
+	if got.Err == nil || !strings.HasPrefix(got.Output, "Gate: cover-letter.md is empty.") {
+		t.Fatalf("Application build = %+v, want the letter gate", got)
+	}
+	// The fixture Profile has no General headline, which only the CV build needs.
+	cv := app.BuildCV(t.Context(), s, plugin, "general")
+	if cv.Err == nil || !strings.HasPrefix(cv.Output, "headline: profile/master-profile.md has no General row") {
+		t.Fatalf("CV build = %+v, want the headline gate", cv)
 	}
 }
 
