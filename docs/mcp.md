@@ -66,7 +66,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | |
 | `run_sweep` | `track?`, `source?`, `all_locations?` | candidates: title, company, url, track, signals, rule verdict | also writes `jobs/sweep-candidates.md` for the front ends |
-| `capture_lead` | title, company, track, url, `jd_markdown`, `jd_completeness`, optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id | creates the folder and its first `Lead` entry; refuses a likely duplicate or a Lead a Search rule rules out |
+| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id | creates the folder and its first `Lead` entry; refuses a likely duplicate or a Lead a Search rule rules out |
 | `check_rules` | `include_drafts?` | Applications a Search rule would dismiss, with reason | dry run only |
 | `apply_rules` | `ids` (from a `check_rules` result) | dismissed ids | `destructiveHint`; appends `Dismissed` with `filter_reason` |
 
@@ -75,7 +75,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | — | writes `fit` and `fit.md`; refuses an empty `jd.md` |
-| `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file |
+| `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit` |
 
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
@@ -93,7 +93,7 @@ server keeps no ranking of its own beyond Fit.
 
 | Tool | Input | Notes |
 |---|---|---|
-| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents unless `force` |
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents unless `force`. Dismisses only a Lead or Draft |
 
 ## Resources
 

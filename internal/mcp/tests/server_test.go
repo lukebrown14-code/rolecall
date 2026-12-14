@@ -215,6 +215,7 @@ func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 		{"missing file", notExist, mcp.NotFound, missing + ": does not exist"},
 		{"wrapped missing file", fmt.Errorf("%s: %w", secret, notExist), mcp.NotFound, missing + ": does not exist"},
 		{"unreadable file", &fs.PathError{Op: "open", Path: missing, Err: fs.ErrPermission}, mcp.ExternalFailed, missing + ": cannot be accessed"},
+		{"a rename that failed", &os.LinkError{Op: "rename", Old: secret, New: missing, Err: fs.ErrPermission}, mcp.ExternalFailed, missing + ": cannot be written"},
 		{"malformed meta.yml", parse, mcp.Malformed, meta + ": line 2 cannot be read"},
 		{"parse error quoting the file", &store.ParseError{Path: meta, Reason: errors.New(secret)}, mcp.Malformed, meta + ": cannot be read"},
 		{"tracks list", &store.TrackListError{Path: "workspace.json", Err: errors.New(secret)}, mcp.Malformed, "workspace.json: the tracks list is not valid"},

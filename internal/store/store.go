@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 type Application struct {
@@ -83,6 +84,10 @@ type StatusEntry struct {
 type Store struct {
 	root  string
 	files FileSystem
+	// metaMu is held while a meta.yml is read, changed and published, so two writers in
+	// this process never publish over each other. Another process is what updateReport's
+	// look at the bytes is for.
+	metaMu sync.Mutex
 }
 
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }

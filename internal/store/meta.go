@@ -195,16 +195,16 @@ func readApplication(dir string, b []byte) Application {
 			// Spaces around a Track are noise from a hand edit: " SWE " is SWE, not a
 			// second Track that workspace.json could never list.
 			a.Track = strings.TrimSpace(DisplayText(v))
-		case "url":
+		case keyURL:
 			a.URL = DisplayText(v)
-		case "closes":
+		case keyCloses:
 			if v != "" {
 				if _, err := time.Parse("2006-01-02", v); err != nil {
 					return fail(n+1, fmt.Errorf("invalid closes date"))
 				}
 			}
 			a.Closes = v
-		case "fit":
+		case keyFit:
 			switch v {
 			case "", FitStrong, FitGood, FitMarginal, FitPoor:
 				a.Fit = v
