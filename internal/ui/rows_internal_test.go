@@ -271,7 +271,7 @@ func TestBulkMoveAndUndoReloadOnce(t *testing.T) {
 		t.Fatalf("fixture has %d Leads, want at least 3", len(leads))
 	}
 	gen := m.gen
-	_, moved := m.moveMany(leads, store.StatusDismissed)
+	_, moved := m.moveMany(leads, store.StatusDismissed, false)
 	if m.err != nil || len(moved) != len(leads) {
 		t.Fatalf("bulk dismiss moved %d of %d: %v", len(moved), len(leads), m.err)
 	}

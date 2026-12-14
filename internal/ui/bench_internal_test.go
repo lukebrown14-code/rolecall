@@ -192,7 +192,7 @@ func BenchmarkBulkDismiss(b *testing.B) {
 			}
 		}
 		dismiss := func(mm *model) {
-			if mm.moveMany(leads, store.StatusDismissed); mm.err != nil || mm.session.UndoCount() != 1 {
+			if mm.moveMany(leads, store.StatusDismissed, false); mm.err != nil || mm.session.UndoCount() != 1 {
 				b.Fatalf("bulk dismiss: err %v, %d undo entries", mm.err, mm.session.UndoCount())
 			}
 		}

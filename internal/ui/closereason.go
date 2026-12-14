@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -67,21 +68,42 @@ func (cr *closeReasonMode) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 	return cr, nil
 }
 
-// pick writes reason to every Application that moved and closes the pop-up.
+// pick writes reason to every Application that moved and closes the pop-up. One that another
+// program has reopened since takes none, and is counted or named apart.
 func (cr *closeReasonMode) pick(m *model, reason string) (mode, tea.Cmd) {
 	written, err := m.session.SetCloseReason(cr.apps, reason)
-	if err != nil {
-		m.err = err
+	folders := make([]string, len(cr.apps))
+	for i, a := range cr.apps {
+		folders[i] = a.Folder
 	}
-	m.reload(m.cursorFolder(), written...) // none written: a full rescan, as before
-	if m.err == nil {
+	m.reload(m.cursorFolder(), folders...)
+	skipped := len(cr.apps) - len(written)
+	switch {
+	case err != nil && len(written) > 0:
+		m.err = fmt.Errorf("Close reason saved for %d of %s: %w", len(written), applications(len(cr.apps)), err)
+	case err != nil:
+		m.err = fmt.Errorf("%s: %w", reasonNotSaved, err)
+	case len(cr.apps) == 1 && skipped == 1:
+		a := cr.apps[0]
+		now, _ := m.application(a.Folder)
+		m.changedNote(reasonNotSaved, a, now.Status)
+		*m = m.syncDetail()
+	case len(written) == 0:
+		m.toast, m.toastKind = fmt.Sprintf("%s · %s changed elsewhere", reasonNotSaved, applications(skipped)), toastNote
+	default:
 		cr.restoreToast(m)
 		if m.toast != "" {
 			m.toast += " · " + closeReasonLabel(reason)
+			if skipped > 0 {
+				m.toast += changedElsewhere(skipped)
+			}
 		}
 	}
 	return nil, nil
 }
+
+// reasonNotSaved leads what the feedback line says when no close reason was written.
+const reasonNotSaved = "Close reason not saved"
 
 func (cr *closeReasonMode) restoreToast(m *model) {
 	m.toast, m.toastHint, m.movedTo, m.toastKind, m.follow = cr.toast, cr.toastHint, cr.movedTo, cr.toastKind, cr.follow

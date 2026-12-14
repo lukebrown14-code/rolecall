@@ -51,12 +51,15 @@ func toError(err error) *Error {
 	var path *fs.PathError
 	var link *os.LinkError
 	var notReady *app.NotReadyError
+	var changed *app.ChangedError
 	var rules *store.RulesError
 	switch {
 	case errors.As(err, &own):
 		return own
 	case errors.Is(err, store.ErrConflict):
 		return &Error{Code: Refused, Reason: "another program kept changing meta.yml, so the change was not made. Read the Application again and retry"}
+	case errors.As(err, &changed):
+		return &Error{Code: Refused, Path: changed.Folder, Reason: "changed since it was read, so nothing was done. Read the Application again and retry"}
 	case errors.Is(err, store.ErrNoNewSent):
 		return &Error{Code: Refused, Reason: "this move saves no new sent/, so there is nowhere to record application_id. Move without it"}
 	case errors.Is(err, app.ErrNotDismissable):
