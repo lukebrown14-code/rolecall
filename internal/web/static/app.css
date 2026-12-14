@@ -51,7 +51,7 @@
   --motion: 140ms;
 }
 @media (prefers-color-scheme: dark) {
-:root {
+:root:not(.light) {
   color-scheme: dark;
   --paper: #202320;
   --index: #191c19;
@@ -62,6 +62,17 @@
   --hover: #303c50;
   --red: #ffa58e;
 }
+}
+:root.dark {
+  color-scheme: dark;
+  --paper: #202320;
+  --index: #191c19;
+  --ink: #f6f4e9;
+  --gray: #b9bab6;
+  --line: #46494b;
+  --blue: #a7b5ff;
+  --hover: #303c50;
+  --red: #ffa58e;
 }
 :root.large {font-size:120%}
 @media(max-width:84rem){
@@ -669,6 +680,23 @@ main:focus {
 
 .search-field input::placeholder {
   color: var(--gray);
+}
+
+/* The queue's filter row: the Filter box, then Add (W7, the "queue-add" block), with the
+   View, Track and Sort selects on their own line. */
+.queue-head form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.queue-head .search-field {
+  flex: 1 1 auto;
+}
+
+.queue-head .queue-selects {
+  flex-basis: 100%;
 }
 
 .queue-selects {

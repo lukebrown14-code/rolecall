@@ -44,8 +44,6 @@ type settingsPage struct {
 	// Error is a workspace.json this build cannot use: the file and line, with every write
 	// blocked. Rows is empty then.
 	Error *errorState
-	// Placeholder is the honest note a group W13b still owns shows instead of rows.
-	Placeholder string
 	// OOB marks the page for the out-of-band swap a POST answers with.
 	OOB bool
 }
@@ -63,6 +61,11 @@ type settingsRail struct{ File, Note string }
 // from, a description where one helps, and its own local actions.
 type settingRow struct {
 	Label, Value, Unit string
+	// Section draws a heading above the row (Tracking's "Reminders"), when set.
+	Section string
+	// Add makes the row an "+ add a …" button rather than a setting, so it draws among the
+	// rows where the design puts it; Actions[0] is its dialog.
+	Add bool
 	// Origin is where the value comes from: "workspace.json", "default", or "" when the
 	// rail already names it.
 	Origin string
@@ -72,6 +75,14 @@ type settingRow struct {
 	Reason   string
 	Warning  string
 	Actions  []rowAction
+}
+
+// AddAction is the "+ add a …" dialog when the row is one, or nil.
+func (r settingRow) AddAction() *rowAction {
+	if r.Add && len(r.Actions) > 0 {
+		return &r.Actions[0]
+	}
+	return nil
 }
 
 // ValueText is the value with its unit, as the row shows it.
@@ -105,6 +116,9 @@ type settingsForm struct {
 	Hidden   []hiddenField
 	Actions  dialogActions
 	Conflict string
+	// Note is a quiet line under the title, for a dialog that must say something before it
+	// commits, such as a Track rename's affected count.
+	Note string
 }
 
 // hiddenField is a form value the Owner never sees.
@@ -155,7 +169,8 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 		page.Rows = a.sourceRows(ws)
 		page.Add = &rowAction{Label: "+ add a Source", Href: a.path("/settings/source/new")}
 	default:
-		page.Placeholder = "This group is not built yet. Run rolecall in a terminal to change it."
+		// Appearance, Documents, Tracking and This machine (settings_rest.go).
+		a.restSettings(page, ws)
 	}
 	return page, nil
 }
@@ -188,10 +203,14 @@ func settingsRailFor(group string) settingsRail {
 		return settingsRail{File: settingsFileName, Note: "Limits guide imported listings. Changing them leaves existing records intact."}
 	case groupSources:
 		return settingsRail{File: settingsFileName, Note: "Saving a Source never changes whether it is on, and keeps keys rolecall does not know. Checking one makes a network request."}
-	case groupDocuments, groupTracking:
-		return settingsRail{File: settingsFileName, Note: "This group is not built yet."}
+	case groupDocuments:
+		return settingsRail{File: settingsFileName, Note: "The limits the Build checks a cover letter and Key Skills against."}
+	case groupTracking:
+		return settingsRail{File: settingsFileName, Note: "A Track groups related roles. A Track in use cannot be removed."}
+	case groupAppearance:
+		return settingsRail{File: configFileName, Note: "Choose how every page draws, for this computer only."}
 	default:
-		return settingsRail{File: "config.toml", Note: "Settings for this computer only, kept outside the Workspace."}
+		return settingsRail{File: configFileName, Note: "Settings for this computer only, kept outside the Workspace."}
 	}
 }
 

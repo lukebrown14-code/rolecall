@@ -571,6 +571,14 @@ screen edits its keys in place and keeps comments. Two keys change how the TUI d
   `ascii` (glyph set), and `ROLECALL_THEME` is ignored while it is on. Saving it in Settings
   takes effect at once.
 
+The Desktop app (`rolecall serve`) reads two more keys on every page:
+
+- `theme` (string, default `system`): the colour scheme the pages draw, `system` (follow the
+  operating system), `light` or `dark`. An unknown value falls back to `system` and is
+  reported in Settings.
+- `text_size` (int, default `100`): the base type size, `100` or `120` (percent). Any other
+  value falls back to `100` and is reported in Settings.
+
 ## `jobs/roles.json` (optional role catalogue)
 
 Read by the Sweep (`sweep.py`) and the `find-jobs` skill. It is not an Application, and

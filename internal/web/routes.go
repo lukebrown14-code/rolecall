@@ -28,6 +28,9 @@ type app struct {
 	lists    listMemory
 	// undoLog is the last undoable change, shared across every tab of this run.
 	undoLog *undoHolder
+	// machine is this computer's settings (config.toml), read afresh so a change in
+	// Settings takes effect without a restart. nil when serve was given none.
+	machine *Machine
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
@@ -104,13 +107,14 @@ func (a *app) routes() http.Handler {
 	r.post("/rescan", a.rescan)
 
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
+	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 	r.get(profileScreen.Path, a.placeholder(profileScreen))
 
 	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
 	// groups. The frame is parsed once; every group's form is one of its templates.
-	settingsT := a.parse("templates/desk.html", "templates/settings.html")
+	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
@@ -125,6 +129,19 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/source/toggle", a.toggleSource(settingsT))
 	r.post("/settings/source/remove", a.removeSource(settingsT))
 	r.post("/settings/source/check", a.checkSource(settingsT))
+	// Settings (W13b): Documents (the Build gates), Tracking (Tracks and Follow-up days),
+	// This machine (config.toml) and Appearance (theme, text size, density).
+	r.get("/settings/gate", a.gateHandler(settingsT))
+	r.post("/settings/gate", a.saveGate(settingsT))
+	r.get("/settings/track/new", a.trackNewHandler(settingsT))
+	r.post("/settings/track/add", a.addTrack(settingsT))
+	r.get("/settings/track/rename", a.trackRenameHandler(settingsT))
+	r.post("/settings/track/rename", a.renameTrack(settingsT))
+	r.post("/settings/track/adopt", a.adoptTrack(settingsT))
+	r.post("/settings/track/move", a.moveTrack(settingsT))
+	r.post("/settings/track/remove", a.removeTrack(settingsT))
+	r.get("/settings/config", a.configHandler(settingsT))
+	r.post("/settings/config", a.saveConfig(settingsT))
 	r.post("/undo", a.undo(partsT))
 	return mux
 }

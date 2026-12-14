@@ -135,7 +135,9 @@ func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 }
 
 // design/tokens.css stays the source of values. app.css holds a copy, changed only so the
-// dark values follow the system setting.
+// dark values follow the system setting and can also be asked for outright: the system
+// media query skips a page whose root carries "light" (Settings' theme = "light"), and a
+// page with "dark" takes the same values the media query would.
 func TestShippedTokensAreTheDesigns(t *testing.T) {
 	design := read(t, "../../../design/tokens.css")
 	light, rest, found := strings.Cut(design, ":root.dark {")
@@ -143,7 +145,10 @@ func TestShippedTokensAreTheDesigns(t *testing.T) {
 	if !found || !closed {
 		t.Fatal("design/tokens.css has no :root.dark block")
 	}
-	want := light + "@media (prefers-color-scheme: dark) {\n:root {" + dark + "\n}\n}" + after
+	want := light +
+		"@media (prefers-color-scheme: dark) {\n:root:not(.light) {" + dark + "\n}\n}\n" +
+		":root.dark {" + dark + "\n}" +
+		after
 	_, shipped := tokens(t)
 	if shipped != want {
 		t.Errorf("app.css's tokens differ from design/tokens.css: copy the change there.\ngot:\n%s\nwant:\n%s", shipped, want)
