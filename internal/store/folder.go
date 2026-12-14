@@ -71,6 +71,9 @@ func readFolder(a *Application) error {
 		}
 		*doc.text = strings.TrimSpace(string(b)) != ""
 	}
+	if err := readAttached(a); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(filepath.Join(a.Folder, "out"))
 	if err != nil && !os.IsNotExist(err) {
 		return err

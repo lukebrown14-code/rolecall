@@ -94,7 +94,7 @@ func (s *Store) updateReport(folder string, change func([]string) ([]string, err
 		if err != nil {
 			return false, err
 		}
-		err = atomicWriteIf(s.files, path, out, info.Mode().Perm(), func() error {
+		err = atomicWriteIf(s.files, path, out, info.Mode().Perm(), func(string) error {
 			now, err := os.ReadFile(path)
 			if err != nil {
 				return err

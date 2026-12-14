@@ -12,9 +12,9 @@ import (
 )
 
 // Session is one front end's moves, from when it starts until it exits: the move rules
-// and the stack one undo takes from. Every front end changes a Status through it, so the
-// rules are kept in one place; what it says about the result, and any question it asks
-// first, is the front end's own.
+// and the stack one undo takes from, which changes to attached files share. Every
+// front end changes a Status through it, so the rules are kept in one place; what it says
+// about the result, and any question it asks first, is the front end's own.
 //
 // A Session is safe for concurrent use. Each method holds one lock from its first read to
 // its last change of the stack, so moves never interleave and the stack is in the order

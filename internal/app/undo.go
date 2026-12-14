@@ -6,7 +6,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// undoEntry is one thing Undo can take back: a move, a recorded follow-up or a bulk move.
+// undoEntry is one thing Undo can take back: a move, a recorded follow-up, a change to an
+// attached file or a bulk move.
 type undoEntry struct {
 	folder string
 	// status is the Status the move left and goes back to, and target the one it went to: an
@@ -28,6 +29,8 @@ type undoEntry struct {
 	done       Undone
 	statusBack bool
 	reasonThen string
+	// attach marks a change to an attached file, not a move. folder is "" for the CV's.
+	attach *attachUndo
 	// bulk is the moves of one bulk action, in the order they were made.
 	bulk []undoEntry
 }
@@ -38,19 +41,22 @@ var ErrNothingToUndo = errors.New("nothing to undo")
 // Undone is what an Undo did to one Application.
 type Undone struct {
 	Folder string
-	// Status is the Status the move left, or "" for a follow-up.
+	// Status is the Status the move left, or "" for a follow-up or an attached file.
 	Status string
-	// Wrote says the move's Status, or the follow-up's day, was put back: by this Undo or by
-	// an earlier try at it that failed later on. It is false when another writer had put the
-	// Status back first.
+	// Wrote says the move's Status, the follow-up's day or the attached file was put back: by
+	// this Undo or by an earlier try at it that failed later on. It is false when another
+	// writer had put the Status back first.
 	Wrote bool
-	// Changed says the Application had moved on since the move, or had another follow-up
-	// since the one recorded, so nothing was undone.
+	// Changed says the Application had moved on since the move, had another follow-up since
+	// the one recorded or another file since the one attached, so nothing was undone.
 	Changed bool
 	// Gone says the Application's folder was deleted or renamed, so there is nothing to undo.
 	Gone bool
 	// FollowUp marks a recorded follow-up taken back, not a move.
 	FollowUp bool
+	// Attached is the Slot of an attached file put back or taken away, or nil. Folder is ""
+	// for the general CV's.
+	Attached *store.Slot
 	// What the undo of a move also put back: the Search rule a restore overruled, the close
 	// reason a reopen removed, and the sent/ the move made, set aside.
 	FilterRestored, CloseReasonRestored, SentSetAside bool
@@ -63,14 +69,14 @@ type UndoResult struct {
 	Bulk  int // how many moves the bulk action made, or 0 for a single undo
 }
 
-// Undo takes back the last move, follow-up or bulk move of the Session. The log is append
-// only, so it appends the earlier Status. It works however long ago the move was: within
+// Undo takes back the last move, follow-up, change to an attached file or bulk move of the
+// Session. The log is append only, so it appends the earlier Status. It works however long ago the move was: within
 // reporting.UndoWindow (15 minutes) every reader takes the pair as no move at all, and after
 // it the log shows a move and a move back.
 //
 // A move is not undone once the file is at another Status than the move went to, nor a
-// follow-up once another is recorded, nor anything whose folder is gone: each is dropped, so
-// the next Undo reaches the one before it. An undo that fails stays on the stack with the
+// follow-up once another is recorded, nor a file once the Slot holds another, nor anything
+// whose folder is gone: each is dropped, so the next Undo reaches the one before it. An undo that fails stays on the stack with the
 // steps it did, and the next Undo does the rest. A bulk move is undone newest first; it stops
 // at the first failure, and that move and the ones before it stay to undo one at a time.
 func (s *Session) Undo() (UndoResult, error) {
@@ -110,17 +116,25 @@ func (s *Session) undoTop() (Undone, error) {
 
 // takeBack does what is left of one undo, noting each step in e.done as it is done.
 func (s *Session) takeBack(e *undoEntry) (Undone, error) {
+	if e.attach != nil && e.folder == "" {
+		return s.undoAttach(e)
+	}
 	u := &e.done
 	u.Folder, u.Status, u.FollowUp = e.folder, e.status, e.followUp
+	if e.attach != nil {
+		u.Attached = &e.attach.slot
+	}
 	// Read the file itself: what the front end shows can lag behind another writer.
 	now, err := s.store.Rescan(e.folder)
 	switch {
 	case err != nil:
 		return *u, err
 	case now == nil:
-		return Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp, Gone: true}, nil
+		return Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp, Attached: u.Attached, Gone: true}, nil
 	case now.Malformed != nil:
 		return *u, now.Malformed
+	case e.attach != nil:
+		return s.undoAttach(e)
 	case e.movedOn(*now):
 		return Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp, Changed: true}, nil
 	}

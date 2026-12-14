@@ -15,7 +15,8 @@ checked-in copy, copy it first: `cp -R examples/workspace /tmp/showcase`.
 
 - **Owner:** Casey Marlow, a Melbourne software engineer. `profile/` holds a full Profile
   (Contact, Headlines, Experience, Key Skills, Facts that are NOT available) and the three other
-  Profile files. `cv/general.md` is built to PDF.
+  Profile files. `cv/general.md` is built to PDF, and `cv/attached/` holds a CV file the Owner
+  attached.
 - **Applications**, in `jobs/SWE` and `jobs/Platform`:
 
 | Status | Application | Shows |
@@ -24,7 +25,7 @@ checked-in copy, copy it first: `cp -R examples/workspace /tmp/showcase`.
 | Lead | Lyrebird Media, Senior Platform Engineer | contract via a recruiter, day rate, Fit Marginal |
 | Lead | Saltbush Labs, Software Engineer, Data Tools | ad summary only, not assessed |
 | Draft | Corella Pay, Software Engineer, Payments Platform | Ready: resume and letter built |
-| Draft | Bluegum Health, Full Stack Engineer | Written: resume written, letter not, no PDFs |
+| Draft | Bluegum Health, Full Stack Engineer | Written: resume written, letter not, no PDFs; a cover letter file attached |
 | Applied | Paperbark Software, Backend Engineer | Follow-up due, a contact |
 | Applied | Mallee Robotics, Software Engineer, Fleet Tools | Resume only |
 | Interviewing | Tidewater Analytics, Platform Engineer | next step, contacts, notes |
