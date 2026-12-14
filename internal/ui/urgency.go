@@ -1,67 +1,31 @@
 package ui
 
 import (
-	"fmt"
 	"image/color"
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// Dates: relative while recent, a month and year once older than monthYearAfter days.
+// The date rules are app's; these are their names here, and the TUI's urgent mark.
 const (
-	monthYearAfter = 90       // "~21mo ago" reads as "Jan 2025" past about three months
-	soonMark       = "(soon)" // the word that marks a close date within soonDays, beside the amber
-	urgentDays     = 2        // "closes in 2d ▲" turns danger at or below this
+	monthYearAfter = app.MonthYearAfter
+	urgentDays     = app.UrgentDays // "closes in 2d ▲" turns danger at or below this
 	urgentMark     = glyphUrgent
 )
 
-// sortNewest orders Leads by when they were added, newest first: the first Status
-// entry's date, then folder.
-func sortNewest(rows []store.Application) {
-	added := func(a store.Application) string {
-		log := schedule.EffectiveLog(a) // an undone first move does not make a Lead new
-		if len(log) == 0 {
-			return ""
-		}
-		return log[0].At
-	}
-	sortStableBy(rows, func(a store.Application) datedRow { return datedRow{added(a), a.Folder} }, func(a, b datedRow) bool {
-		if a.date != b.date {
-			return a.date > b.date
-		}
-		return a.folder < b.folder
-	})
-}
+// ago renders a date relative to today (app.Ago).
+func ago(date string, now time.Time) (string, int) { return app.Ago(date, now) }
 
-// span is a distance in days as the list words it: "4d", "3w", "2mo", and from two
-// years "2y", so a long-quiet Application never reads "82mo".
-func span(n int) string {
-	switch {
-	case n < weeksUntil:
-		return fmt.Sprintf("%dd", n)
-	case n < monthsUntil:
-		return fmt.Sprintf("%dw", n/daysPerWeek)
-	case n < yearsFrom:
-		return fmt.Sprintf("%dmo", n/daysPerMonth)
-	}
-	return fmt.Sprintf("%dy", n/daysPerYear)
-}
+// span is a distance in days as the list words it (app.Span).
+func span(n int) string { return app.Span(n) }
 
-// span switches from months to years at two years.
-const (
-	daysPerYear = 365
-	yearsFrom   = 2 * daysPerYear
-)
-
-// heatHighAfter is how many days past its follow-up date a Follow-up due flag turns
-// bold: the flag is always ⚑, and its weight, not another glyph, says it is long overdue.
-const heatHighAfter = 7
-
-// followUpLate reports a Follow-up due flag drawn bold: more than heatHighAfter days past.
-func followUpLate(past int) bool { return past > heatHighAfter }
+// followUpLate reports a Follow-up due flag drawn bold: the flag is always ⚑, and its
+// weight, not another glyph, says it is long overdue.
+func followUpLate(past int) bool { return app.FollowUpLate(past) }
 
 // followUpWords is a Follow-up due as the detail and preview word it: "due · no change in
 // 9mo", or "due · followed up 3w ago" once a recorded follow-up is what it counts from. The
@@ -74,48 +38,27 @@ func (m model) followUpWords(a store.Application) string {
 }
 
 // shortDate is "3 Sep", with the year when it is not this year's.
-func shortDate(t, now time.Time) string {
-	if t.Year() == now.Year() {
-		return t.Format("2 Jan")
-	}
-	return t.Format("2 Jan 2006")
-}
+func shortDate(t, now time.Time) string { return app.ShortDate(t, now) }
 
 // closeState is how pressing an Application's close date is.
-type closeState int
+type closeState = app.Urgency
 
 const (
-	closeNone   closeState = iota // no close date
-	closeLater                    // more than soonDays away
-	closeSoon                     // within soonDays: amber, with the word (soon)
-	closeUrgent                   // within urgentDays: danger, with ▲
-	closePast                     // passed: struck through and muted
+	closeNone   = app.UrgencyNone   // no close date
+	closeLater  = app.UrgencyLater  // more than soonDays away
+	closeSoon   = app.UrgencySoon   // within soonDays: amber, with the word (soon)
+	closeUrgent = app.UrgencyUrgent // within urgentDays: danger, with ▲
+	closePast   = app.UrgencyPast   // passed: struck through and muted
 )
 
-// closeInfo is a close date in words, with its urgency: "closes in 6d (soon)", "closes in 2d ▲",
-// "closes today ▲", "expired 3 Sep": the ad's close date, worded apart from a closed
-// (Rejected or Withdrawn) Application.
+// closeInfo is a close date in words, with its urgency (app.CloseDate), an urgent one
+// marked ▲.
 func closeInfo(closes string, now time.Time) (string, closeState) {
-	if closes == "" {
-		return "", closeNone
+	text, state := app.CloseDate(closes, now)
+	if state == closeUrgent {
+		text += " " + urgentMark
 	}
-	t, days, ok := schedule.DaysFrom(closes, now)
-	switch {
-	case !ok:
-		return "closes " + closes, closeLater
-	case days < 0:
-		return "expired " + shortDate(t, now), closePast
-	case days == 0:
-		return "closes today " + urgentMark, closeUrgent
-	}
-	r, _ := ago(closes, now)
-	switch {
-	case days <= urgentDays:
-		return "closes " + r + " " + urgentMark, closeUrgent
-	case days <= soonDays:
-		return "closes " + r + " " + soonMark, closeSoon
-	}
-	return "closes " + r, closeLater
+	return text, state
 }
 
 // closeStyle draws a close date by its urgency, starting from st (the row's own style,

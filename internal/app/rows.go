@@ -115,7 +115,7 @@ func (x *Index) list(q Query) []store.Application {
 	var out []store.Application
 	match := x.matcher(q)
 	for i, a := range x.apps {
-		if listed(a, q.Screen, q.View, q.Env) && match(i) {
+		if match(i) && listed(a, q.Screen, q.View, q.Env) {
 			out = append(out, a)
 		}
 	}
@@ -124,7 +124,7 @@ func (x *Index) list(q Query) []store.Application {
 
 func listed(a store.Application, s Screen, v View, env Env) bool {
 	if v == ViewDeadlines {
-		_, ok := deadlineGroupOf(a, env)
+		_, ok := DeadlineGroupOf(a, env.Rules, env.Now)
 		return ok
 	}
 	screen, view := Location(a)
@@ -145,8 +145,7 @@ func SortRows(rows []store.Application, v View, s Sort, env Env) {
 		return
 	case BeforeApplied(v):
 		sortByDeadline(rows, env.Rules)
-		sortStableBy(rows, func(a store.Application) bool { return Expired(a, env.Rules, env.Now) },
-			func(a, b bool) bool { return !a && b })
+		expiredLast(rows, env)
 		return
 	case v == ViewDismissed || v == ViewFiltered:
 		sortByDate(rows, func(a store.Application) string { return entryAt(schedule.LastChange(a)) })
@@ -164,6 +163,21 @@ func SortRows(rows []store.Application, v View, s Sort, env Env) {
 		return past
 	}
 	sortStableBy(rows, overdue, func(a, b int) bool { return a > b })
+}
+
+// expiredLast moves the rows whose deadline has passed after the rest, keeping each
+// part's order.
+func expiredLast(rows []store.Application, env Env) {
+	var old []store.Application
+	live := rows[:0]
+	for _, a := range rows {
+		if Expired(a, env.Rules, env.Now) {
+			old = append(old, a)
+		} else {
+			live = append(live, a)
+		}
+	}
+	copy(rows[len(live):], old)
 }
 
 // added is when an Application was added: the first Status entry's date.
@@ -255,19 +269,19 @@ const (
 	DeadlineUnclear                      // the ad left the close date unclear
 )
 
-// deadlineGroupOf is the Deadlines section a Lead or Draft belongs in, and whether it
+// DeadlineGroupOf is the Deadlines section a Lead or Draft belongs in, and whether it
 // belongs in Deadlines at all. A Lead nearing max_posting_age_days is in it as soon as
 // its row warns "expires in N days"; one already past the age limit with no close date
 // is not, as it has no date left to meet.
-func deadlineGroupOf(a store.Application, env Env) (DeadlineGroup, bool) {
+func DeadlineGroupOf(a store.Application, rules store.SearchRules, now time.Time) (DeadlineGroup, bool) {
 	if _, v := Location(a); a.Malformed != nil || !BeforeApplied(v) {
 		return 0, false
 	}
 	hasCloses := schedule.HasCloses(a)
 	switch {
-	case Expired(a, env.Rules, env.Now):
+	case Expired(a, rules, now):
 		return DeadlinePast, hasCloses
-	case hasCloses || schedule.PostingExpiring(a, env.Rules, env.Now):
+	case hasCloses || schedule.PostingExpiring(a, rules, now):
 		return DeadlineLive, true
 	case a.ClosesUnclear:
 		return DeadlineUnclear, true
@@ -277,12 +291,17 @@ func deadlineGroupOf(a store.Application, env Env) (DeadlineGroup, bool) {
 
 // orderDeadlines is the Deadlines view's order: live, past, then unclear, each soonest first.
 func orderDeadlines(rows []store.Application, env Env) []store.Application {
-	sortByDeadline(rows, env.Rules)
-	sortStableBy(rows, func(a store.Application) DeadlineGroup {
-		g, _ := deadlineGroupOf(a, env)
-		return g
-	}, func(a, b DeadlineGroup) bool { return a < b })
-	return rows
+	var groups [DeadlineUnclear + 1][]store.Application
+	for _, a := range rows {
+		g, _ := DeadlineGroupOf(a, env.Rules, env.Now)
+		groups[g] = append(groups[g], a)
+	}
+	out := rows[:0]
+	for _, g := range groups {
+		sortByDeadline(g, env.Rules)
+		out = append(out, g...)
+	}
+	return out
 }
 
 // Expired is a Lead or Draft whose deadline has passed: its close date, or a Lead's ad
@@ -294,15 +313,21 @@ func Expired(a store.Application, rules store.SearchRules, now time.Time) bool {
 
 // Dates: relative while recent, a month and year once older than monthYearAfter days.
 const (
-	daysPerWeek    = 7
-	daysPerMonth   = 30
-	daysPerYear    = 365
-	weeksUntil     = 14 // relative dates switch from days to weeks here…
-	monthsUntil    = 60 // …from weeks to months here…
-	yearsFrom      = 2 * daysPerYear
-	monthYearAfter = 90 // "~21mo ago" reads as "Jan 2025" past about three months
-	urgentDays     = 2  // a close date at or below this is urgent
-	heatHighAfter  = 7  // days past its follow-up date after which a Follow-up is long overdue
+	daysPerWeek   = 7
+	daysPerMonth  = 30
+	daysPerYear   = 365
+	weeksUntil    = 14 // relative dates switch from days to weeks here…
+	monthsUntil   = 60 // …from weeks to months here…
+	yearsFrom     = 2 * daysPerYear
+	heatHighAfter = 7 // days past its follow-up date after which a Follow-up is long overdue
+)
+
+const (
+	// MonthYearAfter is the age in days past which a date reads as its month and year:
+	// "~21mo ago" reads as "Jan 2025" past about three months.
+	MonthYearAfter = 90
+	// UrgentDays is how close, in days, a date is urgent.
+	UrgentDays = 2
 )
 
 // Span is a distance in days as the list words it: "4d", "3w", "2mo", and from two
@@ -331,7 +356,7 @@ func Ago(date string, now time.Time) (string, int) {
 	switch {
 	case days == 0:
 		return "today", 0
-	case n >= monthYearAfter:
+	case n >= MonthYearAfter:
 		return t.Format("Jan 2006"), days
 	case days > 0:
 		return "in " + Span(n), days
@@ -376,7 +401,7 @@ func CloseDate(closes string, now time.Time) (string, Urgency) {
 	}
 	r, _ := Ago(closes, now)
 	switch {
-	case days <= urgentDays:
+	case days <= UrgentDays:
 		return "closes " + r, UrgencyUrgent
 	case days <= schedule.SoonDays:
 		return "closes " + r + " (soon)", UrgencySoon

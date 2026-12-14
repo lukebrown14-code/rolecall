@@ -2,15 +2,16 @@ package ui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/ui/settings"
 )
 
 // Screens, numbered 1-6.
 const (
-	screenLeads    = "Leads"
-	screenDraft    = "Drafts"
-	screenPipeline = "Pipeline"
+	screenLeads    = string(app.Leads)
+	screenDraft    = string(app.Drafts)
+	screenPipeline = string(app.Pipeline)
 	screenStats    = "Stats"
 	screenProfile  = "Profile"
 	screenSettings = "Settings"
@@ -22,21 +23,17 @@ const profileScreen = 4
 // settingsScreen is the Settings' index in screenDefs.
 const settingsScreen = 5
 
-// Tables: the views within a screen. Applied, Interviewing and Offer are named after
-// their one Status.
+// Tables: the views within a screen (app's views).
 const (
-	tableLeads     = "Leads"
-	tableDismissed = "Dismissed"
-	// tableFiltered holds the Dismissed Applications a Search rule removed, with its reason.
-	tableFiltered = "Filtered"
-	tableDraft    = "Drafts"
-	// tableDeadlines lists every Lead and Draft with a close date, or one the ad left
-	// unclear, soonest first.
-	tableDeadlines    = "Deadlines"
-	tableApplied      = store.StatusApplied
-	tableInterviewing = store.StatusInterviewing
-	tableOffer        = store.StatusOffer
-	tableClosed       = "Closed"
+	tableLeads        = string(app.ViewLeads)
+	tableDismissed    = string(app.ViewDismissed)
+	tableFiltered     = string(app.ViewFiltered)
+	tableDraft        = string(app.ViewDrafts)
+	tableDeadlines    = string(app.ViewDeadlines)
+	tableApplied      = string(app.ViewApplied)
+	tableInterviewing = string(app.ViewInterviewing)
+	tableOffer        = string(app.ViewOffer)
+	tableClosed       = string(app.ViewClosed)
 )
 
 // A screen declares itself: its name, the views within it, whether it has Application
@@ -61,9 +58,9 @@ var screenDefs []screenDef
 
 func init() {
 	screenDefs = []screenDef{
-		{name: screenLeads, tables: []string{tableLeads, tableDismissed, tableFiltered}, hasTables: true},
-		{name: screenDraft, tables: []string{tableDraft, tableDeadlines}, hasTables: true},
-		{name: screenPipeline, tables: []string{allView, tableApplied, tableInterviewing, tableOffer, tableClosed}, hasTables: true},
+		{name: screenLeads, tables: tableNames(app.Leads), hasTables: true},
+		{name: screenDraft, tables: tableNames(app.Drafts), hasTables: true},
+		{name: screenPipeline, tables: tableNames(app.Pipeline), hasTables: true},
 		{name: screenStats, hasTables: false, render: model.statsView, key: model.statsKey, help: model.statsHelpKeys},
 		{name: screenProfile, hasTables: false, render: model.profileView, key: model.profileKey, help: model.profileHelpKeys, enter: model.loadProfile},
 		{name: screenSettings, hasTables: false, render: model.settingsView, key: model.settingsKey, help: model.settingsHelpKeys},
@@ -113,27 +110,23 @@ func (m model) views() []string { return screenDefs[m.screen].tables }
 // them have no rows and no view row, and handle their own keys.
 func (m model) hasTables() bool { return screenDefs[m.screen].hasTables }
 
-// appLocation is the screen and table an Application is listed in: its Status's, except
-// that one a Search rule dismissed is Filtered rather than Dismissed.
-func appLocation(a store.Application) (screen, table string) {
-	if a.Filtered() {
-		return screenLeads, tableFiltered
+// tableNames is a list screen's views as table names.
+func tableNames(screen app.Screen) []string {
+	var names []string
+	for _, v := range app.Views(screen) {
+		names = append(names, string(v))
 	}
-	return StatusLocation(a.Status)
+	return names
+}
+
+// appLocation is the screen and table an Application is listed in (app.Location).
+func appLocation(a store.Application) (screen, table string) {
+	s, v := app.Location(a)
+	return string(s), string(v)
 }
 
 // StatusLocation maps an Application Status to its screen and table.
 func StatusLocation(status string) (screen, table string) {
-	switch status {
-	case store.StatusDismissed:
-		return screenLeads, tableDismissed
-	case store.StatusDraft:
-		return screenDraft, tableDraft
-	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer:
-		return screenPipeline, status
-	case store.StatusRejected, store.StatusWithdrawn:
-		return screenPipeline, tableClosed
-	default: // Lead, and anything unreadable
-		return screenLeads, tableLeads
-	}
+	s, v := app.StatusLocation(status)
+	return string(s), string(v)
 }

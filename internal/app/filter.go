@@ -92,11 +92,20 @@ type Match struct {
 	Count  int
 }
 
-// Elsewhere is where else than q's view the filters have matches: each other view of q's
-// screen on its own, and each other screen as a whole, pointing at its first view with
-// matches. It is in screen order, so the first is where a jump goes.
+// Elsewhere is where else than q's view the filters have matches (the Elsewhere func).
 func (x *Index) Elsewhere(q Query) []Match {
-	here, view := q.Screen, q.View
+	return Elsewhere(q.Screen, q.View, func(s Screen, v View) int {
+		at := q
+		at.Screen, at.View = s, v
+		return x.Count(at)
+	})
+}
+
+// Elsewhere is where else than one view there are matches: each other view of its screen
+// on its own, and each other screen as a whole, pointing at its first view with matches.
+// It is in screen order, so the first is where a jump goes. count is a view's size under
+// the filters; a front end that keeps its rows passes theirs.
+func Elsewhere(here Screen, view View, count func(Screen, View) int) []Match {
 	var out []Match
 	for _, s := range Screens() {
 		n, first := 0, View("")
@@ -104,8 +113,7 @@ func (x *Index) Elsewhere(q Query) []Match {
 			if v == ViewAll || (s == here && (view == ViewAll || v == view)) {
 				continue // All is the sum of the others
 			}
-			q.Screen, q.View = s, v
-			c := x.Count(q)
+			c := count(s, v)
 			switch {
 			case c == 0:
 			case s == here:

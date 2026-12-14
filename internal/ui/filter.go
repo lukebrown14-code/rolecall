@@ -2,50 +2,28 @@ package ui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 )
 
 // The filter row: the view (a status filter) and the Track filter on one line,
 // "VIEW s [All 9] Applied 1 Interviewing 2 │ TRACK t [All 9] SWE 8 Platform 1". Each
 // count is the rows that option would show, so the chosen ones match the list.
 
-// noTrack is how the Track filter names Applications with no track.
-const noTrack = "No track"
-
-// filterTracks is the Track filter's options after All: the workspace.json Tracks in
-// their order, then every other Track an Application is on (a legacy "Unknown", or one
-// renamed or removed from workspace.json) in name order, so the options add up to All.
-// m.track indexes it, 1-based.
+// filterTracks is the Track filter's options after All (app.Tracks). m.track indexes it,
+// 1-based.
 func (m model) filterTracks() []string {
 	c := m.cache()
 	if c != nil && c.tracksOK {
 		return c.tracks
 	}
-	all := m.deriveFilterTracks()
+	all := app.Tracks(m.apps, m.tracks)
 	if c != nil {
 		c.tracks, c.tracksOK = all[:len(all):len(all)], true
 	}
 	return all
-}
-
-// deriveFilterTracks is filterTracks without the cache.
-func (m model) deriveFilterTracks() []string {
-	listed := make(map[string]bool, len(m.tracks))
-	for _, t := range m.tracks {
-		listed[t] = true
-	}
-	var other []string
-	for _, a := range m.apps {
-		if !listed[a.Track] {
-			listed[a.Track] = true
-			other = append(other, a.Track)
-		}
-	}
-	slices.Sort(other)
-	return append(slices.Clone(m.tracks), other...)
 }
 
 // selectedTrack is the Track the filter is on; ok is false on All, or when the chosen
@@ -64,12 +42,7 @@ func (m model) selectedTrack() (track string, ok bool) {
 }
 
 // trackLabel is a Track as the filter shows it: an empty one is "No track".
-func trackLabel(track string) string {
-	if track == "" {
-		return noTrack
-	}
-	return track
-}
+func trackLabel(track string) string { return app.TrackLabel(track) }
 
 // filterSpan is where one option sits on the filter row, for a click.
 type filterSpan struct {

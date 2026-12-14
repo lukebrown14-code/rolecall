@@ -3,7 +3,6 @@ package ui
 import (
 	"path/filepath"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -34,9 +33,6 @@ const (
 	shedMark       = 6 // …then the wordmark's mark
 	previewLines   = 3
 	daysPerWeek    = 7
-	daysPerMonth   = 30
-	weeksUntil     = 14 // relative dates switch from days to weeks here…
-	monthsUntil    = 60 // …and from weeks to months here
 )
 
 func (m model) viewWidth() int {
@@ -54,26 +50,6 @@ func (m model) viewHeight() int {
 }
 
 func padRight(s string, w int) string { return s + strings.Repeat(" ", max(0, w-xansi.StringWidth(s))) }
-
-// ago renders a date relative to today: "today", "in 4d", "3d ago", "2w ago", "2mo ago",
-// and past about three months the month itself, "Jan 2025", which reads better than
-// "21mo ago".
-func ago(date string, now time.Time) (string, int) {
-	t, days, ok := schedule.DaysFrom(date, now)
-	if !ok {
-		return date, 0
-	}
-	n := max(days, -days)
-	switch {
-	case days == 0:
-		return "today", 0
-	case n >= monthYearAfter:
-		return t.Format("Jan 2006"), days
-	case days > 0:
-		return "in " + span(n), days
-	}
-	return span(n) + " ago", days
-}
 
 // rel shows paths inside the Workspace relative to it, so messages fit their line and
 // read the same on every machine.
