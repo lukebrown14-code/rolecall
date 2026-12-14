@@ -483,7 +483,7 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		From:    state.from,
 		Search:  searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
 		View:    selectBox{ID: "view", Name: paramView, Label: "View", Bare: true, Selected: v.value},
-		Track: selectBox{ID: "track", Name: paramTrack, Label: "Track", Bare: true, Selected: state.track,
+		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Bare: true, Selected: state.track,
 			Options: []choice{{Label: "All Tracks"}}},
 		Sort: selectBox{ID: "sort", Name: paramSort, Label: "Sort", Bare: true, Selected: state.sort},
 	}

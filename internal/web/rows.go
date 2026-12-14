@@ -197,6 +197,9 @@ func upcomingStep(a store.Application, env core.Env) *store.NextStep {
 	return a.NextStep
 }
 
+// nextStepName is what a booked next step is called when its Status gives it no other name.
+const nextStepName = "Next step"
+
 // stepName is what a booked next step is, by the Status it is booked at.
 func stepName(status string) string {
 	switch status {
@@ -207,7 +210,7 @@ func stepName(status string) string {
 	case store.StatusRejected, store.StatusWithdrawn:
 		return "Appointment"
 	}
-	return "Next step"
+	return nextStepName
 }
 
 // task is what a Today row asks for.
@@ -220,7 +223,7 @@ func task(item core.TodayItem, env core.Env) string {
 	case core.TodayStep:
 		name := stepName(a.Status)
 		what := ""
-		if name == "Next step" {
+		if name == nextStepName {
 			what = a.NextStep.What
 		}
 		return join([]string{name, date, a.NextStep.Time(), what})
