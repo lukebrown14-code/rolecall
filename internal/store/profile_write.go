@@ -174,6 +174,40 @@ func (s *Store) SetProfileContact(fields map[string]string, was string) (before 
 	return before, wrote, err
 }
 
+// StartMasterProfile writes the first profile/master-profile.md: the Contact, then every
+// expected section under its heading with its how-to (ProfileSkeleton). A file that
+// exists, or appears while it is being written, is ErrProfileChanged and is never
+// overwritten. It is one change under the Workspace lock.
+func (s *Store) StartMasterProfile(contact map[string]string) error {
+	return s.exclusively(func(tx *Store) error {
+		absent := func(string) error {
+			p, err := tx.ReadMasterProfile()
+			if err != nil {
+				return err
+			}
+			if p.Exists() {
+				return ErrProfileChanged
+			}
+			return nil
+		}
+		if err := absent(""); err != nil {
+			return err
+		}
+		path := filepath.Join(tx.root, masterProfilePath)
+		if err := tx.unlinked(path); err != nil {
+			return err
+		}
+		if err := tx.fs().MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
+			return err
+		}
+		trimmed := make(map[string]string, len(contact))
+		for k, v := range contact {
+			trimmed[k] = strings.TrimSpace(v)
+		}
+		return atomicWriteIf(tx.files, path, []byte(ProfileSkeleton(trimmed)), privateFileMode, absent)
+	})
+}
+
 // PutMasterProfileBack undoes a write to master-profile.md: the file goes back to before,
 // unless it no longer holds the Revision the write left (ErrProfileChanged). It is one
 // change under the Workspace lock.

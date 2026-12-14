@@ -123,7 +123,16 @@ type profileChosen struct {
 	Origin  string // the file the selection is in
 	Warning string // Contact completeness, when a required field is missing
 	Empty   string // what an empty selection says
+	Hint    string // a starter file's how-to for an empty section
+	Guide   *profileGuide
 	PDF     *fileLink
+}
+
+// profileGuide is what a Profile with only a Contact still needs: each expected section
+// and how to fill it by hand.
+type profileGuide struct {
+	Intro   string
+	Entries []store.ProfileGuideEntry
 }
 
 // profileRail is the rail's attachments panel: the general CV's one file.
@@ -204,7 +213,8 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	if !mp.Exists() {
 		page.Missing = &emptyState{
 			Heading: "No Profile yet",
-			Text:    profilePath + " not found. Rolecall has no AI of its own: ask your AI client to write your Profile.",
+			Text:    profilePath + " not found. Fill in your Contact to start it, then ask your AI client to write the rest of your Profile.",
+			Primary: &emptyAction{Label: "Fill in Contact", Get: a.path(profileContactFormPath)},
 			Actions: []link{{Label: "How to connect your AI client", Href: doctor.MCPDocsURL}},
 		}
 		return page, nil
@@ -274,34 +284,70 @@ func (a *app) profileSectionEntry(index int, s store.ProfileSection, sel profile
 	}
 }
 
-// profileContactChosen is the Contact content: its table, or what is missing.
+// profileContactChosen is the Contact content: its table, or what is missing. A Contact
+// with no fields says so rather than drawing an empty table, and a Profile with only a
+// Contact lists the sections it still needs.
 func (a *app) profileContactChosen(sections []store.ProfileSection, index int, prof store.Profile) profileChosen {
 	c := profileChosen{Name: profileHeadingContact, Edit: a.path(profileContactFormPath),
-		Origin: "master-profile.md · Local preview", Empty: "No Contact details yet. Use Edit to fill them in."}
-	if index >= 0 && index < len(sections) {
-		c.HTML = prose([]byte(sections[index].Body))
+		Origin: profilePath, Empty: "No Contact details yet. Use Edit to fill them in."}
+	if index >= 0 && index < len(sections) && len(prof.Contact) > 0 {
+		c.HTML = proseOf(sections[index].Body)
 	}
 	if len(prof.Missing) > 0 {
 		c.Warning = profileContactWarning(prof.Missing)
 	}
+	c.Guide = profileGuideFor(sections, index)
 	return c
 }
 
-// profileSectionChosen is one `##` section's content, with the heading as written.
+// profileGuideFor is the guide for a Profile whose only content is its Contact, or nil once
+// another section has any. A section the file lacks is listed with how to write it; a
+// starter file already holds every heading, so each section's own page says how.
+func profileGuideFor(sections []store.ProfileSection, contact int) *profileGuide {
+	have := map[string]bool{}
+	for i, s := range sections {
+		if i != contact && strings.TrimSpace(s.Body) != "" {
+			return nil
+		}
+		have[s.Heading] = true
+	}
+	g := &profileGuide{Intro: "The rest of your Profile: select each section in the list to see what goes in it."}
+	for _, e := range store.ProfileGuide {
+		if !have[e.Heading] {
+			g.Entries = append(g.Entries, e)
+		}
+	}
+	if len(g.Entries) > 0 {
+		g.Intro = "The rest of your Profile: ask your AI client to write it, or add these sections to " + profilePath + ", each under its own ## heading."
+	}
+	return g
+}
+
+// proseOf is Markdown as a page shows it, or nothing when there is none to show: a
+// section holding only whitespace draws no empty wrapper, so its empty text can show.
+func proseOf(body string) template.HTML {
+	if strings.TrimSpace(body) == "" {
+		return ""
+	}
+	return prose([]byte(body))
+}
+
+// profileSectionChosen is one `##` section's content, with the heading as written. A
+// starter file's how-to comment is the hint of an empty section.
 func (a *app) profileSectionChosen(index int, s store.ProfileSection) profileChosen {
-	return profileChosen{Name: s.Heading, HTML: prose([]byte(s.Body)),
+	return profileChosen{Name: s.Heading, HTML: proseOf(s.Body),
 		Edit:   a.profileHref(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
-		Origin: "master-profile.md · Local preview", Empty: profileEmptyHint}
+		Origin: profilePath, Empty: profileEmptyHint, Hint: s.Hint}
 }
 
 // profileFileChosen is another Profile file's content, read-only here.
 func (a *app) profileFileChosen(f store.ProfileFile) profileChosen {
-	return profileChosen{Name: f.Name, HTML: prose([]byte(f.Body)), Origin: f.Path, Empty: profileEmptyHint}
+	return profileChosen{Name: f.Name, HTML: proseOf(f.Body), Origin: f.Path, Empty: profileEmptyHint}
 }
 
 // profileCVChosen is one CV's content, with its built PDF to download.
 func (a *app) profileCVChosen(cv store.CV) profileChosen {
-	c := profileChosen{Name: cv.FileName(), HTML: prose([]byte(cv.Body)), Origin: cv.Path,
+	c := profileChosen{Name: cv.FileName(), HTML: proseOf(cv.Body), Origin: cv.Path,
 		Empty: "Nothing here yet. Ask your AI client to write this CV."}
 	if cv.PDF != "" {
 		c.PDF = &fileLink{Name: cv.PDF, Download: a.profileHref(profileCVDownloadPath, "kind", kindPDF, profileCVParam, cv.Name)}
@@ -414,9 +460,12 @@ func profileSectionIndex(s string) (int, bool) {
 type profileForm struct {
 	Title, Action, Note string
 	Fields              []field
-	Text                string
-	Hidden              []hiddenField
-	Actions             dialogActions
+	// Markdown draws the section's textarea, with Text in it, which may be empty: an empty
+	// section is still written from here.
+	Markdown bool
+	Text     string
+	Hidden   []hiddenField
+	Actions  dialogActions
 }
 
 // profileSectionForm is GET /profile/section?section=N: one section's Markdown.
@@ -441,7 +490,7 @@ func (a *app) profileSectionForm(t *template.Template) http.HandlerFunc {
 func (a *app) profileSectionFormView(index int, heading, text, was, refusal string) profileForm {
 	return profileForm{
 		Title: "Edit " + heading, Action: a.profileHref(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
-		Note: profileEditNote, Text: text,
+		Note: profileEditNote, Markdown: true, Text: text,
 		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
 		Actions: dialogActions{Commit: "Save section", Error: refusal},
 	}
@@ -493,12 +542,13 @@ func (a *app) profileHeading(index int) string {
 	return sections[index].Heading
 }
 
-// profileContactForm is GET /profile/contact: the Contact fields.
+// profileContactForm is GET /profile/contact: the Contact fields. With no master-profile.md
+// the fields are empty and saving starts the Profile.
 func (a *app) profileContactForm(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		mp, err := a.workspace.ReadMasterProfile()
 		prof, perr := a.workspace.Profile()
-		if err != nil || perr != nil || !mp.Exists() {
+		if err != nil || perr != nil {
 			draw(w, t, "feedback", feedback{Message: profileGone})
 			return
 		}
@@ -536,6 +586,10 @@ func (a *app) saveProfileContact(t *template.Template) http.HandlerFunc {
 			draw(w, t, "profile-form", form)
 			return
 		}
+		if mp, err := a.workspace.ReadMasterProfile(); err == nil && !mp.Exists() {
+			a.startProfile(w, t, typed, was)
+			return
+		}
 		var writeErr error
 		undo := a.undoLog.change(func() (string, undoFunc) {
 			before, wrote, err := a.workspace.SetProfileContact(typed, was)
@@ -551,6 +605,17 @@ func (a *app) saveProfileContact(t *template.Template) http.HandlerFunc {
 		}
 		a.answerProfile(w, t, url.Values{}, feedback{Message: "Contact saved", Undo: undo})
 	}
+}
+
+// startProfile writes the first master-profile.md from the Contact form: the Contact and
+// every expected section under its heading with its how-to. Nothing existed, so there is
+// nothing to undo to.
+func (a *app) startProfile(w http.ResponseWriter, t *template.Template, typed map[string]string, was string) {
+	if err := a.workspace.StartMasterProfile(typed); err != nil {
+		draw(w, t, "profile-form", a.profileContactFormView(typed, was, profileRefusal(err)))
+		return
+	}
+	a.answerProfile(w, t, url.Values{}, feedback{Message: "Profile started"})
 }
 
 // profileContactRequired names the first required Contact field that is empty, "" when

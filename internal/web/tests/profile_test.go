@@ -455,3 +455,120 @@ func TestProfileCVDownloadUsesTheCVsOwnName(t *testing.T) {
 		t.Error("general.md is not marked built")
 	}
 }
+
+// starterMaster is what `rolecall init` writes: every section holds only its how-to comment.
+const starterMaster = "# Master Profile\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n\n## Experience\n\n<!-- One ### heading per job. -->\n\n## Summary\n\n<!-- Two or three sentences. -->\n"
+
+func TestProfileEmptySectionCanBeEditedAndUndone(t *testing.T) {
+	root := profileWorkspace(t, starterMaster, nil)
+	s := startLists(t, root)
+	form := s.get("/profile/section?section=1", "")
+	if !strings.Contains(form, `<textarea id="profile-text" name="text"`) {
+		t.Fatalf("a comment-only section opens an edit form with no textarea: %s", form)
+	}
+	action, was := address(t, form, "hx-post", "/profile/section"), hiddenValue(t, form, "was")
+	done := s.form(action, url.Values{"text": {"### Acme\n\n- Built it"}, "was": {was}})
+	if !strings.Contains(done, "Experience saved") {
+		t.Fatalf("the answer: %s", done)
+	}
+	want := strings.Replace(starterMaster, "<!-- One ### heading per job. -->", "### Acme\n\n- Built it", 1)
+	if got := masterProfile(t, root); got != want {
+		t.Fatalf("master-profile.md =\n%q\nwant\n%q", got, want)
+	}
+	s.form(address(t, done, "hx-post", "/undo"), nil)
+	if got := masterProfile(t, root); got != starterMaster {
+		t.Fatalf("after Undo =\n%q\nwant\n%q", got, starterMaster)
+	}
+}
+
+func TestProfileEmptySectionsAndContactSayWhatToDo(t *testing.T) {
+	s := startLists(t, profileWorkspace(t, starterMaster, nil))
+	contact := s.get("/profile", "")
+	if !strings.Contains(contact, "No Contact details yet") || strings.Contains(contact, "<th>Field</th>") {
+		t.Errorf("an empty Contact does not say so: %s", contact)
+	}
+	section := s.get("/profile?section=1", "")
+	for _, want := range []string{"Nothing here yet", "Use Edit to write it", "One ### heading per job."} {
+		if !strings.Contains(section, want) {
+			t.Errorf("an empty section does not say %q", want)
+		}
+	}
+	if strings.Contains(section, `class="prose"`) {
+		t.Error("an empty section draws an empty prose wrapper")
+	}
+}
+
+func TestProfileOriginNamesTheFileNotAPreview(t *testing.T) {
+	s := startLists(t, profileWorkspace(t, contactMaster, nil))
+	for _, target := range []string{"/profile", "/profile?section=1"} {
+		page := s.get(target, "")
+		if strings.Contains(page, "Local preview") {
+			t.Errorf("%s still says Local preview", target)
+		}
+		if !strings.Contains(page, `<small class="origin">profile/master-profile.md</small>`) {
+			t.Errorf("%s does not name the file", target)
+		}
+	}
+}
+
+func TestProfileWithOnlyAContactListsTheExpectedSections(t *testing.T) {
+	onlyContact := "# Me\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Sam |\n| Email | sam@example.test |\n"
+	s := startLists(t, profileWorkspace(t, onlyContact, nil))
+	page := s.get("/profile", "")
+	for _, want := range []string{"Experience", "Key Skills keyword pool", "Facts that are NOT available", "One ### heading per job"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("a Contact-only Profile does not list %q", want)
+		}
+	}
+	// Once another section has content, the list goes.
+	withContent := onlyContact + "\n## Summary\n\nI build things.\n"
+	s = startLists(t, profileWorkspace(t, withContent, nil))
+	if page := s.get("/profile", ""); strings.Contains(page, "profile-guide") {
+		t.Error("the guide shows although the Profile has more than a Contact")
+	}
+}
+
+func TestProfileMissingOffersTheContactFormAndStartsTheProfile(t *testing.T) {
+	root := workspaceWith(t)
+	s := startLists(t, root)
+	page := s.get("/profile", "")
+	if !strings.Contains(page, `hx-get="`+s.base+`/profile/contact"`) || !strings.Contains(page, "Fill in Contact") {
+		t.Fatalf("the missing Profile offers no Contact form: %s", page)
+	}
+	form := s.get("/profile/contact", "")
+	if !strings.Contains(form, `name="name"`) {
+		t.Fatalf("the Contact form does not open with no Profile: %s", form)
+	}
+	action := address(t, form, "hx-post", "/profile/contact")
+	done := s.form(action, url.Values{"name": {"Sam Rivers"}, "email": {"sam@example.test"}, "was": {hiddenValue(t, form, "was")}})
+	if !strings.Contains(done, "Profile started") {
+		t.Fatalf("the answer: %s", done)
+	}
+	got := masterProfile(t, root)
+	for _, want := range []string{"## Contact", "| Name | Sam Rivers |", "| Email | sam@example.test |", "## Experience", "## Summary"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the new Profile lacks %q: %q", want, got)
+		}
+	}
+	// A second save is a normal edit and never starts over.
+	again := s.get("/profile/contact", "")
+	s.form(action, url.Values{"name": {"Sam R"}, "email": {"sam@example.test"}, "was": {hiddenValue(t, again, "was")}})
+	if got := masterProfile(t, root); !strings.Contains(got, "| Name | Sam R |") || !strings.Contains(got, "## Experience") {
+		t.Errorf("the second save: %q", got)
+	}
+}
+
+func TestProfileStartRefusesAFileThatAppearedMeanwhile(t *testing.T) {
+	root := workspaceWith(t)
+	s := startLists(t, root)
+	form := s.get("/profile/contact", "")
+	action := address(t, form, "hx-post", "/profile/contact")
+	writeFile(t, filepath.Join(root, "profile", "master-profile.md"), contactMaster)
+	answer := s.form(action, url.Values{"name": {"Sam"}, "email": {"sam@example.test"}, "was": {hiddenValue(t, form, "was")}})
+	if !strings.Contains(answer, "changed since you opened this") {
+		t.Errorf("the refusal: %s", answer)
+	}
+	if got := masterProfile(t, root); got != contactMaster {
+		t.Errorf("the file was overwritten: %q", got)
+	}
+}

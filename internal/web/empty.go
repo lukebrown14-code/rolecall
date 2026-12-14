@@ -31,6 +31,7 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 			Heading: "No applications yet",
 			Text:    "Add your first role to get started.",
 			Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")},
+			Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
 			Setup:   a.firstRunSummary(),
 		}
 	case spec == todayList && !filtered && v.kind == 0 && len(found.expired) > 0:

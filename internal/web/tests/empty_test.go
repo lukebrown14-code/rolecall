@@ -45,6 +45,7 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 	for _, want := range []string{
 		"No applications yet",
 		"Add your first role to get started.",
+		`<a class="link" href="` + s.base + `/profile">Open Profile</a>`,
 		`<button type="button" class="button-primary" hx-get="` + s.base + `/leads/add" hx-target="#dialog-body"`,
 		"Set up Rolecall",
 		// Setup that is not done is a warning.
