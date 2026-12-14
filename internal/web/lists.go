@@ -235,7 +235,7 @@ func (a *app) href(s screen) string {
 func (a *app) listTemplates() *template.Template {
 	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
 		"templates/detail.html", "templates/empty.html", "templates/add.html",
-		"templates/move-dialog.html")
+		"templates/move-dialog.html", "templates/external.html")
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.

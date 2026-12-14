@@ -54,6 +54,7 @@ type config struct {
 	setup        doctor.Setup
 	lookup       doctor.LookupPath
 	machine      *Machine
+	external     *External
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -100,7 +101,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
-		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup}
+		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external}
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, cfg.now)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
