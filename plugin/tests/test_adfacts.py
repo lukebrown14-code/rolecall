@@ -1,7 +1,9 @@
-"""Ad facts: pay, contract terms and likely duplicates, mirrored by the Go store."""
+"""Ad facts: pay, contract terms, likely duplicates and the Search rules an ad breaks,
+all mirrored by the Go store."""
 
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -11,12 +13,11 @@ from conftest import run_script
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "plugin" / "scripts"
 META = SCRIPTS / "meta.py"
-RULES = SCRIPTS / "rules.py"
 sys.path.insert(0, str(SCRIPTS))
 
 import adfacts  # noqa: E402
 import meta  # noqa: E402
-import rules  # noqa: E402
+import signals  # noqa: E402
 
 LONG_AD = "Design and run data pipelines for a large retailer. " * 10
 
@@ -165,60 +166,6 @@ def test_closes_and_closes_unclear_are_exclusive(tmp_path):
     assert result.returncode == 1 and "not both" in result.stderr
 
 
-# ----------------------------------------------------------- rules: dates, live
-
-
-def test_a_lead_past_its_closing_date_is_closed(tmp_path):
-    ws = workspace(tmp_path)
-    folder = meta.create(ws, {"title": "Engineer", "company": "Metro Trains", "track": "SWE",
-                              "closes": "2026-11-10"})
-    result = run_script(ws, RULES, "check", "--apply", "--today", "2026-11-16")
-    assert result.returncode == 0, result.stderr
-    app = meta.rescan(folder)
-    assert app.status == "Dismissed" and app.filter_reason == "closed"
-
-
-def test_the_later_of_two_duplicate_leads_is_the_one_dismissed(tmp_path):
-    ws = workspace(tmp_path)
-    older = meta.create(ws, {"title": "Data Engineer", "company": "Hassett", "track": "SWE"},
-                        now=meta._parse_moment("2026-11-01"))
-    newer = meta.create(ws, {"title": "Data Engineer", "company": "Hassett", "track": "SWE"},
-                        now=meta._parse_moment("2026-11-05"))
-    run_script(ws, RULES, "check", "--apply", "--today", "2026-11-16")
-    assert meta.rescan(older).status == "Lead"
-    assert meta.rescan(newer).filter_reason == "duplicate"
-
-
-@pytest.mark.parametrize(
-    "body, error, want",
-    [("<h1>Data Engineer</h1>", None, "live"),
-     ("Sorry, this job is no longer available.", None, "closed"),
-     ("", 404, "gone"),
-     ("", 403, None)],
-)
-def test_listing_state_reads_the_ad_page(body, error, want):
-    from httpfetch import FetchError
-
-    def fetch(url):
-        if error:
-            raise FetchError(f"{url} -- HTTP Error {error}", status=error)
-        return body
-
-    assert rules.listing_state("https://x.test/1", fetch) == want
-
-
-def test_recheck_records_listing_and_check_dismisses_pulled_ads(tmp_path):
-    ws = workspace(tmp_path)
-    gone = meta.create(ws, {"title": "A", "company": "ACER", "track": "SWE", "url": "https://x.test/gone"})
-    live = meta.create(ws, {"title": "B", "company": "Co", "track": "SWE", "url": "https://x.test/live"})
-    pages = {"https://x.test/gone": "This position has been filled.", "https://x.test/live": "Apply now"}
-    rules.recheck(ws, fetch=pages.__getitem__, today=rules.date(2026, 11, 16))
-    assert meta.rescan(gone).listing == "closed" and meta.rescan(live).listing == "live"
-    assert meta.rescan(gone).listing_checked == "2026-11-16"
-    run_script(ws, RULES, "check", "--apply", "--today", "2026-11-16")
-    assert meta.rescan(gone).filter_reason == "pulled" and meta.rescan(live).status == "Lead"
-
-
 def test_two_employers_sharing_only_a_recruiter_are_not_duplicates(tmp_path):
     ws = workspace(tmp_path)
     meta.create(ws, {"title": "Analyst", "company": "AGL", "recruiter": "Chandler Macleod",
@@ -240,3 +187,86 @@ def test_a_symlinked_jd_is_not_read_for_the_text_match(tmp_path):
     (first / "jd.md").unlink(missing_ok=True)
     (first / "jd.md").symlink_to(outside)
     assert adfacts.likely_duplicates(meta.scan(ws), "Other", "Other", LONG_AD) == []
+
+
+# ------------------------------------------------------- Search rules an ad breaks
+
+
+@pytest.mark.parametrize(
+    "label, low, high",
+    [
+        ("14d ago", 14, 14),
+        ("Posted 30+ Days Ago", 30, None),
+        ("1mo ago", 28, 61),
+        ("2w ago", 14, 20),
+        ("3 hours ago", 0, 0),
+        ("Just posted", 0, 0),
+        ("yesterday", 1, 1),
+    ],
+)
+def test_age_labels_read_as_day_ranges(label, low, high):
+    age = adfacts.parse_age_label(label)
+    assert (age.min_days, age.max_days) == (low, high)
+
+
+def test_an_unreadable_label_is_unknown_not_fresh():
+    assert adfacts.parse_age_label("Featured") is None
+    assert adfacts.check_age(None, adfacts.Rules(max_posting_age_days=30)) is None
+
+
+def test_age_at_or_past_the_limit_is_expired_and_a_range_across_it_is_borderline():
+    limit = adfacts.Rules(max_posting_age_days=30)
+    assert adfacts.check_age(adfacts.parse_age_label("Posted 30+ Days Ago"), limit).certain
+    borderline = adfacts.check_age(adfacts.parse_age_label("1mo ago"), limit)
+    assert borderline.reason == "expired" and not borderline.certain
+    assert adfacts.check_age(adfacts.parse_age_label("14d ago"), limit) is None
+
+
+def test_ambiguous_age_labels_decide_the_borderline():
+    discard = adfacts.rules_from({"max_posting_age_days": 30,
+                                  "ambiguous_age_labels": {"1MO  ago": "discard"}})
+    keep = adfacts.rules_from({"max_posting_age_days": 30,
+                               "ambiguous_age_labels": {"1mo ago": "keep"}})
+    age = adfacts.parse_age_label("1mo ago")
+    assert adfacts.check_age(age, discard).certain
+    assert adfacts.check_age(age, keep) is None
+
+
+def test_a_posted_date_wins_over_the_label():
+    age = adfacts.age_of("2026-11-10", "1mo ago", date(2026, 11, 16))
+    assert (age.min_days, age.max_days) == (6, 6)
+
+
+def test_applicant_caps_are_per_source_and_registry_rules_add_to_them():
+    found = adfacts.rules_from(
+        {"max_applicants": {"LinkedIn": 100}},
+        [{"name": "seek", "type": "browser", "rules": {"max_applicants": 50}}],
+    )
+    assert found.applicant_cap("linkedin") == 100 and found.applicant_cap("seek") == 50
+    hits = adfacts.evaluate(found, source="linkedin", applicants=140)
+    assert [h.reason for h in hits] == ["applicant_cap"]
+    assert adfacts.evaluate(found, source="greenhouse:acme", applicants=500) == []
+
+
+def test_contract_length_is_advisory_only():
+    found = adfacts.rules_from({"max_contract_months": 6})
+    hits = adfacts.evaluate(found, text="This is a 12 month contract role.")
+    assert hits[0].reason == "contract_length" and hits[0].advisory
+    assert adfacts.deciding(hits) is None
+
+
+def test_blockers_in_the_ad_text_are_a_rule_too():
+    found = adfacts.rules_from({})
+    hits = adfacts.evaluate(found, text="Applicants must hold Australian citizenship.",
+                            blockers=signals.BLOCKERS)
+    assert adfacts.deciding(hits).reason == "blocker"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"max_posting_age_days": 0}, {"max_applicants": {"linkedin": -1}},
+     {"ambiguous_age_labels": {"1mo ago": "maybe"}}, ["30"]],
+)
+def test_a_bad_rule_is_refused_with_its_key(bad):
+    with pytest.raises(adfacts.RulesError):
+        adfacts.rules_from(bad)

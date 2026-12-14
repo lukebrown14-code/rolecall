@@ -179,7 +179,7 @@ func TestUpdateSourceKeepsOtherKeysAndPlace(t *testing.T) {
 }
 
 // A Source's own rules.max_posting_age_days is the limit for Leads from it, matched by
-// name ignoring case and before any ":target", as rules.py age_limit reads it; other
+// name ignoring case and before any ":target", as adfacts.age_limit reads it; other
 // Sources keep the global limit, and a value under 1 is no limit of its own.
 func TestSettingsReadsASourceAgeLimit(t *testing.T) {
 	s := fixtureProfileStore(t)

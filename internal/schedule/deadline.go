@@ -66,7 +66,7 @@ func PostedDays(a store.Application, now time.Time) (int, bool) {
 
 // PostingDaysLeft is a Lead's max_posting_age_days (its Source's own, else the global
 // one) minus its ad's age in days: SCHEMA's days_left, so 0 or less is expired (an ad
-// exactly at the limit is too old, as rules.py check reads it). ok is false when the
+// exactly at the limit is too old, as check_rules reads it). ok is false when the
 // Application is not a Lead, no limit applies or the ad has no date.
 func PostingDaysLeft(a store.Application, rules store.SearchRules, now time.Time) (int, bool) {
 	limit := rules.AgeLimit(a.Source)
