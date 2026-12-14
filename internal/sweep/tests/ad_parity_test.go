@@ -1,7 +1,7 @@
 package sweep_test
 
-// FetchAd against what new-job.py --fetch-only returned for the same recorded pages.
-// fixtures/fetchad/expected.json was written by the script before it was deleted.
+// FetchAd against what the Plugin's new-job.py --fetch-only returned for the same recorded
+// pages. fixtures/fetchad/expected.json was written by that script before it was deleted.
 
 import (
 	"context"

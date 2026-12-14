@@ -16,7 +16,6 @@ import searcharea  # noqa: E402
 import sourceregistry  # noqa: E402
 
 META = SCRIPTS / "meta.py"
-NEW_JOB = SCRIPTS / "new-job.py"
 SWEEP = SCRIPTS / "sweep.py"
 AD = "We want an engineer to look after our services. " * 20
 
@@ -50,31 +49,6 @@ def test_a_broken_blocker_stops_the_script_with_a_message(tmp_path, script, args
 
     assert result.returncode == 1
     assert "blockers[0]" in result.stderr and "Traceback" not in result.stderr
-
-
-def test_a_broken_blocker_stops_capture_before_anything_is_written(tmp_path):
-    workspace = copy_fixture_workspace(tmp_path)
-    configure(workspace, blockers=[42])
-    before = tree(workspace)
-
-    result = run_script(workspace, NEW_JOB, "--track", "SWE", "--paste", stdin=AD)
-
-    assert result.returncode == 1 and "blockers[0]" in result.stderr
-    assert tree(workspace) == before
-
-
-def test_capture_reports_a_plain_text_blocker_beside_the_defaults(tmp_path):
-    workspace = copy_fixture_workspace(tmp_path)
-    configure(workspace, blockers=["COBOL"])
-
-    result = run_script(
-        workspace, NEW_JOB, "--track", "SWE", "--paste",
-        stdin=AD + "You write COBOL. You must be an Australian citizen.",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "[BLOCKER] COBOL" in result.stdout
-    assert "[BLOCKER] requires Australian citizenship" in result.stdout
 
 
 # --- #281, #289 and doctor's settings check
@@ -124,28 +98,6 @@ def test_check_config_names_what_the_scripts_refuse(tmp_path, settings, wanted):
     assert result.returncode == 1 and wanted in result.stdout
 
 
-# --- #287 the posted date of a fetched ad
-
-
-def test_a_saved_page_supplies_its_posted_date_to_the_age_rule(tmp_path):
-    workspace = copy_fixture_workspace(tmp_path)
-    posting = {
-        "@type": "JobPosting", "title": "Old Developer", "datePosted": "2020-01-15T09:00:00Z",
-        "hiringOrganization": {"name": "Example Archive"}, "description": AD,
-    }
-    page = tmp_path / "ad.html"
-    page.write_text(
-        '<html><head><script type="application/ld+json">'
-        f"{json.dumps(posting)}</script></head><body>{AD}</body></html>"
-    )
-
-    result = run_script(workspace, NEW_JOB, "--track", "SWE", "--file", str(page))
-
-    assert result.returncode == 0, result.stderr
-    assert "posted           2020-01-15" in result.stdout
-    assert "Search rule: expired" in result.stdout
-
-
 # --- #286, #285 URLs
 
 
@@ -179,17 +131,11 @@ def test_different_ads_and_search_pages_are_not_url_duplicates(tmp_path, first, 
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("script", ["create", "new-job"])
-def test_a_search_page_url_is_saved_with_a_warning(tmp_path, script):
+def test_a_search_page_url_is_saved_with_a_warning(tmp_path):
     workspace = copy_fixture_workspace(tmp_path)
     url = "https://careers.example.test/search/?q=software&locationsearch=sydney"
 
-    if script == "create":
-        result = create(workspace, "--url", url)
-    else:
-        result = run_script(
-            workspace, NEW_JOB, "--track", "SWE", "--paste", "--source", url, stdin=AD
-        )
+    result = create(workspace, "--url", url)
 
     assert result.returncode == 0, result.stderr
     assert adfacts.SEARCH_URL_WARNING in result.stdout + result.stderr

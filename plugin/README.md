@@ -86,13 +86,11 @@ committing them.
 
 ## Fetching an ad
 
-`new-job.py --url` fetches the raw page through `httpfetch` (http and https only, size-capped).
-It follows a known aggregator listing (Jora, Adzuna, Jooble ...) to the employer's posting,
-which becomes `url`, and keeps the listing as `aggregator_url`. `--fetch-only` prints the ad as
-JSON and saves nothing: the Add form runs it, and `capture-job` does before saving with
-`capture_lead`. On failure its last stderr line is `{"error": "...", "kind": "..."}`, where `kind` is
-`login_wall`, `blocked`, `not_found`, `timeout`, `bad_url`, `non_html`, `unreachable`,
-`thin_page` or `too_short`; the Add form shows a plain-language message for each.
+The app fetches an ad, not the Plugin: `rolecall mcp`'s `fetch_ad` tool, which `capture-job`
+calls before saving with `capture_lead`, and the TUI's Add form. It reads the raw page from a
+public http or https address (size and time capped), follows a known aggregator listing (Jora,
+Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the listing as
+`aggregator_url`, and saves nothing ([docs/mcp.md](../docs/mcp.md)).
 
 ## One-time migration from the dashboard era
 
@@ -158,7 +156,7 @@ No file may override the facts-only rule in `plugin/writing-rules.md`.
 
 The skills and the app run only the CLIs. Each one puts `plugin/scripts/` on `sys.path`, so it
 imports the shared modules beside it from any working directory. A module name must be a valid
-Python identifier, which is why shared code never lives in `new-job.py`.
+Python identifier, so shared code never lives in a script with a hyphen in its name.
 
 - `meta.py` is the meta.yml CLI and the one import other scripts use. It re-exports
   `metayaml` (the line grammar), `metaread` (reading Applications), `metawrite` (the
@@ -166,7 +164,7 @@ Python identifier, which is why shared code never lives in `new-job.py`.
 - `sweep.py` is the Sweep CLI. Its parts are `boards` (the collectors), `sourceregistry`,
   `rolecatalogue` (`jobs/roles.json`), `searcharea`, `captured` (what the Workspace holds)
   and `sweepreport`.
-- `workspace`, `workspaceio`, `httpfetch`, `signals`, `adfacts`, `aggregator`, `contact`
+- `workspace`, `workspaceio`, `httpfetch`, `signals`, `adfacts`, `contact`
   and `urlcheck` are shared by several scripts.
 
 ## Tests

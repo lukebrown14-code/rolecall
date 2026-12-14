@@ -318,7 +318,7 @@ def probe(spec):
     sys.exit(0 if health["ok"] else 1)
 
 
-# new-job.py's favourable list includes a bare \bcontract\b, which is fine when
+# The favourable list includes a bare \bcontract\b, which is fine when
 # scanning one pasted ad but matches site navigation ("Contract Recruitment") on a
 # scraped page. Only keep patterns specific enough to survive a full-page scrape.
 def scan(text, blockers, favourable):

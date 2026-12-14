@@ -1,7 +1,7 @@
 """Visa, clearance and contract signals found in a job ad.
 
-Shared by new-job.py (capture) and sweep.py (triage), so the two agree on what a
-blocker is and no script imports another by path.
+Shared by sweep.py (triage) and rules.py, so the two agree on what a blocker is and
+no script imports another by path. The app's own copy is internal/sweep/signals.go.
 """
 
 import re

@@ -199,7 +199,7 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	return out, nil
 }
 
-// notSaved refuses an ad that a saved Application looks like, as new-job.py does: a likely
+// notSaved refuses an ad that a saved Application looks like: a likely
 // duplicate (SCHEMA.md), or one captured earlier from the same aggregator listing. Either
 // address can be that listing: a client that did not follow it gives it as url.
 func (w *writer) notSaved(keys map[string]string, jd string) error {
