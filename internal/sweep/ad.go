@@ -92,19 +92,25 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 	}
 	text, facts := readAdPage(first.body, IsATS(link))
 	ad := Ad{URL: first.url}
-	if IsAggregator(link) {
+	followedOriginal := false
+	switch {
+	case IsAggregator(link) && !IsAggregator(first.url):
+		// The listing link itself answered with a redirect to the employer's page, which is
+		// what was read: the listing is where the Owner found it, not a cut-down copy.
+		ad.ListingURL = link
+		text, facts = readAdPage(first.body, IsATS(first.url))
+	case IsAggregator(link):
 		original := OriginalLink(first.body, link)
-		followed := false
 		if original != "" {
 			if second, err := fetchAdPage(ctx, original); err == nil {
 				originalText, originalFacts := readAdPage(second.body, IsATS(original))
 				if utf8.RuneCountInString(originalText) >= minAdText {
-					text, facts, followed = originalText, originalFacts, true
+					text, facts, followedOriginal = originalText, originalFacts, true
 					ad.URL, ad.ListingURL = second.url, link
 				}
 			}
 		}
-		if !followed {
+		if !followedOriginal {
 			ad.Completeness = completenessSummary
 			if original != "" {
 				ad.Unreadable = original
@@ -116,7 +122,7 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 		return Ad{}, err
 	}
 	length := utf8.RuneCountInString(text)
-	if ad.ListingURL == "" && length < minAdText {
+	if !followedOriginal && length < minAdText {
 		return Ad{}, &FetchError{Kind: kindThinPage, Message: fmt.Sprintf(
 			"Fetched %s but only got %d characters of text; the page is probably built in the browser",
 			shownURL(link), length)}

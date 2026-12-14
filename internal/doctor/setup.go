@@ -109,6 +109,9 @@ var templateFonts = []string{
 const (
 	pluginPathLabel   = "Plugin path"
 	harnessCheckLabel = "Harness command"
+	// HarnessCheckLabel names the Harness check, for a front end that cannot use a Harness
+	// command and so leaves it out.
+	HarnessCheckLabel = harnessCheckLabel
 	editorCheckLabel  = "Editor"
 )
 
@@ -185,7 +188,7 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 	} else if setup.EditorIsFallback {
 		// vi is on the machine but is the editor a first-time user cannot leave: not an OK.
 		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Found: true, Detail: path,
-			Note: "only the vi fallback is set; pick an Editor in rolecall (6 › This machine) or set editor in " + configPath})
+			Note: "only the vi fallback is set; set editor in " + configPath})
 	} else {
 		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Found: true, Detail: path})
 	}

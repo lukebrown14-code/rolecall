@@ -174,11 +174,12 @@ var writers = map[string]func(s *Store, folder string) error{
 	"PutProfileFileBack": func(s *Store, _ string) error {
 		return s.PutProfileFileBack("projects.md", ProfileFileEdit{before: []byte("was\n"), existed: true, wrote: profileRevision([]byte("now\n")), changed: true})
 	},
-	"SetGate":          func(s *Store, _ string) error { return s.SetGate(GateLetterCap, "300") },
-	"SetVisa":          func(s *Store, _ string) error { return s.SetVisa("needs_sponsorship", "true") },
-	"SetSearchArea":    func(s *Store, _ string) error { return s.SetSearchArea([]string{"Sydney"}, "anywhere") },
-	"SetSearchRule":    func(s *Store, _ string) error { return s.SetSearchRule(RuleMaxApplicants, "linkedin 50") },
-	"SetSourceEnabled": func(s *Store, _ string) error { return s.SetSourceEnabled("lever", false) },
+	"IgnoreLockAndKept": func(s *Store, _ string) error { return only(s.IgnoreLockAndKept()) },
+	"SetGate":           func(s *Store, _ string) error { return s.SetGate(GateLetterCap, "300") },
+	"SetVisa":           func(s *Store, _ string) error { return s.SetVisa("needs_sponsorship", "true") },
+	"SetSearchArea":     func(s *Store, _ string) error { return s.SetSearchArea([]string{"Sydney"}, "anywhere") },
+	"SetSearchRule":     func(s *Store, _ string) error { return s.SetSearchRule(RuleMaxApplicants, "linkedin 50") },
+	"SetSourceEnabled":  func(s *Store, _ string) error { return s.SetSourceEnabled("lever", false) },
 	"AddSource": func(s *Store, _ string) error {
 		return s.AddSource(Source{Name: "ashby", Type: "api", Platform: "ashby", Targets: []string{"exampleco"}})
 	},

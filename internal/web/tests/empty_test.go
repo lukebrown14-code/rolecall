@@ -37,6 +37,9 @@ func emptyRun(t *testing.T, root string, calls *int32) *run {
 // A Workspace with no Applications is first run: the design's wording, the one Add action,
 // and the read-only doctor summary, whose setup warnings are warnings and never errors.
 func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
+	// The MCP check looks for `rolecall` on the real PATH, so it is warned about only when
+	// none is there; a machine that has installed rolecall must not change the answer.
+	t.Setenv("PATH", t.TempDir())
 	root := t.TempDir()
 	var calls int32
 	s := emptyRun(t, root, &calls)
@@ -51,7 +54,6 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 		// Setup that is not done is a warning.
 		`<ul class="warning">`,
 		"Plugin path — Set plugin in /xdg/rolecall/config.toml or ROLECALL_PLUGIN",
-		"Harness command",
 		"MCP server",
 		// The one action for documents or a Sweep is to ask the AI client, with how to
 		// connect it (docs/mcp.md and the doctor's MCP check).
@@ -64,7 +66,7 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 		}
 	}
 	// Never a Build or Open Harness button: the AI client does that work.
-	for _, banned := range []string{"Open Harness", "Build PDFs", ">Build<"} {
+	for _, banned := range []string{"Open Harness", "Build PDFs", ">Build<", "Harness command"} {
 		if strings.Contains(page, banned) {
 			t.Errorf("the empty Workspace page offers %q", banned)
 		}

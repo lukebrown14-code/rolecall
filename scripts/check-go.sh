@@ -22,6 +22,13 @@ if [ -n "$colours" ]; then
   echo "colour literal outside theme or UI styles:"; echo "$colours"; exit 1
 fi
 
+# The Python scripts these names belong to are deleted. A Go comment may say a function was
+# "ported from" one; any other mention points a reader at nothing.
+deleted=$(grep -rnE 'check-jobs\.py|sweep\.py --test-source|build\.py' --include='*.go' --exclude-dir=.claude . | grep -v 'ported from' || true)
+if [ -n "$deleted" ]; then
+  echo "comment names a deleted script (say \"ported from\" or drop it):"; echo "$deleted"; exit 1
+fi
+
 go vet ./...
 # CI installs golangci-lint and runs it as its own step; skip the second pass.
 if [ -n "${CI:-}" ]; then

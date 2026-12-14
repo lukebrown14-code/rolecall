@@ -10,7 +10,7 @@ import (
 )
 
 // cvDir is the Workspace folder that holds CVs: each cv/<name>.md is one, built by
-// `build.py --cv <name>` into cv/out/<name>/. The resume or export create-profile
+// build_cv into cv/out/<name>/. The resume or export create-profile
 // imported also sits here; only Markdown files are CVs.
 const cvDir = "cv"
 

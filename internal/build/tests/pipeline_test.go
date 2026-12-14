@@ -933,7 +933,7 @@ func TestBuildCVFailures(t *testing.T) {
 		{"a path", "../secret", nil, build.Invalid, "rolecall: --cv '../secret' -- name a CV in cv/, such as --cv general"},
 		{"an empty CV", "empty", nil, build.GateFailed, "Nothing built. cv/empty.md is empty."},
 		{"a gate", "bare", nil, build.GateFailed, "cv/bare.md has no '## Key Skills' block."},
-		{"a blank headline", "general", &blank, build.Invalid, "--headline is empty"},
+		{"a blank headline", "general", &blank, build.Invalid, "the headline parameter is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorkspace(t)

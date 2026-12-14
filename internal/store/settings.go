@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// Default Build gates, as plugin/scripts/build.py applies them when workspace.json sets none.
+// Default Build gates, as the build applies them when workspace.json sets none.
 const (
 	DefaultLetterWordCap = 350
 	DefaultLetterWordMin = 150

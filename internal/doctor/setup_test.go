@@ -180,4 +180,10 @@ func TestCheckSetupWarnsWhenEditorIsOnlyTheViFallback(t *testing.T) {
 	if has(chosen) {
 		t.Errorf("chosen Editor warned: %q", chosen.Warnings)
 	}
+	// The hint names the file to edit, not the terminal app's screen for it.
+	for _, w := range fallback.Warnings {
+		if strings.Contains(w, "This machine") || strings.Contains(w, "6 ›") {
+			t.Errorf("Editor hint names the terminal app's screen: %q", w)
+		}
+	}
 }

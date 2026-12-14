@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Gate keys in workspace.json, as build.py reads them.
+// Gate keys in workspace.json, as the build reads them.
 const (
 	GateLetterCap = "letterWordCap"
 	GateLetterMin = "letterWordMin"

@@ -2,6 +2,7 @@ package mcp_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
@@ -387,7 +389,7 @@ func TestFindDuplicatesUsesTheStoreRule(t *testing.T) {
 	}
 }
 
-// checkJobsFindings is exactly what plugin/scripts/check-jobs.py --json prints for
+// checkJobsFindings is exactly what the Plugin's check script (since deleted) printed for
 // fixtures/workspace.
 var checkJobsFindings = []finding{
 	{"jobs/SWE/docs-none", "jd.md is empty"},
@@ -416,6 +418,25 @@ func TestCheckWorkspaceMatchesCheckJobs(t *testing.T) {
 	out := decode[checkOut](t, callTool(t, fixtureSession(t), "check_workspace", map[string]any{}))
 	if !slices.Equal(out.Findings, checkJobsFindings) {
 		t.Errorf("findings = %+v\nwant %+v", out.Findings, checkJobsFindings)
+	}
+}
+
+// A symlinked jobs/ is a finding naming it, like a symlinked track.
+func TestCheckWorkspaceNamesASymlinkedJobsFolder(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "jobs")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := decode[checkOut](t, callTool(t, newSession(t, s, ""), "check_workspace", map[string]any{}))
+
+	if want := []finding{{"jobs", "symlink, not read"}}; !slices.Equal(out.Findings, want) {
+		t.Errorf("findings = %+v\nwant %+v", out.Findings, want)
 	}
 }
 
@@ -644,6 +665,7 @@ func TestFormAnswersResource(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: does not exist") {
 		t.Errorf("missing form-answers: err = %v, want one naming the path", err)
 	}
+	wantResourceErrorCode(t, err, "not_found")
 }
 
 // An unknown key is reported in warnings, naming its line, and left out of the answers.
@@ -670,6 +692,26 @@ func TestFormAnswersResourceRefusesABrokenFileWithoutQuotingIt(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("err = %q quotes %q from the file", err, secret)
 		}
+	}
+	wantResourceErrorCode(t, err, "malformed")
+}
+
+// wantResourceErrorCode checks a failed resource read carries docs/mcp.md's code where a
+// client can read it: in the error's data, and at the start of its message.
+func wantResourceErrorCode(t *testing.T, err error, code string) {
+	t.Helper()
+	var rpc *jsonrpc.Error
+	if !errors.As(err, &rpc) {
+		t.Fatalf("err = %T %v, want a JSON-RPC error", err, err)
+	}
+	var data struct {
+		Code string `json:"code"`
+	}
+	if jerr := json.Unmarshal(rpc.Data, &data); jerr != nil || data.Code != code {
+		t.Errorf("error data = %s, want {\"code\":%q}", rpc.Data, code)
+	}
+	if !strings.HasPrefix(rpc.Message, code+": ") {
+		t.Errorf("error message = %q, want it to start with %q", rpc.Message, code+": ")
 	}
 }
 

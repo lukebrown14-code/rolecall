@@ -383,7 +383,7 @@ func TestFetchRefusedWhileBuildRuns(t *testing.T) {
 	h.wait("Built 2 PDFs")
 }
 
-// With no runner injected, b builds with internal/build: no build.py and no python3. The
+// With no runner injected, b builds with internal/build: no Python script and no python3. The
 // key press only starts it, so the screen is free while pandoc and typst run.
 func TestBuildRunsTheGoPipeline(t *testing.T) {
 	testenv.FakeBuildTools(t)
