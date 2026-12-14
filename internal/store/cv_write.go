@@ -69,7 +69,7 @@ func (s *Store) WriteCV(name string, data []byte, replace bool) (replaced bool, 
 		case !replace:
 			return ErrCVExists
 		case !info.Mode().IsRegular():
-			return &os.PathError{Op: "write", Path: path, Err: errors.New("is not a regular file")}
+			return &os.PathError{Op: opWrite, Path: path, Err: errors.New("is not a regular file")}
 		}
 		replaced = true
 		return nil

@@ -263,7 +263,8 @@ func TestNoToolButMoveAppendsAStatus(t *testing.T) {
 func TestOnlyALeadOrDraftIsDismissed(t *testing.T) {
 	session, root := workspaceCopy(t)
 	for id, allowed := range map[string]bool{
-		"SWE/fern": true, "SWE/status-draft": true, "SWE/orbit": false, "SWE/status-interviewing": false, "SWE/status-offer": false,
+		// status-draft is a Draft now, but its status_log holds an Applied.
+		"SWE/fern": true, "SWE/docs-none": true, "SWE/status-draft": false, "SWE/orbit": false, "SWE/status-interviewing": false, "SWE/status-offer": false,
 		"SWE/status-rejected": false, "SWE/status-withdrawn": false, "SWE/status-dismissed": false,
 	} {
 		args := map[string]any{"id": id, "status": "Dismissed", "force": true}
