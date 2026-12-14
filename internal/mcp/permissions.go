@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,8 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // What an MCP client may write: SCHEMA.md → "Who may change what", the MCP server and
@@ -29,7 +32,12 @@ type keyRule struct {
 	required bool
 	// read is the value as meta.yml holds it. ok is false when v is not what want says.
 	read func(v any) (value string, ok bool)
+	// limit is the most characters the value takes; 0 is sweep.MaxField.
+	limit int
 }
+
+// textLimits tells a client the limits of keyRule.
+var textLimits = fmt.Sprintf("Text takes at most %d characters, and url, aggregator_url and search_query %d.", sweep.MaxField, sweep.MaxURL)
 
 // The meta.yml keys named more than once here and in the tools.
 const (
@@ -54,8 +62,8 @@ var updateRules = map[string]keyRule{
 	keyTitle:           {want: wantText, required: true, read: readText},
 	keyCompany:         {want: wantText, required: true, read: readText},
 	keyTrack:           {want: "a Track", required: true, read: readText},
-	keyURL:             {want: wantAddress, read: readAddress},
-	keyAggregatorURL:   {want: wantAddress, read: readAddress},
+	keyURL:             {want: wantAddress, read: readAddress, limit: sweep.MaxURL},
+	keyAggregatorURL:   {want: wantAddress, read: readAddress, limit: sweep.MaxURL},
 	"closes":           {want: wantDate, read: readDate},
 	"resume_only":      {want: wantFlag, required: true, read: readFlag},
 	"posted":           {want: wantDate, read: readDate},
@@ -83,7 +91,7 @@ var captureRules = func() map[string]keyRule {
 		"currency":        {want: "a three-letter code such as AUD", read: readCurrency},
 		"closes_unclear":  {want: wantFlag, required: true, read: readFlag},
 		keyJDCompleteness: choiceRule(store.JDCompleteness),
-		"search_query":    {want: wantText, read: readText},
+		"search_query":    {want: wantText, read: readText, limit: sweep.MaxURL},
 	}
 	for _, key := range []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, "closes", "posted", "posted_label", "applicants", "source"} {
 		rules[key] = updateRules[key]
@@ -136,9 +144,21 @@ func allowedKeys(rules map[string]keyRule, fields map[string]any) (map[string]st
 		if !ok || value == "" && rule.required {
 			return nil, &Error{Code: Invalid, Reason: key + " must be " + rule.want}
 		}
+		if e := allowedLength(key, value, cmp.Or(rule.limit, sweep.MaxField)); e != nil {
+			return nil, e
+		}
 		out[key] = value
 	}
 	return out, nil
+}
+
+// allowedLength refuses a value too long for name, rather than cut it: every list and read
+// returns these, so one huge value would fill a client's context each time.
+func allowedLength(name, value string, limit int) *Error {
+	if utf8.RuneCountInString(value) > limit {
+		return &Error{Code: Invalid, Reason: fmt.Sprintf("%s must be at most %d characters", name, limit)}
+	}
+	return nil
 }
 
 // allowedTrack refuses a Track that is not one of tracks, the Workspace's. A Workspace with
@@ -163,6 +183,9 @@ const argumentJD = "jd_markdown"
 // short of what would slow the front ends that read it.
 const maxMarkdown = 1 << 20
 
+// markdownLimit is maxMarkdown as a client is told it.
+const markdownLimit = "1 MiB"
+
 // allowedMarkdown refuses text that would wipe a file, or fill the disk. argument is the
 // client's name for it.
 func allowedMarkdown(argument, text string) *Error {
@@ -170,7 +193,7 @@ func allowedMarkdown(argument, text string) *Error {
 	case strings.TrimSpace(text) == "":
 		return &Error{Code: Invalid, Reason: argument + " must not be empty"}
 	case len(text) > maxMarkdown:
-		return &Error{Code: Invalid, Reason: argument + " must be at most 1 MiB"}
+		return &Error{Code: Invalid, Reason: argument + " must be at most " + markdownLimit}
 	}
 	return nil
 }
@@ -239,25 +262,35 @@ func readCurrency(v any) (string, bool) {
 // archiveTrack is the folder under jobs/ that is a read-only archive (SCHEMA.md).
 const archiveTrack = "_archive"
 
+// inArchive reports that folder, with its links followed, is in the archive. They are
+// compared as files, so a case-insensitive disk cannot reach it as _Archive.
+func inArchive(root, folder string) bool {
+	archive, err := os.Stat(filepath.Join(root, "jobs", archiveTrack))
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist) // one that cannot be told apart is not served
+	}
+	for {
+		if info, err := os.Stat(folder); err == nil && os.SameFile(info, archive) {
+			return true
+		}
+		parent := filepath.Dir(folder)
+		if parent == folder {
+			return false
+		}
+		folder = parent
+	}
+}
+
 // writableApplication is resolveApplicationID for a tool that writes: the folder must also
-// be one a Scan lists, so not in the archive, nor reached through a symlink, and its
-// meta.yml a real file.
+// be one a Scan lists, so not reached through a symlink, and its meta.yml a real file.
 func writableApplication(root, id string) (string, *Error) {
 	folder, e := resolveApplicationID(root, id)
 	if e != nil {
 		return "", e
 	}
-	track := filepath.Dir(folder)
-	for _, dir := range []string{track, folder} {
+	for _, dir := range []string{filepath.Dir(folder), folder} {
 		if e := ownPath(root, dir, fs.ModeDir); e != nil {
 			return "", e
-		}
-	}
-	// Compared as files, so a case-insensitive disk cannot reach the archive as _Archive.
-	archive, err := os.Stat(filepath.Join(root, "jobs", archiveTrack))
-	if err == nil {
-		if info, err := os.Stat(track); err != nil || os.SameFile(info, archive) {
-			return "", &Error{Code: Refused, Path: folder, Reason: "is in the read-only archive"}
 		}
 	}
 	if e := ownPath(root, filepath.Join(folder, "meta.yml"), 0); e != nil {
