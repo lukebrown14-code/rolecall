@@ -1,0 +1,383 @@
+package web_test
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/web"
+)
+
+// rest is one Settings run whose config.toml lives in its own XDG config dir, so the tests
+// never touch the developer's own file. It is the first half's harness (settings) plus the
+// config path.
+type rest struct {
+	*settings
+	configPath string
+}
+
+// restStart is settingsStart with a config.toml this test owns: an Editor, a Follow-up
+// period and a key rolecall does not know, all kept by a write.
+func restStart(t *testing.T) *rest {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "workspace")
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	path := config.Path(home)
+	if err := config.Ensure(path); err != nil {
+		t.Fatal(err)
+	}
+	body := "# fixture machine settings\nworkspace = " + strconv.Quote(root) + "\nfollow_up_days = 14\neditor = \"nvim\"\nnotes = \"keep me\"\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := startIn(t, root, web.WithFollowUpDays(14), web.WithMachine(web.Machine{Path: path,
+		Read: func() (config.Config, error) { return config.Load(home, root) }}))
+	cookie := r.signIn()
+	page := r.page("/today")
+	m := pageToken.FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no page token")
+	}
+	return &rest{settings: &settings{run: r, root: root, cookie: cookie, token: m[1]}, configPath: path}
+}
+
+// configText is config.toml as it stands.
+func (r *rest) configText() string {
+	r.t.Helper()
+	b, err := os.ReadFile(r.configPath)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
+// setConfig replaces config.toml, as a hand edit or another tab would.
+func (r *rest) setConfig(text string) {
+	r.t.Helper()
+	if err := os.WriteFile(r.configPath, []byte(text), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// under reads a file of the Workspace by its path below the root.
+func (r *rest) under(rel string) string {
+	r.t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.root, rel))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestSettingsDocumentsRowsAndWrites(t *testing.T) {
+	s := restStart(t)
+	page := s.get("/settings?group=Documents")
+	for _, label := range []string{"Cover letter maximum", "Cover letter minimum", "Key Skills minimum", "Key Skills maximum"} {
+		if !strings.Contains(page, label) {
+			t.Errorf("Documents has no %q row", label)
+		}
+	}
+	// The fixture sets no gates, so the defaults show, with their unit.
+	if !strings.Contains(page, "350 words") || !strings.Contains(page, "8 skills") {
+		t.Errorf("Documents does not show the default gates: %s", page)
+	}
+	if out := s.post("/settings/gate", url.Values{"key": {"keySkillsMax"}, "value": {"15"}}); !strings.Contains(out, "Saved Key Skills maximum: 15 skills") {
+		t.Errorf("saving a gate said %q", out)
+	}
+	if ws := s.file(); !strings.Contains(ws, `"keySkillsMax": 15`) {
+		t.Errorf("the gate did not land: %s", ws)
+	}
+	// A refused value keeps what was typed and says how to fix it.
+	before := s.file()
+	out := s.post("/settings/gate", url.Values{"key": {"letterWordCap"}, "value": {"10"}})
+	if s.file() != before {
+		t.Error("a refused gate wrote the file")
+	}
+	if !strings.Contains(out, "above the minimum") || !strings.Contains(out, `value="10"`) {
+		t.Errorf("the refusal does not keep the typed value and the fix: %s", out)
+	}
+	// Undo puts the old value back through the same writer.
+	out = s.post("/settings/gate", url.Values{"key": {"keySkillsMax"}, "value": {"12"}})
+	if out = s.post("/undo?n="+undoSeq(t, out), nil); !strings.Contains(out, "Undone ·") {
+		t.Errorf("the gate undo said %q", out)
+	}
+	if ws := s.file(); !strings.Contains(ws, `"keySkillsMax": 15`) {
+		t.Errorf("the undo did not put the old value back: %s", ws)
+	}
+}
+
+// A gate write is refused when workspace.json changed since the form was drawn.
+func TestSettingsGateRefusedWhenFileChanged(t *testing.T) {
+	s := restStart(t)
+	form := s.get("/settings/gate?key=letterWordMin")
+	rev := hiddenValue(t, form, "rev")
+	other := strings.Replace(s.file(), `"SWE"`, `"SWE2"`, 1)
+	s.write(other)
+	out := s.post("/settings/gate", url.Values{"key": {"letterWordMin"}, "value": {"200"}, "rev": {rev}})
+	if !strings.Contains(out, "changed since it was read") {
+		t.Errorf("the write was not refused: %s", out)
+	}
+	if !strings.Contains(out, `value="200"`) {
+		t.Error("the refused form did not keep the typed value")
+	}
+	if s.file() != other {
+		t.Error("the refused write changed the file")
+	}
+}
+
+func TestSettingsTrackingRows(t *testing.T) {
+	s := restStart(t)
+	page := s.get("/settings?group=Tracking")
+	for _, label := range []string{"SWE", "Platform", "Unknown", "add a Track", "Rename", "Move up", "Follow-up due after", "Reminders", "config.toml"} {
+		if !strings.Contains(page, label) {
+			t.Errorf("Tracking has no %q:\n%s", label, page)
+		}
+	}
+	// An Application's Track that workspace.json does not list is offered for adoption.
+	if !strings.Contains(page, "not listed") || !strings.Contains(page, "Add to Tracks") {
+		t.Error("Tracking does not offer to add an unlisted Track")
+	}
+	if !strings.Contains(page, "14 days") {
+		t.Errorf("Tracking does not show the fixture's Follow-up period: %s", page)
+	}
+}
+
+func TestSettingsTrackAddAdoptReorderRemove(t *testing.T) {
+	s := restStart(t)
+	// Add a Track, then undo it.
+	out := s.post("/settings/track/add", url.Values{"name": {"Data"}})
+	if !strings.Contains(out, "Added Track Data") {
+		t.Errorf("adding a Track said %q", out)
+	}
+	if ws := s.file(); !strings.Contains(ws, `"Data"`) {
+		t.Errorf("the Track did not land: %s", ws)
+	}
+	if out = s.post("/undo?n="+undoSeq(t, out), nil); !strings.Contains(out, "Undone ·") {
+		t.Errorf("the add undo said %q", out)
+	}
+	if ws := s.file(); strings.Contains(ws, `"Data"`) {
+		t.Errorf("the undo did not remove the Track: %s", ws)
+	}
+	// A name that differs from a listed Track only by case is refused.
+	before := s.file()
+	if out := s.post("/settings/track/add", url.Values{"name": {"swe"}}); !strings.Contains(out, "already exists") {
+		t.Errorf("a case twin Track said %q", out)
+	}
+	if s.file() != before {
+		t.Error("a refused Track wrote the file")
+	}
+	// Adopt a Track only Applications name.
+	if out := s.post("/settings/track/adopt", url.Values{"name": {"Unknown"}}); !strings.Contains(out, "Added Track Unknown") {
+		t.Errorf("adopting Unknown said %q", out)
+	}
+	if ws := s.file(); !strings.Contains(ws, `"Unknown"`) {
+		t.Errorf("Unknown was not adopted: %s", ws)
+	}
+	// Reorder: Move up puts the second Track first.
+	if out := s.post("/settings/track/move", url.Values{"name": {"Platform"}}); !strings.Contains(out, "Moved Track Platform") {
+		t.Errorf("moving a Track said %q", out)
+	}
+	if ws := s.file(); !strings.Contains(ws, "\"tracks\": [\n    \"Platform\",\n    \"SWE\"") {
+		t.Errorf("the reorder did not land: %s", ws)
+	}
+	// A Track in use cannot be removed; an empty one can.
+	before = s.file()
+	if out := s.post("/settings/track/remove", url.Values{"name": {"SWE"}}); !strings.Contains(out, "is used by") || !strings.Contains(out, "move them to another Track first") {
+		t.Errorf("removing a Track in use said %q", out)
+	}
+	if s.file() != before {
+		t.Error("a refused removal wrote the file")
+	}
+	s.post("/settings/track/add", url.Values{"name": {"Data"}})
+	if out := s.post("/settings/track/remove", url.Values{"name": {"Data"}}); !strings.Contains(out, "Removed Track Data") {
+		t.Errorf("removing an empty Track said %q", out)
+	}
+}
+
+// A rename reviews what it will touch, then rewrites every meta.yml on the Track.
+func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
+	s := restStart(t)
+	form := s.get("/settings/track/rename?name=SWE")
+	if !strings.Contains(form, "New name") {
+		t.Fatalf("the rename form is missing:\n%s", form)
+	}
+	before := s.file()
+	review := s.post("/settings/track/rename", url.Values{"old": {"SWE"}, "name": {"Engineering"}})
+	if !strings.Contains(review, "Applications change their Track in meta.yml") || !strings.Contains(review, "cannot be undone") {
+		t.Errorf("the rename review does not name the affected count: %s", review)
+	}
+	if s.file() != before {
+		t.Error("the review wrote workspace.json")
+	}
+	out := s.post("/settings/track/rename", url.Values{"old": {"SWE"}, "name": {"Engineering"}, "confirm": {"1"}})
+	if !strings.Contains(out, "Renamed SWE to Engineering") {
+		t.Errorf("the rename said %q", out)
+	}
+	if ws := s.file(); !strings.Contains(ws, `"Engineering"`) || strings.Contains(ws, `"SWE"`) {
+		t.Errorf("workspace.json was not rewritten: %s", ws)
+	}
+	if meta := s.under("jobs/SWE/docs-ready/meta.yml"); !strings.Contains(meta, `track: "Engineering"`) {
+		t.Errorf("meta.yml was not rewritten:\n%s", meta)
+	}
+	// A rename to a case twin of another Track is refused.
+	before = s.file()
+	if out := s.post("/settings/track/rename", url.Values{"old": {"Engineering"}, "name": {"platform"}}); !strings.Contains(out, "already exists") {
+		t.Errorf("a case twin rename said %q", out)
+	}
+	if s.file() != before {
+		t.Error("a refused rename wrote the file")
+	}
+}
+
+func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
+	s := restStart(t)
+	page := s.get("/settings?group=Appearance")
+	for _, label := range []string{"Theme", "Text size", "List density"} {
+		if !strings.Contains(page, label) {
+			t.Errorf("Appearance has no %q row", label)
+		}
+	}
+	if !strings.Contains(page, "System") || !strings.Contains(page, "100%") || !strings.Contains(page, "Comfortable") {
+		t.Errorf("Appearance does not show the defaults: %s", page)
+	}
+	// The default theme draws no root class: the system setting decides.
+	if today := s.get("/today"); !strings.Contains(today, `<html lang="en">`) {
+		t.Errorf("the default page does not carry the bare root: %s", today)
+	}
+	// An Appearance write reloads the page so the root changes at once, and keeps unknown keys.
+	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"dark"}}); out != "" {
+		t.Errorf("the theme write answered %q, want a reload", out)
+	}
+	if cfg := s.configText(); !strings.Contains(cfg, `theme = "dark"`) || !strings.Contains(cfg, `notes = "keep me"`) {
+		t.Errorf("the theme write did not land or dropped an unknown key: %s", cfg)
+	}
+	if today := s.get("/today"); !strings.Contains(today, `<html lang="en" class="dark"`) {
+		t.Errorf("the dark theme is not on the root: %s", today)
+	}
+	s.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"120"}})
+	s.post("/settings/config", url.Values{"key": {"compact_rows"}, "value": {"true"}})
+	for _, screen := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
+		body := s.get(screen)
+		if !strings.Contains(body, `class="dark large dense"`) {
+			t.Errorf("%s does not carry the theme, size and density classes: %s", screen, body)
+		}
+		if !strings.Contains(body, "/static/screens/lists.css") {
+			t.Errorf("%s does not load the list stylesheet", screen)
+		}
+	}
+}
+
+// Compact rows are a real rule, not only a class: the list rows draw with the compact
+// padding token when the root says dense.
+func TestSettingsDensityChangesListRows(t *testing.T) {
+	if css := read(t, "../static/screens/lists.css"); !strings.Contains(css, ".dense .queue-row") || !strings.Contains(css, "--row-compact") {
+		t.Errorf("lists.css has no compact-row rule:\n%s", css)
+	}
+}
+
+func TestSettingsAppearanceRefusals(t *testing.T) {
+	s := restStart(t)
+	before := s.configText()
+	if out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"200"}}); !strings.Contains(out, "Enter whole days, 1 to 90") || !strings.Contains(out, `value="200"`) {
+		t.Errorf("an out-of-range Follow-up said %q", out)
+	}
+	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"blue"}}); !strings.Contains(out, "System, Light or Dark") {
+		t.Errorf("an unknown theme said %q", out)
+	}
+	if out := s.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"99"}}); !strings.Contains(out, "100 or 120") {
+		t.Errorf("an unknown text size said %q", out)
+	}
+	if s.configText() != before {
+		t.Error("a refused config write changed the file")
+	}
+}
+
+// A change in Settings reaches Stats without a restart: serve reads follow_up_days once,
+// and the page re-reads config.toml on every draw.
+func TestSettingsFollowUpDaysTakeEffectWithoutRestart(t *testing.T) {
+	s := restStart(t)
+	if page := s.get("/stats"); !strings.Contains(page, "14 day window") {
+		t.Fatalf("Stats does not start on 14 days: %s", page)
+	}
+	if out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"30"}}); !strings.Contains(out, "Saved Follow-up due after: 30 days") {
+		t.Errorf("saving Follow-up days said %q", out)
+	}
+	if page := s.get("/stats"); !strings.Contains(page, "30 day window") {
+		t.Errorf("Stats still counts the old period after the save: %s", page)
+	}
+}
+
+func TestSettingsThisMachineRows(t *testing.T) {
+	s := restStart(t)
+	page := s.get("/settings?group=This%20machine")
+	if !strings.Contains(page, s.root) {
+		t.Error("This machine does not show the Workspace path")
+	}
+	if !strings.Contains(page, "fixed this session") {
+		t.Error("the Workspace row is not marked read-only")
+	}
+	for _, label := range []string{"Editor", "Downloads", "Harness", "Plugin"} {
+		if !strings.Contains(page, label) {
+			t.Errorf("This machine has no %q row", label)
+		}
+	}
+	if strings.Contains(page, "Open Harness") || strings.Contains(page, "Open in Harness") {
+		t.Error("This machine offers a button that opens a Harness")
+	}
+	// Editing the Editor keeps every other key, the unknown one included.
+	if out := s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"hx"}}); !strings.Contains(out, "Saved Editor: hx") {
+		t.Errorf("saving the Editor said %q", out)
+	}
+	if cfg := s.configText(); !strings.Contains(cfg, `editor = "hx"`) || !strings.Contains(cfg, `notes = "keep me"`) || !strings.Contains(cfg, "follow_up_days = 14") {
+		t.Errorf("the Editor write did not land or dropped another key: %s", cfg)
+	}
+}
+
+func TestSettingsConfigBrokenReported(t *testing.T) {
+	s := restStart(t)
+	const bad = "theme = [\n"
+	s.setConfig(bad)
+	page := s.get("/settings?group=Appearance")
+	if !strings.Contains(page, "Settings could not reload") || !strings.Contains(page, "config.toml") || !strings.Contains(page, "line 1") {
+		t.Errorf("a broken config.toml is not reported with its file and line: %s", page)
+	}
+	// Tracking still draws the Tracks, with the reason on the Follow-up row.
+	tracking := s.get("/settings?group=Tracking")
+	if !strings.Contains(tracking, "SWE") || !strings.Contains(tracking, "config.toml") {
+		t.Errorf("Tracking does not survive a broken config.toml: %s", tracking)
+	}
+	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"dark"}}); !strings.Contains(out, "config.toml") {
+		t.Errorf("a write to a broken config.toml said %q", out)
+	}
+	if s.configText() != bad {
+		t.Error("a write to a broken config.toml changed it")
+	}
+}
+
+// A hand-edited value no page can use falls back to its default and is reported, without
+// leaving the page unreadable.
+func TestSettingsInvalidConfigValuesFallBack(t *testing.T) {
+	s := restStart(t)
+	s.setConfig("workspace = " + strconv.Quote(s.root) + "\ntheme = \"blue\"\ntext_size = 99\nfollow_up_days = 200\nnotes = \"keep me\"\n")
+	page := s.get("/settings?group=Appearance")
+	if !strings.Contains(page, "System") || !strings.Contains(page, "100%") {
+		t.Errorf("Appearance did not fall back to the defaults: %s", page)
+	}
+	if !strings.Contains(page, "is not system, light or dark") || !strings.Contains(page, "is not 100 or 120") {
+		t.Errorf("the invalid values are not reported: %s", page)
+	}
+	if today := s.get("/today"); !strings.Contains(today, `<html lang="en">`) {
+		t.Errorf("an invalid theme still changed the root: %s", today)
+	}
+	if tracking := s.get("/settings?group=Tracking"); !strings.Contains(tracking, "90 days") {
+		t.Errorf("the clamped Follow-up days are not shown: %s", tracking)
+	}
+}

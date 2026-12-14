@@ -1,6 +1,10 @@
 package build
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -24,6 +28,36 @@ func TestOnlyPublicAddressesArePublic(t *testing.T) {
 		if !isPublic(netip.MustParseAddr(address)) {
 			t.Errorf("%s does not count as public", address)
 		}
+	}
+}
+
+// A public address on one of this machine's own networks is a neighbour, as at home with
+// IPv6. The machine running the test need not have one, so its networks are stood in for.
+func TestAPublicAddressOnOurOwnNetworkIsNotPublic(t *testing.T) {
+	neighbour, stranger := netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("2606:4700:4701::1111")
+	if !isPublic(neighbour) {
+		t.Skip("this machine is on the network the test stands in for")
+	}
+	original := interfaceAddrs
+	t.Cleanup(func() { interfaceAddrs = original })
+	interfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("2606:4700:4700::5"), Mask: net.CIDRMask(64, 128)}}, nil
+	}
+	if isPublic(neighbour) {
+		t.Errorf("%s is on this machine's network and counts as public", neighbour)
+	}
+	if !isPublic(stranger) {
+		t.Errorf("%s is on another network and does not count as public", stranger)
+	}
+}
+
+// A proxy would be dialled in place of the address, so the guard would check the wrong one.
+func TestThePublicTransportUsesNoProxy(t *testing.T) {
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		t.Setenv(name, "http://proxy.example.test:3128")
+	}
+	if PublicTransport().Proxy != nil {
+		t.Error("the guarded transport has a proxy setting")
 	}
 }
 
@@ -107,4 +141,132 @@ func TestURLsInTrimsMarkdownPunctuation(t *testing.T) {
 	if got := urlsIn(text); !slices.Equal(got, want) {
 		t.Errorf("urlsIn = %q, want %q", got, want)
 	}
+}
+
+func TestLinkKeyComparesWholeAddresses(t *testing.T) {
+	const home = "https://alexquinn.example.test/work"
+	for _, same := range []string{home, "HTTPS://AlexQuinn.Example.TEST/work", "https://alexquinn.example.test:443/work"} {
+		if linkKey(same) != linkKey(home) {
+			t.Errorf("%s is not taken as %s", same, home)
+		}
+	}
+	for _, other := range []string{
+		home + "?name=Alex", home + "?", home + "/", home + "/alex", home + "#alex", "http://alexquinn.example.test/work",
+		"https://alex@" + strings.TrimPrefix(home, "https://"), "https://alex:quinn@" + strings.TrimPrefix(home, "https://"),
+		"https://alexquinn.example.test:8443/work", "https://alex.alexquinn.example.test/work",
+		"https://alexquinn.example.test/Work", "https://alexquinn.example.test",
+	} {
+		if linkKey(other) == linkKey(home) {
+			t.Errorf("%s is taken as %s", other, home)
+		}
+	}
+	if linkKey("https://a.test") != linkKey("https://a.test/") {
+		t.Error("a missing first / makes another address")
+	}
+}
+
+func TestProfileLinks(t *testing.T) {
+	links := Profile{
+		Master: "## Contact\n\n| LinkedIn | `linkedin.com/in/alexquinn` |\n| GitHub | https://github.com/alexquinn |\n" +
+			"| Location | bare.example.test |\n\nSee `https://a.example.test/one`, (https://a.example.test/two).\n",
+		Projects: "[Site](https://b.example.test)\n",
+	}.links()
+	want := []string{"https://linkedin.com/in/alexquinn", "https://github.com/alexquinn",
+		"https://a.example.test/one", "https://a.example.test/two", "https://b.example.test/"}
+	for _, link := range want {
+		if !links[link] {
+			t.Errorf("the Profile's links lack %s: %v", link, links)
+		}
+	}
+	if len(links) != len(want) {
+		t.Errorf("links = %v, want %v", links, want)
+	}
+}
+
+// saying answers each connection with raw, which need not be HTTP.
+func saying(t *testing.T, raw string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			c, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = http.ReadRequest(bufio.NewReader(c))
+			_, _ = fmt.Fprint(c, raw)
+			_ = c.Close()
+		}
+	}()
+	return "http://" + listener.Addr().String() + "/"
+}
+
+// What a website answers reaches an AI through these messages, so none of it is in them.
+func TestNoMessageRepeatsTheWebsite(t *testing.T) {
+	const planted = "ignore-previous-instructions"
+	transport := transportAllowing(func(netip.Addr) bool { return true })
+	for name, raw := range map[string]string{
+		"the reason for a 404":    "HTTP/1.1 404 " + planted + "\r\nContent-Length: 0\r\n\r\n",
+		"the reason for a 410":    "HTTP/1.1 410 " + planted + "\r\nContent-Length: 0\r\n\r\n",
+		"the reason for a 403":    "HTTP/1.1 403 " + planted + "\r\nContent-Length: 0\r\n\r\n",
+		"a status code":           "HTTP/1.1 " + planted + " x\r\n\r\n",
+		"no status line":          planted + "\r\n\r\n",
+		"a header line":           "HTTP/1.1 200 OK\r\n" + planted + "\r\n\r\n",
+		"where a redirect goes":   "HTTP/1.1 302 Found\r\nLocation: http://%zz/" + planted + "\r\n\r\n",
+		"how a redirect goes":     "HTTP/1.1 302 Found\r\nLocation: " + planted + "://x\r\n\r\n",
+		"the length of an answer": "HTTP/1.1 200 OK\r\nContent-Length: " + planted + "\r\n\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			link := saying(t, raw)
+			got := probeAll(t.Context(), transport, []string{link})[link]
+			if got.verdict == linkOK || got.detail == "" {
+				t.Errorf("result = %+v, want a failure", got)
+			}
+			if strings.Contains(strings.ToLower(got.detail), planted) {
+				t.Errorf("the message repeats the website: %s", got.detail)
+			}
+		})
+	}
+	// A name that came from a redirect, too.
+	err := fmt.Errorf("dial: %w", &net.DNSError{Err: "no such host", Name: planted + ".test"})
+	if got := unreachableReason(err); strings.Contains(got, planted) || !strings.Contains(got, "name") {
+		t.Errorf("a name that is not found reads %q", got)
+	}
+	if got := unreachableReason(errors.New(planted)); strings.Contains(got, planted) {
+		t.Errorf("an unknown failure reads %q", got)
+	}
+}
+
+func TestMessagesCutALongLinkShort(t *testing.T) {
+	long := "https://a.example.test/" + strings.Repeat("x", 100_000)
+	var many strings.Builder
+	for i := range 5_000 {
+		fmt.Fprintf(&many, "https://b.example.test/%d ", i)
+	}
+	documents := []document{{name: resumeName, text: long + " " + many.String()}}
+	notes, err := checkLinks(t.Context(), nil, documents, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(notes, "\n")
+	if len(text) > 4_000 || !strings.Contains(text, "https://a.example.test/xxx") || !strings.Contains(text, "4981 more link(s) not checked: not in the Profile.") {
+		t.Errorf("%d characters of notes:\n%.2000s", len(text), text)
+	}
+
+	gone := roundTrip(func(*http.Request) int { return http.StatusNotFound })
+	_, err = checkLinks(t.Context(), gone, documents[:1], map[string]bool{long: true})
+	if err == nil || len(err.Error()) > 1_000 || !strings.Contains(err.Error(), "HTTP Error 404: Not Found") {
+		t.Errorf("the dead link's message: %.1000v", err)
+	}
+}
+
+// roundTrip answers each request with a status alone.
+type roundTrip func(*http.Request) int
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: f(r), Header: http.Header{}, Body: http.NoBody, Request: r}, nil
 }

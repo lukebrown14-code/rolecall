@@ -1,5 +1,12 @@
 /* The list screens' own rules. Colours come from the tokens in app.css. */
 
+/* Compact rows (config.toml's compact_rows): the root element carries "dense", and every
+   list row on Today, Leads, Drafts, Pipeline and Search draws tighter. */
+.dense .queue-row {
+  padding-block: var(--row-compact);
+  row-gap: 0;
+}
+
 /* A long queue draws only what is near the window. */
 .queue-list > li {
   content-visibility: auto;

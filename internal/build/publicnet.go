@@ -72,9 +72,12 @@ func isPublic(addr netip.Addr) bool {
 	return !slices.ContainsFunc(reservedRanges, holds) && !slices.ContainsFunc(localNetworks(), holds)
 }
 
+// interfaceAddrs is replaced by a test, which cannot choose the machine's own networks.
+var interfaceAddrs = net.InterfaceAddrs
+
 // localNetworks are the networks this machine's interfaces are on.
 func localNetworks() []netip.Prefix {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := interfaceAddrs()
 	if err != nil {
 		return nil
 	}

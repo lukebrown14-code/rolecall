@@ -38,9 +38,16 @@ func (g Gates) factErrors(text string, letter bool) []string {
 	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects), letter)
 	for _, term := range notAvailableTerms(profile) {
 		haystack, starts := findTerm(text, term)
+		disclaimedTo := 0 // the end of the last sentence judged, so each is read once
 		for _, at := range starts {
-			if letter && disclaimed(haystack, at) {
-				continue // the letter owning a gap, or quoting the ad, is not a claim
+			if at < disclaimedTo {
+				continue
+			}
+			if letter {
+				var ok bool
+				if ok, disclaimedTo = disclaimed(haystack, at); ok {
+					continue // the letter owning a gap, or quoting the ad, is not a claim
+				}
 			}
 			errs = append(errs, "'"+term+"' is on the profile's 'Facts that are NOT available' list")
 			break
@@ -118,12 +125,14 @@ func numericTokens(text string) []string {
 }
 
 // dropAddresses replaces each URL, email address and bare domain with a space: Python's
-// `https?://\S+|\b[\w.+-]+@[\w.-]+\b|\b\S+\.(?:dev|com|io|au)\b`.
+// `https?://\S+|\b[\w.+-]+@[\w.-]+\b|\b\S+\.(?:dev|com|io|au)\b`. Its time grows with
+// the length of text alone: a Document can be one long unbroken run.
 func dropAddresses(text string) string {
 	var b strings.Builder
+	s := addressScan{text: text}
 	copied := 0
 	for i := 0; i < len(text); {
-		end := addressEnd(text, i)
+		end := s.addressEnd(i)
 		if end < 0 {
 			i += runeLen(text, i)
 			continue
@@ -136,33 +145,58 @@ func dropAddresses(text string) string {
 	return b.String()
 }
 
+// addressScan looks for addresses in text, at positions that only go up. What it finds
+// about a run of characters holds for every position in the run, so it keeps the last run
+// of each sort instead of reading it again from each character.
+type addressScan struct {
+	text string
+	// wordsEnd ends the last run of non-space characters looked at. domainDot is where the
+	// last domain ending in the run has its dot, and domainStop where that ending stops;
+	// domainDot is -1 when the run holds none.
+	wordsEnd, domainDot, domainStop int
+	// localEnd ends the last run of characters that can precede an "@", and emailStop is
+	// where an address with its "@" there ends, or -1.
+	localEnd, emailStop int
+}
+
+func notSpace(r rune) bool { return !isSpace(r) }
+
 // addressEnd is where the address starting at i ends, or -1 when none starts there.
-func addressEnd(text string, i int) int {
-	notSpace := func(r rune) bool { return !isSpace(r) }
+func (s *addressScan) addressEnd(i int) int {
 	for _, scheme := range []string{"http://", "https://"} {
-		if strings.HasPrefix(text[i:], scheme) {
-			if end := runEnd(text, i+len(scheme), notSpace); end > i+len(scheme) {
+		if strings.HasPrefix(s.text[i:], scheme) {
+			if end := runEnd(s.text, i+len(scheme), notSpace); end > i+len(scheme) {
 				return end
 			}
 		}
 	}
-	if !atBoundary(text, i) {
+	if !atBoundary(s.text, i) {
 		return -1
 	}
-	if end := emailEnd(text, i); end >= 0 {
+	if end := s.emailEnd(i); end >= 0 {
 		return end
 	}
-	return domainEnd(text, i, runEnd(text, i, notSpace))
+	return s.domainEnd(i)
 }
 
-func emailEnd(text string, i int) int {
-	local := func(r rune) bool { return isWord(r) || r == '.' || r == '+' || r == '-' }
-	domain := func(r rune) bool { return isWord(r) || r == '.' || r == '-' }
-	at := runEnd(text, i, local)
-	if at == i || !strings.HasPrefix(text[at:], "@") {
+func (s *addressScan) emailEnd(i int) int {
+	if i >= s.localEnd {
+		s.localEnd = runEnd(s.text, i, func(r rune) bool { return isWord(r) || r == '.' || r == '+' || r == '-' })
+		s.emailStop = emailStop(s.text, s.localEnd)
+	}
+	if i == s.localEnd {
 		return -1
 	}
-	// The longest domain that stops at a word boundary.
+	return s.emailStop
+}
+
+// emailStop is the end of the longest domain after the "@" at at that stops at a word
+// boundary, or -1.
+func emailStop(text string, at int) int {
+	if !strings.HasPrefix(text[at:], "@") {
+		return -1
+	}
+	domain := func(r rune) bool { return isWord(r) || r == '.' || r == '-' }
 	for end := runEnd(text, at+1, domain); end > at+1; end-- {
 		if atBoundary(text, end) {
 			return end
@@ -171,18 +205,31 @@ func emailEnd(text string, i int) int {
 	return -1
 }
 
-// domainEnd is the end of the last ".dev", ".com", ".io" or ".au" in text[i:limit]
-// that stops at a word boundary.
-func domainEnd(text string, i, limit int) int {
-	for dot := strings.LastIndexByte(text[i:limit], '.'); dot > 0; dot = strings.LastIndexByte(text[i:i+dot], '.') {
+// domainEnd is the end of the last ".dev", ".com", ".io" or ".au" after i, in the run of
+// non-space characters i is in, that stops at a word boundary.
+func (s *addressScan) domainEnd(i int) int {
+	if i >= s.wordsEnd {
+		s.wordsEnd = runEnd(s.text, i, notSpace)
+		s.domainDot, s.domainStop = lastDomain(s.text, i, s.wordsEnd)
+	}
+	if s.domainDot > i {
+		return s.domainStop
+	}
+	return -1
+}
+
+// lastDomain finds the last domain ending in text[start:end]: its dot and where it stops.
+func lastDomain(text string, start, end int) (dot, stop int) {
+	for at := strings.LastIndexByte(text[start:end], '.'); at >= 0; at = strings.LastIndexByte(text[start:start+at], '.') {
+		dot = start + at
 		for _, tld := range []string{"dev", "com", "io", "au"} {
-			end := i + dot + 1 + len(tld)
-			if strings.HasPrefix(text[i+dot+1:], tld) && atBoundary(text, end) {
-				return end
+			stop = dot + 1 + len(tld)
+			if strings.HasPrefix(text[dot+1:], tld) && atBoundary(text, stop) {
+				return dot, stop
 			}
 		}
 	}
-	return -1
+	return -1, -1
 }
 
 // --- facts that are not available -------------------------------------------------
@@ -295,10 +342,11 @@ var disclaimers = []struct {
 	{words: "you need", openStop: true},
 }
 
-// disclaimed reports that the sentence around pos negates the term or quotes the ad.
-func disclaimed(text string, pos int) bool {
+// disclaimed reports that the sentence around pos negates the term or quotes the ad, and
+// where the sentence ends.
+func disclaimed(text string, pos int) (ok bool, end int) {
 	start := strings.LastIndexAny(text[:pos], sentenceEnds) + 1
-	end := len(text)
+	end = len(text)
 	if i := strings.IndexAny(text[pos:], sentenceEnds); i >= 0 {
 		end = pos + i
 	}
@@ -312,12 +360,12 @@ func disclaimed(text string, pos int) bool {
 			}
 			at := from + i
 			if (d.openStart || !wordBefore(sentence, at)) && (d.openStop || !wordAt(sentence, at+len(words))) {
-				return true
+				return true, end
 			}
 			from = at + 1
 		}
 	}
-	return false
+	return false, end
 }
 
 // --- placeholders and visa wording -------------------------------------------------
@@ -353,7 +401,8 @@ var (
 func init() {
 	var all []string
 	for _, form := range placeholderForms {
-		all = append(all, form.pattern)
+		// This one only finds where a form may start, so it need not read a repeat to its end.
+		all = append(all, strings.TrimSuffix(form.pattern, "+"))
 		anchoredPlaceholder = append(anchoredPlaceholder, regexp.MustCompile(`(?i)^(?:`+form.pattern+`)`))
 	}
 	anyPlaceholder = regexp.MustCompile(`(?i)` + strings.Join(all, "|"))
@@ -380,9 +429,13 @@ func placeholders(text string) []string {
 
 func placeholderEnd(text string, start int) int {
 	for i, form := range placeholderForms {
+		// Checked first, so a long run that is no placeholder is read once, not from each letter.
+		if form.wordStart && !atBoundary(text, start) {
+			continue
+		}
 		m := anchoredPlaceholder[i].FindString(text[start:])
 		end := start + len(m)
-		if m == "" || (form.wordStart && !atBoundary(text, start)) || (form.wordEnd && !atBoundary(text, end)) ||
+		if m == "" || (form.wordEnd && !atBoundary(text, end)) ||
 			(form.notLink && strings.HasPrefix(text[end:], "(")) {
 			continue
 		}

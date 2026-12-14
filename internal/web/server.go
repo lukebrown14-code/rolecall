@@ -52,6 +52,7 @@ type config struct {
 	now          func() time.Time
 	setup        doctor.Setup
 	lookup       doctor.LookupPath
+	machine      *Machine
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -76,6 +77,11 @@ func WithSetup(setup doctor.Setup, lookup doctor.LookupPath) Option {
 	return func(c *config) { c.setup, c.lookup = setup, lookup }
 }
 
+// WithMachine names this computer's config.toml and how to read it, so Settings can show
+// and change it and the running server picks up follow_up_days as it stands now, without a
+// restart. serve passes config.Path(home); tests pass their own config dir.
+func WithMachine(m Machine) Option { return func(c *config) { c.machine = &m } }
+
 // Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
 // refresh, and serves it. Serve starts answering.
 func Listen(workspace *store.Store, options ...Option) (*Server, error) {
@@ -93,7 +99,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
-		followUpDays: cfg.followUpDays, now: cfg.now, setup: cfg.setup, lookup: cfg.lookup}
+		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup}
 	a.undoLog = newUndoHolder(a.path)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
