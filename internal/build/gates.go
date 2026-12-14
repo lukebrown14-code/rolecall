@@ -3,8 +3,8 @@
 // or CV must pass before its PDF is made, and the checks on the text of the PDF
 // afterwards; they are pure functions of the text passed in.
 //
-// It is a port of plugin/scripts/build.py. A failure's error text and each note are the
-// lines that script prints, leading layout included.
+// A failure's error text and each note carry their own leading layout, as the Owner's
+// Harness sees them.
 package build
 
 import (

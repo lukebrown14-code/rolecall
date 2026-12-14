@@ -111,10 +111,11 @@ Unmappable Fit values are reported for the Owner to set. The full mapping is in
 
 ## Building documents
 
-`build.py` turns an Application's `resume.md` and `cover-letter.md` into PDFs in `out/`. It
-needs `pandoc` and `typst`, and uses `pdftotext` (poppler) for the ATS/contact check when
-present. On macOS: `brew install pandoc typst poppler`. The templates and Hanken Grotesk fonts
-(with their OFL licence) ship in `plugin/templates/`.
+`build_documents` and `build_cv` turn an Application's `resume.md` and `cover-letter.md`, or a
+`cv/<name>.md`, into PDFs. The build runs inside Rolecall and needs `pandoc` and `typst`, and
+uses `pdftotext` (poppler) for the ATS/contact check when present. On macOS:
+`brew install pandoc typst poppler`. The templates and Hanken Grotesk fonts (with their OFL
+licence) ship in `plugin/templates/`.
 
 The build gates every document before compiling either one, and publishes to `out/` only when
 every gate, build and ATS check has passed.
@@ -125,9 +126,9 @@ every gate, build and ATS check has passed.
 Lead or Draft with a `resume.md` or `cover-letter.md`, and lists the drifted ones with reasons.
 Fit is not yet re-checked when evidence leaves the Profile.
 
-`build.py` also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
+The build also checks each http(s) URL in a document: 404 and 410 are dead, 403/429/999
 unverified, no network a warning. It fails only on a dead link, and skips the check with
-`--skip-url-check`.
+`skip_url_check`.
 
 ## Folder check
 
@@ -166,11 +167,10 @@ Python identifier, so shared code never lives in a script with a hyphen in its n
   and `sweepreport`.
 - `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
   ad breaks, which the Sweep and `meta.py create` apply.
-- `workspace`, `workspaceio`, `httpfetch`, `signals`, `contact` and `urlcheck` are shared by
-  several scripts.
+- `workspace`, `workspaceio`, `httpfetch` and `signals` are shared by several scripts.
 
 ## Tests
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-checks). The Python tests stub `pandoc`,
-`typst` and `pdftotext`; `internal/store/tests/build_integration_test.go` runs `build.py` for
-real and skips when `python3`, `pandoc` or `typst` is missing.
+See [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-checks). The Go build tests stub `pandoc`,
+`typst` and `pdftotext` (`internal/testenv`); `internal/build/tests` builds the real Templates
+when the tools are installed and skips otherwise.

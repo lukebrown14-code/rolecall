@@ -1,7 +1,7 @@
 package build
 
 // The rewrites between a Document's Markdown and the Typst source it is compiled from,
-// and the names build.py gives the PDFs.
+// and the names the Build gives the PDFs.
 
 import (
 	"fmt"
