@@ -154,6 +154,7 @@ type applicationMeta struct {
 	Company         string       `json:"company"`
 	Track           string       `json:"track"`
 	URL             string       `json:"url,omitempty"`
+	AggregatorURL   string       `json:"aggregator_url,omitempty"`
 	Closes          string       `json:"closes,omitempty"`
 	Fit             string       `json:"fit,omitempty"`
 	ResumeOnly      bool         `json:"resume_only"`
@@ -265,7 +266,7 @@ func getApplication(s *store.Store) Tool {
 func metaOf(a store.Application) applicationMeta {
 	m := applicationMeta{
 		Schema: a.Schema, Title: a.Title, Company: a.Company, Track: a.Track,
-		URL: a.URL, Closes: a.Closes, Fit: a.Fit, ResumeOnly: a.ResumeOnly,
+		URL: a.URL, AggregatorURL: a.AggregatorURL, Closes: a.Closes, Fit: a.Fit, ResumeOnly: a.ResumeOnly,
 		Posted: a.Posted, PostedLabel: a.PostedLabel, Applicants: a.Applicants,
 		Source: a.Source, Recruiter: a.Recruiter, EmploymentType: a.EmploymentType,
 		TermMonths: a.TermMonths, Extension: a.Extension, Sponsorship: a.Sponsorship,
