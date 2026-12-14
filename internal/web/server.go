@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
@@ -101,6 +102,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
 		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup}
 	a.undoLog = newUndoHolder(a.path)
+	a.session = core.NewSession(workspace, cfg.now)
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
 

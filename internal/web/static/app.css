@@ -279,6 +279,7 @@ sup, .mono {
 
 /* A wide table scrolls by itself, so wrap it in this. */
 .prose .table-wrap {
+  margin: 0 0 1em;
   overflow: auto;
 }
 
@@ -290,6 +291,8 @@ sup, .mono {
 }
 
 .prose :is(th, td) {
+  /* Words stay whole: the table scrolls instead. */
+  overflow-wrap: break-word;
   padding: .5rem;
   border-bottom: var(--rule) solid var(--line);
 }

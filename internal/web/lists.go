@@ -132,6 +132,7 @@ func (s *listSpec) view(value string) viewChoice {
 type listState struct {
 	view, track, sort, text string
 	app                     string // an Application id
+	tab                     string // the record's reading tab, "" for the first
 	auto                    bool   // app was not picked by the Owner
 	from                    string // Search all: the screen to go back to
 }
@@ -147,6 +148,7 @@ func (s *listSpec) readState(q url.Values) listState {
 	if t := q.Get(paramTrack); strings.HasPrefix(t, trackPrefix) {
 		st.track = t
 	}
+	st.tab = readTab(q.Get(paramTab))
 	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
 		st.sort = s.sorts(v)[i].value
 	}
@@ -171,6 +173,7 @@ func (st listState) query() string {
 	set(paramSort, st.sort)
 	set(paramText, st.text)
 	set(paramApp, st.app)
+	set(paramTab, st.tab)
 	set(paramFrom, st.from)
 	if st.auto && st.app != "" {
 		q.Set(paramList, "1")
@@ -227,10 +230,18 @@ func (a *app) href(s screen) string {
 	return a.path(s.Path)
 }
 
+// listTemplates is everything a list screen draws. The Add dialog redraws the list too, so
+// both use the one set.
+func (a *app) listTemplates() *template.Template {
+	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
+		"templates/detail.html", "templates/empty.html", "templates/add.html")
+}
+
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
-	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/empty.html", "templates/add.html")
+	t := a.listTemplates()
+	a.detailRoutes(r, t)
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
@@ -317,7 +328,7 @@ type headView struct {
 	Back              *link
 	Search            searchField
 	View, Track, Sort selectBox
-	Chosen, From      string
+	Chosen, From, Tab string
 	Focus             bool // put the cursor in the search when the page opens
 }
 
@@ -433,6 +444,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if chosen != nil {
 		data.Name = name(state.app, *chosen)
 		data.Pane = a.record(*chosen, env)
+		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state)
 	} else {
 		data.Pane = recordView{Empty: data.Empty}
 	}
@@ -481,6 +493,7 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		Heading: spec.screen.Name,
 		Chosen:  state.app,
 		From:    state.from,
+		Tab:     state.tab,
 		Search:  searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
 		View:    selectBox{ID: "view", Name: paramView, Label: "View", Bare: true, Selected: v.value},
 		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Bare: true, Selected: state.track,

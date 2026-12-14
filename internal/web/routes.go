@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -37,6 +38,8 @@ type app struct {
 	firstRun  *setupSummary
 	// undoLog is the last undoable change, shared across every tab of this run.
 	undoLog *undoHolder
+	// session makes the changes to Applications that can be undone, for every tab.
+	session *core.Session
 	// machine is this computer's settings (config.toml), read afresh so a change in
 	// Settings takes effect without a restart. nil when serve was given none.
 	machine *Machine

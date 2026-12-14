@@ -17,6 +17,9 @@ type recordFact struct{ Label, Value string }
 type timing struct {
 	Heading, Date, When string
 	Facts               []recordFact
+	// Day is Date as YYYY-MM-DD when it is a deadline or a booked step, whose day can be
+	// opened, else "".
+	Day string
 }
 
 // recordView is the record pane: what it shows of the chosen Application, or why it shows
@@ -35,6 +38,7 @@ type recordView struct {
 	Company, Title, Note string
 	Ad                   string // the job ad's address, when it is a web one
 	Timing               timing
+	Detail               *detailView // the tabs and the rest of the rail (detail.go)
 }
 
 // record is the pane for one Application.
@@ -115,6 +119,7 @@ func timingOf(a store.Application, env core.Env) timing {
 				fact("Closes", closes)
 			}
 			main(heading, date)
+			t.Day = date
 		} else {
 			t.Heading, t.Date = heading, "None recorded"
 			if a.ClosesUnclear {
@@ -133,6 +138,7 @@ func timingOf(a store.Application, env core.Env) timing {
 		main(followUpDue, on.Format(time.DateOnly))
 	case step != nil:
 		main(stepName(a.Status), step.Day())
+		t.Day = step.Day()
 		t.Date = join([]string{t.Date, step.Time()})
 		if step.What != "" {
 			t.Facts = append(t.Facts, recordFact{"For", step.What})
