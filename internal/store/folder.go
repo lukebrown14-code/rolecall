@@ -106,10 +106,10 @@ func readFolder(a *Application) error {
 			return err
 		}
 		a.PDFs = append(a.PDFs, e.Name())
-		if strings.Contains(e.Name(), "Resume") {
+		if pdfOf(e.Name(), AttachedResume) {
 			resume, resumeAt = true, later(resumeAt, info.ModTime())
 		}
-		if strings.Contains(e.Name(), "Cover Letter") {
+		if pdfOf(e.Name(), AttachedCoverLetter) {
 			letter, letterAt = true, later(letterAt, info.ModTime())
 		}
 	}

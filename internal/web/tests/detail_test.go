@@ -1,0 +1,367 @@
+package web_test
+
+import (
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// record is a fictional Workspace's Application: its meta.yml lines after the schema, and
+// its other files by their path in the folder.
+type record struct {
+	id    string
+	meta  string
+	files map[string]string
+}
+
+const draftMeta = `title: Platform Engineer
+company: Fern Systems
+track: SWE
+url: https://example.test/fern
+closes: 2026-11-05
+status_log:
+  - {status: Lead, at: 2026-10-01T01:00:00Z}
+  - {status: Draft, at: 2026-10-03T01:00:00Z}
+`
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func workspaceWith(t *testing.T, records ...record) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, r := range records {
+		folder := filepath.Join(root, "jobs", filepath.FromSlash(r.id))
+		writeFile(t, filepath.Join(folder, "meta.yml"), "schema: 1\n"+r.meta)
+		for name, content := range r.files {
+			writeFile(t, filepath.Join(folder, filepath.FromSlash(name)), content)
+		}
+	}
+	return root
+}
+
+// post sends a change as a rolecall page does. target is an address the page wrote, so it
+// already starts with this run's path.
+func (s signed) post(target, contentType string, content io.Reader) (*http.Response, string) {
+	s.t.Helper()
+	token := pageToken.FindStringSubmatch(s.get("/drafts", ""))
+	if token == nil {
+		s.t.Fatal("the page holds no token")
+	}
+	res := s.sendTo(http.MethodPost, target, func(q *http.Request) {
+		q.AddCookie(s.cookie)
+		q.Header.Set("Origin", "http://"+s.host)
+		q.Header.Set(tokenHeader, token[1])
+		q.Header.Set("HX-Request", "true")
+		q.Header.Set("Content-Type", contentType)
+		q.Body = io.NopCloser(content)
+	})
+	return res, body(s.t, res)
+}
+
+func (s signed) form(target string, values url.Values) string {
+	s.t.Helper()
+	res, page := s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode()))
+	if res.StatusCode != http.StatusOK {
+		s.t.Fatalf("POST %s: status %d: %s", target, res.StatusCode, page)
+	}
+	return page
+}
+
+// fetch is a GET of an address a page wrote.
+func (s signed) fetch(target string) (*http.Response, string) {
+	s.t.Helper()
+	res := s.sendTo(http.MethodGet, target, func(q *http.Request) { q.AddCookie(s.cookie) })
+	return res, body(s.t, res)
+}
+
+// addresses is every address the page wrote in an attribute whose value matches.
+func addresses(page, attribute, containing string) []string {
+	var out []string
+	for _, m := range regexp.MustCompile(` `+attribute+`="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		if a := html.UnescapeString(m[1]); strings.Contains(a, containing) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func address(t *testing.T, page, attribute, containing string) string {
+	t.Helper()
+	found := addresses(page, attribute, containing)
+	if len(found) == 0 {
+		t.Fatalf("no %s holding %q", attribute, containing)
+	}
+	return found[0]
+}
+
+var tabButton = regexp.MustCompile(`<button type="button" id="tab-([a-z]+)" aria-pressed="(true|false)"`)
+
+// tabs is the reading tabs a page draws, and the open one.
+func tabs(page string) (all []string, open string) {
+	for _, m := range tabButton.FindAllStringSubmatch(page, -1) {
+		all = append(all, m[1])
+		if m[2] == "true" {
+			open = m[1]
+		}
+	}
+	return all, open
+}
+
+func pane(t *testing.T, page string) string {
+	t.Helper()
+	return between(t, page, `<article id="record"`, `</article>`)
+}
+
+func TestReadingTabsFollowTheFilesAndTheAddress(t *testing.T) {
+	root := workspaceWith(t,
+		record{"SWE/fern", draftMeta, map[string]string{"gaps.md": "No Rust yet.\n", "resume.md": "# Sam\n", "cover-letter.md": "  \n"}},
+		record{"SWE/orbit", strings.Replace(draftMeta, "Fern Systems", "Orbit Labs", 1), map[string]string{"gaps.md": "\n"}},
+	)
+	s := startLists(t, root)
+
+	page := s.get("/drafts?app=SWE%2Ffern", "")
+	all, open := tabs(page)
+	if want := []string{"overview", "jd", "fit", "gaps", "notes", "activity"}; !slices.Equal(all, want) || open != "overview" {
+		t.Errorf("tabs %v, open %q; want %v, open overview", all, open, want)
+	}
+	// Resume and letter are read from the side rail, and only when they have text.
+	rail := between(t, page, `<details id="markdown-files">`, `</details>`)
+	if !strings.Contains(rail, ">resume.md<") || strings.Contains(rail, ">cover-letter.md<") {
+		t.Error("the Markdown files are not those with text")
+	}
+
+	// A blank gaps.md is no Gaps tab: the first tab shows, and the choice is kept for the
+	// next Application that has one.
+	other := s.get("/drafts?app=SWE%2Forbit&tab=gaps", "")
+	all, open = tabs(other)
+	if slices.Contains(all, "gaps") || open != "overview" {
+		t.Errorf("orbit: tabs %v, open %q", all, open)
+	}
+	row := address(t, other, "href", "app=SWE%2Ffern")
+	if !strings.Contains(row, "tab=gaps") {
+		t.Errorf("the other row drops the tab: %s", row)
+	}
+	_, there := s.fetch(row)
+	if _, open = tabs(there); open != "gaps" || !strings.Contains(pane(t, there), "No Rust yet.") {
+		t.Errorf("the tab is not kept on the next Application: %q", open)
+	}
+	if !strings.Contains(there, `<input type="hidden" name="tab" value="gaps">`) {
+		t.Error("the filter form does not carry the tab")
+	}
+	// A tab's own address picks that Application and tab, and a made-up one is the first.
+	tab := address(t, there, "hx-get", "tab=fit")
+	if !strings.Contains(tab, "app=SWE%2Ffern") {
+		t.Errorf("the Fit tab's address: %s", tab)
+	}
+	if _, open = tabs(s.get("/drafts?tab=%3Cscript%3E", "")); open != "overview" {
+		t.Errorf("an unknown tab opens %q", open)
+	}
+}
+
+const hostileMarkdown = `# Role
+
+<script>alert("x")</script>
+
+Inline <img src="https://evil.example/pixel.png" onerror="alert(1)"> tag.
+
+<div hx-post="/settings/rule">
+post
+</div>
+
+[click](javascript:alert(1)) [data](data:text/html,x) [entity](java&#115;cript:alert(2)) [upper](JavaScript:alert(3))
+[relative](../../settings) <javascript:alert(4)> [reference][bad]
+
+![logo](https://evil.example/logo.png)
+
+[good](https://example.test/more) and <https://example.test/auto>
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+[bad]: vbscript:msgbox(1)
+`
+
+func TestWorkspaceMarkdownCannotActOrFetch(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"jd.md": hostileMarkdown}})
+	s := startLists(t, root)
+	for _, target := range []string{"/drafts?tab=jd", "/drafts"} {
+		record := pane(t, s.get(target, ""))
+		prose := regexp.MustCompile(`(?s)<div class="prose" hx-disable>.*`).FindString(record)
+		if prose == "" {
+			t.Fatalf("%s: the Markdown is not wrapped with htmx off", target)
+		}
+		for _, bad := range []string{"<script", "<img", `<div hx-post`, `href="javascript:`, `href="JavaScript:`, `href="data:`,
+			`href="vbscript:`, `href="java&`, `href="..`, `src="https://`} {
+			if strings.Contains(record, bad) {
+				t.Errorf("%s: the page holds %q", target, bad)
+			}
+		}
+	}
+	jd := pane(t, s.get("/drafts?tab=jd", ""))
+	for _, want := range []string{
+		"&lt;script&gt;alert", "&lt;img src=", "&lt;div hx-post=", // raw HTML is text
+		"click", "relative", "reference", "logo", // the words of a dropped link or image stay
+		`<a href="https://example.test/more" target="_blank" rel="noopener noreferrer">good</a>`,
+		`<a href="https://example.test/auto" target="_blank" rel="noopener noreferrer">`,
+		`<div class="table-wrap"><table>`, "<h2>Role</h2>",
+	} {
+		if !strings.Contains(jd, want) {
+			t.Errorf("the job description lacks %q", want)
+		}
+	}
+}
+
+func TestLinkedDocumentsAreNotRead(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
+	secret := filepath.Join(t.TempDir(), "secret.md")
+	writeFile(t, secret, "TOP SECRET\n")
+	folder := filepath.Join(root, "jobs", "SWE", "fern")
+	for _, name := range []string{"jd.md", "notes.md"} {
+		if err := os.Symlink(secret, filepath.Join(folder, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := startLists(t, root)
+	for _, target := range []string{"/drafts", "/drafts?tab=jd", "/drafts?tab=notes"} {
+		if page := s.get(target, ""); strings.Contains(page, "TOP SECRET") {
+			t.Errorf("%s: a linked file is read", target)
+		}
+	}
+	if res, page := s.fetch(s.base + "/files/read?app=SWE%2Ffern&name=jd.md"); res.StatusCode != http.StatusNotFound || strings.Contains(page, "TOP SECRET") {
+		t.Errorf("the reader follows a link: %d", res.StatusCode)
+	}
+	if res, _ := s.fetch(s.base + "/record/note?app=SWE%2Ffern"); res.StatusCode == http.StatusOK {
+		t.Error("a note can be added through a link")
+	}
+}
+
+func TestHeaderTimelineAndRail(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", `title: Platform Engineer
+company: Fern Systems
+track: SWE
+url: https://example.test/fern
+recruiter: Wattle Talent
+employment_type: contract
+term_months: 6
+pay_min: 900
+pay_unit: day
+currency: AUD
+contacts:
+  - {name: Sam Lake, role: Recruiter, email: sam@example.test}
+next_step: {at: 2026-11-04T10:30, what: Phone screen}
+status_log:
+  - {status: Lead, at: 2026-09-01T01:00:00Z}
+  - {status: Applied, at: 2026-09-10T01:00:00Z}
+  - {status: Rejected, at: 2026-10-20T01:00:00Z}
+  - {status: Applied, at: 2026-10-20T01:05:00Z}
+  - {status: Interviewing, at: 2026-10-28T01:00:00Z}
+`, nil})
+	s := startLists(t, root)
+	record := pane(t, s.get("/pipeline", ""))
+	for _, want := range []string{
+		"contract · 6 months", "$900/day AUD", "via Wattle Talent",
+		"Sam Lake", "Recruiter", `href="mailto:sam@example.test"`,
+		"Interview · 4 Nov · 10:30 · Phone screen",
+	} {
+		if !strings.Contains(record, want) {
+			t.Errorf("the record lacks %q", want)
+		}
+	}
+	// A move undone at once never happened.
+	activity := pane(t, s.get("/pipeline?tab=activity", ""))
+	history := between(t, activity, `<ol class="history">`, `</ol>`)
+	var lines []string
+	for _, m := range regexp.MustCompile(`<li class="option">([^<]*)</li>`).FindAllStringSubmatch(history, -1) {
+		lines = append(lines, m[1])
+	}
+	if want := []string{"28 Oct · Interviewing", "10 Sep · Applied", "1 Sep · Lead"}; !slices.Equal(lines, want) {
+		t.Errorf("history %v, want %v", lines, want)
+	}
+
+	// The main date opens its day, across every Track.
+	_, agenda := s.fetch(address(t, record, "hx-get", "/record/agenda"))
+	for _, want := range []string{"Wednesday, 4 November", "All Tracks · 2026", "Fern Systems", "10:30 · Phone screen", "Interviewing · SWE",
+		`href="` + s.base + `/pipeline?app=SWE%2Ffern"`} {
+		if !strings.Contains(html.UnescapeString(agenda), want) {
+			t.Errorf("the day lacks %q", want)
+		}
+	}
+	_, ad := s.fetch(address(t, record, "hx-get", "/record/ad"))
+	for _, want := range []string{"Wattle Talent", "contract · 6 months", `href="https://example.test/fern" target="_blank" rel="noopener noreferrer"`, "No job description recorded."} {
+		if !strings.Contains(ad, want) {
+			t.Errorf("the ad's facts lack %q", want)
+		}
+	}
+}
+
+func TestAddNoteKeepsWhatWasThere(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"notes.md": "Old thought.\n"}})
+	notes := filepath.Join(root, "jobs", "SWE", "fern", "notes.md")
+	read := func() string {
+		b, err := os.ReadFile(notes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	s := startLists(t, root)
+	_, dialog := s.fetch(address(t, s.get("/drafts?tab=notes", ""), "hx-get", "/record/note"))
+	action := address(t, dialog, "hx-post", "/record/note")
+	was := between(t, dialog, `name="was" value="`, `"`)
+
+	// Someone else writes while the form is open: nothing is overwritten, the draft stays.
+	writeFile(t, notes, "Changed elsewhere.\n")
+	refused := s.form(action, url.Values{"was": {was}, "note": {"Ask about on-call."}})
+	if read() != "Changed elsewhere.\n" || !strings.Contains(refused, "changed since you opened this") || !strings.Contains(refused, ">Ask about on-call.</textarea>") {
+		t.Fatalf("a changed file: notes %q, form %s", read(), refused)
+	}
+	saved := s.form(action, url.Values{"was": {between(t, refused, `name="was" value="`, `"`)}, "note": {"Ask about on-call."}})
+	if want := "Changed elsewhere.\n\n## 1 Nov 2026\n\nAsk about on-call.\n"; read() != want {
+		t.Errorf("notes.md is %q, want %q", read(), want)
+	}
+	record := pane(t, s.get("/drafts", ""))
+	latest := between(t, record, `<div class="latest">`, `</div></div>`)
+	if !strings.Contains(record, "1 Nov 2026") || !strings.Contains(latest, "Ask about on-call.") ||
+		strings.Contains(latest, "Changed elsewhere.") || !strings.Contains(record, "Notes<sup>2</sup>") {
+		t.Error("the latest note and the count are not shown")
+	}
+	s.form(address(t, saved, "hx-post", "/undo"), nil)
+	if read() != "Changed elsewhere.\n" {
+		t.Errorf("after Undo notes.md is %q", read())
+	}
+
+	empty := s.form(action, url.Values{"was": {""}, "note": {"  "}})
+	if !strings.Contains(empty, "Write a note before saving.") {
+		t.Error("an empty note is not refused")
+	}
+	// Only the upload may send more than a form does.
+	res, _ := s.post(action, "application/x-www-form-urlencoded", strings.NewReader("note="+strings.Repeat("a", 2<<20)))
+	if res.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("a 2 MB note: status %d", res.StatusCode)
+	}
+}
+
+func TestDetailDrawsOnEveryListScreen(t *testing.T) {
+	s := startLists(t, fixture)
+	for _, path := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
+		if all, _ := tabs(s.get(path, "")); len(all) < 5 {
+			t.Errorf("%s: tabs %v", path, all)
+		}
+	}
+}

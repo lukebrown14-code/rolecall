@@ -488,14 +488,13 @@ agent to search. The Settings screen's Sources section lists, adds, tests and di
 entries; a write converts the older object form to the list, keeping every Platform and
 target. The `c` key checks one entry and reports its access status.
 The Sweep report expands `search_url` once per configured Place, URL-encoding the location.
-`manualsweep.py <file>` saves one run's manual outcomes as a JSON file under
+The MCP server's `record_manual_search` saves one run's manual outcomes as a JSON file under
 `jobs/manual-sweeps/` with `recorded_at` (Timestamp), `date` (local calendar date), and
-`results`. The input is a JSON array, or use `-` to read it from stdin. Each result has
+`results`. Each result has
 `source` (the Source name), `query`, optional `location`, and `status` (`searched`,
 `blocked` or `skipped`). A searched result requires a non-negative integer `count`.
-A blocked or skipped result requires a `note` and leaves `count` empty. The MCP server's
-`record_manual_search` saves the same file from the same results, under the same checks. It
-also limits `query` and `location` to 300 characters, `note` to 2,000, a run to 500 results
+A blocked or skipped result requires a `note` and leaves `count` empty. The tool
+limits `query` and `location` to 300 characters, `note` to 2,000, a run to 500 results
 and the file to 1 MiB, saves each text on one line without control or hidden characters, and
 writes through no symlink. The next report
 shows the latest successful search date, taking the later of recorded runs and the

@@ -34,8 +34,9 @@
   document.addEventListener("htmx:afterSettle", function (event) {
     var expired = byId("expired");
     var request = event.detail.requestConfig;
-    // A row chosen: the group stays as it was. A filter may open it, so it is left alone.
-    if (expired && expandedByOwner !== null && request && request.elt.classList.contains("queue-row")) {
+    // A row or a reading tab chosen: the group stays as it was. A filter may open it, so
+    // it is left alone.
+    if (expired && expandedByOwner !== null && request && request.elt.closest(".queue-row, #record-body")) {
       expired.open = expired.open || expandedByOwner;
     }
     showAddress();

@@ -1,6 +1,6 @@
 package sweep
 
-// Recording a run of manual searches, as manualsweep.py's record does.
+// Recording a run of manual searches.
 
 import (
 	"bytes"
@@ -40,8 +40,7 @@ type ManualResult struct {
 	Note     string `json:"note,omitempty" jsonschema:"what happened; blocked and skipped need one"`
 }
 
-// manualRecord is a result as the file holds it: every key, count null when there is none,
-// as manualsweep.py writes it.
+// manualRecord is a result as the file holds it: every key, count null when there is none.
 type manualRecord struct {
 	Source   string `json:"source"`
 	Query    string `json:"query"`
