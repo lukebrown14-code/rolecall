@@ -44,11 +44,7 @@ type recordView struct {
 // record is the pane for one Application.
 func (a *app) record(r store.Application, env core.Env) recordView {
 	if r.Malformed != nil {
-		file, line := a.unreadableAt(r)
-		return recordView{ID: a.id(r.Folder), Broken: &errorState{
-			Heading: "Can’t read " + a.id(r.Folder), File: file, Line: line,
-			Problem: "Open this file in an editor, fix it, then reload. It is left out of counts until then.",
-		}}
+		return recordView{ID: a.id(r.Folder), Broken: a.unreadable(r)}
 	}
 	v := recordView{App: &r, ID: a.id(r.Folder), Status: r.Status, Track: core.TrackLabel(r.Track),
 		Company: r.CompanyLabel(), Title: r.Title, Ad: webAddress(r.URL), Timing: timingOf(r, env)}

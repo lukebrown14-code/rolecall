@@ -1,0 +1,63 @@
+{{- /* The Add dialog (W7), its queue button and its answer.
+
+   The button fills the "queue-add" block of templates/list.html, beside the filter. The
+   dialog is served at /leads/add, which Stats already links to, and posts to the same
+   address; a refused form comes back as "add-lead" with the typed values kept, a success
+   as "add-answer" (feedback, and the Leads list re-drawn with the new Lead selected).
+   internal/app declares the fields and their rules; this only draws them. */ -}}
+
+{{- define "queue-add"}}<span class="queue-add" hx-disinherit="*"><button type="button" class="button-solid" hx-get="{{path "/leads/add"}}" hx-target="#dialog-body">＋ Add</button></span>{{end}}
+
+{{- /* add-lead (addView): the Add form. A fetch fills empty fields only, so text typed by
+   hand is never overwritten. */}}
+{{define "add-lead"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" "Add Lead"}}
+<div class="stack">
+{{template "field" .URL}}
+<button type="button" class="link" hx-post="{{.Fetch}}" hx-target="#dialog-body" hx-include="closest form">Fetch the ad</button>
+{{- with .FetchErr}}<p class="warning" role="alert">{{.}}</p>{{end}}
+{{- range .Signals}}<p class="note">{{.}}</p>{{end}}
+<div class="field-grid">
+{{- range .Top}}{{template "field" .}}{{end}}
+</div>
+<fieldset><legend>Role</legend>
+<div class="field-grid">
+{{- range .Role}}{{if .Select}}{{template "select" .Select}}{{else}}{{template "field" .Field}}{{end}}{{end}}
+</div>
+</fieldset>
+{{- with .Warning}}
+<div class="warning" role="alert">
+<p>{{.Intro}} {{range $i, $l := .Links}}{{if $i}}, {{end}}<a class="link" href="{{$l.Href}}">{{$l.Label}}</a>{{end}}</p>
+<label class="pick"><input type="checkbox" name="override" value="1">This is a different role</label>
+</div>
+{{- end}}
+<details id="add-description"{{if .AdOpen}} open{{end}}>
+<summary>Job description</summary>
+{{template "field" .Ad}}
+</details>
+</div>
+<input type="hidden" name="nonce" value="{{.Nonce}}">
+<input type="hidden" name="from" value="{{.From}}">
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+
+{{- /* add-answer (addAnswer): a successful save. The selection and the feedback are both
+   out of band, so the dialog's swap target is left empty and the dialog closes. */}}
+{{define "add-answer"}}
+{{- with .Selection}}{{template "add-selected" .}}{{end}}
+{{template "feedback" .Feedback}}
+{{- end}}
+
+{{- /* add-selected (page, whose Data is the Leads list): the queue, the record, the pane
+   name, the foot and the selects, each swapped into the element that holds it, so the new
+   Lead is chosen. */}}
+{{define "add-selected"}}
+{{- $page := .}}
+<div id="row-list" hx-swap-oob="outerHTML" hx-boost="true" hx-target="#record" hx-select="#record" hx-swap="outerHTML" hx-select-oob="#row-list,#pane-name,#queue-foot">{{template "queue-rows" $page}}</div>
+<div id="record-body" hx-swap-oob="outerHTML" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" $page}}</div>
+<strong id="pane-name" hx-swap-oob="outerHTML">{{template "record-name" $page}}</strong>
+<div id="queue-foot" class="queue-foot" hx-swap-oob="outerHTML">{{template "queue-foot" $page}}</div>
+<div class="queue-selects" id="selects" hx-swap-oob="innerHTML">{{template "select" .Data.Head.View}}{{template "select" .Data.Head.Track}}{{template "select" .Data.Head.Sort}}<input type="hidden" name="app" id="chosen" value="{{.Data.Head.Chosen}}">{{if .Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}</div>
+{{- end}}

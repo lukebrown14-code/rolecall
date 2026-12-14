@@ -3,9 +3,11 @@ package web
 import (
 	"embed"
 	"net/http"
+	"sync"
 	"time"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -27,6 +29,13 @@ type app struct {
 	now      func() time.Time
 	snapshot snapshot
 	lists    listMemory
+	// setup and lookup are what the first-run summary checks (internal/doctor): the
+	// Workspace's Plugin, Harness and Editor settings, and how a command is resolved.
+	setup  doctor.Setup
+	lookup doctor.LookupPath
+	// setupOnce guards the first-run summary, so doctor runs at most once per run.
+	setupOnce sync.Once
+	firstRun  *setupSummary
 	// undoLog is the last undoable change, shared across every tab of this run.
 	undoLog *undoHolder
 	// session makes the changes to Applications that can be undone, for every tab.
@@ -110,6 +119,7 @@ func (a *app) routes() http.Handler {
 	r.post("/rescan", a.rescan)
 
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
+	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 	r.get(profileScreen.Path, a.placeholder(profileScreen))

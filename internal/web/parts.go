@@ -134,15 +134,22 @@ type feedback struct {
 	Undo    *undoAction // nil when the change cannot be undone
 }
 
-// emptyState is a screen or pane with nothing to show.
+// emptyState is a screen or pane with nothing to show. Primary is the one action the
+// design draws as a button (the Add form on first run); Actions are the quiet links.
+// Setup is the read-only internal/doctor summary shown on first run, or nil.
 type emptyState struct {
 	Heading, Text string
+	Primary       *emptyAction
 	Actions       []link
+	Setup         *setupSummary
 }
 
 // errorState is a file that could not be used: File is its path, Line 0 when unknown.
+// Rescan draws the Rescan button, for a record that will read again once the file is
+// fixed.
 type errorState struct {
 	Heading, Problem, File string
 	Line                   int
+	Rescan                 bool
 	Actions                []link
 }
