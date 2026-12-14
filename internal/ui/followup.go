@@ -2,6 +2,7 @@ package ui
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -32,10 +33,11 @@ func (m model) followUpQuiet(a store.Application) string {
 func (m *model) recordFollowUp(a store.Application) tea.Cmd {
 	recorded, err := m.session.RecordFollowUp(a)
 	if err != nil {
-		m.err = err
+		m.refused("Follow-up not recorded", a, err)
 		return nil
 	}
 	if !recorded {
+		m.reload(a.Folder, a.Folder) // it can be another program that recorded it
 		m.toast, m.toastKind = "Follow-up already recorded today · "+moveName(a), toastNote
 		return nil
 	}
@@ -45,13 +47,17 @@ func (m *model) recordFollowUp(a store.Application) tea.Cmd {
 	return m.startFlash(a.Folder)
 }
 
-// undoneFollowUp says a recorded follow-up was taken back, or why it was not.
-func (m *model) undoneFollowUp(a store.Application, err error) tea.Cmd {
+// undoneFollowUp says a recorded follow-up was taken back, or why it was not. The rows are
+// reloaded.
+func (m *model) undoneFollowUp(a store.Application, u app.Undone, err error) tea.Cmd {
 	if err != nil {
 		m.err = err
 		return nil
 	}
-	m.reload(a.Folder, a.Folder)
+	if u.Changed {
+		m.toast, m.toastHint, m.toastKind = "Not undone · follow-up changed since · "+moveName(a), "", toastNote
+		return nil
+	}
 	m.toast, m.toastKind = "Undone · follow-up not recorded · "+moveName(a), toastUndo
 	return m.startFlash(a.Folder)
 }

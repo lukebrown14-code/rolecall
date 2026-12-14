@@ -221,6 +221,14 @@ Side effects when moving to Applied:
 1. If the documents are not Ready, ask first: a `⚠ Docs not Ready` pop-up, keys `y yes · n / esc no` (`y` marks it Applied; `enter` does not answer it and the pop-up says `Press y to confirm, or n to cancel.`).
 2. If `sent/` does not exist, copy `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md` and `out/*.pdf` into it: regular files only (a symlink is skipped), in a private folder. The copy is made in a `sent.tmp-*` folder and renamed to `sent/` once whole, before Applied is appended, so a failed copy shows the error and moves nothing (no partial `sent/`, nothing to undo). Never overwrite an existing `sent/`.
 
+Every move, dismissal, follow-up and close reason reads the Application's folder again just before it
+writes, and goes by that, not by the row on screen. One that another program has moved since is left
+as it is: the row reloads and the feedback line says `Not moved · changed to Applied elsewhere ·
+<Title> (<Company>)` (`Not dismissed · …`, `Follow-up not recorded · …`), `its folder is gone` in
+place of where it went when there is none, or `Already Lead · …` when it is where the move would have
+put it. PDFs deleted since the row was read bring up the `⚠ Docs not Ready` question. A bulk action moves
+the others and counts those apart (`Dismissed · 2 Applications · 1 changed elsewhere`).
+
 `rolecall move FOLDER applied` makes the same move (one store function for both). Where the TUI asks, it refuses a not-Ready Application with what is missing (`… is not Ready (Resume PDF not built); build its PDFs first, or pass --force to mark it Applied anyway`) and writes nothing; `--force` is the `y`.
 
 Moving to Rejected or Withdrawn asks a second, optional question once the move is done: a
@@ -233,14 +241,23 @@ more. The move's toast and its `u undo` come back when the pop-up closes. The an
 spaces). The Edit form sets or changes it later. The move stays whatever the answer. It follows the `filter_reason` pattern: a reason that explains a
 Status travels with the entry that made it, and goes when the Application leaves that Status (the
 undo of the move included); `u` after a move out of Rejected or Withdrawn puts the reason back with the
-Status. The card's `CLOSED` row shows it in words, with `e edit`.
+Status. The card's `CLOSED` row shows it in words, with `e edit`. A reason that cannot be saved shows the
+error (`Close reason not saved: …`, or `Close reason saved for 2 of 3 Applications: …`). One no longer Rejected
+or Withdrawn on disk takes none, and the line says so (`Close reason not saved · changed to Interviewing
+elsewhere · …`, or `· 1 changed elsewhere` after the move's toast for several).
 
-Undo (`u`): a session stack of `(folder, previous Status)`. Undo appends the previous
+Undo (`u`): a session stack of what each move changed. Undo appends the previous
 Status (the log stays append-only) and says so on the feedback line (`Undone · back to Draft · on Drafts · Title (Company)`, where it is now in screen and view terms, with `i go to it` when that is somewhere else). It deletes nothing: when the undone move to Applied created `sent/` (as the move itself reports, not the rows, which can lag), the undo renames it to `sent.undone-<date>/`, so the next real Applied freezes a fresh `sent/`; the toast says only `its sent copy set aside`, never a folder or file name. The stack lasts for the session (the help says `u undo (this session)`): nothing is undoable after a restart.
 Undoing an Application's first move back to Lead leaves it as it was: the card says `Not moved
 yet` and the row gains no age (an empty effective log reads as never moved). A recorded
 follow-up (`l`) sits on the same stack: its undo puts back the `followed_up` day it replaced, or
-removes the key.
+removes the key, unless another was recorded since (`Not undone · follow-up changed since · Title
+(Company)`).
+A move whose Application has moved on is not undone (`Not undone · Title (Company) changed since the
+move`), nor is anything whose folder was deleted or renamed (`Not undone · its folder is gone · Title
+(Company)`); the next `u` then reaches the move before it. A bulk undo counts only what it put back and
+the rest apart (`Undone · 2 Applications moved back · 1 changed since · 1 gone`). An undo that fails
+shows the error and stays on the stack: the next `u` does the steps that are left.
 
 Moved out of view: when a move takes a view's last row elsewhere, the centre says where it
 is now and the one key that goes there (`Now in Drafts · 2 to go there`, or `← → to follow it`

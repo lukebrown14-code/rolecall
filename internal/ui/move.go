@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,18 +14,46 @@ import (
 
 var statusLetters = map[string]string{store.StatusLead: "l", store.StatusDraft: "d", store.StatusApplied: "a", store.StatusInterviewing: "i", store.StatusOffer: "o", store.StatusRejected: "r", store.StatusWithdrawn: "w", store.StatusDismissed: "x"}
 
+// newMove is the Move pop-up for one Application.
+func newMove(a store.Application) *moveMode {
+	mv := &moveMode{}
+	mv.setApp(a)
+	return mv
+}
+
+// setApp points the pop-up at a, with the Statuses a can move to.
+func (mv *moveMode) setApp(a store.Application) {
+	mv.app = a
+	mv.options, mv.likely = app.MoveTargets(a)
+}
+
 // requestMove moves immediately, except that a non-Ready Application going to Applied
-// first asks the Owner, returning the confirm mode.
+// first asks the Owner, returning the confirm mode. The session looks at the files again, so
+// one whose row still shows PDFs that are gone is asked about too.
 func (m *model) requestMove(a store.Application, status string) (mode, tea.Cmd) {
 	if app.NeedsForce(a, status) {
 		return &confirmMode{app: a, status: status}, nil
 	}
-	cmd, moved := m.move(a, status)
+	r, err := m.session.Move(a, status, app.MoveOptions{})
+	if isNotReady(err) {
+		m.reload(m.cursorFolder(), a.Folder)
+		if now, ok := m.application(a.Folder); ok {
+			a = now // the question counts what is there now
+		}
+		return &confirmMode{app: a, status: status}, nil
+	}
+	cmd, moved := m.afterMove(a, status, r, err)
 	if moved && endedStatus(status) {
 		// The move happened; asking why it ended is optional, and esc skips it.
 		return m.closeReasonPopup([]store.Application{a}, status), cmd
 	}
 	return nil, cmd
+}
+
+// isNotReady reports a move refused until the Owner says yes to it.
+func isNotReady(err error) bool {
+	var nr *app.NotReadyError
+	return errors.As(err, &nr)
 }
 
 // move moves an Application whatever its Documents, as the Owner has been asked, and says
@@ -42,13 +71,48 @@ func (m *model) dismiss(a store.Application) (tea.Cmd, bool) {
 }
 
 func (m *model) afterMove(a store.Application, status string, r store.MoveResult, err error) (tea.Cmd, bool) {
+	var changed *app.ChangedError
+	if errors.As(err, &changed) && changed.Status == status {
+		r, err = store.MoveResult{}, nil // another program made the same move: it is already there
+	}
 	if err != nil {
-		m.err = err
+		what := "Not moved"
+		if status == store.StatusDismissed {
+			what = "Not dismissed"
+		}
+		m.refused(what, a, err)
 		return nil, false
 	}
 	m.reload(a.Folder, a.Folder)
 	return m.moved(a, status, r), r.Wrote
 }
+
+// refused says why a change to a was not made. One that changed since the rows were read is
+// shown as it is now, with a note of what was not done; anything else is an error.
+func (m *model) refused(what string, a store.Application, err error) {
+	var changed *app.ChangedError
+	if !errors.As(err, &changed) {
+		m.err = err
+		return
+	}
+	m.reload(a.Folder, a.Folder)
+	m.changedNote(what, a, changed.Status)
+	*m = m.syncDetail() // the detail closes when its folder is gone
+}
+
+// changedNote is the note that a was left alone because it changed elsewhere: what was not
+// done, then the Status it is at now ("" when its folder is gone), then which one it is.
+func (m *model) changedNote(what string, a store.Application, status string) {
+	why := "changed to " + status + " elsewhere"
+	if status == "" {
+		why = folderGone
+	}
+	m.toast, m.toastHint, m.toastKind = what+" · "+why+" · "+moveName(a), "", toastNote
+}
+
+// folderGone is why nothing could be done to an Application whose folder was deleted or
+// renamed.
+const folderGone = "its folder is gone"
 
 // moved is what follows a written move once the rows are reloaded: the toast, the offer to
 // follow the row and its flash.
@@ -184,27 +248,30 @@ func (m *model) undoLast() tea.Cmd {
 		return m.undoneBulk(res, err)
 	}
 	u := res.Items[0]
-	a, ok := m.application(u.Folder)
+	a := m.undoneApp(u.Folder) // named before the reload, which drops a row whose folder is gone
+	if u.FilterRestored {
+		// The row goes back by way of Dismissed, so the cursor follows it only there and
+		// stays put on the Filtered view it ends on.
+		m.showUnfiltered(u.Folder)
+		m.reload(m.cursorFolder(), u.Folder)
+	} else {
+		m.reload(u.Folder, u.Folder)
+	}
+	if now, ok := m.application(u.Folder); ok {
+		a = now
+	}
 	switch {
-	case !ok:
-		return nil // its folder is gone, and its row with it
+	case u.Gone:
+		m.toast, m.toastHint, m.toastKind = "Not undone · "+folderGone+" · "+moveName(a), "", toastNote
+		return nil
 	case u.FollowUp:
-		return m.undoneFollowUp(a, err)
+		return m.undoneFollowUp(a, u, err)
 	case u.Changed:
-		m.reload(a.Folder, a.Folder)
 		m.toast, m.toastHint, m.toastKind = "Not undone · "+moveName(a)+" changed since the move", "", toastNote
 		return nil
 	case err != nil && !u.Wrote:
 		m.err = err // nothing written, and u can try again
 		return nil
-	}
-	if u.FilterRestored {
-		// The row goes back by way of Dismissed, so the cursor follows it only there and
-		// stays put on the Filtered view it ends on.
-		m.showUnfiltered(a.Folder)
-		m.reload(m.cursorFolder(), a.Folder)
-	} else {
-		m.reload(a.Folder, a.Folder)
 	}
 	var cmd tea.Cmd
 	m.toastKind = toastNote
@@ -213,12 +280,21 @@ func (m *model) undoLast() tea.Cmd {
 		cmd = m.startFlash(a.Folder)
 	}
 	if err != nil {
-		m.err = err
+		m.err = err // the Status is back but not all the rest, which u can try again
 		return cmd
 	}
 	m.toast, m.toastHint = m.undoToast(a, u), ""
 	m.offerFollow(a.Folder)
 	return cmd
+}
+
+// undoneApp is the Application an undo names: its row, or only its folder name when it has
+// none.
+func (m model) undoneApp(folder string) store.Application {
+	if a, ok := m.application(folder); ok {
+		return a
+	}
+	return store.Application{Folder: folder, Title: store.DisplayText(filepath.Base(folder))}
 }
 
 // showUnfiltered puts the cursor on folder's row as a plain Dismissed one, when the view on

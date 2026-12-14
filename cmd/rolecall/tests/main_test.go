@@ -249,7 +249,7 @@ func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), workspace+" (directory)") || !strings.Contains(string(out), "chmod 700 "+workspace) || !strings.Contains(string(out), "Template in use: Header Band (default)") || !strings.Contains(string(out), "#make-your-documents-yours") {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
 	}
-	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "Harness command"} {
+	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "Harness command", "MCP server"} {
 		if !strings.Contains(string(out), "WARNING: "+check) && !strings.Contains(string(out), "OK: "+check) {
 			t.Errorf("doctor output missing %s result: %q", check, out)
 		}

@@ -202,8 +202,7 @@ var listActions = []listAction{
 				return nil
 			case len(marked) == 1:
 				// One marked row moves as a plain m on it would.
-				a := marked[0]
-				m.overlay = &moveMode{app: a, options: app.MoveTargets(a)}
+				m.overlay = newMove(marked[0])
 				return nil
 			}
 			a, ok := m.current()
@@ -214,7 +213,7 @@ var listActions = []listAction{
 				return nil
 			}
 			if ok {
-				m.overlay = &moveMode{app: a, options: app.MoveTargets(a)}
+				m.overlay = newMove(a)
 			}
 			return nil
 		},

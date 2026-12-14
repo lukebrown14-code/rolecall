@@ -214,6 +214,7 @@ func runDoctor(dir string, fix bool) error {
 	}
 
 	report := doctor.CheckSetup(doctor.Setup{Workspace: c.Workspace, Plugin: c.Plugin, Harness: c.Harness, Editor: c.Editor, EditorIsFallback: c.EditorSource == config.SourceDefault, ConfigPath: config.Path(home)}, nil)
+	report.Checks = append(report.Checks, doctor.CheckMCP(c.Workspace))
 	for _, check := range report.Checks {
 		if check.Found && check.Note != "" {
 			fmt.Printf("WARNING: %s (%s); %s\n", check.Name, check.Detail, check.Note)
