@@ -1,6 +1,6 @@
 # Rolecall
 
-Rolecall: a terminal job tracker plus a plugin that lets the Owner's coding harness write tailored resumes and cover letters from a locked fact set.
+Rolecall: a local, single-Owner job tracker with a Desktop app and a Lite TUI over one core, plus a Plugin that lets the Owner's coding Harness write tailored resumes and cover letters from a locked fact set.
 
 ## Language
 
@@ -22,6 +22,16 @@ _Avoid_: text editor, IDE
 **Track**:
 A kind of role the Owner is pursuing (e.g. SWE, Platform). Every Application belongs to one, and a Sweep searches each one.
 _Avoid_: category, stream, career path
+
+### Front ends
+
+**Desktop app**:
+Rolecall's full UI, one of its two front ends over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It covers the screens a terminal draws poorly (Stats, Profile, Documents, form-heavy edits). It has no AI of its own (ADR-0010, ADR-0012).
+_Avoid_: dashboard, web app (for this)
+
+**Lite TUI**:
+Rolecall's terminal front end, its other front end over the core: only what an Owner does quickly from a terminal — the list of Applications, changing a Status, and opening an Application's documents in the Editor. Screens leave it only once the Desktop app covers them (ADR-0010).
+_Avoid_: CLI, terminal app (for this)
 
 ### Screens
 
@@ -198,17 +208,21 @@ An Application sent without a cover letter, by choice. It is Ready with the resu
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall only through the Workspace's files. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol; the files are the only contract (ADR 0003).
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall only through the MCP server's typed tools, not the Workspace's files. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
 The AI coding tool the Owner already uses (Claude Code, Codex, Gemini CLI, opencode…). It does all AI work using the Owner's own credentials and model. First-run copy explains it in those words: "connect a Harness, the AI coding tool you already use".
 _Avoid_: provider (for the harness), AI connection
 
+**MCP server**:
+`rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is how the Harness meets Rolecall, replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/mcp.md` (ADR 0011).
+_Avoid_: API, plugin host (for this)
+
 **Handoff**:
 The Owner passing one Application to the Harness from the TUI to run a Plugin skill. The TUI steps aside while the Owner and the agent talk, then re-reads the folder when the agent exits.
 _Avoid_: AI action, job (for this), task
 
 **Plugin**:
-The skills, scripts and templates Rolecall ships for the Harness. It is how the Harness knows the Workspace's files and rules.
+The skills and templates Rolecall ships for the Harness. Its skills call the MCP server's tools instead of reading and writing the Workspace's files directly, so the Harness meets Rolecall through MCP; the Python scripts are ported to Go in stages (ADR 0011).
 _Avoid_: extension, integration

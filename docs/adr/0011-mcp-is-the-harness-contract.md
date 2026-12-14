@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 supersedes: 0003
 ---
 # MCP is the contract with the Harness

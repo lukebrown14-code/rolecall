@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: 0011
 ---
 # Files are the only contract with the Harness
 
