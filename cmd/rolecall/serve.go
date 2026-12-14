@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
@@ -43,18 +44,18 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	server, err := web.Listen(workspace, web.WithFollowUpDays(cfg.FollowUpDays))
+	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
+	// follow a change in Settings at once; the value read here is only the first one.
+	server, err := web.Listen(workspace,
+		web.WithFollowUpDays(cfg.FollowUpDays),
+		web.WithMachine(web.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+			return config.Load(home, workspace.Root())
+		}}))
 	if err != nil {
 		return err
 	}
-	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it, to keep running
-		stopSignals = append(stopSignals, syscall.SIGHUP) // closing the terminal
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
+	ctx, stop := untilStopped()
 	defer stop()
-	// Once stopping has begun, a second Ctrl+C ends the process at once.
-	context.AfterFunc(ctx, stop)
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
 		return err
 	}
@@ -78,6 +79,19 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		}()
 	}
 	return server.Serve(ctx)
+}
+
+// untilStopped is a context that ends when a signal asks the command to stop, so that it
+// can clear up first.
+func untilStopped() (context.Context, context.CancelFunc) {
+	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it, to keep running
+		stopSignals = append(stopSignals, syscall.SIGHUP) // closing the terminal
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
+	// Once stopping has begun, a second Ctrl+C ends the process at once.
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
 }
 
 func cannotOpen(stderr io.Writer, err error) {

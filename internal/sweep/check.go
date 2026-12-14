@@ -79,7 +79,7 @@ func checkAPI(ctx context.Context, src ListedSource) (SourceCheck, error) {
 		check.Access = accessWorks
 	}
 	if len(failures) > 0 {
-		check.Note = line(strings.Join(failures, "; "), maxField)
+		check.Note = line(strings.Join(failures, "; "), MaxField)
 	}
 	return check, nil
 }

@@ -12,6 +12,9 @@ const resumeFile = "resume.md"
 const gapsFile = "gaps.md"
 const jdFile = "jd.md"
 
+// fitFile is the reasoning behind `fit`.
+const fitFile = "fit.md"
+
 const coverLetterFile = "cover-letter.md"
 
 // readRegular reads a harness-written doc in an Application folder, refusing anything
@@ -34,7 +37,7 @@ func readFolder(a *Application) error {
 		dest *bool
 		dir  bool
 	}{
-		{jdFile, &a.HasJD, false}, {"notes.md", &a.HasNotes, false}, {"fit.md", &a.HasFit, false}, {gapsFile, &a.HasGaps, false}, {resumeFile, &a.HasResume, false}, {coverLetterFile, &a.HasCoverLetter, false}, {"sent", &a.HasSent, true},
+		{jdFile, &a.HasJD, false}, {"notes.md", &a.HasNotes, false}, {fitFile, &a.HasFit, false}, {gapsFile, &a.HasGaps, false}, {resumeFile, &a.HasResume, false}, {coverLetterFile, &a.HasCoverLetter, false}, {"sent", &a.HasSent, true},
 	}
 	for _, f := range flags {
 		// Lstat: a symlinked doc or sent/ is not the harness's file, so it does not count.

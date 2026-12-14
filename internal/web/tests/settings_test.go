@@ -107,8 +107,8 @@ func TestSettingsDirectoryAndGroups(t *testing.T) {
 			t.Errorf("the directory has no %s", name)
 		}
 	}
-	if !strings.Contains(page, "Not built yet") {
-		t.Error("Appearance is not the honest placeholder")
+	if !strings.Contains(page, "Theme") || !strings.Contains(page, "Text size") {
+		t.Error("Appearance has no Theme and Text size rows")
 	}
 
 	rules := s.get("/settings?group=Rules")
@@ -147,7 +147,7 @@ func TestSettingsDirectoryAndGroups(t *testing.T) {
 		t.Error("Search does not show the fixture's Places or a read-only Blockers row")
 	}
 
-	if !strings.Contains(s.get("/settings?group=Nope"), "Not built yet") {
+	if !strings.Contains(s.get("/settings?group=Nope"), "Theme") {
 		t.Error("an unknown group does not fall back to the first")
 	}
 }

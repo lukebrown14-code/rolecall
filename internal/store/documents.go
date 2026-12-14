@@ -33,9 +33,7 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 	return s.writePreservingMode(path, data, privateFileMode)
 }
 
-// ReplaceJD replaces jd.md and says in jd_completeness what the new text holds. The two
-// files cannot be written as one, so jd_completeness is unset while they differ: whatever
-// fails, it describes the text beside it or says nothing. A failure puts back what was there.
+// ReplaceJD replaces jd.md and says in jd_completeness what the new text holds.
 func (s *Store) ReplaceJD(folder, jd, completeness string) error {
 	if !slices.Contains(JDCompleteness, completeness) {
 		return fmt.Errorf("invalid %s", keyJDCompleteness)
@@ -44,31 +42,50 @@ func (s *Store) ReplaceJD(folder, jd, completeness string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(folder, jdFile)
+	return s.replaceDescribed(folder, jdFile, jdBytes(jd), keyJDCompleteness, a.JDCompleteness, completeness)
+}
+
+// ReplaceFit replaces fit.md, the reasoning, and records in fit the verdict it gives.
+func (s *Store) ReplaceFit(folder string, reasoning []byte, fit string) error {
+	if !slices.Contains([]string{FitStrong, FitGood, FitMarginal, FitPoor}, fit) {
+		return fmt.Errorf("invalid %s", keyFit)
+	}
+	a, err := s.readApplicationFile(folder)
+	if err != nil {
+		return err
+	}
+	return s.replaceDescribed(folder, fitFile, reasoning, keyFit, a.Fit, fit)
+}
+
+// replaceDescribed replaces a file of an Application folder and sets the meta.yml key that
+// describes it, from was to value. The two files cannot be written as one, so the key is
+// unset while they differ: whatever fails, a crash between the writes included, it describes
+// the text beside it or says nothing. A failure puts back what was there.
+func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, value string) error {
+	path := filepath.Join(folder, file)
 	before, err := readRegular(path)
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {
 		return err
 	}
 	mark := func(value string) error {
-		return s.Patch(folder, map[string]string{keyJDCompleteness: value})
+		return s.Patch(folder, map[string]string{key: value})
 	}
-	was := a.JDCompleteness
-	if was != "" && was != completeness {
+	if was != "" && was != value {
 		if err := mark(""); err != nil {
 			return err
 		}
 	}
-	if err := s.WriteDocument(folder, jdFile, jdBytes(jd)); err != nil {
-		if was == "" || was == completeness {
+	if err := s.WriteDocument(folder, file, data); err != nil {
+		if was == "" || was == value {
 			return err // meta.yml was not touched
 		}
 		return errors.Join(err, mark(was))
 	}
-	if was == completeness {
+	if was == value {
 		return nil
 	}
-	err = mark(completeness)
+	err = mark(value)
 	if err == nil {
 		return nil
 	}
@@ -76,7 +93,7 @@ func (s *Store) ReplaceJD(folder, jd, completeness string) error {
 	if missing {
 		restored = s.fs().Remove(path)
 	} else {
-		restored = s.WriteDocument(folder, jdFile, before)
+		restored = s.WriteDocument(folder, file, before)
 	}
 	if restored == nil && was != "" {
 		restored = mark(was)

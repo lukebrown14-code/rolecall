@@ -70,7 +70,7 @@ type listApplicationsOutput struct {
 
 // listApplications is docs/mcp.md's list_applications.
 func listApplications(s *store.Store, followUpDays func() int) Tool {
-	return NewTool("list_applications", "List the Applications in the Workspace, one row each, with whether a sent one is Follow-up due. Filters are ANDed.", ReadOnly,
+	return NewTool("list_applications", "List the Applications in the Workspace, one row each, with whether a sent one is Follow-up due. Filters are ANDed."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in listApplicationsInput) (listApplicationsOutput, error) {
 			out := listApplicationsOutput{Applications: []listRow{}}
 			if in.Status != "" && !slices.Contains(store.Statuses, in.Status) {
@@ -247,7 +247,7 @@ type getApplicationOutput struct {
 
 // getApplication is docs/mcp.md's get_application.
 func getApplication(s *store.Store, followUpDays func() int) Tool {
-	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due.", ReadOnly,
+	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in getApplicationInput) (getApplicationOutput, error) {
 			var out getApplicationOutput
 			folder, e := resolveApplicationID(s.Root(), in.ID)
@@ -350,7 +350,7 @@ type readApplicationFileOutput struct {
 
 // readApplicationFile is docs/mcp.md's read_application_file.
 func readApplicationFile(s *store.Store) Tool {
-	return NewTool("read_application_file", "Read one file of an Application folder as text.", ReadOnly,
+	return NewTool("read_application_file", "Read one file of an Application folder as text."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in readApplicationFileInput) (readApplicationFileOutput, error) {
 			var out readApplicationFileOutput
 			name, ok := applicationFiles[in.File]
@@ -447,11 +447,19 @@ func checkWorkspace(s *store.Store) Tool {
 }
 
 // resolveApplicationID turns a client-supplied id into an Application folder under jobs/,
-// by the store's one check (store.ResolveApplicationID). It fails with invalid or not_found.
+// by the store's one check (store.ResolveApplicationID). It fails with invalid or not_found,
+// and with refused for a folder in the archive, which no reader opens (SCHEMA.md).
 func resolveApplicationID(root, id string) (string, *Error) {
 	folder, err := store.ResolveApplicationID(root, id)
 	if err != nil {
 		return "", pathFailure(err)
+	}
+	resolved, e := resolveWithin(root, folder)
+	if e != nil {
+		return "", e
+	}
+	if inArchive(root, resolved) {
+		return "", &Error{Code: Refused, Path: folder, Reason: "is in the read-only archive"}
 	}
 	return folder, nil
 }

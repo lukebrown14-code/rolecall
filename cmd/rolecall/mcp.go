@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,8 +15,9 @@ import (
 )
 
 // mcpCommand is `rolecall mcp [--dir PATH]`: an MCP server over stdio (docs/mcp.md), which
-// an MCP client starts as a child process. It runs until the client closes stdin. stdout
-// carries only protocol messages, so everything else goes to stderr.
+// an MCP client starts as a child process. It runs until the client closes stdin or a signal
+// stops it, which cancels the calls under way. stdout carries only protocol messages, so
+// everything else goes to stderr.
 func mcpCommand(args []string, stderr io.Writer) error {
 	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -49,7 +49,9 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	mcp.AddTools(server, mcp.BuildTools(s, cfg.Plugin))
 	// run_sweep needs the Plugin's gazetteer for the Search area.
 	mcp.AddTools(server, mcp.SweepTools(s, cfg.Plugin))
-	return server.Run(context.Background(), &sdk.StdioTransport{})
+	ctx, stop := untilStopped()
+	defer stop()
+	return mcp.Serve(ctx, server, &sdk.StdioTransport{})
 }
 
 // followUpDays reads follow_up_days as the TUI does: from config.toml, again on each use so

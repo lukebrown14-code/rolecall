@@ -68,6 +68,8 @@ const (
 	// Destructive appends a Status, dismisses an Application or can replace a file the
 	// Owner wrote.
 	Destructive
+	// DestructiveWeb is Destructive, and reaches addresses outside the Workspace.
+	DestructiveWeb
 	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
 	ReadsWeb
 	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
@@ -76,8 +78,11 @@ const (
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
 	// MCP reads an absent destructiveHint as true, so a safe write has to say false.
-	destructive := e == Destructive
+	destructive := e == Destructive || e == DestructiveWeb
 	switch e {
+	case DestructiveWeb:
+		openWorld := true
+		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &openWorld}
 	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true}
 	case ReadsWeb:
