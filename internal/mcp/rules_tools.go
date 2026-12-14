@@ -80,21 +80,7 @@ func ruleRowOf(root string, v store.RuleVerdict) ruleRow {
 
 // verdictsNow runs the Search rules over the Workspace with the Sweep's blocker matching.
 func verdictsNow(s *store.Store, now time.Time) ([]store.RuleVerdict, error) {
-	return s.CheckRules(compileBlockers, now)
-}
-
-func compileBlockers(configured []any, dropped []string) (store.BlockerMatcher, error) {
-	blockers, err := sweep.BlockersFor(configured, dropped)
-	if err != nil {
-		return nil, err
-	}
-	return func(adText string) []string {
-		// BlockerHits reads a nil list as the defaults; an emptied list matches nothing.
-		if len(blockers) == 0 {
-			return nil
-		}
-		return sweep.BlockerHits(adText, blockers)
-	}, nil
+	return s.CheckRules(sweep.CompileBlockers, now)
 }
 
 type applyRulesInput struct {

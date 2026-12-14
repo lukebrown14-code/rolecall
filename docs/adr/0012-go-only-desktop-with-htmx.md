@@ -20,10 +20,17 @@ needs no Node toolchain or second build.
 
 - One `rolecall` binary: `rolecall` (Lite TUI), `rolecall serve` (Desktop app in the
   browser) and `rolecall mcp`.
-- `rolecall serve` binds to 127.0.0.1 only, on a random port, and requires a per-run token
-  given in the URL it opens. It checks the `Host` header against rebinding, and every
-  state-changing request is a POST checked against that token. It never binds another
-  interface.
+- `rolecall serve` binds to 127.0.0.1 only, on a random port, and never another interface.
+  It checks the `Host` header against rebinding.
+- Every address is under a random per-run path, and the session cookie's `Path` is that path:
+  browsers do not keep cookies apart by port, so this keeps the cookie from a server another
+  user of the machine runs. The path is apart from the tokens and a refusal never tells it.
+- The printed link holds a per-run token, which signing in swaps for the cookie. The program
+  that opens the browser is given a private file that moves on to a link of its own, which
+  works once, because every user of the machine can read a program's arguments. A browser
+  that cannot read the file (some sandboxed ones) needs the printed link.
+- Every state-changing request is a POST checked for this origin and for a token only
+  rolecall's pages hold.
 - htmx.js is vendored into the repo and embedded with `go:embed`; no CDN or network at runtime.
 - Wails, when added, is a separate build target in `desktop/` so the CLI and TUI binary keep no
   webview or cgo dependency. That step needs its own approval.

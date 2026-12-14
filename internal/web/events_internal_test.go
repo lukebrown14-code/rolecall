@@ -1,10 +1,13 @@
 package web
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,4 +87,117 @@ func TestRescanRefreshesWithoutAWatcher(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("rescan broadcast nothing")
 	}
+}
+
+// A folder's name can hold a quote or a line break, which must not end the data line and
+// start an event of its own.
+func TestChangedEventEncodesIDs(t *testing.T) {
+	id := "SWE/a\"b\n\nevent: refresh\ndata: {}"
+	data := changed([]string{id}).data
+	if strings.ContainsAny(data, "\r\n") {
+		t.Fatalf("the data %q is more than one line", data)
+	}
+	var got struct {
+		Applications []string `json:"applications"`
+	}
+	if err := json.Unmarshal([]byte(data), &got); err != nil || !reflect.DeepEqual(got.Applications, []string{id}) {
+		t.Fatalf("the data %q carries %q (%v), want %q", data, got.Applications, err, id)
+	}
+}
+
+// streamWriter is a page's connection: it records the deadline each write was given.
+type streamWriter struct {
+	header    http.Header
+	deadline  time.Time
+	deadlines []time.Duration // left at each write
+	wrote     chan string
+}
+
+func (w *streamWriter) Header() http.Header { return w.header }
+func (w *streamWriter) WriteHeader(int)     {}
+func (w *streamWriter) Flush()              {}
+func (w *streamWriter) SetWriteDeadline(t time.Time) error {
+	w.deadline = t
+	return nil
+}
+func (w *streamWriter) Write(b []byte) (int, error) {
+	w.deadlines = append(w.deadlines, time.Until(w.deadline))
+	w.deadline = time.Time{} // a later write must set its own
+	w.wrote <- string(b)
+	return len(b), nil
+}
+
+// openStream runs the /events handler over a connection the test holds.
+func openStream(t *testing.T, a *app) (w *streamWriter, disconnect func(), ended chan struct{}) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	w = &streamWriter{header: http.Header{}, wrote: make(chan string, 64)}
+	ended = make(chan struct{})
+	go func() {
+		defer close(ended)
+		a.events(w, httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx))
+	}()
+	return w, cancel, ended
+}
+
+func waitEnded(t *testing.T, ended chan struct{}, why string) {
+	t.Helper()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the stream is still open 10 seconds after %s", why)
+	}
+}
+
+// Each write has its own deadline: without one the server's WriteTimeout would cut every
+// stream off, and a page that stopped reading would hold its connection for good.
+func TestStreamWritesEachHaveADeadline(t *testing.T) {
+	a := &app{hub: newHub(nil, ""), keepAlive: time.Millisecond}
+	w, disconnect, ended := openStream(t, a)
+	const writes = 4 // connected, the first refresh, then keep-alives
+	for range writes {
+		<-w.wrote
+	}
+	disconnect()
+	waitEnded(t, ended, "the page went")
+	for i, left := range w.deadlines {
+		if left <= streamWriteTimeout/2 || left > streamWriteTimeout {
+			t.Errorf("write %d had %v left, want about %v", i+1, left, streamWriteTimeout)
+		}
+	}
+	if streamWriteTimeout != 30*time.Second || keepAliveInterval >= streamWriteTimeout {
+		t.Errorf("a write has %v and a keep-alive comes every %v; want 30s and less than that", streamWriteTimeout, keepAliveInterval)
+	}
+}
+
+// A page that goes must leave nothing behind, or each reload would cost a goroutine and a
+// backlog until the run ends.
+func TestStreamEndsWhenItsPageGoes(t *testing.T) {
+	a := &app{hub: newHub(nil, ""), keepAlive: time.Hour}
+	w, disconnect, ended := openStream(t, a)
+	<-w.wrote // connected
+	<-w.wrote // the first refresh, so the page is subscribed
+	if n := pageCount(a.hub); n != 1 {
+		t.Fatalf("the hub has %d pages, want 1", n)
+	}
+	disconnect()
+	waitEnded(t, ended, "the page went")
+	if n := pageCount(a.hub); n != 0 {
+		t.Errorf("the hub still has %d pages", n)
+	}
+}
+
+func TestStreamEndsWhenTheHubStops(t *testing.T) {
+	a := &app{hub: newHub(nil, ""), keepAlive: time.Hour}
+	w, _, ended := openStream(t, a)
+	<-w.wrote
+	a.hub.stop()
+	waitEnded(t, ended, "the hub stopped")
+}
+
+func pageCount(h *hub) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.pages)
 }

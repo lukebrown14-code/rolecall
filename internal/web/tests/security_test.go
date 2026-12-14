@@ -2,8 +2,13 @@ package web_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"html"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -36,13 +41,19 @@ type run struct {
 	t       *testing.T
 	server  *web.Server
 	host    string
+	base    string // the random path every address starts with
 	token   string
 	handler http.Handler
 }
 
 func start(t *testing.T) *run {
 	t.Helper()
-	workspace, err := store.Open(fixture)
+	return startIn(t, fixture)
+}
+
+func startIn(t *testing.T, root string) *run {
+	t.Helper()
+	workspace, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +68,7 @@ func start(t *testing.T) *run {
 		_ = server.Serve(ended)
 	})
 	link := parse(t, server.URL())
-	return &run{t: t, server: server, host: link.Host, token: link.Query().Get("t"), handler: server.Handler()}
+	return &run{t: t, server: server, host: link.Host, base: strings.TrimSuffix(link.Path, "/"), token: link.Query().Get("t"), handler: server.Handler()}
 }
 
 func parse(t *testing.T, link string) *url.URL {
@@ -69,8 +80,15 @@ func parse(t *testing.T, link string) *url.URL {
 	return u
 }
 
-// send makes a request as the Owner's browser addresses it, then lets edit change it.
+// send makes a request under this run's path, as the Owner's browser addresses it, then
+// lets edit change it.
 func (r *run) send(method, target string, edit func(*http.Request)) *http.Response {
+	r.t.Helper()
+	return r.sendTo(method, r.base+target, edit)
+}
+
+// sendTo is send for a whole address, which may be outside this run's path.
+func (r *run) sendTo(method, target string, edit func(*http.Request)) *http.Response {
 	r.t.Helper()
 	req := httptest.NewRequest(method, target, nil)
 	req.Host = r.host
@@ -85,7 +103,7 @@ func (r *run) send(method, target string, edit func(*http.Request)) *http.Respon
 func (r *run) signIn() *http.Cookie {
 	r.t.Helper()
 	res := r.send(http.MethodGet, "/?t="+r.token, nil)
-	if res.StatusCode != http.StatusSeeOther || len(res.Cookies()) != 1 {
+	if res.StatusCode != http.StatusOK || len(res.Cookies()) != 1 {
 		r.t.Fatalf("sign in: status %d, cookies %v", res.StatusCode, res.Cookies())
 	}
 	return res.Cookies()[0]
@@ -111,25 +129,34 @@ func TestListensOnLoopbackWithAFreshPortAndToken(t *testing.T) {
 			t.Errorf("token has %d characters, want at least 26 (128 bits)", len(r.token))
 		}
 	}
-	if a.host == b.host || a.token == b.token {
-		t.Error("two runs share a port or a token")
+	if a.host == b.host || a.token == b.token || a.base == b.base {
+		t.Error("two runs share a port, a token or a path")
 	}
 }
 
 func TestTokenIsSwappedForASessionCookie(t *testing.T) {
 	r := start(t)
 	res := r.send(http.MethodGet, "/?t="+r.token, nil)
-	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/" {
-		t.Fatalf("status %d to %q, want 303 to / so the token leaves the address bar", res.StatusCode, res.Header.Get("Location"))
+	// Not a redirect: a browser withholds the cookie from one when a file or another site
+	// began the navigation.
+	b := body(t, res)
+	if res.StatusCode != http.StatusOK || movesTo(b) != r.base+"/" {
+		t.Fatalf("status %d, moves to %q; want 200 and a page that moves on to the plain address", res.StatusCode, movesTo(b))
 	}
-	if b := body(t, res); strings.Contains(b, r.token) {
-		t.Error("the redirect's body repeats the token")
+	if strings.Contains(b, r.token) {
+		t.Error("the page repeats the token")
+	}
+	if strings.Contains(b, "<script") {
+		t.Error("the page needs a script")
+	}
+	if got := res.Header.Get("Referrer-Policy"); got != "no-referrer" {
+		t.Errorf("Referrer-Policy = %q, want no-referrer: this page's address holds the token", got)
 	}
 	cookie := r.signIn()
 	_, port, _ := net.SplitHostPort(r.host)
-	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Domain != "" || cookie.Path != "/" ||
+	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Domain != "" || cookie.Path != r.base ||
 		cookie.MaxAge != 0 || !cookie.Expires.IsZero() || !strings.Contains(cookie.Name, port) {
-		t.Errorf("cookie = %v; want HttpOnly, SameSite=Strict, host-only, session-long and named for port %s", cookie, port)
+		t.Errorf("cookie = %v; want HttpOnly, SameSite=Strict, host-only, for this run's path, session-long and named for port %s", cookie, port)
 	}
 	if strings.Contains(cookie.Value, r.token) {
 		t.Error("the cookie carries the link's token")
@@ -140,6 +167,61 @@ func TestTokenIsSwappedForASessionCookie(t *testing.T) {
 	}
 	if strings.Contains(body(t, page), r.token) {
 		t.Error("the page holds the link's token")
+	}
+}
+
+// movesTo is the address a page moves on to by itself.
+func movesTo(page string) string {
+	if match := regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=([^"]*)">`).FindStringSubmatch(page); match != nil {
+		return html.UnescapeString(match[1])
+	}
+	return ""
+}
+
+// The path is this run's own secret: the cookie goes nowhere else, so nothing may tell it
+// to a caller who does not have it.
+func TestNothingIsServedOutsideTheRandomPath(t *testing.T) {
+	r := start(t)
+	cookie := r.signIn()
+	name := strings.TrimPrefix(r.base, "/")
+	if len(name) < 26 || strings.Contains(name, "/") {
+		t.Fatalf("the path has %d characters, want one part of at least 26 (128 bits)", len(name))
+	}
+	if strings.Contains(r.token, name) || strings.Contains(name, r.token) || strings.Contains(cookie.Value, name) {
+		t.Error("the path and the tokens share a value")
+	}
+	for _, target := range []string{
+		"/", "/?t=" + r.token, "/leads", "/static/app.css", "/events", "/AAAAAAAAAAAAAAAAAAAAAAAAAA/leads",
+		"/" + name[:10] + "/leads", r.base + "x/leads", "/" + strings.ToLower(name) + "/leads", "/leads" + r.base, "//" + name + "/leads",
+	} {
+		for _, signedIn := range []bool{true, false} {
+			res := r.sendTo(http.MethodGet, target, func(q *http.Request) {
+				if signedIn {
+					q.AddCookie(cookie)
+				}
+			})
+			if res.StatusCode != http.StatusNotFound || len(res.Cookies()) != 0 || res.Header.Get("Location") != "" {
+				t.Errorf("%s: status %d, cookies %v, to %q; want 404 and neither", strings.ReplaceAll(target, name, "RANDOM"), res.StatusCode, res.Cookies(), res.Header.Get("Location"))
+			}
+			if strings.Contains(body(t, res), name) {
+				t.Error("the refusal tells the path")
+			}
+		}
+	}
+	// Nor does a refusal inside it, such as for a wrong Host.
+	for _, edit := range []func(*http.Request){nil, func(q *http.Request) { q.Host = "evil.example" }} {
+		if strings.Contains(body(t, r.send(http.MethodGet, "/leads", edit)), name) {
+			t.Error("a refusal tells the path")
+		}
+	}
+}
+
+// The link's token may be a near miss someone pasted, so an answer never repeats it.
+func TestAWrongLinkIsNotRepeated(t *testing.T) {
+	r := start(t)
+	res := r.send(http.MethodGet, "/?t=WRONGTOKEN", nil)
+	if res.StatusCode != http.StatusUnauthorized || res.Header.Get("Location") != "" || strings.Contains(body(t, res), "WRONGTOKEN") {
+		t.Errorf("status %d, or the answer repeats the token; want 401 and no token", res.StatusCode)
 	}
 }
 
@@ -182,20 +264,97 @@ func TestRejectsAMissingOrWrongToken(t *testing.T) {
 	}
 }
 
-// Other users of the machine can read a program's arguments, so the link given to the
-// browser program must be worthless once the browser has used it.
-func TestBrowserLinkWorksOnce(t *testing.T) {
-	r := start(t)
-	link := parse(t, r.server.BrowserURL())
-	if link.Host != r.host || link.Path != "/" || link.Query().Get("t") == r.token {
-		t.Fatalf("browser link is not its own token on this server")
+// browserFile asks for the page the browser program is given, and returns its path and the
+// link it moves on to.
+func (r *run) browserFile() (string, *url.URL) {
+	r.t.Helper()
+	r.t.Setenv("TMPDIR", r.t.TempDir())
+	file, err := r.server.BrowserFile()
+	if err != nil {
+		r.t.Fatal(err)
 	}
-	for i, want := range []int{http.StatusSeeOther, http.StatusUnauthorized} {
-		if res := r.send(http.MethodGet, link.RequestURI(), nil); res.StatusCode != want {
+	return file, readBrowserFile(r.t, file)
+}
+
+func readBrowserFile(t *testing.T, file string) *url.URL {
+	t.Helper()
+	page, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parse(t, movesTo(string(page)))
+}
+
+func gone(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// Other users of the machine can read a program's arguments, so the program that opens the
+// browser is given a file only the Owner can read. Its link is worthless once used.
+func TestBrowserFileIsPrivateAndItsLinkWorksOnce(t *testing.T) {
+	r := start(t)
+	file, link := r.browserFile()
+	for path, want := range map[string]os.FileMode{file: 0o600, filepath.Dir(file): os.ModeDir | 0o700} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != want {
+			t.Errorf("%s has mode %v, want %v", filepath.Base(path), info.Mode(), want)
+		}
+	}
+	token := link.Query().Get("t")
+	if link.Host != r.host || link.Path != r.base+"/" || len(token) < 26 || token == r.token {
+		t.Fatal("the page does not move on to its own link to this server")
+	}
+	if strings.Contains(file, token) || strings.Contains(file, strings.TrimPrefix(r.base, "/")) {
+		t.Error("the file's path tells a secret")
+	}
+	r.signIn() // the printed link leaves the browser's alone
+	if gone(file) {
+		t.Error("the file went before its link was used")
+	}
+	for i, want := range []int{http.StatusOK, http.StatusUnauthorized} {
+		if res := r.sendTo(http.MethodGet, link.RequestURI(), nil); res.StatusCode != want {
 			t.Errorf("use %d: status %d, want %d", i+1, res.StatusCode, want)
+		}
+		if !gone(filepath.Dir(file)) {
+			t.Errorf("use %d: the file or its folder is still there", i+1)
 		}
 	}
 	r.signIn() // the printed link still works
+}
+
+func TestBrowserFileIsReplacedAndRemovedOnClose(t *testing.T) {
+	r := start(t)
+	first, old := r.browserFile()
+	second, link := r.browserFile()
+	if old.Query().Get("t") == link.Query().Get("t") {
+		t.Fatal("two browser links share a token")
+	}
+	if !gone(filepath.Dir(first)) || r.sendTo(http.MethodGet, old.RequestURI(), nil).StatusCode != http.StatusUnauthorized {
+		t.Error("the replaced file is still there, or its link still works")
+	}
+	if other, err := start(t).server.BrowserFile(); err != nil {
+		t.Fatal(err)
+	} else if readBrowserFile(t, other).Query().Get("t") == link.Query().Get("t") {
+		t.Error("two runs share a browser token")
+	}
+	r.server.Close()
+	if !gone(filepath.Dir(second)) || r.sendTo(http.MethodGet, link.RequestURI(), nil).StatusCode != http.StatusUnauthorized {
+		t.Error("after Close the file is still there, or its link still works")
+	}
+}
+
+// Without its private file there is no link to leak, and the error says nothing secret.
+func TestBrowserFileFailure(t *testing.T) {
+	r := start(t)
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	file, err := r.server.BrowserFile()
+	if err == nil || file != "" || strings.Contains(err.Error(), "http") || strings.Contains(err.Error(), strings.TrimPrefix(r.base, "/")) {
+		t.Errorf("BrowserFile = %q, %v; want an error with no address", file, err)
+	}
 }
 
 // A server on another port of 127.0.0.1 can set a cookie this one receives; it must not
@@ -264,6 +423,18 @@ func TestPostNeedsThisOriginAndThePagesToken(t *testing.T) {
 	}
 }
 
+// A GET passes without an Origin or a token, so a change must not answer one.
+func TestRescanIsOnlyAPost(t *testing.T) {
+	r := start(t)
+	cookie := r.signIn()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		res := r.send(method, "/rescan", func(q *http.Request) { q.AddCookie(cookie) })
+		if res.StatusCode != http.StatusMethodNotAllowed || res.Header.Get("HX-Refresh") != "" {
+			t.Errorf("%s /rescan: status %d, want 405", method, res.StatusCode)
+		}
+	}
+}
+
 func TestRejectsOtherMethods(t *testing.T) {
 	r := start(t)
 	cookie := r.signIn()
@@ -277,6 +448,9 @@ func TestRejectsOtherMethods(t *testing.T) {
 
 // Every answer carries the headers, refusals included.
 func TestSecurityHeaders(t *testing.T) {
+	// Change this only with a reason to loosen or tighten what a page may do.
+	const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+		"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	r := start(t)
 	cookie := r.signIn()
 	for name, res := range map[string]*http.Response{
@@ -284,25 +458,58 @@ func TestSecurityHeaders(t *testing.T) {
 		"static":   r.send(http.MethodGet, "/static/app.css", func(q *http.Request) { q.AddCookie(cookie) }),
 		"sign in":  r.send(http.MethodGet, "/?t="+r.token, nil),
 		"refusal":  r.send(http.MethodGet, "/leads", nil),
+		"outside":  r.sendTo(http.MethodGet, "/", nil),
 		"bad host": r.send(http.MethodGet, "/", func(q *http.Request) { q.Host = "evil.example" }),
 	} {
+		referrer := "same-origin" // an address goes to no other origin, other ports included
+		if name == "sign in" {
+			referrer = "no-referrer"
+		}
 		for header, want := range map[string]string{
-			"Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
+			"Content-Security-Policy": policy,
+			"Cache-Control":           "no-store", "Referrer-Policy": referrer, "X-Frame-Options": "DENY",
 			"X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin",
 		} {
 			if got := res.Header.Get(header); got != want {
 				t.Errorf("%s: %s = %q, want %q", name, header, got, want)
 			}
 		}
-		csp := res.Header.Get("Content-Security-Policy")
-		for _, want := range []string{"default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'"} {
-			if !strings.Contains(csp, want) {
-				t.Errorf("%s: CSP %q lacks %q", name, csp, want)
-			}
-		}
-		if strings.Contains(csp, "unsafe") || strings.Contains(csp, "http") {
-			t.Errorf("%s: CSP %q allows inline code or another host", name, csp)
-		}
+	}
+}
+
+// htmx runs no code or script from markup, asks no other server, and stores no page.
+func TestHtmxSettings(t *testing.T) {
+	r := start(t)
+	cookie := r.signIn()
+	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
+	match := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'>`).FindStringSubmatch(page)
+	if match == nil {
+		t.Fatal("the page has no htmx-config")
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(match[1]), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
+		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("htmx-config = %v, want %v", got, want)
+	}
+}
+
+// Text from the Workspace is text on the page, whatever it holds.
+func TestWorkspaceTextIsEscaped(t *testing.T) {
+	root := filepath.Join(t.TempDir(), `<img src=x onerror=alert(1)>"'&`)
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	r := startIn(t, root)
+	cookie := r.signIn()
+	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
+	if strings.Contains(page, "<img") || !strings.Contains(page, "&lt;img src=x onerror=alert(1)&gt;") {
+		t.Error("the Workspace's path is drawn as markup")
 	}
 }
 
@@ -313,8 +520,8 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		res := r.send(http.MethodGet, target, func(q *http.Request) { q.AddCookie(cookie) })
 		return res.StatusCode, body(t, res)
 	}
-	if res := r.send(http.MethodGet, "/", func(q *http.Request) { q.AddCookie(cookie) }); res.Header.Get("Location") != "/leads" {
-		t.Errorf("/ goes to %q, want /leads", res.Header.Get("Location"))
+	if res := r.send(http.MethodGet, "/", func(q *http.Request) { q.AddCookie(cookie) }); res.Header.Get("Location") != r.base+"/leads" {
+		t.Errorf("/ goes to %q, want /leads under this run's path", res.Header.Get("Location"))
 	}
 	screens := []string{"Leads", "Drafts", "Pipeline", "Stats", "Profile", "Settings"}
 	for _, name := range screens {
@@ -326,12 +533,17 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 			t.Errorf("%s: the nav does not mark only this screen as current", name)
 		}
 		for _, other := range screens {
-			if !strings.Contains(page, `href="/`+strings.ToLower(other)+`"`) {
+			if !strings.Contains(page, `href="`+r.base+`/`+strings.ToLower(other)+`"`) {
 				t.Errorf("%s: the nav has no link to %s", name, other)
 			}
 		}
 		if strings.Contains(page, "//") {
 			t.Errorf("%s: the page names an address on another host", name)
+		}
+		for _, link := range regexp.MustCompile(`(?:href|src|hx-[a-z]+|data-events)="(/[^"]*)"`).FindAllStringSubmatch(page, -1) {
+			if !strings.HasPrefix(link[1], r.base+"/") {
+				t.Errorf("%s: %q is written by hand; build it with path", name, link[1])
+			}
 		}
 	}
 	if status, js := get("/static/htmx.min.js"); status != http.StatusOK || !strings.Contains(js, `version:"2.0.11"`) {
@@ -353,87 +565,207 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	}
 }
 
-// The command itself: a real listener, the printed link, the browser program and Ctrl+C.
-func TestServeCommand(t *testing.T) {
+// build compiles the command once for the tests that run it.
+func build(t *testing.T) string {
+	t.Helper()
 	binary := filepath.Join(t.TempDir(), "rolecall")
 	if out, err := exec.Command("go", "build", "-o", binary, "../../../cmd/rolecall").CombinedOutput(); err != nil {
 		t.Fatalf("build: %s %v", out, err)
 	}
-	for _, tc := range []struct {
-		name  string
-		args  []string
-		opens bool
-	}{
-		{"opens the browser", nil, true},
-		{"--no-open", []string{"--no-open"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bin, home := t.TempDir(), t.TempDir()
-			opened := filepath.Join(home, "opened")
-			for _, name := range []string{"xdg-open", "open", "wslview"} {
-				script := "#!/bin/sh\nprintf %s \"$1\" > '" + opened + ".part' && /bin/mv '" + opened + ".part' '" + opened + "'\n"
-				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
-					t.Fatal(err)
-				}
+	return binary
+}
+
+// serving is one running `rolecall serve`. openers is the folder that stands in for PATH,
+// so the test says what opening a browser does; temp is where private files go.
+type serving struct {
+	t      *testing.T
+	cmd    *exec.Cmd
+	link   string
+	stdout bytes.Buffer
+	read   chan struct{} // closed when all of stdout is in
+	temp   string
+}
+
+func serve(t *testing.T, binary, openers string, args ...string) *serving {
+	t.Helper()
+	return serveWithStderr(t, binary, openers, nil, args...)
+}
+
+func serveWithStderr(t *testing.T, binary, openers string, stderr *os.File, args ...string) *serving {
+	t.Helper()
+	s := &serving{t: t, read: make(chan struct{}), temp: t.TempDir()}
+	s.cmd = exec.Command(binary, append([]string{"serve", "--dir", fixture}, args...)...)
+	s.cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+openers, "TMPDIR="+s.temp)
+	if stderr != nil {
+		s.cmd.Stderr = stderr
+	}
+	stdout, err := s.cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.cmd.Process.Kill() })
+	lines := bufio.NewReader(stdout)
+	first, err := lines.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.stdout.WriteString(first)
+	go func() {
+		defer close(s.read)
+		_, _ = io.Copy(&s.stdout, lines)
+	}()
+	s.link = regexp.MustCompile(`http://127\.0\.0\.1:\d+/\w+/\?t=\w+`).FindString(first)
+	if s.link == "" {
+		t.Fatal("the first line has no link")
+	}
+	return s
+}
+
+// end stops the command with a signal, and fails unless it exits cleanly and leaves no
+// private file behind.
+func (s *serving) end(signal os.Signal) {
+	s.t.Helper()
+	if err := s.cmd.Process.Signal(signal); err != nil {
+		s.t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		<-s.read
+		done <- s.cmd.Wait()
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			s.t.Errorf("%v: %v, want a clean exit", signal, err)
+		}
+	case <-time.After(15 * time.Second):
+		s.t.Fatalf("still running 15 seconds after %v", signal)
+	}
+	if left, err := os.ReadDir(s.temp); err != nil || len(left) != 0 {
+		s.t.Errorf("%v left %v behind (%v)", signal, left, err)
+	}
+}
+
+// opener is a folder with a script under every name the command opens a browser with.
+func opener(t *testing.T, script string) string {
+	t.Helper()
+	folder := t.TempDir()
+	for _, name := range []string{"xdg-open", "open", "wslview"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return folder
+}
+
+// recorder is an opener that writes every argument it is given to the returned file.
+func recorder(t *testing.T) (folder, given string) {
+	t.Helper()
+	given = filepath.Join(t.TempDir(), "given")
+	return opener(t, "printf '%s\\n' \"$@\" > '"+given+".part' && /bin/mv '"+given+".part' '"+given+"'"), given
+}
+
+func waitForFile(t *testing.T, path string) string {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if content, err := os.ReadFile(path); err == nil {
+			return string(content)
+		}
+	}
+	t.Fatal("the browser was not opened within 10 seconds")
+	return ""
+}
+
+// status signs in with a link and gives the answer's status.
+func status(t *testing.T, link string) int {
+	t.Helper()
+	client := &http.Client{Timeout: 10 * time.Second}
+	res, err := client.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+const useTheLink = "open the link above yourself"
+
+// The command itself: a real listener, the printed link, the browser program and the
+// signals that stop it.
+func TestServeCommand(t *testing.T) {
+	binary := build(t)
+	t.Run("opens the browser", func(t *testing.T) {
+		openers, given := recorder(t)
+		s := serve(t, binary, openers)
+		argument := strings.TrimSuffix(waitForFile(t, given), "\n")
+		// Every user of the machine can read this, so it must hold no address.
+		if filepath.Dir(filepath.Dir(argument)) != s.temp || strings.Contains(argument, "\n") {
+			t.Fatal("the browser program was not given one private file alone")
+		}
+		own := readBrowserFile(t, argument)
+		if own.Host != parse(t, s.link).Host || own.String() == s.link {
+			t.Fatal("the file does not hold its own link to this server")
+		}
+		if got := status(t, s.link); got != http.StatusOK {
+			t.Errorf("printed link: status %d, want 200", got)
+		}
+		if got := status(t, own.String()); got != http.StatusOK {
+			t.Errorf("browser link: status %d, want 200", got)
+		}
+		if !gone(argument) {
+			t.Error("the file is still there after its link was used")
+		}
+		s.end(syscall.SIGINT)
+		if !strings.Contains(s.stdout.String(), useTheLink) {
+			t.Error("nothing says to use the link when the browser shows nothing")
+		}
+	})
+	// The file goes even if no browser ever used it.
+	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run("unused file, "+signal.String(), func(t *testing.T) {
+			openers, given := recorder(t)
+			s := serve(t, binary, openers)
+			if gone(strings.TrimSuffix(waitForFile(t, given), "\n")) {
+				t.Error("the file went before it was used")
 			}
-			cmd := exec.Command(binary, append([]string{"serve", "--dir", fixture}, tc.args...)...)
-			cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+bin)
-			stdout, err := cmd.StdoutPipe()
+			s.end(signal)
+		})
+	}
+	t.Run("--no-open", func(t *testing.T) {
+		openers, given := recorder(t)
+		s := serve(t, binary, openers, "--no-open")
+		if got := status(t, s.link); got != http.StatusOK {
+			t.Errorf("printed link: status %d, want 200", got)
+		}
+		s.end(syscall.SIGINT)
+		if !gone(given) || strings.Contains(s.stdout.String(), useTheLink) {
+			t.Error("--no-open opened a browser, or wrote about one")
+		}
+	})
+	// An error is copied into bug reports, so it holds no link.
+	for name, openers := range map[string]string{"no browser program": t.TempDir(), "browser program fails": opener(t, "echo \"$@\"; exit 3")} {
+		t.Run(name, func(t *testing.T) {
+			reported, report, err := os.Pipe()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			defer cmd.Process.Kill()
-			line, err := bufio.NewReader(stdout).ReadString('\n')
+			defer reported.Close()
+			s := serveWithStderr(t, binary, openers, report)
+			report.Close()
+			message, err := bufio.NewReader(reported).ReadString('\n')
 			if err != nil {
 				t.Fatal(err)
 			}
-			link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?t=\w+`).FindString(line)
-			if link == "" {
-				t.Fatal("the first line has no link")
+			if !strings.Contains(message, "Could not open a browser") || !strings.Contains(message, "link above") {
+				t.Errorf("stderr = %q, want it to point at the printed link", message)
 			}
-			client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-			get := func(u string) int {
-				res, err := client.Get(u)
-				if err != nil {
-					t.Fatal(err)
-				}
-				res.Body.Close()
-				return res.StatusCode
+			if strings.Contains(message, "http") || strings.Contains(message, "t=") || strings.Contains(message, parse(t, s.link).Query().Get("t")) {
+				t.Error("the error shows a link")
 			}
-			if got := get(link); got != http.StatusSeeOther {
-				t.Errorf("printed link: status %d, want 303", got)
-			}
-			if tc.opens {
-				var given []byte
-				for deadline := time.Now().Add(10 * time.Second); given == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-					given, _ = os.ReadFile(opened)
-				}
-				if parse(t, string(given)).Host != parse(t, link).Host || string(given) == link {
-					t.Fatal("the browser was not given its own link to this server")
-				}
-				if got := get(string(given)); got != http.StatusSeeOther {
-					t.Errorf("browser link: status %d, want 303", got)
-				}
-			}
-			if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
-				t.Fatal(err)
-			}
-			done := make(chan error, 1)
-			go func() { done <- cmd.Wait() }()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Errorf("Ctrl+C: %v, want a clean exit", err)
-				}
-			case <-time.After(15 * time.Second):
-				t.Fatal("still running 15 seconds after Ctrl+C")
-			}
-			if _, err := os.Stat(opened); !tc.opens && err == nil {
-				t.Error("--no-open opened a browser")
-			}
+			s.end(syscall.SIGINT)
 		})
 	}
 }

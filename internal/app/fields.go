@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
-	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -215,7 +214,7 @@ func fieldURLRule(orig string) func(string) error {
 		if s == "" || s == strings.TrimSpace(orig) {
 			return nil
 		}
-		if u, err := url.Parse(s); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		if store.WebURL(s) == nil {
 			return errors.New("URL must start with https://")
 		}
 		return nil
@@ -237,12 +236,18 @@ func fieldFirstTrackRule(s string) error {
 func fieldReachRule(s string) error {
 	s = strings.TrimSpace(s)
 	switch {
-	case s == "" || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://"):
+	case s == "" || isReachLink(s):
 		return nil
 	case strings.Contains(s, "@"):
 		return ValidEmail(s)
 	}
 	return errors.New("Use an email address or a link starting https://")
+}
+
+// isReachLink reports that a Person's address is a link rather than an email: what the
+// field accepts as one and what saving it files as one.
+func isReachLink(s string) bool {
+	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
 }
 
 // errFieldEmail is the one wording every email field refuses an address with.
@@ -419,7 +424,7 @@ func (v FormAnswers) contactChanges(saved []store.Contact) *[]store.Contact {
 	c.Name, c.Role = v.ContactName, v.ContactRole
 	if v.ContactReach != c.Reach() {
 		c.Email, c.URL = "", ""
-		if strings.HasPrefix(v.ContactReach, "http") {
+		if isReachLink(v.ContactReach) {
 			c.URL = v.ContactReach
 		} else {
 			c.Email = v.ContactReach

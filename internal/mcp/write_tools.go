@@ -16,6 +16,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // writer is the write half of the tool table (docs/mcp.md). permissions.go says what each
@@ -272,7 +273,7 @@ func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why st
 // says against it (a blocker, a close date gone by) is a warning too: neither script
 // refuses on those, and the Owner decides.
 func (w *writer) ruleFindings(keys map[string]string, jd string, now time.Time) (broken, warnings []string, err error) {
-	findings, err := w.store.CheckCapture(compileBlockers, keys, jd, now)
+	findings, err := w.store.CheckCapture(sweep.CompileBlockers, keys, jd, now)
 	if err != nil {
 		return nil, nil, err
 	}

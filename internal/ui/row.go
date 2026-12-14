@@ -283,7 +283,7 @@ func (m model) metaDates(p pal, a store.Application, st func(color.Color) lipglo
 		if schedule.AppliedDate(a) != nil {
 			out = append(out, when(schedule.AppliedDate(a), "applied "))
 		}
-		if schedule.LastChange(a) != nil && schedule.LastChange(a).At != entryAt(schedule.AppliedDate(a)) {
+		if schedule.LastChange(a) != nil && schedule.LastChange(a).At != app.EntryAt(schedule.AppliedDate(a)) {
 			out = append(out, when(schedule.LastChange(a), strings.ToLower(schedule.LastChange(a).Status)+" "))
 		}
 	}
@@ -298,11 +298,4 @@ func (m model) agoEntry(e *store.StatusEntry) string {
 		r = "~" + r
 	}
 	return r
-}
-
-func entryAt(e *store.StatusEntry) string {
-	if e == nil {
-		return ""
-	}
-	return e.At
 }

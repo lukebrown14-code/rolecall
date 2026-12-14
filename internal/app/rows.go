@@ -1,6 +1,7 @@
 // Package app is what Rolecall's front ends share above the Workspace: the list rows,
-// their views, filters and order, and what their dates say. It imports nothing of the
-// terminal and writes nothing.
+// their views, filters and order, what their dates say, the forms' fields and the actions
+// taken on them, such as a move and its undo. It imports nothing of the terminal, and it
+// changes Applications only through store.
 package app
 
 import (
@@ -135,9 +136,9 @@ func listed(a store.Application, s Screen, v View, env Env) bool {
 // close date, or the day a Lead's ad passes max_posting_age_days, whichever is sooner),
 // soonest first and no deadline last, then by Fit, best first, then by posting date,
 // newest first; those whose deadline has passed follow the rest. SortNewest orders Leads
-// by when they were added instead. Applied and Interviewing put Follow-ups due first,
-// most overdue first, then the rest by Applied date, newest first. Dismissed, Filtered
-// and Closed go by their last change, newest first.
+// by when they were added instead. Applied, Interviewing, Offer and Closed go by Applied
+// date, newest first, except that Applied and Interviewing put Follow-ups due first,
+// most overdue first. Dismissed and Filtered go by their last change, newest first.
 func SortRows(rows []store.Application, v View, s Sort, env Env) {
 	switch {
 	case v == ViewLeads && s == SortNewest:
@@ -148,10 +149,10 @@ func SortRows(rows []store.Application, v View, s Sort, env Env) {
 		expiredLast(rows, env)
 		return
 	case v == ViewDismissed || v == ViewFiltered:
-		sortByDate(rows, func(a store.Application) string { return entryAt(schedule.LastChange(a)) })
+		sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.LastChange(a)) })
 		return
 	}
-	sortByDate(rows, func(a store.Application) string { return entryAt(schedule.AppliedDate(a)) })
+	sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.AppliedDate(a)) })
 	if (v != ViewApplied && v != ViewInterviewing) || env.FollowUpDays <= 0 {
 		return
 	}
@@ -189,7 +190,8 @@ func added(a store.Application) string {
 	return log[0].At
 }
 
-func entryAt(e *store.StatusEntry) string {
+// EntryAt is a Status entry's date, "" when there is no entry.
+func EntryAt(e *store.StatusEntry) string {
 	if e == nil {
 		return ""
 	}

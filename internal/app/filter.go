@@ -94,39 +94,42 @@ type Match struct {
 
 // Elsewhere is where else than q's view the filters have matches (the Elsewhere func).
 func (x *Index) Elsewhere(q Query) []Match {
-	return Elsewhere(q.Screen, q.View, func(s Screen, v View) int {
+	return Elsewhere(q.Screen, q.View, func(s Screen, v View) []store.Application {
 		at := q
 		at.Screen, at.View = s, v
-		return x.Count(at)
+		return x.list(at) // never All, and the order does not matter
 	})
 }
 
 // Elsewhere is where else than one view there are matches: each other view of its screen
 // on its own, and each other screen as a whole, pointing at its first view with matches.
-// It is in screen order, so the first is where a jump goes. count is a view's size under
+// A screen's count has each Application once, though Drafts and Deadlines can both list it.
+// It is in screen order, so the first is where a jump goes. rows is a view's list under
 // the filters; a front end that keeps its rows passes theirs.
-func Elsewhere(here Screen, view View, count func(Screen, View) int) []Match {
+func Elsewhere(here Screen, view View, rows func(Screen, View) []store.Application) []Match {
 	var out []Match
 	for _, s := range Screens() {
-		n, first := 0, View("")
+		whole, first := map[string]bool{}, View("") // the folders found on another screen
 		for _, v := range Views(s) {
 			if v == ViewAll || (s == here && (view == ViewAll || v == view)) {
 				continue // All is the sum of the others
 			}
-			c := count(s, v)
+			found := rows(s, v)
 			switch {
-			case c == 0:
+			case len(found) == 0:
 			case s == here:
-				out = append(out, Match{Screen: s, View: v, Label: string(v), Count: c})
+				out = append(out, Match{Screen: s, View: v, Label: string(v), Count: len(found)})
 			default:
-				n += c
+				for _, a := range found {
+					whole[a.Folder] = true
+				}
 				if first == "" {
 					first = v
 				}
 			}
 		}
-		if n > 0 {
-			out = append(out, Match{Screen: s, View: first, Label: string(s), Count: n})
+		if len(whole) > 0 {
+			out = append(out, Match{Screen: s, View: first, Label: string(s), Count: len(whole)})
 		}
 	}
 	return out

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -400,8 +399,7 @@ func WSLDesktopCommand(path string, hasWslview, hasXdgOpen bool) Command {
 // WebLink is the Application's ad URL when it is an http or https link.
 func WebLink(a store.Application) (string, bool) {
 	raw := strings.TrimSpace(a.URL)
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if store.WebURL(raw) == nil {
 		return "", false
 	}
 	return raw, true

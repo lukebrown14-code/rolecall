@@ -9,7 +9,11 @@
 
    Both are also re-fetched on a full refresh: the server sends one when a page connects or
    reconnects, when a page has fallen behind, and when the shell's Rescan is pressed. The
-   events name Application ids (paths under jobs/) only, never file contents. */
+   events name Application ids (paths under jobs/) only, never file contents.
+
+   The stream is open only while the tab is showing. A browser allows about six connections
+   to one server and a stream holds one, so streams in hidden tabs would leave none for any
+   tab to load a page. A tab that shows again reconnects, and so is sent a full refresh. */
 (function () {
   "use strict";
 
@@ -18,7 +22,8 @@
   }
 
   var REFRESH = "rolecall:refresh";
-  var source = new EventSource("/events");
+  var address = document.currentScript.getAttribute("data-events");
+  var source = null;
 
   function triggerAll(elements) {
     elements.forEach(function (element) {
@@ -30,7 +35,7 @@
     return Array.prototype.slice.call(document.querySelectorAll(selector));
   }
 
-  source.addEventListener("changed", function (message) {
+  function onChanged(message) {
     var ids;
     try {
       ids = JSON.parse(message.data).applications || [];
@@ -47,9 +52,23 @@
       }
     });
     triggerAll(optedIn("[data-rolecall-apps]"));
-  });
+  }
 
-  source.addEventListener("refresh", function () {
+  function onRefresh() {
     triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps]"));
-  });
+  }
+
+  function followVisibility() {
+    if (document.hidden && source) {
+      source.close();
+      source = null;
+    } else if (!document.hidden && !source) {
+      source = new EventSource(address);
+      source.addEventListener("changed", onChanged);
+      source.addEventListener("refresh", onRefresh);
+    }
+  }
+
+  document.addEventListener("visibilitychange", followVisibility);
+  followVisibility();
 })();

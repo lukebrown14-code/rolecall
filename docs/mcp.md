@@ -46,7 +46,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005).
 - **Size.** A Markdown argument over 1 MiB is `invalid`.
-- **Parallel calls.** Tools that write take turns. A build takes its turn to read its inputs and
+- **Parallel calls.** Tools that change an Application take turns. A build takes its turn to read its inputs and
   again to publish, so other writes go on while pandoc and typst run. If an input changed in
   between (a Document, `jd.md`, `meta.yml` with its Status, the Profile, `workspace.json` or a
   Workspace Template), by any program, the build publishes nothing and returns `refused`, naming
@@ -71,8 +71,8 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | |
-| `run_sweep` | `track?`, `source?`, `all_locations?` | candidates: title, company, url, track, signals, rule verdict | also writes `jobs/sweep-candidates.md` for the front ends |
+| `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
@@ -145,4 +145,3 @@ the tool, and a script is deleted once no skill calls it.
 ## Open questions
 
 - Should skills also be served as MCP prompts, so clients without Agent Skills get them?
-- Does `run_sweep` return all candidates, or page them for large Sweeps?

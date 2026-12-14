@@ -6,10 +6,10 @@
 <title>{{.Screen.Name}} - Rolecall</title>
 {{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup. */}}
 <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/htmx.min.js" defer></script>
+<link rel="stylesheet" href="{{path "/static/app.css"}}">
+<script src="{{path "/static/htmx.min.js"}}" defer></script>
 {{- /* Live refresh: our own EventSource client, since htmx 2 has no SSE support. */}}
-<script src="/static/events.js" defer></script>
+<script src="{{path "/static/events.js"}}" data-events="{{path "/events"}}" defer></script>
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -18,12 +18,12 @@
 <nav aria-label="Screens">
 <ul class="screen-nav">
 {{- range .Nav}}
-<li><a href="{{.Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}</a></li>
+<li><a href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}</a></li>
 {{- end}}
 </ul>
 </nav>
 {{- /* Rescan: re-read the Workspace, as the TUI's r does. htmx sends the page's token. */}}
-<button type="button" class="rescan" hx-post="/rescan" hx-swap="none">Rescan</button>
+<button type="button" class="rescan" hx-post="{{path "/rescan"}}" hx-swap="none">Rescan</button>
 </header>
 <main id="main" tabindex="-1">
 <h1>{{.Screen.Name}}</h1>

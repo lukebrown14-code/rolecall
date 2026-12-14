@@ -126,6 +126,23 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 	}
 }
 
+// A Track that workspace.json no longer lists stays the chosen one, so saving an untouched
+// form does not move the Application off it.
+func TestEditKeepsATrackThatIsNotListed(t *testing.T) {
+	listed := []string{"SWE", "Platform"}
+	a := store.Application{Track: "Legacy", Status: store.StatusLead}
+	f := fieldByKey(t, app.EditFields(a, listed, fieldClock), app.KeyTrack)
+	if got := fieldValues(f.Choices); f.Value != "Legacy" || !reflect.DeepEqual(got, []string{"SWE", "Platform", "Legacy"}) {
+		t.Errorf("Track %q of %q", f.Value, got)
+	}
+	if err := f.Check(f.Value); err != nil {
+		t.Errorf("the saved Track is refused: %v", err)
+	}
+	if !reflect.DeepEqual(listed, []string{"SWE", "Platform"}) {
+		t.Errorf("the caller's Tracks changed: %q", listed)
+	}
+}
+
 func TestEditProblemSpansFields(t *testing.T) {
 	for name, tc := range map[string]struct {
 		in    app.FormAnswers
@@ -274,6 +291,8 @@ func TestANewContactAddressIsAnEmailOrALink(t *testing.T) {
 	for typed, want := range map[string]store.Contact{
 		"sam@example.test":            {Email: "sam@example.test"},
 		"https://example.test/in/sam": {URL: "https://example.test/in/sam"},
+		"http://example.test/in/sam":  {URL: "http://example.test/in/sam"},
+		"httpteam@example.test":       {Email: "httpteam@example.test"},
 	} {
 		p := app.FormAnswers{ContactReach: typed, ResumeOnly: "false"}.Changes(a)
 		if p.Contacts == nil || !reflect.DeepEqual(*p.Contacts, []store.Contact{want}) {

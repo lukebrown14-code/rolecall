@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +173,24 @@ func TestCaptureStopsOnTimeoutAndCancel(t *testing.T) {
 	}
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("took %s: the program was waited for", took)
+	}
+}
+
+// Run keeps none of what a program prints: one that never stops printing, such as a
+// browser logging to its terminal, must not fill rolecall's memory.
+func TestRunDiscardsOutput(t *testing.T) {
+	const limit = 1 << 20
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	status, err := process.Run("sh", "-c", "head -c 33554432 /dev/zero; head -c 33554432 /dev/zero >&2; exit 3")
+	runtime.ReadMemStats(&after)
+	if err != nil || status != 3 {
+		t.Fatalf("Run = %d, %v; want 3 and no error", status, err)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > limit {
+		t.Errorf("64 MB of output cost %d bytes of memory, want under %d", used, limit)
+	}
+	if _, err := process.Run(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("a program that does not exist gave no error")
 	}
 }
