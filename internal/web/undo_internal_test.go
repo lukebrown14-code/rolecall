@@ -22,13 +22,13 @@ func TestUndoHolderRefusesAStaleButton(t *testing.T) {
 	ran := 0
 	first := h.record("first", func() error { ran++; return nil })
 	second := h.record("second", func() error { ran++; return nil })
-	if _, err := h.run(undoN(first)); !errors.Is(err, errStaleUndo) {
+	if _, _, err := h.run(undoN(first)); !errors.Is(err, errStaleUndo) {
 		t.Fatalf("the stale button ran: %v", err)
 	}
 	if ran != 0 {
 		t.Fatal("the stale button changed something")
 	}
-	if label, err := h.run(undoN(second)); err != nil || label != "second" {
+	if label, _, err := h.run(undoN(second)); err != nil || label != "second" {
 		t.Fatalf("the last button = %q, %v", label, err)
 	}
 	if ran != 1 || h.current() != nil {
@@ -40,7 +40,7 @@ func TestUndoHolderRefusesAStaleButton(t *testing.T) {
 func TestUndoHolderKeepsAFailedUndo(t *testing.T) {
 	h := newUndoHolder(func(p string) string { return p })
 	action := h.record("change", func() error { return errors.New("no") })
-	if _, err := h.run(undoN(action)); err == nil {
+	if _, _, err := h.run(undoN(action)); err == nil {
 		t.Fatal("a failed undo reported success")
 	}
 	if h.current() == nil {
@@ -58,7 +58,7 @@ func TestUndoHolderIsSafeConcurrently(t *testing.T) {
 			defer wg.Done()
 			action := h.record("change", func() error { return nil })
 			h.current()
-			_, _ = h.run(undoN(action))
+			_, _, _ = h.run(undoN(action))
 		}()
 	}
 	wg.Wait()

@@ -94,8 +94,8 @@ func bulkPicks(page string) (out []string) {
 
 var seenField = regexp.MustCompile(`name="seen" value="([^"]*)"`)
 
-// bulkSeen is the Statuses the dialog was showing, as it carries them back.
-func bulkSeen(t *testing.T, page string) string {
+// seenIn is the Statuses a Move dialog, for one or several, was showing, as it carries them back.
+func seenIn(t *testing.T, page string) string {
 	t.Helper()
 	m := seenField.FindStringSubmatch(page)
 	if m == nil {
@@ -155,7 +155,7 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 		t.Errorf("the dialog holds %v", got)
 	}
 
-	answer := s.movedTo("/leads", "Dismissed", bulkSeen(t, page), "SWE/acme", "SWE/globex")
+	answer := s.movedTo("/leads", "Dismissed", seenIn(t, page), "SWE/acme", "SWE/globex")
 	says(t, answer, "Moved 2 applications to Dismissed", "Undo last change",
 		`id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`)
 	if got := lastStatus(t, root, "SWE/acme"); got != "Dismissed" {
@@ -217,7 +217,7 @@ func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
 	s := startLists(t, root)
 
 	page := s.get("/bulk/move?pick=SWE%2Facme&pick=SWE%2Fglobex", "")
-	seen := bulkSeen(t, page)
+	seen := seenIn(t, page)
 
 	// Another tab moves one on while this dialog is open.
 	writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), "schema: 1\n"+bulkMeta("Applied", "Acme"))
@@ -239,7 +239,7 @@ func TestBulkNotReadyIsRefusedThenForced(t *testing.T) {
 	s := startLists(t, root)
 
 	page := s.get("/bulk/move?pick=SWE%2Fdraft&pick=SWE%2Fother", "")
-	seen := bulkSeen(t, page)
+	seen := seenIn(t, page)
 	answer := s.movedTo("/drafts", "Applied", seen, "SWE/draft", "SWE/other")
 	says(t, answer, "Documents are not Ready", `name="force"`, "autofocus", "Tick the box")
 	silent(t, answer, "Moved 2")
@@ -382,7 +382,7 @@ func TestAFileChangeAndAMoveKeepTheUndoHonest(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			s.raw(token[1], "/leads", "/move", "application/x-www-form-urlencoded",
-				strings.NewReader(url.Values{"app": {id}, "to": {"Draft"}}.Encode()))
+				strings.NewReader(url.Values{"app": {id}, "to": {"Draft"}, "seen": {url.Values{id: {"Lead"}}.Encode()}}.Encode()))
 		}()
 		wg.Wait()
 

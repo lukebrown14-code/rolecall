@@ -1332,6 +1332,17 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--selection);
 }
 
+/* Where a moved record went: a link in the message, in the message's own colour. */
+.feedback-box a {
+  color: inherit;
+  font-weight: 500;
+}
+
+.feedback-box a:focus-visible {
+  outline-color: var(--paper);
+  outline-offset: 2px;
+}
+
 @keyframes feedback-leave {
   to {
     visibility: hidden;

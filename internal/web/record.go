@@ -22,12 +22,18 @@ type timing struct {
 	Day string
 }
 
+// paneNotice says that the chosen Application left the list, and where it is now.
+type paneNotice struct {
+	Text  string
+	Where *link
+}
+
 // recordView is the record pane: what it shows of the chosen Application, or why it shows
 // none. The reading tabs and the side rail plug into the "record-main" and "record-rail"
 // blocks of templates/record.html, which draw from App.
 type recordView struct {
-	URL    string // the address of what the page shows, for the location bar
-	Notice string // why the pane changed under the Owner
+	URL    string      // the address of what the page shows, for the location bar
+	Notice *paneNotice // why the pane changed under the Owner
 	Empty  *emptyState
 	// Broken is set instead of the rest for a meta.yml that cannot be read.
 	Broken *errorState

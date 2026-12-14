@@ -20,6 +20,9 @@ type undoHolder struct {
 	seq    uint64
 	action *undoAction
 	undo   undoFunc
+	// about is the Application id the last change moved, so its Undo can say where it went,
+	// or "" for any other change.
+	about string
 	// path builds an address under this run's random path, as app.path does.
 	path func(string) string
 }
@@ -47,19 +50,27 @@ func (h *undoHolder) record(label string, undo func() error) *undoAction {
 // they were made, which is the order a Session stacked them in. write returns a nil undo
 // when it wrote nothing; the last change then stays. write must not use the holder.
 func (h *undoHolder) change(write func() (label string, undo undoFunc)) *undoAction {
+	return h.changeOf("", write)
+}
+
+// changeOf is change for a change that moves the Application id, so its Undo can say where
+// the Application went.
+func (h *undoHolder) changeOf(id string, write func() (label string, undo undoFunc)) *undoAction {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	label, undo := write()
 	if undo == nil {
 		return nil
 	}
-	return h.hold(label, undo)
+	action := h.hold(label, undo)
+	h.about = id
+	return action
 }
 
 // hold takes the slot for a new change. The lock is held.
 func (h *undoHolder) hold(label string, undo undoFunc) *undoAction {
 	h.seq++
-	h.undo = undo
+	h.undo, h.about = undo, ""
 	h.action = &undoAction{Label: label, Href: h.path("/undo") + "?n=" + strconv.FormatUint(h.seq, 10)}
 	return h.action
 }
@@ -72,26 +83,27 @@ func (h *undoHolder) current() *undoAction {
 	return h.action
 }
 
-// run undoes the change n names and returns its label. A stale n undoes nothing; a failed
-// undo keeps the change available so it can be tried again, unless it is a lostUndo.
-func (h *undoHolder) run(n uint64) (string, error) {
+// run undoes the change n names and returns its label, and the Application it moved ("" for
+// another kind). A stale n undoes nothing; a failed undo keeps the change available so it can
+// be tried again, unless it is a lostUndo.
+func (h *undoHolder) run(n uint64) (label, about string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.action == nil || n != h.seq {
-		return "", errStaleUndo
+		return "", "", errStaleUndo
 	}
-	action, undo := h.action, h.undo
+	action, undo, about := h.action, h.undo, h.about
 	note, err := undo()
 	if err != nil {
 		var lost lostUndo
 		if errors.As(err, &lost) {
-			h.action, h.undo = nil, nil
+			h.action, h.undo, h.about = nil, nil, ""
 		}
-		return action.Label, err
+		return action.Label, about, err
 	}
-	h.action, h.undo = nil, nil
+	h.action, h.undo, h.about = nil, nil, ""
 	if note != "" {
-		return action.Label + " · " + note, nil
+		return action.Label + " · " + note, about, nil
 	}
-	return action.Label, nil
+	return action.Label, about, nil
 }

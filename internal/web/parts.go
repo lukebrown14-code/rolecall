@@ -134,6 +134,12 @@ type undoAction struct{ Label, Href string }
 type feedback struct {
 	Message string
 	Undo    *undoAction // nil when the change cannot be undone
+	// Where is the screen and view a changed Application went to, when the change took it
+	// out of the list the Owner is on.
+	Where *link
+	// moved is the Application a change moved, so answerChange can tell whether it left
+	// the list and fill Where.
+	moved string
 }
 
 // emptyState is a screen or pane with nothing to show. Primary is the one action the

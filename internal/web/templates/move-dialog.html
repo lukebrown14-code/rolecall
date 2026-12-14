@@ -17,6 +17,7 @@
 {{- if .CanDismiss}}
 <form class="row-action" hx-post="{{path "/move/dismiss"}}" hx-swap="none" hx-disabled-elt="find button">
 <input type="hidden" name="app" value="{{.ID}}">
+<input type="hidden" name="seen" value="{{.Seen}}">
 <button type="submit" id="record-dismiss">Dismiss</button>
 </form>
 {{- end}}
@@ -29,6 +30,8 @@
 <form class="move-form" hx-post="{{path "/move"}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
 {{- template "dialog-head" .Title}}
 <input type="hidden" name="app" value="{{.App}}">
+<input type="hidden" name="seen" value="{{.Seen}}">
+<input type="hidden" name="close_reason_seen" value="{{.ReasonSeen}}">
 <p class="muted">Currently {{.Current}}</p>
 {{- template "move-targets" .}}
 {{- range .Carried}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}

@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -116,10 +117,24 @@ func (m *mover) postFrom(on, target string, values url.Values) string {
 	return string(b)
 }
 
-// move posts the Move dialog's form for slug, with extra fields as name, value pairs.
+// move posts the Move dialog's form for slug, as the dialog drawn now sends it, with extra
+// fields as name, value pairs.
 func (m *mover) move(slug, to string, extra ...string) string {
 	m.t.Helper()
-	return m.post("/move", form(slug, append([]string{"to", to}, extra...)...))
+	return m.post("/move", m.shown(slug, append([]string{"to", to}, extra...)...))
+}
+
+// shown is the form for slug with the Status its Move dialog shows now, as the dialog and the
+// Dismiss button carry it, then extra fields as name, value pairs.
+func (m *mover) shown(slug string, extra ...string) url.Values {
+	m.t.Helper()
+	return form(slug, append([]string{"seen", seenIn(m.t, m.get("/move?app=SWE%2F"+slug))}, extra...)...)
+}
+
+// dismiss presses slug's Dismiss button on the page at on, "" for none.
+func (m *mover) dismiss(on, slug string) string {
+	m.t.Helper()
+	return m.postFrom(on, "/move/dismiss", m.shown(slug))
 }
 
 func form(slug string, extra ...string) url.Values {
@@ -280,7 +295,7 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 		t.Fatal("a refused move froze sent/")
 	}
 
-	page = m.postFrom("/drafts?app=SWE%2Fdraft", "/move", form("draft", "to", "Applied", "application_id", "REQ-42", "force", "1"))
+	page = m.postFrom("/drafts?app=SWE%2Fdraft", "/move", m.shown("draft", "to", "Applied", "application_id", "REQ-42", "force", "1"))
 	says(t, page, "Acme · Moved to Applied", "Undo last change", `id="row-list"`)
 	m.wantHistory("draft", "Lead", "Draft", "Applied")
 	manifest, err := os.ReadFile(filepath.Join(m.folder("draft"), "sent", "manifest.yml"))
@@ -340,7 +355,7 @@ func TestMoveRefusals(t *testing.T) {
 	applied := m.meta("applied")
 
 	says(t, m.move("applied", "Dismissed"), "Only Leads and Drafts can be dismissed")
-	says(t, m.post("/move/dismiss", form("applied")), "Not dismissed · only Leads and Drafts can be dismissed")
+	says(t, m.dismiss("", "applied"), "Not dismissed · only Leads and Drafts can be dismissed")
 	says(t, m.move("applied", "Archived"), "can’t move to that Status")
 	says(t, m.move("applied", "Applied"), "Already Applied")
 	says(t, m.post("/move/followed-up", form("lead")), "Follow-up not recorded · only Applied and Interviewing")
@@ -357,11 +372,12 @@ func TestMoveRefusals(t *testing.T) {
 	if err := os.RemoveAll(m.folder("gone")); err != nil {
 		t.Fatal(err)
 	}
-	says(t, m.post("/move/dismiss", form("gone")), "Nothing was changed")
+	says(t, m.post("/move/dismiss", form("gone", "seen", "SWE%2Fgone=Lead")), "Nothing was changed")
 
 	// A meta.yml that cannot be read is named, never quoted.
+	values := m.shown("broken", "to", "Applied")
 	put(t, filepath.Join(m.folder("broken"), "meta.yml"), "schema: 1\nstatus_log: SECRET\n  - nonsense\n")
-	page := m.move("broken", "Applied")
+	page := m.post("/move", values)
 	says(t, page, "can’t read jobs/SWE/broken/meta.yml")
 	silent(t, page, "SECRET", "nonsense")
 }
@@ -390,14 +406,171 @@ func TestMoveNeedsThePageToken(t *testing.T) {
 	}
 }
 
-func TestMoveStillHappensWhenTheStatusChangedUnderTheDialog(t *testing.T) {
-	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead"})
-	m.get("/move?app=SWE%2Flead&to=Draft")
-	put(t, filepath.Join(m.folder("lead"), "meta.yml"), m.meta("lead")+"  - {status: Interviewing, at: 2026-10-03T00:00:00Z}\n")
-	says(t, m.move("lead", "Draft"), "Moved to Draft")
-	if h := m.history("lead"); h[len(h)-1] != "Draft" {
-		t.Errorf("status_log ends %v, want Draft", h)
+// elsewhere is another program appending status to slug's status_log while a dialog is open.
+func (m *mover) elsewhere(slug, status string) {
+	m.t.Helper()
+	put(m.t, filepath.Join(m.folder(slug), "meta.yml"), m.meta(slug)+"  - {status: "+status+", at: 2026-10-03T00:00:00Z}\n")
+}
+
+// The Move dialog carries the Status it showed, and a move of one changed since is refused
+// as a bulk move's is: nothing is written over the other program's move.
+func TestAStaleMoveIsRefused(t *testing.T) {
+	m := moveStart(t,
+		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
+		moveRecord{slug: "same", company: "Globex", status: "Lead"},
+		moveRecord{slug: "sent", company: "Initech", status: "Lead"})
+
+	dialog := m.shown("lead", "to", "Draft")
+	m.elsewhere("lead", "Applied")
+	changed := m.meta("lead")
+	page := m.postFrom("/leads?app=SWE%2Flead", "/move", dialog)
+	says(t, page, "Not moved · changed to Applied elsewhere · Acme", `id="row-list"`)
+	silent(t, page, "Moved to", "Undo last change<small>")
+	if m.meta("lead") != changed {
+		t.Errorf("a stale move wrote meta.yml:\n%s", m.meta("lead"))
 	}
+
+	// Moved elsewhere to where the dialog would have put it: already there.
+	dialog = m.shown("same", "to", "Draft")
+	m.elsewhere("same", "Draft")
+	says(t, m.post("/move", dialog), "Globex · Already Draft. Nothing more was written.")
+	m.wantHistory("same", "Lead", "Draft")
+
+	// A target the new Status does not take is still named as a change made elsewhere.
+	dialog = m.shown("sent", "to", "Dismissed")
+	m.elsewhere("sent", "Applied")
+	says(t, m.post("/move", dialog), "Not moved · changed to Applied elsewhere · Initech")
+	m.wantHistory("sent", "Lead", "Applied")
+
+	// A form that does not say what it showed moves nothing.
+	says(t, m.post("/move", form("lead", "to", "Offer")), "Nothing was changed · that form is out of date")
+	m.wantHistory("lead", "Lead", "Applied")
+
+	// Drawn again, the dialog shows where it is now and moves from there.
+	says(t, m.get("/move?app=SWE%2Flead"), "Currently Applied")
+	says(t, m.move("lead", "Interviewing"), "Acme · Moved to Interviewing")
+	m.wantHistory("lead", "Lead", "Applied", "Interviewing")
+}
+
+// Dismiss carries the Status the record showed: a Lead made a Draft elsewhere could still be
+// dismissed, but not by a button drawn for the Lead.
+func TestAStaleDismissIsRefused(t *testing.T) {
+	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead"})
+
+	actions := between(t, m.get("/leads?app=SWE%2Flead"), `<div class="lede-actions">`, `data-focus-record`)
+	seen := seenIn(t, actions)
+	if seen != "SWE%2Flead=Lead" {
+		t.Fatalf("the Dismiss button carries %q, want the Lead it shows", seen)
+	}
+	m.elsewhere("lead", "Draft")
+	changed := m.meta("lead")
+	page := m.postFrom("/leads?app=SWE%2Flead", "/move/dismiss", form("lead", "seen", seen))
+	says(t, page, "Not dismissed · changed to Draft elsewhere · Acme")
+	silent(t, page, "· Dismissed", "Undo last change<small>")
+	if m.meta("lead") != changed {
+		t.Errorf("a stale Dismiss wrote meta.yml:\n%s", m.meta("lead"))
+	}
+	says(t, m.post("/move/dismiss", form("lead")), "Nothing was changed · that form is out of date")
+	m.wantHistory("lead", "Lead", "Draft")
+
+	// Drawn again, it dismisses the Draft.
+	says(t, m.dismiss("", "lead"), "Acme · Dismissed")
+	m.wantHistory("lead", "Lead", "Draft", "Dismissed")
+}
+
+// meta.yml changed under an open dialog while its Status stayed: the move goes ahead from
+// what is there now, keeping the other program's change, and a close reason the Owner left as
+// the dialog showed it is not written over the newer one.
+func TestAMoveKeepsWhatChangedInMetaYml(t *testing.T) {
+	m := moveStart(t,
+		moveRecord{slug: "kept", company: "Acme", status: "Rejected", lines: []string{"close_reason: salary"}},
+		moveRecord{slug: "typed", company: "Globex", status: "Rejected", lines: []string{"close_reason: salary"}},
+		moveRecord{slug: "titled", company: "Initech", status: "Lead"})
+	edit := func(slug, old, new string) {
+		put(t, filepath.Join(m.folder(slug), "meta.yml"), strings.Replace(m.meta(slug), old, new, 1))
+	}
+
+	dialog := m.shown("kept", "to", "Withdrawn")
+	says(t, m.get("/move?app=SWE%2Fkept&to=Withdrawn"), `name="close_reason" value="salary"`, `name="close_reason_seen" value="salary"`)
+	dialog.Set("close_reason", "salary") // left as the dialog showed it
+	dialog.Set("close_reason_seen", "salary")
+	edit("kept", "close_reason: salary", "close_reason: role-closed")
+	says(t, m.post("/move", dialog), "Acme · Moved to Withdrawn")
+	m.wantHistory("kept", "Lead", "Rejected", "Withdrawn")
+	says(t, m.meta("kept"), "close_reason: role-closed")
+
+	// A reason the Owner typed is theirs, and is written.
+	dialog = m.shown("typed", "to", "Withdrawn", "close_reason", "after-interview", "close_reason_seen", "salary")
+	edit("typed", "close_reason: salary", "close_reason: role-closed")
+	says(t, m.post("/move", dialog), "Globex · Moved to Withdrawn")
+	says(t, m.meta("typed"), `close_reason: "after-interview"`)
+
+	// Another key changed: the move appends, and keeps it.
+	dialog = m.shown("titled", "to", "Draft")
+	edit("titled", "title: Engineer", "title: Principal Engineer")
+	says(t, m.post("/move", dialog), "Initech · Moved to Draft")
+	m.wantHistory("titled", "Lead", "Draft")
+	says(t, m.meta("titled"), "title: Principal Engineer")
+}
+
+// A refused stale move takes no Undo slot: the change before it can still be undone.
+func TestUndoAfterAStaleRefusal(t *testing.T) {
+	m := moveStart(t,
+		moveRecord{slug: "one", company: "Acme", status: "Lead"},
+		moveRecord{slug: "two", company: "Globex", status: "Lead"})
+	page := m.dismiss("", "one")
+	dialog := m.shown("two", "to", "Draft")
+	m.elsewhere("two", "Applied")
+	says(t, m.post("/move", dialog), "Not moved · changed to Applied elsewhere · Globex")
+	says(t, m.get("/stats"), "Undo last change<small>Acme · Dismissed")
+	says(t, m.undo(page), "Undone · Acme · Dismissed")
+	m.wantHistory("one", "Lead", "Dismissed", "Lead")
+	m.wantHistory("two", "Lead", "Applied")
+}
+
+var nowIn = regexp.MustCompile(`now in <a href="/[^"]*?(/[a-z]+)\?([^"]*)">([^<]*)</a>`)
+
+// where is the screen address, its query and the words of a "now in" link, or nil.
+func where(page string) []string {
+	if found := nowIn.FindStringSubmatch(page); found != nil {
+		return []string{found[1], html.UnescapeString(found[2]), found[3]}
+	}
+	return nil
+}
+
+// A move or Undo that takes the record out of the list on screen says where it went and
+// links to it there; one that leaves it in the list does not.
+func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
+	m := moveStart(t,
+		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
+		moveRecord{slug: "draft", company: "Globex", status: "Draft", files: readyFiles},
+		moveRecord{slug: "found", company: "Initech", status: "Lead"})
+	want := func(page string, place ...string) {
+		t.Helper()
+		if got := where(page); !slices.Equal(got, place) {
+			t.Errorf("the answer says it went to %q, want %q", got, place)
+		}
+	}
+
+	page := m.dismiss("/leads?app=SWE%2Flead", "lead")
+	says(t, page, "Acme · Dismissed")
+	want(page, "/leads", "app=SWE%2Flead&view=dismissed", "Leads › Dismissed")
+
+	// Undone from where it went, it leaves that view again.
+	undo := m.postFrom("/leads?view=dismissed&app=SWE%2Flead", "/undo?n="+undoSeq(t, page), nil)
+	says(t, undo, "Undone · Acme · Dismissed")
+	want(undo, "/leads", "app=SWE%2Flead", "Leads")
+
+	page = m.postFrom("/drafts?app=SWE%2Fdraft", "/move", m.shown("draft", "to", "Applied"))
+	want(page, "/pipeline", "app=SWE%2Fdraft&view=applied", "Pipeline › Applied")
+	// Undone on the screen it came from, it is back in view.
+	undo = m.postFrom("/drafts", "/undo?n="+undoSeq(t, page), nil)
+	says(t, undo, "Undone · Globex · Moved to Applied")
+	want(undo)
+
+	// Search all still lists it, and a move with no list on screen has none to leave.
+	want(m.postFrom("/search?app=SWE%2Ffound", "/move", m.shown("found", "to", "Draft")))
+	want(m.move("found", "Lead"))
 }
 
 func TestADoubleSubmitWritesOnce(t *testing.T) {
@@ -433,8 +606,8 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 		slug   string
 		want   []string
 	}{
-		{"/move", form("move", "to", "Applied"), "move", []string{"Lead", "Draft", "Applied"}},
-		{"/move/dismiss", form("dismiss"), "dismiss", []string{"Lead", "Dismissed"}},
+		{"/move", m.shown("move", "to", "Applied"), "move", []string{"Lead", "Draft", "Applied"}},
+		{"/move/dismiss", m.shown("dismiss"), "dismiss", []string{"Lead", "Dismissed"}},
 		{"/move/followed-up", form("follow"), "follow", []string{"Lead", "Applied"}},
 	} {
 		pages := twice(c.target, c.values)
@@ -468,7 +641,7 @@ func TestFollowUpAndDismissAreUndone(t *testing.T) {
 	says(t, m.undo(page), "Undone · Globex · Follow-up recorded", `<div id="more-undo" class="more-undo" hidden>`)
 	says(t, m.meta("applied"), "followed_up: \"2026-10-05\"")
 
-	page = m.post("/move/dismiss", form("lead"))
+	page = m.dismiss("", "lead")
 	says(t, page, "Acme · Dismissed")
 	m.wantHistory("lead", "Lead", "Dismissed")
 	says(t, m.undo(page), "Undone · Acme · Dismissed")
@@ -481,8 +654,8 @@ func TestUndoRefusesAStaleButton(t *testing.T) {
 	m := moveStart(t,
 		moveRecord{slug: "one", company: "Acme", status: "Lead"},
 		moveRecord{slug: "two", company: "Globex", status: "Lead"})
-	first := m.post("/move/dismiss", form("one"))
-	second := m.post("/move/dismiss", form("two"))
+	first := m.dismiss("", "one")
+	second := m.dismiss("", "two")
 	says(t, m.undo(first), "no longer the last one")
 	m.wantHistory("one", "Lead", "Dismissed")
 	m.wantHistory("two", "Lead", "Dismissed")
@@ -504,7 +677,7 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 	}
 
 	// Its Status moved on: the undo is refused, nothing is written and the button goes.
-	page := m.post("/move/dismiss", form("moved"))
+	page := m.dismiss("", "moved")
 	edit("moved", "status: Dismissed", "status: Draft")
 	changed := m.meta("moved")
 	says(t, m.undo(page), "Acme · Not undone · its Status changed since the move", `class="more-undo" hidden`)
@@ -513,14 +686,14 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 	}
 
 	// Another key changed: the undo only appends, and keeps the edit.
-	page = m.post("/move/dismiss", form("noted"))
+	page = m.dismiss("", "noted")
 	edit("noted", "title: Engineer", "title: Principal Engineer")
 	says(t, m.undo(page), "Undone · Globex · Dismissed")
 	says(t, m.meta("noted"), "title: Principal Engineer")
 	m.wantHistory("noted", "Lead", "Dismissed", "Lead")
 
 	// The file cannot be read: it is named, and Undo stays until it can be.
-	page = m.post("/move/dismiss", form("broken"))
+	page = m.dismiss("", "broken")
 	good := m.meta("broken")
 	put(t, filepath.Join(m.folder("broken"), "meta.yml"), "schema: 1\nstatus_log: SECRET\n  - nonsense\n")
 	answer := m.undo(page)
@@ -584,7 +757,7 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 
 func TestDismissAsksWhenAnAppointmentIsBooked(t *testing.T) {
 	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead", lines: []string{"next_step: {at: 2026-12-03}"}})
-	w := m.request("/move/dismiss", "", m.token, form("lead"))
+	w := m.request("/move/dismiss", "", m.token, m.shown("lead"))
 	if w.Header().Get("HX-Retarget") != "#dialog-body" || w.Header().Get("HX-Reswap") != "innerHTML" {
 		t.Errorf("the dialog is not sent to the dialog: %v", w.Header())
 	}
@@ -615,7 +788,7 @@ func TestAChangeChoosesTheNextRow(t *testing.T) {
 	}
 	// The filter and sort stay, and the row after the one that left is chosen.
 	on := "/leads?q=Co&sort=company&app=SWE%2Fa"
-	page := m.postFrom(on, "/move/dismiss", form("a"))
+	page := m.dismiss(on, "a")
 	next(page, "SWE/b")
 	silent(t, page, `id="row-SWE/a"`, `id="row-SWE/other"`)
 	says(t, page, `id="row-SWE/c"`, "2 applications")
@@ -623,9 +796,9 @@ func TestAChangeChoosesTheNextRow(t *testing.T) {
 		t.Error("the filter form does not carry the new choice")
 	}
 	// The last row leaving chooses the one before it.
-	next(m.postFrom("/leads?q=Co&sort=company&app=SWE%2Fc", "/move/dismiss", form("c")), "SWE/b")
+	next(m.dismiss("/leads?q=Co&sort=company&app=SWE%2Fc", "c"), "SWE/b")
 	// A row that stays stays chosen.
-	next(m.postFrom("/search?app=SWE%2Fb", "/move/dismiss", form("b")), "SWE/b")
+	next(m.dismiss("/search?app=SWE%2Fb", "b"), "SWE/b")
 	// The last one leaves an empty list that says so.
-	says(t, m.postFrom("/leads?q=Zorg&app=SWE%2Fother", "/move/dismiss", form("other")), "No matching applications")
+	says(t, m.dismiss("/leads?q=Zorg&app=SWE%2Fother", "other"), "No matching applications")
 }

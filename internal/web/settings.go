@@ -291,7 +291,7 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: "That Undo button is not one rolecall drew."})
 			return
 		}
-		label, err := a.undoLog.run(n)
+		label, about, err := a.undoLog.run(n)
 		// The button under More goes once there is nothing left to undo.
 		spent := func() {
 			if a.undoLog.current() == nil {
@@ -305,7 +305,7 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 		}
 		// Other tabs see the change, and this one re-reads the group it is showing.
 		a.hub.broadcast(fullRefresh)
-		draw(w, t, "feedback", feedback{Message: "Undone · " + label})
+		draw(w, t, "feedback", feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about)})
 		spent()
 	}
 }

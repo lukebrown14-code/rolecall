@@ -8,7 +8,7 @@
 {{define "record"}}
 {{- with .Data.Pane}}
 <div class="record-page" data-url="{{.URL}}">
-{{- with .Notice}}<p class="record-notice" role="status">{{.}}</p>{{end}}
+{{- with .Notice}}<p class="record-notice" role="status">{{.Text}}{{with .Where}} <a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}</p>{{end}}
 {{- if .App}}
 <div class="spread">
 <div class="lede">
