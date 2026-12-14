@@ -43,7 +43,7 @@ func writeTools(w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
 			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
-			"only when the Owner asked for this ad to be saved anyway. Pass on any warnings to the Owner.",
+			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner.",
 			Additive, w.captureLead),
 		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
 			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+
@@ -231,15 +231,18 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	}
 	out.Warnings = warnings
 	keys[keyAddedBy] = "agent"
+	if len(overridden) > 0 {
+		// The Owner chose this ad despite a refusal, so no rule dismisses it (SCHEMA.md).
+		keys[keyFilterOverruled] = "true"
+	}
 	folder, err := w.store.Capture(keys, in.JDMarkdown, now)
 	if err != nil {
 		return out, about(filepath.Join(w.store.Root(), "jobs", keys[keyTrack]), err)
 	}
 	out.ID = applicationID(w.store.Root(), folder)
 	if len(overridden) > 0 {
-		// Only the Owner's restore sets filter_overruled (SCHEMA.md), so the rules still apply.
 		out.Warnings = append(out.Warnings, overridden...)
-		out.Warnings = append(out.Warnings, "the Search rules may still dismiss "+out.ID+": leave it out of apply_rules unless the Owner agrees")
+		out.Warnings = append(out.Warnings, "no Search rule will dismiss "+out.ID+" (filter_overruled)")
 	}
 	if store.IsSearchURL(keys[keyURL]) {
 		out.Warnings = append(out.Warnings, "url is a page of search results, not the ad: find the ad's own address and set it with update_application")
