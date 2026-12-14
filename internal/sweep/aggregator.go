@@ -1,15 +1,14 @@
 package sweep
 
 import (
-	"html"
 	"net/url"
 	"regexp"
 	"strings"
 )
 
-// AGGREGATORS are the listing sites whose pages we can fetch and that copy ads from
-// employers (aggregator.AGGREGATORS). Seek, LinkedIn, Indeed and Glassdoor are
-// login-walled and handled before this package is reached.
+// Aggregators are the listing sites whose pages we can fetch and that copy ads from
+// employers. Seek, LinkedIn, Indeed and Glassdoor are login-walled, so FetchAd refuses
+// them before it gets here.
 var Aggregators = []string{
 	"jora.com",
 	"adzuna.com",
@@ -50,7 +49,7 @@ var (
 	whitespaceRe = regexp.MustCompile(`\s+`)
 )
 
-// HostOf is url's host, lowercased, without "www." or a port, as aggregator.host_of.
+// HostOf is url's host, lowercased, without "www." or a port, as the Plugin read it.
 func HostOf(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -143,134 +142,38 @@ func webAddress(value string) (string, bool) {
 	return value, true
 }
 
-// anchor is one <a> tag's href and accumulated text, as aggregator._Anchors.
+// anchor is one <a> tag's href and accumulated text, as the Plugin read them.
 type anchor struct {
 	href string
 	text string
 }
 
-// anchorsOnPage is every anchor on page, in document order.
+// anchorsOnPage is every anchor on page, in document order. A later anchor ends one that
+// was never closed.
 func anchorsOnPage(page string) []anchor {
-	lower := strings.ToLower(page)
 	var out []anchor
-	pos := 0
-	for {
-		start := indexTag(lower, pos, "a")
-		if start < 0 {
-			return out
-		}
-		tagEnd := strings.IndexByte(page[start:], '>')
-		if tagEnd < 0 {
-			return out
-		}
-		tagEnd += start
-		href := attrValue(page[start+2:tagEnd], "href")
-		closeAt := strings.Index(lower[tagEnd+1:], "</a>")
-		if closeAt < 0 {
-			out = append(out, anchor{href: href, text: stripTags(page[tagEnd+1:])})
-			return out
-		}
-		end := tagEnd + 1 + closeAt
-		out = append(out, anchor{href: href, text: stripTags(page[tagEnd+1 : end])})
-		pos = end + len("</a>")
-	}
-}
-
-// indexTag is the next "<name" start tag at or after from, where name is lowercased and
-// followed by whitespace or ">".
-func indexTag(s string, from int, name string) int {
-	for i := from; i < len(s); i++ {
-		if s[i] != '<' || i+1+len(name) > len(s) || s[i+1:i+1+len(name)] != name {
-			continue
-		}
-		next := i + 1 + len(name)
-		if next >= len(s) {
-			return i
-		}
-		switch s[next] {
-		case ' ', '\t', '\n', '\r', '\f', '>':
-			return i
+	var text strings.Builder
+	open := false
+	closeOpen := func() {
+		if open {
+			out[len(out)-1].text = text.String()
+			text.Reset()
+			open = false
 		}
 	}
-	return -1
-}
-
-// attrValue is the value of the last named attribute in an opening tag's trailing text.
-func attrValue(attrs, name string) string {
-	lower := strings.ToLower(attrs)
-	found := ""
-	for i := 0; i < len(lower); {
-		idx := strings.Index(lower[i:], name)
-		if idx < 0 {
-			break
+	pageTokens(page, func(t pageToken) {
+		switch {
+		case t.start == "a":
+			closeOpen()
+			out = append(out, anchor{href: t.href})
+			open = true
+		case t.end == "a":
+			closeOpen()
+		case open && t.text != "":
+			text.WriteString(" ")
+			text.WriteString(t.text)
 		}
-		idx += i
-		if idx > 0 && !isSpaceByte(attrs[idx-1]) {
-			i = idx + len(name)
-			continue
-		}
-		j := idx + len(name)
-		for j < len(attrs) && isSpaceByte(attrs[j]) {
-			j++
-		}
-		if j >= len(attrs) || attrs[j] != '=' {
-			i = idx + len(name)
-			continue
-		}
-		j++
-		for j < len(attrs) && isSpaceByte(attrs[j]) {
-			j++
-		}
-		if j >= len(attrs) {
-			break
-		}
-		if attrs[j] == '"' || attrs[j] == '\'' {
-			quote := attrs[j]
-			rest := attrs[j+1:]
-			end := strings.IndexByte(rest, quote)
-			if end < 0 {
-				found = html.UnescapeString(rest)
-				break
-			}
-			found = html.UnescapeString(rest[:end])
-			i = j + 1 + end + 1
-			continue
-		}
-		end := j
-		for end < len(attrs) && !isSpaceByte(attrs[end]) && attrs[end] != '>' {
-			end++
-		}
-		found = html.UnescapeString(attrs[j:end])
-		i = end
-	}
-	return found
-}
-
-// stripTags removes tags from s, keeping their text, and unescapes HTML entities as
-// Python's HTMLParser does.
-func stripTags(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); {
-		if s[i] == '<' {
-			end := strings.IndexByte(s[i:], '>')
-			if end < 0 {
-				break
-			}
-			i += end + 1
-			continue
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return html.UnescapeString(b.String())
-}
-
-func isSpaceByte(b byte) bool {
-	switch b {
-	case ' ', '\t', '\n', '\r', '\f', '\v':
-		return true
-	default:
-		return false
-	}
+	})
+	closeOpen()
+	return out
 }

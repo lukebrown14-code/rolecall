@@ -89,8 +89,8 @@ func (s *Store) MoveWithID(folder, status string, at time.Time, applicationID st
 // RecordSent freezes a copy of what was sent into the Application's sent/ folder:
 // whichever of resume.md, cover-letter.md, jd.md, fit.md, gaps.md, answers.md and
 // out/*.pdf exist as regular files (a symlink is not the harness's file and is left out,
-// as readRegular refuses it), with a manifest.yml listing them. An existing sent/ is
-// never touched, so repeat calls are no-ops.
+// as readRegular refuses it), and the files the Owner attached, with a manifest.yml
+// listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
 	_, err := s.recordSent(folder, time.Now(), "")
 	return err
@@ -162,16 +162,47 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 			pdfs = append(pdfs, e.Name())
 		}
 	}
-	if len(pdfs) == 0 {
-		return copies, nil
-	}
-	if err := s.fs().Mkdir(filepath.Join(dir, "out"), privateDirMode); err != nil {
-		return nil, err
+	if len(pdfs) > 0 {
+		if err := s.fs().Mkdir(filepath.Join(dir, "out"), privateDirMode); err != nil {
+			return nil, err
+		}
 	}
 	for _, name := range pdfs {
 		if err := add(filepath.Join("out", name)); err != nil {
 			return nil, err
 		}
+	}
+	attached, err := s.freezeAttached(folder, dir)
+	return append(copies, attached...), err
+}
+
+// freezeAttached copies the files the Owner attached into dir/attached/. Unlike the rest, one
+// that goes missing meanwhile is an error: another process is replacing it, and sent/ would
+// say nothing was attached.
+func (s *Store) freezeAttached(folder, dir string) ([]sentCopy, error) {
+	s.attachMu.Lock()
+	defer s.attachMu.Unlock()
+	var copies []sentCopy
+	for _, document := range attachedDocuments {
+		a, from, err := attachedTo(folder, document)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			continue
+		}
+		to, err := realDir(dir, s.fs(), attachedDir, document)
+		if err != nil {
+			return nil, err
+		}
+		size, copied, err := s.copyIfPresent(filepath.Join(from, a.Name), filepath.Join(to, a.Name))
+		if err != nil {
+			return nil, err
+		}
+		if !copied {
+			return nil, ErrAttachedChanged
+		}
+		copies = append(copies, sentCopy{filepath.Join(attachedDir, document, a.Name), size})
 	}
 	return copies, nil
 }

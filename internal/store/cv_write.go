@@ -58,7 +58,7 @@ func (s *Store) WriteCV(name string, data []byte, replace bool) (replaced bool, 
 	}
 	path := filepath.Join(dir, file)
 	// Looked at again just before the rename, so a file that appeared meanwhile is kept.
-	err = atomicWriteIf(s.files, path, data, privateFileMode, func() error {
+	err = atomicWriteIf(s.files, path, data, privateFileMode, func(string) error {
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):

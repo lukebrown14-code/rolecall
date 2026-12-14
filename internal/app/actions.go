@@ -15,6 +15,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // This file composes every external action. A front end runs the Command it is given and
@@ -105,19 +106,14 @@ func buildResult(r build.Result, err error) BuildResult {
 
 // URL fetch for Add.
 
-// FetchAd runs the Plugin's new-job.py to read the ad at link without saving anything.
-func FetchAd(plugin, workspace, link string) Command {
-	return pluginCommand(plugin, "new-job.py", "--fetch-only", "--url", link, pluginDataFlag, workspace)
-}
-
-// FetchGenericReason is given when a failed fetch left no usable one-line reason.
+// FetchGenericReason is given when a failed fetch has no plainer reason.
 const FetchGenericReason = "Could not fetch the job description"
 
-// FetchMeta is the subset of the Plugin's JSON meta the Add form fills in.
+// FetchMeta is what the ad's page says that the Add form fills in.
 type FetchMeta struct {
-	Role    string `json:"role"`
-	Company string `json:"company"`
-	Closes  string `json:"closes"`
+	Role    string
+	Company string
+	Closes  string
 }
 
 // FetchResult is a URL fetch's outcome. Failed is the one-line reason when the fetch did
@@ -130,84 +126,50 @@ type FetchResult struct {
 	Failed  string
 }
 
-// fetchPayload is `new-job.py --fetch-only`'s JSON output. signals is a list of
-// (label, kind) pairs from the Plugin's visa/clearance scan.
-type fetchPayload struct {
-	JD      string     `json:"jd"`
-	Signals [][]string `json:"signals"`
-	Meta    FetchMeta  `json:"meta"`
-}
-
-// ParseFetch turns a captured fetch of link into its outcome: the parsed JSON on success,
-// a one-line reason otherwise. Unparsable output and a missing python3 get a generic one.
-func ParseFetch(link string, r process.CapturedResult) FetchResult {
-	if r.Err != nil {
-		return FetchResult{URL: link, Failed: fetchReason(r)}
+// FetchAd reads the ad at link without saving anything (internal/sweep). It waits on the
+// network, up to two requests of 20s each, so a front end calls it off its own loop.
+func FetchAd(ctx context.Context, s *store.Store, link string) FetchResult {
+	ad, err := sweep.FetchAd(ctx, s, link)
+	if err != nil {
+		return FetchResult{URL: link, Failed: fetchReason(err)}
 	}
-	var p fetchPayload
-	if err := json.Unmarshal([]byte(r.Stdout), &p); err != nil || strings.TrimSpace(p.JD) == "" {
-		return FetchResult{URL: link, Failed: FetchGenericReason}
+	signals := make([]string, 0, len(ad.Signals))
+	for _, signal := range ad.Signals {
+		signals = append(signals, strings.TrimSpace(signal.Label))
 	}
-	return FetchResult{URL: link, JD: p.JD, Signals: signalLabels(p.Signals), Meta: p.Meta}
+	return FetchResult{URL: link, JD: ad.Text, Signals: signals,
+		Meta: FetchMeta{Role: ad.Title, Company: ad.Company, Closes: ad.Closes}}
 }
 
-// fetchWarningBanner is the heading new-job.py's warn() prints above its reason.
-const fetchWarningBanner = "WARNING"
-
-// fetchFailure is the one JSON line new-job.py --fetch-only ends a failure with:
-// {"error": "...", "kind": "login_wall"}. The kind picks the plain-language message.
-type fetchFailure struct {
-	Error string `json:"error"`
-	Kind  string `json:"kind"`
-}
-
-// fetchKindReasons is the message shown for each failure kind the script reports.
+// fetchKindReasons is the message shown for each failure kind of a fetch.
 var fetchKindReasons = map[string]string{
-	"login_wall":  "That site needs a login, so rolecall cannot read it. Paste the job description instead",
-	"blocked":     "The site refused the request, as many job sites do. Paste the job description instead",
-	"not_found":   "That page was not found; the ad may have been taken down. Check the link",
-	"timeout":     "The site took too long to answer. Try again, or paste the job description",
-	"bad_url":     "That is not a web address; it must start with http:// or https://",
-	"non_html":    "That link is a file, not a web page. Open it and paste the job description instead",
-	"unreachable": "Could not reach the site. Check your connection and the link",
-	"thin_page":   "The page loaded but its ad is built in the browser. Paste the job description instead",
-	"too_short":   "The page held too little text to be a job ad. Paste the job description instead",
+	"login_wall":    "That site needs a login, so rolecall cannot read it. Paste the job description instead",
+	"blocked":       "The site refused the request, as many job sites do. Paste the job description instead",
+	"not_found":     "That page was not found; the ad may have been taken down. Check the link",
+	"timeout":       "The site took too long to answer. Try again, or paste the job description",
+	"bad_url":       "That is not a web address; it must start with http:// or https://",
+	"non_html":      "That link is a file, not a web page. Open it and paste the job description instead",
+	"unreachable":   "Could not reach the site. Check your connection and the link",
+	"thin_page":     "The page loaded but its ad is built in the browser. Paste the job description instead",
+	"local_address": "That address is on this machine or a local network, so rolecall does not fetch it. Paste the job description instead",
+	"credentials":   "That address holds a user name or password, which rolecall does not send. Remove it from the URL",
 }
 
-// fetchReason is the message for a failed run: the kind's own wording when the script's
-// last JSON line has a known kind, else that line's error text, else the first line the
-// script printed after warn()'s banner, else a generic reason.
-func fetchReason(r process.CapturedResult) string {
-	lines := strings.Split(capturedText(r), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		var f fetchFailure
-		if err := json.Unmarshal([]byte(strings.TrimSpace(lines[i])), &f); err != nil || f.Kind == "" {
-			continue
-		}
-		if reason, ok := fetchKindReasons[f.Kind]; ok {
+// fetchReason is the message for a failed fetch: the kind's own wording, or what is wrong
+// with workspace.json.
+func fetchReason(err error) string {
+	var failed *sweep.FetchError
+	if errors.As(err, &failed) {
+		if reason, ok := fetchKindReasons[failed.Kind]; ok {
 			return reason
 		}
-		if s := strings.TrimSpace(f.Error); s != "" {
-			return s
-		}
+		return failed.Message
 	}
-	for _, line := range lines {
-		if s := strings.TrimSpace(line); s != "" && s != fetchWarningBanner {
-			return s
-		}
+	var rules *store.RulesError
+	if errors.As(err, &rules) {
+		return rules.Error()
 	}
 	return FetchGenericReason
-}
-
-// signalLabels keeps the label of each (label, kind) signal.
-func signalLabels(signals [][]string) []string {
-	var out []string
-	for _, s := range signals {
-		if len(s) > 0 && strings.TrimSpace(s[0]) != "" {
-			out = append(out, strings.TrimSpace(s[0]))
-		}
-	}
-	return out
 }
 
 // Source check.

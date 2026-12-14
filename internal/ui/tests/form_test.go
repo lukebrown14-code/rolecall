@@ -43,9 +43,9 @@ func TestFormCtrlSShowsEveryMissingFieldUnderIt(t *testing.T) {
 }
 
 func TestFormChecksAFieldsFormatOnLeavingIt(t *testing.T) {
-	// From Title (where the form opens without a Plugin), Company, Track, then Closes: a bad
-	// date is flagged as soon as tab leaves it.
-	v := addForm(t, "tab", "tab", "tab", "someday", "tab")
+	// From URL (where the form opens), Title, Company, Track, then Closes: a bad date is
+	// flagged as soon as tab leaves it.
+	v := addForm(t, "tab", "tab", "tab", "tab", "someday", "tab")
 	requireAll(t, v, "✘ tomorrow · fri · +7d · 30 Nov")
 	// Passing an empty required field is fine: only saving asks for it.
 	if strings.Contains(v, "Title is required") {
@@ -160,11 +160,11 @@ func TestClosesAcceptsRelativeAndDayFirstDatesAndEchoesThem(t *testing.T) {
 		{"30 Nov", "→ Mon 30 Nov 2026", "2026-11-30"},
 		{"2026-12-01", "→ Tue 1 Dec 2026", "2026-12-01"},
 	} {
-		v := addForm(t, "tab", "tab", "tab", tc.typed)
+		v := addForm(t, "tab", "tab", "tab", "tab", tc.typed)
 		requireAll(t, v, tc.echo)
 		root := fixtureCopy(t, nil)
 		m := driveStart(t, root, fixtureClock, 120, 36)
-		m = driveModel(t, m, "a", "Echo Engineer", "tab", "Echo Co", "tab", "tab", tc.typed, "ctrl+s")
+		m = driveModel(t, m, "a", "tab", "Echo Engineer", "tab", "Echo Co", "tab", "tab", tc.typed, "ctrl+s")
 		_ = m
 		matches, _ := filepath.Glob(filepath.Join(root, "jobs", "*", "*echo*", "meta.yml"))
 		if len(matches) != 1 {
