@@ -230,7 +230,7 @@ func (a *app) href(s screen) string {
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
-	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/empty.html")
+	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/empty.html", "templates/add.html")
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
