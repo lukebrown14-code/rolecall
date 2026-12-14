@@ -30,6 +30,10 @@ const (
 	editKindPage     = "page"     // a Markdown file of the Application folder
 	editKindDocument = "document" // the file attached to a Document
 	editKindMeta     = "meta"     // the Application's meta.yml
+	// The two files Settings keeps, opened to fix one that cannot be read. They name no
+	// Application and no path: the server knows where each is.
+	editKindWorkspace = "workspace" // the Workspace's workspace.json
+	editKindConfig    = "config"    // this computer's config.toml
 )
 
 // The address parameters of POST /files/edit; fieldName is the form's own name.
@@ -73,6 +77,17 @@ func (a *app) openButton(id, kind, name, document string, line int) *editorButto
 	return &editorButton{Href: a.path("/files/edit") + "?" + q.Encode(), Label: "Open in editor", Name: label}
 }
 
+// settingsFileButton is the "Open in editor" button of a Settings file that cannot be read:
+// kind is editKindWorkspace or editKindConfig, name the file for the accessible name, and
+// line where the error is (0 when unknown).
+func (a *app) settingsFileButton(kind, name string, line int) *editorButton {
+	q := url.Values{fieldKind: {kind}}
+	if line > 0 {
+		q.Set(fieldLine, strconv.Itoa(line))
+	}
+	return &editorButton{Href: a.path("/files/edit") + "?" + q.Encode(), Label: "Open in editor", Name: name}
+}
+
 // openHref is the address of the POST that opens a file, or "" when nothing names one. A
 // screen that holds a file's link, rather than a button, uses it.
 func (a *app) openHref(id, kind, name, document string, line int) string {
@@ -94,6 +109,10 @@ func (a *app) editorRoutes(r router, t *template.Template) {
 func (a *app) openInEditor(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		say := func(message string) { draw(w, t, "feedback", feedback{Message: message}) }
+		if kind := q.URL.Query().Get(fieldKind); kind == editKindWorkspace || kind == editKindConfig {
+			a.openSettingsFile(say, kind, q.URL.Query())
+			return
+		}
 		folder := a.folderOf(q.URL.Query().Get(paramApp))
 		if folder == "" {
 			say(gone)
@@ -109,32 +128,78 @@ func (a *app) openInEditor(t *template.Template) http.HandlerFunc {
 			say(configProblemText(err))
 			return
 		}
-		editor := configfile.ResolveEditor(cfg.Editor)
-		if !a.editorOnPath(editor) {
-			say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
-			return
-		}
-		cmd := core.EditFile(cfg.Editor, file, line)
-		if kind == editKindPage && path.Base(filepath.ToSlash(file)) == fileNotes {
-			if cmd, err = core.EditNotes(a.workspace, cfg.Editor, folder); err != nil {
-				say("notes.md could not be created. Open " + file + " in your editor.")
-				return
+		a.startEditor(say, cfg.Editor, file, func() (core.Command, error) {
+			if kind == editKindPage && path.Base(filepath.ToSlash(file)) == fileNotes {
+				return core.EditNotes(a.workspace, cfg.Editor, folder)
 			}
-		}
-		if core.TerminalEditor(editor) {
-			term, ok := terminalCommand(a.externalLookup, cmd)
-			if !ok {
-				say("A terminal editor needs a terminal window. Open " + file + " in your editor.")
-				return
-			}
-			cmd = term
-		}
-		if err := a.startExternal(cmd); err != nil {
-			say("The editor could not be started. Open " + file + " in your editor.")
-			return
-		}
-		say("Opening " + filepath.Base(filepath.ToSlash(file)) + " in your editor")
+			return core.EditFile(cfg.Editor, file, line), nil
+		})
 	}
+}
+
+// openSettingsFile opens workspace.json or config.toml in the Editor, at the line of the
+// error when the page knows it. It is how the error state of a file that cannot be read
+// is fixed, so a config.toml that cannot be read must not stop it: the Editor then falls
+// back to $VISUAL, $EDITOR and vi.
+func (a *app) openSettingsFile(say func(string), kind string, query url.Values) {
+	var file string
+	switch kind {
+	case editKindWorkspace:
+		ws, _, err := a.workspace.SettingsRevision()
+		if err != nil {
+			say(gone)
+			return
+		}
+		file = ws.Path
+		if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
+			say(gone)
+			return
+		}
+	default:
+		if a.machine == nil || a.machine.Path == "" {
+			say(gone)
+			return
+		}
+		file = a.machine.Path
+	}
+	cfg, _ := a.machineConfig()
+	line, _ := strconv.Atoi(query.Get(fieldLine))
+	a.startEditor(say, cfg.Editor, file, func() (core.Command, error) {
+		if kind == editKindConfig {
+			return core.EditConfig(cfg.Editor, file)
+		}
+		return core.EditFile(cfg.Editor, file, line), nil
+	})
+}
+
+// startEditor starts the Editor on file without waiting for it, in a terminal window for a
+// terminal Editor, and says what happened. compose builds the command, and runs only once
+// the Editor is known to be there: it may create the file (notes.md, config.toml). An
+// Editor that cannot be started leaves the Owner the file's path.
+func (a *app) startEditor(say func(string), configured, file string, compose func() (core.Command, error)) {
+	editor := configfile.ResolveEditor(configured)
+	if !a.editorOnPath(editor) {
+		say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
+		return
+	}
+	cmd, err := compose()
+	if err != nil {
+		say(filepath.Base(file) + " could not be created. Open " + file + " in your editor.")
+		return
+	}
+	if core.TerminalEditor(editor) {
+		term, ok := terminalCommand(a.externalLookup, cmd)
+		if !ok {
+			say("A terminal editor needs a terminal window. Open " + file + " in your editor.")
+			return
+		}
+		cmd = term
+	}
+	if err := a.startExternal(cmd); err != nil {
+		say("The editor could not be started. Open " + file + " in your editor.")
+		return
+	}
+	say("Opening " + filepath.Base(filepath.ToSlash(file)) + " in your editor")
 }
 
 // editableFile is the file a request names, with the line an Editor that takes one opens at,

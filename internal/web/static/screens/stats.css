@@ -249,3 +249,11 @@
     font-size: .7rem;
   }
 }
+
+/* What a rung's count owes the one above it: its own line under the strip, level with it. */
+.rung-note {
+  grid-column: 2 / -1;
+  margin-top: -.25rem;
+  color: var(--gray);
+  font-size: var(--small);
+}

@@ -46,9 +46,22 @@
 </div>
 {{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
 {{- if .HTML}}{{.HTML}}
-{{- else}}<p class="muted">{{.Empty}}</p>{{end}}
+{{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}{{end}}
+{{- with .Guide}}{{template "profile-guide" .}}{{end}}
 {{- with .PDF}}<p class="profile-pdf"><a class="link" href="{{.Download}}" download>{{.Name}}</a> <span class="muted">built PDF</span></p>{{end}}
 <small class="origin">{{.Origin}}</small>
+{{end}}
+
+{{- /* profile-guide (*profileGuide): the sections a Contact-only Profile still needs. */}}
+{{define "profile-guide"}}
+<section class="profile-guide" aria-label="The rest of your Profile">
+<p class="muted">{{.Intro}}</p>
+{{- with .Entries}}
+<dl>
+{{- range .}}<dt>{{.Heading}}</dt><dd>{{.How}}</dd>{{end}}
+</dl>
+{{- end}}
+</section>
 {{end}}
 
 {{- /* profile-rail (*profilePage): the attachments panel and what Refresh does. */}}
@@ -95,7 +108,7 @@
 {{- range .Fields}}{{template "field" .}}{{end}}
 </div>
 {{- end}}
-{{- if .Text}}
+{{- if .Markdown}}
 <div class="field">
 <label for="profile-text">Markdown</label>
 <textarea id="profile-text" name="text" rows="14"{{if .Actions.Error}} aria-invalid="true"{{end}}>{{.Text}}</textarea>

@@ -30,7 +30,7 @@ func (a *app) sourceRows(ws store.WorkspaceSettings) []settingRow {
 				{Label: sourceToggleVerb(src), Href: a.path("/settings/source/toggle"), Post: true, Field: fieldName, Value: src.Name},
 				{Label: "Check", Href: a.path("/settings/source/check"), Post: true, Field: fieldName, Value: src.Name,
 					Indicator: "check-" + itoa(i), Progress: "Checking " + src.Name + "…"},
-				{Label: "Remove", Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name},
+				{Label: labelRemove, Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name},
 			},
 		}
 	}
@@ -73,6 +73,11 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 	typeBox := selectBox{ID: "source-type", Name: "type", Label: "Type", Options: choices(store.SourceTypes...), Selected: src.Type}
 	accessBox := selectBox{ID: "source-access", Name: "access", Label: "Access",
 		Options: choices(store.SourceAccess...), Selected: src.AccessText()}
+	if old != "" && src.Access == "" {
+		// A Source the Owner never tested has no access key; saving it must not add one.
+		accessBox.Options = append([]choice{{Value: "", Label: "not set"}}, accessBox.Options...)
+		accessBox.Selected = ""
+	}
 	// The refusal goes under the field it names, as the design shows it, so the form never
 	// says the same thing twice.
 	switch {

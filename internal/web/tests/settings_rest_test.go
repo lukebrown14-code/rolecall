@@ -24,6 +24,13 @@ type rest struct {
 // period and a key rolecall does not know, all kept by a write.
 func restStart(t *testing.T) *rest {
 	t.Helper()
+	return restStartWith(t, "editor = \"nvim\"\n")
+}
+
+// restStartWith is restStart with the given lines in place of the Editor line, and more
+// options for the server.
+func restStartWith(t *testing.T, lines string, opts ...web.Option) *rest {
+	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
@@ -34,12 +41,13 @@ func restStart(t *testing.T) *rest {
 	if err := config.Ensure(path); err != nil {
 		t.Fatal(err)
 	}
-	body := "# fixture machine settings\nworkspace = " + strconv.Quote(root) + "\nfollow_up_days = 14\neditor = \"nvim\"\nnotes = \"keep me\"\n"
+	body := "# fixture machine settings\nworkspace = " + strconv.Quote(root) + "\nfollow_up_days = 14\n" + lines + "notes = \"keep me\"\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := startIn(t, root, web.WithFollowUpDays(14), web.WithMachine(web.Machine{Path: path,
-		Read: func() (config.Config, error) { return config.Load(home, root) }}))
+	opts = append([]web.Option{web.WithFollowUpDays(14), web.WithMachine(web.Machine{Path: path,
+		Read: func() (config.Config, error) { return config.Load(home, root) }})}, opts...)
+	r := startIn(t, root, opts...)
 	cookie := r.signIn()
 	page := r.page("/today")
 	m := pageToken.FindStringSubmatch(page)
@@ -379,5 +387,93 @@ func TestSettingsInvalidConfigValuesFallBack(t *testing.T) {
 	}
 	if tracking := s.get("/settings?group=Tracking"); !strings.Contains(tracking, "90 days") {
 		t.Errorf("the clamped Follow-up days are not shown: %s", tracking)
+	}
+}
+
+// The Editor row shows the Editor in effect and where it comes from, never "not set".
+func TestSettingsEditorRowShowsTheEffectiveEditorAndItsSource(t *testing.T) {
+	onPath := web.WithExternal(web.External{Lookup: func(string) bool { return true }})
+	for _, c := range []struct {
+		name, lines, visual, editor, value, source string
+	}{
+		{"config", "editor = \"nvim\"\n", "code --wait", "nano", "nvim", "config.toml"},
+		{"visual", "", "code --wait", "nano", "code --wait", "$VISUAL"},
+		{"editor", "", "", "nano", "nano", "$EDITOR"},
+		{"default", "", "", "", "vi", "default"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("VISUAL", c.visual)
+			t.Setenv("EDITOR", c.editor)
+			page := restStartWith(t, c.lines, onPath).get("/settings?group=This%20machine")
+			row := between(t, page, "<strong>Editor</strong>", "</div>")
+			if !strings.Contains(row, "<span>"+c.value+"</span>") || !strings.Contains(row, "<small>"+c.source+"</small>") {
+				t.Errorf("the Editor row = %s, want %s from %s", row, c.value, c.source)
+			}
+			if strings.Contains(row, "not set") || strings.Contains(row, "not found on PATH") {
+				t.Errorf("the Editor row = %s", row)
+			}
+		})
+	}
+}
+
+// An Editor that is not on PATH carries a warning, and a save still goes through.
+func TestSettingsEditorRowWarnsWhenNotOnPath(t *testing.T) {
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	missing := web.WithExternal(web.External{Lookup: func(name string) bool { return name != "nowhere-edit" }})
+	s := restStartWith(t, "editor = \"nowhere-edit --wait\"\n", missing)
+	row := between(t, s.get("/settings?group=This%20machine"), "<strong>Editor</strong>", "</div>\n</div>")
+	if !strings.Contains(row, `<small class="error-text">not found on PATH</small>`) {
+		t.Errorf("the Editor row does not warn: %s", row)
+	}
+	if out := s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"nowhere-edit --wait"}}); !strings.Contains(out, "Saved Editor") {
+		t.Errorf("a save of an Editor not on PATH said %q", out)
+	}
+}
+
+// A Track's row says how its count adds up, and the Track in use dialog opens from Remove.
+func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
+	s := restStart(t)
+	page := s.get("/settings?group=Tracking")
+	row := between(t, page, "<strong>SWE</strong>", "</div>\n</div>")
+	if !strings.Contains(row, "14 applications · 9 active · 2 closed · 2 dismissed · 1 unreadable") {
+		t.Errorf("the SWE row does not break its count down: %s", row)
+	}
+	// Remove on a Track in use opens the dialog rather than posting.
+	if !strings.Contains(row, `hx-get="`+s.base+`/settings/track/in-use?name=SWE"`) || strings.Contains(row, "/settings/track/remove") {
+		t.Errorf("Remove on a Track in use does not open its dialog: %s", row)
+	}
+	dialog := s.get("/settings/track/in-use?name=SWE")
+	for _, want := range []string{"Track in use", "SWE · 14 applications including ", "more", "View applications", "Dismissed", "unreadable"} {
+		if !strings.Contains(dialog, want) {
+			t.Errorf("the Track in use dialog lacks %q: %s", want, dialog)
+		}
+	}
+	view := address(t, dialog, "href", "/search")
+	if !strings.Contains(view, "track=t%3ASWE") {
+		t.Errorf("View applications goes to %s, want the list filtered to SWE", view)
+	}
+	if list := s.get(strings.TrimPrefix(view, s.base)); !strings.Contains(list, "SWE") {
+		t.Errorf("the filtered list: %s", list)
+	}
+	// An unused Track still removes at once, and a stale page cannot remove one in use.
+	if other := s.get("/settings/track/in-use?name=Nowhere"); !strings.Contains(other, "no such Track") {
+		t.Errorf("an unknown Track said %q", other)
+	}
+}
+
+// A group with nothing in it says what goes there, not only offers Add.
+func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
+	root := workspaceWith(t)
+	writeFile(t, filepath.Join(root, "workspace.json"), `{"tracks":[],"sources":[]}`)
+	s := startLists(t, root)
+	for group, want := range map[string]string{
+		"Tracking": "No Tracks yet. A Track groups related roles",
+		"Sources":  "No Sources yet. A Source is a job board",
+	} {
+		page := s.get("/settings?group="+group, "")
+		if !strings.Contains(page, want) {
+			t.Errorf("%s says nothing about being empty: %s", group, page)
+		}
 	}
 }

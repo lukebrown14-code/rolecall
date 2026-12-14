@@ -316,3 +316,22 @@ func TestShellScript(t *testing.T) {
 		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// A Settings row's columns do not depend on the row's own buttons: a last column sized by
+// `auto` made the value column start at a different place on every row.
+func TestFactRowsShareTheirColumns(t *testing.T) {
+	css := read(t, "../static/app.css")
+	last := ""
+	for _, m := range regexp.MustCompile(`(?s)\n\s*\.fact \{([^}]*)\}`).FindAllStringSubmatch(css, -1) {
+		// The wide window's three columns; the narrow window's two are not the subject.
+		if strings.Contains(m[1], "grid-template-columns") && strings.Contains(m[1], "minmax") {
+			last = m[1]
+		}
+	}
+	if last == "" {
+		t.Fatal("app.css sets no columns for .fact")
+	}
+	if strings.Contains(last, "auto") || strings.Contains(last, "max-content") {
+		t.Errorf("the .fact columns the wide window ends with size a column by its content: %s", last)
+	}
+}

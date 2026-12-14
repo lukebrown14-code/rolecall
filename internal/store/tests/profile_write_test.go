@@ -248,3 +248,23 @@ func profileRevisionOf(t *testing.T, s *store.Store) string {
 	}
 	return p.Revision()
 }
+
+func TestStartMasterProfileWritesTheSkeletonOnceAndNeverOverwrites(t *testing.T) {
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartMasterProfile(map[string]string{"Name": " Sam ", "Email": "sam@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	got := profileText(t, s)
+	if want := store.ProfileSkeleton(map[string]string{"Name": "Sam", "Email": "sam@example.test"}); got != want {
+		t.Fatalf("master-profile.md =\n%q\nwant\n%q", got, want)
+	}
+	if err := s.StartMasterProfile(map[string]string{"Name": "Other"}); !errors.Is(err, store.ErrProfileChanged) {
+		t.Fatalf("a second start = %v, want ErrProfileChanged", err)
+	}
+	if profileText(t, s) != got {
+		t.Error("a second start overwrote the file")
+	}
+}

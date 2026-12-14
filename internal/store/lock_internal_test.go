@@ -158,6 +158,9 @@ var writers = map[string]func(s *Store, folder string) error{
 		_, _, err = s.SetProfileContact(map[string]string{"Email": "alex@example.test"}, p.Revision())
 		return err
 	},
+	"StartMasterProfile": func(s *Store, _ string) error {
+		return s.StartMasterProfile(map[string]string{"Name": "Alex Quinn", "Email": "alex@example.test"})
+	},
 	"PutMasterProfileBack": func(s *Store, _ string) error {
 		p, err := s.ReadMasterProfile()
 		if err != nil {
@@ -217,6 +220,12 @@ func resumeSlot(folder string) Slot { return Slot{folder: folder, document: Atta
 // prepare makes what one writer needs beyond the bench.
 func prepare(t *testing.T, name, folder string) {
 	t.Helper()
+	if name == "StartMasterProfile" {
+		// It starts a Profile, so there must be none.
+		if err := os.Remove(filepath.Join(folder, "..", "..", "..", "profile", "master-profile.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	path := map[string]string{
 		"SetAsideSent":   filepath.Join(sibling(folder, "sent"), "sent", "resume.md"),
 		"RemoveAttached": filepath.Join(folder, "attached", "resume", "Mine.pdf"),

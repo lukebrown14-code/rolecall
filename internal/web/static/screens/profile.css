@@ -101,3 +101,30 @@
   display: block;
   margin-top: .35rem;
 }
+
+/* An empty section's how-to, and the sections a Contact-only Profile still needs. */
+.profile-hint {
+  margin-top: .4rem;
+  color: var(--gray);
+}
+
+.profile-guide {
+  margin-top: 1.4rem;
+}
+
+.profile-guide dl {
+  display: grid;
+  gap: .2rem;
+  margin: .8rem 0 0;
+}
+
+.profile-guide dt {
+  margin-top: .8rem;
+  font-weight: 600;
+}
+
+.profile-guide dd {
+  margin: 0;
+  color: var(--gray);
+  overflow-wrap: anywhere;
+}
