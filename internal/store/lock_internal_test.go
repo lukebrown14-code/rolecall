@@ -118,8 +118,13 @@ var writers = map[string]func(s *Store, folder string) error{
 	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
 	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
 	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },
-	"WriteCV":        func(s *Store, _ string) error { return only(s.WriteCV("general", []byte("New.\n"), true)) },
-	"PublishPDF":     func(s *Store, f string) error { return only(s.PublishPDF(f, "Alex Quinn Resume.pdf", []byte("PDF"))) },
+	"AddNote": func(s *Store, f string) error {
+		_, _, err := s.AddNote(f, "3 Oct 2026", "A note", "")
+		return err
+	},
+	"PutNotesBack": func(s *Store, f string) error { return s.PutNotesBack(f, Notes{data: []byte("One.\n"), has: true}, "") },
+	"WriteCV":      func(s *Store, _ string) error { return only(s.WriteCV("general", []byte("New.\n"), true)) },
+	"PublishPDF":   func(s *Store, f string) error { return only(s.PublishPDF(f, "Alex Quinn Resume.pdf", []byte("PDF"))) },
 	"PublishCVPDF": func(s *Store, _ string) error {
 		return only(s.PublishCVPDF("general", "Alex Quinn Resume.pdf", []byte("PDF")))
 	},
@@ -153,7 +158,7 @@ var writers = map[string]func(s *Store, folder string) error{
 var notWriters = []string{
 	"AdBlockers", "Attached", "BrokenFolders", "CVs", "CheckCapture", "CheckRules", "CheckSweepReport", "CommonGaps", "ContactOmit",
 	"CopyCVPDF", "CopyPDF", "Drift", "Expect", "FindByURL", "KeepingPrevious", "LegacyFiles", "LikelyDuplicates", "ManualSweeps",
-	"OpenAttached", "Profile", "ProfileFileText", "ProfileFiles", "ReadBuildFile", "ReadDocument", "Rescan", "RoleCatalogue", "Root",
+	"OpenAttached", "OpenKept", "Profile", "ProfileFileText", "ProfileFiles", "ReadAttachedText", "ReadBuildFile", "ReadDocument", "ReadNotes", "ReadText", "SameAsSent", "SentCopy", "Rescan", "RoleCatalogue", "Root",
 	"SavedFromListing", "Scan", "ScanFolder", "Settings", "SettingsRevision", "SourcesRaw", "SweepSettings", "TrackRenameImpact",
 	"TrackUse", "TrackUseAll", "Tracks", "WorkspaceRevision",
 }
