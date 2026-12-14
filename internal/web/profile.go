@@ -117,7 +117,6 @@ type profileEntry struct {
 
 // profileChosen is the content pane's selection.
 type profileChosen struct {
-	Kind    string // contact, section, file or cv
 	Name    string // the title, as written for a section
 	HTML    template.HTML
 	Edit    string // the GET address of the edit form, "" when the selection is read-only
@@ -240,11 +239,12 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 			Current: sel.kind == profileKindCV && sel.name == cv.Name, Mark: mark, MarkLabel: label, Warn: warn})
 	}
 
+	file, cv := profileFileNamed(prof.Files, sel.name), profileCVNamed(prof.CVs, sel.name)
 	switch {
-	case sel.kind == profileKindFile && profileFileNamed(prof.Files, sel.name) != nil:
-		page.Chosen = a.profileFileChosen(*profileFileNamed(prof.Files, sel.name))
-	case sel.kind == profileKindCV && profileCVNamed(prof.CVs, sel.name) != nil:
-		page.Chosen = a.profileCVChosen(*profileCVNamed(prof.CVs, sel.name))
+	case sel.kind == profileKindFile && file != nil:
+		page.Chosen = a.profileFileChosen(*file)
+	case sel.kind == profileKindCV && cv != nil:
+		page.Chosen = a.profileCVChosen(*cv)
 	case sel.kind == profileKindSection && sel.index >= 0 && sel.index < len(sections):
 		page.Chosen = a.profileSectionChosen(sel.index, sections[sel.index])
 	default:
@@ -276,7 +276,7 @@ func (a *app) profileSectionEntry(index int, s store.ProfileSection, sel profile
 
 // profileContactChosen is the Contact content: its table, or what is missing.
 func (a *app) profileContactChosen(sections []store.ProfileSection, index int, prof store.Profile) profileChosen {
-	c := profileChosen{Kind: profileKindContact, Name: profileHeadingContact, Edit: a.path(profileContactFormPath),
+	c := profileChosen{Name: profileHeadingContact, Edit: a.path(profileContactFormPath),
 		Origin: "master-profile.md · Local preview", Empty: "No Contact details yet. Use Edit to fill them in."}
 	if index >= 0 && index < len(sections) {
 		c.HTML = prose([]byte(sections[index].Body))
@@ -289,19 +289,19 @@ func (a *app) profileContactChosen(sections []store.ProfileSection, index int, p
 
 // profileSectionChosen is one `##` section's content, with the heading as written.
 func (a *app) profileSectionChosen(index int, s store.ProfileSection) profileChosen {
-	return profileChosen{Kind: profileKindSection, Name: s.Heading, HTML: prose([]byte(s.Body)),
+	return profileChosen{Name: s.Heading, HTML: prose([]byte(s.Body)),
 		Edit:   a.profileHref(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
 		Origin: "master-profile.md · Local preview", Empty: profileEmptyHint}
 }
 
 // profileFileChosen is another Profile file's content, read-only here.
 func (a *app) profileFileChosen(f store.ProfileFile) profileChosen {
-	return profileChosen{Kind: profileKindFile, Name: f.Name, HTML: prose([]byte(f.Body)), Origin: f.Path, Empty: profileEmptyHint}
+	return profileChosen{Name: f.Name, HTML: prose([]byte(f.Body)), Origin: f.Path, Empty: profileEmptyHint}
 }
 
 // profileCVChosen is one CV's content, with its built PDF to download.
 func (a *app) profileCVChosen(cv store.CV) profileChosen {
-	c := profileChosen{Kind: "cv", Name: cv.FileName(), HTML: prose([]byte(cv.Body)), Origin: cv.Path,
+	c := profileChosen{Name: cv.FileName(), HTML: prose([]byte(cv.Body)), Origin: cv.Path,
 		Empty: "Nothing here yet. Ask your AI client to write this CV."}
 	if cv.PDF != "" {
 		c.PDF = &fileLink{Name: cv.PDF, Download: a.profileHref(profileCVDownloadPath, "kind", kindPDF, profileCVParam, cv.Name)}
