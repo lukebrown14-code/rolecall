@@ -1,6 +1,6 @@
 package mcp_test
 
-// record_manual_search: the input, checks and file of `sweep.py --record-manual`
+// record_manual_search: the input, checks and file of manualsweep.py
 // (SCHEMA.md → jobs/manual-sweeps/), read back by list_sources and run_sweep.
 
 import (
@@ -61,7 +61,7 @@ func record(t *testing.T, session *sdk.ClientSession, results ...map[string]any)
 	return decode[recordOut](t, callTool(t, session, "record_manual_search", map[string]any{"results": results}))
 }
 
-// sweep.py's test_manual_outcomes_are_saved_and_visible_in_the_next_report.
+// The cases of plugin/tests/test_manualsweep.py, and the report that reads the file back.
 func TestRecordedManualSearchesShowInTheNextReport(t *testing.T) {
 	session, root := manualWorkspace(t)
 	out := record(t, session,
@@ -142,6 +142,17 @@ func TestRecordManualSearchWithoutARegistryTakesTheDefaultHandSearches(t *testin
 	root := t.TempDir()
 	session := sweepSession(t, root, pluginDir(t))
 	record(t, session, searched(map[string]any{"source": "seek"}), searched(map[string]any{"source": "LinkedIn", "status": "skipped", "count": nil, "note": "no time"}))
+}
+
+func TestRecordManualSearchTakesTheCataloguesFreeTextSources(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "workspace.json"), `{"sources": [{"name": "Careers", "type": "manual"}]}`)
+	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "jobs", "roles.json"), `{"version": 1, "manual_search_sources": ["Seek"], "roles": [
+		{"id": "analyst", "category": "Data", "track": "SWE", "evidence": "none", "gaps": "none", "titles": ["Analyst"], "search_terms": ["analyst"], "priority": "primary"}]}`)
+	record(t, sweepSession(t, root, pluginDir(t)), searched(map[string]any{"source": "Seek", "count": 0}))
 }
 
 func TestRecordManualSearchRefusals(t *testing.T) {

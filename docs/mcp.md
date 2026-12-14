@@ -116,7 +116,7 @@ parse, as the TUI does.
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
-| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, as `sweep.py --record-manual` does, so the next report shows when each Source was last searched. See below |
+| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, as `manualsweep.py` does, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
 
@@ -146,8 +146,8 @@ from any host, a second apart, each for at most 20 seconds, with `fetch_ad`'s pu
 guard. Each result is written as soon as it is known, so what a run found stays when it is
 cancelled or runs out of time. The ads checked longest ago go first.
 
-**Recording hand searches.** `record_manual_search` takes the results `sweep.py
---record-manual` takes and writes the same file (SCHEMA.md). `source` names an enabled Source
+**Recording hand searches.** `record_manual_search` takes the results `manualsweep.py`
+takes and writes the same file (SCHEMA.md). `source` names an enabled Source
 that is searched by hand, ignoring case; `query` is required; a `searched` result needs a
 `count` of 0 or more, and a `blocked` or `skipped` one a `note` and no `count`. `query` and
 `location` take at most 300 characters, `note` 2,000, a call 500 results and the file 1 MiB.
