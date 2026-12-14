@@ -105,7 +105,7 @@ func TestLongTitleKeepsThePopupBorder(t *testing.T) {
 
 // A long form value shows its end, where typing happens, and its error in full.
 func TestLongFormValueShowsItsEndAndError(t *testing.T) {
-	view := chipped(runKeys(t, fixtureCopy(t, nil), 120, "a", "tab", "tab", "tab",
+	view := chipped(runKeys(t, fixtureCopy(t, nil), 120, "a", "tab", "tab", "tab", "tab",
 		"2026-01-01-and-some-more-text-here-xx", "enter"))
 	if !strings.Contains(view, "here-xx▏") {
 		t.Fatalf("the end of the value is hidden:\n%s", view)

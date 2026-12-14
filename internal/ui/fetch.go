@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,12 +21,12 @@ func (m model) fetching() bool {
 // run is already in flight.
 func (fm *formMode) wantsFetch(m *model) bool {
 	f := fm.form
-	return fm.editOf == nil && m.plugin != "" &&
+	return fm.editOf == nil &&
 		f.Focused().Label == fieldURL && strings.TrimSpace(f.Value(fieldURL)) != ""
 }
 
 // startFetch checks the URL for a duplicate first: a known URL shows the existing
-// warning and never fetches. A new URL starts a captured fetch with a spinner.
+// warning and never fetches. A new URL starts a fetch with a spinner.
 func (fm *formMode) startFetch(m *model) (mode, tea.Cmd) {
 	url := strings.TrimSpace(fm.form.Value(fieldURL))
 	matches, err := m.store.FindByURL(url)
@@ -41,12 +42,11 @@ func (fm *formMode) startFetch(m *model) (mode, tea.Cmd) {
 	return fm, tea.Batch(m.fetch(url), m.spinner.Tick)
 }
 
-// fetch runs the Plugin's new-job.py in captured mode. The form stays responsive; the
-// URL field shows the spinner until fetchFinished arrives.
+// fetch reads the ad off the UI's loop, so the form stays responsive; the URL field shows
+// the spinner until fetchFinished arrives.
 func (m model) fetch(url string) tea.Cmd {
-	return m.runCaptured(app.FetchAd(m.plugin, m.store.Root(), url), func(r CapturedResult) tea.Msg {
-		return app.ParseFetch(url, r)
-	})
+	s := m.store
+	return func() tea.Msg { return app.FetchAd(context.Background(), s, url) }
 }
 
 // finishFetch records a fetch's result on the form. A success fills Title, Company and

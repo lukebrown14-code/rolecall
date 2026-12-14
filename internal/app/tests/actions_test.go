@@ -29,8 +29,6 @@ func TestActionPluginCommands(t *testing.T) {
 		got  app.Command
 		args []string
 	}{
-		{"fetch an ad", app.FetchAd(plugin, workspace, "https://example.test/a?b=1&c=$(x)"),
-			[]string{script("new-job.py"), "--fetch-only", "--url", "https://example.test/a?b=1&c=$(x)", "--data", workspace}},
 		{"check a Source", app.CheckSource(plugin, workspace, "greenhouse"),
 			[]string{script("sweep.py"), "--data", workspace, "--test-source", "greenhouse"}},
 	} {
@@ -99,33 +97,6 @@ func TestActionBuildRunsThePipeline(t *testing.T) {
 	cv := app.BuildCV(t.Context(), s, plugin, "general")
 	if cv.Err == nil || !strings.HasPrefix(cv.Output, "headline: profile/master-profile.md has no General row") {
 		t.Fatalf("CV build = %+v, want the headline gate", cv)
-	}
-}
-
-func TestActionParseFetch(t *testing.T) {
-	const link = "https://example.test/a"
-	ok := app.ParseFetch(link, process.CapturedResult{Stdout: `{"jd":"An ad","signals":[["Visa ","visa"],[""],[]],"meta":{"role":"SRE","company":"Fern","closes":"2030-01-02"}}`})
-	want := app.FetchResult{URL: link, JD: "An ad", Signals: []string{"Visa"},
-		Meta: app.FetchMeta{Role: "SRE", Company: "Fern", Closes: "2030-01-02"}}
-	if !reflect.DeepEqual(ok, want) {
-		t.Fatalf("success = %+v, want %+v", ok, want)
-	}
-	for _, tc := range []struct {
-		name string
-		r    process.CapturedResult
-		want string
-	}{
-		{"a known kind", process.CapturedResult{Stderr: "  WARNING\n  text\n" + `{"error":"403","kind":"blocked"}`, Err: errors.New("x")},
-			"The site refused the request, as many job sites do. Paste the job description instead"},
-		{"an unknown kind", process.CapturedResult{Stderr: `{"error":"New failure.","kind":"later"}`, Err: errors.New("x")}, "New failure."},
-		{"no JSON line", process.CapturedResult{Stderr: "  WARNING\n  Needs a login.\n", Err: errors.New("x")}, "Needs a login."},
-		{"no output", process.CapturedResult{Err: errors.New("x")}, app.FetchGenericReason},
-		{"unparsable success", process.CapturedResult{Stdout: "<html>"}, app.FetchGenericReason},
-		{"an empty ad", process.CapturedResult{Stdout: `{"jd":"  "}`}, app.FetchGenericReason},
-	} {
-		if got := app.ParseFetch(link, tc.r); !reflect.DeepEqual(got, app.FetchResult{URL: link, Failed: tc.want}) {
-			t.Errorf("%s: got %+v, want Failed %q", tc.name, got, tc.want)
-		}
 	}
 }
 

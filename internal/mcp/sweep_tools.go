@@ -11,12 +11,13 @@ import (
 // maxCandidates is the most candidates run_sweep returns. The report holds every one.
 const maxCandidates = 100
 
-// SweepTools is the job search part of the table (docs/mcp.md → Search): list_sources and
-// run_sweep. plugin is the Plugin's folder, for its gazetteer.
+// SweepTools is the job search part of the table (docs/mcp.md → Search): list_sources,
+// run_sweep and fetch_ad. plugin is the Plugin's folder, for its gazetteer.
 func SweepTools(s *store.Store, plugin string) []Tool {
 	return []Tool{
 		listSources(s),
 		runSweep(s, plugin),
+		fetchAd(s),
 	}
 }
 
