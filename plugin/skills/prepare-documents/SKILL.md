@@ -178,8 +178,9 @@ letters, digits, `-` and `_`.
 
 `cv/` also holds what the Owner wrote or imported, so `write_cv` refuses to replace a CV that
 is already there. Pass `replace: true` only for a CV the Owner asked to have changed, this
-session's own included, and read `cv/<name>.md` first so their wording is not lost. A refusal
-is not that request: ask the Owner, or use another name.
+session's own included. First read it with `read_cv` (`name`), and keep their wording outside what
+they asked to change. The version replaced is kept in `cv/.previous/<name>.md`: tell the Owner so.
+A refusal is not that request: ask the Owner, or use another name.
 
 Then build it with `build_cv` (`name`). The headline comes from the Profile's `General` row in
 `## Headlines`; if there is none, ask the Owner for one and pass `headline`, or add the row once

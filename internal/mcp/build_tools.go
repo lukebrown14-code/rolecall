@@ -15,9 +15,9 @@ import (
 
 // BuildTools are build_documents and build_cv (docs/mcp.md → Write): the Build
 // (internal/build) with the Templates of the Plugin folder plugin. They share the write
-// tools' lock while they read and publish (build.Builder.Writers).
+// tools' turn while they read and publish (build.Builder.Writers).
 func BuildTools(s *store.Store, plugin string) []Tool {
-	b := builds{Builder: build.Builder{Store: s, Plugin: plugin, Writers: &writerFor(s).mu}, slots: make(buildSlots, maxBuilds)}
+	b := builds{Builder: build.Builder{Store: s, Plugin: plugin, Writers: writerFor(s).turn}, slots: make(buildSlots, maxBuilds)}
 	return []Tool{buildDocuments(b), buildCV(b)}
 }
 

@@ -14,7 +14,7 @@ import (
 // followUpDays gives the Owner's follow_up_days, asked on each call that needs it.
 func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools := []Tool{}
-	// Every tool that writes takes its turn on this one lock, the builds too.
+	// Every tool that writes takes its turn on this one writer, the builds too.
 	w := writerFor(s)
 	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
@@ -22,7 +22,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
-	// CVs (docs/mcp.md → Write): write_cv.
+	// CVs (docs/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)

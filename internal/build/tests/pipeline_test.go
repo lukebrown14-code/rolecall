@@ -781,12 +781,13 @@ func TestBuildPublishesThroughNoSymlink(t *testing.T) {
 	}
 }
 
-// tree is what each file under root holds.
+// tree is what each file under root holds, but for the Workspace's lock, which a Build
+// leaves there with nothing in it.
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		if err != nil || !d.Type().IsRegular() || d.Name() == ".rolecall-lock" {
 			return err
 		}
 		data, err := os.ReadFile(path)

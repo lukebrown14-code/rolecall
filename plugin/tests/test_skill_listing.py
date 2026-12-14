@@ -96,8 +96,8 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("capture-job", ("find_duplicates", "fetch_ad", "capture_lead", "update_jd", "update_application")),
     ("assess-fit", ("get_application", "read_application_file", "update_jd", "set_fit")),
     ("prepare-documents", (
-        "read_application_file", "write_document", "update_application", "write_cv", "build_cv",
-        "build_documents",
+        "read_application_file", "write_document", "update_application", "read_cv", "write_cv",
+        "build_cv", "build_documents",
     )),
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("get_application", "read_application_file", "write_document")),
