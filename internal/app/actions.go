@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -39,16 +38,6 @@ func (c Command) Cmd() *exec.Cmd {
 // actionShell runs the actions that need a shell. What the Owner or a file names reaches
 // it as a positional parameter, never as script text.
 const actionShell = "/bin/sh"
-
-// Plugin scripts run under actionPython and take the Workspace after pluginDataFlag.
-const (
-	actionPython   = "python3"
-	pluginDataFlag = "--data"
-)
-
-func pluginCommand(plugin, script string, args ...string) Command {
-	return Command{Name: actionPython, Args: append([]string{filepath.Join(plugin, "scripts", script)}, args...)}
-}
 
 // capturedText is a captured run's stdout then stderr, blank lines trimmed.
 func capturedText(r process.CapturedResult) string {
@@ -174,48 +163,15 @@ func fetchReason(err error) string {
 
 // Source check.
 
-// CheckSource runs the Plugin's sweep.py against the one Source called name.
-func CheckSource(plugin, workspace, name string) Command {
-	return pluginCommand(plugin, "sweep.py", pluginDataFlag, workspace, "--test-source", name)
+// CheckSource checks one Source of the Workspace's registry through the Sweep's guarded
+// transport (internal/sweep). It waits on the network, so a front end calls it off its own
+// loop.
+func CheckSource(ctx context.Context, s *store.Store, name string) (SourceCheck, error) {
+	return sweep.CheckSource(ctx, s, name)
 }
 
-// SourceCheck is what sweep.py --test-source found.
-type SourceCheck struct {
-	Name   string `json:"name"` // the Source asked about
-	OK     bool   `json:"ok"`
-	Count  int    `json:"count"`
-	Access string `json:"access"`
-	Note   string `json:"note"`
-}
-
-// ParseSourceCheck reads a captured Source check of name, from the last line the script
-// printed. Output that is not the expected line is an error.
-func ParseSourceCheck(name string, r process.CapturedResult) (SourceCheck, error) {
-	line := strings.TrimSpace(r.Stdout)
-	if i := strings.LastIndex(line, "\n"); i >= 0 {
-		line = line[i+1:]
-	}
-	var check SourceCheck
-	if err := json.Unmarshal([]byte(line), &check); err != nil {
-		out := capturedText(r)
-		if out == "" && r.Err != nil {
-			out = r.Err.Error()
-		}
-		return SourceCheck{}, fmt.Errorf("checking %s failed: %s", name, sourceCheckReason(out))
-	}
-	check.Name = name
-	return check, nil
-}
-
-// sourceCheckReason is the first non-blank line of a failed check's output.
-func sourceCheckReason(out string) string {
-	for _, l := range strings.Split(out, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			return l
-		}
-	}
-	return "no output"
-}
+// SourceCheck is what checking one Source found.
+type SourceCheck = sweep.SourceCheck
 
 // Open in the Editor.
 

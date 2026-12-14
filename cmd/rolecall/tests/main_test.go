@@ -445,7 +445,7 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 	if err == nil {
 		t.Fatalf("doctor passed:\n%s", out)
 	}
-	for _, want := range []string{"PROBLEM: workspace.json sources 'jora': last_swept", "need"} {
+	for _, want := range []string{"PROBLEM: ", "workspace.json", "last_swept must be a YYYY-MM-DD date", "need"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out)
 		}
