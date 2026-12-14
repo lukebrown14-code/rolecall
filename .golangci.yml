@@ -11,8 +11,9 @@ linters:
     - unused
   settings:
     forbidigo:
-      # ADR-0003: internal/process is the only process launch boundary. os/exec types
-      # and LookPath stay usable elsewhere; launching a process does not.
+      # ADR-0003: internal/process, with internal/process/terminal, is the only process
+      # launch boundary. os/exec types and LookPath stay usable elsewhere; launching a
+      # process does not.
       analyze-types: true
       forbid:
         - pattern: '^exec\.(Command|CommandContext)$'
