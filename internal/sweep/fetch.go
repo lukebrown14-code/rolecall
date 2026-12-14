@@ -1,7 +1,7 @@
-// Package sweep is the Sweep, ported from the Plugin's Python: the guarded HTTP fetch
-// (httpfetch.py), the board collectors (boards.py), the aggregator listing follow
-// (aggregator.py), the visa/clearance signals (signals.py), and the run and its report
-// (sweep.py, sweepreport.py). It reads and writes the Workspace only through
+// Package sweep is what reads job ads from the web, ported from the Plugin's Python: the
+// guarded HTTP fetch (httpfetch.py), the board collectors (boards.py), the aggregator
+// listing follow, the visa/clearance signals (signals.py), the Sweep's run and its report
+// (sweep.py, sweepreport.py), and reading one ad from its link (FetchAd). It reads and writes the Workspace only through
 // internal/store, which also holds the Search rules and duplicate keys it applies.
 package sweep
 
@@ -63,15 +63,22 @@ const (
 // FetchError is a fetch that produced no page, mirroring httpfetch.FetchError. Status is
 // 0 when there was no HTTP answer, Body holds the start of an HTTP error's page and Kind
 // names the failure in one word (bad_url, timeout, not_found, blocked, non_html,
-// unreachable, local_address) so a caller never parses the message.
+// unreachable, local_address, credentials, and from FetchAd login_wall and thin_page) so a
+// caller never parses the message.
 type FetchError struct {
 	Message string
 	Status  int
 	Body    string
 	Kind    string
+	cause   error
 }
 
 func (e *FetchError) Error() string { return e.Message }
+
+func (e *FetchError) Unwrap() error { return e.cause }
+
+// errRedirects is a redirect chain Fetch stopped following.
+var errRedirects = errors.New("stopped after too many redirects")
 
 // KindFor is the failure kind an HTTP status stands for; "unreachable" when there was none.
 func KindFor(status int) string {
@@ -127,41 +134,58 @@ func (o FetchOptions) withDefaults() FetchOptions {
 }
 
 // Fetch returns the decoded body of raw: at most opts.MaxBytes bytes, read within
-// opts.Timeout and until ctx is done, following redirects as urllib does. Every failure is
-// a *FetchError.
+// opts.Timeout and until ctx is done, following redirects as urllib does. An address that
+// holds a user name or password is refused, and no Referer is sent on. Every failure is a
+// *FetchError.
 //
 // Unlike httpfetch.py it connects only to public addresses (build.PublicTransport): the
 // address is checked as each connection is dialled, after the name is resolved, so a
 // loopback, private or link-local one is refused however it was reached, a redirect or a
 // DNS name included. No proxy is used, which would resolve names out of the check's sight.
 func Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
+	page, err := fetchPage(ctx, raw, opts)
+	return page.body, err
+}
+
+// fetched is a page and the address it came from, after redirects.
+type fetched struct{ body, url string }
+
+func fetchPage(ctx context.Context, raw string, opts FetchOptions) (fetched, error) {
 	opts = opts.withDefaults()
+	var none fetched
 	if err := CheckURL(raw); err != nil {
-		return "", err
+		return none, err
+	}
+	if u, err := url.Parse(raw); err == nil && u.User != nil {
+		return none, &FetchError{Kind: kindCredentials,
+			Message: fmt.Sprintf("%s -- not fetched: the address holds a user name or password", shownURL(raw))}
 	}
 	client := &http.Client{
 		Timeout:   opts.Timeout,
 		Transport: transport(),
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if len(via) >= maxRedirects {
-				return errors.New("stopped after too many redirects")
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects || next.URL.User != nil ||
+				next.URL.Scheme != schemeHTTP && next.URL.Scheme != schemeHTTPS {
+				return errRedirects
 			}
+			// The page before may be named with a token in its address.
+			next.Header.Del("Referer")
 			return nil
 		},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
-		return "", &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindBadURL}
+		return none, &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindBadURL}
 	}
 	req.Header.Set("User-Agent", opts.UserAgent)
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", transportError(raw, opts, err)
+		return none, transportError(raw, opts, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
-		return "", &FetchError{
+		return none, &FetchError{
 			Message: fmt.Sprintf("%s -- HTTP Error %d: %s", raw, resp.StatusCode,
 				http.StatusText(resp.StatusCode)),
 			Status: resp.StatusCode,
@@ -171,17 +195,25 @@ func Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, opts.MaxBytes))
 	if err != nil {
-		return "", transportError(raw, opts, err)
+		return none, transportError(raw, opts, err)
 	}
 	if opts.HTMLOnly {
 		if ctype := mediaType(resp.Header.Get("Content-Type")); ctype != "" && !IsWebPage(ctype) {
-			return "", &FetchError{
+			return none, &FetchError{
 				Message: fmt.Sprintf("%s -- is %s, not a web page", raw, ctype),
 				Kind:    kindNonHTML,
 			}
 		}
+		// Compression was not asked for, so nothing is ever inflated: a compressed body
+		// would only be read as noise.
+		if coding := resp.Header.Get("Content-Encoding"); coding != "" && !strings.EqualFold(coding, "identity") {
+			return none, &FetchError{
+				Message: fmt.Sprintf("%s -- is compressed, not a web page", raw),
+				Kind:    kindNonHTML,
+			}
+		}
 	}
-	return decodeBody(body, charsetOf(resp.Header.Get("Content-Type"))), nil
+	return fetched{body: decodeBody(body, charsetOf(resp.Header.Get("Content-Type"))), url: resp.Request.URL.String()}, nil
 }
 
 // IsWebPage reports whether a Content-Type names a page a caller can read as text.
@@ -234,7 +266,7 @@ func transportError(raw string, opts FetchOptions, err error) error {
 			Kind:    kindTimeout,
 		}
 	}
-	return &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindUnreachable}
+	return &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindUnreachable, cause: err}
 }
 
 // mediaType is a Content-Type's type and subtype, lowercased, without its parameters.

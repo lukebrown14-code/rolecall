@@ -32,12 +32,10 @@ pass the Workspace explicitly when it is not the current directory.
 # One-time setup
 brew install pandoc typst poppler
 
-# 1. Capture a job description (the capture-job skill does this with `rolecall mcp`)
-python3 plugin/scripts/new-job.py --track <track> --url https://...
-python3 plugin/scripts/new-job.py --track <track> --paste            # reads stdin
-python3 plugin/scripts/new-job.py --track <track> --file ~/Desktop/jd.txt
-#    --company and --role override what is parsed from the JD
-#    --source <url> records the ad URL when pasting
+# 1. Capture a job description: the capture-job skill does this with `rolecall mcp`, and the
+#    TUI's Add form does it by hand. Without either, from a saved ad:
+python3 plugin/scripts/meta.py create --data "$ROLECALL_WORKSPACE" --track <track> \
+  --title <title> --company <company> --url https://... --jd-file ~/Desktop/jd.txt
 
 # 2. (the agent writes fit.md -- the verdict -- and the Owner decides whether to proceed)
 
@@ -79,7 +77,7 @@ incomplete application: write the letter, or ask the Owner whether this one is r
 
 `sweep.py` does the mechanical half of the search: it fetches the configured boards, filters by
 track and location, dedupes against every `meta.yml` `url` including Dismissed Applications, and
-flags visa signals using the same `BLOCKERS` patterns as `new-job.py`. It writes
+flags visa signals using the `BLOCKERS` patterns of `signals.py`. It writes
 `jobs/sweep-candidates.md` and **decides nothing** — the judgement is the Owner's.
 
 The `find-jobs` skill reads that candidate list, adds manual searches, and creates a Lead
@@ -157,7 +155,7 @@ employers and every line has to be stood behind.
 ```
 plugin/
   skills/        one folder per skill: capture-job, find-jobs, assess-fit, prepare-documents
-  scripts/       new-job.py, sweep.py, meta.py, sync-github.py
+  scripts/       sweep.py, meta.py, sync-github.py
   templates/     brand.typ, resume.typ, cover-letter.typ, fonts/ (Hanken Grotesk)
   styles/au.md   the Australian style guide (the presentation layer)
   writing-rules.md   these general rules

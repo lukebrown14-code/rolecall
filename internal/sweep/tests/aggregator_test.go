@@ -7,8 +7,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// These cases are plugin/tests/test_aggregator.py, whose listing follows the employer's
-// own ad.
+// A listing that links to the employer's own ad.
 const aggBase = "https://au.jora.com/job/abc"
 
 func page(anchors ...string) string {
@@ -110,8 +109,7 @@ func TestHostOf(t *testing.T) {
 	}
 }
 
-// TestOriginalLinkHonoursAReplacedAggregatorSet is the monkeypatch in
-// plugin/tests/test_aggregator.py's web fixture: "localhost" plays the aggregator.
+// TestOriginalLinkHonoursAReplacedAggregatorSet: "localhost" plays the aggregator.
 func TestOriginalLinkHonoursAReplacedAggregatorSet(t *testing.T) {
 	saved := sweep.Aggregators
 	sweep.Aggregators = []string{"localhost"}

@@ -1,0 +1,182 @@
+# The Desktop app's pages
+
+Go `html/template` plus htmx. State lives in the Workspace and the URL, never in the page.
+The design authority is [DESIGN.md](../../DESIGN.md); `design/` holds the prototype, which
+is a picture to match, not code to copy.
+
+## Files
+
+| Path | What it holds |
+|---|---|
+| `templates/layout.html` | The shell: masthead, More, the dialog, the feedback message |
+| `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Pipeline) |
+| `templates/desk.html` | Frame: full width with a directory (Profile, Settings) |
+| `templates/parts.html`, `parts.go` | Shared fragments and the value each takes |
+| `static/app.css` | Tokens, then every shared style |
+| `static/shell.js` | The only shell script: More, panes, dialog, drafts, errors |
+| `static/events.js` | Live refresh |
+
+## Add a screen
+
+One screen, one set of files, so parallel work does not collide:
+`leads.go`, `templates/leads.html`, `static/screens/leads.css`, `tests/leads_test.go`.
+
+1. In `routes.go`, replace your screen's `placeholder` line and add its other routes below.
+
+   ```go
+   t := a.parse("templates/split.html", "templates/leads.html") // once, at registration
+   r.get(leadsScreen.Path, func(w http.ResponseWriter, q *http.Request) {
+       a.render(w, t, leadsScreen, a.leadsPage(q.URL.Query()))
+   })
+   r.post("/leads/add", a.addLead)
+   ```
+
+2. Define the templates your frame asks for.
+3. Only if the screen needs styles of its own, add its CSS file and link it:
+
+   ```
+   {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/leads.css"}}">{{end}}
+   ```
+
+   Colours come from `var(--…)` tokens only; a test fails otherwise. A style a second
+   screen needs moves to `app.css`.
+
+4. Remove your screen from `TestShellPagesAreHonestPlaceholders` (`tests/shell_test.go`).
+
+`render` draws a whole page. `draw(w, t, "name", data)` draws one template of `t`, for a
+dialog's form or `feedback`.
+
+## Frames
+
+**Queue and record** (`split.html`). Your data embeds `splitFrame`; define:
+
+| Template | Holds |
+|---|---|
+| `queue-head` | `.queue-title-block` (h1, small), then a `form role="search"` with `search` and `.queue-selects` |
+| `queue-rows` | `<ul class="queue-list">` of `queue-row`, or `state` |
+| `queue-foot` | The count and Clear filters |
+| `record-name` | The chosen record's name, shown in a narrow window |
+| `record` | `.spread`: `.lede` (h1, h2, `.lede-facts`, `.lede-actions`), `section.spread-main`, `section.rail.rail-stacked` of `.rail-block` |
+
+- A row is a link to your screen's full page with that Application chosen. htmx takes
+  `#record`, `#row-list`, `#pane-name` and `#queue-foot` from it, so one handler serves all.
+- Set `splitFrame.Record` to the shown Application's id, and `ListFirst` when the URL
+  chooses none.
+- Keep the chosen Application and the filters in the URL: use `hx-replace-url` on the
+  filter form, and carry the chosen one as a hidden input.
+- Hooks: `data-row-focus` on the record's main action, `data-focus-record` on a button
+  that shows the record alone, `.rail-first` on the block that stays on top when narrow.
+
+**Desk** (`desk.html`). Define `desk-actions`, `desk-directory` (links, the current one with
+`aria-current="page"`), `desk-main` and `desk-rail` (`.rail-block`s). Stats has no
+directory: define `content` itself, with `.scroll > .workspace`.
+
+Profile and Settings keep Rescan, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.
+Settings keeps showing the Workspace path (`.Workspace`).
+
+## Fragments
+
+| Template | Takes | Use |
+|---|---|---|
+| `search` | `searchField` | The queue's Filter box (one per page: its id is `q`) |
+| `field` | `field` | Labelled input or textarea; `Error` marks it and takes focus |
+| `select` | `selectBox` | Native select; `Bare` hides the label |
+| `tabs` | `tabStrip` | Reading tabs; a tab swaps `Target`, which contains the tabs |
+| `queue-row` | `queueRow` | One Application in a queue |
+| `meter` | `meter` | Done of total, segmented |
+| `report-row` | `reportRow` | Label, strip and count |
+| `dialog-head` | string | Dialog title and Close |
+| `dialog-actions` | `dialogActions` | Error, discard question, Cancel, commit button |
+| `feedback` | `feedback` | The message after a write, with Undo when set |
+| `undo-button` | `*undoAction` | The "Undo last change" button |
+| `state` | `emptyState` | Nothing to show |
+| `error-state` | `errorState` | A file that could not be used: path and line |
+| `rescan` | string | Rescan button; the string is its label |
+| `icon-*` | nothing | `logo`, `search`, `chevron`, `edit`, `move`, `expand` |
+
+Classes to use as they are:
+
+- Buttons: `button-primary` (blue), `button-solid` (dark), `button-outline`, `button-wide`,
+  `link`. A plain button is quiet. A link drawn as a button needs `button` too.
+- Layout: `sub` (section heading with its action), `cluster`, `cluster-between`,
+  `cluster-wrap`, `grow`, `stack`, `field-grid`.
+- Content: `fact` (label, value, action), `option`, `pick`, `note`, `warning`, `origin`,
+  `caps`, `muted`, `mono`, `visually-hidden`.
+- Workspace Markdown: `prose`.
+
+## Dialogs and feedback
+
+One native `<dialog>` serves every screen. Swap a form into `#dialog-body` and it opens.
+
+```
+<button type="button" hx-get="{{path "/leads/add"}}" hx-target="#dialog-body">Add</button>
+
+{{define "add-lead"}}
+<form hx-post="{{path "/leads/add"}}" hx-target="#dialog-body">
+{{template "dialog-head" "Add Lead"}}
+{{template "field" .URL}}
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+```
+
+| The POST | Answers with status 200 and |
+|---|---|
+| Worked | `feedback` alone: the empty remainder closes the dialog |
+| Was refused | The form again, `dialogActions.Error` set and the typed values kept |
+
+- htmx does not swap a 4xx or 5xx: shell.js shows the response's text instead, so keep
+  that text short, plain and free of file contents. A 204 swaps nothing.
+- Ids inside a dialog must differ from the ids on the page behind it.
+- An Undo button posts with `hx-swap="none"`; answer it with `feedback` too.
+- `feedback` without `Undo` leaves the slot under More as it is. The Undo task decides when
+  to clear it.
+- `page.Undo` and `page.DueToday` (layout.go) are not filled yet. The task that adds them
+  fills them in `render`.
+
+## Live refresh
+
+Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
+
+- `data-rolecall-app="SWE/fern"`: that Application changed.
+- `data-rolecall-apps`: any Application changed.
+
+`split.html` already does both for its panes. Rules:
+
+- Never nest one opted-in element in another: the event bubbles.
+- htmx attributes are inherited. Put `hx-disinherit="hx-target hx-select hx-swap"` on an
+  opted-in element that has buttons inside.
+- Inside `#row-list`, anything that is not a row sets its own `hx-target`, `hx-select` and
+  `hx-swap`: rows are boosted into `#record`.
+- Give focusable elements a stable `id`, so htmx gives focus back after a swap.
+- No `autofocus` in a refreshed region, except on a field with an error.
+- A swap is skipped while its target holds typed text or `data-draft`. Mark a refused
+  draft with `data-draft`.
+- Choosing another row or tab does replace an unsaved inline edit. A screen with one must
+  keep the draft (DESIGN.md).
+- Give a `details` element an `id`, and it stays open across swaps.
+
+## Security rules
+
+- The Content-Security-Policy allows no inline script or style: no `<script>` or `<style>`
+  blocks, no `style=`, no `on…=`, no `hx-on`, no eval. Behaviour goes in our static files.
+- Build every address with `path` (`a.path` in Go). Escape ids: `url.PathEscape` in a path,
+  `url.QueryEscape` in a query.
+- A GET changes nothing. Register changes with `r.post`; `security.go` checks Host, Origin,
+  session and page token.
+- Wrap rendered Workspace Markdown in `<div class="prose" hx-disable>`, or a saved job ad
+  could send a POST with this page's token.
+- Errors name files and lines, never their contents.
+- No external requests, no bundled fonts. Test data is fictional.
+
+## Seeing the parts
+
+The showcase draws every fragment in both frames. It is test-only: no route serves it.
+
+```sh
+ROLECALL_SHOWCASE=/tmp/showcase go test ./internal/web -run Showcase
+python3 -m http.server -d /tmp/showcase --bind 127.0.0.1   # queue.html, desk.html
+```
+
+The sources are `testdata/showcase_*.html` and `parts_internal_test.go`. A new shared part
+goes there too. A plain file server answers no POST, so feedback does not show.

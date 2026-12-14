@@ -25,19 +25,28 @@ type app struct {
 // calls a.path("/leads"), and a template writes {{path "/leads"}}.
 func (a *app) path(p string) string { return a.base + p }
 
-// screen is one entry in the nav. Path is what path takes, not a whole address.
-type screen struct{ Name, Path string }
+// screen is one entry in the masthead. Path is what path takes, not a whole address.
+type screen struct {
+	Name, Path string
+	// Rescan is the label of the button that re-reads the Workspace, on the screens that
+	// carry it.
+	Rescan string
+}
 
-// The screens, named as in GLOSSARY.md.
+// The screens, named as in GLOSSARY.md and DESIGN.md.
 var (
-	leadsScreen    = screen{"Leads", "/leads"}
-	draftsScreen   = screen{"Drafts", "/drafts"}
-	pipelineScreen = screen{"Pipeline", "/pipeline"}
-	statsScreen    = screen{"Stats", "/stats"}
-	profileScreen  = screen{"Profile", "/profile"}
-	settingsScreen = screen{"Settings", "/settings"}
+	todayScreen    = screen{Name: "Today", Path: "/today"}
+	leadsScreen    = screen{Name: "Leads", Path: "/leads"}
+	draftsScreen   = screen{Name: "Drafts", Path: "/drafts"}
+	pipelineScreen = screen{Name: "Pipeline", Path: "/pipeline"}
+	searchScreen   = screen{Name: "Search all", Path: "/search"}
+	statsScreen    = screen{Name: "Stats", Path: "/stats"}
+	profileScreen  = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
+	settingsScreen = screen{Name: "Settings", Path: "/settings", Rescan: "Rescan"}
 
-	nav = []screen{leadsScreen, draftsScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen}
+	// The masthead's two groups; Search all stands between them.
+	workScreens = []screen{todayScreen, leadsScreen, draftsScreen, pipelineScreen}
+	moreScreens = []screen{statsScreen, profileScreen, settingsScreen}
 )
 
 // router registers routes by method. A pattern without a method would also answer GET,
@@ -72,10 +81,12 @@ func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	r := router{app: a, mux: mux}
 	r.get("/static/", http.StripPrefix(a.path(""), http.FileServerFS(staticFiles)).ServeHTTP)
-	r.get("/{$}", http.RedirectHandler(a.path(leadsScreen.Path), http.StatusSeeOther).ServeHTTP)
+	r.get("/{$}", http.RedirectHandler(a.path(todayScreen.Path), http.StatusSeeOther).ServeHTTP)
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
+	r.get(todayScreen.Path, a.placeholder(todayScreen))
+	r.get(searchScreen.Path, a.placeholder(searchScreen))
 	r.get(leadsScreen.Path, a.placeholder(leadsScreen))
 	r.get(draftsScreen.Path, a.placeholder(draftsScreen))
 	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))

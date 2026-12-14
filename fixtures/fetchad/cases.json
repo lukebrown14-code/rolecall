@@ -1,0 +1,766 @@
+{
+ "fetch": [
+  {
+   "name": "jsonld-full",
+   "url": "https://jobs.example.test/jsonld-full"
+  },
+  {
+   "name": "jsonld-graph",
+   "url": "https://jobs.example.test/jsonld-graph"
+  },
+  {
+   "name": "jsonld-min-only",
+   "url": "https://jobs.example.test/jsonld-min-only"
+  },
+  {
+   "name": "jsonld-value-only",
+   "url": "https://jobs.example.test/jsonld-value-only"
+  },
+  {
+   "name": "jsonld-no-company",
+   "url": "https://jobs.example.test/jsonld-no-company"
+  },
+  {
+   "name": "jsonld-duplicate-keys",
+   "url": "https://jobs.example.test/jsonld-duplicate-keys"
+  },
+  {
+   "name": "next-data",
+   "url": "https://jobs.example.test/next-data"
+  },
+  {
+   "name": "next-data-short",
+   "url": "https://jobs.example.test/next-data-short"
+  },
+  {
+   "name": "plain-html",
+   "url": "https://jobs.example.test/plain-html"
+  },
+  {
+   "name": "title-tag",
+   "url": "https://jobs.example.test/title-tag"
+  },
+  {
+   "name": "title-dash-site",
+   "url": "https://jobs.example.test/title-dash-site"
+  },
+  {
+   "name": "meta-name-first",
+   "url": "https://jobs.example.test/meta-name-first"
+  },
+  {
+   "name": "header-lenient",
+   "url": "https://jobs.example.test/header-lenient"
+  },
+  {
+   "name": "header-ats",
+   "url": "https://boards.ats.example.test/examplecorp/jobs/1"
+  },
+  {
+   "name": "header-not-ats",
+   "url": "https://jobs.example.test/header-not-ats"
+  },
+  {
+   "name": "entities-and-breaks",
+   "url": "https://jobs.example.test/entities-and-breaks"
+  },
+  {
+   "name": "blurb",
+   "url": "https://jobs.example.test/blurb"
+  },
+  {
+   "name": "latin1",
+   "url": "https://jobs.example.test/latin1"
+  },
+  {
+   "name": "unknown-charset",
+   "url": "https://jobs.example.test/unknown-charset"
+  },
+  {
+   "name": "plain-text-type",
+   "url": "https://jobs.example.test/plain-text-type"
+  },
+  {
+   "name": "no-content-type",
+   "url": "https://jobs.example.test/no-content-type"
+  },
+  {
+   "name": "redirected",
+   "url": "https://jobs.example.test/redirected"
+  },
+  {
+   "name": "signals",
+   "url": "https://jobs.example.test/signals"
+  },
+  {
+   "name": "signals-negated",
+   "url": "https://jobs.example.test/signals-negated"
+  },
+  {
+   "name": "listing-follow",
+   "url": "https://listing.example.test/listing-follow"
+  },
+  {
+   "name": "listing-ats-wins",
+   "url": "https://listing.example.test/listing-ats-wins"
+  },
+  {
+   "name": "listing-unwrap",
+   "url": "https://listing.example.test/listing-unwrap"
+  },
+  {
+   "name": "listing-dead-link",
+   "url": "https://listing.example.test/listing-dead-link"
+  },
+  {
+   "name": "listing-short-original",
+   "url": "https://listing.example.test/listing-short-original"
+  },
+  {
+   "name": "listing-file-original",
+   "url": "https://listing.example.test/listing-file-original"
+  },
+  {
+   "name": "listing-no-link",
+   "url": "https://listing.example.test/listing-no-link"
+  },
+  {
+   "name": "listing-long-no-link",
+   "url": "https://listing.example.test/listing-long-no-link"
+  },
+  {
+   "name": "listing-thin",
+   "url": "https://listing.example.test/listing-thin"
+  },
+  {
+   "name": "listing-thin-follow",
+   "url": "https://listing.example.test/listing-thin-follow"
+  },
+  {
+   "name": "login-seek",
+   "url": "https://www.seek.com.au/job/000000"
+  },
+  {
+   "name": "login-linkedin-no-scheme",
+   "url": "linkedin.com/jobs/view/0"
+  },
+  {
+   "name": "not-found",
+   "url": "https://jobs.example.test/not-found"
+  },
+  {
+   "name": "gone",
+   "url": "https://jobs.example.test/gone"
+  },
+  {
+   "name": "forbidden",
+   "url": "https://jobs.example.test/forbidden"
+  },
+  {
+   "name": "too-many",
+   "url": "https://jobs.example.test/too-many"
+  },
+  {
+   "name": "server-error",
+   "url": "https://jobs.example.test/server-error"
+  },
+  {
+   "name": "timeout",
+   "url": "https://jobs.example.test/timeout"
+  },
+  {
+   "name": "unreachable",
+   "url": "https://jobs.example.test/unreachable"
+  },
+  {
+   "name": "pdf",
+   "url": "https://jobs.example.test/pdf"
+  },
+  {
+   "name": "json",
+   "url": "https://jobs.example.test/json"
+  },
+  {
+   "name": "thin",
+   "url": "https://jobs.example.test/thin"
+  },
+  {
+   "name": "empty",
+   "url": "https://jobs.example.test/empty"
+  },
+  {
+   "name": "schemeless",
+   "url": "example.com/job/1"
+  },
+  {
+   "name": "file-scheme",
+   "url": "file:///etc/hostname"
+  },
+  {
+   "name": "ftp-scheme",
+   "url": "ftp://jobs.example.test/a"
+  }
+ ],
+ "responses": {
+  "https://jobs.example.test/jsonld-full": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Ignore me | Seek</title><script type=\"application/ld+json\">\n{\"@context\": \"https://schema.org\", \"@type\": \"JobPosting\", \"title\": \"Senior Platform Engineer\", \"hiringOrganization\": {\"@type\": \"Organization\", \"name\": \"Example Widgets Pty Ltd\"}, \"description\": \"&lt;p&gt;You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. &lt;/p&gt;&lt;ul&gt;&lt;li&gt;Go&lt;/li&gt;&lt;li&gt;PostgreSQL &amp;amp; Kubernetes&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Australian citizenship is required. This is a 6 month contract.&lt;/p&gt;\", \"validThrough\": \"2031-11-15T00:00\", \"datePosted\": \"2031-10-01T09:00:00+10:00\", \"employmentType\": [\"CONTRACTOR\", \"FULL_TIME\"], \"baseSalary\": {\"@type\": \"MonetaryAmount\", \"currency\": \"AUD\", \"value\": {\"@type\": \"QuantitativeValue\", \"minValue\": 120000, \"maxValue\": 140000, \"unitText\": \"YEAR\"}}}\n</script>\n</head>\n<body>\n<p>x</p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/jsonld-graph": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<script type=\"application/ld+json\">\n{ not json\n</script><script type=\"application/ld+json\">\n{\"@context\": \"https://schema.org\", \"@graph\": [{\"@type\": \"WebSite\", \"name\": \"Example\"}, {\"@type\": [\"Thing\", \"JobPosting\"], \"title\": \"Data &amp; Insights Analyst\", \"hiringOrganization\": \"Example Analytics\", \"description\": \"<div>You will build and run reliable services for the fictional Example Widgets team.<br/>You will build and run reliable services for the fictional Example Widgets team.<br/>You will build and run reliable services for the fictional Example Widgets team.<br/>You will build and run reliable services for the fictional Example Widgets team.<br/>You will build and run reliable services for the fictional Example Widgets team.<br/>You will build and run reliable services for the fictional Example Widgets team.<br/>You will build and run reliable services for the fictional Example Widgets team.<br/></div><h2>About you</h2><p>Curious.</p>\", \"validThrough\": \"soon\", \"employmentType\": \"PART_TIME\", \"baseSalary\": {\"currency\": \"NZD\", \"value\": 45.5, \"unitText\": \"HOUR\"}}, {\"@type\": \"JobPosting\", \"title\": \"A second posting\"}]}\n</script>\n</head>\n<body>\n<div>Loading</div>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/jsonld-min-only": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<script type=\"application/ld+json\">\n{\"@type\": \"JobPosting\", \"title\": \"Support Officer\", \"hiringOrganization\": {\"name\": \"Example Care\"}, \"baseSalary\": {\"value\": {\"minValue\": 80000, \"currency\": \"GBP\"}}}\n</script>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/jsonld-value-only": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<script type=\"application/ld+json\">\n{\"@type\": \"JobPosting\", \"title\": \"Tester\", \"hiringOrganization\": {\"name\": \"Example Care\"}, \"baseSalary\": {\"currency\": \"EUR\", \"value\": {\"value\": \"90000\", \"unitText\": \"Year\"}}}\n</script>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/jsonld-no-company": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta property=\"og:title\" content=\"Release Engineer at Example Rockets\"><meta property=\"og:site_name\" content=\"Example Board\"><script type=\"application/ld+json\">\n{\"@type\": \"JobPosting\", \"title\": \"Release Engineer\"}\n</script>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/jsonld-duplicate-keys": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<script type=\"application/ld+json\">\n{\"@type\":\"Article\",\"@type\":\"JobPosting\",\"title\":\"First\",\"title\":\"Kept Title\",\"hiringOrganization\":{\"name\":\"Example Co\"}}\n</script>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/next-data": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Data Engineer - Example Data - Careers</title>\n</head>\n<body>\n<div id=\"__next\"></div>\n<script id=\"__NEXT_DATA__\" type=\"application/json\">{\"props\": {\"pageProps\": {\"job\": {\"title\": \"X\", \"summary\": \"Short.\", \"jobDescription\": \"<p>Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. Own the data platform from end to end at Example Data. </p><ul><li>Permanent role</li></ul>\", \"other\": \"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"}}}}</script>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/next-data-short": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Loading</p><script id=\"__NEXT_DATA__\" type=\"application/json\">{\"description\":\"too short\"}</script>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/plain-html": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta property=\"og:title\" content=\"Lead Developer | Example Freight\">\n</head>\n<body>\n<header><nav><a href=\"/\">Home</a></nav></header>\n<main><h1>Lead Developer</h1>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p><ul><li>Salary: $130,000 - $150,000 per annum plus super</li><li>Employment type: Fixed term</li></ul>\n<p>Applications close 31 October 2031.</p>\n<table><tr><td>Sydney</td></tr><tr><td>Hybrid</td></tr></table>\n<svg><title>icon</title><text>icon text</text></svg><noscript><p>Enable JavaScript</p></noscript>\n<!-- a comment that is not text -->\n<script>var closes = 'not text';</script><style>p{color:red}</style></main>\n<footer>Contract Recruitment footer</footer>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/title-tag": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>\n  QA Analyst | Example Careers\n</title>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p><p>We ask for 3 years experience.</p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/title-dash-site": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Intermediate Designer — Example Studio Jobs</title>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/meta-name-first": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta content=\"Backend Developer at Example Mail\" name=\"og:title\">\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/header-lenient": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<header><h1>Graduate Engineer</h1><p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p></header><nav>Menu</nav>\n</body>\n</html>\n"
+  },
+  "https://boards.ats.example.test/examplecorp/jobs/1": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Short intro. You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.</p><header><h1>Graduate Engineer</h1><p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p></header><nav>Menu</nav>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/header-not-ats": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Short intro. You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.</p><header><h1>Graduate Engineer</h1><p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p></header><nav>Menu</nav>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/entities-and-breaks": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<div>Caf&eacute; &amp; bar &ndash; R&amp;D team &nbsp;</div>\r\n<div>Line one<br>Line two<br/>Line three</div>\r\n\r\n\r\n\r\n<p></p><p></p><p>You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team.You will build and run reliable services for the fictional Example Widgets team. a < b and x > y</p><textarea>typed <b>text</b></textarea><iframe><p>framed</p></iframe><unclosed\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/blurb": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Junior Developer at Example Pets</title>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/latin1": {
+   "status": 200,
+   "type": "text/html; charset=ISO-8859-1",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. </p>\n</body>\n</html>\n",
+   "charset": "latin-1"
+  },
+  "https://jobs.example.test/unknown-charset": {
+   "status": 200,
+   "type": "text/html; charset=x-bogus",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. Développeur chez Example Café, rémunération à discuter. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/plain-text-type": {
+   "status": 200,
+   "type": "text/plain",
+   "body": "You will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nYou will build and run reliable services for the fictional Example Widgets team.\nClosing date: 2031-12-01\nDay rate $850 per day, contract.\n"
+  },
+  "https://jobs.example.test/no-content-type": {
+   "status": 200,
+   "type": "",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/redirected": {
+   "status": 301,
+   "type": "text/html; charset=utf-8",
+   "body": "",
+   "location": "https://jobs.example.test/moved"
+  },
+  "https://jobs.example.test/moved": {
+   "status": 200,
+   "type": "text/html",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Moved Role at Example Movers</title>\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/signals": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p><p>You must be an Australian citizen with an NV1 clearance. We are unable to sponsor visas.</p><p>Unrestricted work rights are needed.</p><p>Kubernetes experience is essential. Night shifts apply.</p><p>This is a three month contract.</p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/signals-negated": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p><p>Australian citizenship is not required. No Kubernetes experience is needed. We welcome permanent residents and visa holders.</p><p>PR review is part of the job.</p>\n</body>\n</html>\n"
+  },
+  "https://employer.example.test/jobs/42": {
+   "status": 200,
+   "type": "text/html",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer at Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p><p>Pay is $140k. Applications close 2031-01-31.</p>\n</body>\n</html>\n"
+  },
+  "https://employer.example.test/jobs/short": {
+   "status": 200,
+   "type": "text/html",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Apply here.</p>\n</body>\n</html>\n"
+  },
+  "https://employer.example.test/jobs/gone": {
+   "status": 404,
+   "type": "text/html",
+   "body": "gone"
+  },
+  "https://employer.example.test/jobs/pdf": {
+   "status": 200,
+   "type": "application/pdf",
+   "body": "%PDF"
+  },
+  "https://listing.example.test/listing-follow": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"/about\">About</a><a href=\"https://employer.example.test/jobs/42\">Apply on company site</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-ats-wins": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"https://employer.example.test/careers\">Company page</a><a href=\"https://boards.ats.example.test/acme/jobs/7\"><span>Job</span></a>\n</body>\n</html>\n"
+  },
+  "https://boards.ats.example.test/acme/jobs/7": {
+   "status": 200,
+   "type": "text/html",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer at Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p><p>Pay is $140k. Applications close 2031-01-31.</p>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-unwrap": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"/out?url=https%3A%2F%2Femployer.example.test%2Fjobs%2F42&amp;x=1\">Apply now</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-dead-link": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"https://employer.example.test/jobs/gone\">Apply</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-short-original": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"https://employer.example.test/jobs/short\">Apply</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-file-original": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"https://employer.example.test/jobs/pdf\">Apply</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-no-link": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. Build services. </p><a href=\"https://www.facebook.com/sharer\">Share</a><a href=\"mailto:jobs@example.test\">Apply</a><a href=\"/apply/3\">Apply</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-long-no-link": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<h1>Senior Engineer</h1><p>You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. You will build and run reliable services for the fictional Example Widgets team. </p>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-thin": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<p>Loading</p><a href=\"https://employer.example.test/jobs/gone\">Apply</a>\n</body>\n</html>\n"
+  },
+  "https://listing.example.test/listing-thin-follow": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>Senior Engineer - Example Widgets</title>\n</head>\n<body>\n<p>Loading</p><a href=\"https://employer.example.test/jobs/42\">Apply</a>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/not-found": {
+   "status": 404,
+   "type": "text/html; charset=utf-8",
+   "body": "gone"
+  },
+  "https://jobs.example.test/gone": {
+   "status": 410,
+   "type": "text/html; charset=utf-8",
+   "body": "gone"
+  },
+  "https://jobs.example.test/forbidden": {
+   "status": 403,
+   "type": "text/html; charset=utf-8",
+   "body": "denied"
+  },
+  "https://jobs.example.test/too-many": {
+   "status": 429,
+   "type": "text/html; charset=utf-8",
+   "body": "slow down"
+  },
+  "https://jobs.example.test/server-error": {
+   "status": 500,
+   "type": "text/html; charset=utf-8",
+   "body": "boom"
+  },
+  "https://jobs.example.test/timeout": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "",
+   "error": "timeout"
+  },
+  "https://jobs.example.test/unreachable": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "",
+   "error": "unreachable"
+  },
+  "https://jobs.example.test/pdf": {
+   "status": 200,
+   "type": "application/pdf",
+   "body": "%PDF-1.4 not a page"
+  },
+  "https://jobs.example.test/json": {
+   "status": 200,
+   "type": "application/json",
+   "body": "{\"a\":1}"
+  },
+  "https://jobs.example.test/thin": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\n</head>\n<body>\n<p>Loading...</p>\n</body>\n</html>\n"
+  },
+  "https://jobs.example.test/empty": {
+   "status": 200,
+   "type": "text/html; charset=utf-8",
+   "body": ""
+  }
+ },
+ "pages": [
+  {
+   "name": "self-closing",
+   "html": "<p>a</p><br/><svg/><script/><p>b</p>",
+   "ats": false
+  },
+  {
+   "name": "nested-skip",
+   "html": "<nav><nav>x</nav>y</nav>z<footer><div>f</div></footer>w</nav>",
+   "ats": false
+  },
+  {
+   "name": "noscript-markup",
+   "html": "one<noscript><p>p</p><p>q</p></noscript>two",
+   "ats": false
+  },
+  {
+   "name": "comment-split",
+   "html": "be<!-- x -->fore<![CDATA[hidden]]>after<!DOCTYPE x>",
+   "ats": false
+  },
+  {
+   "name": "script-with-tags",
+   "html": "a<script>if (x < 1) { y = '<p>no</p>' }</script>b<style>a > b {}</style>c",
+   "ats": false
+  },
+  {
+   "name": "unterminated-script",
+   "html": "kept<script>never closed <p>x</p>",
+   "ats": false
+  },
+  {
+   "name": "unterminated-comment",
+   "html": "kept<!-- never closed <p>x</p>",
+   "ats": false
+  },
+  {
+   "name": "uppercase",
+   "html": "<P>One</P><SCRIPT>no</SCRIPT><DIV>Two</DIV><H3>Three</H3>",
+   "ats": false
+  },
+  {
+   "name": "stray-brackets",
+   "html": "a < b, c <= d, e <3 f > g",
+   "ats": false
+  },
+  {
+   "name": "ends-mid-entity",
+   "html": "<p>Perks</p>Food &amp; drink &",
+   "ats": false
+  },
+  {
+   "name": "title-inside",
+   "html": "<title>Role | Co</title>body",
+   "ats": false
+  },
+  {
+   "name": "ld-array",
+   "html": "<script type=\"application/ld+json\">\n[{\"@type\": \"Organization\"}, {\"@type\": \"JobPosting\", \"title\": \" Spaced \", \"hiringOrganization\": {\"name\": \" Example &amp; Sons \"}, \"description\": \"Plain words.\"}]\n</script>",
+   "ats": false
+  },
+  {
+   "name": "ld-not-object",
+   "html": "<script type=\"application/ld+json\">\n[1,2,3]\n</script><title>Fallback at Example</title>",
+   "ats": false
+  },
+  {
+   "name": "ld-nested-first",
+   "html": "<script type=\"application/ld+json\">\n{\"wrapper\": {\"@type\": \"JobPosting\", \"title\": \"Inner\"}, \"@type\": \"JobPosting\", \"title\": \"Outer\", \"hiringOrganization\": {\"name\": \"E\"}}\n</script>",
+   "ats": false
+  },
+  {
+   "name": "ld-zero-and-null",
+   "html": "<script type=\"application/ld+json\">\n{\"@type\": \"JobPosting\", \"title\": \"T\", \"hiringOrganization\": null, \"employmentType\": null, \"baseSalary\": {\"currency\": \"AUD\", \"value\": {\"minValue\": 0, \"maxValue\": 0}}}\n</script>",
+   "ats": false
+  },
+  {
+   "name": "ld-float",
+   "html": "<script type=\"application/ld+json\">\n{\"@type\": \"JobPosting\", \"title\": \"T\", \"baseSalary\": {\"currency\": \"USD\", \"value\": {\"minValue\": 45.5, \"maxValue\": 60.0, \"unitText\": \"HOUR\"}}}\n</script>",
+   "ats": false
+  },
+  {
+   "name": "ld-salary-empty",
+   "html": "<script type=\"application/ld+json\">\n{\"@type\": \"JobPosting\", \"title\": \"T\", \"baseSalary\": {\"currency\": \"USD\", \"value\": {\"unitText\": \"HOUR\"}}}\n</script>",
+   "ats": false
+  },
+  {
+   "name": "meta-unquoted",
+   "html": "<meta property=og:title content=Unquoted><title>Real Title at Example</title>",
+   "ats": false
+  },
+  {
+   "name": "title-noise",
+   "html": "<title>Careers | Example Widgets Jobs | Apply now</title>",
+   "ats": false
+  },
+  {
+   "name": "title-only-noise",
+   "html": "<title>Jobs | Careers</title>",
+   "ats": false
+  },
+  {
+   "name": "next-ties",
+   "html": "<script id=\"__NEXT_DATA__\">{\"b\": {\"body\": \"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\"}, \"a\": {\"content\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}</script>",
+   "ats": false
+  }
+ ],
+ "facts": [
+  {
+   "role": "",
+   "text": "Salary: $120,000 - $140,000 per annum plus super"
+  },
+  {
+   "role": "",
+   "text": "Paying $130k + super"
+  },
+  {
+   "role": "",
+   "text": "Day rate $850 per day"
+  },
+  {
+   "role": "",
+   "text": "We manage a $5 million budget"
+  },
+  {
+   "role": "",
+   "text": "No pay info here"
+  },
+  {
+   "role": "",
+   "text": "AUD $95,000 to AUD $105,000 p.a."
+  },
+  {
+   "role": "",
+   "text": "$55 - $65 per hour"
+  },
+  {
+   "role": "",
+   "text": "Rate: $70"
+  },
+  {
+   "role": "",
+   "text": "$800/day."
+  },
+  {
+   "role": "",
+   "text": "Remuneration $1,500 weekly"
+  },
+  {
+   "role": "",
+   "text": "A $25 voucher, then $110K – $130K"
+  },
+  {
+   "role": "",
+   "text": "package of $2,000"
+  },
+  {
+   "role": "",
+   "text": "$90 000"
+  },
+  {
+   "role": "",
+   "text": "Pay: $ 45.50 ph"
+  },
+  {
+   "role": "",
+   "text": "€90,000"
+  },
+  {
+   "role": "",
+   "text": "$100,000."
+  },
+  {
+   "role": "",
+   "text": "Applications close 31 October 2031."
+  },
+  {
+   "role": "",
+   "text": "Closing date: 2031-12-01"
+  },
+  {
+   "role": "",
+   "text": "Apply by 5/11/2031"
+  },
+  {
+   "role": "",
+   "text": "Closes: Nov 3, 2031"
+  },
+  {
+   "role": "",
+   "text": "Deadline: 5th Sept 2031"
+  },
+  {
+   "role": "",
+   "text": "closes on Friday 1st August, 2031"
+  },
+  {
+   "role": "",
+   "text": "Expires 12/03/31"
+  },
+  {
+   "role": "",
+   "text": "Apply by 31 February 2031"
+  },
+  {
+   "role": "",
+   "text": "closing date 45/13/2031"
+  },
+  {
+   "role": "",
+   "text": "Applications close September 9 2031"
+  },
+  {
+   "role": "",
+   "text": "Close: 3 Mar. 2031"
+  },
+  {
+   "role": "",
+   "text": "Open until filled"
+  },
+  {
+   "role": "",
+   "text": "Closes soon"
+  },
+  {
+   "role": "",
+   "text": "apply by 5 Janu 2031"
+  },
+  {
+   "role": "",
+   "text": "Employment type: Fixed term"
+  },
+  {
+   "role": "",
+   "text": "This is a 6 month contract role"
+  },
+  {
+   "role": "",
+   "text": "A permanent full-time position"
+  },
+  {
+   "role": "",
+   "text": "Job type - Part time"
+  },
+  {
+   "role": "",
+   "text": "Work type: Casual vacancy"
+  },
+  {
+   "role": "",
+   "text": "temp role"
+  },
+  {
+   "role": "",
+   "text": "nothing relevant"
+  },
+  {
+   "role": "Senior Software Engineer",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Principal Engineer",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Sr. Developer",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Head of Data",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Graduate Developer",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Entry-level Tester",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Mid-level Analyst",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Software Engineer",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Leadership Coach",
+   "text": "3 years experience"
+  },
+  {
+   "role": "Engineer",
+   "text": "Requires 10+ years of experience"
+  },
+  {
+   "role": "Engineer",
+   "text": "5 - 8 years in a similar role"
+  }
+ ]
+}

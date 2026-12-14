@@ -66,7 +66,7 @@ def test_capture_job_says_to_fetch_the_raw_page():
     text = (ROOT / "plugin" / "skills" / "capture-job" / "SKILL.md").read_text()
     assert "Fetch the raw page, always" in text
     assert "aggregator_url" in text
-    assert "--fetch-only" in text
+    assert "`fetch_ad`" in text
 
 
 # The skills that work the Workspace through `rolecall mcp` (ADR-0011).
@@ -93,7 +93,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
 
 
 @pytest.mark.parametrize("name, calls", [
-    ("capture-job", ("find_duplicates", "capture_lead", "update_jd", "update_application")),
+    ("capture-job", ("find_duplicates", "fetch_ad", "capture_lead", "update_jd", "update_application")),
     ("assess-fit", ("get_application", "read_application_file", "update_jd", "set_fit")),
     ("prepare-documents", (
         "read_application_file", "write_document", "update_application", "write_cv", "build_cv",

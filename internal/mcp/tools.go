@@ -66,6 +66,8 @@ const (
 	// Destructive appends a Status, dismisses an Application or can replace a file the
 	// Owner wrote.
 	Destructive
+	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
+	ReadsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
@@ -74,6 +76,9 @@ func (e Effect) annotations() *sdk.ToolAnnotations {
 	switch e {
 	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true}
+	case ReadsWeb:
+		openWorld := true
+		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}
 	case Additive, Idempotent, Destructive:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive}
 	}
