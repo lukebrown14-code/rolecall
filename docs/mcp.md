@@ -45,6 +45,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005).
+- **Size.** A Markdown argument over 1 MiB is `invalid`.
 - **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
   anything outside it with `refused`; a skill cannot write a key it is not allowed to.
 
@@ -66,7 +67,8 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | |
 | `run_sweep` | `track?`, `source?`, `all_locations?` | candidates: title, company, url, track, signals, rule verdict | also writes `jobs/sweep-candidates.md` for the front ends |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id | creates the folder and its first `Lead` entry; refuses a likely duplicate or a Lead a Search rule rules out |
+| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning |
+| `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`; runs the rules again first |
 
@@ -75,7 +77,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | — | writes `fit` and `fit.md`; refuses an empty `jd.md` |
-| `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit` |
+| `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit`, `jd_completeness` through `update_jd` |
 
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
@@ -114,7 +116,7 @@ the tool, and a script is deleted once no skill calls it.
 
 | Stage | Tools | Replaces | Go code needed |
 |---|---|---|---|
-| 1 | read tools, `capture_lead`, `update_application`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` | mostly exists in `internal/store` |
+| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` | mostly exists in `internal/store` |
 | 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources | `rules.py`, `drift.py`, `form-answers.py`, `followup.py` | rules partly in store (`search_rules.go`) |
 | 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |

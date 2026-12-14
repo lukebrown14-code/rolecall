@@ -32,26 +32,25 @@ var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregator
 
 // Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values
 // (captureKeys; any other is refused), and jd is the ad, saved as jd.md. The folder appears
-// with both files or not at all. The caller has looked for a likely duplicate.
+// with both files or not at all. The caller has looked for a likely duplicate and
+// run CheckCapture.
 func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folder string, err error) {
-	if jd = strings.TrimSpace(jd); jd != "" {
-		jd += "\n"
-	}
-	return s.create(keys, []byte(jd), now)
+	return s.create(keys, jdBytes(jd), now)
 }
 
-// create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
-func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder string, err error) {
-	title, company, track := keys[keyTitle], keys[keyCompany], keys[keyTrack]
-	if strings.TrimSpace(title) == "" || strings.TrimSpace(company) == "" {
-		return "", fmt.Errorf("Title and Company are required")
+// newMeta is the meta.yml of a new Application with keys and one Lead entry, and what it
+// reads back as. Keys a new one cannot start with, and values no reader takes, are refused.
+func newMeta(keys map[string]string, now time.Time) (string, Application, error) {
+	refuse := func(err error) (string, Application, error) { return "", Application{}, err }
+	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
+		return refuse(fmt.Errorf("Title and Company are required"))
 	}
-	if err := ValidTrackName(track, nil); err != nil {
-		return "", err
+	if err := ValidTrackName(keys[keyTrack], nil); err != nil {
+		return refuse(err)
 	}
 	for k := range keys {
 		if !slices.Contains(captureKeys, k) {
-			return "", fmt.Errorf("a new Application cannot start with the key %q", k)
+			return refuse(fmt.Errorf("a new Application cannot start with the key %q", k))
 		}
 	}
 	text := "schema: 1\n"
@@ -61,14 +60,24 @@ func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder
 		}
 	}
 	text += "status_log:\n  - {status: Lead, at: " + now.UTC().Format(time.RFC3339) + "}\n"
-	if a := readApplication("", []byte(text)); a.Malformed != nil {
-		return "", a.Malformed
+	a := readApplication("", []byte(text))
+	if a.Malformed != nil {
+		return refuse(a.Malformed)
 	}
-	parent := filepath.Join(s.root, "jobs", track)
+	return text, a, nil
+}
+
+// create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
+func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder string, err error) {
+	text, _, err := newMeta(keys, now)
+	if err != nil {
+		return "", err
+	}
+	parent := filepath.Join(s.root, "jobs", keys[keyTrack])
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
 	}
-	slug := folderSlug(company, title, now)
+	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
 	for n := 1; ; n++ {
 		name := slug
 		if n > 1 {

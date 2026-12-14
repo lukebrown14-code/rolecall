@@ -51,6 +51,7 @@ func toError(err error) *Error {
 	var path *fs.PathError
 	var link *os.LinkError
 	var notReady *app.NotReadyError
+	var rules *store.RulesError
 	switch {
 	case errors.As(err, &own):
 		return own
@@ -68,6 +69,8 @@ func toError(err error) *Error {
 			reason = fmt.Sprintf("line %d cannot be read", parse.Line)
 		}
 		return &Error{Code: Malformed, Path: parse.Path, Reason: reason}
+	case errors.As(err, &rules):
+		return &Error{Code: Malformed, Path: rules.Path, Reason: rules.Reason} // names a key, never a value
 	case errors.As(err, &tracks):
 		return &Error{Code: Malformed, Path: tracks.Path, Reason: "the tracks list is not valid"}
 	case errors.As(err, &path) && errors.Is(err, fs.ErrNotExist):

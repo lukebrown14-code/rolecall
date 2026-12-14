@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,5 +81,76 @@ func TestParallelPatchesAllLand(t *testing.T) {
 	meta, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
 	if got := strings.Count(string(meta), "\nextra_"); got != writers {
 		t.Errorf("%d of %d keys landed", got, writers)
+	}
+}
+
+// stepFS fails the publications (renames into place) that fail names, counted from 1.
+type stepFS struct {
+	failingFS
+	renames *int
+	fail    func(n int) bool
+}
+
+func (f stepFS) Rename(a, b string) error {
+	*f.renames++
+	if f.fail(*f.renames) {
+		return errors.New("disk full")
+	}
+	return os.Rename(a, b)
+}
+
+// Whatever fails, jd_completeness describes the jd.md beside it or is not set.
+func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
+	const oldAd, newAd = "A blurb.\n", "The whole ad.\n"
+	for _, was := range []string{"blurb", "full", ""} {
+		for _, hasAd := range []bool{true, false} {
+			// Fail one write, or that write and every one after it, so the undo fails too.
+			for step := 1; step <= 4; step++ {
+				for name, fail := range map[string]func(int) bool{"once": func(n int) bool { return n == step }, "from then on": func(n int) bool { return n >= step }} {
+					t.Run(fmt.Sprintf("%q ad=%v step %d %s", was, hasAd, step, name), func(t *testing.T) {
+						root, renames := t.TempDir(), 0
+						folder := filepath.Join(root, "jobs/SWE/acme")
+						if err := os.MkdirAll(folder, 0o700); err != nil {
+							t.Fatal(err)
+						}
+						meta := "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"
+						if was != "" {
+							meta += "jd_completeness: " + was + "\n"
+						}
+						os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(meta+"status_log: []\n"), 0o600)
+						if hasAd {
+							os.WriteFile(filepath.Join(folder, "jd.md"), []byte(oldAd), 0o600)
+						}
+						s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, fail})
+						if err != nil {
+							t.Fatal(err)
+						}
+						err = s.ReplaceJD(folder, newAd, "full")
+						failed := renames >= step
+						if (err != nil) != failed {
+							t.Fatalf("err = %v after %d writes, failing at %d", err, renames, step)
+						}
+						a, readErr := s.Rescan(folder)
+						if readErr != nil || a == nil || a.Malformed != nil {
+							t.Fatalf("Rescan = %+v, %v", a, readErr)
+						}
+						jd, _ := os.ReadFile(filepath.Join(folder, "jd.md"))
+						describes := was
+						if string(jd) == newAd {
+							describes = "full"
+						}
+						if a.JDCompleteness != "" && a.JDCompleteness != describes {
+							t.Errorf("jd.md = %q beside jd_completeness %q", jd, a.JDCompleteness)
+						}
+						if !failed && (string(jd) != newAd || a.JDCompleteness != "full") {
+							t.Errorf("succeeded with jd.md = %q, jd_completeness %q", jd, a.JDCompleteness)
+						}
+						if failed && name == "once" && (string(jd) == newAd || a.JDCompleteness != was) {
+							t.Errorf("one failure was not undone: jd.md = %q, jd_completeness %q", jd, a.JDCompleteness)
+						}
+					})
+				}
+			}
+		}
 	}
 }

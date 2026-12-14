@@ -18,7 +18,10 @@ type Application struct {
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
 	Schema                                                               int
 	URL, Closes, Fit                                                     string
-	ResumeOnly                                                           bool
+	// AggregatorURL is the listing the ad was found on, when URL is the employer's own
+	// posting. It is not part of the scan shape meta.py shares (fixtures/application-keys.json).
+	AggregatorURL string `json:"-"`
+	ResumeOnly    bool
 	// Posted is the date the ad was posted (YYYY-MM-DD) and PostedLabel the label the
 	// site showed for it ("14d ago"); either may be empty.
 	Posted, PostedLabel string

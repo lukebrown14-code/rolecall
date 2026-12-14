@@ -197,6 +197,8 @@ func readApplication(dir string, b []byte) Application {
 			a.Track = strings.TrimSpace(DisplayText(v))
 		case keyURL:
 			a.URL = DisplayText(v)
+		case keyAggregatorURL:
+			a.AggregatorURL = DisplayText(v)
 		case keyCloses:
 			if v != "" {
 				if _, err := time.Parse("2006-01-02", v); err != nil {

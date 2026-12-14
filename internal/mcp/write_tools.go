@@ -22,21 +22,25 @@ import (
 // tool may write; the store does the writing.
 //
 // The SDK runs a session's calls in parallel, and each of these reads, decides and then
-// writes: two captures of one ad would both find no duplicate. So they take turns.
+// writes: two captures of one ad would both find no duplicate. So they take turns, with
+// apply_rules too (Tools gives them all the same writer).
 type writer struct {
 	store *store.Store
 	mu    sync.Mutex
 }
 
-func writeTools(s *store.Store) []Tool {
-	w := &writer{store: s}
+func writeTools(w *writer) []Tool {
 	return []Tool{
-		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused when a saved Application is likely the same role.",
+		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
+			"or when the ad is past the Search rules' age limit or applicant cap. Pass on any warnings to the Owner.",
 			Additive, w.captureLead),
 		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
 			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+
 			"Write the salary_* keys only with what the Owner says they gave this employer.",
 			Idempotent, w.updateApplication),
+		writeTool(w, "update_jd", "Replace the ad's text, jd.md, and say how complete it is, such as when the full ad is found for a blurb. "+
+			"The Fit is left as it is; the result says when there is one to assess again.",
+			Idempotent, w.updateJD),
 		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty.",
 			Idempotent, w.setFit),
 		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+".",
@@ -151,7 +155,7 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 	}
 	var out map[string]any
 	err = json.Unmarshal(b, &out)
-	delete(out, "jd_markdown")
+	delete(out, argumentJD)
 	return out, err
 }
 
@@ -166,24 +170,24 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	if err != nil {
 		return out, err
 	}
-	if keys["jd_completeness"] == "" {
-		return out, &Error{Code: Invalid, Reason: "jd_completeness must be " + captureRules["jd_completeness"].want}
+	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
+		return out, e
 	}
-	if strings.TrimSpace(in.JDMarkdown) == "" {
-		return out, &Error{Code: Invalid, Reason: "jd_markdown must be the ad's text"}
+	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
+		return out, e
 	}
 	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
 		return out, e
 	}
-	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], in.JDMarkdown, keys[keyURL])
-	if err != nil {
+	if err := w.notSaved(keys, in.JDMarkdown); err != nil {
 		return out, err
 	}
-	if len(same) > 0 {
-		return out, &Error{Code: Refused, Path: same[0].Folder, Reason: fmt.Sprintf("is likely the same role, so it was not saved again. Use %s", applicationID(w.store.Root(), same[0].Folder))}
+	now := time.Now()
+	if out.Warnings, err = w.ruleWarnings(keys, in.JDMarkdown, now); err != nil {
+		return out, err
 	}
 	keys[keyAddedBy] = "agent"
-	folder, err := w.store.Capture(keys, in.JDMarkdown, time.Now())
+	folder, err := w.store.Capture(keys, in.JDMarkdown, now)
 	if err != nil {
 		return out, about(filepath.Join(w.store.Root(), "jobs", keys[keyTrack]), err)
 	}
@@ -192,6 +196,53 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 		out.Warnings = append(out.Warnings, "url is a page of search results, not the ad: find the ad's own address and set it with update_application")
 	}
 	return out, nil
+}
+
+// notSaved refuses an ad that a saved Application looks like, as new-job.py does: a likely
+// duplicate (SCHEMA.md), or one captured earlier from the same aggregator listing. Either
+// address can be that listing: a client that did not follow it gives it as url.
+func (w *writer) notSaved(keys map[string]string, jd string) error {
+	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], jd, keys[keyURL])
+	why := "is likely the same role"
+	for _, listing := range []string{keys[keyAggregatorURL], keys[keyURL]} {
+		if err != nil || len(same) > 0 {
+			break
+		}
+		same, err = w.store.SavedFromListing(listing)
+		why = "was captured from the same listing"
+	}
+	if err != nil || len(same) == 0 {
+		return err
+	}
+	id := applicationID(w.store.Root(), same[0].Folder)
+	return &Error{Code: Refused, Path: same[0].Folder, Reason: why + ", so the ad was not saved again. Use " + id}
+}
+
+// ruleWarnings refuses a Lead that search_rules rules out, with the split `meta.py create`
+// makes: past the age limit or over the applicant cap is refused, and a borderline age is
+// saved with a warning for the Owner. What the ad itself says against it (a blocker, a close
+// date gone by) is a warning too: neither script refuses on those, and the Owner decides.
+func (w *writer) ruleWarnings(keys map[string]string, jd string, now time.Time) ([]string, error) {
+	findings, err := w.store.CheckCapture(compileBlockers, keys, jd, now)
+	if err != nil {
+		return nil, err
+	}
+	var broken, warnings []string
+	for _, f := range findings {
+		finding := f.Reason + ": " + f.Note
+		switch {
+		case f.Certain && (f.Reason == store.FilterExpired || f.Reason == store.FilterApplicantCap):
+			broken = append(broken, finding)
+		case f.Certain:
+			warnings = append(warnings, "check this before spending time on it, "+finding)
+		default:
+			warnings = append(warnings, "ask the Owner whether to keep it, "+finding)
+		}
+	}
+	if len(broken) > 0 {
+		return nil, &Error{Code: Refused, Reason: "a Search rule rules it out, so it was not saved (" + strings.Join(broken, "; ") + ")"}
+	}
+	return warnings, nil
 }
 
 // writableTrack refuses a Track whose folder, or jobs/ itself, leads somewhere else.
@@ -233,6 +284,46 @@ func (w *writer) updateApplication(in updateApplicationInput) (updateApplication
 		return out, about(a.Folder, err)
 	}
 	return updateApplicationOutput{ID: in.ID, Updated: slices.Sorted(maps.Keys(keys))}, nil
+}
+
+type updateJDInput struct {
+	ID             string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	JDMarkdown     string `json:"jd_markdown" jsonschema:"the ad's whole text, word for word, as Markdown"`
+	JDCompleteness string `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+}
+
+type updateJDOutput struct {
+	ID             string `json:"id"`
+	JDCompleteness string `json:"jd_completeness"`
+	// Fit is the Fit the Application already had, judged on the text this replaced.
+	Fit     string `json:"fit,omitempty"`
+	Warning string `json:"warning,omitempty"`
+}
+
+// updateJD is docs/mcp.md's update_jd.
+func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
+	var out updateJDOutput
+	if e := allowedCompleteness(in.JDCompleteness); e != nil {
+		return out, e
+	}
+	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
+		return out, e
+	}
+	a, err := w.application(in.ID)
+	if err != nil {
+		return out, err
+	}
+	if e := ownPath(w.store.Root(), filepath.Join(a.Folder, applicationFiles["jd"]), 0); e != nil {
+		return out, e
+	}
+	if err := w.store.ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
+		return out, about(a.Folder, err)
+	}
+	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit}
+	if a.Fit != "" {
+		out.Warning = "the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit"
+	}
+	return out, nil
 }
 
 type setFitInput struct {
@@ -302,10 +393,10 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 }
 
 // saveMarkdown replaces one of applicationFiles with text, the client's argument called
-// argument. Blank text is refused: it would wipe the file.
+// argument.
 func (w *writer) saveMarkdown(a store.Application, file, argument, text string) error {
-	if strings.TrimSpace(text) == "" {
-		return &Error{Code: Invalid, Reason: argument + " must not be empty"}
+	if e := allowedMarkdown(argument, text); e != nil {
+		return e
 	}
 	path := filepath.Join(a.Folder, applicationFiles[file])
 	if e := ownPath(w.store.Root(), path, 0); e != nil {

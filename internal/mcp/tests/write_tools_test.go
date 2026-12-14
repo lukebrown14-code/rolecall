@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -193,6 +194,10 @@ var agentValues = map[string]struct {
 	"salary_stated_as": {"$150k - $160k", `salary_stated_as: "$150k - $160k"`},
 }
 
+// ownTool is the Agent row's keys that update_application leaves to a tool which writes
+// them together with the file they describe.
+var ownTool = map[string]string{"fit": "set_fit", "jd_completeness": "update_jd"}
+
 func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
 	session, root := workspaceCopy(t)
 	all, agent := schemaKeys(t)
@@ -209,7 +214,17 @@ func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
 	every := slices.Concat(all, stored, []string{"status", "a_key_added_tomorrow", "Title", "title: x\nstatus_log", ""})
 	slices.Sort(every)
 	for _, key := range slices.Compact(every) {
-		granted := slices.Contains(agent, key) && key != "fit" // set_fit's: it checks there is an ad
+		granted := slices.Contains(agent, key)
+		if tool := ownTool[key]; tool != "" {
+			if !granted {
+				t.Errorf("the Agent row does not grant %s, which %s writes", key, tool)
+			}
+			got := refuses(t, session, root, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{key: "full"}}, mcp.Refused)
+			if !strings.Contains(got.Message, tool) {
+				t.Errorf("%s: %q does not name %s", key, got.Message, tool)
+			}
+			granted = false
+		}
 		sample, known := agentValues[key]
 		if known != granted {
 			t.Errorf("%q: the Agent row grants it = %v, but agentValues has it = %v", key, granted, known)
@@ -278,6 +293,7 @@ func TestWriteToolsSayWhatTheyDo(t *testing.T) {
 		"capture_lead":       "idempotent=false destructive=false",
 		"update_application": "idempotent=true destructive=false",
 		"set_fit":            "idempotent=true destructive=false",
+		"update_jd":          "idempotent=true destructive=false",
 		"write_document":     "idempotent=true destructive=false",
 		"move_application":   "idempotent=false destructive=true",
 	} {
@@ -513,6 +529,7 @@ func writeCalls(id string) map[string]map[string]any {
 	return map[string]map[string]any{
 		"update_application": {"id": id, "fields": map[string]any{"title": "Changed"}},
 		"set_fit":            {"id": id, "fit": "Good", "reasoning_markdown": "x"},
+		"update_jd":          {"id": id, "jd_markdown": "x", "jd_completeness": "full"},
 		"write_document":     {"id": id, "kind": "resume", "markdown": "x"},
 		"move_application":   {"id": id, "status": "Applied", "force": true},
 	}
@@ -568,6 +585,9 @@ func TestWritesNeverFollowASymlink(t *testing.T) {
 		refuses(t, session, root, "write_document", writeCalls("SWE/status-draft")["write_document"], to.code)
 		refuses(t, session, root, "set_fit", writeCalls("SWE/status-draft")["set_fit"], to.code)
 	}
+	os.Remove(filepath.Join(draft, "jd.md"))
+	link(filepath.Join(outside, "secret.md"), filepath.Join(draft, "jd.md"))
+	refuses(t, session, root, "update_jd", writeCalls("SWE/status-draft")["update_jd"], mcp.Invalid)
 	link(outside, filepath.Join(draft, "out"))
 	refuses(t, session, root, "move_application", writeCalls("SWE/status-draft")["move_application"], mcp.Invalid)
 	write(t, filepath.Join(root, "other.yml"), meta)
@@ -685,6 +705,7 @@ func TestParallelWritesLoseNothing(t *testing.T) {
 		call("update_application", map[string]any{"id": "SWE/lead-contract", "fields": map[string]any{key: sample.value}})
 	}
 	call("set_fit", map[string]any{"id": "SWE/lead-contract", "fit": "Good", "reasoning_markdown": "x"})
+	call("update_jd", map[string]any{"id": "SWE/lead-contract", "jd_markdown": "The ad.", "jd_completeness": "summary"})
 	call("move_application", map[string]any{"id": "SWE/lead-contract", "status": "Draft"})
 	wg.Wait()
 	close(saved)
@@ -697,7 +718,235 @@ func TestParallelWritesLoseNothing(t *testing.T) {
 			t.Errorf("lost %s", sample.line)
 		}
 	}
-	if !strings.Contains(meta, "fit: \"Good\"\n") || strings.Count(meta, "status: Draft") != 1 {
+	if !strings.Contains(meta, "fit: \"Good\"\n") || !strings.Contains(meta, "jd_completeness: \"summary\"\n") || strings.Count(meta, "status: Draft") != 1 {
 		t.Errorf("meta.yml = %s", meta)
+	}
+}
+
+func TestUpdateJDReplacesTheTextAndWhatItHolds(t *testing.T) {
+	session, root := workspaceCopy(t)
+	type jdOut struct {
+		JDCompleteness string `json:"jd_completeness"`
+		Fit            string `json:"fit"`
+		Warning        string `json:"warning"`
+	}
+	update := func(id, jd, completeness string) jdOut {
+		return decode[jdOut](t, callTool(t, session, "update_jd", map[string]any{"id": id, "jd_markdown": jd, "jd_completeness": completeness}))
+	}
+	// A blurb becomes the full ad, and nothing else of meta.yml changes.
+	before := read(t, inJobs(root, "SWE/lead-blurb/meta.yml"))
+	if out := update("SWE/lead-blurb", "\n# The whole ad\n\nAll of it.\n\n", "full"); out.JDCompleteness != "full" || out.Fit != "" || out.Warning != "" {
+		t.Errorf("update_jd = %+v", out)
+	}
+	if got := read(t, inJobs(root, "SWE/lead-blurb/jd.md")); got != "# The whole ad\n\nAll of it.\n" {
+		t.Errorf("jd.md = %q", got)
+	}
+	if want := strings.Replace(before, "jd_completeness: blurb", `jd_completeness: "full"`, 1); want == before || read(t, inJobs(root, "SWE/lead-blurb/meta.yml")) != want {
+		t.Errorf("meta.yml = %s\nwant %s", read(t, inJobs(root, "SWE/lead-blurb/meta.yml")), want)
+	}
+
+	// A Fit and its reasoning stay, and the result says they are now out of date.
+	callOK(t, session, "set_fit", map[string]any{"id": "SWE/lead-contract", "fit": "Good", "reasoning_markdown": "Fine."})
+	if out := update("SWE/lead-contract", "Longer ad.", "summary"); out.Fit != "Good" || !strings.Contains(out.Warning, "assess it again") {
+		t.Errorf("with a Fit = %+v", out)
+	}
+	if read(t, inJobs(root, "SWE/lead-contract/fit.md")) != "Fine.\n" || !strings.Contains(read(t, inJobs(root, "SWE/lead-contract/meta.yml")), "fit: \"Good\"\n") {
+		t.Error("update_jd changed the Fit")
+	}
+
+	for name, args := range map[string]map[string]any{
+		"blank text": {"jd_markdown": " \n", "jd_completeness": "full"}, "no completeness": {"jd_markdown": "x", "jd_completeness": ""},
+		"an unknown completeness": {"jd_markdown": "x", "jd_completeness": "most"}, "missing text": {"jd_completeness": "full"},
+	} {
+		args["id"] = "SWE/fern"
+		t.Run(name, func(t *testing.T) { refuses(t, session, root, "update_jd", args, mcp.Invalid) })
+	}
+}
+
+func TestMarkdownHasALimit(t *testing.T) {
+	session, root := workspaceCopy(t)
+	const limit = 1 << 20
+	long := strings.Repeat("a", limit+1)
+	for tool, args := range map[string]map[string]any{
+		"capture_lead":   newLead(map[string]any{"jd_markdown": long}),
+		"update_jd":      {"id": "SWE/lead-blurb", "jd_markdown": long, "jd_completeness": "full"},
+		"set_fit":        {"id": "SWE/lead-contract", "fit": "Good", "reasoning_markdown": long},
+		"write_document": {"id": "SWE/fern", "kind": "prep", "markdown": long},
+	} {
+		before := tree(t, root)
+		if got := failureOf(t, callTool(t, session, tool, args)); got.Code != mcp.Invalid || !strings.Contains(got.Message, "1 MiB") {
+			t.Errorf("%s = %s %.200q", tool, got.Code, got.Message)
+		}
+		if !maps.Equal(before, tree(t, root)) {
+			t.Errorf("%s changed the Workspace", tool)
+		}
+	}
+	callOK(t, session, "write_document", map[string]any{"id": "SWE/fern", "kind": "prep", "markdown": long[:limit]})
+}
+
+// daysAgo is a date as posted and closes hold it.
+func daysAgo(n int) string { return time.Now().AddDate(0, 0, -n).Format(time.DateOnly) }
+
+// The fixture Workspace's rules: 30 days, "1mo ago" discarded, 100 applicants on linkedin,
+// and Australian citizenship as a blocker.
+func TestCaptureLeadAppliesTheSearchRules(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changes map[string]any
+		// refusal or warning is what the client is told; neither means saved without a word.
+		refusal, warning []string
+	}{
+		"past the age limit":          {changes: map[string]any{"posted": daysAgo(45)}, refusal: []string{"expired", "45 days old", "limit 30 days"}},
+		"a label past the limit":      {changes: map[string]any{"posted_label": "Posted 60+ Days Ago"}, refusal: []string{"expired"}},
+		"a label the Owner discards":  {changes: map[string]any{"posted_label": "1mo ago"}, refusal: []string{"expired", "borderline"}},
+		"over the applicant cap":      {changes: map[string]any{"source": "linkedin", "applicants": 250}, refusal: []string{"applicant_cap", "250 applicants"}},
+		"every rule it breaks":        {changes: map[string]any{"source": "linkedin", "applicants": 250, "posted": daysAgo(45)}, refusal: []string{"expired", "applicant_cap"}},
+		"a label that may be either":  {changes: map[string]any{"posted_label": "4 weeks ago"}, warning: []string{"ask the Owner", "expired", "borderline"}},
+		"a blocker in the ad":         {changes: map[string]any{"jd_markdown": "You must be an Australian citizen."}, warning: []string{"blocker", "citizenship"}},
+		"a close date gone by":        {changes: map[string]any{"closes": daysAgo(3)}, warning: []string{"closed"}},
+		"under the cap":               {changes: map[string]any{"source": "linkedin", "applicants": 100, "posted": daysAgo(29)}},
+		"another Source's applicants": {changes: map[string]any{"source": "greenhouse", "applicants": 250}},
+		"a long contract":             {changes: map[string]any{"term_months": 24, "jd_markdown": "A 24-month contract."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session, root := workspaceCopy(t)
+			said, want := "", tc.warning
+			if tc.refusal != nil {
+				said, want = refuses(t, session, root, "capture_lead", newLead(tc.changes), mcp.Refused).Message, append(tc.refusal, "Search rule", "not saved")
+			} else {
+				out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(tc.changes)))
+				if len(out.Warnings) != min(len(tc.warning), 1) {
+					t.Errorf("warnings = %q", out.Warnings)
+				}
+				said = strings.Join(out.Warnings, "\n")
+			}
+			for _, part := range want {
+				if !strings.Contains(said, part) {
+					t.Errorf("%q does not say %q", said, part)
+				}
+			}
+		})
+	}
+}
+
+func TestCaptureLeadRefusesRulesItCannotRead(t *testing.T) {
+	session, root := workspaceCopy(t)
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks": ["SWE"], "search_rules": {"max_posting_age_days": "`+secret+`"}}`)
+	got := refuses(t, session, root, "capture_lead", newLead(nil), mcp.Malformed)
+	if !strings.Contains(got.Message, "search_rules.max_posting_age_days") || strings.Contains(got.Message, secret) {
+		t.Errorf("message = %q", got.Message)
+	}
+}
+
+func TestCaptureLeadRefusesAListingSavedBefore(t *testing.T) {
+	session, root := workspaceCopy(t)
+	listing := "https://jobs.example.test/listing/88120"
+	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"aggregator_url": listing})))
+	other := map[string]any{"title": "Site Reliability Engineer", "company": "Acme Hosting", "url": "https://example.test/hosting/5512"}
+	for name, changes := range map[string]map[string]any{
+		"the same listing":             {"aggregator_url": listing},
+		"the listing with tracking":    {"aggregator_url": listing + "/?utm_source=mail"},
+		"the listing as the ad itself": {"url": listing},
+	} {
+		maps.Copy(changes, map[string]any{"title": other["title"], "company": other["company"]})
+		if changes["url"] == nil {
+			changes["url"] = other["url"]
+		}
+		got := refuses(t, session, root, "capture_lead", newLead(changes), mcp.Refused)
+		if !strings.Contains(got.Message, "same listing") || !strings.Contains(got.Message, first.ID) {
+			t.Errorf("%s: %q does not name the listing and %s", name, got.Message, first.ID)
+		}
+	}
+	// A page of search results lists many ads, so sharing one means nothing.
+	search := "https://jobs.example.test/jobs/search?q=engineer"
+	callOK(t, session, "capture_lead", newLead(map[string]any{"title": "One", "url": "https://example.test/one/1001", "aggregator_url": search}))
+	callOK(t, session, "capture_lead", newLead(map[string]any{"title": "Two", "url": "https://example.test/two/1002", "aggregator_url": search}))
+}
+
+// apply_rules decides and writes in one turn with the other write tools: a move lands
+// wholly before it or wholly after it.
+func TestParallelApplyRulesAndMoves(t *testing.T) {
+	root := t.TempDir()
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{"max_posting_age_days":30}}`)
+	const leads = 40
+	var ids []string
+	for i := range leads {
+		name := fmt.Sprintf("lead-%02d", i)
+		putApplication(t, root, name, oldAd, "Lead")
+		ids = append(ids, "SWE/"+name)
+	}
+	session := rulesSession(t, root)
+	moves := make([]*sdk.CallToolResult, leads)
+	var applied *sdk.CallToolResult
+	var wg sync.WaitGroup
+	call := func(into **sdk.CallToolResult, tool string, args map[string]any) {
+		wg.Go(func() {
+			result, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: tool, Arguments: args})
+			if err != nil {
+				t.Error(err)
+			}
+			*into = result
+		})
+	}
+	status := func(i int) string { return []string{"Applied", "Dismissed"}[i%2] }
+	for i, id := range ids {
+		if i == leads/2 {
+			call(&applied, "apply_rules", map[string]any{"ids": ids})
+		}
+		call(&moves[i], "move_application", map[string]any{"id": id, "status": status(i), "force": true})
+	}
+	wg.Wait()
+	if t.Failed() {
+		return
+	}
+	for i, r := range decode[applyRulesOut](t, applied).Results {
+		meta := read(t, inJobs(root, ids[i], "meta.yml"))
+		_, log, _ := strings.Cut(meta, "status_log:")
+		var statuses []string
+		for _, m := range regexp.MustCompile(`status: (\w+)`).FindAllStringSubmatch(log, -1) {
+			statuses = append(statuses, m[1])
+		}
+		moved, byRule := !moves[i].IsError, strings.Contains(meta, "filter_reason: ")
+		var want []string
+		switch {
+		case !r.Dismissed: // the move came first, so the rule found nothing to dismiss
+			want = []string{"Lead", status(i)}
+			if !moved || byRule || r.Code != mcp.Refused || !strings.Contains(r.Message, "is "+status(i)+";") {
+				t.Errorf("%s moved = %v, filter = %v, rule = %+v", ids[i], moved, byRule, r)
+			}
+		case status(i) == "Dismissed": // the rule came first, and it is not dismissed twice
+			want = []string{"Lead", "Dismissed"}
+			if moved || !byRule {
+				t.Errorf("%s dismissed twice, or without its filter_reason:\n%s", ids[i], meta)
+			}
+		default: // the rule came first, and the move overruled it
+			want = []string{"Lead", "Dismissed", "Applied"}
+			if !moved || byRule || !strings.Contains(meta, "filter_overruled: true") {
+				t.Errorf("%s moved = %v:\n%s", ids[i], moved, meta)
+			}
+		}
+		if !slices.Equal(statuses, want) {
+			t.Errorf("%s status_log = %v, want %v", ids[i], statuses, want)
+		}
+		if _, err := os.Stat(inJobs(root, ids[i], "sent")); (err == nil) != (status(i) == "Applied") {
+			t.Errorf("%s has sent/ = %v at %v", ids[i], err == nil, statuses)
+		}
+	}
+}
+
+func TestApplyRulesNeverWritesThroughASymlink(t *testing.T) {
+	root := ruleWorkspace(t)
+	session := rulesSession(t, root)
+	old := inJobs(root, "SWE/old/meta.yml")
+	elsewhere := filepath.Join(root, "elsewhere.yml")
+	if err := os.Rename(old, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, old); err != nil {
+		t.Fatal(err)
+	}
+	before := tree(t, root)
+	out := decode[applyRulesOut](t, callTool(t, session, "apply_rules", map[string]any{"ids": []string{"SWE/old"}}))
+	if len(out.Dismissed) != 0 || out.Results[0].Code != mcp.Refused || !strings.Contains(out.Results[0].Message, "symlink") || !maps.Equal(before, tree(t, root)) {
+		t.Errorf("apply_rules = %+v", out)
 	}
 }

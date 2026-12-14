@@ -39,16 +39,21 @@ const (
 	keyURL     = "url"
 	keyFit     = "fit"
 	keyAddedBy = "added_by"
+	// keyAggregatorURL is the listing an ad was found on, when url is the employer's own posting.
+	keyAggregatorURL = "aggregator_url"
+	// keyJDCompleteness is what jd.md holds.
+	keyJDCompleteness = "jd_completeness"
 )
 
 // updateRules are the keys update_application may patch: the Agent row's, apart from fit,
-// which only set_fit writes because it checks that there is an ad to judge.
+// which only set_fit writes because it checks that there is an ad to judge, and
+// jd_completeness, which only update_jd writes because it describes the text beside it.
 var updateRules = map[string]keyRule{
 	keyTitle:           {want: wantText, required: true, read: readText},
 	keyCompany:         {want: wantText, required: true, read: readText},
 	keyTrack:           {want: "a Track", required: true, read: readText},
 	keyURL:             {want: wantAddress, read: readAddress},
-	"aggregator_url":   {want: wantAddress, read: readAddress},
+	keyAggregatorURL:   {want: wantAddress, read: readAddress},
 	"closes":           {want: wantDate, read: readDate},
 	"resume_only":      {want: wantFlag, required: true, read: readFlag},
 	"posted":           {want: wantDate, read: readDate},
@@ -75,10 +80,10 @@ var captureRules = func() map[string]keyRule {
 		"pay_unit":        choiceRule(store.PayUnits),
 		"currency":        {want: "a three-letter code such as AUD", read: readCurrency},
 		"closes_unclear":  {want: wantFlag, required: true, read: readFlag},
-		"jd_completeness": choiceRule(store.JDCompleteness),
+		keyJDCompleteness: choiceRule(store.JDCompleteness),
 		"search_query":    {want: wantText, read: readText},
 	}
-	for _, key := range []string{keyTitle, keyCompany, keyTrack, keyURL, "aggregator_url", "closes", "posted", "posted_label", "applicants", "source"} {
+	for _, key := range []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, "closes", "posted", "posted_label", "applicants", "source"} {
 		rules[key] = updateRules[key]
 	}
 	return rules
@@ -86,9 +91,10 @@ var captureRules = func() map[string]keyRule {
 
 // refusedKeyHints say where to go instead, for the keys a client is likeliest to try.
 var refusedKeyHints = map[string]string{
-	keyFit:       "use set_fit, which needs the ad and saves the reasoning with it",
-	"status":     "use move_application",
-	"status_log": "use move_application",
+	keyFit:            "use set_fit, which needs the ad and saves the reasoning with it",
+	keyJDCompleteness: "use update_jd, which replaces the ad's text with it",
+	"status":          "use move_application",
+	"status_log":      "use move_application",
 }
 
 // agentDocuments are the kinds write_document takes (docs/mcp.md), by the names of
@@ -144,6 +150,34 @@ func allowedTrack(track string, tracks []string) error {
 	}
 	if store.ValidTrackList([]string{track}) != nil || strings.HasPrefix(track, ".") || strings.EqualFold(track, archiveTrack) || strings.EqualFold(track, "manual-sweeps") {
 		return &Error{Code: Invalid, Reason: fmt.Sprintf("track %q is not a valid Track name", track)}
+	}
+	return nil
+}
+
+// argumentJD is the argument that holds an ad's text.
+const argumentJD = "jd_markdown"
+
+// maxMarkdown is the most text one file takes, in bytes: far past any ad or Resume, and
+// short of what would slow the front ends that read it.
+const maxMarkdown = 1 << 20
+
+// allowedMarkdown refuses text that would wipe a file, or fill the disk. argument is the
+// client's name for it.
+func allowedMarkdown(argument, text string) *Error {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return &Error{Code: Invalid, Reason: argument + " must not be empty"}
+	case len(text) > maxMarkdown:
+		return &Error{Code: Invalid, Reason: argument + " must be at most 1 MiB"}
+	}
+	return nil
+}
+
+// allowedCompleteness refuses a jd_completeness that does not say what the ad's text is.
+func allowedCompleteness(value string) *Error {
+	rule := captureRules[keyJDCompleteness]
+	if _, ok := rule.read(value); !ok {
+		return &Error{Code: Invalid, Reason: keyJDCompleteness + " must be " + rule.want}
 	}
 	return nil
 }
