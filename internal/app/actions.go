@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,13 +11,15 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/lukebrown14-code/rolecall/internal/build"
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // This file composes every external action. A front end runs the Command it is given and
-// hands a captured run's outcome back to the matching Parse function.
+// hands a captured run's outcome back to the matching Parse function. The Build runs in
+// process: BuildApplication and BuildCV run it and return its result.
 
 // Command is one external program to run, composed and not yet started.
 type Command struct {
@@ -72,25 +75,32 @@ func Buildable(a store.Application) bool {
 	return a.Documents == store.DocsWritten || a.Documents == store.DocsReady
 }
 
-// BuildApplication runs the Plugin's build.py on the Application folder.
-func BuildApplication(plugin, workspace, folder string) Command {
-	return pluginCommand(plugin, "build.py", folder, pluginDataFlag, workspace)
+// BuildApplication builds the Application's Documents (internal/build). It runs other
+// programs and may fetch the links in them, so a front end calls it off its own loop.
+func BuildApplication(ctx context.Context, s *store.Store, plugin, folder string) BuildResult {
+	builder := build.Builder{Store: s, Plugin: plugin}
+	return buildResult(builder.Application(ctx, folder, build.Options{}))
 }
 
-// BuildCV runs the Plugin's build.py on cv/<name>.md.
-func BuildCV(plugin, workspace, name string) Command {
-	return pluginCommand(plugin, "build.py", "--cv", name, pluginDataFlag, workspace)
+// BuildCV builds cv/<name>.md with the Profile's General headline.
+func BuildCV(ctx context.Context, s *store.Store, plugin, name string) BuildResult {
+	builder := build.Builder{Store: s, Plugin: plugin}
+	return buildResult(builder.CV(ctx, name, nil))
 }
 
 // BuildResult is a finished build.
 type BuildResult struct {
-	Output string // what the script printed, for a failure report
+	Output string // what the build printed, for a failure report
 	Err    error
 }
 
-// ParseBuild reads a captured build.
-func ParseBuild(r process.CapturedResult) BuildResult {
-	return BuildResult{Output: capturedText(r), Err: r.Err}
+// buildResult is a Build's notes, then why it stopped, as build.py's output reads.
+func buildResult(r build.Result, err error) BuildResult {
+	ran := process.CapturedResult{Stdout: strings.Join(r.Notes, "\n"), Err: err}
+	if err != nil {
+		ran.Stderr = err.Error()
+	}
+	return BuildResult{Output: capturedText(ran), Err: err}
 }
 
 // URL fetch for Add.

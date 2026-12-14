@@ -74,7 +74,8 @@ type model struct {
 	plugin                string
 	harness               string
 	captured              CapturedRunner
-	capturedRun           bool // a build or fetch is in flight; only one captured run at a time
+	builder               BuildRunner // nil builds with internal/build; tests substitute it
+	capturedRun           bool        // a build or fetch is in flight; only one captured run at a time
 	building              *buildState
 	spinner               spinner.Model
 	profile               *profileState

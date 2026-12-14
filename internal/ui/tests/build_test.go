@@ -10,13 +10,15 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/ui"
 )
 
-// fakeBuild stands in for the captured process runner: it records the commands it was
-// asked to run and can write files as a real build.py would. A blocked run is held as a
-// pending callback so the test can inspect the model while the build is in flight.
+// fakeBuild stands in for the captured process runner and the build runner: it records
+// what it was asked to run and can write files as a real build would. A blocked run is
+// held as a pending callback so the test can inspect the model while it is in flight.
 type fakeBuild struct {
 	calls    [][]string
 	pending  []func() tea.Msg
@@ -27,20 +29,31 @@ type fakeBuild struct {
 	fetchErr error
 }
 
+// runner is the captured runner, which only the URL fetch uses here.
 func (f *fakeBuild) runner(c *exec.Cmd, done func(ui.CapturedResult) tea.Msg) tea.Cmd {
 	f.calls = append(f.calls, append([]string(nil), c.Args...))
-	dir := c.Args[2]
-	isFetch := dir == "--fetch-only"
-	finish := func() tea.Msg {
-		if isFetch {
-			return done(ui.CapturedResult{Stdout: f.fetch, Err: f.fetchErr})
-		}
+	return f.held(func() tea.Msg { return done(ui.CapturedResult{Stdout: f.fetch, Err: f.fetchErr}) })
+}
+
+// builder records a build as "build <folder>" or "cv <name>"; run gets the Application
+// folder, or the CV name.
+func (f *fakeBuild) builder(folder, cv string, done func(app.BuildResult) tea.Msg) tea.Cmd {
+	call, target := []string{"build", folder}, folder
+	if cv != "" {
+		call, target = []string{"cv", cv}, cv
+	}
+	f.calls = append(f.calls, call)
+	return f.held(func() tea.Msg {
 		var err error
 		if f.run != nil {
-			err = f.run(dir)
+			err = f.run(target)
 		}
-		return done(ui.CapturedResult{Stdout: f.output, Err: err})
-	}
+		return done(app.BuildResult{Output: f.output, Err: err})
+	})
+}
+
+// held runs finish, or keeps it back while the fake is blocked.
+func (f *fakeBuild) held(finish func() tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		if f.block {
 			f.pending = append(f.pending, finish)
@@ -75,7 +88,7 @@ func newBuildHarness(t *testing.T, opts ...ui.Option) *buildHarness {
 		t.Fatal(err)
 	}
 	h.store = s
-	base := []ui.Option{ui.WithCapturedRunner(h.fake.runner)}
+	base := []ui.Option{ui.WithCapturedRunner(h.fake.runner), ui.WithBuildRunner(h.fake.builder)}
 	h.m = driveStart(t, h.root, fixtureClock, 120, 40, append(base, opts...)...)
 	return h
 }
@@ -90,7 +103,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// writePDFs is what a successful build.py leaves behind.
+// writePDFs is what a successful build leaves behind.
 func writePDFs(dir string) error {
 	out := filepath.Join(dir, "out")
 	if err := os.MkdirAll(out, 0o700); err != nil {
@@ -317,7 +330,7 @@ func TestBuildReportsPDFsAndRefreshesDocs(t *testing.T) {
 	if !strings.Contains(view, "✓ ready") {
 		t.Fatalf("Docs marker not refreshed:\n%s", view)
 	}
-	want := "python3 /plugin/scripts/build.py " + folder + " --data " + h.root
+	want := "build " + folder
 	if len(h.fake.calls) != 1 || strings.Join(h.fake.calls[0], " ") != want {
 		t.Fatalf("build command = %v, want %q", h.fake.calls, want)
 	}
@@ -374,4 +387,38 @@ func TestFetchRefusedWhileBuildRuns(t *testing.T) {
 	}
 	h.release()
 	h.wait("Built 2 PDFs")
+}
+
+// With no runner injected, b builds with internal/build: no build.py and no python3. The
+// key press only starts it, so the screen is free while pandoc and typst run.
+func TestBuildRunsTheGoPipeline(t *testing.T) {
+	testenv.FakeBuildTools(t)
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "jobs", "SWE", "fern")
+	writeFile(t, filepath.Join(folder, "resume.md"), "## Key Skills\n\nPython, Go, Docker, SQL, Git, REST, CI/CD, Linux\n")
+	writeFile(t, filepath.Join(folder, "cover-letter.md"), "Dear Fern Systems,\n\nHello from Alex.\n")
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &buildHarness{t: t, root: root, store: s, m: driveStart(t, root, fixtureClock, 120, 40, ui.WithPlugin(plugin))}
+	h.key("/fern")
+	h.key("enter")
+	h.wait("Platform Engineer")
+
+	next, cmd := h.m.Update(keyMessages("b")[0])
+	h.m = next
+	h.wait("Building Platform Engineer")
+	if _, err := os.Stat(filepath.Join(folder, "out")); !os.IsNotExist(err) {
+		t.Fatalf("the key press itself built: %v", err)
+	}
+	h.sendCmd(cmd)
+	h.wait("Built 2 PDFs · moved to Draft")
 }

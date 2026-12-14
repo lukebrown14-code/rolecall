@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 type Application struct {
@@ -17,7 +18,10 @@ type Application struct {
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
 	Schema                                                               int
 	URL, Closes, Fit                                                     string
-	ResumeOnly                                                           bool
+	// AggregatorURL is the listing the ad was found on, when URL is the employer's own
+	// posting. It is not part of the scan shape meta.py shares (fixtures/application-keys.json).
+	AggregatorURL string `json:"-"`
+	ResumeOnly    bool
 	// Posted is the date the ad was posted (YYYY-MM-DD) and PostedLabel the label the
 	// site showed for it ("14d ago"); either may be empty.
 	Posted, PostedLabel string
@@ -83,6 +87,10 @@ type StatusEntry struct {
 type Store struct {
 	root  string
 	files FileSystem
+	// metaMu is held while a meta.yml is read, changed and published, so two writers in
+	// this process never publish over each other. Another process is what updateReport's
+	// look at the bytes is for.
+	metaMu sync.Mutex
 }
 
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }

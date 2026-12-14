@@ -65,6 +65,8 @@ func (s *Store) update(folder string, change func([]string) ([]string, error)) e
 
 // updateReport is update, also reporting whether it wrote.
 func (s *Store) updateReport(folder string, change func([]string) ([]string, error)) (bool, error) {
+	s.metaMu.Lock()
+	defer s.metaMu.Unlock()
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
 	}
