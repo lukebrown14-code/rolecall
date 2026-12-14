@@ -1,12 +1,13 @@
-# MCP server contract (draft)
+# MCP server contract
 
-Status: proposed with ADR-0011. Names and shapes may change until the first release that
-ships `rolecall mcp`; after that, a breaking change needs a major version.
+Status: accepted (ADR-0011, changed in part by ADR-0013). This is the contract of `rolecall mcp`.
+Tool names, inputs and outputs are versioned with the app. Once a release ships the server, a
+breaking change needs a major version.
 
 ## Running it
 
 ```sh
-rolecall mcp                 # Workspace from config.toml, as the TUI finds it
+rolecall mcp                 # Workspace from config.toml, as `rolecall serve` finds it
 rolecall mcp --dir PATH      # or an explicit Workspace
 ```
 
@@ -17,8 +18,8 @@ claude mcp add rolecall -- rolecall mcp
 ```
 
 The server serves one Workspace per process. Every call re-reads the files it needs, so the
-Desktop app, the Lite TUI and the Owner's Editor can change the Workspace while it runs. All it
-remembers between calls is which text it wrote itself (Replaced text, below).
+Desktop app, the TUI (until it is dropped, ADR-0013) and the Owner's Editor can change the
+Workspace while it runs. All it remembers between calls is which text it wrote itself (Replaced text, below).
 
 It runs until the client closes its stdin. SIGTERM, Ctrl+C or a closed terminal stops it too:
 the calls under way are cancelled and their temporary files removed, and it exits 0.
@@ -27,19 +28,12 @@ the calls under way are cancelled and their temporary files removed, and it exit
 skipped, so the server stops with exit status 1 and the client has to start it again. Nothing in
 the Workspace is lost: calls under way end as cancelled ones do.
 
-## Opening the Harness
+## Connecting a client
 
-`h` (ADR-0011) opens the Harness in the Workspace. The Lite TUI runs it in its own terminal. The
-Desktop app has an Open Harness button, which starts a new terminal window:
-
-1. The `terminal` command in `config.toml`, when set. It is optional and empty by default.
-2. Otherwise `xdg-terminal-exec` when it is installed, or Terminal on macOS.
-3. When no terminal is found, or it fails to start, Rolecall copies a command that changes to
-   the Workspace and runs the Harness, and says that it did.
-
-The button runs only the `harness` command from the Owner's `config.toml`. The request carries
-no command, path or Application, and needs the same token as every other state-changing
-request (ADR-0012). While no Harness is set, the button offers to connect one.
+The server is the only way an AI client works with a Workspace (ADR-0013). Rolecall never starts
+a client: the Owner adds the server to the client they use, as above, and the client starts
+`rolecall mcp` itself. The Desktop app has no handoff to a client. Its first-run summary shows
+the `claude mcp add` line.
 
 ## Conventions
 
@@ -97,7 +91,7 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
-| `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one |
+| `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
 
 **`follow_up`.** Where an Applied or Interviewing Application stands against the follow-up
 period (SCHEMA.md, Follow-up due), worked out on each call by the rules of the TUI's `⚑`
@@ -218,7 +212,7 @@ addresses only.
 **Dismissing.** `move_application` and `apply_rules` refuse an Application whose `status_log` holds
 `Applied` or any later Status, whatever its Status is now, so moving it back to Lead first changes
 nothing. That includes a move to Applied made by mistake and undone, as the log keeps both entries.
-The Owner can still dismiss it in the TUI or the Desktop app.
+The Owner can still dismiss it in Rolecall.
 
 ## Resources
 
@@ -248,21 +242,28 @@ The Owner can still dismiss it in the TUI or the Desktop app.
   key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
   decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
 
-Profile writes (create-profile) stay with the Owner and their Editor in the first stage; a
-`write_profile_file` tool is added only if create-profile needs it.
+No tool writes the Profile. The Owner writes it in the Desktop app's editor or their own Editor,
+and the create-profile skill writes the files in `profile/` itself. A `write_profile_file` tool
+is added only if that needs it.
 
 ## Migration
 
-Each stage ships on its own; skills switch from a script to a tool in the same PR that adds
-the tool, and a script is deleted once no skill calls it.
+The tools replaced the Plugin's Python scripts in stages, each shipped on its own. Skills switched
+from a script to a tool in the same change that added the tool.
 
-| Stage | Tools | Replaces | Go code needed |
-|---|---|---|---|
-| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` (the last two are deleted) | mostly exists in `internal/store` |
-| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted), `followup.py` | rules partly in store (`search_rules.go`); form answers checked in `store/formanswers.go` |
-| 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
-| 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |
-| — | not tools | `import_csv.py`, `migrate.py`, `sync-github.py` | become `rolecall import` / `rolecall migrate`, or stay as Owner-run scripts |
+| Stage | Tools | Replaced |
+|---|---|---|
+| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `new-job.py`, `set-fit.py`, `check-jobs.py` (deleted) |
+| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted) |
+| 3 | `build_documents`, `build_cv` | `build.py` (deleted) |
+| 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` (deleted) |
+
+Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
+`workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
+`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). The Owner has
+decided that `adfacts.py`, `meta.py create` and `import_csv.py` stay until after the Owner signs
+off desktop parity, and are then replaced by a Go CSV import (ADR-0013). None of these scripts
+takes the Workspace lock, so none runs while `rolecall serve` or an MCP client is writing.
 
 ## Open questions
 

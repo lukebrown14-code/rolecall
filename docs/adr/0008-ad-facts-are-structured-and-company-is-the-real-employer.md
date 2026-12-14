@@ -1,6 +1,10 @@
 ---
 status: accepted
 ---
+> **Note on names (2026-12).** The script names below are the ones this ADR was written with.
+> `new-job.py` is gone: `capture_lead` creates a Lead, and `check_listings` is what `rules.py
+> recheck` was. `meta.py create` and `adfacts.py` stay until after sign-off, then a Go CSV import
+> replaces them (ADR-0013). The decision stands.
 # Ad facts are structured, and company is the real employer
 
 Contract terms, pay, sponsorship, closing-date doubts, how much of the ad was read, and where

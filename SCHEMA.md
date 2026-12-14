@@ -1,9 +1,10 @@
 # Workspace schema
 
-The contract between every writer of a Rolecall workspace: the TUI (Go), the plugin scripts
-(Python) and the harness agent following the plugin skills. If a
-writer disagrees with this file, the writer is wrong. Both codebases test against the shared
-fixtures in `fixtures/`.
+The contract between every writer of a Rolecall workspace: the desktop app (`rolecall serve`, Go),
+the MCP server (`rolecall mcp`, Go) that the Owner's AI client works through, the TUI (Go, until it
+is dropped after desktop sign-off, ADR-0013), the plugin scripts (Python) and the agent following
+the plugin skills. If a writer disagrees with this file, the writer is wrong. Both codebases test
+against the shared fixtures in `fixtures/`.
 
 Schema version: 1. A missing `schema` in `workspace.json` or `meta.yml` means 1 for
 pre-schema files. Readers refuse a newer schema and tell the Owner to upgrade Rolecall;
@@ -22,7 +23,7 @@ defined in `GLOSSARY.md`.
 │  ├─ resume.typ
 │  └─ cover-letter.typ
 ├─ brand.typ                   # older spot for the brand.typ override (see below)
-├─ profile/                    # Owner facts: read by the TUI and agent, written by the agent and Owner
+├─ profile/                    # Owner facts: read by the desktop app, the TUI and the agent; written by the Owner, the desktop app and the agent
 │  ├─ master-profile.md
 │  ├─ form-answers.yml          # optional answers application forms ask for (see below)
 │  ├─ phrasing-bank.md
@@ -73,9 +74,9 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 
 | File | Required | Written by | Meaning |
 |---|---|---|---|
-| `meta.yml` | ✅ | TUI, agent, `build_documents` | the record (below) |
-| `jd.md` | ✅ (may be empty) | TUI (Add), agent | job description, plain Markdown |
-| `notes.md` | — | TUI (`$EDITOR`), Owner | free-text notes |
+| `meta.yml` | ✅ | desktop app, TUI, agent, MCP server, `build_documents` | the record (below) |
+| `jd.md` | ✅ (may be empty) | desktop app (Add, Edit), TUI (Add), agent | job description, plain Markdown |
+| `notes.md` | — | desktop app (Add note), TUI (`$EDITOR`), Owner | free-text notes |
 | `fit.md` | — | agent | the reasoning behind `fit`. Its `## Gaps` section (any `##` heading starting `Gaps`) lists one gap per `- ` bullet, name first, then ` — ` and the detail; Insights counts the names |
 | `gaps.md` | — | agent | gaps found while writing |
 | `follow-up.md` | — | agent | a drafted follow-up message for the Owner to send |
@@ -220,7 +221,7 @@ status_log:
 | `search_query` | string | — | the search that surfaced it |
 | `listing` | enum | — | whether the ad was still up when last checked: `live` · `gone` · `closed` |
 | `listing_checked` | date `YYYY-MM-DD` | — | when `listing` was last checked (`check_listings`) |
-| `followed_up` | date `YYYY-MM-DD` | — | the day the Owner last followed up on a sent Application without its Status changing. Written by the TUI (`l`, the Owner's action; its undo removes it or puts back the day before). Follow-up due counts from the later of this and the last change. A value that is not a date reads as unset (the file is not malformed). Not the legacy `followup` key |
+| `followed_up` | date `YYYY-MM-DD` | — | the day the Owner last followed up on a sent Application without its Status changing. Written by the desktop app and the TUI (the Owner's action; its undo removes it or puts back the day before). Follow-up due counts from the later of this and the last change. A value that is not a date reads as unset (the file is not malformed). Not the legacy `followup` key |
 | `next_step` | flow map `{at, what}` | — | what the Owner does next and when. `at` is `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` (local time, no zone) and required; `what` is text, quoted when it holds a comma, brace or `#`. One line, as a `status_log` entry is. Empty or missing = none. A map without a valid `at` makes the file malformed. Shown on Applied, Interviewing and Offer rows, in Stats → Now and on the detail Overview; `rolecall now` and `rolecall export` read it |
 | `contacts` | list of flow maps | — | the people to write to, one `  - {name, role, email, url}` line each, indented two spaces below `contacts:` (as `status_log` is). Each needs a `name`, an `email` or a `url`; `role` is optional; other inner keys are ignored. `contacts: []` or no key = none. The first is who a follow-up addresses. The old single `contact` still reads, as the one Contact, until the Owner saves a list |
 | `close_reason` | string | — | why a Rejected or Withdrawn Application ended. Suggested values: `no-response` · `after-screen` · `after-interview` · `salary` · `role-closed` · `other`; free text is allowed. Set from the Move pop-up when the move is to Rejected or Withdrawn (optional, skippable), or later from Edit. Shown only while the Status is Rejected or Withdrawn; the TUI removes it when the Application leaves them (an undo included), and an undo of that move puts it back. Stats shows where Applications dropped off by it |
@@ -324,12 +325,12 @@ Each entry is a flow map on one line:
 
 | Writer | May write | Must not |
 |---|---|---|
-| TUI | creates folders. Writes any key through Add / Edit (`next_step` and the first of `contacts` included) but `location` and `work_arrangement`, which its forms do not have and it leaves as they are, `followed_up` through `l`, and `close_reason` from the Move pop-up or Edit. Appends any Status | touch docs, `fit.md`, `out/` |
+| TUI | creates folders. Writes any key through Add / Edit (`next_step` and the first of `contacts` included) but `location` and `work_arrangement`, which its forms do not have and it leaves as they are, `followed_up` through `l`, and `close_reason` from the Move pop-up or Edit. Appends any Status. Its `b` builds PDFs into `out/` with the same build as `build_documents`, which appends `Draft` to a Lead it builds | touch docs or `fit.md` |
 | Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table or one section at a time, keeping the rest byte for byte; `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the keys the TUI writes | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). `--application-id` records the employer's reference in the manifest, and the move is refused when it would make no new `sent/`. Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
 | Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft whose `status_log` holds no `Applied` or later Status. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below) | any other key; `status_log` except through `capture_lead`, `move_application` and `apply_rules`; `notes.md`; `_archive/`; anything reached through a symlink |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft whose `status_log` holds no `Applied` or later Status. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); `notes.md`; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: names a track or Application folder that is a symlink (`symlink, not read`; no reader follows a link, wherever it leads, so what is behind it is never opened), lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
@@ -451,25 +452,25 @@ unknown_policy: ask
 - The reader returns `needs_sponsorship` as a boolean and every other answer as text. A blank
   answer is left out. A missing file is `not_found`.
 
-## `workspace.json` (read by the TUI, which writes `tracks`, `search_area`, `search_rules`, `sources` and the gates)
+## `workspace.json` (read by the desktop app and the TUI, which write `tracks`, `search_area`, `search_rules`, `sources` and the gates)
 
-The TUI reads `schema` and `tracks` (array of strings, display order) and shows `search_area`,
+The desktop app and the TUI read `schema` and `tracks` (array of strings, display order) and shows `search_area`,
 `search_rules`, `sources`, the gates (`letterWordCap`, `letterWordMin`, `keySkillsMin`,
 `keySkillsMax`) and the number of `blockers` on the Settings screen. `sources` (below), when
 present, wholly replaces the plugin's shipped source plan. `blockers` is a list of signal
 names. `sources`, `blockers`, `drop_default_blockers` and the gates are used by the plugin.
 
-The TUI writes `tracks` (add, reorder, remove, rename), `search_area` (the Search area
-pop-up), each `search_rules` field (the Rules section), `sources` entries (Sources: add,
+The desktop app and the TUI write `tracks` (add, reorder, remove, rename), `search_area` (the Search
+area pop-up), each `search_rules` field (the Rules section), `sources` entries (Sources: add,
 enable, disable) and the four gates (edited on the Documents group; cap above 0 and the
 minimum, Key Skills minimum at most the maximum). Every other key keeps its value and its
 place, the file is indented with 2 spaces, the write is atomic, and an invalid file is never
 overwritten.
 
-Renaming a Track (`r` on the Settings screen, after a confirm) is the one Workspace-wide write:
+Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
 it rewrites `track` in every readable `meta.yml` under `jobs/` (including `_archive`, using the
 `meta.yml` write rules), then `tracks`, then the role `track` values in `jobs/roles.json`.
-Folders never move, malformed `meta.yml` files are skipped and named afterwards, and `u` does
+Folders never move, malformed `meta.yml` files are skipped and named afterwards, and Undo does
 not undo it.
 
 An invalid file is shown, with its parse error, on the Settings screen. Missing schema means 1;

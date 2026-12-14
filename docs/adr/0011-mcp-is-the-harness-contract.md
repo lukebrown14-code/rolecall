@@ -1,7 +1,11 @@
 ---
 status: accepted
 supersedes: 0003
+superseded-in-part-by: 0013
 ---
+> **Superseded in part by ADR-0013.** There is no `h` key, no plain-command `harness` setting and
+> no Harness handoff in the Desktop app: AI clients call Rolecall over MCP only. The script-porting
+> stages change for `adfacts.py`, `meta.py create` and `import_csv.py`. The rest stands.
 # MCP is the contract with the Harness
 
 ADR-0003 made files the only contract: the Plugin's Python scripts write the Workspace
@@ -32,13 +36,21 @@ inside Rolecall. ADR-0001 kept AI work "never in the app", and that still holds.
 - The Plugin keeps its skills, which now call tools in place of scripts. The Python scripts
   are ported to Go in stages (`docs/mcp.md`, Migration) and deleted once no skill calls
   them. Until then the conformance tests stay.
+  *Superseded by ADR-0013 for `adfacts.py`, `meta.py create` and `import_csv.py`: they stay until
+  after sign-off and are then replaced by a Go CSV import.*
 - One key, `h`, opens the Harness in the Workspace, and replaces the Handoff keys `f`, `p`
   and `F`. The Owner says what they want there, and the Harness finds the Application through
   the MCP server. While no Harness is set, `h` connects one, as it does today.
+  *Superseded by ADR-0013: `h` was never added. The TUI keeps `f`, `p` and `F` until it is
+  dropped, and the Desktop app has no handoff.*
 - The `harness` setting becomes a plain command (`claude`), without `{skill}` and `{dir}`, so
   no folder name reaches a shell. A setting that still has a placeholder is not run: Rolecall
   and `rolecall doctor` say what to change it to.
+  *Superseded by ADR-0013: the TUI's `harness` setting keeps its `{skill}` and `{dir}` templates
+  until the TUI is dropped, and the Desktop app has no such setting.*
 - Adds one dependency, the official MCP Go SDK (`github.com/modelcontextprotocol/go-sdk`).
 - GLOSSARY.md: **Handoff** becomes opening the Harness, not passing one Application to a
   skill. **Bring your own agent** and **Plugin** are reworded (the Harness now meets
   Rolecall through MCP tools, not files), and **MCP server** is added.
+  *Superseded by ADR-0013 for Handoff: it stays the TUI's keys until the TUI is dropped, and
+  GLOSSARY.md says so.*
