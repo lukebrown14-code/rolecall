@@ -26,6 +26,7 @@
 {{- end}}
 </section>
 <div class="lede-actions">
+{{- block "record-edit" .}}{{end}}
 {{- block "record-actions" .}}{{end}}
 <button type="button" id="focus-record" data-focus-record aria-label="Toggle focus" title="Toggle focus" aria-pressed="false">{{template "icon-expand"}}</button>
 </div>
@@ -33,6 +34,7 @@
 <section class="spread-main">{{block "record-main" .}}{{end}}</section>
 <section class="rail rail-stacked" aria-label="Application tools">
 <div class="rail-block rail-first">
+{{- block "record-timing-edit" .}}{{end}}
 <h3>{{.Timing.Heading}}</h3>
 {{- block "record-date" .}}
 <p class="record-date"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}</p>
