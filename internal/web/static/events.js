@@ -8,7 +8,7 @@
      data-rolecall-apps             re-fetch when any Application changes
 
    Both are also re-fetched on a full refresh: the server sends one when a page connects or
-   reconnects, when a page has fallen behind, and when the shell's Rescan is pressed. The
+   reconnects, when a page has fallen behind, and when Rescan is pressed. The
    events name Application ids (paths under jobs/) only, never file contents.
 
    The stream is open only while the tab is showing. A browser allows about six connections

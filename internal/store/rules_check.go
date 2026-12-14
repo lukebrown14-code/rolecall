@@ -105,7 +105,8 @@ func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd
 
 // duplicateOfOlder is the finding for apps[i] when an Application saved before it, and not
 // Dismissed, looks like the same ad. Older is by the first status_log entry, then folder,
-// so of two duplicates only the later is dismissed.
+// so of two duplicates only the later is dismissed. In the same second a filter_overruled
+// one is not the older: capture_lead saved it over the other.
 func duplicateOfOlder(apps []Application, keys []adKey, i int) (RuleFinding, bool) {
 	saved := func(a Application) string {
 		if len(a.StatusLog) == 0 {
@@ -119,7 +120,11 @@ func duplicateOfOlder(apps []Application, keys []adKey, i int) (RuleFinding, boo
 			continue
 		}
 		why := sameAd(keys[i], keys[j])
-		if len(why) > 0 && cmp.Or(cmp.Compare(saved(other), saved(a)), cmp.Compare(other.Folder, a.Folder)) < 0 {
+		order := cmp.Compare(saved(other), saved(a))
+		if order == 0 && !other.FilterOverruled {
+			order = cmp.Compare(other.Folder, a.Folder)
+		}
+		if len(why) > 0 && order < 0 {
 			note := strings.Join(why, ", ") + " as " + other.Folder
 			return RuleFinding{Reason: FilterDuplicate, Note: note, Certain: true}, true
 		}

@@ -1,0 +1,211 @@
+/* The little the shell needs a script for. Everything else is HTML, htmx and CSS. It keeps
+   no state of its own beyond the page, and adds no keyboard shortcuts.
+
+   Markup it answers to (internal/web/README.md):
+     #more-panel            Arrows, Home and End move through More
+     [data-pane-switch]     a narrow window: the queue or the record
+     .queue-row             choosing a row shows its record
+     [data-focus-record]    the record alone, the queue hidden
+     #dialog-body           a swap opens the dialog, an empty one closes it
+     [data-draft]           unsaved text the page must not replace or drop quietly */
+(function () {
+  "use strict";
+
+  var NARROW = "(max-width: 57rem)";
+  var REFRESH = "rolecall:refresh";
+
+  function all(root, selector) {
+    return Array.prototype.slice.call(root.querySelectorAll(selector));
+  }
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  // Whether anyone has typed or chosen something in root that the server did not draw.
+  function edited(root) {
+    return all(root, "input, textarea, select").some(function (field) {
+      if (field.type === "radio") {
+        return false; // picking between choices is not typing that can be lost
+      }
+      if (field.type === "checkbox") {
+        return field.checked !== field.defaultChecked;
+      }
+      if (field.options) {
+        var drawn = all(field, "option").findIndex(function (o) { return o.defaultSelected; });
+        return field.selectedIndex !== Math.max(drawn, 0);
+      }
+      return field.value !== field.defaultValue;
+    });
+  }
+
+  function hasDraft(root) {
+    return edited(root) || root.querySelector("[data-draft]") !== null;
+  }
+
+  // Escape in a dialog is caught as a key, not as the dialog's "cancel": a browser lets a
+  // page refuse that only once, so a second Escape would drop the draft.
+  function onEscape(event, dialog) {
+    var question = dialog.querySelector("[data-discard]");
+    if (question && !question.hidden) {
+      event.preventDefault();
+      keepEditing(dialog);
+    } else if (askBeforeClosing(dialog)) {
+      event.preventDefault();
+    }
+  }
+
+  document.addEventListener("keydown", function (event) {
+    var dialog = event.key === "Escape" && event.target.closest("dialog");
+    if (dialog) {
+      onEscape(event, dialog);
+      return;
+    }
+    // More: the popover opens and closes by itself; DESIGN.md also asks for these keys.
+    var panel = event.target.closest("#more-panel");
+    var step = { ArrowDown: 1, ArrowUp: -1, Home: 0, End: 0 }[event.key];
+    if (!panel || step === undefined) {
+      return;
+    }
+    var items = all(panel, "a[href], button");
+    var next = (items.indexOf(document.activeElement) + step + items.length) % items.length;
+    if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = items.length - 1;
+    }
+    event.preventDefault();
+    items[next].focus();
+  });
+
+  document.addEventListener("click", function (event) {
+    var split = event.target.closest(".split");
+    var keep = event.target.closest("[data-keep-editing]");
+    if (keep) {
+      keepEditing(keep.closest("dialog"));
+    }
+    if (!split) {
+      return;
+    }
+    if (event.target.closest("[data-pane-switch]")) {
+      var list = split.getAttribute("data-pane") !== "list";
+      split.setAttribute("data-pane", list ? "list" : "record");
+      (list ? split.querySelector("[data-pane-focus]") || byId("rows") : byId("record")).focus();
+    }
+    if (event.target.closest(".queue-row")) {
+      split.setAttribute("data-pane", "record");
+    }
+    var focus = event.target.closest("[data-focus-record]");
+    if (focus) {
+      focus.setAttribute("aria-pressed", String(split.classList.toggle("focused")));
+    }
+  });
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var request = event.detail.requestConfig;
+    var cause = request.triggeringEvent;
+    // Live refresh never takes away what someone is writing.
+    if (cause && cause.type === REFRESH && hasDraft(event.detail.target)) {
+      event.detail.shouldSwap = false;
+      return;
+    }
+    request.openDetails = all(event.detail.target, "details[open][id]").map(function (d) { return d.id; });
+  });
+
+  document.addEventListener("htmx:afterSwap", function (event) {
+    // Disclosures the Owner opened stay open.
+    (event.detail.requestConfig.openDetails || []).forEach(function (id) {
+      var details = byId(id);
+      if (details) {
+        details.open = true;
+      }
+    });
+    if (event.detail.target.id === "dialog-body") {
+      var dialog = byId("dialog");
+      if (!event.detail.target.firstElementChild) {
+        dialog.close();
+      } else if (!dialog.open) {
+        dialog.showModal();
+      }
+    }
+  });
+
+  document.addEventListener("htmx:afterSettle", function (event) {
+    all(document, "[data-focus-record]").forEach(function (button) {
+      button.setAttribute("aria-pressed", String(button.closest(".split.focused") !== null));
+    });
+    // A row chosen by keyboard, or in a window that then hides the queue, takes focus to
+    // the record's main action.
+    var request = event.detail.requestConfig;
+    var record = byId("record");
+    if (!record || !request || !request.elt.classList.contains("queue-row")) {
+      return;
+    }
+    var keyboard = request.triggeringEvent && request.triggeringEvent.detail === 0;
+    if (keyboard || window.matchMedia(NARROW).matches) {
+      (record.querySelector("[data-row-focus]") || record).focus({ preventScroll: true });
+    }
+  });
+
+  // Closing a dialog that holds a draft asks first.
+  function askBeforeClosing(dialog) {
+    var question = dialog.querySelector("[data-discard]");
+    if (!question || !hasDraft(dialog)) {
+      return false;
+    }
+    question.hidden = false;
+    question.querySelector("[data-keep-editing]").focus();
+    return true;
+  }
+
+  function keepEditing(dialog) {
+    dialog.querySelector("[data-discard]").hidden = true;
+    var field = dialog.querySelector("input, textarea, select");
+    if (field) {
+      field.focus();
+    }
+  }
+
+  function onClose(event) {
+    byId("dialog-body").replaceChildren();
+    // The browser gives focus back to what opened the dialog; if that has been redrawn
+    // away, go to the record, or the screen.
+    if (!document.activeElement || document.activeElement === document.body) {
+      (byId("record") || byId("main")).focus({ preventScroll: true });
+    }
+  }
+
+  document.addEventListener("submit", function (event) { // Close and Cancel
+    var discard = event.submitter && event.submitter.hasAttribute("data-discard-confirm");
+    if (event.target.id === "dialog-close" && !discard && askBeforeClosing(event.target.closest("dialog"))) {
+      event.preventDefault();
+    }
+  });
+
+  var dialog = byId("dialog");
+  if (dialog) {
+    dialog.addEventListener("close", onClose);
+  }
+
+  // A refused or unanswered request is said out loud, in the dialog if one is open.
+  function say(message) {
+    var open = byId("dialog");
+    var error = open && open.open && open.querySelector("[data-dialog-error]");
+    if (error) {
+      error.textContent = message;
+      return;
+    }
+    var box = document.createElement("div");
+    box.className = "feedback-box";
+    box.textContent = message;
+    byId("feedback").replaceChildren(box);
+  }
+
+  document.addEventListener("htmx:responseError", function (event) {
+    var answer = (event.detail.xhr.responseText || "").trim();
+    say(answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.");
+  });
+  document.addEventListener("htmx:sendError", function () {
+    say("Rolecall is not answering. Check that rolecall serve is still running.");
+  });
+})();

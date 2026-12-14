@@ -5,6 +5,7 @@ import (
 	"embed"
 	"html/template"
 	"net/http"
+	"slices"
 )
 
 //go:embed templates
@@ -15,32 +16,43 @@ const (
 	cannotDraw = "rolecall could not draw this page."
 )
 
-// parse reads the layout together with a screen's own files, which define "content" and
-// the screen's fragments. All of them have path, which builds addresses (routes.go). With
-// no files it is the frame alone, with its placeholder content. Call it once, when the
-// route is registered: templates are embedded, so one that fails to parse is a bug.
+// parse reads the layout and the shared parts together with a screen's own files, which
+// define "content", or a frame such as templates/split.html and what it asks for. All of
+// them have path, which builds addresses (routes.go). With no files it is the shell alone,
+// with its placeholder content. Call it once, when the route is registered: templates are
+// embedded, so one that fails to parse is a bug.
 func (a *app) parse(files ...string) *template.Template {
-	files = append([]string{"templates/layout.html"}, files...)
+	files = append([]string{"templates/layout.html", "templates/parts.html"}, files...)
 	return template.Must(template.New("layout.html").Funcs(template.FuncMap{"path": a.path}).ParseFS(templateFiles, files...))
 }
 
 // page is what the layout draws. Data is the screen's own, for its "content".
 type page struct {
-	Screen    screen
-	Nav       []screen
-	Workspace string
-	PostToken string
-	Data      any
+	Screen     screen
+	Work, More []screen
+	Search     screen
+	InMore     bool        // Screen is under More
+	DueToday   int         // beside Today in the masthead; 0 shows nothing
+	Undo       *undoAction // under More; nil keeps its place hidden
+	Workspace  string
+	PostToken  string
+	Data       any
 }
 
-// render writes one full page. It draws into memory first, so a template that fails
-// gives an error rather than half a page.
+// render writes one full page.
 func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data any) {
-	var body bytes.Buffer
-	err := t.ExecuteTemplate(&body, "layout.html", page{
-		Screen: s, Nav: nav, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
+	draw(w, t, "layout.html", page{
+		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
+		Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 	})
-	if err != nil {
+}
+
+// draw writes one template of t: a whole page, or a fragment htmx swaps in, such as a
+// dialog's form or "feedback". It draws into memory first, so a template that fails gives
+// an error rather than half of one.
+func draw(w http.ResponseWriter, t *template.Template, name string, data any) {
+	var body bytes.Buffer
+	if err := t.ExecuteTemplate(&body, name, data); err != nil {
 		http.Error(w, cannotDraw, http.StatusInternalServerError)
 		return
 	}

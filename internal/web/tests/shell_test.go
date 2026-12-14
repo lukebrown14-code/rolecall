@@ -1,0 +1,312 @@
+package web_test
+
+import (
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The screens, with their headings.
+var screens = []struct{ name, path string }{
+	{"Today", "/today"},
+	{"Leads", "/leads"},
+	{"Drafts", "/drafts"},
+	{"Pipeline", "/pipeline"},
+	{"Search all", "/search"},
+	{"Stats", "/stats"},
+	{"Profile", "/profile"},
+	{"Settings", "/settings"},
+}
+
+func (r *run) page(target string) string {
+	r.t.Helper()
+	cookie := r.signIn()
+	res := r.send(http.MethodGet, target, func(q *http.Request) { q.AddCookie(cookie) })
+	if res.StatusCode != http.StatusOK {
+		r.t.Fatalf("GET %s: status %d, want 200", target, res.StatusCode)
+	}
+	return body(r.t, res)
+}
+
+// between is the part of a page from one mark to the next.
+func between(t *testing.T, page, from, to string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(page, from)
+	inside, _, closed := strings.Cut(rest, to)
+	if !found || !closed {
+		t.Fatalf("the page has no %s … %s", from, to)
+	}
+	return inside
+}
+
+// DESIGN.md: wordmark, the four work screens, Search all, then More with the rest and the
+// place for the last undoable change.
+func TestMastheadOrder(t *testing.T) {
+	r := start(t)
+	page := r.page("/today")
+	links := func(part string) []string {
+		var paths []string
+		for _, m := range regexp.MustCompile(`href="`+r.base+`(/[^"]*)"`).FindAllStringSubmatch(part, -1) {
+			paths = append(paths, m[1])
+		}
+		return paths
+	}
+	masthead := between(t, page, `<header class="masthead">`, `</header>`)
+	if got, want := links(masthead), []string{"/today", "/leads", "/drafts", "/pipeline", "/search"}; !slices.Equal(got, want) {
+		t.Errorf("the masthead links %v, want %v", got, want)
+	}
+	for _, mark := range []string{"Rolecall", "/today", "/search", `popovertarget="more-panel"`} {
+		at := strings.Index(masthead, mark)
+		if at < 0 {
+			t.Fatalf("the masthead lacks %q", mark)
+		}
+		masthead = masthead[at:]
+	}
+	more := between(t, page, `<div id="more-panel" class="more-panel" popover>`, `<main`)
+	if got, want := links(more), []string{"/stats", "/profile", "/settings"}; !slices.Equal(got, want) {
+		t.Errorf("More links %v, want %v", got, want)
+	}
+	if !strings.Contains(more, `<div id="more-undo" class="more-undo" hidden></div>`) {
+		t.Error("More keeps no hidden place for Undo")
+	}
+	// The count beside Today is for the screen that knows what is due.
+	if strings.Contains(page, "<sup>") {
+		t.Error("the placeholder counts something due")
+	}
+}
+
+// More is a button, so it marks itself when one of its screens is open.
+func TestMoreMarksItsScreens(t *testing.T) {
+	r := start(t)
+	for _, s := range screens {
+		under := s.name == "Stats" || s.name == "Profile" || s.name == "Settings"
+		if got := strings.Contains(r.page(s.path), `popovertarget="more-panel" data-current>`); got != under {
+			t.Errorf("%s: More marked %v, want %v", s.name, got, under)
+		}
+	}
+}
+
+// design/COVERAGE.md puts Rescan on Profile (as Refresh) and on Settings. Whoever builds
+// those screens keeps it.
+func TestRescanIsOnProfileAndSettings(t *testing.T) {
+	r := start(t)
+	want := map[string]string{"/profile": "Refresh", "/settings": "Rescan"}
+	for _, s := range screens {
+		page := r.page(s.path)
+		button := `hx-post="` + r.base + `/rescan" hx-swap="none">` + want[s.path] + `</button>`
+		if has := strings.Contains(page, r.base+"/rescan"); has != (want[s.path] != "") {
+			t.Errorf("%s: has Rescan %v", s.name, has)
+		} else if has && !strings.Contains(page, button) {
+			t.Errorf("%s: no %s button", s.name, want[s.path])
+		}
+		if strings.Contains(between(t, page, "<header", "</header>"), "rescan") {
+			t.Errorf("%s: Rescan is still in the masthead", s.name)
+		}
+	}
+}
+
+// The shipped pages hold no showcase and no sample record, only what a screen puts there.
+func TestShellPagesAreHonestPlaceholders(t *testing.T) {
+	r := start(t)
+	for _, s := range screens {
+		page := r.page(s.path)
+		if !strings.Contains(page, "This screen is not built yet.") {
+			t.Errorf("%s: no placeholder", s.name)
+		}
+		for _, part := range []string{`id="feedback" class="feedback" role="status"></div>`, `<dialog id="dialog"`, `<div id="dialog-body" class="dialog-body"></div>`} {
+			if !strings.Contains(page, part) {
+				t.Errorf("%s: the shell lacks %q", s.name, part)
+			}
+		}
+	}
+	for _, target := range []string{"/showcase", "/queue.html", "/static/showcase_queue.html", "/testdata/showcase_queue.html"} {
+		cookie := r.signIn()
+		res := r.send(http.MethodGet, target, func(q *http.Request) { q.AddCookie(cookie) })
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", target, res.StatusCode)
+		}
+	}
+}
+
+// design/tokens.css stays the source of values. app.css holds a copy, changed only so the
+// dark values follow the system setting.
+func TestShippedTokensAreTheDesigns(t *testing.T) {
+	design := read(t, "../../../design/tokens.css")
+	light, rest, found := strings.Cut(design, ":root.dark {")
+	dark, after, closed := strings.Cut(rest, "\n}")
+	if !found || !closed {
+		t.Fatal("design/tokens.css has no :root.dark block")
+	}
+	want := light + "@media (prefers-color-scheme: dark) {\n:root {" + dark + "\n}\n}" + after
+	_, shipped := tokens(t)
+	if shipped != want {
+		t.Errorf("app.css's tokens differ from design/tokens.css: copy the change there.\ngot:\n%s\nwant:\n%s", shipped, want)
+	}
+}
+
+// Colours live in the tokens and nowhere else: not in the rules under them, and not in a
+// screen's own stylesheet.
+func TestNoColourOutsideTheTokens(t *testing.T) {
+	rules, _ := tokens(t)
+	sheets := map[string]string{"app.css": rules}
+	screenSheets, err := filepath.Glob("../static/screens/*.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range screenSheets {
+		sheets[name] = read(t, name)
+	}
+	colour := regexp.MustCompile(`#[0-9A-Fa-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix|light-dark)\(|:\s*(?:white|black|red|blue|green|yellow|gr[ae]y)\b`)
+	for name, css := range sheets {
+		if found := colour.FindString(css); found != "" {
+			t.Errorf("%s writes the colour %q; use a token", name, found)
+		}
+		if regexp.MustCompile(`(?m)^\s*(?:--[\w-]+\s*:.*#)`).MatchString(css) {
+			t.Errorf("%s defines a colour of its own", name)
+		}
+	}
+}
+
+// tokens splits app.css into its rules and the tokens between the markers.
+func tokens(t *testing.T) (rules, inside string) {
+	t.Helper()
+	const begin, end = "/* tokens:begin */\n", "/* tokens:end */\n"
+	css := read(t, "../static/app.css")
+	before, rest, found := strings.Cut(css, begin)
+	inside, after, closed := strings.Cut(rest, end)
+	if !found || !closed {
+		t.Fatal("app.css has no tokens markers")
+	}
+	return before + after, inside
+}
+
+func read(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// shellScript runs shell.js against stand-in elements and prints what it did to them.
+const shellScript = `
+const listeners = {}, said = [];
+const on = (name, f) => { listeners[name] = f; };
+const element = (extra) => Object.assign({
+  querySelectorAll: () => [], querySelector: () => null, closest: () => null, attributes: {},
+  setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return this.attributes[k]; },
+  focused: 0, focus() { this.focused++; },
+}, extra);
+const dialogBody = element({ id: "dialog-body", firstElementChild: null, replaceChildren() {} });
+const dialog = element({ open: false, showModal() { this.open = true; said.push("open"); },
+  close() { this.open = false; said.push("close"); }, addEventListener: () => {} });
+const details = element({ id: "more-people", open: false });
+const ids = { dialog, "dialog-body": dialogBody, "more-people": details };
+global.window = { matchMedia: () => ({ matches: false }) };
+global.document = { addEventListener: on, getElementById: (id) => ids[id] || null, querySelectorAll: () => [], activeElement: null };
+require(process.argv[1]);
+
+// Live refresh: swapped over untouched fields, never over typed text or a refused draft.
+const swap = (fields, draft) => {
+  const target = element({
+    querySelectorAll: (s) => s.startsWith("input") ? fields : s.startsWith("details") ? [details] : [],
+    querySelector: () => draft ? {} : null,
+  });
+  const event = { detail: { target, shouldSwap: true, requestConfig: { triggeringEvent: { type: "rolecall:refresh" } } } };
+  listeners["htmx:beforeSwap"](event);
+  return event;
+};
+const text = (value) => ({ type: "text", value, defaultValue: "drawn" });
+console.log("untouched", swap([text("drawn")]).detail.shouldSwap);
+console.log("typed", swap([text("half a note")]).detail.shouldSwap);
+console.log("draft", swap([], true).detail.shouldSwap);
+console.log("ticked", swap([{ type: "checkbox", checked: true, defaultChecked: false }]).detail.shouldSwap);
+
+// A disclosure the Owner opened is open again after the swap.
+const redraw = swap([]);
+details.open = false;
+listeners["htmx:afterSwap"](redraw);
+console.log("details", details.open);
+
+// A swap into the dialog opens it; an empty one closes it.
+const answer = { detail: { target: dialogBody, requestConfig: {} } };
+dialogBody.firstElementChild = {};
+listeners["htmx:afterSwap"](answer);
+dialogBody.firstElementChild = null;
+listeners["htmx:afterSwap"](answer);
+console.log(said.join(" "));
+
+// More: Arrows, Home and End.
+const items = [element({}), element({}), element({})];
+const panel = { querySelectorAll: () => items };
+const moved = [];
+global.document.activeElement = items[0];
+for (const key of ["ArrowDown", "ArrowUp", "ArrowUp", "End", "Home", "a"]) {
+  let prevented = false;
+  listeners.keydown({ key, target: { closest: () => panel }, preventDefault: () => { prevented = true; } });
+  const now = items.findIndex((i) => i.focused > 0);
+  if (now >= 0) global.document.activeElement = items[now];
+  items.forEach((i) => { i.focused = 0; });
+  moved.push(prevented ? now : "-");
+}
+console.log(moved.join(" "));
+
+// Escape on a draft asks, Escape again keeps editing, and so on: it never drops it.
+const question = element({ hidden: true, querySelector: () => element({}) });
+const note = element({});
+const drafting = element({ querySelectorAll: (s) => s.startsWith("input") ? [text("half a note")] : [],
+  querySelector: (s) => s === "[data-discard]" ? question : s.startsWith("input") ? note : null });
+const pressed = [];
+for (let i = 0; i < 4; i++) {
+  let prevented = false;
+  listeners.keydown({ key: "Escape", target: { closest: () => drafting }, preventDefault: () => { prevented = true; } });
+  pressed.push((prevented ? "held" : "closed") + (question.hidden ? "" : "+asks"));
+}
+console.log(pressed.join(" "));
+
+// A narrow window switches panes, and takes focus with it.
+const filter = element({}), record = element({});
+ids.record = record;
+const split = element({ querySelector: () => filter });
+split.setAttribute("data-pane", "record");
+const press = () => listeners.click({ target: { closest: (s) => s === ".split" ? split : s === "[data-pane-switch]" ? {} : null } });
+press();
+console.log(split.getAttribute("data-pane"), filter.focused);
+press();
+console.log(split.getAttribute("data-pane"), record.focused);
+`
+
+// CI runs no browser (ADR-0012), so this runs the script itself, where Node happens to be
+// installed.
+func TestShellScript(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	script, err := filepath.Abs("../static/shell.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, "-e", shellScript, script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	want := strings.Join([]string{
+		"untouched true", "typed false", "draft false", "ticked false",
+		"details true",
+		"open close",
+		"1 0 2 2 0 -",
+		"held+asks held held+asks held",
+		"list 1",
+		"record 1",
+	}, "\n")
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)
+	}
+}

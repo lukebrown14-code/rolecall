@@ -164,7 +164,7 @@ func dismissByRule(s *store.Store, id string, found map[string]store.RuleVerdict
 	case a.Malformed != nil:
 		return none, toError(a.Malformed)
 	case a.FilterOverruled:
-		return refused("was restored by the Owner after a Search rule, so no rule dismisses it again")
+		return refused("is filter_overruled (the Owner restored it, or asked for it to be saved), so no rule dismisses it")
 	case !a.Unsent():
 		return refused(fmt.Sprintf("is %s; a rule dismisses only a Lead or a Draft", a.Status))
 	}

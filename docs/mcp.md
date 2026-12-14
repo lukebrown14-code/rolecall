@@ -133,10 +133,11 @@ cancelled or runs out of time. The ads checked longest ago go first.
 | `allow_duplicate` | the likely-duplicate and same-listing refusals |
 | `ignore_search_rules` | the age-limit and applicant-cap refusals |
 
-The save returns a warning naming what was overridden, with the duplicate's id or the rule. It
-does not set `filter_overruled`, which only the Owner's restore of a dismissed Application writes
-(SCHEMA.md), so the Search rules may still dismiss the Lead: `check_rules` can list it, and the
-client leaves it out of `apply_rules` unless the Owner agrees.
+The save returns a warning naming what was overridden, with the duplicate's id or the rule.
+When an option did override a refusal, the new `meta.yml` also gets `filter_overruled: true`
+(SCHEMA.md), so no Search rule dismisses the Lead: `check_rules` does not list it, and
+`apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
+the key itself.
 
 ### Rank (assess-fit)
 
