@@ -31,8 +31,8 @@ with this file. Only roles that pass that judgement become Lead Applications.
 Every source reports its health: a board that failed to load is listed as FAILED,
 never silently counted as zero jobs.
 
-Search rules (workspace.json ``search_rules``, applied by rules.py) drop roles past the
-posting-age limit; the report counts what each rule removed.
+Search rules (workspace.json ``search_rules``) drop roles past the posting-age limit;
+the report counts what each rule removed.
 
 Seek and LinkedIn return 403 and cannot be fetched by anything here.
 """
@@ -50,11 +50,11 @@ if sys.version_info < (3, 9):
 # The Sweep's parts live in modules beside it: boards (the collectors), sourceregistry,
 # rolecatalogue, searcharea, captured (what the Workspace holds) and sweepreport.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adfacts  # noqa: E402
 import boards  # noqa: E402
 import httpfetch  # noqa: E402
 import manualsweep  # noqa: E402
 import rolecatalogue  # noqa: E402
-import rules as search_rules  # noqa: E402
 import sweepreport  # noqa: E402
 from boards import (  # noqa: E402
     ASHBY,
@@ -218,11 +218,11 @@ def warn_unknown_fields(workspace):
 
 
 def check_config(workspace):
-    """What stops the Sweep or rules.py from using workspace.json, one problem a line."""
+    """What stops the Sweep from using workspace.json, one problem a line."""
     problems = []
     for prefix, check in (
         ("", lambda: (resolve_sources(workspace), source_registry(workspace))),
-        ("workspace.json ", lambda: search_rules.load_rules(workspace)),
+        ("workspace.json ", lambda: adfacts.load_rules(workspace)),
         ("", lambda: load_blockers(workspace)),
     ):
         try:
@@ -425,7 +425,7 @@ def main(argv=None):
     except ValueError as error:
         sys.exit(str(error))
     try:
-        rules = search_rules.load_rules(workspace)
+        rules = adfacts.load_rules(workspace)
     except ValueError as error:
         sys.exit(f"workspace.json {error}")
     seen = seen_urls(workspace)
@@ -481,8 +481,8 @@ def main(argv=None):
                 by_role[match["id"]]["outside"] += 1
             skipped_loc += 1
             continue
-        findings = search_rules.evaluate(rules, source=j["source"], posted=j.get("posted", ""))
-        rule = search_rules.deciding(findings)
+        findings = adfacts.evaluate(rules, source=j["source"], posted=j.get("posted", ""))
+        rule = adfacts.deciding(findings)
         if rule:
             filtered.append((j, rule))
             continue

@@ -1,7 +1,7 @@
 package store_test
 
-// The cases of plugin/tests/test_rules.py, and the `rules.py check` cases of
-// test_adfacts.py and test_patch_074.py, ported to the Go check.
+// The cases the Plugin's Python rules check carried, ported to the Go check and kept
+// here now that the script is gone.
 
 import (
 	"errors"
