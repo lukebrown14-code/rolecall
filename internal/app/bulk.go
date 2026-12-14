@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -11,7 +12,8 @@ import (
 // restoring to where the first was. apps is not empty.
 func BulkTargets(apps []store.Application) []string {
 	if !slices.ContainsFunc(apps, func(a store.Application) bool { return a.Status != apps[0].Status }) {
-		return MoveTargets(apps[0])
+		targets, _ := MoveTargets(apps[0])
+		return targets
 	}
 	return slices.Clone(store.Statuses)
 }
@@ -41,23 +43,31 @@ func PlanBulk(apps []store.Application, status string) BulkPlan {
 	return p
 }
 
-// BulkMoved is one Application a bulk move reached, as it was before, and its result.
+// BulkMoved is one Application a bulk move reached, as the caller gave it, and its result.
 type BulkMoved struct {
 	App store.Application
 	store.MoveResult
+	// Changed says it was no longer where the caller read it, or its folder was gone, so it
+	// was left alone (ChangedError).
+	Changed bool
 }
 
 // MoveBulk moves every one of apps that PlanBulk would move to status, as one action: one
-// Undo puts them all back. Without force it moves none of them while any needs it, with a
+// Undo puts them all back. One that changed since the caller read it is passed over and
+// marked Changed. Without force it moves none of them while any needs it, with a
 // *NotReadyError. It stops at the first failure, returned with those reached before it,
 // which stay moved and are still one undo.
 func (s *Session) MoveBulk(apps []store.Application, status string, force bool) ([]BulkMoved, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	plan := PlanBulk(apps, status)
-	if plan.NotReady > 0 && !force {
-		i := slices.IndexFunc(plan.Apps, func(a store.Application) bool { return NeedsForce(a, status) })
-		return nil, notReady(plan.Apps[i])
+	if status == store.StatusApplied && !force {
+		// Look at them all before the first write, so the Owner is asked while none has moved.
+		for _, a := range plan.Apps {
+			if now, err := s.current(a); err == nil && NeedsForce(now, status) {
+				return nil, notReady(now)
+			}
+		}
 	}
 	var reached []BulkMoved
 	var undo []undoEntry
@@ -68,11 +78,16 @@ func (s *Session) MoveBulk(apps []store.Application, status string, force bool) 
 		s.undo = append(s.undo, undo...)
 	}()
 	for _, a := range plan.Apps {
-		r, u, err := s.move(a, status, "")
+		r, u, err := s.move(a, status, MoveOptions{Force: force})
+		var changed *ChangedError
+		if errors.As(err, &changed) {
+			reached = append(reached, BulkMoved{App: a, Changed: true})
+			continue
+		}
 		if err != nil {
 			return reached, err
 		}
-		reached = append(reached, BulkMoved{a, r})
+		reached = append(reached, BulkMoved{App: a, MoveResult: r})
 		if r.Wrote {
 			undo = append(undo, u)
 		}

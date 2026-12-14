@@ -22,10 +22,12 @@ import (
 // lock covers this Session only: another front end, or an Editor, can change the same
 // files, which the store's conflict check and Undo's own look at the file are for.
 //
-// Methods taking a store.Application want it as the caller last read it. Its Status and
-// Documents decide what is allowed and its Status is what an undo goes back to, so a
-// caller without live rows reads it (store.Rescan) right before the call. The clock given
-// to NewSession is only called with the lock held.
+// Methods taking a store.Application want it as the caller last read it, and use it only to
+// tell whether the caller knew where the Application is. Each reads the folder again with
+// the lock held and decides from that: what is allowed, whether the Documents are Ready and
+// what an undo goes back to. One at another Status than the caller's is refused with a
+// *ChangedError, so two requests made from the same read cannot both be carried out. The
+// clock given to NewSession is only called with the lock held.
 type Session struct {
 	store *store.Store
 	now   func() time.Time
@@ -47,6 +49,38 @@ var ErrNotDismissable = errors.New("only Leads and Drafts can be dismissed")
 
 // ErrNoFollowUp reports a follow-up on an Application that is not waiting for an answer.
 var ErrNoFollowUp = errors.New("only Applied and Interviewing Applications take a follow-up")
+
+// ChangedError refuses a change to an Application that is no longer at the Status the caller
+// read it at, or whose folder is gone. Nothing was written to it; the caller reads it again.
+type ChangedError struct {
+	Folder string
+	Status string // where it is now, or "" when its folder is gone
+}
+
+func (e *ChangedError) Error() string {
+	now := "it is now " + e.Status
+	if e.Status == "" {
+		now = "its folder is gone"
+	}
+	return "the Application changed since it was read: " + now
+}
+
+// current is a as it is on disk now, or a *ChangedError when that is not where the caller
+// saw it. A malformed one is refused as the store refuses it. The lock is held.
+func (s *Session) current(a store.Application) (store.Application, error) {
+	now, err := s.store.Rescan(a.Folder)
+	switch {
+	case err != nil:
+		return store.Application{}, err
+	case now == nil:
+		return store.Application{}, &ChangedError{Folder: a.Folder}
+	case now.Malformed != nil:
+		return store.Application{}, now.Malformed
+	case now.Status != a.Status:
+		return store.Application{}, &ChangedError{Folder: a.Folder, Status: now.Status}
+	}
+	return *now, nil
+}
 
 // NotReadyError refuses a move to Applied while the Documents are not Ready (ADR-0004). The
 // front end asks the Owner and, on a yes, makes the move again with Force.
@@ -74,26 +108,32 @@ func NeedsForce(a store.Application, status string) bool {
 	return status == store.StatusApplied && a.Status != status && a.Malformed == nil && a.Documents != store.DocsReady
 }
 
+// moveOrder is the order the targets from one Status are listed in.
+type moveOrder struct {
+	likely []string // the group of likely next steps
+	then   []string // what leads the others, before the rest in the Status order
+}
+
 // MoveTargets is where an Application can move: every Status but its own, the likely next
-// ones first. A Dismissed one leads with the Status it goes back to.
-func MoveTargets(a store.Application) []string {
-	likely := map[string][]string{
-		store.StatusLead:         {store.StatusDraft, store.StatusApplied, store.StatusDismissed},
-		store.StatusDraft:        {store.StatusApplied, store.StatusLead, store.StatusDismissed},
-		store.StatusApplied:      {store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn, store.StatusOffer},
-		store.StatusInterviewing: {store.StatusOffer, store.StatusRejected, store.StatusWithdrawn, store.StatusApplied},
-		store.StatusOffer:        {store.StatusWithdrawn, store.StatusRejected},
-		store.StatusRejected:     {store.StatusInterviewing, store.StatusApplied},
-		store.StatusWithdrawn:    {store.StatusInterviewing, store.StatusApplied},
-		store.StatusDismissed:    {statusBeforeDismissed(a.StatusLog)},
-	}
-	var out []string
-	for _, s := range append(likely[a.Status], store.Statuses...) {
-		if s != a.Status && !slices.Contains(out, s) {
-			out = append(out, s)
+// steps first. likely is how many of them those are, for a front end that sets the two
+// groups apart. A Dismissed one leads with the Status it goes back to.
+func MoveTargets(a store.Application) (targets []string, likely int) {
+	order := map[string]moveOrder{
+		store.StatusLead:         {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
+		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
+		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusOffer}},
+		store.StatusInterviewing: {[]string{store.StatusOffer, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusApplied}},
+		store.StatusOffer:        {[]string{store.StatusWithdrawn, store.StatusRejected}, nil},
+		store.StatusRejected:     {[]string{store.StatusInterviewing, store.StatusApplied}, nil},
+		store.StatusWithdrawn:    {[]string{store.StatusInterviewing, store.StatusApplied}, nil},
+		store.StatusDismissed:    {[]string{statusBeforeDismissed(a.StatusLog)}, nil},
+	}[a.Status]
+	for _, s := range slices.Concat(order.likely, order.then, store.Statuses) {
+		if s != a.Status && !slices.Contains(targets, s) {
+			targets = append(targets, s)
 		}
 	}
-	return out
+	return targets, len(order.likely)
 }
 
 // statusBeforeDismissed is the Status the Owner restores to: the one before the last Dismissed
@@ -122,15 +162,12 @@ type MoveOptions struct {
 
 // Move moves a to status. On Applied it freezes sent/ first, so a failed copy moves
 // nothing, and without Force it refuses Documents that are not Ready with a *NotReadyError.
-// A result with Wrote false means the file was already at status: nothing was written and
-// there is nothing to undo.
+// A result with Wrote false means a was already at status: nothing was written and there is
+// nothing to undo.
 func (s *Session) Move(a store.Application, status string, o MoveOptions) (store.MoveResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !o.Force && NeedsForce(a, status) {
-		return store.MoveResult{}, notReady(a)
-	}
-	r, u, err := s.move(a, status, o.ApplicationID)
+	r, u, err := s.move(a, status, o)
 	if r.Wrote {
 		s.undo = append(s.undo, u)
 	}
@@ -138,6 +175,7 @@ func (s *Session) Move(a store.Application, status string, o MoveOptions) (store
 }
 
 // Dismiss moves a Lead or Draft to Dismissed, and refuses any other with ErrNotDismissable.
+// Looking at the caller's Status is enough: Move refuses one that is elsewhere on disk.
 func (s *Session) Dismiss(a store.Application) (store.MoveResult, error) {
 	if !a.Unsent() {
 		return store.MoveResult{}, ErrNotDismissable
@@ -145,31 +183,51 @@ func (s *Session) Dismiss(a store.Application) (store.MoveResult, error) {
 	return s.Move(a, store.StatusDismissed, MoveOptions{})
 }
 
-// move writes one move and returns the entry that undoes it, for the caller to stack. The
-// lock is held.
-func (s *Session) move(a store.Application, status, applicationID string) (store.MoveResult, undoEntry, error) {
-	r, err := s.store.MoveWithID(a.Folder, status, s.now(), applicationID)
+// move reads a again, writes one move and returns the entry that undoes it, for the caller
+// to stack. The lock is held.
+func (s *Session) move(a store.Application, status string, o MoveOptions) (store.MoveResult, undoEntry, error) {
+	now, err := s.current(a)
+	if err != nil {
+		return store.MoveResult{}, undoEntry{}, err
+	}
+	if !o.Force && NeedsForce(now, status) {
+		return store.MoveResult{}, undoEntry{}, notReady(now)
+	}
+	r, err := s.store.MoveWithID(now.Folder, status, s.now(), o.ApplicationID)
 	if err != nil || !r.Wrote {
 		return r, undoEntry{}, err
 	}
-	u := undoEntry{folder: a.Folder, status: a.Status, target: status, madeSent: r.MadeSent}
-	if a.Filtered() && status != store.StatusDismissed {
-		u.filterReason, u.filterNote = a.FilterReason, a.FilterNote
+	u := undoEntry{folder: now.Folder, status: now.Status, target: status, madeSent: r.MadeSent}
+	if now.Filtered() && status != store.StatusDismissed {
+		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
 	}
-	if CarriesCloseReason(a.Status) {
-		u.closeReason = a.CloseReason
+	if CarriesCloseReason(now.Status) {
+		u.closeReason = now.CloseReason
 	}
 	return r, u, nil
 }
 
 // SetCloseReason records one reason on every Application a move to Rejected or Withdrawn
 // just closed. Asking is optional and follows the move, so it is no undo entry of its own:
-// undoing the move takes the reason away again. It stops at the first failure and returns
-// the folders written.
+// undoing the move takes the reason away again. apps may be as they were before that move:
+// what counts is the Status on disk, and one that is neither Rejected nor Withdrawn now, or
+// whose folder is gone, is skipped. It stops at the first failure. written is the folders
+// that took the reason, so with no error the rest of apps were skipped.
 func (s *Session) SetCloseReason(apps []store.Application, reason string) (written []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range apps {
+		now, err := s.store.Rescan(a.Folder)
+		switch {
+		case err != nil:
+			return written, err
+		case now == nil:
+			continue
+		case now.Malformed != nil:
+			return written, now.Malformed
+		case !CarriesCloseReason(now.Status):
+			continue
+		}
 		if err := s.store.SetCloseReason(a.Folder, reason); err != nil {
 			return written, err
 		}
@@ -184,16 +242,20 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !schedule.FollowUpStatus(a.Status) {
+	now, err := s.current(a)
+	if err != nil {
+		return false, err
+	}
+	if !schedule.FollowUpStatus(now.Status) {
 		return false, ErrNoFollowUp
 	}
 	today := store.Today(s.now()).Format(time.DateOnly)
-	if a.FollowedUp == today {
+	if now.FollowedUp == today {
 		return false, nil
 	}
-	if err := s.store.SetFollowedUp(a.Folder, today); err != nil {
+	if err := s.store.SetFollowedUp(now.Folder, today); err != nil {
 		return false, err
 	}
-	s.undo = append(s.undo, undoEntry{folder: a.Folder, followUp: true, followedUp: a.FollowedUp})
+	s.undo = append(s.undo, undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp})
 	return true, nil
 }

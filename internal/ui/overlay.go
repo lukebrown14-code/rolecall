@@ -6,12 +6,9 @@ import (
 
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
-
-// likelyCount is how many of MoveOptions form the "likely next" group (spec → Move popup).
-// Group sizes come from the spec's Move popup table.
-var likelyCount = map[string]int{store.StatusLead: 2, store.StatusDraft: 1, store.StatusApplied: 3, store.StatusInterviewing: 3, store.StatusOffer: 2, store.StatusRejected: 2, store.StatusWithdrawn: 2, store.StatusDismissed: 1} //nolint:mnd // spec table
 
 const statusColumn = 14 // width of a Status name in the move pop-up
 
@@ -22,7 +19,7 @@ func (m model) moveBox(p pal, mv *moveMode) string {
 	a := mv.app
 	cw := popSmall - popInset
 	var b strings.Builder
-	likely := likelyCount[a.Status]
+	likely := mv.likely
 	if mv.bulk != nil {
 		// Several marked rows: how many and from where; every option is a likely one.
 		title, now := bulkSubject(mv.bulk)
@@ -38,7 +35,7 @@ func (m model) moveBox(p pal, mv *moveMode) string {
 			b.WriteString(p.Text(p.Dim).Render(otherStatuses+" ") + p.Text(p.Rule).Render(strings.Repeat("─", cw-len(otherStatuses)-1)) + "\n")
 		}
 		hint := ""
-		if s == store.StatusApplied && mv.bulk == nil && a.Documents != store.DocsReady {
+		if mv.bulk == nil && app.NeedsForce(a, s) {
 			// Allowed, but not silently: the move asks first (requestMove).
 			hint = "⚠ not Ready, asks first"
 		}

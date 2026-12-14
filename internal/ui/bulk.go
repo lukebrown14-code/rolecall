@@ -207,8 +207,17 @@ func (m *model) bulkMove(status string) (mode, tea.Cmd) {
 }
 
 // apply moves the confirmed rows and, for Rejected or Withdrawn, asks one reason for all.
+// Rows confirmed while all were Ready are asked about again when the session finds that one
+// no longer is.
 func (bm *bulkMode) apply(m *model) (mode, tea.Cmd) {
-	cmd, moved := m.moveMany(bm.Apps, bm.status)
+	cmd, moved := m.moveMany(bm.Apps, bm.status, bm.NotReady > 0)
+	if isNotReady(m.err) && len(moved) == 0 {
+		if again := newBulk(m.markedHere(), bm.status); again.NotReady > 0 {
+			m.err = nil
+			return again, nil
+		}
+	}
+	m.marks = nil
 	if bm.Skipped > 0 && len(moved) > 0 && m.err == nil {
 		m.toast += fmt.Sprintf(" · %d left out", bm.Skipped)
 	}
@@ -219,28 +228,41 @@ func (bm *bulkMode) apply(m *model) (mode, tea.Cmd) {
 	return nil, cmd
 }
 
+// changedElsewhere counts, at the end of a toast, the Applications a bulk action left alone
+// because another program had changed them.
+func changedElsewhere(n int) string { return fmt.Sprintf(" · %d changed elsewhere", n) }
+
 // moveMany moves each Application to status, as one action: the toast counts them and one u
-// puts every one back. It returns those that moved. It stops at the first failure, which
-// stays on the feedback line, and what moved before it stays one undoable group.
-func (m *model) moveMany(apps []store.Application, status string) (tea.Cmd, []store.Application) {
-	// A move to Applied was asked for once, for all of them: no per-row prompt. Every move is
-	// written first, then the written folders reload once: a reload per row makes a Sweep's
-	// worth of rows slow in a large Workspace.
-	reached, err := m.session.MoveBulk(apps, status, true)
-	if len(reached) > 0 {
-		folders := make([]string, len(reached))
-		for i, r := range reached {
-			folders[i] = r.App.Folder
+// puts every one back. It returns those that moved. force is the Owner's yes to a move to
+// Applied without Ready Documents. It stops at the first failure, which stays on the feedback
+// line, and what moved before it stays one undoable group.
+func (m *model) moveMany(apps []store.Application, status string, force bool) (tea.Cmd, []store.Application) {
+	// Every move is written first, then the written folders reload once: a reload per row
+	// makes a Sweep's worth of rows slow in a large Workspace.
+	reached, err := m.session.MoveBulk(apps, status, force)
+	folders := make([]string, len(reached))
+	for i, r := range reached {
+		folders[i] = r.App.Folder
+	}
+	if isNotReady(err) && len(reached) == 0 {
+		for _, a := range apps { // any of them can be the one, and the question counts them
+			folders = append(folders, a.Folder)
 		}
+		m.reload(m.cursorFolder(), folders...)
+	} else if len(folders) > 0 {
 		m.reload(folders[len(folders)-1], folders...)
 	}
 	if err != nil {
 		m.err = err // the first failure stays on the feedback line
 	}
 	var cmds []tea.Cmd
-	kept := 0
+	kept, changed := 0, 0
 	var moved []store.Application
 	for _, r := range reached {
+		if r.Changed {
+			changed++
+			continue
+		}
 		if r.KeptSent {
 			kept++
 		}
@@ -249,67 +271,68 @@ func (m *model) moveMany(apps []store.Application, status string) (tea.Cmd, []st
 			moved = append(moved, r.App)
 		}
 	}
-	m.marks = nil
-	if len(moved) > 0 {
-		verb := "Moved to " + status
-		if status == store.StatusDismissed {
-			verb = "Dismissed"
-		}
+	verb, not := "Moved to "+status, "Not moved"
+	if status == store.StatusDismissed {
+		verb, not = "Dismissed", "Not dismissed"
+	}
+	switch {
+	case len(moved) > 0:
 		m.toast, m.toastHint, m.movedTo, m.toastKind, m.follow = fmt.Sprintf("%s · %s", verb, applications(len(moved))), undoHint, status, toastPlain, ""
 		if kept > 0 {
 			m.toast += fmt.Sprintf(" · %d kept an earlier sent copy", kept)
 		}
+		if changed > 0 {
+			m.toast += changedElsewhere(changed)
+		}
+	case changed > 0:
+		m.toast, m.toastHint, m.toastKind = fmt.Sprintf("%s · %s changed elsewhere", not, applications(changed)), "", toastNote
 	}
 	return tea.Batch(cmds...), moved
 }
 
-// undoneBulk says what undoing a bulk move did, and how many it put back. The rows reload
-// once, after every undo, rather than once per Application.
+// undoneBulk says what undoing a bulk move did: how many it put back, and how many it left
+// alone because they had changed or their folders were gone. The rows reload once, after
+// every undo, rather than once per Application.
 func (m *model) undoneBulk(res app.UndoResult, err error) tea.Cmd {
 	var cmds []tea.Cmd
 	var folders []string
 	var last *app.Undone // the last one put back
-	back, keep := 0, ""
+	back, changed, gone, keep := 0, 0, 0, ""
 	for i, u := range res.Items {
-		failed := err != nil && i == len(res.Items)-1
-		if failed && !u.Wrote {
-			break
-		}
-		folders, keep = append(folders, u.Folder), u.Folder
-		if u.FilterRestored || u.CloseReasonRestored || u.SentSetAside {
-			keep = m.cursorFolder()
-		}
-		m.toastKind = toastNote
-		if u.Wrote {
-			m.toastKind = toastUndo
+		folders = append(folders, u.Folder)
+		switch {
+		case u.Gone:
+			gone++
+			continue
+		case u.Changed:
+			changed++
+		case u.Wrote:
 			cmds = append(cmds, m.startFlash(u.Folder))
-			if !failed {
+			if err == nil || i < len(res.Items)-1 {
 				back, last = back+1, &u
 			}
 		}
+		keep = u.Folder
+		if u.FilterRestored || u.CloseReasonRestored || u.SentSetAside {
+			keep = m.cursorFolder()
+		}
 	}
-	if len(folders) > 0 {
-		m.reload(keep, folders...)
-	}
+	m.reload(keep, folders...)
 	if err != nil {
-		if _, ok := m.application(res.Items[len(res.Items)-1].Folder); ok {
-			m.err = err
-			if last != nil {
-				a, _ := m.application(last.Folder)
-				m.toast, m.toastHint = m.undoToast(a, *last), ""
-				m.offerFollow(a.Folder)
-			}
-			return tea.Batch(cmds...)
+		m.err = err // u can try again the one that failed, then those before it
+		if last != nil {
+			a := m.undoneApp(last.Folder)
+			m.toast, m.toastHint, m.toastKind = m.undoToast(a, *last), "", toastUndo
+			m.offerFollow(a.Folder)
 		}
-		// A folder that is gone, and its row with it, is no error on screen. It and the moves
-		// not reached are counted as the one before them was.
-		if m.toastKind == toastUndo {
-			back += res.Bulk - len(res.Items) + 1
-		}
+		return tea.Batch(cmds...)
 	}
 	m.toast, m.toastKind, m.toastHint, m.follow = fmt.Sprintf("Undone · %s moved back", applications(back)), toastUndo, "", ""
-	if back < res.Bulk {
-		m.toast += fmt.Sprintf(" · %d changed since", res.Bulk-back)
+	if changed > 0 {
+		m.toast += fmt.Sprintf(" · %d changed since", changed)
+	}
+	if gone > 0 {
+		m.toast += fmt.Sprintf(" · %d gone", gone)
 	}
 	return tea.Batch(cmds...)
 }

@@ -1,6 +1,10 @@
 package app
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
 
 // undoEntry is one thing Undo can take back: a move, a recorded follow-up or a bulk move.
 type undoEntry struct {
@@ -15,9 +19,15 @@ type undoEntry struct {
 	filterReason, filterNote string
 	closeReason              string
 	// followUp marks a recorded follow-up, not a move: the undo puts back followedUp, the
-	// day it replaced ("" removes the key).
-	followUp   bool
-	followedUp string
+	// day that recorded replaced ("" removes the key), while the file still says recorded.
+	followUp             bool
+	recorded, followedUp string
+	// done is what an earlier try at this undo did before a later step failed, so the next
+	// one does only the rest. statusBack says that try got past the Status, and reasonThen is
+	// the close reason it found.
+	done       Undone
+	statusBack bool
+	reasonThen string
 	// bulk is the moves of one bulk action, in the order they were made.
 	bulk []undoEntry
 }
@@ -28,12 +38,17 @@ var ErrNothingToUndo = errors.New("nothing to undo")
 // Undone is what an Undo did to one Application.
 type Undone struct {
 	Folder string
-	// Status is the Status the move left. Wrote says the Application was put back there; it is
-	// false when another writer had already done so.
+	// Status is the Status the move left, or "" for a follow-up.
 	Status string
-	Wrote  bool
-	// Changed says the Application had moved on since the move, so nothing was undone.
+	// Wrote says the move's Status, or the follow-up's day, was put back: by this Undo or by
+	// an earlier try at it that failed later on. It is false when another writer had put the
+	// Status back first.
+	Wrote bool
+	// Changed says the Application had moved on since the move, or had another follow-up
+	// since the one recorded, so nothing was undone.
 	Changed bool
+	// Gone says the Application's folder was deleted or renamed, so there is nothing to undo.
+	Gone bool
 	// FollowUp marks a recorded follow-up taken back, not a move.
 	FollowUp bool
 	// What the undo of a move also put back: the Search rule a restore overruled, the close
@@ -42,7 +57,7 @@ type Undone struct {
 }
 
 // UndoResult is what one Undo did. On an error the last of Items is the one that failed,
-// which Wrote may say was put back before it did.
+// and says which of its steps were done.
 type UndoResult struct {
 	Items []Undone
 	Bulk  int // how many moves the bulk action made, or 0 for a single undo
@@ -53,9 +68,11 @@ type UndoResult struct {
 // reporting.UndoWindow (15 minutes) every reader takes the pair as no move at all, and after
 // it the log shows a move and a move back.
 //
-// A move is not undone once the file is at another Status than the move left. A bulk move
-// is undone newest first; it stops at the first failure, and that move and the ones before
-// it stay on the stack to undo one at a time.
+// A move is not undone once the file is at another Status than the move went to, nor a
+// follow-up once another is recorded, nor anything whose folder is gone: each is dropped, so
+// the next Undo reaches the one before it. An undo that fails stays on the stack with the
+// steps it did, and the next Undo does the rest. A bulk move is undone newest first; it stops
+// at the first failure, and that move and the ones before it stay to undo one at a time.
 func (s *Session) Undo() (UndoResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,52 +97,87 @@ func (s *Session) Undo() (UndoResult, error) {
 	return res, nil
 }
 
-// undoTop undoes the last entry, a single one, and drops it. An entry whose first write fails
-// is kept, so the Owner can try again. The lock is held.
+// undoTop undoes the last entry, a single one, and drops it. One that fails is kept, with
+// the steps done, so the Owner can try again. The lock is held.
 func (s *Session) undoTop() (Undone, error) {
 	top := len(s.undo) - 1
-	e := s.undo[top]
-	u := Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp}
-	if e.followUp {
-		if err := s.store.SetFollowedUp(e.folder, e.followedUp); err != nil {
-			return u, err
-		}
+	u, err := s.takeBack(&s.undo[top])
+	if err == nil {
 		s.undo = s.undo[:top]
-		return u, nil
 	}
+	return u, err
+}
+
+// takeBack does what is left of one undo, noting each step in e.done as it is done.
+func (s *Session) takeBack(e *undoEntry) (Undone, error) {
+	u := &e.done
+	u.Folder, u.Status, u.FollowUp = e.folder, e.status, e.followUp
 	// Read the file itself: what the front end shows can lag behind another writer.
-	if now, err := s.store.Rescan(e.folder); err == nil && now != nil && now.Status != e.target {
-		s.undo = s.undo[:top]
-		u.Changed = true
-		return u, nil
+	now, err := s.store.Rescan(e.folder)
+	switch {
+	case err != nil:
+		return *u, err
+	case now == nil:
+		return Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp, Gone: true}, nil
+	case now.Malformed != nil:
+		return *u, now.Malformed
+	case e.movedOn(*now):
+		return Undone{Folder: e.folder, Status: e.status, FollowUp: e.followUp, Changed: true}, nil
 	}
-	// Only an append: a move back to Applied freezes nothing new.
-	wrote, err := s.store.AppendStatus(e.folder, e.status, s.now())
-	if err != nil {
-		return u, err
+	if e.followUp {
+		err := s.store.SetFollowedUp(e.folder, e.followedUp)
+		u.Wrote = err == nil
+		return *u, err
 	}
-	u.Wrote = wrote
-	s.undo = s.undo[:top]
-	if e.filterReason != "" {
+	return s.undoMove(e, *now)
+}
+
+// movedOn reports that another writer changed what e would put back: the undo would
+// overwrite that.
+func (e *undoEntry) movedOn(now store.Application) bool {
+	switch {
+	case e.followUp:
+		return now.FollowedUp != e.recorded
+	case e.statusBack:
+		return now.Status != e.status
+	}
+	return now.Status != e.target
+}
+
+// undoMove is takeBack for a move whose Application, now, is where it was left.
+func (s *Session) undoMove(e *undoEntry, now store.Application) (Undone, error) {
+	u := &e.done
+	// A reason set since an earlier try failed is the Owner's newer one, and is kept.
+	newerReason := e.statusBack && now.CloseReason != e.reasonThen
+	if !e.statusBack {
+		// Only an append: a move back to Applied freezes nothing new.
+		wrote, err := s.store.AppendStatus(e.folder, e.status, s.now())
+		if err != nil {
+			return *u, err
+		}
+		u.Wrote, e.statusBack, e.reasonThen = wrote, true, now.CloseReason
+	}
+	if e.filterReason != "" && !u.FilterRestored {
 		if err := s.store.SetFilter(e.folder, e.filterReason, e.filterNote); err != nil {
-			return u, err
+			return *u, err
 		}
 		u.FilterRestored = true
 	}
-	if e.closeReason != "" {
+	if e.closeReason != "" && !u.CloseReasonRestored && !newerReason {
 		if err := s.store.SetCloseReason(e.folder, e.closeReason); err != nil {
-			return u, err
+			return *u, err
 		}
 		u.CloseReasonRestored = true
 	}
-	if e.madeSent {
+	// A sent/ deleted by hand since needs no setting aside.
+	if e.madeSent && now.HasSent {
 		// A later real Applied then freezes what is really sent.
 		if _, err := s.store.SetAsideSent(e.folder, s.now()); err != nil {
-			return u, err
+			return *u, err
 		}
 		u.SentSetAside = true
 	}
-	return u, nil
+	return *u, nil
 }
 
 // UndoCount is how many Undo calls have something to take back; a bulk move is one.

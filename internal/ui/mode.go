@@ -119,6 +119,7 @@ func (fm *formMode) duplicateWarning(m *model, fields store.CreateFields) string
 type moveMode struct {
 	app     store.Application
 	options []string
+	likely  int // how many of options, from the first, are the likely next steps
 	sel     int
 	// bulk is the marked rows when the pop-up moves several (bulk.go); app is then the first.
 	bulk []store.Application
