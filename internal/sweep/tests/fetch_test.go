@@ -13,7 +13,9 @@ import (
 )
 
 // These cases are plugin/tests/test_httpfetch.py and plugin/tests/test_fetch_failures.py,
-// driven against an httptest server instead of Python's http.server.
+// driven against an httptest server instead of Python's http.server. A server listens on
+// 127.0.0.1, which Fetch refuses, so each test opens exactly its own (openTestServer);
+// guard_test.go proves the refusal.
 
 func fetchErrorOf(t *testing.T, err error) *sweep.FetchError {
 	t.Helper()
@@ -30,7 +32,8 @@ func TestFetchReadsAnHTTPPage(t *testing.T) {
 		fmt.Fprint(w, "<h1>Data Engineer</h1>")
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL+"/ok", sweep.FetchOptions{})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL+"/ok", sweep.FetchOptions{})
 	if err != nil || got != "<h1>Data Engineer</h1>" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -42,7 +45,8 @@ func TestFetchCapsTheBody(t *testing.T) {
 		fmt.Fprint(w, strings.Repeat("x", 5000))
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL+"/big", sweep.FetchOptions{MaxBytes: 1000})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL+"/big", sweep.FetchOptions{MaxBytes: 1000})
 	if err != nil || len(got) != 1000 {
 		t.Fatalf("len = %d, err = %v", len(got), err)
 	}
@@ -54,7 +58,8 @@ func TestFetchReportsHTTPStatusAndBody(t *testing.T) {
 		fmt.Fprint(w, "no such job")
 	}))
 	defer server.Close()
-	_, err := sweep.Fetch(server.URL+"/gone", sweep.FetchOptions{})
+	openTestServer(t, server)
+	_, err := sweep.Fetch(t.Context(), server.URL+"/gone", sweep.FetchOptions{})
 	fe := fetchErrorOf(t, err)
 	if fe.Status != http.StatusNotFound || !strings.Contains(fe.Body, "no such job") {
 		t.Fatalf("fetch error = %+v", fe)
@@ -86,7 +91,7 @@ func TestFetchBlockedKinds(t *testing.T) {
 
 func TestFetchRejectsNonWebURLsBeforeReading(t *testing.T) {
 	for _, raw := range []string{"example.com", "file:///etc/hostname", "ftp://x.test/a", ""} {
-		_, err := sweep.Fetch(raw, sweep.FetchOptions{Timeout: time.Second})
+		_, err := sweep.Fetch(t.Context(), raw, sweep.FetchOptions{Timeout: time.Second})
 		fe := fetchErrorOf(t, err)
 		if fe.Kind != "bad_url" || fe.Status != 0 || strings.Contains(fe.Message, "\n") {
 			t.Errorf("%q: fetch error = %+v", raw, fe)
@@ -108,7 +113,8 @@ func TestFetchFallsBackToUTF8ForAnUnknownCharset(t *testing.T) {
 		fmt.Fprint(w, "<h1>Café data role</h1>")
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL, sweep.FetchOptions{})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "<h1>Café data role</h1>" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -120,7 +126,8 @@ func TestFetchHonoursLatin1(t *testing.T) {
 		_, _ = w.Write([]byte("Caf\xe9"))
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL, sweep.FetchOptions{})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "Café" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -132,7 +139,8 @@ func TestFetchHonoursWindows1252(t *testing.T) {
 		_, _ = w.Write([]byte("it\x92s"))
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL, sweep.FetchOptions{})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "it’s" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -144,25 +152,9 @@ func TestFetchReplacesEachBadUTF8Byte(t *testing.T) {
 		_, _ = w.Write([]byte("a\xff\xfeb"))
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL, sweep.FetchOptions{})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "a\uFFFD\uFFFDb" {
-		t.Fatalf("got %q, err = %v", got, err)
-	}
-}
-
-// TestFetchReadsALocalAddressLikePython makes the host choice explicit: httptest listens
-// on 127.0.0.1, and httpfetch.py reads a loopback or private address as happily as any
-// other, so the port keeps that behaviour rather than adding a refusal the Python lacks.
-func TestFetchReadsALocalAddressLikePython(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, "local page")
-	}))
-	defer server.Close()
-	if !strings.HasPrefix(server.URL, "http://127.0.0.1:") {
-		t.Fatalf("httptest URL = %q, want a loopback address", server.URL)
-	}
-	got, err := sweep.Fetch(server.URL, sweep.FetchOptions{})
-	if err != nil || got != "local page" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
 }
@@ -175,7 +167,8 @@ func TestFetchTimeout(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	_, err := sweep.Fetch(server.URL+"/slow", sweep.FetchOptions{Timeout: 50 * time.Millisecond})
+	openTestServer(t, server)
+	_, err := sweep.Fetch(t.Context(), server.URL+"/slow", sweep.FetchOptions{Timeout: 50 * time.Millisecond})
 	if got := fetchErrorOf(t, err).Kind; got != "timeout" {
 		t.Fatalf("kind = %q", got)
 	}
@@ -183,9 +176,10 @@ func TestFetchTimeout(t *testing.T) {
 
 func TestFetchRefusedConnectionIsUnreachable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	openTestServer(t, server)
 	url := server.URL
 	server.Close() // nothing listens here any more
-	_, err := sweep.Fetch(url+"/", sweep.FetchOptions{Timeout: time.Second})
+	_, err := sweep.Fetch(t.Context(), url+"/", sweep.FetchOptions{Timeout: time.Second})
 	if got := fetchErrorOf(t, err).Kind; got != "unreachable" {
 		t.Fatalf("kind = %q", got)
 	}
@@ -200,7 +194,8 @@ func TestFetchFollowsRedirect(t *testing.T) {
 		fmt.Fprint(w, "landed here")
 	}))
 	defer server.Close()
-	got, err := sweep.Fetch(server.URL+"/start", sweep.FetchOptions{})
+	openTestServer(t, server)
+	got, err := sweep.Fetch(t.Context(), server.URL+"/start", sweep.FetchOptions{})
 	if err != nil || got != "landed here" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -211,7 +206,8 @@ func TestFetchGivesUpOnARedirectLoop(t *testing.T) {
 		http.Redirect(w, r, "/again", http.StatusFound)
 	}))
 	defer server.Close()
-	_, err := sweep.Fetch(server.URL+"/again", sweep.FetchOptions{Timeout: 5 * time.Second})
+	openTestServer(t, server)
+	_, err := sweep.Fetch(t.Context(), server.URL+"/again", sweep.FetchOptions{Timeout: 5 * time.Second})
 	if err == nil {
 		t.Fatal("want an error after too many redirects")
 	}
@@ -223,11 +219,12 @@ func TestFetchRefusesANonWebPageWithHTMLOnly(t *testing.T) {
 		fmt.Fprint(w, "%PDF-1.4 not a page")
 	}))
 	defer server.Close()
+	openTestServer(t, server)
 	// Without HTMLOnly the same body is read.
-	if _, err := sweep.Fetch(server.URL+"/doc.pdf", sweep.FetchOptions{}); err != nil {
+	if _, err := sweep.Fetch(t.Context(), server.URL+"/doc.pdf", sweep.FetchOptions{}); err != nil {
 		t.Fatalf("plain fetch: %v", err)
 	}
-	_, err := sweep.Fetch(server.URL+"/doc.pdf", sweep.FetchOptions{HTMLOnly: true})
+	_, err := sweep.Fetch(t.Context(), server.URL+"/doc.pdf", sweep.FetchOptions{HTMLOnly: true})
 	fe := fetchErrorOf(t, err)
 	if fe.Kind != "non_html" || !strings.Contains(fe.Message, "not a web page") {
 		t.Fatalf("fetch error = %+v", fe)
@@ -241,7 +238,8 @@ func TestFetchSendsTheUserAgentAndNoGzip(t *testing.T) {
 		fmt.Fprint(w, "ok")
 	}))
 	defer server.Close()
-	if _, err := sweep.Fetch(server.URL, sweep.FetchOptions{UserAgent: "Mozilla/5.0 rolecall"}); err != nil {
+	openTestServer(t, server)
+	if _, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{UserAgent: "Mozilla/5.0 rolecall"}); err != nil {
 		t.Fatal(err)
 	}
 	if ua != "Mozilla/5.0 rolecall" {

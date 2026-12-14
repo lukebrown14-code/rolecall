@@ -1,0 +1,7 @@
+schema: 1
+title: Software Engineer Ledger
+company: Initech
+track: SWE
+url: https://jobs.example.test/exampleco/known
+status_log:
+  - {status: Dismissed, at: 2026-01-10}

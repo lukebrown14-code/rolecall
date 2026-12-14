@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // blockerSpec is one default blocker as signals.py's (pattern, label) pair.
@@ -157,6 +159,22 @@ func BlockersFor(configured []any, dropped []string) ([]Blocker, error) {
 		defaults = append(defaults, defaultBlockerSpecs[i])
 	}
 	return append(compileBlockers(defaults), own...), nil
+}
+
+// CompileBlockers is BlockersFor as the store takes it: the Workspace's blockers as a
+// matcher over an ad's text.
+func CompileBlockers(configured []any, dropped []string) (store.BlockerMatcher, error) {
+	blockers, err := BlockersFor(configured, dropped)
+	if err != nil {
+		return nil, err
+	}
+	return func(adText string) []string {
+		// BlockerHits reads a nil list as the defaults; an emptied list matches nothing.
+		if len(blockers) == 0 {
+			return nil
+		}
+		return BlockerHits(adText, blockers)
+	}, nil
 }
 
 // ownBlocker compiles one `blockers` entry: a text, matched as whole words in any case,
