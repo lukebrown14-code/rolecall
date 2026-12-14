@@ -176,3 +176,18 @@ func TestCLIMoveRecordsTheApplicationID(t *testing.T) {
 		t.Errorf("re-apply: %q %v", out, err)
 	}
 }
+
+func TestCLIMoveToAppliedFreezesAttachedFiles(t *testing.T) {
+	ws := moveWorkspace(t)
+	if out, err := runMove(t, ws, "--force", "docs-partial", "Applied"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	folder := filepath.Join(ws, "jobs", "SWE", "docs-partial")
+	const file = "attached/cover-letter/Letter to Fictional Labs.md"
+	if got, want := readFile(t, filepath.Join(folder, "sent", file)), readFile(t, filepath.Join(folder, file)); got != want {
+		t.Errorf("sent/%s = %q, want %q", file, got, want)
+	}
+	if manifest := readFile(t, filepath.Join(folder, "sent", "manifest.yml")); !strings.Contains(manifest, file) {
+		t.Errorf("manifest = %s", manifest)
+	}
+}

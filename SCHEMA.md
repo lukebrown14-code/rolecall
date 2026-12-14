@@ -29,6 +29,7 @@ defined in `GLOSSARY.md`.
 │  └─ writing-preferences.md
 ├─ cv/                         # CVs: general resumes for no Application (see below)
 │  ├─ general.md
+│  ├─ attached/                # the general CV file the Owner attached (see below)
 │  └─ out/<name>/              # built CV PDFs
 └─ jobs/
    ├─ roles.json               # optional role catalogue (see below)
@@ -71,11 +72,33 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `resume.md` | — | agent | resume source (writing-rules Markdown format) |
 | `cover-letter.md` | — | agent | cover letter source |
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
-| `sent/` | — | TUI and `rolecall move` (on → Applied) | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md` and `out/*.pdf`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
-| `sent.tmp-*/` | — | TUI and `rolecall move` (on → Applied) | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
-| `sent.undone-<YYYY-MM-DD>/` | — | TUI (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
+| `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. Never read for Ready, Written or Built |
+| `sent/` | — | every move to Applied: the TUI, the desktop app, `rolecall move` and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
+| `sent.tmp-*/` | — | as `sent/` | `sent/` while it is being copied. Only a crash leaves one; never read, safe to delete |
+| `sent.undone-<YYYY-MM-DD>/` | — | TUI and desktop app (undo of → Applied) | a `sent/` renamed aside when the move that made it is undone, so the next real Applied freezes a fresh `sent/`. `-2`, `-3`… when taken. Not read |
 
 `jd.md` has no front matter. Older folders may still have it, and readers ignore it.
+
+### Attached files
+
+Files the Owner attaches in the desktop app: `attached/resume/` and `attached/cover-letter/` in
+an Application folder, and `cv/attached/` for the general CV. Each folder holds at most one file.
+
+- **What is accepted:** `.pdf`, `.doc`, `.docx`, `.odt`, `.rtf`, `.txt`, `.md` or `.markdown` (in
+  any case), not empty, at most 20 MB (20 × 1024 × 1024 bytes), private (`0600`, in `0700`
+  folders). What is in the file is never checked.
+- **File name:** kept exactly as it is, or refused with the reason; never changed. Refused are a
+  name over 255 bytes or not valid UTF-8; one holding `/ \ : * ? " < > |` or a character that
+  cannot be seen (a control or format character; the two joiners U+200C and U+200D are allowed);
+  one starting with a dot, or starting or ending with a space; and a Windows device name
+  (`CON`, `NUL`, `COM1`…).
+- **Copy, not a link:** attaching copies the file in. Replacing or removing deletes only that
+  copy, never the Owner's original or anything in `sent/`.
+- **Reading:** only a regular file that meets the rules above counts, reached through no symlink.
+  Anything else there is ignored, the hidden `.meta-*` file of a copy still being made included
+  (a crash can leave one; it is safe to delete). If a crash leaves two files, the newest counts
+  and the next change to that folder clears the other.
+- Only the desktop app writes here. Agents and the MCP server may not.
 
 ### `sent/manifest.yml`
 
@@ -94,6 +117,7 @@ salary_stated_as: "160000"
 files:
   - {path: "resume.md", bytes: 4210}
   - {path: "out/Alex Quinn Resume Developer.pdf", bytes: 51877}
+  - {path: "attached/cover-letter/Letter to Acme.docx", bytes: 18230}
 ```
 
 `at` is the time of the `Applied` entry. `url`, `source` and the `salary_*` lines are
@@ -272,6 +296,7 @@ Each entry is a flow map on one line:
 | Writer | May write | Must not |
 |---|---|---|
 | TUI | creates folders. Writes any key through Add / Edit (`next_step` and the first of `contacts` included), `followed_up` through `l`, and `close_reason` from the Move pop-up or Edit. Appends any Status | touch docs, `fit.md`, `out/` |
+| Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table or one section at a time, keeping the rest byte for byte; and in `workspace.json` the keys the TUI writes | touch docs, `fit.md`, `out/`, or anything else in `cv/` |
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). `--application-id` records the employer's reference in the manifest, and the move is refused when it would make no new `sent/`. Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
 | Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
@@ -598,6 +623,9 @@ export `create-profile` imported stays there untouched.
   `headline` names one. With neither, the build fails and says which to add.
 - The Profile screen lists each CV, `general` first: `b` builds it, `d` copies its PDF to the
   downloads folder, `e` opens the Markdown. A CV edited after its last build is marked ⚠.
+- `cv/attached/` holds the general CV as the Owner's own file, at most one, by the rules of
+  [Attached files](#attached-files). It is not a CV in the `cv/<name>.md` sense: it is never
+  listed or built with them, whatever its name.
 
 ## `templates/` (optional document Template overrides)
 
@@ -622,7 +650,7 @@ the Plugin default for the rest, and names the overrides it used.
 
 `fixtures/workspace/` holds a fictional workspace that covers: every Status; Ready, Written and
 no docs; `resume_only`; unknown keys; `approx` entries; an empty log; one malformed
-`meta.yml`; and a Profile with a Contact table. The Go store tests and the Go `build`
+`meta.yml`; attached files; and a Profile with a Contact table. The Go store tests and the Go `build`
 tests both load it. Any change to this file updates the fixtures in the same commit.
 
 `examples/workspace/` is the showcase: a fictional Owner with a complete Profile and CV, and

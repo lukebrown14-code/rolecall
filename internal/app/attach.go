@@ -1,0 +1,96 @@
+package app
+
+import (
+	"errors"
+	"io"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// attachUndo takes back one change to an attached file.
+type attachUndo struct {
+	slot store.Slot
+	// before is the file the change replaced or removed, or nil when there was none.
+	before *store.Upload
+	// left is the Version the change left in the Slot: an undo is refused once the Slot holds
+	// anything else.
+	left string
+}
+
+// maxUndoBytes is the most the undo stack keeps of files replaced or removed. They are held
+// in memory, so that replacing a file leaves no hidden copy in the Workspace.
+const maxUndoBytes = 5 * store.MaxAttachedSize
+
+// Attach copies the file the Owner picked into slot, replacing the one there, and can be
+// undone. was is the Version of the file the caller showed, "" for none: if the Slot holds
+// another by now, that one is kept and the error is store.ErrAttachedChanged. A file that
+// cannot be attached is refused with one of the store's ErrAttached errors.
+//
+// r is read before the Session is locked, so a slow upload holds nothing else up.
+func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) (*store.Attached, error) {
+	u, err := store.ReadUpload(name, r)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before, now, err := s.store.Attach(slot, u, was)
+	if err != nil {
+		return nil, err
+	}
+	s.pushAttach(attachUndo{slot: slot, before: before, left: now.Version()})
+	return now, nil
+}
+
+// RemoveAttached deletes the Workspace's copy of the file in slot, and can be undone. was is
+// as for Attach.
+func (s *Session) RemoveAttached(slot store.Slot, was string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before, err := s.store.RemoveAttached(slot, was)
+	if err != nil {
+		return err
+	}
+	s.pushAttach(attachUndo{slot: slot, before: before})
+	return nil
+}
+
+// pushAttach stacks the undo of a change to an attached file. While the stack keeps more
+// than maxUndoBytes of files, its oldest undo is forgotten. The lock is held.
+func (s *Session) pushAttach(a attachUndo) {
+	s.undo = append(s.undo, undoEntry{folder: a.slot.Folder(), attach: &a})
+	kept := 0
+	for _, e := range s.undo {
+		kept += e.fileBytes()
+	}
+	for kept > maxUndoBytes {
+		kept -= s.undo[0].fileBytes()
+		s.undo = s.undo[1:]
+	}
+}
+
+// fileBytes is how much of a file the entry keeps.
+func (e undoEntry) fileBytes() int {
+	if e.attach == nil || e.attach.before == nil {
+		return 0
+	}
+	return e.attach.before.Size()
+}
+
+// undoAttach puts back the file a change replaced or removed, or takes away the one it
+// attached. Its Application, if it has one, is known to be there.
+func (s *Session) undoAttach(e *undoEntry) (Undone, error) {
+	u := Undone{Folder: e.folder, Attached: &e.attach.slot}
+	var err error
+	if e.attach.before != nil {
+		_, _, err = s.store.Attach(e.attach.slot, *e.attach.before, e.attach.left)
+	} else {
+		_, err = s.store.RemoveAttached(e.attach.slot, e.attach.left)
+	}
+	if errors.Is(err, store.ErrAttachedChanged) {
+		u.Changed = true
+		return u, nil
+	}
+	u.Wrote = err == nil
+	return u, err
+}

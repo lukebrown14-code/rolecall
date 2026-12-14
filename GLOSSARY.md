@@ -190,6 +190,14 @@ _Avoid_: done
 **Built**:
 A Document's second step: its PDF is in `out/`, drawn as "✓ PDF" beside the Document's name ("✓ Resume ○ PDF"). Every needed Document Built is Ready.
 
+**Attached file**:
+A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. It is never a Document itself, so it makes nothing Written, Built or Ready. Attach, replace and remove change only the copy.
+_Avoid_: upload (for the kept file), attachment (in code and docs)
+
+**Coverage**:
+How many of the Documents an Application needs have a file to send, "1 of 2": an Attached file or, if there is none, the built PDF. The Desktop app's meter. It is not Ready, which only built PDFs make.
+_Avoid_: ready, readiness (for this)
+
 **Template**:
 The design every document is built with. The Plugin ships a default; a Workspace can override it with its own.
 _Avoid_: brand, theme

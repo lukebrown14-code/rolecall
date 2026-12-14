@@ -13,7 +13,10 @@ type Application struct {
 	Documents                             string
 	PDFs                                  []string
 	// ResumeBuilt and CoverLetterBuilt report a built PDF of each Document in out/.
-	ResumeBuilt, CoverLetterBuilt                                        bool
+	ResumeBuilt, CoverLetterBuilt bool
+	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
+	// have no part in Documents, and are not in the scan shape meta.py shares.
+	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
 	JDHasText, ResumeHasText, CoverLetterHasText, GapsHasText            bool
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
 	Schema                                                               int
@@ -89,9 +92,12 @@ type Store struct {
 	files FileSystem
 	// metaMu is held while a meta.yml is read, changed and published, so two writers in
 	// this process never publish over each other. Another process is what updateReport's
-	// look at the bytes is for. It is a pointer so Expect can hand out a Store that shares
-	// it rather than copying a lock.
+	// look at the bytes is for. The locks are pointers so Expect can hand out a Store that
+	// shares them rather than copying a lock.
 	metaMu *sync.Mutex
+	// attachMu is held while an attached file is looked up, opened, replaced or frozen, so in
+	// this process none of them sees another half done.
+	attachMu *sync.Mutex
 	// expect, when set by Expect, is the workspace.json revision a screen read: a
 	// workspace.json write is refused when the file no longer holds it.
 	expect *Revision
@@ -110,7 +116,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, metaMu: &sync.Mutex{}}, nil
+	return &Store{root: root, files: files, metaMu: &sync.Mutex{}, attachMu: &sync.Mutex{}}, nil
 }
 
 // Scan reads every Application under jobs/ (the archive aside). A folder that fails to

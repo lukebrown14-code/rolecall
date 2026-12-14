@@ -65,9 +65,9 @@ func atomicWrite(files FileSystem, path string, data []byte, mode os.FileMode) e
 }
 
 // atomicWriteIf is atomicWrite with a precondition checked after the temporary file is
-// durable and just before the rename: a non-nil error from check abandons the write.
-// The parent directory is synced after the rename, best effort.
-func atomicWriteIf(files FileSystem, path string, data []byte, mode os.FileMode, check func() error) error {
+// durable and just before the rename: a non-nil error from check abandons the write. check
+// is given the temporary file's path. The parent directory is synced after the rename, best effort.
+func atomicWriteIf(files FileSystem, path string, data []byte, mode os.FileMode, check func(temp string) error) error {
 	fs := fsOrOS(files)
 	f, err := fs.CreateTemp(filepath.Dir(path), ".meta-*")
 	if err != nil {
@@ -95,7 +95,7 @@ func atomicWriteIf(files FileSystem, path string, data []byte, mode os.FileMode,
 		return err
 	}
 	if check != nil {
-		if err = check(); err != nil {
+		if err = check(f.Name()); err != nil {
 			return err
 		}
 	}
