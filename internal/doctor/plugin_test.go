@@ -9,19 +9,33 @@ import (
 	"testing"
 )
 
-// fakePlugin is a Plugin folder holding the two scripts doctor asks.
+// fakePlugin is a Plugin folder holding the script doctor asks.
 func fakePlugin(t *testing.T) string {
 	t.Helper()
 	plugin := t.TempDir()
-	if err := os.Mkdir(filepath.Join(plugin, "scripts"), 0o700); err != nil {
+	writeFile(t, filepath.Join(plugin, "scripts", "sweep.py"), "")
+	return plugin
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"sweep.py", "check-jobs.py"} {
-		if err := os.WriteFile(filepath.Join(plugin, "scripts", name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return plugin
+}
+
+// brokenWorkspace is a Workspace whose named folders each hold an Application with no ad.
+func brokenWorkspace(t *testing.T, names ...string) string {
+	t.Helper()
+	workspace := t.TempDir()
+	for _, name := range names {
+		writeFile(t, filepath.Join(workspace, "jobs", "SWE", name, "meta.yml"),
+			"schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nstatus_log: []\n")
+	}
+	return workspace
 }
 
 type reply struct {
@@ -30,59 +44,55 @@ type reply struct {
 	err            error
 }
 
-func answering(sweep, jobs reply) RunProgram {
-	return func(_ string, args ...string) (string, string, int, error) {
-		r := jobs
-		if strings.HasSuffix(args[1], "sweep.py") {
-			r = sweep
-		}
-		return r.stdout, r.stderr, r.status, r.err
+func answering(sweep reply) RunProgram {
+	return func(string, ...string) (string, string, int, error) {
+		return sweep.stdout, sweep.stderr, sweep.status, sweep.err
 	}
 }
 
-func TestCheckPluginReportsWhatTheScriptsSay(t *testing.T) {
-	got := CheckPlugin(fakePlugin(t), "/ws", answering(
+func TestCheckPluginReportsWhatTheScriptSays(t *testing.T) {
+	got := CheckPlugin(fakePlugin(t), brokenWorkspace(t), answering(
 		reply{stdout: "workspace.json blockers[0]: want a text\n", status: 1},
-		reply{stdout: `[]`},
 	))
 	if !reflect.DeepEqual(got, ScriptsReport{Problems: []string{"workspace.json blockers[0]: want a text"}}) {
 		t.Fatalf("report = %+v", got)
 	}
+}
 
-	var found []string
-	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
-		found = append(found, `{"folder": "jobs/SWE/`+name+`", "problem": "jd.md is empty"}`)
-	}
-	got = CheckPlugin(fakePlugin(t), "/ws", answering(
+func TestCheckPluginNamesTheFoldersThatNeedAttention(t *testing.T) {
+	workspace := brokenWorkspace(t, "a", "b", "c", "d", "e", "f", "g")
+	got := CheckPlugin(fakePlugin(t), workspace, answering(
 		reply{stderr: "  ! workspace.json sources: unknown field(s) ignored\n"},
-		reply{stdout: "[" + strings.Join(found, ",") + "]", status: 1},
 	))
 	if len(got.Problems) != 0 || len(got.Warnings) != 2 || got.Warnings[0] != "workspace.json sources: unknown field(s) ignored" {
 		t.Fatalf("report = %+v", got)
 	}
-	for _, want := range []string{"needing attention: 7", "jobs/SWE/e: jd.md is empty", "and 2 more", "check-jobs.py"} {
-		if !strings.Contains(got.Warnings[1], want) {
-			t.Errorf("folder warning lacks %q:\n%s", want, got.Warnings[1])
-		}
-	}
-	if strings.Contains(got.Warnings[1], "jobs/SWE/f") {
-		t.Errorf("folder warning names more than five:\n%s", got.Warnings[1])
+	want := "Application folders needing attention: 7" +
+		"\n  jobs/SWE/a: jd.md is empty\n  jobs/SWE/b: jd.md is empty\n  jobs/SWE/c: jd.md is empty" +
+		"\n  jobs/SWE/d: jd.md is empty\n  jobs/SWE/e: jd.md is empty\n  and 2 more" +
+		"\n  list them all: ask your Harness to call the check_workspace tool"
+	if got.Warnings[1] != want {
+		t.Errorf("folder warning =\n%s\nwant\n%s", got.Warnings[1], want)
 	}
 }
 
-// A script that fails to run is a warning, never silence or a false OK; no Python or no
-// Plugin says nothing, as the setup checks do.
-func TestCheckPluginWhenTheScriptsCannotAnswer(t *testing.T) {
-	broken := reply{stderr: "Traceback\nboom\n", status: 2}
-	got := CheckPlugin(fakePlugin(t), "/ws", answering(broken, broken))
-	if len(got.Problems) != 0 || len(got.Warnings) != 2 || !strings.HasSuffix(got.Warnings[0], "boom") {
+// A script that fails to run is a warning, never silence or a false OK; no Python says
+// nothing about workspace.json but the folders are still checked; no Plugin says nothing,
+// as the setup checks do.
+func TestCheckPluginWhenTheScriptCannotAnswer(t *testing.T) {
+	broken := answering(reply{stderr: "Traceback\nboom\n", status: 2})
+	got := CheckPlugin(fakePlugin(t), brokenWorkspace(t), broken)
+	if len(got.Problems) != 0 || len(got.Warnings) != 1 || !strings.HasSuffix(got.Warnings[0], "boom") {
 		t.Fatalf("report = %+v", got)
 	}
-	noPython := reply{err: errors.New("not found")}
+	got = CheckPlugin(fakePlugin(t), brokenWorkspace(t, "a"), answering(reply{err: errors.New("not found")}))
+	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "jobs/SWE/a") {
+		t.Fatalf("no Python: report = %+v", got)
+	}
 	for name, got := range map[string]ScriptsReport{
-		"no Python":  CheckPlugin(fakePlugin(t), "/ws", answering(noPython, noPython)),
-		"no scripts": CheckPlugin(t.TempDir(), "/ws", answering(broken, broken)),
-		"no Plugin":  CheckPlugin("", "/ws", answering(broken, broken)),
+		"clean Workspace, no script": CheckPlugin(t.TempDir(), brokenWorkspace(t), broken),
+		"no Plugin":                  CheckPlugin("", brokenWorkspace(t, "a"), broken),
+		"no Workspace":               CheckPlugin(fakePlugin(t), filepath.Join(t.TempDir(), "gone"), answering(reply{})),
 	} {
 		if !reflect.DeepEqual(got, ScriptsReport{}) {
 			t.Errorf("%s: report = %+v", name, got)
