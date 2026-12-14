@@ -71,8 +71,8 @@ func (fm *formMode) Update(m *model, msg tea.Msg) (mode, tea.Cmd) {
 	f := fm.form
 	v := readAddValues(f, m.now())
 	if fm.editOf != nil {
-		if label, problem := editProblem(v); problem != "" {
-			return fm.refuse(label, problem), nil
+		if key, problem := v.EditProblem(); problem != "" {
+			return fm.refuse(key, problem), nil
 		}
 		return nil, m.saveEdit(*fm.editOf, v)
 	}

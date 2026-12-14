@@ -2,8 +2,10 @@ package forms_test
 
 import (
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/ui/forms"
 )
 
@@ -127,5 +129,20 @@ func TestSelectedValueIsReplacedAndCtrlUClears(t *testing.T) {
 	press(f, keyClear)
 	if got := f.Value("Places"); got != "" {
 		t.Fatalf("ctrl+u left %q", got)
+	}
+}
+
+// A Form drawn from the shared definitions keeps their rules and words, and answers by key.
+func TestRenderDrawsTheSharedFields(t *testing.T) {
+	f := forms.Render("Add", app.AddFields([]string{"SWE"}, time.Now))
+	if f.Fields[0].Key != app.KeyURL || f.Fields[0].Role != forms.RoleURL {
+		t.Fatalf("URL field: %+v", f.Fields[0])
+	}
+	if f.CheckAll() || f.Focused().Err != "Title is required" {
+		t.Fatalf("empty Add passed: %+v", f.Focused())
+	}
+	f.SetValue(app.LabelTitle, "Developer")
+	if f.Answer(app.KeyTitle) != "Developer" || f.Answer(app.KeyTrack) != "SWE" || f.Answer(app.KeyResumeOnly) != "" {
+		t.Fatalf("answers: %q %q %q", f.Answer(app.KeyTitle), f.Answer(app.KeyTrack), f.Answer(app.KeyResumeOnly))
 	}
 }

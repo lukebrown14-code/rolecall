@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -146,6 +147,7 @@ func (m model) closedRow(p pal, a store.Application, w int, keep func(string) bo
 }
 
 // endedStatus is a Status that carries a close_reason: Rejected or Withdrawn.
-func endedStatus(status string) bool {
-	return status == store.StatusRejected || status == store.StatusWithdrawn
-}
+func endedStatus(status string) bool { return app.CarriesCloseReason(status) }
+
+// closeReasonLabel is how a close_reason reads on screen.
+func closeReasonLabel(reason string) string { return app.CloseReasonLabel(reason) }
