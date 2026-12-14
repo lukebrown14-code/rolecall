@@ -32,13 +32,15 @@ func regularFiles(t *testing.T, root string) map[string]string {
 	return files
 }
 
-// linkTo moves from aside to a folder the server does not write to, and leaves a symlink to
-// it in its place. What is not there yet links to an empty folder.
+// aside is where linkTo moves things: a folder no build writes to.
+const aside = "jobs/SWE/aside"
+
+// linkTo moves from aside, and leaves a symlink to it in its place. What is not there yet links to an empty folder.
 func linkTo(t *testing.T, root, from string) {
 	t.Helper()
-	path, aside := filepath.Join(root, filepath.FromSlash(from)), filepath.Join(root, "aside")
-	if err := os.Rename(path, aside); os.IsNotExist(err) {
-		err = os.Mkdir(aside, 0o700)
+	path, moved := filepath.Join(root, filepath.FromSlash(from)), filepath.Join(root, filepath.FromSlash(aside))
+	if err := os.Rename(path, moved); os.IsNotExist(err) {
+		err = os.Mkdir(moved, 0o700)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +50,7 @@ func linkTo(t *testing.T, root, from string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(aside, path); err != nil {
+	if err := os.Symlink(moved, path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -115,7 +117,7 @@ func TestBuildDocumentsLooksForASymlinkAgainWhenItPublishes(t *testing.T) {
 	if got := failureOf(t, build.wait(t)); got.Code != mcp.Refused || !strings.Contains(got.Message, "is a symlink") {
 		t.Errorf("build_documents = %+v", got)
 	}
-	if entries, err := os.ReadDir(filepath.Join(root, "aside")); err != nil || len(entries) != 0 {
+	if entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(aside))); err != nil || len(entries) != 0 {
 		t.Errorf("wrote through the symlink: %v %v", entries, err)
 	}
 	if status := currentStatus(t, session, "SWE/acme"); status != "Lead" {

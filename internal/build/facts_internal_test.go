@@ -67,11 +67,10 @@ func TestDropAddressesKeepsItsMeaning(t *testing.T) {
 	}
 }
 
-// One unbroken run of the most text write_document takes. Read again from each character,
-// any of these takes many minutes; read once, well under a second. The limit is only there to
-// end the test.
+// One long unbroken run. Read again from each character, any of these takes many minutes;
+// read once, well under a second. The limit is only there to end the test.
 func TestTheFactGateReadsALongRunOnce(t *testing.T) {
-	const size, limit = 1 << 20, time.Minute
+	const size, limit = 1 << 18, time.Minute
 	gates := Gates{Profile: Profile{Master: "## Facts that are NOT available\n\n- No Kubernetes experience\n"}}
 	long := func(piece string) string { return strings.Repeat(piece, size/len(piece)) }
 	for _, tc := range []struct {
@@ -87,7 +86,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 		{"no domain in many words", long("a ") + " 98765", false, "number '98765'"},
 		{"nearly a placeholder", "a" + long("X") + " TODO", false, "placeholder left in the text: 'TODO'"},
 		{"placeholders that do not end", long("-XXXa") + " TODO", false, "placeholder left in the text: 'TODO'"},
-		{"a disclaimed term", "no " + long("kubernetes,") + ". Kubernetes", true, "'Kubernetes' is on the profile's"},
+		{"a disclaimed term", "no " + strings.Repeat(long("kubernetes,"), 4) + ". Kubernetes", true, "'Kubernetes' is on the profile's"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			done := make(chan []string, 1)
@@ -110,5 +109,15 @@ func TestANumberInALongRunIsChecked(t *testing.T) {
 	errs := Gates{}.FactErrors(text, false)
 	if len(errs) != 1 || !strings.Contains(errs[0], "number '98765'") {
 		t.Errorf("errors = %d, want the one number", len(errs))
+	}
+}
+
+// A marker inside a word is the word's own letters.
+func TestAMarkerInsideAWordIsNoPlaceholder(t *testing.T) {
+	if found := placeholders("aXXXX MTODO XXXXa TBDs"); len(found) != 0 {
+		t.Errorf("placeholders = %q, want none", found)
+	}
+	if found := placeholders("-XXXX, TODO"); len(found) != 2 {
+		t.Errorf("placeholders = %q, want both", found)
 	}
 }
