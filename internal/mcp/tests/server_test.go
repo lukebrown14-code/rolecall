@@ -383,3 +383,36 @@ func TestMCPCommandOverStdio(t *testing.T) {
 		})
 	}
 }
+
+// A tool's openWorldHint is true only where it makes a network request. MCP reads an absent
+// hint as true, so every other tool has to send false.
+func TestOpenWorldHintIsTrueOnlyWhereARequestIsMade(t *testing.T) {
+	s, err := store.Open(fixtures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, "")...)
+	tools = append(tools, mcp.SweepTools(s, "")...)
+	listed, err := connect(t, tools).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := map[string]bool{"fetch_ad": true, "run_sweep": true, "check_listings": true, "build_documents": true, "build_cv": true}
+	for _, tool := range listed.Tools {
+		a := tool.Annotations
+		if a == nil || a.OpenWorldHint == nil {
+			t.Errorf("%s sends no openWorldHint, which a client reads as true", tool.Name)
+			continue
+		}
+		if *a.OpenWorldHint != requests[tool.Name] {
+			t.Errorf("%s: openWorldHint = %v, want %v", tool.Name, *a.OpenWorldHint, requests[tool.Name])
+		}
+		delete(requests, tool.Name)
+	}
+	for name := range requests {
+		t.Errorf("%s is not served", name)
+	}
+	if len(listed.Tools) < 20 {
+		t.Errorf("only %d tools listed", len(listed.Tools))
+	}
+}

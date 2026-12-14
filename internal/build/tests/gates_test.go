@@ -334,7 +334,7 @@ func TestCVHeadline(t *testing.T) {
 	general := "## Headlines\n| Track | Headline |\n| General | Engineer |\n"
 	given, blank := " Boss ", "  "
 	const noRow = "\n  headline: profile/master-profile.md has no General row in its ## Headlines table." +
-		"\n  Add `| General | <headline> |` or pass --headline."
+		"\n  Add `| General | <headline> |` or pass the `headline` parameter."
 	for _, c := range []struct {
 		name, master string
 		override     *string
@@ -342,7 +342,7 @@ func TestCVHeadline(t *testing.T) {
 	}{
 		{name: "the General row", master: general, want: "Engineer"},
 		{name: "the override", master: general, override: &given, want: "Boss"},
-		{name: "an empty override", master: general, override: &blank, err: "rolecall: --headline is empty"},
+		{name: "an empty override", master: general, override: &blank, err: "rolecall: the headline parameter is empty"},
 		{name: "no General row", master: profile, err: noRow},
 	} {
 		t.Run(c.name, func(t *testing.T) {

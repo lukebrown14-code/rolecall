@@ -25,7 +25,7 @@ func TestInitAsksNothingAndDefaultsToRolecallHere(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cwd, "rolecall", "workspace.json")); err != nil {
 		t.Fatalf("no Workspace in ./rolecall: %v", err)
 	}
-	if !strings.Contains(out.String(), "Run `rolecall`") {
+	if !strings.Contains(out.String(), "Run `rolecall serve`") {
 		t.Fatalf("init output does not point to rolecall:\n%s", out.String())
 	}
 }
@@ -106,7 +106,7 @@ func TestInitOutputListsNextStepsAndShowsHarnessNoteOnlyWithAHarness(t *testing.
 	if next < 0 || private < 0 || next > private {
 		t.Fatalf("Next steps do not come before the privacy note:\n%s", got)
 	}
-	for _, want := range []string{"Connect a Harness", "docs/harnesses.md", "In your Harness, run the create-profile skill"} {
+	for _, want := range []string{"`rolecall serve`", "`claude mcp add rolecall -- rolecall mcp`", "docs/harnesses.md", "run the create-profile skill"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q:\n%s", want, got)
 		}
@@ -116,9 +116,14 @@ func TestInitOutputListsNextStepsAndShowsHarnessNoteOnlyWithAHarness(t *testing.
 	}
 
 	var withHarness bytes.Buffer
-	writeInitDone(&withHarness, "/ws", "claude", "rolecall")
-	if !strings.Contains(withHarness.String(), "AI service") || strings.Contains(withHarness.String(), "Connect a Harness") {
-		t.Errorf("with a Harness, want the privacy note and no connect step:\n%s", withHarness.String())
+	writeInitDone(&withHarness, "/ws", "claude", "")
+	if !strings.Contains(withHarness.String(), "AI service") {
+		t.Errorf("with a Harness, want the privacy note:\n%s", withHarness.String())
+	}
+	for _, banned := range []string{"5 Profile screen", "Connect a Harness"} {
+		if strings.Contains(got, banned) {
+			t.Errorf("output names the terminal app's %q:\n%s", banned, got)
+		}
 	}
 }
 
@@ -166,7 +171,7 @@ func TestInitElsewhereKeepsTheConfiguredWorkspace(t *testing.T) {
 	}
 	q := process.QuoteShellArgument(second)
 	for _, want := range []string{"still opens your existing Workspace, " + first, "rolecall --dir " + q,
-		"rolecall init --switch " + q, "Run `rolecall --dir " + q + "`"} {
+		"rolecall init --switch " + q, "Run `rolecall serve --dir " + q + "`", "rolecall mcp --dir " + q} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output missing %q:\n%s", want, out.String())
 		}

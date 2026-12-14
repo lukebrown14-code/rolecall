@@ -134,7 +134,7 @@ func (p Profile) CVHeadline(override *string) (string, error) {
 		if h := strip(*override); h != "" {
 			return h, nil
 		}
-		return "", errors.New("rolecall: --headline is empty")
+		return "", errors.New("rolecall: the headline parameter is empty")
 	}
 	for _, r := range p.headlineRows() {
 		if r.track == cvHeadlineRow {
@@ -142,7 +142,7 @@ func (p Profile) CVHeadline(override *string) (string, error) {
 		}
 	}
 	return "", errors.New("\n  headline: profile/master-profile.md has no General row in its" +
-		" ## Headlines table.\n  Add `| General | <headline> |` or pass --headline.")
+		" ## Headlines table.\n  Add `| General | <headline> |` or pass the `headline` parameter.")
 }
 
 // headlineErrors holds a headline to the approved ones. A narrowed one passes when its

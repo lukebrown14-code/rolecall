@@ -59,7 +59,7 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 type Effect int
 
 const (
-	// ReadOnly changes nothing.
+	// ReadOnly changes nothing and makes no request.
 	ReadOnly Effect = iota + 1
 	// Additive writes something new and replaces nothing.
 	Additive
@@ -77,22 +77,19 @@ const (
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
-	// MCP reads an absent destructiveHint as true, so a safe write has to say false.
+	// MCP reads an absent destructiveHint as true, and an absent openWorldHint as true too,
+	// so a safe write and a tool that makes no request each have to say false.
 	destructive := e == Destructive || e == DestructiveWeb
+	web := e == DestructiveWeb || e == ReadsWeb || e == RecordsWeb
 	switch e {
-	case DestructiveWeb:
-		openWorld := true
-		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &openWorld}
-	case ReadOnly:
-		return &sdk.ToolAnnotations{ReadOnlyHint: true}
-	case ReadsWeb:
-		openWorld := true
-		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}
+	case ReadOnly, ReadsWeb:
+		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &web}
 	case Additive, Idempotent, Destructive:
-		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive}
+		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive, OpenWorldHint: &web}
+	case DestructiveWeb:
+		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &web}
 	case RecordsWeb:
-		openWorld := true
-		return &sdk.ToolAnnotations{IdempotentHint: true, DestructiveHint: &destructive, OpenWorldHint: &openWorld}
+		return &sdk.ToolAnnotations{IdempotentHint: true, DestructiveHint: &destructive, OpenWorldHint: &web}
 	}
 	panic(fmt.Sprintf("mcp: unknown Effect %d", e))
 }

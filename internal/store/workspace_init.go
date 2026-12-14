@@ -88,6 +88,7 @@ func initializeWorkspace(root string, files FileSystem, contact map[string]strin
 		profile = ProfileSkeleton(contact)
 	}
 	starter := map[string]string{
+		gitignoreFile:                    newGitignore(),
 		"workspace.json":                 string(b) + "\n",
 		"profile/master-profile.md":      profile,
 		"profile/phrasing-bank.md":       "",

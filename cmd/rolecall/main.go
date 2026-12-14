@@ -193,6 +193,13 @@ func runDoctor(dir string, fix bool) error {
 			if fixed > 0 {
 				fmt.Printf("FIXED: Made %d files and folders private (chmod go-rwx).\n", fixed)
 			}
+			added, err := s.IgnoreLockAndKept()
+			if err != nil {
+				return fmt.Errorf("update the Workspace .gitignore: %w", err)
+			}
+			if len(added) > 0 {
+				fmt.Printf("FIXED: Added %s to the Workspace .gitignore.\n", strings.Join(added, " and "))
+			}
 		}
 		warnings, err := doctor.Check(c.Workspace, doctor.GitHubVisibilityLookup)
 		if err != nil {
@@ -270,7 +277,7 @@ func checkWorkspaceFile(s *store.Store) error {
 		return nil
 	}
 	fmt.Printf("PROBLEM: %s cannot be used: %v\n", ws.Path, ws.Err)
-	fmt.Println("  Fix it in your editor, or open rolecall and press 6 then e. Until then no Workspace settings apply.")
+	fmt.Println("  Fix it in your editor. Until then no Workspace settings apply.")
 	return errors.New("workspace.json is invalid")
 }
 

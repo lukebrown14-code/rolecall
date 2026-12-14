@@ -1,6 +1,6 @@
 package sweep
 
-// The one-Source check the TUI runs as `sweep.py --test-source`, in Go through the same
+// The one-Source check the TUI runs (ported from the Plugin's sweep script), through the same
 // guarded transport as the Sweep. It writes nothing.
 
 import (

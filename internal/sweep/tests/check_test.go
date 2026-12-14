@@ -1,6 +1,6 @@
 package sweep_test
 
-// The one-Source check: the Go twin of `sweep.py --test-source`.
+// The one-Source check: a Source is read through the Sweep's own guarded transport and nothing is written.
 
 import (
 	"net/http"

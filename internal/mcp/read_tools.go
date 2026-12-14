@@ -424,7 +424,7 @@ func findDuplicates(s *store.Store) Tool {
 		})
 }
 
-// workspaceFinding is one entry of check_workspace, as check-jobs.py reports it.
+// workspaceFinding is one entry of check_workspace, in the shape the Plugin once reported them.
 type workspaceFinding struct {
 	Folder  string `json:"folder"`
 	Problem string `json:"problem"`
@@ -434,10 +434,10 @@ type checkWorkspaceOutput struct {
 	Findings []workspaceFinding `json:"findings"`
 }
 
-// checkWorkspace is docs/mcp.md's check_workspace: what plugin/scripts/check-jobs.py
-// reports today, read through the store's port of that check.
+// checkWorkspace is docs/mcp.md's check_workspace: the folders and workspace.json
+// entries that need attention, read through the store's check.
 func checkWorkspace(s *store.Store) Tool {
-	return NewTool("check_workspace", "Report the Application folders that need attention: a symlinked track or folder (named, not read), no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2.", ReadOnly,
+	return NewTool("check_workspace", "Report the Application folders that need attention: a symlinked jobs/, track or folder (named, not read), no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2.", ReadOnly,
 		func(_ context.Context, _ struct{}) (checkWorkspaceOutput, error) {
 			out := checkWorkspaceOutput{Findings: []workspaceFinding{}}
 			broken, err := s.BrokenFolders()

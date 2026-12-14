@@ -111,3 +111,32 @@ func TestBrokenFoldersNamesSymlinks(t *testing.T) {
 		t.Errorf("findings = %+v\nwant %+v", got, want)
 	}
 }
+
+// A jobs/ that is a symlink is one finding naming it, and what it leads to is not read:
+// the Applications behind it would otherwise be checked as if they were in the Workspace.
+func TestBrokenFoldersNamesASymlinkedJobsFolder(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	app := filepath.Join(outside, "SWE", "app")
+	if err := os.MkdirAll(app, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "meta.yml"), []byte("schema: 1\ntitle: T\ncompany: C\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-01-01}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "jobs")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.BrokenFolders()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []store.BrokenFolder{{Folder: "jobs", Problem: "symlink, not read"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("findings = %+v\nwant %+v", got, want)
+	}
+}

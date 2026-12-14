@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -28,18 +29,35 @@ type Resource struct {
 }
 
 // NewResource builds a row. read returns the resource's text; an error reaches the client
-// as a protocol error whose message names paths, never file contents.
+// as a protocol error whose message names paths, never file contents. A JSON-RPC error has
+// no field for docs/mcp.md's code, so it is in the error's data as {"code": "not_found"}
+// and the message starts with it ("not_found: profile/form-answers.yml: does not exist").
 func NewResource(uri, name, description, mimeType string, read func(context.Context) (string, error)) Resource {
 	return Resource{add: func(server *sdk.Server) {
 		server.AddResource(&sdk.Resource{URI: uri, Name: name, Description: description, MIMEType: mimeType},
 			func(ctx context.Context, _ *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 				text, err := read(ctx)
 				if err != nil {
-					return nil, err
+					return nil, resourceError(err)
 				}
 				return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: uri, MIMEType: mimeType, Text: text}}}, nil
 			})
 	}}
+}
+
+// resourceError is err as a JSON-RPC error that carries its code: the message starts with
+// the code and the data is {"code": ...}. not_found uses the MCP resource-not-found code (-32602),
+// anything else the internal-error code.
+func resourceError(err error) error {
+	coded := toError(err)
+	code := int64(jsonrpc.CodeInternalError)
+	if coded.Code == NotFound {
+		code = jsonrpc.CodeInvalidParams // the MCP resource-not-found code
+	}
+	data, _ := json.Marshal(struct {
+		Code Code `json:"code"`
+	}{coded.Code})
+	return &jsonrpc.Error{Code: code, Message: string(coded.Code) + ": " + coded.Error(), Data: data}
 }
 
 // Resources is the table of resources `rolecall mcp` serves (docs/mcp.md → Resources).

@@ -24,16 +24,21 @@ const archiveDir = "_archive"
 // (SCHEMA.md): the migration archive and the manual Sweep records.
 var nonTrackJobsEntries = []string{archiveDir, manualSweepsDir}
 
-// symlinkProblem is the finding for a track or Application folder that is a symlink. No
-// reader follows one (docs/mcp.md), so its Applications are never seen.
+// symlinkProblem is the finding for jobs/, a track or an Application folder that is a
+// symlink. The check never follows one, so what is behind it is not read.
 const symlinkProblem = "symlink, not read"
 
-// BrokenFolders reports a track or Application folder that is a symlink (named, never
-// followed), the folders under jobs/ that hold no meta.yml, and, among
+// BrokenFolders reports jobs/, a track or an Application folder that is a symlink (named,
+// never followed), the folders under jobs/ that hold no meta.yml, and, among
 // Applications not Dismissed, an empty jd.md, a fit set while jd.md is empty, a url that is
 // a page of search results, and a url another Application already has. `rolecall doctor` and
 // the check_workspace tool show it. Read-only: it writes nothing.
 func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
+	jobs := filepath.Join(s.root, "jobs")
+	if info, err := os.Lstat(jobs); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		// Reads of jobs/ would follow it, and writes refuse it, so it is a finding of its own.
+		return []BrokenFolder{{s.relativePath(jobs), symlinkProblem}}, nil
+	}
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

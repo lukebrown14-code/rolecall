@@ -141,6 +141,35 @@ func TestFetchAdFollowsAListingAndSaysWhenItCannot(t *testing.T) {
 	}
 }
 
+// A listing link that itself answers 30x to the employer's page was followed: the page read
+// is the employer's, so the listing is kept as aggregator_url and nothing calls the text a
+// listing site's copy.
+func TestFetchAdKeepsTheListingWhenItRedirectsToTheEmployer(t *testing.T) {
+	const listing = "https://www.adzuna.com.au/details/1"
+	const employer = "https://jobs.example.test/ad/1"
+	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+		return roundTripper(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.String() {
+			case listing:
+				return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {employer}},
+					Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+			case employer:
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}},
+					Body: io.NopCloser(strings.NewReader("<p>The employer's own ad. " + longAd + "</p>")), Request: r}, nil
+			}
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		})
+	}))
+	session, _ := fetchSession(t)
+
+	out := decode[fetchedAd](t, callTool(t, session, "fetch_ad", map[string]any{"url": listing}))
+
+	if out.URL != employer || out.AggregatorURL != listing || out.JDCompleteness != "" || len(out.Warnings) != 0 ||
+		!strings.Contains(out.Text, "The employer's own ad.") {
+		t.Errorf("out = %+v, want the employer's ad, aggregator_url %s and no warning", out, listing)
+	}
+}
+
 func TestFetchAdWarnsAboutShortUnclearAndVeryLongText(t *testing.T) {
 	serveWeb(t, map[string]webPage{
 		"https://example.test/short": htmlPage("<p>Closing date: soon. " + strings.Repeat("Sail. ", 80) + "</p>"),
