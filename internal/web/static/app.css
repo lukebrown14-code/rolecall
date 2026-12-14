@@ -51,7 +51,7 @@
   --motion: 140ms;
 }
 @media (prefers-color-scheme: dark) {
-:root {
+:root:not(.light) {
   color-scheme: dark;
   --paper: #202320;
   --index: #191c19;
@@ -62,6 +62,17 @@
   --hover: #303c50;
   --red: #ffa58e;
 }
+}
+:root.dark {
+  color-scheme: dark;
+  --paper: #202320;
+  --index: #191c19;
+  --ink: #f6f4e9;
+  --gray: #b9bab6;
+  --line: #46494b;
+  --blue: #a7b5ff;
+  --hover: #303c50;
+  --red: #ffa58e;
 }
 :root.large {font-size:120%}
 @media(max-width:84rem){
