@@ -1,0 +1,103 @@
+/* Profile's own styles. Colours come from the tokens only (app.css). */
+
+/* A directory entry: its name on the left, its count or mark on the right. */
+.directory .profile-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .5rem;
+}
+
+.profile-entry-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-entry-mark {
+  flex: none;
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-entry-mark.warn {
+  color: var(--red);
+}
+
+.directory [aria-current="page"] .profile-entry-mark {
+  color: var(--selection-muted);
+}
+
+/* A labelled rule between the sections, the other Profile files and the CVs. */
+.directory-label {
+  margin-top: .5rem;
+  padding: .5rem .74rem 0;
+  color: var(--gray);
+  font-size: var(--small);
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+/* The chosen CV's built PDF, under its Markdown. */
+.profile-pdf {
+  margin-top: 1rem;
+}
+
+/* The general CV's attachment slot in the rail. */
+.profile-file {
+  padding: .72rem 0;
+  border-bottom: var(--rule) solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.profile-file strong {
+  font-size: 1rem;
+}
+
+.profile-attach label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.profile-attach label:hover {
+  background: var(--hover);
+}
+
+.profile-attach label:has(input:focus-visible) {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: -2px;
+}
+
+.profile-attach-new {
+  min-height: 2em;
+  padding: .4em .7em;
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.profile-attach .profile-attach-new:hover {
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.profile-filename {
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  margin-top: var(--unit);
+  color: var(--gray);
+  font-size: .88rem;
+}
+
+.profile-filename span {
+  min-width: 0;
+}
+
+.profile-drop {
+  display: block;
+  margin-top: .35rem;
+}
