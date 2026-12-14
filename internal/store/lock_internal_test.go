@@ -168,6 +168,12 @@ var writers = map[string]func(s *Store, folder string) error{
 		}
 		return s.PutMasterProfileBack([]byte("# Restored\n"), p.Revision())
 	},
+	"WriteProfileFile": func(s *Store, _ string) error {
+		return only(s.WriteProfileFile("projects.md", "# Projects\n", ""))
+	},
+	"PutProfileFileBack": func(s *Store, _ string) error {
+		return s.PutProfileFileBack("projects.md", ProfileFileEdit{before: []byte("was\n"), existed: true, wrote: profileRevision([]byte("now\n")), changed: true})
+	},
 	"SetGate":          func(s *Store, _ string) error { return s.SetGate(GateLetterCap, "300") },
 	"SetVisa":          func(s *Store, _ string) error { return s.SetVisa("needs_sponsorship", "true") },
 	"SetSearchArea":    func(s *Store, _ string) error { return s.SetSearchArea([]string{"Sydney"}, "anywhere") },
@@ -223,6 +229,12 @@ func prepare(t *testing.T, name, folder string) {
 	if name == "StartMasterProfile" {
 		// It starts a Profile, so there must be none.
 		if err := os.Remove(filepath.Join(folder, "..", "..", "..", "profile", "master-profile.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if name == "PutProfileFileBack" {
+		// It puts back what a write left, so there must be one.
+		if err := os.WriteFile(filepath.Join(folder, "..", "..", "..", "profile", "projects.md"), []byte("now\n"), privateFileMode); err != nil {
 			t.Fatal(err)
 		}
 	}

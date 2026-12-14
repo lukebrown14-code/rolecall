@@ -18,7 +18,7 @@ Nothing in the code was changed.
 | Area | Ported | Intentionally different | Missing | Items |
 |---|---:|---:|---:|---:|
 | Stats screen | 11 | 7 | 1 | 19 |
-| Profile screen | 9 | 4 | 5 | 18 |
+| Profile screen | 9 | 5 | 4 | 18 |
 | Settings screen | 16 | 6 | 4 | 26 |
 | Live refresh | 5 | 1 | 0 | 6 |
 | Keys (global) | 3 | 16 | 0 | 19 |
@@ -85,7 +85,7 @@ Spec: "Profile screen". Page: `internal/web/profile.go`, `templates/profile.html
 | P6 | Contact `✓`, or `○` with the reason when Name or Email is missing | Ported | `○` with hidden "Missing Name, Email", plus an in-pane warning that builds will fail. |
 | P7 | `c`: Contact form; saving writes only the Contact table | Ported | Checked: Name and Email required; only two lines of `master-profile.md` changed; Undo restored the file byte for byte. |
 | P8 | `e`: edit the current file in `$EDITOR` | Different | A `##` section is edited in a dialog (design: "edit one Markdown section"), written with a revision check. |
-| P9 | `e`: edit the other Profile files, or open them in the Editor | **Missing** | `projects.md`, `writing-preferences.md`, `phrasing-bank.md` are read-only and have no Open in editor. `external.go` opens only Application files. |
+| P9 | `e`: edit the other Profile files, or open them in the Editor | Different | The Desktop app edits `projects.md`, `writing-preferences.md` and `phrasing-bank.md` in a dialog (Edit, or Create when the file is missing), as whole files, with a revision check, one kept copy in `profile/.previous/` and Undo. It does not open an external Editor. `SCHEMA.md` ("Who may change what") records the write. |
 | P10 | An empty or comment-only section reads `Nothing here yet`; how-to for each expected section | **Missing** | Checked on a fresh `rolecall init` Workspace: a section holding only the starter `<!-- -->` comment draws an empty `<div class="prose">` and no hint. The cause is that `prose()` returns non-empty HTML, so the `.Empty` text never shows. |
 | P11 | A Contact with no fields shows `No Contact details yet`, never an empty Field/Value table | **Missing** | The starter file's empty Contact table is drawn as headers with no rows. |
 | P12 | A Profile with only a Contact lists each expected section with how to fill it | **Missing** | Checked with a Contact-only file: the directory shows Contact and nothing else. The Owner cannot add a section from the desktop. |

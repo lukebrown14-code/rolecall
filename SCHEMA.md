@@ -325,7 +325,7 @@ Each entry is a flow map on one line:
 | Writer | May write | Must not |
 |---|---|---|
 | TUI | creates folders. Writes any key through Add / Edit (`next_step` and the first of `contacts` included) but `location` and `work_arrangement`, which its forms do not have and it leaves as they are, `followed_up` through `l`, and `close_reason` from the Move pop-up or Edit. Appends any Status | touch docs, `fit.md`, `out/` |
-| Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table or one section at a time, keeping the rest byte for byte; and in `workspace.json` the keys the TUI writes | touch docs, `fit.md`, `out/`, or anything else in `cv/` |
+| Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table or one section at a time, keeping the rest byte for byte; `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the keys the TUI writes | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). `--application-id` records the employer's reference in the manifest, and the move is refused when it would make no new `sent/`. Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
 | Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
@@ -359,6 +359,19 @@ patch it without reformatting.
 `profile/` belongs to the Owner and the agent. Its files are free Markdown, apart from the
 Contact table below and `form-answers.yml` (after it). The TUI reads them for the Profile screen and writes only the Contact
 table, from its first-run form; it never touches the rest.
+
+The Desktop app also writes three of the other files, `projects.md`, `writing-preferences.md`
+and `phrasing-bank.md`, and no other file in `profile/`, from the editor on its Profile screen.
+A save replaces the whole file with the text in the editor, byte for byte but for its line
+breaks, which become the file's own (LF for a file it makes). It refuses, keeping what was
+typed, when the file is not the one the editor opened (it changed, appeared or went), is a
+symlink, is not a regular file, is not UTF-8 text without a NUL, mixes LF and CRLF, or is over
+256 KiB. It copies the version it replaces to `profile/.previous/<name>` first, under the rule
+for `cv/.previous/` (one copy of each file; a copy that cannot be made refuses the write), and
+Undo puts the exact earlier bytes back, or removes a file the save made, unless the file
+changed since. The agent's and the Owner's access to these files, and that of the MCP server
+(which writes none of them), is unchanged. Resume and Cover letter text, `fit.md` and built
+PDFs stay out of the Desktop app's reach.
 
 ### Contact table
 

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,14 +21,16 @@ import (
 // the desk frame with a directory of the `##` sections of profile/master-profile.md, the
 // other Profile files and the CVs; the chosen one rendered with the shared Markdown
 // renderer; and the general CV's attachment controls in the rail. It is the one screen
-// that writes profile/master-profile.md, the Contact table or one section at a time, and
-// never the other Profile files.
+// that writes profile/master-profile.md, the Contact table or one section at a time, and,
+// as whole files from a built-in editor, profile/projects.md, profile/writing-preferences.md
+// and profile/phrasing-bank.md. It writes no other Profile file, and no CV.
 //
 // The watcher covers jobs/ only, so this page does not refresh by itself: Refresh re-reads
 // the Workspace and reloads the page. A write answers with the part it changed out of band.
 
 const (
 	profileSectionFormPath = "/profile/section"
+	profileFileFormPath    = "/profile/file"
 	profileContactFormPath = "/profile/contact"
 	profileCVAttachPath    = "/profile/cv/attach"
 	profileCVRemovePath    = "/profile/cv/remove"
@@ -117,15 +120,17 @@ type profileEntry struct {
 
 // profileChosen is the content pane's selection.
 type profileChosen struct {
-	Name    string // the title, as written for a section
-	HTML    template.HTML
-	Edit    string // the GET address of the edit form, "" when the selection is read-only
-	Origin  string // the file the selection is in
-	Warning string // Contact completeness, when a required field is missing
-	Empty   string // what an empty selection says
-	Hint    string // a starter file's how-to for an empty section
-	Guide   *profileGuide
-	PDF     *fileLink
+	Name string // the title, as written for a section
+	HTML template.HTML
+	Edit string // the GET address of the edit form, "" when the selection is read-only
+	// EditLabel is the Edit button's word: "Create" for a file that is not there yet.
+	EditLabel string
+	Origin    string // the file the selection is in
+	Warning   string // Contact completeness, when a required field is missing
+	Empty     string // what an empty selection says
+	Hint      string // a starter file's how-to for an empty section
+	Guide     *profileGuide
+	PDF       *fileLink
 }
 
 // profileGuide is what a Profile with only a Contact still needs: each expected section
@@ -151,12 +156,14 @@ type profileAnswer struct {
 	Feedback feedback
 }
 
-// profileRoutes registers the Profile screen: its page, the two edit forms, and the general
-// CV's attachment controls.
+// profileRoutes registers the Profile screen: its page, the Contact and section edit forms,
+// the file editor, and the general CV's attachment controls.
 func (a *app) profileRoutes(r router, t *template.Template) {
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.get(profileSectionFormPath, a.profileSectionForm(t))
 	r.post(profileSectionFormPath, a.saveProfileSection(t))
+	r.get(profileFileFormPath, a.profileFileForm(t))
+	r.post(profileFileFormPath, a.saveProfileFile(t))
 	r.get(profileContactFormPath, a.profileContactForm(t))
 	r.post(profileContactFormPath, a.saveProfileContact(t))
 	r.post(profileCVAttachPath, a.profileCVAttach(t))
@@ -240,8 +247,12 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 		}
 		page.Sections = append(page.Sections, a.profileSectionEntry(i, s, sel))
 	}
-	for _, f := range prof.Files {
-		page.Files = append(page.Files, profileEntry{Name: f.Name, Href: a.profilePick(profileFileParam, f.Name), Current: sel.kind == profileKindFile && sel.name == f.Name})
+	for _, name := range store.EditableProfileFiles() {
+		e := profileEntry{Name: name, Href: a.profilePick(profileFileParam, name), Current: sel.kind == profileKindFile && sel.name == name}
+		if profileFileNamed(prof.Files, name) == nil {
+			e.Mark, e.MarkLabel = "○", "Not created yet"
+		}
+		page.Files = append(page.Files, e)
 	}
 	for _, cv := range prof.CVs {
 		mark, label, warn := cvMark(cv)
@@ -253,6 +264,8 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	switch {
 	case sel.kind == profileKindFile && file != nil:
 		page.Chosen = a.profileFileChosen(*file)
+	case sel.kind == profileKindFile && slices.Contains(store.EditableProfileFiles(), sel.name):
+		page.Chosen = a.profileMissingFileChosen(sel.name)
 	case sel.kind == profileKindCV && cv != nil:
 		page.Chosen = a.profileCVChosen(*cv)
 	case sel.kind == profileKindSection && sel.index >= 0 && sel.index < len(sections):
@@ -356,9 +369,17 @@ func (a *app) profileSectionChosen(index int, s store.ProfileSection) profileCho
 		Origin: profilePath, Empty: profileEmptyHint, Hint: s.Hint}
 }
 
-// profileFileChosen is another Profile file's content, read-only here.
+// profileFileChosen is another Profile file's content, with its editor.
 func (a *app) profileFileChosen(f store.ProfileFile) profileChosen {
-	return profileChosen{Name: f.Name, HTML: proseOf(f.Body), Origin: f.Path, Empty: profileEmptyHint}
+	return profileChosen{Name: f.Name, HTML: proseOf(f.Body), Origin: f.Path, Empty: profileEmptyHint,
+		Edit: a.profileHref(profileFileFormPath, profileFileParam, f.Name)}
+}
+
+// profileMissingFileChosen is a Profile file that is not there yet, which the editor can make.
+func (a *app) profileMissingFileChosen(name string) profileChosen {
+	return profileChosen{Name: name, Origin: profileDir + name, EditLabel: "Create",
+		Empty: "This file is not there yet. Use Create to write it.",
+		Edit:  a.profileHref(profileFileFormPath, profileFileParam, name)}
 }
 
 // profileCVChosen is one CV's content, with its built PDF to download.
@@ -480,8 +501,10 @@ type profileForm struct {
 	// section is still written from here.
 	Markdown bool
 	Text     string
-	Hidden   []hiddenField
-	Actions  dialogActions
+	// Rows is the textarea's height; 0 is the section form's.
+	Rows    int
+	Hidden  []hiddenField
+	Actions dialogActions
 }
 
 // profileSectionForm is GET /profile/section?section=N: one section's Markdown.
@@ -854,5 +877,9 @@ func (a *app) profileCVRead(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// profilePath is the one file the Profile screen names, as the TUI names it.
-const profilePath = "profile/master-profile.md"
+// profilePath is the file the Profile screen names, as the TUI names it, and profileDir the
+// folder the other Profile files are in.
+const (
+	profilePath = "profile/master-profile.md"
+	profileDir  = "profile/"
+)

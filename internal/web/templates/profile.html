@@ -42,7 +42,7 @@
 {{define "profile-chosen"}}
 <div class="sub">
 <h2>{{.Name}}</h2>
-{{- with .Edit}}<button type="button" class="button-outline" hx-get="{{.}}" hx-target="#dialog-body">Edit</button>{{end}}
+{{- with .Edit}}<button type="button" class="button-outline" hx-get="{{.}}" hx-target="#dialog-body" aria-label="{{or $.EditLabel "Edit"}} {{$.Name}}">{{or $.EditLabel "Edit"}}</button>{{end}}
 </div>
 {{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
 {{- if .HTML}}{{.HTML}}
@@ -111,7 +111,8 @@
 {{- if .Markdown}}
 <div class="field">
 <label for="profile-text">Markdown</label>
-<textarea id="profile-text" name="text" rows="14"{{if .Actions.Error}} aria-invalid="true"{{end}}>{{.Text}}</textarea>
+<textarea id="profile-text" name="text" rows="{{or .Rows 14}}"{{if .Rows}} class="profile-source" spellcheck="false"{{end}}{{if .Actions.Error}} aria-invalid="true"{{end}}>
+{{.Text}}</textarea>
 </div>
 {{- end}}
 {{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}

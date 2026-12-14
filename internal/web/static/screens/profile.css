@@ -128,3 +128,13 @@
   color: var(--gray);
   overflow-wrap: anywhere;
 }
+
+/* The file editor holds Markdown source: monospace, kept as typed. Its height follows the
+   window, so Cancel and Save stay in view in a short one. */
+.profile-source {
+  font: .9rem/1.5 var(--mono);
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  height: clamp(9rem, 42vh, 28rem);
+}

@@ -33,51 +33,60 @@ var ErrProfileChanged = errors.New("profile/master-profile.md changed since it w
 // ErrProfileSection reports a section index that names no `##` heading of the file.
 var ErrProfileSection = errors.New("that Profile section is not in the file")
 
-// MasterProfile is profile/master-profile.md as it is on disk, read without following a
-// link, and the revision that names it. A missing file is no Profile and the revision "".
-type MasterProfile struct {
+// ProfileDoc is one Profile file as it is on disk, read without following a link, and the
+// revision that names it. A missing file is no document and the revision "".
+type ProfileDoc struct {
 	data []byte
 	has  bool
 }
 
 // Exists reports that the file was read.
-func (p MasterProfile) Exists() bool { return p.has }
+func (p ProfileDoc) Exists() bool { return p.has }
 
 // Bytes is the file exactly as it is on disk, for the screen to split.
-func (p MasterProfile) Bytes() []byte { return p.data }
+func (p ProfileDoc) Bytes() []byte { return p.data }
 
-// Revision names this text of master-profile.md, as notes.md's does.
-func (p MasterProfile) Revision() string { return profileRevision(p.data) }
+// Revision names this text of the file, as notes.md's does. A file that is not there is "".
+func (p ProfileDoc) Revision() string {
+	if !p.has {
+		return ""
+	}
+	return profileRevision(p.data)
+}
 
 // ReadMasterProfile reads profile/master-profile.md, never through a link. A missing file
 // is no Profile and no error; a file or folder that is a link is refused.
-func (s *Store) ReadMasterProfile() (MasterProfile, error) {
+func (s *Store) ReadMasterProfile() (ProfileDoc, error) { return s.readProfileDoc("master-profile.md") }
+
+// readProfileDoc reads profile/<name>, never through a link. name is a fixed name the
+// caller has already chosen, never a path.
+func (s *Store) readProfileDoc(name string) (ProfileDoc, error) {
 	dir, err := realDir(s.root, nil, "profile")
 	if errors.Is(err, os.ErrNotExist) {
-		return MasterProfile{}, nil
+		return ProfileDoc{}, nil
 	}
 	if err != nil {
-		return MasterProfile{}, err
+		return ProfileDoc{}, err
 	}
-	path := filepath.Join(dir, "master-profile.md")
+	path := filepath.Join(dir, name)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return MasterProfile{}, nil
+		return ProfileDoc{}, nil
 	}
 	if err != nil {
-		return MasterProfile{}, err
+		return ProfileDoc{}, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return MasterProfile{}, &os.PathError{Op: opRead, Path: path, Err: ErrLinked}
+		return ProfileDoc{}, &os.PathError{Op: opRead, Path: path, Err: ErrLinked}
 	}
 	if !info.Mode().IsRegular() {
-		return MasterProfile{}, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
+		return ProfileDoc{}, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return MasterProfile{}, err
+		return ProfileDoc{}, err
 	}
-	return MasterProfile{data: b, has: true}, nil
+	return ProfileDoc{data: b, has: true}, nil
 }
 
 // profileRevision is the hex SHA-256 of the file, or "" when it is absent.
