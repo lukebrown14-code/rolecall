@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"html/template"
+	"regexp"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -109,15 +110,21 @@ func external(n ast.Node) {
 	n.SetAttributeString("rel", []byte("noopener noreferrer"))
 }
 
-// proseHTML renders Markdown, without its wrapper. A wide table scrolls by itself.
+// proseHTML renders Markdown, without its wrapper. A wide table scrolls by itself, and a
+// table cell's alignment style is dropped: the Content-Security-Policy allows no inline
+// style, and app.css already left-aligns a cell.
 func proseHTML(source []byte) string {
 	var out bytes.Buffer
 	if err := markdown.Convert(frontMatterless(source), &out); err != nil {
 		return "<p>" + template.HTMLEscapeString(string(source)) + "</p>"
 	}
 	// Both tags can only be goldmark's own: a "<" from the document is escaped.
-	return strings.NewReplacer("<table>", `<div class="table-wrap"><table>`, "</table>", "</table></div>").Replace(out.String())
+	return tableAlign.ReplaceAllString(strings.NewReplacer("<table>", `<div class="table-wrap"><table>`, "</table>", "</table></div>").Replace(out.String()), "")
 }
+
+// tableAlign is the alignment style goldmark adds to an aligned table cell. The policy
+// allows no inline style, so it is dropped and app.css does the aligning.
+var tableAlign = regexp.MustCompile(` style="text-align:(?:left|right|center)"`)
 
 // prose is a Workspace Markdown file as a page shows it, in the one wrapper it may have:
 // hx-disable keeps htmx from acting on anything inside.

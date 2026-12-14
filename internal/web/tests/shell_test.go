@@ -110,7 +110,7 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 // The screens still to be built say so; the built ones have their own tests.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
-	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all"}
+	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all", "Profile"}
 	for _, s := range screens {
 		if s.name == "Stats" || s.name == "Settings" {
 			continue
