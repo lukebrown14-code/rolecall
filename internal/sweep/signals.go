@@ -70,10 +70,22 @@ var (
 	DefaultFavourable = compileFavourable(defaultFavourableSpecs)
 )
 
+// spaceChars is Python's \s, for use inside an RE2 class.
+const spaceChars = `\t-\r\x1c-\x20\x{85}\p{Z}`
+
+// pythonClasses widens RE2's ASCII \s and \w to what signals.py matches: a scraped ad's
+// non-breaking space would otherwise hide a negation and report a blocker the ad waives.
+var pythonClasses = strings.NewReplacer(`[\s-]`, `[`+spaceChars+`-]`, `\s`, `[`+spaceChars+`]`, `\w`, `[\p{L}\p{N}_]`)
+
+// defaultRegexp compiles one of signals.py's own patterns, in any case.
+func defaultRegexp(pattern string) *regexp.Regexp {
+	return regexp.MustCompile("(?i)" + pythonClasses.Replace(pattern))
+}
+
 func compileBlockers(specs []blockerSpec) []Blocker {
 	out := make([]Blocker, 0, len(specs))
 	for _, s := range specs {
-		out = append(out, Blocker{Label: s.label, Pattern: s.pattern, re: regexp.MustCompile("(?i)" + s.pattern)})
+		out = append(out, Blocker{Label: s.label, Pattern: s.pattern, re: defaultRegexp(s.pattern)})
 	}
 	return out
 }
@@ -88,7 +100,7 @@ type Favourable struct {
 func compileFavourable(specs []favourableSpec) []Favourable {
 	out := make([]Favourable, 0, len(specs))
 	for _, s := range specs {
-		out = append(out, Favourable{Label: s.label, Pattern: s.pattern, re: regexp.MustCompile("(?i)" + s.pattern)})
+		out = append(out, Favourable{Label: s.label, Pattern: s.pattern, re: defaultRegexp(s.pattern)})
 	}
 	return out
 }
@@ -97,8 +109,8 @@ func compileFavourable(specs []favourableSpec) []Favourable {
 // that says the requirement does not apply, or that lists citizens/residents as groups
 // welcomed, must not count as a blocker.
 var (
-	negationRe = regexp.MustCompile(
-		`(?i)(?:\bnot|n't|\bno longer)\s+(?:be\s+)?(?:required|necessary|needed|essential|mandatory|a requirement)` +
+	negationRe = defaultRegexp(
+		`(?:\bnot|n't|\bno longer)\s+(?:be\s+)?(?:required|necessary|needed|essential|mandatory|a requirement)` +
 			`|\b(?:no|without)\s+(?:\w+\s+){0,2}(?:requirement|need)\b` +
 			`|\b(?:do|does|did)(?:n't|\s+not)\s+(?:need|require|have to)` +
 			`|\bneed not\b|\bnot\s+need\s+to\b|\bnot\s+(?:a\s+)?(?:pre-?requisite|condition)`,

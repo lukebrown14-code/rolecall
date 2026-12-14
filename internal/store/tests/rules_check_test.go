@@ -148,6 +148,10 @@ func TestCheckRulesOnOneLead(t *testing.T) {
 		{"a blocker in the ad", `{}`, "", "Applicants must hold Australian citizenship.\n",
 			[]string{"lead: blocker certain: requires Australian citizenship"}},
 		{"a negated blocker", `{}`, "", "Australian citizenship is not required.\n", nil},
+		// Scraped ads carry non-breaking spaces, which Python reads as spaces.
+		{"a negation across a non-breaking space", `{}`, "", "Australian citizenship is not\u00a0required.\n", nil},
+		{"a blocker across non-breaking spaces", `{}`, "", "We are unable to offer\u00a0visa\u00a0sponsorship.\n",
+			[]string{"lead: blocker certain: states sponsorship is not available"}},
 		{"an owner's blocker, the defaults off",
 			`{"blockers":["COBOL"],"drop_default_blockers":["citizenship","clearance","residency","sponsorship","work_rights"]}`, "",
 			"COBOL. Australian citizenship required.\n", []string{"lead: blocker certain: COBOL"}},
