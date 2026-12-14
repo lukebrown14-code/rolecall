@@ -2,18 +2,14 @@ package ui
 
 import (
 	"errors"
-	"net/url"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// An Application's link is the url in its meta.yml: the job ad. w opens it in the
-// browser and c copies it. Only http and https links are acted on: meta.yml is written
-// by the Harness too, and the desktop launcher would open anything else it names, such
-// as a local file or an app.
+// An Application's link is its job ad (app.WebLink). w opens it in the browser and c
+// copies it.
 
 // ClipboardWriter puts text on the system clipboard.
 type ClipboardWriter func(string) error
@@ -24,15 +20,8 @@ func WithClipboard(w ClipboardWriter) Option { return func(m *model) { m.clipboa
 // linkCopied reports the system clipboard write that follows c.
 type linkCopied struct{ err error }
 
-// webLink is the Application's ad URL when it is an http or https link.
-func webLink(a store.Application) (string, bool) {
-	raw := strings.TrimSpace(a.URL)
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", false
-	}
-	return raw, true
-}
+// webLink is the Application's ad URL when it has one w and c can use.
+func webLink(a store.Application) (string, bool) { return app.WebLink(a) }
 
 // hasLink reports whether the current row has a link w and c can use.
 func hasLink(m model) bool {
@@ -69,10 +58,7 @@ func (m *model) copyLink() tea.Cmd {
 		return nil
 	}
 	write := m.clipboard
-	if write == nil {
-		write = process.CopyToClipboard
-	}
-	return tea.Batch(tea.SetClipboard(link), func() tea.Msg { return linkCopied{err: write(link)} })
+	return tea.Batch(tea.SetClipboard(link), func() tea.Msg { return linkCopied{err: app.CopyLink(link, write)} })
 }
 
 // linkCopiedToast is what the feedback line says once the copy has run.
@@ -80,7 +66,7 @@ func (m model) linkCopied(msg linkCopied) model {
 	switch {
 	case msg.err == nil:
 		m.toast = "Copied link"
-	case errors.Is(msg.err, process.ErrNoClipboard):
+	case errors.Is(msg.err, app.ErrNoClipboard):
 		// Only the terminal was asked; most terminals honour it, some (Terminal.app) do not.
 		m.toast = "Copied link through the terminal"
 	default:

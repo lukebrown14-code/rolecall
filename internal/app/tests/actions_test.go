@@ -161,6 +161,49 @@ func TestActionEditorGetsTheHostilePathAsOneArgument(t *testing.T) {
 	}
 }
 
+func TestActionWebLink(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://boards.example.test/acme/backend": "https://boards.example.test/acme/backend",
+		"  http://example.test/a?b=1&c=2 \n":       "http://example.test/a?b=1&c=2",
+		"HTTPS://example.test/a":                   "HTTPS://example.test/a",
+	} {
+		if got, ok := app.WebLink(store.Application{URL: raw}); !ok || got != want {
+			t.Errorf("WebLink(%q) = %q, %v; want %q", raw, got, ok, want)
+		}
+	}
+	for name, links := range map[string][]string{
+		"file":       {"file:///etc/passwd", "file://example.test/share"},
+		"javascript": {"javascript:alert(1)", "javascript://example.test/%0aalert(1)", "JavaScript:alert(1)"},
+		"another":    {"data:text/html,x", "mailto:alex@example.test", "ftp://example.test/a"},
+		"no scheme":  {"", "boards.example.test/acme", "//example.test/a", "/etc/passwd"},
+		"no host":    {"http://", "https:///acme/backend", "https:example.test", "https://alex@"},
+		"not a URL":  {"http://exa mple.test", "http://[::1"},
+	} {
+		for _, raw := range links {
+			if got, ok := app.WebLink(store.Application{URL: raw}); ok || got != "" {
+				t.Errorf("%s: WebLink(%q) = %q, %v; want it refused", name, raw, got, ok)
+			}
+		}
+	}
+}
+
+func TestActionCopyLink(t *testing.T) {
+	const link = "https://example.test/a"
+	var copied string
+	if err := app.CopyLink(link, func(s string) error { copied = s; return nil }); err != nil || copied != link {
+		t.Fatalf("copied %q, %v", copied, err)
+	}
+	failed := errors.New("pbcopy failed")
+	if err := app.CopyLink(link, func(string) error { return failed }); err != failed {
+		t.Errorf("err = %v, want the writer's", err)
+	}
+	// With no writer the system's clipboard program is used; an empty PATH has none.
+	t.Setenv("PATH", t.TempDir())
+	if err := app.CopyLink(link, nil); !errors.Is(err, app.ErrNoClipboard) {
+		t.Errorf("err = %v, want ErrNoClipboard", err)
+	}
+}
+
 // actionWorkspace opens a copy of the fixture Workspace and returns one of its Applications.
 func actionWorkspace(t *testing.T, files ...string) (*store.Store, store.Application) {
 	t.Helper()

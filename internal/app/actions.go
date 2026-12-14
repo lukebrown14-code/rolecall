@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -380,6 +381,32 @@ func WSLDesktopCommand(path string, hasWslview, hasXdgOpen bool) Command {
 	default:
 		return Command{Name: actionShell, Args: []string{"-c", `explorer.exe "$1"; [ $? -le 1 ]`, "rolecall-open", path}}
 	}
+}
+
+// Links. An Application's link is the url in its meta.yml: the job ad. Only http and https
+// links are acted on: meta.yml is written by the Harness too, and the desktop launcher
+// would open anything else it names, such as a local file or an app.
+
+// WebLink is the Application's ad URL when it is an http or https link.
+func WebLink(a store.Application) (string, bool) {
+	raw := strings.TrimSpace(a.URL)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", false
+	}
+	return raw, true
+}
+
+// ErrNoClipboard means no clipboard program was found for this system.
+var ErrNoClipboard = process.ErrNoClipboard
+
+// CopyLink puts link on the clipboard with write, or with the system's clipboard program
+// when write is nil.
+func CopyLink(link string, write func(string) error) error {
+	if write == nil {
+		write = process.CopyToClipboard
+	}
+	return write(link)
 }
 
 // Download PDFs.
