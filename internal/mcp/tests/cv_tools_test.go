@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -84,6 +85,8 @@ func TestWriteCVReplacesOnlyWhenTold(t *testing.T) {
 	want := tree(t, inCV(root))
 	out := decode[cvOut](t, callTool(t, session, "write_cv", map[string]any{"name": "general", "markdown": "New.", "replace": true}))
 	want[inCV(root, "general.md")] = "New.\n"
+	want[inCV(root, ".previous")] = fs.ModeDir.String()
+	want[inCV(root, ".previous", "general.md")] = "The Owner's own.\n"
 	if !out.Replaced || !maps.Equal(tree(t, inCV(root)), want) {
 		t.Errorf("replace = %+v, cv/ = %v", out, tree(t, inCV(root)))
 	}

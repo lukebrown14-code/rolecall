@@ -1,0 +1,202 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// The Workspace lock: one writer at a time, whichever program it is in. The TUI, the
+// Desktop app, `rolecall move` and every MCP server write through this package, so every
+// method here that writes takes the lock itself and holds it from its first read to its
+// last rename. It is the system's lock on an open file (flock), which goes when the program
+// that holds it ends, however it ends, so a crash never leaves a Workspace locked.
+//
+// What it does not cover is why a write still looks at the bytes again before it
+// renames: the Owner's Editor and the Plugin's scripts do not take it.
+//
+// Locks are taken in this order, and never the other way round:
+//
+//  1. a front end's own: app.Session's, and the turn of the MCP server's write tools;
+//  2. the Workspace lock: this process's turn, then the file;
+//  3. attachMu.
+//
+// It is held only while files are read and written: never during network access, while
+// pandoc or typst runs, or while a person is asked something.
+
+// lockFile is the Workspace lock, an empty file in the Workspace folder. It stays when no
+// one holds it: deleting it could leave two programs each holding a file of that name.
+const lockFile = ".rolecall-lock"
+
+// lockWait is how long a write waits for the others before it gives up.
+const lockWait = 10 * time.Second
+
+// ErrLocked reports that other writers kept the Workspace lock for lockWait. The
+// os.PathError around it names the lock file.
+var ErrLocked = errors.New("another program is still writing to this Workspace after 10 seconds, so this change was not made; try again")
+
+// errNoLocks reports a file system that has no locks.
+var errNoLocks = errors.New("the file system has no locks")
+
+// errLockHeld reports that another open file holds the lock.
+var errLockHeld = errors.New("the lock is held")
+
+// workspaceLock is one Store's way to the Workspace lock.
+type workspaceLock struct {
+	path string
+	wait time.Duration
+	// turn holds one value while a writer of this Store has the lock, so they queue here
+	// and one of them at a time asks for the file.
+	turn chan struct{}
+	// try is tryLock; tests stand in for a file system without locks.
+	try func(*os.File) error
+}
+
+func newWorkspaceLock(root string) *workspaceLock {
+	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryLock}
+}
+
+// Exclusively runs change while no other writer of the Workspace, in this program or
+// another, can write, so what it reads stays true until it returns. change writes through
+// the Store it is given, which has the lock already, and does not keep it. A write through
+// any other Store would wait for change to end, and so fail.
+//
+// Each method that writes does this by itself. A caller needs it only to make one change
+// of several, or of a read and a write. It waits at most lockWait (ErrLocked), and not
+// past the end of ctx. Nothing slow belongs in change: no network, no other program, no
+// question to a person.
+func (s *Store) Exclusively(ctx context.Context, change func(*Store) error) error {
+	if s.locked {
+		return change(s)
+	}
+	release, err := s.lock.take(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	held := *s
+	held.locked = true
+	return change(&held)
+}
+
+// exclusively is Exclusively for a method that has no context to wait by.
+func (s *Store) exclusively(change func(*Store) error) error {
+	return s.Exclusively(context.Background(), change)
+}
+
+// writing is exclusively for a change that also has a result, which it returns with an error too.
+func writing[T any](s *Store, change func(*Store) (T, error)) (out T, err error) {
+	err = s.exclusively(func(s *Store) error {
+		var err error
+		out, err = change(s)
+		return err
+	})
+	return out, err
+}
+
+// take waits for the lock and returns what gives it back.
+func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
+	if ctx.Err() != nil {
+		return nil, l.failure(ctx.Err())
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, l.wait, ErrLocked)
+	defer cancel()
+	select {
+	case l.turn <- struct{}{}:
+	case <-ctx.Done():
+		return nil, l.failure(context.Cause(ctx))
+	}
+	f, err := l.acquire(ctx)
+	switch {
+	case errors.Is(err, errNoLocks):
+		// Some network disks have no locks. Writing goes on there, as it did before there
+		// was a lock: refusing would shut the Owner out of their own Workspace. The turn still
+		// keeps this program's writers apart, and each write still looks at the bytes just
+		// before it renames, so two programs are less safe there but not unguarded.
+		return func() { <-l.turn }, nil
+	case err != nil:
+		<-l.turn
+		return nil, err
+	}
+	return func() {
+		// Unlocked before it is closed, as a program started this instant may share the file.
+		_ = unlock(f)
+		_ = f.Close()
+		<-l.turn
+	}, nil
+}
+
+// acquire opens the lock file and waits until its lock is this process's. Any error but
+// errNoLocks refuses the write: a lock that could not be asked for was not taken.
+func (l *workspaceLock) acquire(ctx context.Context) (*os.File, error) {
+	for {
+		if ctx.Err() != nil {
+			return nil, l.failure(context.Cause(ctx))
+		}
+		f, err := l.open()
+		if err != nil {
+			return nil, err
+		}
+		if err := l.await(ctx, f); err != nil {
+			_ = f.Close()
+			return nil, err
+		}
+		// A lock on a file that was deleted or replaced meanwhile keeps no one out.
+		if now, err := os.Lstat(l.path); err == nil {
+			if mine, err := f.Stat(); err == nil && os.SameFile(now, mine) {
+				return f, nil
+			}
+		}
+		_ = f.Close()
+	}
+}
+
+// open opens the lock file, which it makes private if there is none. A link there is
+// refused, wherever it leads, so nothing is made or locked outside the Workspace.
+func (l *workspaceLock) open() (*os.File, error) {
+	if info, err := os.Lstat(l.path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return nil, l.failure(ErrLinked)
+	}
+	f, err := os.OpenFile(l.path, os.O_RDWR|os.O_CREATE|openOwn, privateFileMode)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = l.failure(errors.New("is not a regular file"))
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// await asks for the lock on f until it has it or ctx ends. It asks again often and at
+// uneven times, so that a program writing without a break does not shut the others out.
+func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
+	const shortest, spread = time.Millisecond, 4 * time.Millisecond
+	for {
+		err := l.try(f)
+		if err == nil || errors.Is(err, errNoLocks) {
+			return err
+		}
+		if !errors.Is(err, errLockHeld) {
+			return l.failure(err)
+		}
+		select {
+		case <-time.After(shortest + rand.N(spread)):
+		case <-ctx.Done():
+			return l.failure(context.Cause(ctx))
+		}
+	}
+}
+
+// failure is err as a caller sees it, naming the lock file.
+func (l *workspaceLock) failure(err error) error {
+	return &os.PathError{Op: "lock", Path: l.path, Err: err}
+}

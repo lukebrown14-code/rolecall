@@ -79,13 +79,13 @@ func (e undoEntry) fileBytes() int {
 
 // undoAttach puts back the file a change replaced or removed, or takes away the one it
 // attached. Its Application, if it has one, is known to be there.
-func (s *Session) undoAttach(e *undoEntry) (Undone, error) {
+func (s *Session) undoAttach(tx *store.Store, e *undoEntry) (Undone, error) {
 	u := Undone{Folder: e.folder, Attached: &e.attach.slot}
 	var err error
 	if e.attach.before != nil {
-		_, _, err = s.store.Attach(e.attach.slot, *e.attach.before, e.attach.left)
+		_, _, err = tx.Attach(e.attach.slot, *e.attach.before, e.attach.left)
 	} else {
-		_, err = s.store.RemoveAttached(e.attach.slot, e.attach.left)
+		_, err = tx.RemoveAttached(e.attach.slot, e.attach.left)
 	}
 	if errors.Is(err, store.ErrAttachedChanged) {
 		u.Changed = true

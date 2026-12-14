@@ -25,18 +25,62 @@ import (
 //
 // The SDK runs a session's calls in parallel, and each of these reads, decides and then
 // writes: two captures of one ad would both find no duplicate. So they take turns, with
-// apply_rules and the builds too (writerFor gives them all the same writer).
+// apply_rules and the builds too (writerFor gives them all the same writer). Another program
+// can write as well, so a call whose turn it is also takes the Workspace lock.
 type writer struct {
 	store *store.Store
-	mu    sync.Mutex
+	turn  turn
 }
+
+// turn holds one value while a call writes. It is a sync.Locker for the builds. A call
+// waits for those before it however long they take; only the wait for other programs, which
+// is store.Exclusively's, has a limit.
+type turn chan struct{}
+
+func (t turn) Lock()   { t <- struct{}{} }
+func (t turn) Unlock() { <-t }
+
+// errWriteCancelled is what a call cancelled while it waited to write returns.
+var errWriteCancelled = &Error{Code: ExternalFailed, Reason: "the call was cancelled before anything was written"}
+
+// exclusively runs change, on a writer that has the Workspace to itself, when it is this
+// call's turn. One cancelled while it waited writes nothing.
+func (w *writer) exclusively(ctx context.Context, change func(*writer) error) error {
+	select {
+	case w.turn <- struct{}{}:
+		defer w.turn.Unlock()
+	case <-ctx.Done():
+		return errWriteCancelled
+	}
+	err := w.store.Exclusively(ctx, func(s *store.Store) error { return change(&writer{store: s, turn: w.turn}) })
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return errWriteCancelled
+	}
+	return err
+}
+
+// replacing is the Store to replace a file of the Workspace through: it keeps the version
+// that was there, and says in previous where, relative to the Workspace.
+func (w *writer) replacing(previous *string) *store.Store {
+	root := w.store.Root()
+	return w.store.KeepingPrevious(func(path string) {
+		if rel, err := filepath.Rel(root, path); err == nil {
+			path = rel
+		}
+		*previous = filepath.ToSlash(path)
+	})
+}
+
+// keepsPrevious ends the description of each tool that replaces a file through replacing.
+const keepsPrevious = " The version replaced is kept in .previous/ beside the file, one copy that this session's own rewrites do not push out; " +
+	"previous in the result says where, so tell the Owner when it was theirs."
 
 // writers holds the one writer of each Store, so that Tools and BuildTools, which are
 // made apart, take turns on the same lock.
 var writers sync.Map
 
 func writerFor(s *store.Store) *writer {
-	w, _ := writers.LoadOrStore(s, &writer{store: s})
+	w, _ := writers.LoadOrStore(s, &writer{store: s, turn: make(turn, 1)})
 	return w.(*writer)
 }
 
@@ -46,35 +90,33 @@ func writeTools(w *writer) []Tool {
 			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
 			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
 			textLimits+" jd_markdown takes at most "+markdownLimit+".",
-			Additive, w.captureLead),
+			Additive, (*writer).captureLead),
 		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
 			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+textLimits+" "+
 			"Write the salary_* keys only with what the Owner says they gave this employer.",
-			Idempotent, w.updateApplication),
+			Idempotent, (*writer).updateApplication),
 		writeTool(w, "update_jd", "Replace the ad's text, jd.md, and say how complete it is, such as when the full ad is found for a blurb. "+
-			"The Fit is left as it is; the result says when there is one to assess again. At most "+markdownLimit+".",
-			Idempotent, w.updateJD),
-		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty. The reasoning takes at most "+markdownLimit+".",
-			Idempotent, w.setFit),
-		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+". At most "+markdownLimit+".",
-			Idempotent, w.writeDocument),
+			"The Fit is left as it is; the result says when there is one to assess again. At most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).updateJD),
+		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty. The reasoning takes at most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).setFit),
+		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+". Read one that is there with read_application_file first. At most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).writeDocument),
 		writeTool(w, "move_application", "Move an Application to another Status. Only when the Owner asks for it in this session. "+
 			"Moving to Applied also saves a copy of what was sent, and is refused while the Documents are not Ready. Only a Lead or a Draft that was never sent can be Dismissed.",
-			Destructive, w.moveApplication),
+			Destructive, (*writer).moveApplication),
 	}
 }
 
-// writeTool is NewTool for a tool that writes: it waits its turn, and a call cancelled
-// while it waited writes nothing.
-func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(In) (Out, error)) Tool {
-	return NewTool(name, description, effect, func(ctx context.Context, in In) (Out, error) {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		if ctx.Err() != nil {
-			var none Out
-			return none, &Error{Code: ExternalFailed, Reason: "the call was cancelled before anything was written"}
-		}
-		return run(in)
+// writeTool is NewTool for a tool that writes: run has the Workspace to itself, from its
+// first read to its last write (writer.exclusively), so it does nothing slow.
+func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
+	return NewTool(name, description, effect, func(ctx context.Context, in In) (out Out, err error) {
+		err = w.exclusively(ctx, func(w *writer) (err error) {
+			out, err = run(w, in)
+			return err
+		})
+		return out, err
 	})
 }
 
@@ -347,8 +389,9 @@ type updateJDOutput struct {
 	ID             string `json:"id"`
 	JDCompleteness string `json:"jd_completeness"`
 	// Fit is the Fit the Application already had, judged on the text this replaced.
-	Fit     string `json:"fit,omitempty"`
-	Warning string `json:"warning,omitempty"`
+	Fit      string `json:"fit,omitempty"`
+	Warning  string `json:"warning,omitempty"`
+	Previous string `json:"previous,omitempty" jsonschema:"where the ad's text as it was is kept, relative to the Workspace"`
 }
 
 // updateJD is docs/mcp.md's update_jd.
@@ -367,10 +410,11 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 	if e := ownPath(w.store.Root(), filepath.Join(a.Folder, applicationFiles["jd"]), 0); e != nil {
 		return out, e
 	}
-	if err := w.store.ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
+	var previous string
+	if err := w.replacing(&previous).ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
 		return out, about(a.Folder, err)
 	}
-	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit}
+	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit, Previous: previous}
 	if a.Fit != "" {
 		out.Warning = "the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit"
 	}
@@ -384,8 +428,9 @@ type setFitInput struct {
 }
 
 type setFitOutput struct {
-	ID  string `json:"id"`
-	Fit string `json:"fit"`
+	ID       string `json:"id"`
+	Fit      string `json:"fit"`
+	Previous string `json:"previous,omitempty" jsonschema:"where fit.md as it was is kept, relative to the Workspace"`
 }
 
 // setFit is docs/mcp.md's set_fit.
@@ -405,10 +450,11 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if _, err := w.documentPath(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
 		return out, err
 	}
-	if err := w.store.ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit); err != nil {
-		return out, about(a.Folder, err)
+	if err := w.replacing(&out.Previous).ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit); err != nil {
+		return setFitOutput{}, about(a.Folder, err)
 	}
-	return setFitOutput{ID: in.ID, Fit: in.Fit}, nil
+	out.ID, out.Fit = in.ID, in.Fit
+	return out, nil
 }
 
 type writeDocumentInput struct {
@@ -418,9 +464,10 @@ type writeDocumentInput struct {
 }
 
 type writeDocumentOutput struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Warning string `json:"warning,omitempty"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Warning  string `json:"warning,omitempty"`
+	Previous string `json:"previous,omitempty" jsonschema:"where the file as it was is kept, relative to the Workspace"`
 }
 
 // writeDocument is docs/mcp.md's write_document.
@@ -446,11 +493,12 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	was, readErr := w.store.ReadBuildFile(path)
 	same := readErr == nil && bytes.Equal(was, data)
 	if !same {
-		if err := w.store.WriteDocument(a.Folder, applicationFiles[in.Kind], data); err != nil {
-			return out, about(path, err)
+		if err := w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data); err != nil {
+			return writeDocumentOutput{}, about(path, err)
 		}
 	}
-	return writeDocumentOutput{ID: in.ID, Kind: in.Kind, Warning: pdfWarning(a, in.Kind, !same)}, nil
+	out.ID, out.Kind, out.Warning = in.ID, in.Kind, pdfWarning(a, in.Kind, !same)
+	return out, nil
 }
 
 // pdfWarning says that the PDF built from a Document is out of date, or "": a, as it was

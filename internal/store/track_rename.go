@@ -77,7 +77,14 @@ func (s *Store) TrackUseAll() (map[string]int, error) {
 // malformed meta.yml files are skipped and reported. Both JSON files are checked before
 // anything is written. A failure partway returns what was changed with the error; since
 // workspace.json still lists the old Track, running the same rename again finishes it.
+//
+// The Workspace lock is held to the end, so no Lead is saved on the old Track part way
+// through. With thousands of Applications on it that is longer than another program waits.
 func (s *Store) RenameTrack(old, name string) (RenameResult, error) {
+	return writing(s, func(s *Store) (RenameResult, error) { return s.renameTrack(old, name) })
+}
+
+func (s *Store) renameTrack(old, name string) (RenameResult, error) {
 	var res RenameResult
 	name = strings.TrimSpace(name)
 	tracks, err := s.Tracks()

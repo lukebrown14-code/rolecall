@@ -74,41 +74,43 @@ func decodePayFX(raw json.RawMessage) (map[string]float64, error) {
 // SetVisa writes one visa key from text as the Owner typed it: "true" or "false" for
 // needs_sponsorship, a whole number above 0 for max_contract_months. Empty text clears it.
 func (s *Store) SetVisa(key, text string) error {
-	text = strings.TrimSpace(text)
-	var value json.RawMessage
-	switch key {
-	case VisaNeedsSponsorship:
-		if text != "" && text != "true" && text != "false" {
-			return errors.New("choose yes or no")
-		}
-		if text != "" {
-			value = json.RawMessage(text)
-		}
-	case VisaMaxContract:
-		if text != "" {
-			n, err := strconv.Atoi(text)
-			if err != nil || n < 1 {
-				return errors.New("enter a whole number above 0")
+	return s.exclusively(func(s *Store) error {
+		text = strings.TrimSpace(text)
+		var value json.RawMessage
+		switch key {
+		case VisaNeedsSponsorship:
+			if text != "" && text != "true" && text != "false" {
+				return errors.New("choose yes or no")
 			}
-			value = json.RawMessage(strconv.Itoa(n))
+			if text != "" {
+				value = json.RawMessage(text)
+			}
+		case VisaMaxContract:
+			if text != "" {
+				n, err := strconv.Atoi(text)
+				if err != nil || n < 1 {
+					return errors.New("enter a whole number above 0")
+				}
+				value = json.RawMessage(strconv.Itoa(n))
+			}
+		default:
+			return fmt.Errorf("unknown visa key %q", key)
 		}
-	default:
-		return fmt.Errorf("unknown visa key %q", key)
-	}
-	w, err := readWorkspace(s.root)
-	if err != nil {
-		return err
-	}
-	if w.ParseErr != nil {
-		return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
-	}
-	obj := []byte("{}")
-	if raw, ok := w.Values[keyVisa]; ok {
-		obj = raw
-	}
-	next, err := setObjectKey(obj, key, value)
-	if err != nil {
-		return fmt.Errorf("visa: %w", err)
-	}
-	return s.setWorkspaceKey(keyVisa, next)
+		w, err := readWorkspace(s.root)
+		if err != nil {
+			return err
+		}
+		if w.ParseErr != nil {
+			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
+		}
+		obj := []byte("{}")
+		if raw, ok := w.Values[keyVisa]; ok {
+			obj = raw
+		}
+		next, err := setObjectKey(obj, key, value)
+		if err != nil {
+			return fmt.Errorf("visa: %w", err)
+		}
+		return s.setWorkspaceKey(keyVisa, next)
+	})
 }

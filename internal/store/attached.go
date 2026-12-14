@@ -196,19 +196,31 @@ func (s *Store) Attached(slot Slot) (*Attached, error) {
 func (s *Store) OpenAttached(slot Slot) (io.ReadSeekCloser, *Attached, error) {
 	s.attachMu.Lock()
 	defer s.attachMu.Unlock()
-	held, dir, err := s.held(slot)
-	if err != nil {
-		return nil, nil, err
+	return openNewest(func() ([]*Attached, string, error) { return s.held(slot) })
+}
+
+// openNewest opens the file that counts of those look finds. One replaced since it was looked
+// up is looked up again, as listAttached does, a bounded number of times.
+func openNewest(look func() ([]*Attached, string, error)) (io.ReadSeekCloser, *Attached, error) {
+	const attempts = 50
+	for range attempts {
+		held, dir, err := look()
+		if err != nil {
+			return nil, nil, err
+		}
+		a := newest(held)
+		if a == nil {
+			return nil, nil, os.ErrNotExist
+		}
+		f, err := openAttached(dir, a)
+		if err == nil {
+			return f, a, nil
+		}
+		if !errors.Is(err, ErrAttachedChanged) {
+			return nil, nil, err
+		}
 	}
-	a := newest(held)
-	if a == nil {
-		return nil, nil, os.ErrNotExist
-	}
-	f, err := openAttached(dir, a)
-	if err != nil {
-		return nil, nil, err
-	}
-	return f, a, nil
+	return nil, nil, ErrAttachedChanged
 }
 
 // openAttached opens the very file a was looked up as, so never through a link put in its
@@ -238,10 +250,17 @@ func openAttached(dir string, a *Attached) (*os.File, error) {
 // as it was, or nil.
 //
 // The new file appears whole, and only then does the old one go, so the Slot is never
-// empty in between. Two calls at once on one Store run one after the other. Another process
-// can write too: the newest file is then the one that counts, and the next change to the
-// Slot clears the other.
+// empty in between. Two calls at once run one after the other. Should two files be left all
+// the same, the newest is the one that counts, and the next change to the Slot clears the other.
 func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
+	err = s.exclusively(func(s *Store) error {
+		before, now, err = s.attach(slot, u, was)
+		return err
+	})
+	return before, now, err
+}
+
+func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
 	if u.name == "" {
 		return nil, nil, ErrAttachedEmpty
 	}
@@ -254,7 +273,7 @@ func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if newest(held).Version() != was {
 		return nil, nil, ErrAttachedChanged
 	}
-	dir, err := s.slotDir(slot, true)
+	dir, err := s.slotDir(slot, s.fs())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -263,7 +282,7 @@ func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	}
 	var written os.FileInfo
 	err = atomicWriteIf(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
-		// Another process may have written while the copy was made.
+		// Where the disk has no locks another process may have written meanwhile.
 		again, _, err := s.held(slot)
 		if err != nil {
 			return err
@@ -298,6 +317,10 @@ func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *At
 // RemoveAttached deletes the Workspace's copy of the file a Slot holds; was is as for
 // Attach, and an empty Slot satisfies os.IsNotExist. before is the file, for Attach to put back.
 func (s *Store) RemoveAttached(slot Slot, was string) (before *Upload, err error) {
+	return writing(s, func(s *Store) (*Upload, error) { return s.removeAttached(slot, was) })
+}
+
+func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error) {
 	s.attachMu.Lock()
 	defer s.attachMu.Unlock()
 	held, dir, err := s.settled(slot)
@@ -377,9 +400,10 @@ func (s *Store) clear(dir string, held []*Attached) error {
 }
 
 // held lists the attached files of a Slot, newest first, and where they are. More than one
-// is what a crash, or another process, left part way through a replacement.
+// is what a crash left part way through a replacement, or another process where the disk has
+// no locks.
 func (s *Store) held(slot Slot) ([]*Attached, string, error) {
-	dir, err := s.slotDir(slot, false)
+	dir, err := s.slotDir(slot, nil)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", nil
 	}
@@ -390,8 +414,9 @@ func (s *Store) held(slot Slot) ([]*Attached, string, error) {
 	return held, dir, err
 }
 
-// settled is held for a change to the Slot. Two files there mean that another process is
-// about to delete the older, unless a crash left it, so it waits a moment for that. Both
+// settled is held for a change to the Slot. Two files there are what a crash left. Where the
+// disk has no locks, so that the Workspace lock keeps no other process out, they can also mean
+// that one is about to delete the older, so it waits a moment for that. Both
 // deleting at once, one could delete what the other has just put under the old name, and the
 // other the rest. Changes that each start from one file always leave one.
 func (s *Store) settled(slot Slot) (held []*Attached, dir string, err error) {
@@ -413,14 +438,10 @@ func newest(held []*Attached) *Attached {
 	return held[0]
 }
 
-// slotDir is the folder a Slot's file is in, made if create is set. Every level below the
-// Workspace must be a real folder, so nothing is reached through a link. Without create a
-// missing one satisfies os.IsNotExist.
-func (s *Store) slotDir(slot Slot, create bool) (string, error) {
-	var files FileSystem
-	if create {
-		files = s.fs()
-	}
+// slotDir is the folder a Slot's file is in, made through files. Every level below the
+// Workspace must be a real folder, so nothing is reached through a link. With nil files a
+// missing one satisfies os.IsNotExist, and nothing is written.
+func (s *Store) slotDir(slot Slot, files FileSystem) (string, error) {
 	if slot == CVSlot() {
 		return realDir(s.root, files, cvDir, attachedDir)
 	}
@@ -465,22 +486,34 @@ func realDir(dir string, files FileSystem, names ...string) (string, error) {
 
 // attachedFiles lists the files in dir that Attach could have put there, newest first. One
 // still being written has a hidden name, and a link is not a file here.
-func attachedFiles(dir string) ([]*Attached, error) {
-	// A file that goes while the folder is listed was replaced: list it again for the new one.
-	const attempts = 5
+//
+// Every reader of a Slot comes through here, and none takes the Workspace lock, so another
+// process can replace a file between its name being listed and its being looked at.
+func attachedFiles(dir string) ([]*Attached, error) { return listAttached(dir, fileNames) }
+
+// listAttached is attachedFiles over the names that names lists. One that is gone when it is
+// looked at was replaced, so what took its place was not listed: the folder is listed again
+// until every name in it is there. A replacement takes a disk far longer than a listing, so
+// a few times do, and the pause lets a run of them pass. Only a folder that names a file no one can
+// find comes to the end, and that file is left out.
+func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached, error) {
+	const attempts, atOnce, pause = 50, 5, time.Millisecond
 	var held []*Attached
-	for range attempts {
-		entries, err := os.ReadDir(dir)
+	for attempt := range attempts {
+		if attempt >= atOnce {
+			time.Sleep(pause)
+		}
+		listed, err := names(dir)
 		if err != nil {
 			return nil, err
 		}
 		held = nil
 		whole := true
-		for _, e := range entries {
-			if checkAttachedName(e.Name()) != nil {
+		for _, name := range listed {
+			if checkAttachedName(name) != nil {
 				continue
 			}
-			info, err := e.Info()
+			info, err := os.Lstat(filepath.Join(dir, name))
 			if errors.Is(err, os.ErrNotExist) {
 				whole = false
 				continue
@@ -489,7 +522,7 @@ func attachedFiles(dir string) ([]*Attached, error) {
 				return nil, err
 			}
 			if info.Mode().IsRegular() && checkAttachedSize(info.Size()) == nil {
-				held = append(held, &Attached{Name: e.Name(), Size: info.Size(), At: info.ModTime(), info: info})
+				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: info})
 			}
 		}
 		if whole {
@@ -498,6 +531,19 @@ func attachedFiles(dir string) ([]*Attached, error) {
 	}
 	slices.SortStableFunc(held, func(a, b *Attached) int { return b.At.Compare(a.At) })
 	return held, nil
+}
+
+// fileNames lists a folder, sorted. Where the disk does not say what each entry is,
+// os.ReadDir looks, and drops without a word one that has just gone.
+func fileNames(dir string) ([]string, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	names, err := f.Readdirnames(-1)
+	slices.Sort(names)
+	return names, err
 }
 
 // attachedTo is the file attached to a Document of the Application in folder, or nil, and

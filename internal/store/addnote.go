@@ -55,12 +55,18 @@ func (s *Store) ReadNotes(folder string) (Notes, error) {
 // left alone. before is the file as it was, and now the Revision written, both for
 // PutNotesBack.
 func (s *Store) AddNote(folder, heading, note, was string) (before Notes, now string, err error) {
+	err = s.exclusively(func(s *Store) error {
+		before, now, err = s.addNote(folder, heading, note, was)
+		return err
+	})
+	return before, now, err
+}
+
+func (s *Store) addNote(folder, heading, note, was string) (before Notes, now string, err error) {
 	if err := s.applicationRecord(folder); err != nil {
 		return Notes{}, "", err
 	}
 	text := "## " + heading + "\n\n" + strings.TrimSpace(strings.ReplaceAll(note, "\r\n", "\n")) + "\n"
-	s.metaMu.Lock()
-	defer s.metaMu.Unlock()
 	before, err = s.ReadNotes(folder)
 	if err != nil {
 		return Notes{}, "", err
@@ -83,12 +89,12 @@ func (s *Store) AddNote(folder, heading, note, was string) (before Notes, now st
 // PutNotesBack undoes an AddNote: notes.md goes back to before, unless it no longer holds
 // the Revision that AddNote wrote.
 func (s *Store) PutNotesBack(folder string, before Notes, wrote string) error {
-	if err := s.applicationRecord(folder); err != nil {
-		return err
-	}
-	s.metaMu.Lock()
-	defer s.metaMu.Unlock()
-	return s.writeNotes(folder, before, wrote)
+	return s.exclusively(func(s *Store) error {
+		if err := s.applicationRecord(folder); err != nil {
+			return err
+		}
+		return s.writeNotes(folder, before, wrote)
+	})
 }
 
 // writeNotes replaces notes.md with n, or removes it when n is no file, while it still

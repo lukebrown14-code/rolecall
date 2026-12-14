@@ -29,10 +29,11 @@ type Builder struct {
 	// Transport fetches the links the Documents share with the Profile; nil means
 	// PublicTransport.
 	Transport http.RoundTripper
-	// Writers, when set, is the lock a Build shares with the Workspace's other writers.
-	// It holds it while it reads its inputs and again while it publishes, not while it runs
+	// Writers, when set, is the turn a Build takes with this process's other writers. It
+	// holds it while it reads its inputs and again while it publishes, not while it runs
 	// the gates, checks links or runs pandoc and typst, and publishes nothing if an input changed
-	// in between.
+	// in between. The Workspace lock, which keeps other programs out, is taken to publish with or
+	// without Writers.
 	Writers sync.Locker
 }
 
@@ -178,16 +179,31 @@ func (r *run) file(path string) ([]byte, error) {
 	return in.data, in.err
 }
 
-// publishTurn takes the turn to publish in. With Writers, it refuses when the call was
-// cancelled or an input no longer reads as it did.
-func (r *run) publishTurn(ctx context.Context) error {
-	if r.Writers == nil {
-		return nil
-	}
+// publish runs write, which puts the PDFs in the Workspace through the Store it is given,
+// while no other program can write there. With Writers it takes its turn first, and refuses
+// when an input no longer reads as it did. A cancelled Build publishes nothing.
+func (r *run) publish(ctx context.Context, write func(*store.Store) error) error {
 	r.turn.take()
-	if ctx.Err() != nil {
+	err := r.Store.Exclusively(ctx, func(s *store.Store) error {
+		if r.Writers != nil {
+			if err := r.unchanged(); err != nil {
+				return err
+			}
+		}
+		return write(s)
+	})
+	var failure *Failure
+	switch {
+	case err == nil || errors.As(err, &failure):
+		return err
+	case ctx.Err() != nil:
 		return cancelled(ctx)
 	}
+	return unusable(err)
+}
+
+// unchanged refuses when an input no longer reads as it did.
+func (r *run) unchanged() error {
 	for _, path := range r.paths {
 		was := r.inputs[path]
 		now, err := r.Store.ReadBuildFile(path)
@@ -229,7 +245,7 @@ func (b Builder) start() (*run, error) {
 		return nil, unusable(err)
 	}
 	// The store parses workspace.json itself (Settings, ContactOmit); this records what
-	// it held, for publishTurn.
+	// it held, for unchanged.
 	_, _ = r.file(filepath.Join(r.root, "workspace.json"))
 	settings, err := b.Store.Settings()
 	if err != nil {
@@ -407,18 +423,21 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 			return err
 		}
 	}
-	if err := r.publishTurn(ctx); err != nil {
-		return err
-	}
-	for i, d := range documents {
-		path, err := r.Store.PublishPDF(folder, d.pdfName, pdfs[i])
-		if err != nil {
+	err = r.publish(ctx, func(s *store.Store) (err error) {
+		for i, d := range documents {
+			path, err := s.PublishPDF(folder, d.pdfName, pdfs[i])
+			if err != nil {
+				return unusable(err)
+			}
+			r.result.PDFs = append(r.result.PDFs, path)
+		}
+		if r.result.MovedToDraft, err = s.AppendDraft(folder, time.Now()); err != nil {
 			return unusable(err)
 		}
-		r.result.PDFs = append(r.result.PDFs, path)
-	}
-	if r.result.MovedToDraft, err = r.Store.AppendDraft(folder, time.Now()); err != nil {
-		return unusable(err)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if r.result.MovedToDraft {
 		r.note("\n  status: Lead -> Draft")
@@ -471,15 +490,15 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.publishTurn(ctx); err != nil {
+	var published string
+	err = r.publish(ctx, func(s *store.Store) (err error) {
+		if published, err = s.PublishCVPDF(stem, d.pdfName, pdf); err == nil {
+			published, err = store.Absolute(published)
+		}
 		return err
-	}
-	published, err := r.Store.PublishCVPDF(stem, d.pdfName, pdf)
-	if err == nil {
-		published, err = store.Absolute(published)
-	}
+	})
 	if err != nil {
-		return unusable(err)
+		return err
 	}
 	r.result.PDFs = append(r.result.PDFs, published)
 	r.note("\nDone. " + published)

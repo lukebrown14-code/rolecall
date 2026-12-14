@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -19,8 +20,9 @@ import (
 // A Session is safe for concurrent use. Each method holds one lock from its first read to
 // its last change of the stack, so moves never interleave and the stack is in the order
 // they were written. Undo takes whatever was written last, whichever caller wrote it. The
-// lock covers this Session only: another front end, or an Editor, can change the same
-// files, which the store's conflict check and each method's own look at the folder are for.
+// lock covers this Session only. Each method also takes the Workspace lock, after its own, from
+// its look at the folder to its last write, so another front end or an MCP server cannot come
+// in between. An Editor can, which the store's conflict check is for.
 //
 // Methods taking a store.Application want it as the caller last read it, and use it only to
 // tell whether the caller knew where the Application is. Each reads the folder again with
@@ -223,9 +225,23 @@ func (s *Session) Dismiss(a store.Application) (store.MoveResult, error) {
 	return s.Move(a, store.StatusDismissed, MoveOptions{})
 }
 
+// exclusively runs change on a Store that has the Workspace to itself, so that no other
+// program writes between what change reads and its last write. s.mu is held, and is taken first.
+func (s *Session) exclusively(change func(*store.Store) error) error {
+	return s.store.Exclusively(context.Background(), change)
+}
+
 // move reads a again, writes one move and returns the entry that undoes it, for the caller
 // to stack. The lock is held.
-func (s *Session) move(a store.Application, status string, o MoveOptions) (store.MoveResult, undoEntry, error) {
+func (s *Session) move(a store.Application, status string, o MoveOptions) (r store.MoveResult, u undoEntry, err error) {
+	err = s.exclusively(func(tx *store.Store) error {
+		r, u, err = s.moveIn(tx, a, status, o)
+		return err
+	})
+	return r, u, err
+}
+
+func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o MoveOptions) (store.MoveResult, undoEntry, error) {
 	now, err := s.current(a)
 	if err != nil {
 		return store.MoveResult{}, undoEntry{}, err
@@ -233,7 +249,7 @@ func (s *Session) move(a store.Application, status string, o MoveOptions) (store
 	if !o.Force && NeedsForce(now, status) {
 		return store.MoveResult{}, undoEntry{}, notReady(now)
 	}
-	r, err := s.store.MoveWithID(now.Folder, status, s.now(), o.ApplicationID)
+	r, err := tx.MoveWithID(now.Folder, status, s.now(), o.ApplicationID)
 	if err != nil || !r.Wrote {
 		return r, undoEntry{}, err
 	}
@@ -245,7 +261,7 @@ func (s *Session) move(a store.Application, status string, o MoveOptions) (store
 		u.closeReason = now.CloseReason
 	}
 	if o.NextStep != nil {
-		if err := s.store.SetNextStep(now.Folder, o.NextStep.To); err != nil {
+		if err := tx.SetNextStep(now.Folder, o.NextStep.To); err != nil {
 			return r, u, err
 		}
 		u.booking = &bookingChange{before: now.NextStep, after: o.NextStep.To}
@@ -263,21 +279,27 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range apps {
-		now, err := s.store.Rescan(a.Folder)
-		switch {
-		case err != nil:
+		err := s.exclusively(func(tx *store.Store) error {
+			now, err := tx.Rescan(a.Folder)
+			switch {
+			case err != nil:
+				return err
+			case now == nil:
+				return nil
+			case now.Malformed != nil:
+				return now.Malformed
+			case !CarriesCloseReason(now.Status):
+				return nil
+			}
+			if err := tx.SetCloseReason(a.Folder, reason); err != nil {
+				return err
+			}
+			written = append(written, a.Folder)
+			return nil
+		})
+		if err != nil {
 			return written, err
-		case now == nil:
-			continue
-		case now.Malformed != nil:
-			return written, now.Malformed
-		case !CarriesCloseReason(now.Status):
-			continue
 		}
-		if err := s.store.SetCloseReason(a.Folder, reason); err != nil {
-			return written, err
-		}
-		written = append(written, a.Folder)
 	}
 	return written, nil
 }
@@ -288,20 +310,24 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 func (s *Session) RecordFollowUp(a store.Application) (recorded bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now, err := s.current(a)
-	if err != nil {
-		return false, err
-	}
-	if !schedule.FollowUpStatus(now.Status) {
-		return false, ErrNoFollowUp
-	}
-	today := store.Today(s.now()).Format(time.DateOnly)
-	if now.FollowedUp == today {
-		return false, nil
-	}
-	if err := s.store.SetFollowedUp(now.Folder, today); err != nil {
-		return false, err
-	}
-	s.undo = append(s.undo, undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp})
-	return true, nil
+	err = s.exclusively(func(tx *store.Store) error {
+		now, err := s.current(a)
+		if err != nil {
+			return err
+		}
+		if !schedule.FollowUpStatus(now.Status) {
+			return ErrNoFollowUp
+		}
+		today := store.Today(s.now()).Format(time.DateOnly)
+		if now.FollowedUp == today {
+			return nil
+		}
+		if err := tx.SetFollowedUp(now.Folder, today); err != nil {
+			return err
+		}
+		s.undo = append(s.undo, undoEntry{folder: now.Folder, followUp: true, recorded: today, followedUp: now.FollowedUp})
+		recorded = true
+		return nil
+	})
+	return recorded, err
 }
