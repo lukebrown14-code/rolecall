@@ -1,5 +1,5 @@
 // Default look for the resume and cover letter ("Header Band" template).
-// Imported by both templates as /templates/brand.typ -- build.py stages the
+// Imported by both templates as /templates/brand.typ -- the build stages the
 // templates into a temporary --root, so the absolute import resolves there.
 //
 // ATS safety: the band is a page-background shape; every word on it is real
@@ -65,9 +65,9 @@
 // line, because PDF-to-text readers (and so an ATS) read a right-aligned item
 // in a side column after the left one, not in place. The band fills the page
 // to the top and sides (outset; the page clips it) and grows with its contents.
-// `contact` is the " | "-separated string from build.py; it is kept a string
+// `contact` is the " | "-separated string from the build; it is kept a string
 // because `@` in content mode is a label reference. `name` is the Owner's name
-// from the Profile (build.py passes {{NAME}}).
+// from the Profile (the build passes {{NAME}}).
 #let band-header(headline: "", contact: "", rights: "", name: "") = block(
   width: 100%,
   height: auto,

@@ -1,6 +1,5 @@
-// Package build_test ports the gate cases of plugin/tests/test_build_gates.py and
-// plugin/tests/test_build.py. Expected messages are the ones plugin/scripts/build.py
-// prints.
+// Package build_test exercises the document gates. Expected messages are the ones the
+// Build reports.
 package build_test
 
 import (
@@ -92,7 +91,7 @@ func checkResult(t *testing.T, notes []string, err error, wantNotes []string, wa
 	}
 }
 
-// --- test_build_gates.py -------------------------------------------------------
+// --- workspace.json gate limits ------------------------------------------------
 
 // test_changed_word_cap_is_used_by_the_letter_gate
 func TestChangedWordCapIsUsedByTheLetterGate(t *testing.T) {

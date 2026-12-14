@@ -1,7 +1,6 @@
 package build
 
-// The dead-link check: a port of plugin/scripts/urlcheck.py and build.py's check_urls,
-// with one difference. A link to this machine or a local network is not fetched, and is
+// The dead-link check. A link to this machine or a local network is not fetched, and is
 // reported as unverified.
 
 import (

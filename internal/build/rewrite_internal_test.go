@@ -1,6 +1,6 @@
 package build
 
-// The cases of plugin/tests/test_build.py for the rewrites and the PDF names.
+// The rewrites and the PDF names.
 
 import "testing"
 
