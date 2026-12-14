@@ -6,7 +6,7 @@ the blocked ones and the Sources left to search by hand.
 
 from datetime import date, datetime, timezone
 
-import rules as search_rules
+import adfacts
 
 
 def match_lines(matches):
@@ -70,7 +70,7 @@ def rule_lines(rules, filtered):
     for _, finding in filtered:
         counts[finding.reason] = counts.get(finding.reason, 0) + 1
     lines += ["| Rule | Removed |", "| :-- | --: |"]
-    for reason in search_rules.REASONS:
+    for reason in adfacts.REASONS:
         if reason in counts:
             lines.append(f"| {reason} | {counts[reason]} |")
     if not counts:

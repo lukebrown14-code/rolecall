@@ -1,6 +1,6 @@
 """Visa, clearance and contract signals found in a job ad.
 
-Shared by sweep.py (triage) and rules.py, so the two agree on what a blocker is and
+Shared by sweep.py (triage) and adfacts.py, so the two agree on what a blocker is and
 no script imports another by path. The app's own copy is internal/sweep/signals.go.
 """
 

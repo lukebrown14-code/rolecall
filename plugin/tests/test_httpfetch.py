@@ -1,4 +1,4 @@
-"""httpfetch.fetch is the one guarded web fetch sweep.py and rules.py share.
+"""httpfetch.fetch is the one guarded web fetch the Plugin's scripts share.
 
 A local HTTP server stands in for the web: only http and https are read, a body is
 capped, and every failure is a one-line FetchError carrying any HTTP status.

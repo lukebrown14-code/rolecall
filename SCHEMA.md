@@ -175,7 +175,7 @@ status_log:
 | `added_by` | enum | — | who saved it: `sweep` · `agent` · `owner` (the TUI's Add writes `owner`) |
 | `search_query` | string | — | the search that surfaced it |
 | `listing` | enum | — | whether the ad was still up when last checked: `live` · `gone` · `closed` |
-| `listing_checked` | date `YYYY-MM-DD` | — | when `listing` was last checked (`rules.py recheck`) |
+| `listing_checked` | date `YYYY-MM-DD` | — | when `listing` was last checked |
 | `followed_up` | date `YYYY-MM-DD` | — | the day the Owner last followed up on a sent Application without its Status changing. Written by the TUI (`l`, the Owner's action; its undo removes it or puts back the day before). Follow-up due counts from the later of this and the last change. A value that is not a date reads as unset (the file is not malformed). Not the legacy `followup` key |
 | `next_step` | flow map `{at, what}` | — | what the Owner does next and when. `at` is `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` (local time, no zone) and required; `what` is text, quoted when it holds a comma, brace or `#`. One line, as a `status_log` entry is. Empty or missing = none. A map without a valid `at` makes the file malformed. Shown on Applied, Interviewing and Offer rows, in Stats → Now and on the detail Overview; `rolecall now` and `rolecall export` read it |
 | `contacts` | list of flow maps | — | the people to write to, one `  - {name, role, email, url}` line each, indented two spaces below `contacts:` (as `status_log` is). Each needs a `name`, an `email` or a `url`; `role` is optional; other inner keys are ignored. `contacts: []` or no key = none. The first is who a follow-up addresses. The old single `contact` still reads, as the one Contact, until the Owner saves a list |
@@ -201,7 +201,7 @@ normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the 
 with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
 texts match (sha256 of the text lower-cased with whitespace collapsed, for texts of 200
 characters or more). `meta.py create` and `capture_lead` refuse a likely duplicate unless given
-`--allow-duplicate` (`allow_duplicate`); the TUI's Add asks before saving one; `rules.py check` dismisses the later
+`--allow-duplicate` (`allow_duplicate`); the TUI's Add asks before saving one; `apply_rules` dismisses the later
 of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
 
 **Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
@@ -274,10 +274,10 @@ Each entry is a flow map on one line:
 | TUI | creates folders. Writes any key through Add / Edit (`next_step` and the first of `contacts` included), `followed_up` through `l`, and `close_reason` from the Move pop-up or Edit. Appends any Status | touch docs, `fit.md`, `out/` |
 | `rolecall now`, `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
 | `rolecall move` | appends any Status as the TUI does; on Applied also freezes `sent/`, and refuses an Application whose documents are not Ready unless `--force` is given (the TUI asks). `--application-id` records the employer's reference in the manifest, and the move is refused when it would make no new `sent/`. Run by the Owner or a script, or by an agent only when the Owner explicitly asks in that session | any key but `status_log`; docs, `fit.md`, `out/` |
-| Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `rules.py check` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft. `apply_rules` dismisses as `rules.py check --apply` does | any other key; `status_log` except through `capture_lead`, `move_application` and `apply_rules`; `notes.md`; `_archive/`; anything reached through a symlink |
+| Agent (skills) | creates folders (capture, find, and `import-applications` through `import_csv.py`) through the shared writer, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md` | append to `status_log`, except a new folder's first `Lead` entry (for `import-applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, or when the Owner explicitly asks in that session; then it uses `rolecall move FOLDER STATUS` (which also freezes `sent/` on Applied) rather than `meta.py append-status`, which refuses a move to Applied that would leave no `sent/` unless `--without-sent` is given |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. `move_application` appends a Status by the rules of `rolecall move`, and `Dismissed` only to a Lead or Draft. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note` | any other key; `status_log` except through `capture_lead`, `move_application` and `apply_rules`; `notes.md`; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
-| `rules.py check --apply` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `--include-drafts`) a Search rule rules out | an Application with `filter_overruled: true`; any other key; moving a folder |
+| `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; any other key; moving a folder |
 | `build.py` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
 ### Format rules (both languages)
@@ -410,7 +410,7 @@ pattern is a regular expression; a pair with a built-in label replaces that buil
 saying the requirement does not apply is not a match. The built-ins, by the name
 `drop_default_blockers` (a list) switches each off with: `citizenship`, `clearance`, `residency`,
 `sponsorship` (not offered) and `work_rights` (unrestricted rights asked). An entry or name of
-the wrong shape stops capture, the Sweep and `rules.py`, naming it. `rolecall doctor` checks
+the wrong shape stops capture, the Sweep and `check_rules`, naming it. `rolecall doctor` checks
 `sources`, `search_rules` and `blockers` by the Plugin's own rules (`sweep.py --check-config`)
 and fails when the scripts would refuse them.
 
@@ -474,12 +474,12 @@ example `{"Analyst": ["GitHub"], "Events": ["LinkedIn", "GitHub"]}`.
 Application PDF headers skip the named fields from Email, Phone, Location, LinkedIn,
 and GitHub. Keep Email for the PDF contact check. General CVs use the full contact line.
 
-`search_rules` (read by the Sweep, `meta.py create`, `rules.py` and the TUI) holds the rules
+`search_rules` (read by the Sweep, `meta.py create`, `check_rules` and the TUI) holds the rules
 that rule a role out, so none of them lives in prose:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `max_posting_age_days` | int ≥ 1 | a role this many days old or older is expired. A Source's own `rules.max_posting_age_days` replaces it for roles whose `source` names that Source (ignoring case), in the TUI and `rules.py` alike |
+| `max_posting_age_days` | int ≥ 1 | a role this many days old or older is expired. A Source's own `rules.max_posting_age_days` replaces it for roles whose `source` names that Source (ignoring case), in the TUI and `check_rules` alike |
 | `expiry_warning_days` | int ≥ 0 | the TUI warns "expires in N days" this close to the limit. Default 5. N is the limit minus the age in whole days (today minus `posted`), so the last day before expiry reads "expires in 1 day" |
 | `ambiguous_age_labels` | object | label → `discard` or `keep`, for a label that may be either side of the limit (`"1mo ago"` is 28 to 61 days). Matched ignoring case and spacing. Unlisted, a borderline Lead is kept and flagged for the Owner |
 | `max_applicants` | object | Source name → the most applicants a role may have there |
@@ -497,7 +497,7 @@ that rule a role out, so none of them lives in prose:
 `search_area` (below) sets where a role must be, and `blockers` (above) adds to what rules a
 role out on its ad text (citizenship, clearance, permanent residency); neither is repeated in
 `search_rules`. The age is read from `posted`, else from `posted_label`. A Source's own `rules`
-win over these for that Source. A value of the wrong shape stops the Sweep and `rules.py` with
+win over these for that Source. A value of the wrong shape stops the Sweep and `check_rules` with
 the key named, and the Settings screen refuses it.
 
 `visa` (read by the TUI and assess-fit) is the Owner's work-rights position:
@@ -576,7 +576,7 @@ Each role:
 
 ## `jobs/sweep-candidates.md` (Sweep output)
 
-Written, and overwritten, by `sweep.py` on each Sweep. It is a report for the Owner and
+Written, and overwritten, on each Sweep, by `sweep.py` and by the MCP server's `run_sweep`. It is a report for the Owner and
 the `find-jobs` skill and is not an Application: the TUI ignores it and no reader parses it
 as data. It holds a summary line with the scan time, source health (a FAILED source names
 its access problem: `403`, `login wall` or `cloudflare`), what each Search rule filtered out,

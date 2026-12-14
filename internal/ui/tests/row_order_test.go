@@ -69,7 +69,7 @@ func TestLeadPastTheAgeLimitIsExpired(t *testing.T) {
 	}
 }
 
-// An ad exactly max_posting_age_days old is expired, as rules.py check reads it, and a
+// An ad exactly max_posting_age_days old is expired, as check_rules reads it, and a
 // Lead from a Source with its own rules.max_posting_age_days is held to that limit, matched
 // by name ignoring case. Another Source's Lead keeps the global 30.
 func TestPostingAgeLimitIsInclusiveAndPerSource(t *testing.T) {

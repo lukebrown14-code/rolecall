@@ -20,7 +20,7 @@ import (
 func newSession(t *testing.T, s *store.Store, plugin string) *sdk.ClientSession {
 	t.Helper()
 	clientSide, serverSide := sdk.NewInMemoryTransports()
-	server := mcp.NewServer("1.2.3", mcp.Tools(s))
+	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))
 	mcp.AddResources(server, mcp.Resources(s, plugin))
 	connected, err := server.Connect(t.Context(), serverSide, nil)
 	if err != nil {

@@ -1,6 +1,6 @@
 package store
 
-// Which unsent Documents no longer match the Profile: a port of plugin/scripts/drift.py,
+// Which unsent Documents no longer match the Profile: a port of the Plugin's drift check,
 // without its URL check.
 
 import (
