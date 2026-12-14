@@ -26,6 +26,47 @@ quotes. A folder name with spaces, quotes, `$(...)` or backticks therefore reach
 Harness as written, and nothing in it runs. You can put `{dir}` bare or inside either kind
 of quotes; don't put it inside a `$(...)` or backtick substitution of your own.
 
+## Connect the MCP server
+
+`rolecall mcp` is an MCP server over stdio that your Harness starts itself and does its work
+through: capture a Lead, read your Profile, set a Fit, write a Document. Its tools and
+permissions are in [docs/mcp.md](mcp.md). The Plugin's skills still read and write your
+Workspace's files; they switch to these tools in a later change.
+
+Each client adds the server with one command:
+
+| Harness | Add | Check |
+|---|---|---|
+| Claude Code | `claude mcp add rolecall -- rolecall mcp` | `claude mcp list` |
+| Codex | `codex mcp add rolecall -- rolecall mcp` | `codex mcp list` |
+| Gemini CLI | `gemini mcp add rolecall rolecall mcp` | `gemini mcp list` |
+| opencode | `opencode mcp add rolecall -- rolecall mcp` | `opencode mcp list` |
+
+Claude Code and Gemini CLI add a server to the folder you run the command in by default:
+Claude Code's local scope, Gemini CLI's project scope. Run the command in your Workspace, or
+add `-s user` to either, or `--global` to opencode, to serve every folder.
+
+### Point it at a Workspace
+
+Without `--dir`, the server serves the Workspace in `config.toml`. Add the flag after
+`rolecall mcp` in the command to serve another one:
+
+```sh
+claude mcp add rolecall -- rolecall mcp --dir /path/to/workspace
+```
+
+Use an absolute path: the client starts the server in a folder of its own choosing. Gemini
+CLI takes the server's own flags after another `--`:
+
+```sh
+gemini mcp add rolecall rolecall mcp -- --dir /path/to/workspace
+```
+
+To check the connection, run the client's `list` command above: it names `rolecall` and, in
+Claude Code, Gemini CLI and opencode, whether it is connected. `rolecall doctor` prints an
+`MCP server` line too: it checks that the `rolecall` command is on your `PATH` and that the
+Workspace resolves. It does not start the server.
+
 ## Claude Code
 
 ### Install the Plugin
