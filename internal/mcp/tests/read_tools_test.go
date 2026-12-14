@@ -475,6 +475,39 @@ func TestSymlinksOutOfTheWorkspaceAreRefused(t *testing.T) {
 	}
 }
 
+// TestALinkedFileOutOfTheWorkspaceIsRefused puts a symlink to an outside file inside a
+// readable Application folder.
+func TestALinkedFileOutOfTheWorkspaceIsRefused(t *testing.T) {
+	const secret = "ZEBRA-LINKED-FILE-SECRET"
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "jobs", "SWE", "fine")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte("schema: 1\ntitle: Fine\ncompany: Example\ntrack: SWE\nstatus_log: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(folder, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := callTool(t, newSession(t, s, ""), "read_application_file", map[string]any{"id": "SWE/fine", "file": "notes"})
+	if got := failureOf(t, result); got.Code != mcp.Invalid {
+		t.Errorf("a linked file: %+v, want invalid", got)
+	}
+	if strings.Contains(errorText(t, result), secret) {
+		t.Error("the error repeated the linked file's contents")
+	}
+}
+
 // TestMalformedMetaIsFlaggedAndQuotesNothing serves a Workspace with one malformed
 // meta.yml holding a secret and one readable Application.
 func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {

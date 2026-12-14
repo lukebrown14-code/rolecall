@@ -347,6 +347,9 @@ func readApplicationFile(s *store.Store) Tool {
 			if e != nil {
 				return out, e
 			}
+			if _, e := resolveWithin(s.Root(), filepath.Join(folder, name)); e != nil {
+				return out, e
+			}
 			b, err := s.ReadDocument(folder, name)
 			if err != nil {
 				return out, err
