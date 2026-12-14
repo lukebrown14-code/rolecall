@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"sync"
 	"time"
@@ -29,10 +28,9 @@ const (
 	writeTimeout      = 60 * time.Second
 	idleTimeout       = 2 * time.Minute
 	shutdownTimeout   = 3 * time.Second
-	maxHeaderBytes    = 16 << 10
 )
 
-// Server is one run of the Desktop app. Its port, token and session last for that run.
+// Server is one run of the Desktop app. Its port, path, token and session last for that run.
 type Server struct {
 	listener net.Listener
 	gate     *gate
@@ -74,14 +72,16 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
-	a := &app{workspace: workspace, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive}
+	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive}
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
 
-// Close ends live refresh: the watcher stops and every open /events stream returns. Serve
+// Close ends live refresh, so the watcher stops and every open /events stream returns, and
+// removes the page BrowserFile wrote. Serve
 // calls it when the run ends. It is safe to call more than once.
 func (s *Server) Close() {
 	s.close.Do(func() {
+		s.gate.dropBrowserLink()
 		s.hub.stop()
 		s.watcher.Close()
 	})
@@ -92,29 +92,31 @@ func (s *Server) Handler() http.Handler { return s.handler }
 
 // URL is the link to print. It works until the server stops, so it is a secret: anyone
 // on this machine who has it can open the Workspace.
-func (s *Server) URL() string { return s.link(s.gate.token) }
+func (s *Server) URL() string { return s.gate.link(s.gate.token) }
 
-// BrowserURL is a link to pass to the program that opens the browser. Other users of the
-// machine can read a program's arguments, so this link has a token of its own that works
-// once; asking for another one replaces it.
-func (s *Server) BrowserURL() string { return s.link(s.gate.newBrowserToken()) }
+// BrowserFile writes a page that signs the browser in, and returns its path to pass to the
+// program that opens the browser. Other users of the machine can read a program's
+// arguments but not this file, and its link works once. The file is removed when the link
+// is used, when Close is called, and when asking for another one replaces it.
+func (s *Server) BrowserFile() (string, error) { return s.gate.browserFile() }
 
-func (s *Server) link(token string) string {
-	u := url.URL{Scheme: "http", Host: s.gate.host, Path: "/", RawQuery: url.Values{tokenParam: {token}}.Encode()}
-	return u.String()
-}
-
-// Serve answers requests until ctx ends, then lets requests in progress finish for a
-// short time and closes every connection.
-func (s *Server) Serve(ctx context.Context) error {
-	server := &http.Server{
+// httpServer sets the limits. MaxHeaderBytes keeps Go's default of 1 MB: any server on
+// 127.0.0.1 can give the browser cookies that it then sends here, and a limit below all
+// the cookies a browser keeps for one host would let it lock the Owner out.
+func (s *Server) httpServer() *http.Server {
+	return &http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
-		MaxHeaderBytes:    maxHeaderBytes,
 	}
+}
+
+// Serve answers requests until ctx ends, then lets requests in progress finish for a
+// short time and closes every connection.
+func (s *Server) Serve(ctx context.Context) error {
+	server := s.httpServer()
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(s.listener) }()
 	select {

@@ -47,7 +47,11 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it, to keep running
+		stopSignals = append(stopSignals, syscall.SIGHUP) // closing the terminal
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
 	defer stop()
 	// Once stopping has begun, a second Ctrl+C ends the process at once.
 	context.AfterFunc(ctx, stop)
@@ -55,19 +59,34 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if !*noOpen {
+		// Written before Serve, which removes it when the run ends.
+		page, err := server.BrowserFile()
+		if err != nil {
+			cannotOpen(stderr, err)
+			return server.Serve(ctx)
+		}
+		// A browser in a sandbox cannot read the page, and no error says so.
+		if _, err := fmt.Fprintln(stdout, "If your browser shows nothing or an error, open the link above yourself."); err != nil {
+			server.Close()
+			return err
+		}
 		// In the background: some openers run for as long as the browser does.
 		go func() {
-			if err := openBrowser(server.BrowserURL()); err != nil {
-				_, _ = fmt.Fprintf(stderr, "Could not open a browser (%v). Open the link above yourself.\n", err)
+			if err := openBrowser(page); err != nil {
+				cannotOpen(stderr, err)
 			}
 		}()
 	}
 	return server.Serve(ctx)
 }
 
-// openBrowser opens url in the default browser. Its errors never include the url, which
-// holds a token.
-func openBrowser(url string) error {
+func cannotOpen(stderr io.Writer, err error) {
+	_, _ = fmt.Fprintf(stderr, "Could not open a browser (%v). Open the link above yourself.\n", err)
+}
+
+// openBrowser opens a page on disk in the default browser. It takes a file and not a
+// link, because every user of the machine can read a program's arguments.
+func openBrowser(page string) error {
 	opener := "xdg-open"
 	switch {
 	case runtime.GOOS == "darwin":
@@ -75,7 +94,7 @@ func openBrowser(url string) error {
 	case process.IsWSL() && process.OnPath("wslview"):
 		opener = "wslview"
 	}
-	_, _, status, err := process.Output(opener, url)
+	status, err := process.Run(opener, page)
 	if err != nil {
 		return err
 	}

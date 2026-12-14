@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,8 +26,10 @@ type live struct {
 	t      *testing.T
 	root   string
 	server *web.Server
-	base   string
+	origin string
+	base   string // origin and this run's random path
 	client *http.Client
+	stop   func() error // ends the run as Ctrl+C does, and returns what Serve returned
 }
 
 func startLive(t *testing.T) *live {
@@ -44,16 +48,13 @@ func startLive(t *testing.T) *live {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = server.Serve(ctx)
-	}()
-	t.Cleanup(func() {
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(ctx) }()
+	stop := sync.OnceValue(func() error {
 		cancel()
-		<-done
-		server.Close()
+		return <-served
 	})
+	t.Cleanup(func() { _ = stop() })
 	link := parse(t, server.URL())
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -66,9 +67,10 @@ func startLive(t *testing.T) *live {
 	}
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("sign in: status %d, want 200 after the redirects", res.StatusCode)
+		t.Fatalf("sign in: status %d, want 200", res.StatusCode)
 	}
-	return &live{t: t, root: root, server: server, base: "http://" + link.Host, client: client}
+	origin := "http://" + link.Host
+	return &live{t: t, root: root, server: server, origin: origin, base: origin + strings.TrimSuffix(link.Path, "/"), client: client, stop: stop}
 }
 
 func (l *live) get(target string) *http.Response {
@@ -86,7 +88,7 @@ func (l *live) post(target, token string) *http.Response {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	req.Header.Set("Origin", l.base)
+	req.Header.Set("Origin", l.origin)
 	req.Header.Set(tokenHeader, token)
 	res, err := l.client.Do(req)
 	if err != nil {
@@ -107,6 +109,7 @@ type sse struct {
 	t      *testing.T
 	events chan sseEvent
 	body   io.ReadCloser
+	err    error // how the stream ended, once events is closed; nil when the server ended it
 }
 
 func (l *live) stream() *sse {
@@ -157,6 +160,7 @@ func (s *sse) read() {
 			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
 	}
+	s.err = scanner.Err()
 }
 
 // waitFor returns the next event matching want, within a generous deadline.
@@ -322,7 +326,8 @@ func TestRescanRefreshesEveryPage(t *testing.T) {
 func TestShellCarriesLiveRefresh(t *testing.T) {
 	l := startLive(t)
 	page := body(t, l.get("/leads"))
-	for _, want := range []string{`src="/static/events.js"`, `hx-post="/rescan"`} {
+	path := strings.TrimPrefix(l.base, l.origin)
+	for _, want := range []string{`src="` + path + `/static/events.js" data-events="` + path + `/events"`, `hx-post="` + path + `/rescan"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the shell lacks %q", want)
 		}
@@ -335,5 +340,131 @@ func TestShellCarriesLiveRefresh(t *testing.T) {
 		if !strings.Contains(js, want) {
 			t.Errorf("events.js lacks %q", want)
 		}
+	}
+}
+
+// The stream is refused before it opens, like every page.
+func TestEventsNeedsASession(t *testing.T) {
+	r := start(t)
+	// If it did open, the request ending would end it.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	res := r.send(http.MethodGet, "/events", func(q *http.Request) { *q = *q.WithContext(ctx) })
+	if res.StatusCode != http.StatusUnauthorized || strings.Contains(body(t, res), "event:") {
+		t.Errorf("status %d, want 401 and no event", res.StatusCode)
+	}
+}
+
+// Stopping ends each stream itself. If it did not, Shutdown would wait for the page, then
+// cut the connection, which the page sees as an unexpected end.
+func TestStoppingEndsOpenStreams(t *testing.T) {
+	l := startLive(t)
+	stream := l.stream()
+	stream.next("refresh")
+	if err := l.stop(); err != nil {
+		t.Errorf("Serve returned %v, want a clean stop", err)
+	}
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case _, open := <-stream.events:
+			if open {
+				continue
+			}
+			if stream.err != nil {
+				t.Errorf("the stream was cut off (%v), want it ended by the server", stream.err)
+			}
+			return
+		case <-deadline:
+			t.Fatal("the stream is still open after Serve returned")
+		}
+	}
+}
+
+// Any server on 127.0.0.1 can fill the browser's cookies for this host, and the browser
+// sends them all here. Chromium keeps at most 180 for one host, of 4 KB each.
+func TestPlantedCookiesDoNotLockTheOwnerOut(t *testing.T) {
+	l := startLive(t)
+	const cookies, size = 180, 4096
+	planted := strings.Repeat("; x="+strings.Repeat("x", size-len("x=")), cookies)
+	for name, link := range map[string]string{"the printed link": l.server.URL(), "a page": l.base + "/leads"} {
+		req, err := http.NewRequest(http.MethodGet, link, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := l.client.Jar.Cookies(req.URL)
+		if len(session) != 1 {
+			t.Fatalf("the browser holds %d cookies for %s, want the session's", len(session), name)
+		}
+		req.Header.Set("Cookie", session[0].String()+planted)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d, want 200", name, res.StatusCode)
+		}
+	}
+}
+
+// visibilityScript runs events.js against a stand-in page that is shown and hidden, and
+// prints how many streams are open after each step.
+const visibilityScript = `
+const open = new Set(), listeners = {}, steps = [];
+let refreshed = 0;
+global.window = { EventSource: true, htmx: { trigger() { refreshed++; } } };
+global.EventSource = class {
+  constructor(address) { this.address = address; this.on = {}; open.add(this); }
+  addEventListener(name, f) { this.on[name] = f; }
+  close() { open.delete(this); }
+};
+global.document = {
+  hidden: true,
+  currentScript: { getAttribute: (name) => name === "data-events" ? "/RANDOM/events" : null },
+  addEventListener: (name, f) => { listeners[name] = f; },
+  querySelectorAll: () => [{}],
+};
+const step = () => steps.push(open.size);
+require(process.argv[1]);
+step();
+for (const hidden of [false, false, true, true, false]) {
+  document.hidden = hidden;
+  listeners.visibilitychange();
+  step();
+}
+const [source] = open;
+source.on.refresh();
+console.log(steps.join(" "), source.address, refreshed);
+`
+
+// A browser allows about six connections to one server, so a hidden tab holds none, and a
+// tab that shows again opens one that refreshes it. CI runs no browser (ADR-0012), so this
+// runs the script itself, where Node happens to be installed.
+func TestOnlyAShowingTabHoldsAStream(t *testing.T) {
+	js, err := os.ReadFile("../static/events.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"visibilitychange", "document.hidden", "source.close()"} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("events.js lacks %q", want)
+		}
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	script, err := filepath.Abs("../static/events.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, "-e", visibilityScript, script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	// Loaded hidden, shown, still shown, hidden, still hidden, shown.
+	if got, want := strings.TrimSpace(string(out)), "0 1 1 0 0 1 /RANDOM/events 1"; got != want {
+		t.Errorf("streams open after each step, address, refreshes = %q, want %q", got, want)
 	}
 }
