@@ -23,12 +23,17 @@ type Env struct {
 	FollowUpDays int
 }
 
-// Sort is the Leads view's order. Every other view has one order of its own.
+// Sort is the order the Owner asked for. The zero value is each view's own order (see
+// SortRows); the rest re-order it, keeping the view's order between equals.
 type Sort int
 
 const (
-	SortDeadline Sort = iota // soonest deadline first
-	SortNewest               // newest added first, expired Leads mixed back in
+	SortDeadline Sort = iota // the view's own order: soonest deadline first in Leads
+	SortNewest               // Leads only: newest added first, expired Leads mixed back in
+	SortSoonest              // Follow-ups due, then the next date, then none, then passed
+	SortCompany              // by employer
+	SortFit                  // best Fit first
+	SortCoverage             // most Documents to send first
 )
 
 // Query names one list: a view of a screen, and the Owner's filters and sort.
@@ -39,13 +44,16 @@ type Query struct {
 	Search string
 	Sort   Sort
 	Env    Env
+	// People also matches the text filter against the names and addresses of the
+	// Application's contacts, as Search all does.
+	People bool
 }
 
 // Rows is q's list in display order.
 func Rows(apps []store.Application, q Query) []store.Application { return NewIndex(apps).Rows(q) }
 
 // Index answers many Queries of one set of Applications, lower-casing their search text
-// once. The Applications must not change while it is in use.
+// once. The Applications must not change while it is in use, and one goroutine uses it.
 type Index struct {
 	apps      []store.Application
 	lower     []string // each SearchText lower-cased, by index in apps
@@ -56,16 +64,23 @@ type Index struct {
 func NewIndex(apps []store.Application) *Index { return &Index{apps: apps} }
 
 // Rows is q's list in display order. All lists its Parts one after another; Leads and
-// Drafts put passed deadlines last.
+// Drafts put passed deadlines last. A Sort that re-orders applies to the whole list.
 func (x *Index) Rows(q Query) []store.Application {
-	if !slices.Contains(Views(q.Screen), q.View) {
+	out := x.viewOrder(q)
+	Reorder(out, func(a store.Application) store.Application { return a }, q.Sort, q.Env)
+	return out
+}
+
+// viewOrder is Rows in the view's own order, SortNewest included.
+func (x *Index) viewOrder(q Query) []store.Application {
+	if !offered(q.Screen, q.View) {
 		return nil
 	}
 	if parts := Parts(q.View); parts != nil {
 		var out []store.Application
 		for _, v := range parts {
 			q.View = v
-			out = append(out, x.Rows(q)...)
+			out = append(out, x.viewOrder(q)...)
 		}
 		return out
 	}
@@ -77,9 +92,27 @@ func (x *Index) Rows(q Query) []store.Application {
 	return out
 }
 
+// offered reports that the screen can list the view: one of Views, or Pipeline's
+// Follow-ups due.
+func offered(s Screen, v View) bool {
+	return slices.Contains(Views(s), v) || (s == Pipeline && v == ViewFollowUps)
+}
+
+// Unreadable is how many of q's rows have a meta.yml the store cannot read. They are
+// listed, and left out of counts an Owner reads.
+func (x *Index) Unreadable(q Query) int {
+	n := 0
+	for _, a := range x.Rows(q) {
+		if a.Malformed != nil {
+			n++
+		}
+	}
+	return n
+}
+
 // Count is len(Rows(q)), without ordering them.
 func (x *Index) Count(q Query) int {
-	if !slices.Contains(Views(q.Screen), q.View) {
+	if !offered(q.Screen, q.View) {
 		return 0
 	}
 	if parts := Parts(q.View); parts != nil {
@@ -124,9 +157,12 @@ func (x *Index) list(q Query) []store.Application {
 }
 
 func listed(a store.Application, s Screen, v View, env Env) bool {
-	if v == ViewDeadlines {
+	switch v {
+	case ViewDeadlines:
 		_, ok := DeadlineGroupOf(a, env.Rules, env.Now)
 		return ok
+	case ViewFollowUps:
+		return a.Malformed == nil && env.FollowUpDays > 0 && schedule.FollowUpDue(a, env.Now, env.FollowUpDays)
 	}
 	screen, view := Location(a)
 	return screen == s && view == v
@@ -153,7 +189,7 @@ func SortRows(rows []store.Application, v View, s Sort, env Env) {
 		return
 	}
 	sortByDate(rows, func(a store.Application) string { return EntryAt(schedule.AppliedDate(a)) })
-	if (v != ViewApplied && v != ViewInterviewing) || env.FollowUpDays <= 0 {
+	if (v != ViewApplied && v != ViewInterviewing && v != ViewFollowUps) || env.FollowUpDays <= 0 {
 		return
 	}
 	overdue := func(a store.Application) int {

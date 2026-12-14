@@ -54,7 +54,8 @@ func (v RuleVerdict) Deciding() (RuleFinding, bool) {
 }
 
 // CheckRules is every Lead or Draft a Search rule rules out or finds borderline, in Scan's
-// order. One the Owner restored (filter_overruled) is never listed. It writes nothing.
+// order. One the Owner restored (filter_overruled), or that was ever sent (EverSent), is never
+// listed. It writes nothing.
 // The contract length rule is a preference that dismisses nothing, so it is not listed.
 func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdict, error) {
 	rules, blockers, err := s.checkSettings(compile)
@@ -72,7 +73,7 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 	}
 	var out []RuleVerdict
 	for i, a := range apps {
-		if a.Malformed != nil || !a.Unsent() || a.FilterOverruled {
+		if a.Malformed != nil || !a.Unsent() || a.EverSent() || a.FilterOverruled {
 			continue
 		}
 		findings := rules.findings(a, texts[i], blockers, Today(now))
@@ -134,15 +135,16 @@ func duplicateOfOlder(apps []Application, keys []adKey, i int) (RuleFinding, boo
 
 // DismissByRule dismisses a Lead or Draft a Search rule rules out: filter_reason and
 // filter_note are set and a Dismissed entry appended, in one write. It reports false, and
-// writes nothing, for an Application the Owner restored after a rule (filter_overruled)
-// or one that is no longer a Lead or Draft, both judged on the file as it is written over.
+// writes nothing, for an Application the Owner restored after a rule (filter_overruled),
+// one that is no longer a Lead or Draft, or one that was ever sent (EverSent), all judged
+// on the file as it is written over.
 func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, error) {
 	if !slices.Contains(FilterReasons, reason) {
 		return false, fmt.Errorf("invalid filter_reason %q", reason)
 	}
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
-		if a.FilterOverruled || !a.Unsent() {
+		if a.FilterOverruled || !a.Unsent() || a.EverSent() {
 			return lines, nil
 		}
 		// In key order, as Patch and meta.py write them.

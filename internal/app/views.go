@@ -32,6 +32,10 @@ const (
 	ViewInterviewing View = store.StatusInterviewing
 	ViewOffer        View = store.StatusOffer
 	ViewClosed       View = "Closed"
+	// ViewFollowUps lists Pipeline's Follow-ups due, most overdue first. It is not among
+	// Views: the Lite TUI marks them in their rows, so only a front end that offers it
+	// asks for it, and no Application's Location is it.
+	ViewFollowUps View = "Follow-up due"
 )
 
 // Screens is the list screens in key order.
