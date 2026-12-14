@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/rivo/uniseg"
 )
 
@@ -19,7 +20,7 @@ import (
 // throws typed text away.
 
 // Choice is one value of a Choice field and how it reads on screen.
-type Choice struct{ Value, Label string }
+type Choice = app.FieldChoice
 
 // FieldRole names behaviour a field carries beyond editing, so the engine never matches
 // on a label.
@@ -33,6 +34,8 @@ const (
 
 // Field is one row of a Form: a text input, or a Choice cycled with ←→ (or space).
 type Field struct {
+	// Key is the shared field this row draws (internal/app); "" on a Form of the TUI's own.
+	Key   app.FieldKey
 	Label string
 	// Group is the heading the field sits under ("Next step"), drawn once above the first
 	// field of each group; "" for a Form without headings.
@@ -87,6 +90,19 @@ func New(title string, fields ...Field) *Form {
 		fields[i].Orig = fields[i].Value
 	}
 	return &Form{Title: title, Fields: fields}
+}
+
+// Render builds the Form that draws the shared field definitions.
+func Render(title string, specs []app.Field) *Form {
+	fields := make([]Field, len(specs))
+	for i, s := range specs {
+		fields[i] = Field{Key: s.Key, Label: s.Label, Group: s.Group, Required: s.Required, Value: s.Value, Choices: s.Choices,
+			Placeholder: s.Placeholder, Note: s.Note, Validate: s.Validate, Echo: s.Echo}
+		if s.Kind == app.KindURL {
+			fields[i].Role = RoleURL
+		}
+	}
+	return New(title, fields...)
 }
 
 const (
@@ -301,9 +317,11 @@ func (f *Form) CheckAll() bool {
 // check validates one field and records its error.
 func (fld *Field) Check() bool {
 	fld.Err = ""
-	if fld.Required && strings.TrimSpace(fld.Value) == "" {
-		fld.Err = fld.Label + " is required"
-		return false
+	if fld.Required {
+		if err := app.CheckRequired(fld.Label, fld.Value); err != nil {
+			fld.Err = err.Error()
+			return false
+		}
 	}
 	return fld.CheckFormat()
 }
@@ -323,6 +341,16 @@ func (fld *Field) CheckFormat() bool {
 func (f *Form) Value(label string) string {
 	for _, fld := range f.Fields {
 		if fld.Label == label {
+			return fld.Value
+		}
+	}
+	return ""
+}
+
+// Answer is what was entered in the field drawing key, "" when the Form has none.
+func (f *Form) Answer(key app.FieldKey) string {
+	for _, fld := range f.Fields {
+		if fld.Key == key {
 			return fld.Value
 		}
 	}

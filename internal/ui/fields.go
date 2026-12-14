@@ -7,6 +7,7 @@ import (
 	"time"
 
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -219,7 +220,7 @@ func (p pal) cardRow(label, value, key, action string, w int) string {
 func (p pal) blockLabel(label string) string { return p.Text(p.Dim).Render(label) }
 
 // fitUnassessed is a Fit not yet assessed, as the card and the Fit tab word it.
-const fitUnassessed = "not assessed"
+const fitUnassessed = app.FitUnassessed
 
 // cardFit is the card's Fit: "fit Good" in the Fit's colour, or "fit not assessed".
 func (p pal) cardFit(fit string) string {

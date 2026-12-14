@@ -11,7 +11,6 @@ import (
 
 type form = forms.Form
 type formField = forms.Field
-type choice = forms.Choice
 
 var newFormOf = forms.New
 

@@ -1,0 +1,119 @@
+/* The only place web colours live. Each role has its light and its dark value side by
+   side, as in internal/ui/theme, so the two themes cannot drift apart. The browser picks by
+   the system setting; color-scheme on :root picks for both. */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#FFFFFF, #0D1117);
+  --panel: light-dark(#F6F8FA, #161B22);
+  --text: light-dark(#1F2328, #E6EDF3);
+  --sub: light-dark(#424A53, #C9D1D9);
+  --muted: light-dark(#57606A, #8B949E);
+  --faint: light-dark(#6E7985, #6E7681);
+  --rule: light-dark(#6E7985, #5A6878);
+  --accent: light-dark(#0E655E, #5EEAD4);
+  --on-fill: light-dark(#FFFFFF, #0D1117);
+  --sel: light-dark(#B5E2D9, #2F5560);
+  --ok: light-dark(#14702F, #3FB950);
+  --info: light-dark(#074A9A, #58A6FF);
+  --marginal: light-dark(#7A6400, #E9E066);
+  --warn: light-dark(#B34700, #F0883E);
+  --danger: light-dark(#B01A25, #FF7B72);
+  --purple: light-dark(#7A4AD6, #CE8DC3);
+  --gold: light-dark(#8A5A00, #F2CC60);
+  --lead: light-dark(#406850, #9CB0A0);
+  --draft: light-dark(#2D6A8F, #A5D6FF);
+  --dimmed: light-dark(#656D76, #7D8996);
+  --dimmed-on-fill: light-dark(#FFFFFF, #0D1117);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+a {
+  color: var(--info);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Off screen until the keyboard reaches it. */
+.skip-link {
+  position: absolute;
+  top: -10rem;
+  left: 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--panel);
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+.site-name {
+  font-weight: 700;
+}
+
+.screen-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screen-nav a {
+  display: inline-block;
+  padding: 0.25rem 0;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.screen-nav a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* Weight and underline mark the open screen, so it never rests on colour alone. */
+.screen-nav a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.35em;
+}
+
+main {
+  padding: 1rem;
+}
+
+main:focus {
+  outline: none;
+}
+
+.site-footer {
+  padding: 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}

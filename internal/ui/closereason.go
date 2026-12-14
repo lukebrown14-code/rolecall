@@ -3,63 +3,19 @@ package ui
 import (
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // fieldCloseReason is the Edit form's close reason field on a Rejected or Withdrawn
 // Application. It sits under the form's Closed heading, as the card's CLOSED row.
-const fieldCloseReason = "Reason"
-
-// closeReasonNone is the Edit form's close reason choice that records none.
-const closeReasonNone = "none"
+const fieldCloseReason = app.LabelCloseReason
 
 // hintSkip is what esc does in the close reason pop-up: the move stands, no reason is written.
 const hintSkip = "skip"
-
-// closeReasonLabels are the words the screen shows for the suggested close_reason values;
-// meta.yml keeps the values themselves (SCHEMA).
-var closeReasonLabels = map[string]string{
-	"no-response":     "No response",
-	"after-screen":    "After screen",
-	"after-interview": "After interview",
-	"salary":          "Salary",
-	"role-closed":     "Role closed",
-	"other":           "Other",
-}
-
-// closeReasonLabel is how a close_reason reads on screen: a suggested value's words, or
-// the Owner's own words with hyphens and underscores read as spaces and a capital first.
-func closeReasonLabel(reason string) string {
-	reason = strings.TrimSpace(reason)
-	if l, ok := closeReasonLabels[reason]; ok {
-		return l
-	}
-	reason = strings.NewReplacer("-", " ", "_", " ").Replace(reason)
-	r, size := utf8.DecodeRuneInString(reason)
-	if size == 0 {
-		return ""
-	}
-	return string(unicode.ToUpper(r)) + reason[size:]
-}
-
-// closeReasonChoices are the Edit form's close reason choices: none, then the suggested
-// values, with the saved one kept when it is the Owner's own words, so saving never
-// rewrites it.
-func closeReasonChoices(saved string) []choice {
-	out := []choice{{Value: "", Label: closeReasonNone}}
-	for _, r := range store.CloseReasons {
-		out = append(out, choice{Value: r, Label: closeReasonLabel(r)})
-	}
-	if _, ok := closeReasonLabels[saved]; !ok && saved != "" {
-		out = append(out, choice{Value: saved, Label: closeReasonLabel(saved)})
-	}
-	return out
-}
 
 // closeReasonMode asks why Applications that just moved to Rejected or Withdrawn ended.
 // The move has already happened, and u still undoes it: esc skips the question and
