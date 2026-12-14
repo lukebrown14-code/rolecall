@@ -238,10 +238,17 @@ func openAttached(dir string, a *Attached) (*os.File, error) {
 // as it was, or nil.
 //
 // The new file appears whole, and only then does the old one go, so the Slot is never
-// empty in between. Two calls at once on one Store run one after the other. Another process
-// can write too: the newest file is then the one that counts, and the next change to the
-// Slot clears the other.
+// empty in between. Two calls at once run one after the other. Should two files be left all
+// the same, the newest is the one that counts, and the next change to the Slot clears the other.
 func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
+	err = s.exclusively(func(s *Store) error {
+		before, now, err = s.attach(slot, u, was)
+		return err
+	})
+	return before, now, err
+}
+
+func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
 	if u.name == "" {
 		return nil, nil, ErrAttachedEmpty
 	}
@@ -263,7 +270,7 @@ func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	}
 	var written os.FileInfo
 	err = atomicWriteIf(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
-		// Another process may have written while the copy was made.
+		// Where the disk has no locks another process may have written meanwhile.
 		again, _, err := s.held(slot)
 		if err != nil {
 			return err
@@ -298,6 +305,10 @@ func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *At
 // RemoveAttached deletes the Workspace's copy of the file a Slot holds; was is as for
 // Attach, and an empty Slot satisfies os.IsNotExist. before is the file, for Attach to put back.
 func (s *Store) RemoveAttached(slot Slot, was string) (before *Upload, err error) {
+	return writing(s, func(s *Store) (*Upload, error) { return s.removeAttached(slot, was) })
+}
+
+func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error) {
 	s.attachMu.Lock()
 	defer s.attachMu.Unlock()
 	held, dir, err := s.settled(slot)
@@ -377,7 +388,8 @@ func (s *Store) clear(dir string, held []*Attached) error {
 }
 
 // held lists the attached files of a Slot, newest first, and where they are. More than one
-// is what a crash, or another process, left part way through a replacement.
+// is what a crash left part way through a replacement, or another process where the disk has
+// no locks.
 func (s *Store) held(slot Slot) ([]*Attached, string, error) {
 	dir, err := s.slotDir(slot, false)
 	if errors.Is(err, os.ErrNotExist) {
@@ -390,8 +402,9 @@ func (s *Store) held(slot Slot) ([]*Attached, string, error) {
 	return held, dir, err
 }
 
-// settled is held for a change to the Slot. Two files there mean that another process is
-// about to delete the older, unless a crash left it, so it waits a moment for that. Both
+// settled is held for a change to the Slot. Two files there are what a crash left. Where the
+// disk has no locks, so that the Workspace lock keeps no other process out, they can also mean
+// that one is about to delete the older, so it waits a moment for that. Both
 // deleting at once, one could delete what the other has just put under the old name, and the
 // other the rest. Changes that each start from one file always leave one.
 func (s *Store) settled(slot Slot) (held []*Attached, dir string, err error) {

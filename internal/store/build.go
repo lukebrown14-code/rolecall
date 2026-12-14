@@ -139,18 +139,24 @@ func (s *Store) ContactOmit(track string) ([]string, error) {
 // that name in one step, and returns where it is. An out/ or a meta.yml that is a symlink
 // is refused, meta.yml because AppendDraft comes next and would replace it.
 func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
-	if err := s.applicationRecord(folder); err != nil {
-		return "", err
-	}
-	if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
-		return "", err
-	}
-	return s.publish(filepath.Join(folder, outDir), name, data)
+	return writing(s, func(s *Store) (string, error) {
+		if err := s.applicationRecord(folder); err != nil {
+			return "", err
+		}
+		if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
+			return "", err
+		}
+		return s.publish(filepath.Join(folder, outDir), name, data)
+	})
 }
 
 // PublishCVPDF writes cv/out/<cv>/name and removes that folder's other PDFs: a CV has
 // one, so an older one (a renamed Owner) is replaced, not kept.
 func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
+	return writing(s, func(s *Store) (string, error) { return s.publishCVPDF(cv, name, data) })
+}
+
+func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	if cv != filepath.Base(cv) || strings.HasPrefix(cv, ".") {
 		return "", fmt.Errorf("invalid CV name %q", cv)
 	}

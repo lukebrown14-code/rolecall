@@ -33,8 +33,9 @@ var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregator
 
 // Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values
 // (captureKeys; any other is refused), and jd is the ad, saved as jd.md. The folder appears
-// with both files or not at all. The caller has looked for a likely duplicate and
-// run CheckCapture.
+// with both files or not at all. The caller has looked for a likely duplicate and run
+// CheckCapture, inside the one Exclusively that calls this, or the same ad saved at once by
+// another program is missed.
 func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folder string, err error) {
 	return s.create(keys, jdBytes(jd), now)
 }
@@ -69,16 +70,22 @@ func newMeta(keys map[string]string, now time.Time) (string, Application, error)
 }
 
 // create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
-func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder string, err error) {
-	text, _, err := newMeta(keys, now)
+func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (string, error) {
+	meta, _, err := newMeta(keys, now)
 	if err != nil {
 		return "", err
 	}
-	parent := filepath.Join(s.root, "jobs", keys[keyTrack])
+	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
+	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd) })
+}
+
+// makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with meta
+// and jd in it. A failure leaves no folder.
+func (s *Store) makeFolder(track, slug, meta string, jd []byte) (folder string, err error) {
+	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
 	}
-	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
 	for n := 1; ; n++ {
 		name := slug
 		if n > 1 {
@@ -103,7 +110,7 @@ func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder
 	if err = s.atomicWrite(filepath.Join(folder, jdFile), jd, privateFileMode); err != nil {
 		return "", err
 	}
-	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(text), privateFileMode); err != nil {
+	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(meta), privateFileMode); err != nil {
 		return "", err
 	}
 	return folder, nil
