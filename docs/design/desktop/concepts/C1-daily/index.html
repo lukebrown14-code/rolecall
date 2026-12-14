@@ -1,0 +1,1128 @@
+<!doctype html>
+<html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rolecall · C1 · Daily</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#191c21;--paper:#fffef8;--index:#f3f2eb;--line:#cfcec5;--gray:#5f6263;--acid:#ffdd42;--blue:#2247cf;--hover:#e6e8f6;--red:#aa2911;--serif:"Liberation Serif",Georgia,serif;--mono:"Liberation Mono",monospace;--pad:clamp(22px,3vw,56px)}
+.dark{--ink:#efece4;--paper:#222527;--index:#191c1e;--line:#46494b;--gray:#b9bab6;--blue:#9eb5ff;--hover:#303c50;--red:#ffa58e;color-scheme:dark}
+.large{font-size:120%}
+body{margin:0;color:var(--ink);background:var(--paper);font: .94rem/1.35 "Liberation Sans",Arial,sans-serif}
+button,input,textarea,select{color:inherit;font:inherit;background:none;border:0;border-radius:0;padding:0}
+button,select,summary{cursor:pointer}
+button{display:inline-flex;gap:.52em;align-items:center;justify-content:center;font-weight:600;min-height:2.2em;padding:0 .55em}
+button:hover,select:hover,summary:hover{background:var(--hover)}
+button:active{translate:0 1px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:-2px}
+button:disabled{cursor:default;opacity:.52;translate:none}
+svg{width:1.28em;height:1.28em;flex:none}
+h1,h2,h3,p{margin:0}
+h1{font:normal 3.3rem/.98 var(--serif);letter-spacing:-.047em;overflow-wrap:anywhere}
+h2{font:normal 1.62rem/1.16 var(--serif);letter-spacing:-.035em}
+h3{font-size:1.07rem;letter-spacing:-.02em}
+small,.muted{color:var(--gray)}
+small,.small,summary{font-size:.855rem}
+sup,.mono{font: .8rem var(--mono);font-variant-numeric:tabular-nums}
+.caps{font:bold .76rem var(--mono);letter-spacing:.07em;text-transform:uppercase}
+.accent{color:var(--blue)}
+.error{color:var(--red)}
+.solid,.primary,.outline{padding:.5em .95em;min-height:2.55em}
+.solid{background:var(--ink);color:var(--paper)}
+.primary{background:var(--blue);color:var(--paper)}
+.outline{border:1px solid var(--gray)}
+.solid:hover,.primary:hover,.outline:hover{background:var(--acid);color:#15181e}
+.link{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--gray);padding:0 .1em;font-weight:500}
+.flex,.space,header,nav{display:flex;align-items:center;gap:.75em}
+.space{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.stack{display:grid;gap:1.15rem}
+header{border-bottom:1px solid var(--ink);padding:0 2vw;height:4.5rem;gap:2.7vw}
+.brand{font:bold 1.84rem "Liberation Sans",Arial,sans-serif;letter-spacing:-.078em;display:flex;align-items:center;gap:.3em}
+.brand svg{color:var(--blue);width:1.15em;height:1.15em}
+header nav{height:100%;gap:1.6vw}
+header nav button{height:100%;min-height:0;position:relative;font-size:1rem}
+header [aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;background:var(--blue);width:100%;height:5px}
+[aria-pressed=true],button:hover{color:var(--blue)}
+sup{color:var(--gray);align-self:center;margin-top:-.65em;font-size:.74rem}
+header time{margin-left:auto}
+main{display:flex}
+aside{width:33%;min-width:26rem;background:var(--index);border-right:1px solid var(--line);display:flex;flex-direction:column}
+#filters{padding:1.35rem 1.7vw .65rem}
+.search{gap:8px;border-bottom:1px solid var(--gray);height:2.55em}
+.search input{width:10px;flex:1;min-width:0}
+.search:focus-within{border-color:var(--blue)}
+.search input::placeholder{color:var(--gray)}
+#sel{margin-top:1.15rem}
+#sel select{font-size:.875rem;font-weight:bold;max-width:38%;padding:5px 0}
+#rows{overflow:auto;scroll-padding:5px}
+.row{display:grid;grid-template-columns:1fr auto;gap:.32rem 1rem;position:relative;width:100%;text-align:left;padding:1rem 1.7vw;font-weight:400;border-top:1px solid var(--line);justify-items:start;align-items:center}
+.row:last-child{border-bottom:1px solid var(--line)}
+.row strong{font-size:1.1rem;letter-spacing:-.02em;overflow-wrap:anywhere}
+.row .title{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--gray)}
+.row>:nth-child(even){justify-self:end}
+.row[aria-current=true]{background:var(--acid);color:#15181e;--gray:#373727;--ink:#15181e}
+.row[aria-current=true]:before{content:"";position:absolute;left:0;border:7px solid transparent;border-left:9px solid}
+.row[aria-current=true]:focus-visible{outline-color:#15181e}
+.meter{display:flex;gap:2px;align-items:center}
+.meter i{display:block;width:10px;height:13px;border:1px solid var(--gray);transform:skew(-14deg)}
+.meter i:nth-child(3){margin-left:3px}
+.meter .filled{background:currentColor;border-color:currentColor}
+.meter b{margin-left:10px;min-width:3ch;font-weight:400}
+#asideEnd{margin-top:auto;padding:.8rem 1.7vw;border-top:1px solid var(--line)}
+article{flex:1;min-width:0;overflow:auto}
+.spread,.page{padding:2rem var(--pad) 3rem;max-width:86rem;margin:auto}
+.spread{display:grid;grid-template-columns:minmax(0,1fr) clamp(15.8rem,20vw,21rem);column-gap:var(--pad);align-items:start}
+.lede{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:start;margin-bottom:2rem}
+.lede h1{margin:.7rem 0 .4rem}
+.lede h2{font:500 1.45rem/1.18 "Liberation Sans",Arial,sans-serif;letter-spacing:-.035em;overflow-wrap:anywhere}
+.lede .facts{margin-top:1rem;line-height:1.65}
+.lede .caps{display:flex;align-items:center;gap:10px;min-height:2.4rem}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:var(--blue)}
+.actions{justify-content:end}
+.tabs{gap:clamp(8px,1.4vw,27px);flex-wrap:wrap;border-top:2px solid;border-bottom:1px solid var(--line);margin-bottom:1.75rem}
+.tabs button{padding:0;min-height:3.2rem;font-weight:500;position:relative}
+.tabs [aria-pressed=true]{font-weight:bold}
+.tabs [aria-pressed=true]:after{content:"";position:absolute;width:100%;bottom:-1px;border-bottom:3px solid}
+section{min-width:0;overflow-wrap:anywhere}
+.copy{font:1.225rem/1.47 var(--serif);max-width:61ch;white-space:pre-line;overflow-wrap:anywhere}
+.copy p+p{margin-top:.75em}
+.sub{display:flex;align-items:center;gap:1em;margin:1.8rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.sub h2{font-style:italic}
+.note{font:italic 1.18rem/1.42 var(--serif);white-space:pre-line;margin-top:.35rem;overflow-wrap:anywhere}
+.rubric{display:flex;align-items:center;gap:.55em;margin:1rem 0 .4rem}
+.rail>div{border-top:2px solid;padding-top:.9rem;margin-bottom:2rem}
+.rail h3{font-size:1.1rem}
+.doc{width:100%;text-align:left;justify-content:start;padding:.85rem 0;border-bottom:1px solid var(--line);gap:.75rem}
+.doc svg{width:1.75rem;height:2.1rem}
+.doc small{display:block;font-weight:400;margin-top:.25em}
+.wide{width:100%}
+.rail .primary{margin-top:1rem}
+summary{padding:.75rem 0}
+#toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:.65em 1em;z-index:1}
+#toast:empty{display:none}
+#toast button{margin-left:1rem;color:var(--ink);background:var(--paper)}
+dialog{padding:0;width:38rem;max-width:95vw;max-height:92dvh;color:inherit;background:var(--paper);border:1px solid var(--ink)}
+dialog::backdrop{background:#10131962}
+dialog>div,dialog form{padding:1.6rem 2rem 2rem}
+dialog h2{font-size:2rem}
+dialog .head{border-bottom:1px solid;padding-bottom:.95rem;margin-bottom:1.35rem}
+label{display:grid;gap:.38rem;font-size:.87rem;font-weight:600;min-width:0}
+label input:not([type=radio],[type=checkbox]),textarea,label select{font:normal 1rem/1.4 "Liberation Sans",sans-serif;padding:.53rem .65rem;border:1px solid var(--gray);width:100%;min-width:0;background:var(--paper)}
+textarea{resize:vertical}
+label:has([type=checkbox]){display:flex;align-items:center}
+input[type=radio],input[type=checkbox]{width:1rem;height:1rem;padding:0}
+.fieldset{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem}
+.end{display:flex;justify-content:end;align-items:center;gap:1rem;margin-top:1.45rem}
+.option{width:100%;border-bottom:1px solid var(--line);justify-content:space-between;padding:.82rem .5rem}
+.option:has(input:checked){color:#17191a;background:var(--acid)}
+.option input{accent-color:#17191a;margin-right:.8rem}
+details{margin-top:.3rem}
+.warning{border-left:4px solid var(--acid);padding-left:.8rem;margin-top:.85rem}
+.funnel{display:grid;grid-template-columns:9rem 1fr 3rem;gap:1.15rem 1rem;align-items:center;margin-top:1.5rem}
+.stripe{display:flex;gap:4px;height:2.3rem}
+.stripe i{flex:1;transform:skew(-14deg);background:var(--blue)}
+.stripe .off{background:var(--index);border:1px solid var(--line)}
+.page{max-width:62rem}
+.page>h1{margin-bottom:1.6rem}
+@media(max-width:84rem){:root{--pad:2.2vw}.spread{padding-top:1.25rem}.lede{margin-bottom:1.55rem}.row{padding-block:.83rem}.tabs{margin-bottom:1.25rem}.sub{margin-top:1.35rem}.copy{font-size:1.16rem}}
+@media(max-width:75rem){.spread{display:block}.rail{margin-top:2rem}.lede{display:flex;flex-direction:column-reverse;gap:.6rem}.actions{align-self:start}.lede .caps{margin-top:0}header time{display:none}header nav{gap:4px;margin-right:auto}header{gap:1rem}}
+@media(max-width:57rem){header{overflow:auto}aside{width:100%;min-width:0;max-height:42vh;border-bottom:1px solid}main{flex-direction:column}#filters{padding:.6rem 1rem}#sel{margin-top:.4rem}.row{padding:.7rem 1rem}#asideEnd{display:none}.spread,.page{padding:1rem}.fieldset{grid-template-columns:1fr}.funnel{grid-template-columns:6rem 1fr 2rem}header button{white-space:nowrap}}
+@media(prefers-reduced-motion:no-preference){.meter i{transition:transform .14s}.row:hover .filled{transform:skew(-14deg) scaleY(1.22)}}
+.rail h2{margin-top:.4rem}
+.rail>div{margin-bottom:1.55rem}
+.rail details:not([open]) summary{padding-bottom:0}
+.rail h2 small{font: .85rem "Liberation Sans",sans-serif;letter-spacing:0;margin-left:.4rem}
+.rail h2{overflow-wrap:anywhere}
+:focus-visible:is(.primary,.solid){outline-color:var(--paper);outline-offset:-5px}
+@media(max-width:84rem){
+.lede .facts{margin-top:.65rem}
+.lede{margin-bottom:1.2rem}
+.lede h1{margin-top:.35rem;font-size:2.9rem}
+.sub{padding-top:.78rem;margin:1.07rem 0 .5rem}
+.tabs{margin-bottom:1rem}
+.tabs button{min-height:2.85rem}
+.copy{line-height:1.42}
+.note{font-size:1.1rem}
+}
+@media(max-width:90rem){.large .spread{display:block}.large .rail{margin-top:2rem}.large .lede{grid-template-columns:1fr auto;column-gap:6px}.large .lede h1{font-size:2.5rem}}
+</style>
+<style>
+:root{--paper:#fffdf6;--index:#f5f2e7;--ink:#1b201e;--acid:#ffdc32;--blue:#273fd0;--pad:clamp(20px,2.45vw,48px);--w:max(23rem,30vw);--head:4rem}
+.dark{--paper:#202320;--index:#191c19;--ink:#f6f4e9;--blue:#a7b5ff}
+.brand{font:bold 2.1rem var(--serif);letter-spacing:-.065em}
+.brand svg{width:1em;height:1em}
+header{height:var(--head);border-bottom:2px solid}
+header [aria-pressed=true]:after{bottom:-2px}
+header time{white-space:nowrap}
+body{height:100dvh;display:flex;flex-direction:column}
+header{flex:none}
+main{flex:1;min-height:0;height:auto}
+aside{width:var(--w);min-width:0}
+#filters{padding:1.1rem 1.5vw .6rem}
+#sel{margin-top:.85rem}
+#asideEnd{padding:.72rem 1.5vw}
+.row{padding:.9rem 1.5vw;gap:.32rem .55rem}
+.row .title{font-size:.89rem}
+.row .meter i{width:9px}
+.row[aria-current=true]:before{border-width:6px;border-left-width:8px}
+.spread{padding-top:1.35rem}
+.lede{margin-bottom:1.35rem}
+.lede h1{font-size:3.25rem;margin:.25rem 0 .35rem}
+.lede h2{font-size:1.3rem}
+.lede .facts{margin-top:.48rem}
+.tabs{margin-bottom:1.2rem}
+.tabs button{min-height:2.85rem}
+.sub{padding-top:1rem;margin:1.4rem 0 .68rem}
+.copy{font-size:1.2rem;line-height:1.4}
+.rail>div{padding-top:.65rem;margin-bottom:1.3rem}
+.rail .doc{padding:.7rem 0}
+.deadline{justify-content:start;width:100%;padding:0;gap:.58rem;font-weight:400;margin-top:.25rem}
+.deadline span{font:1.75rem var(--serif);letter-spacing:-.04em}
+.deadline svg{margin-left:auto}
+.agenda .option{text-align:left;padding:.88rem .4rem;gap:1rem}
+.agenda .option strong,.agenda .option small{display:block}
+.agenda .option strong{font:1.42rem var(--serif);letter-spacing:-.025em}
+.agenda .option.currentRole{border-left:5px solid var(--acid);padding-left:.85rem}
+.agenda p{margin:1.25rem 0 0}
+.agenda .caption{font-size:.9rem;color:var(--gray)}
+.agenda .appointment{text-align:right;flex:none}
+.agenda :is(span,p,strong,small){overflow-wrap:anywhere}
+#toast{max-width:94vw}
+@media(max-width:84rem){
+:root{--head:3.65rem;--pad:2.1vw;--w:max(23rem,31vw)}
+.row{padding-block:.77rem}
+.spread{padding-top:.92rem}
+.lede h1{font-size:2.87rem;margin:.1rem 0 .22rem}
+.lede .facts{margin-top:.35rem}
+.lede{margin-bottom:1rem}
+.copy{font-size:1.14rem;line-height:1.37}
+.sub{padding-top:.79rem;margin:.85rem 0 .45rem}
+.tabs{margin-bottom:.78rem}
+.rail>div{margin-bottom:1.05rem}
+.rail .doc{padding:.58rem 0}
+}
+@media(max-width:57rem){
+aside{width:100%;height:36%}
+.row{padding-inline:1rem}
+header{white-space:nowrap}
+
+}
+.agenda .option:hover{color:var(--blue)}
+</style>
+<style>
+header{gap:1.55vw;white-space:nowrap}
+header nav{gap:1.05vw}
+header button{position:relative}
+header [data-do=searchAll]{font-weight:500}
+#rows{flex:1}
+#rows .extra,#rows .task{grid-column:1/-1;justify-self:start;font-size:.84rem;line-height:1.5}
+#rows .task{font-weight:600;color:var(--blue)}
+#rows .row[aria-current=true] .task{color:inherit}
+#rows .row{grid-template-columns:minmax(0,1fr) auto;row-gap:.2rem}
+#rows .title:has(+span:empty){grid-column:1/-1}
+#rows .mono:empty{display:none}
+#rows .row .mono{max-width:10rem;text-align:right;white-space:normal;overflow-wrap:anywhere}
+#rows .row:has(.extra) .title{grid-column:1/-1}
+#rows .row:has(.extra)>.mono{grid-row:3;grid-column:2}
+#rows .row:has(.extra) .extra{grid-row:3;grid-column:1;overflow-wrap:anywhere}
+#rows .row .meter{font-weight:400}
+#rows .row:has(.extra) .title{justify-self:start}
+#rows .row .title{width:100%}
+#inline{display:grid;gap:.65rem}
+#inline .primary{margin:0}
+#inline .flex{justify-content:flex-end}
+.rail .primary+button,.rail .link+.primary{margin-top:.35rem}
+#toast{display:flex;align-items:center;max-width:90vw}
+#toast:empty{display:none}
+#toast button:hover{background:var(--acid);color:#191c21}
+dialog .wide{margin-top:1rem}
+#filters .daytitle{margin-bottom:1.1rem}
+#filters .daytitle h2{font-size:2rem}
+#filters .daytitle small{display:block;margin-top:.3rem}
+#filters .daytitle .link{color:var(--blue)}
+#filters .daytitle:empty{display:none}
+.back{display:flex;align-items:center;gap:.7rem;margin-bottom:.8rem}
+.back button{color:var(--blue)}
+#asideEnd{gap:.45rem}
+@media(max-width:84rem){.row{padding-block:.68rem}header{gap:1vw}#filters .daytitle{margin-bottom:.6rem}}
+@media(max-width:75rem){header{overflow:auto}header nav{gap:.3rem}}
+</style>
+<style>
+.file{border-bottom:1px solid var(--line);padding:.72rem 0;overflow-wrap:anywhere}
+.file .outline{min-height:2em;padding:.4em .7em;border-color:var(--blue);color:var(--blue)}
+.file .outline:hover{color:#15181e}
+.filename{margin-top:.25rem;gap:.4em;color:var(--gray);font-size:.88rem}
+.filename span{min-width:0}
+.file .wrap{gap:.95em}
+.file strong{font-size:1rem}
+.file.dropping{background:var(--hover);outline:2px dashed var(--blue)}
+#documents>small{display:block;margin-top:.75rem;font-size:.81rem}
+.rail details{border-top:1px solid var(--line);margin:.75em 0}
+.rail summary{font-weight:bold}
+.rail .option{padding:.45rem 0;font-size:.9rem}
+.md{font:1.14rem/1.47 var(--serif);overflow-wrap:anywhere;max-width:66ch}
+.md :is(h2,h3,h4,h5,h6){margin:1.15em 0 .45em}
+.md h3{font:normal 1.45rem/1.25 var(--serif);letter-spacing:-.025em}
+.md h4{font:bold 1rem/1.4 "Liberation Sans",Arial,sans-serif}
+.md>:first-child{margin-top:0}
+.md p{margin:0 0 .68em}
+.md ul,.md ol{padding-left:1.32em;margin:.4em 0 1em}
+.md li{margin:.26em 0}
+.md blockquote{margin:1em 0;padding-left:1em;border-left:3px solid var(--acid);font-style:italic}
+.md code{font:.9rem var(--mono);background:var(--index);padding:.1em .25em}
+.md pre,.tablewrap{overflow:auto}
+.md pre{background:var(--index);padding:.75rem}
+.md table{width:100%;border-collapse:collapse;font:1rem/1.45 Arial,sans-serif;text-align:left}
+.md th,.md td{padding:.5rem;border-bottom:1px solid var(--line)}
+.md a{color:var(--blue);text-underline-offset:3px}
+dialog:has(.md){width:46rem}
+dialog .head h2{overflow-wrap:anywhere;min-width:0}
+.note .md{font-style:italic}
+.tabs{gap:clamp(8px,1.05vw,20px)}
+</style>
+<style>
+fieldset{margin:1rem 0 0;padding:.65rem 0 0;border:0;border-top:1px solid var(--line);min-width:0}
+legend{padding:0 .7rem 0 0;font-weight:600}
+label.pick{display:flex;align-items:center;gap:.45rem;padding:.5rem .4rem;cursor:pointer;overflow-wrap:anywhere}
+.pick:has(:checked){background:var(--line)}
+.dateHint,#submitted small{display:block;margin:.4rem 0}
+#submitted .filename,.option,#timing h2{overflow-wrap:anywhere}
+#explain p{margin-top:1rem;line-height:1.45}
+#reschedule{margin-top:.5rem}
+#submitted .file{padding:.55rem 0}
+</style>
+<style>
+#expired{border-top:1px solid var(--gray);margin-top:.45rem}
+#expired summary{font-weight:600;padding:1rem var(--pad)}
+#working summary small{display:block;margin:.25rem 0 0 1rem;font-weight:400}
+#documents:has(#working){border-top:0;padding-top:0;margin-top:-.45rem}
+#documents:has(#working) details{margin:0}
+#submitted .file{padding:.32rem 0}
+#submitted>small:last-child{margin:.65rem 0 0}
+#submitted{margin-bottom:.85rem}
+#people{scroll-margin-top:1rem}
+@media(max-width:90rem){
+ .large .spread{display:flex;flex-direction:column;align-items:stretch}
+ .large .rail{display:contents}
+ .large .lede{order:-2}
+ .large #timing{order:-1}
+ .large #timing .primary{max-width:24rem}
+ .large .spread>section:not(.rail){margin-bottom:1.3rem}
+}
+@media(max-width:75rem){
+ .spread{display:flex;flex-direction:column;align-items:stretch}
+ .rail{display:contents}
+ .lede{order:-2}
+ #timing{order:-1}
+}
+</style>
+<header></header>
+<main>
+<aside>
+<div id="filters"><div class="daytitle"></div><div class="flex"><div class="search flex grow"><span id="glass"></span><input type=search id=q placeholder="Company or title" aria-label="Search by company or title"></div><button class="solid" data-do="add">＋ Add</button></div>
+<div id=sel class=space></div></div>
+<div id=rows></div><div id=asideEnd class="space small"></div>
+</aside>
+<article tabindex="-1"></article>
+</main>
+<div id=toast role=status></div><dialog aria-labelledby="modal-label"></dialog>
+<script>
+const sample=
+[
+["Northline","Senior Platform Engineer","Platform","Draft","Strong",1,"16 Dec"],
+["Ochre Labs","Backend Engineer","SWE","Draft","Good",2,"18 Dec"],
+["Fieldwork","Software Engineer, Payments","SWE","Draft","Strong",1,"21 Dec"],
+["Tidal Grid","Site Reliability Engineer","Platform","Draft","Good",0,"22 Dec"],
+["Inkstone","Staff Software Engineer, Data Infrastructure","Platform","Draft","Marginal",0,"5 Jan 2027"],
+["Juniper Lane","Product Engineer","SWE","Draft","Good",2,"11 Dec"],
+["Lumen Ferry","Cloud Engineer","Platform","Lead","Strong",0,"15 Dec"],
+["Paper Kite","API Engineer","SWE","Lead","Good",0,"19 Dec"],
+["Morrow Maps","Geospatial Software Engineer","SWE","Lead","Good",0,"23 Dec"],
+["Signal Orchard","Developer Experience Engineer","Platform","Lead","—",0,"—"],
+["Evergreen Mill","Software Engineer","SWE","Lead","Marginal",0,"—"],
+["Arc & Vale","Infrastructure Engineer","Platform","Applied","Good",2,"Follow-up due"],
+["Saltbush","Backend Engineer","SWE","Applied","Strong",2,"Follow-up due"],
+["Relay House","Platform Engineer","Platform","Interviewing","Strong",2,"15 Dec · 10am"],
+["Delta Loom","Go Engineer","SWE","Offer","Strong",2,"17 Dec · Decide"],
+["Blue Fig","Systems Engineer","Platform","Rejected","Good",2,"No interview"],
+["Clay Street","Web Engineer","SWE","Dismissed","Poor",0,"Manual"],
+["Vista Wharf","Cloud Architect","Platform","Dismissed","—",0,"Filtered · expired"]
+]
+const $=s=>document.querySelector(s), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const glyph={
+ logo:'<path fill="currentColor" stroke="none" d="M1 22 6 2h5L6 22zm7 0 5-20h4a6 6 0 0 1 1.5 11.8L23 22h-6l-4-8-2 8Z"/><circle cx="16.5" cy="8" r="2.2" stroke="none" fill="var(--paper)"/>',
+ search:'<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/>',
+ edit:'<path d="m4 20 1-5L17 3l4 4L9 19zM14 6l4 4"/>',
+ profile:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-11 14 0"/>',
+ settings:'<path d="M2 7h4m5 0h11M2 17h11m5 0h4"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+ doc:'<path d="M4 2h10l6 6v14H4zM14 2v6h6M8 12h8M8 16h6"/>',
+ move:'<path d="M3 12h17m-7-7 7 7-7 7"/>',
+ expand:'<path d="M3 10V3h7m4 0h7v7m0 4v7h-7m-4 0H3v-7"/>',
+ collapse:'<path d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3"/>'
+}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">'+glyph[k]+'</svg>'
+const btn=(a,l,c='',attrs='')=>'<button type="button" class="'+c+'" data-do="'+a+'" '+attrs+'>'+l+'</button>'
+const opt=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
+const menu=(id,label,a,v)=>'<select id="'+id+'" aria-label="'+label+'">'+opt(a,v)+'</select>'
+const labels={resume:'Resume',cover:'Cover letter',cv:'General CV'}
+const required=r=>r.only?['resume']:['resume','cover']
+const missing=r=>required(r).filter(key=>!r.files[key])
+const readiness=r=>1-missing(r).length/required(r).length
+function meter(r){
+ const slots=required(r),count=slots.length-missing(r).length
+ return '<span class="meter mono" aria-label="'+count+' of '+slots.length+' files attached">'+slots.map(k=>'<i class="'+(r.files[k]?'filled':'')+'"></i>').join('')+'<b>'+count+'/'+slots.length+'</b></span>'
+}
+const formats=['pdf','doc','docx','odt','rtf','txt','md','markdown']
+const extension=f=>f.name.split('.').pop().toLowerCase()
+const readable=f=>['md','markdown','txt'].includes(extension(f))
+const profile={files:{},history:[]}
+function slot(r,k){
+ const f=r.files[k],name=labels[k]+(k==='cover'&&r.only?' · Optional':'')
+ const button=(a,text)=>btn(a+'-'+k,text,'link small','aria-label="'+text+' '+name+'"')
+ return '<div class="file" data-slot="'+k+'"><div class=space><strong>'+name+'</strong>'+
+ (f?button('attach','Replace'):btn('attach-'+k,'＋ Attach','outline small','aria-label="Attach '+name+'"'))+'</div>'+
+ (f?'<div class="flex filename">'+icon('doc')+'<span>'+esc(f.name)+'</span></div><div class="flex wrap">'+(readable(f)?button('read','Read'):'')+button('download','Download')+button('remove','Remove')+'</div>':'<small>Drop a file here</small>')+'</div>'
+}
+async function sameContents(a,b){
+ if(!b||a.name!==b.name||a.size!==b.size)return false
+ const block=65536
+ for(let offset=0;offset<a.size;offset+=block){
+  const [left,right]=await Promise.all([a,b].map(async f=>new Uint8Array(await f.slice(offset,offset+block).arrayBuffer())))
+  if(left.some((byte,i)=>byte!==right[i]))return false
+ }
+ return true
+}
+async function attach(target,k,file){
+ if(!file)return
+ if(!file.size)return toast('This file is empty. Choose another.')
+ if(!file.name.includes('.')||!formats.includes(extension(file)))return toast('Unsupported file type. Choose PDF, Word, ODT, RTF, TXT or Markdown.')
+ const submitted=target.submissions?.at(-1)?.files[k]
+ const previous=target.files[k]
+ if(submitted){
+  try{
+   if(await sameContents(file,submitted))file=submitted
+  }catch{return toast('Could not read this file. Choose it again.')}
+  if(target!==current()||target.files[k]!==previous)return toast('Selection changed. Attach the file again.')
+ }
+ const action=target.files[k]?'replaced':'attached'
+ remember()
+ target.files[k]=file
+ target.history.push('14 Dec · '+labels[k]+' '+action)
+ done(labels[k]+' '+action)
+}
+function fileAction(action,r){
+ const [verb,key]=action.split('-')
+ if(!Object.hasOwn(labels,key))return false
+ const target=key==='cv'?profile:r
+ const file=target.files[key]
+ if(verb==='attach'){
+  const input=document.createElement('input')
+  input.type='file'
+  input.accept=formats.map(x=>'.'+x).join(',')
+  input.onchange=()=>attach(target,key,input.files[0])
+  input.click()
+ }else if(verb==='remove'){
+  modal('Remove '+labels[key].toLowerCase()+'?',copy(file.name+' will be detached from '+(target.name||'your profile')+'. Your original file stays on this device.'),'Remove file',()=>{
+   remember()
+   delete target.files[key]
+   target.history.push('14 Dec · '+labels[key]+' removed')
+   done(labels[key]+' removed')
+  })
+ }else if(verb==='download'){
+  const a=document.createElement('a')
+  a.download=file.name
+  a.href=URL.createObjectURL(file)
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ }else if(verb==='read')readLocal(file)
+ else return false
+ return true
+}
+document.addEventListener('dragover',e=>{
+ e.preventDefault()
+ const slot=e.target.closest('[data-slot]')
+ document.querySelectorAll('.dropping').forEach(el=>el.classList.remove('dropping'))
+ if(slot)slot.classList.add('dropping')
+})
+document.addEventListener('dragleave',e=>e.target.closest('[data-slot]')?.classList.remove('dropping'))
+document.addEventListener('drop',e=>{
+ e.preventDefault()
+ const area=e.target.closest('[data-slot]')
+ if(!area)return
+ area.classList.remove('dropping')
+ if(e.dataTransfer.files.length!==1)return toast('Drop one file at a time.')
+ const key=area.dataset.slot
+ attach(key==='cv'?profile:current(),key,e.dataTransfer.files[0])
+})
+function sampleFiles(count,company){
+ const files={}
+ if(count>=1)files.resume=new File(['# Alex River\n\n## Experience\n\n**Fern Works** · Platform Engineer\n\n- Reduced deployment time from 22 to 8 minutes.\n- Developed safer release checks for product teams.'],company+' resume.md',{type:'text/markdown'})
+ if(count===2)files.cover=new File(['Dear hiring team at '+company+',\n\nAt Fern Works I helped teams release software faster while keeping rollout checks in place.\n\nAlex River'],company+' cover letter.md',{type:'text/markdown'})
+ return files
+}
+// Prototype reader. Escape source text before adding a small set of formatting tags.
+function inline(text){
+ const tokens=/(`[^`]+`|!?\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|\b_[^_]+_\b)/g
+ return text.split(tokens).map((t,i)=>{
+  if(i%2===0)return esc(t)
+  const link=t.match(/^(!?)\[([^\]]+)\]\(([^)]+)\)$/)
+  if(link){
+   const [,image,name,url]=link
+   if(image||!/^https?:\/\//i.test(url))return esc(name)
+   return '<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(name)+'</a>'
+  }
+  const tag=t.startsWith('`')?'code':t.startsWith('~~')?'del':/^(__|\*\*)/.test(t)?'strong':'em'
+  const n=['strong','del'].includes(tag)?2:1
+  return '<'+tag+'>'+esc(t.slice(n,-n))+'</'+tag+'>'
+ }).join('')
+}
+function markdown(source){
+ const lines=source.replace(/\r\n?/g,'\n').replace(/^---\n[\s\S]*?\n---(?:\n|$)/,'').split('\n')
+ let html='',list=''
+ const close=()=>{if(list)html+='</'+list+'>';list=''}
+ const cells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim())
+ const tr=(line,t)=>'<tr>'+cells(line).map(c=>'<'+t+'>'+inline(c)+'</'+t+'>').join('')+'</tr>'
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i].trim()
+  const item=line.match(/^([-*+]|\d+[.)])\s+(.+)/)
+  if(item){
+   const kind=/^\d/.test(item[1])?'ol':'ul'
+   if(list!==kind){close();list=kind;html+='<'+kind+'>'}
+   html+='<li>'+inline(item[2].replace(/^\[ \] /,'☐ ').replace(/^\[x\] /i,'☑ '))+'</li>'
+   continue
+  }
+  close()
+  if(!line)continue
+  const heading=line.match(/^(#{1,6})\s+(.+)$/)
+  if(heading){
+   const tag='h'+Math.min(6,heading[1].length+1)
+   html+='<'+tag+'>'+inline(heading[2])+'</'+tag+'>'
+  }else if(line.startsWith('```')||line.startsWith('~~~')){
+   const code=[]
+   while(++i<lines.length&&!lines[i].trim().startsWith(line.slice(0,3)))code.push(lines[i])
+   html+='<pre><code>'+esc(code.join('\n'))+'</code></pre>'
+  }else if(line.includes('|')&&lines[i+1]?.includes('|')&&cells(lines[i+1]).every(c=>/^:?-{3,}:?$/.test(c))){
+   html+='<div class=tablewrap><table><thead>'+tr(line,'th')+'</thead><tbody>'
+   i++
+   while(lines[i+1]?.includes('|'))html+=tr(lines[++i],'td')
+   html+='</tbody></table></div>'
+  }else if(/^(-{3,}|\*{3,})$/.test(line))html+='<hr>'
+  else if(line.startsWith('>'))html+='<blockquote>'+inline(line.slice(1).trim())+'</blockquote>'
+  else html+='<p>'+inline(line)+'</p>'
+ }
+ close()
+ return '<div class=md>'+html+'</div>'
+}
+function showReader(name,source,plain=false){
+ modal(esc(name),plain?copy(source):markdown(source))
+ D.scrollTop=0
+}
+async function readLocal(file){
+ try{showReader(file.name,await file.text(),extension(file)==='txt')}
+ catch{toast('Could not read this file. Choose it again.')}
+}
+function browseMarkdown(){
+ const input=document.createElement('input')
+ input.type='file';input.accept='.md,.markdown'
+ input.onchange=()=>{
+  const file=input.files[0]
+  if(file&&/\.(md|markdown)$/i.test(file.name))readLocal(file)
+  else toast('Choose a Markdown file.')
+ }
+ input.click()
+}
+const profilePages={
+ 'master-profile.md':'# Alex River\n\n## Experience\n\n**Platform Engineer · Fern Works**\n\n- Cut Go deployment time from 22 minutes to eight.\n- Introduced automatic rollout checks.',
+ 'projects.md':'# Projects\n\n## Release pipeline\n\nPaired with service owners to standardise deployment checks.',
+ 'phrasing-bank.md':'# Phrasing bank\n\n- Parallelised builds\n- Simplified rollback procedures',
+ 'writing-preferences.md':'# Writing preferences\n\nUse **Australian English**. Describe the result before the method.'
+}
+function pages(r){
+ return {
+ 'jd.md':r.fullJD||r.jd,
+ 'fit.md':r.reason,
+ 'gaps.md':r.fullGap||r.gap,
+ 'notes.md':r.notes.map(([date,text])=>'## '+date+'\n\n'+text).join('\n\n'),
+ 'prep.md':r.prep,'follow-up.md':r.followUp,'answers.md':r.answers
+ }
+}
+function pageLinks(files){
+ return Object.entries(files).filter(([,text])=>text).map(([name])=>btn('pageFile:'+name,esc(name)+'<span>→</span>','option')).join('')||'<small>No Markdown files yet.</small>'
+}
+let data=sample.map(([name,title,track,status,fit,n,when],id)=>({id,name,title,track,status,fit,files:sampleFiles(n,name),when,notes:[],history:[status],filtered:id===17,sent:id>=11&&id<=15,response:id===13||id===14}))
+Object.assign(data[0],{location:'Melbourne',terms:'Hybrid · Permanent',salary:'A$155–175k + super',person:'Mira Vale',role:'Engineering manager',history:['8 Dec · Lead','11 Dec · Draft'],notes:[['11 Dec','Ask Mira how the on-call rotation works across time zones.']],
+jd:'Northline needs a platform engineer to make Go deployments safer for 12 product teams and give each team a clearer view of its services in production.',
+reason:'At Fern Works, I cut deploy time from 22 to 8 minutes. Lead with the rollout checks that made those faster releases safe.',
+gap:'Multi-region failover. Ask how much of the recovery plan this role would own.',
+prep:'## Interview questions\n\n- How would you roll out a Go service safely?\n- How would you recover from a failed deployment?\n\n## Ask Mira\n\nHow is on-call shared across time zones?',
+answers:'## What did you improve at Fern Works?\n\nI reduced deployment time from **22 minutes to eight** while retaining release checks.',
+followUp:'Hi Mira,\n\nThanks for speaking with me about the platform team. I would be happy to share more detail on the rollout work at Fern Works.\n\nAlex'})
+data[0].fullJD=data[0].jd+'\n\n## Your first six months\n\n- Replace bespoke release scripts with a shared **Go pipeline**.\n- Define useful alerts and rollback criteria with service owners.\n- Run a multi-region failover exercise and document recovery.\n\n## Working together\n\nWe meet twice a week in Melbourne. Our on-call rotation spans several time zones. The platform team reports to Mira Vale, engineering manager.'
+data[0].fullGap='## Multi-region failover\n\nThe role calls for experience running a recovery exercise. Your profile covers automated rollbacks, but does not mention cross-region recovery.\n\n### Ask at interview\n\n> How much of the recovery plan would this role own?\n\n### Related experience\n\n- Automated deployment checks at **Fern Works**\n- Reduced deployment time from 22 to 8 minutes'
+const screens=['Leads','Drafts','Pipeline','Stats','Profile','Settings'], pipeline=['Applied','Interviewing','Offer','Rejected','Withdrawn']
+const tabs=['Overview','JD','Fit','Notes','Activity','Gaps']
+let screen=-1,track='All Tracks',sort='Soonest',view='Today',tab=0,id,expanded=false,shown=[],prior,timer,days=7,owner='Alex River',email='Email verified'
+const views=[['Leads','Dismissed','Filtered'],['Drafts','Deadlines'],['Pipeline','Applied','Interviewing','Offer','Closed','Follow-up due']]
+const inView=(v,r)=>({Today:today(r),'Closing soon':unsentRole(r)&&soon(r),Appointments:!unsentRole(r)&&soon(r),'All applications':true,Leads:r.status==='Lead',Drafts:r.status==='Draft',Pipeline:pipeline.includes(r.status),Dismissed:r.status==='Dismissed'&&!r.filtered,Filtered:r.filtered,Deadlines:['Lead','Draft'].includes(r.status)&&r.when!=='—',Closed:['Rejected','Withdrawn'].includes(r.status),'Follow-up due':r.when==='Follow-up due'}[v]??r.status===v)
+const current=()=>data.find(r=>r.id===id)
+const A=$('article'),Q=$('#q'),D=$('dialog')
+$('#glass').innerHTML=icon('search')
+</script>
+<script>
+// Use UTC arithmetic so a date remains the same local calendar day in every browser.
+const stamp=n=>new Date(Date.UTC(2026,11,14+n))
+const format=(n,options)=>stamp(n).toLocaleDateString('en-AU',{...options,timeZone:'UTC'})
+const short=n=>stamp(n).getUTCDate()+' '+'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[stamp(n).getUTCMonth()]
+const unsentRole=r=>r&&['Lead','Draft'].includes(r.status)
+function parseDate(value,step=true){
+ const m=/^(\d{1,2}) ([A-Za-z]{3})(?: (\d{4}))?(?: · (\S.*))?$/.exec(value.trim())
+ if(!m||(!step&&m[4]))return null
+ const month='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].toLowerCase())
+ const year=Number(m[3]||stamp(0).getUTCFullYear())
+ const date=new Date(Date.UTC(year,month,+m[1]))
+ if(year<1000||month<0||date.getUTCDate()!==+m[1])return null
+ const n=(date-stamp(0))/86400000
+ return {n,text:short(n)+(year===2026?'':' '+year)+(m[4]?' · '+m[4]:'')}
+}
+const relativeDay=n=>n===0?'Today':n===1?'Tomorrow':n<0?-n+' day'+(n===-1?'':'s')+' ago':'In '+n+' days'
+function hint(input,step){
+ const el=document.createElement('small')
+ el.className='dateHint';el.id=input.id+'hint'+input.name;el.setAttribute('aria-live','polite')
+ input.after(el);input.setAttribute('aria-describedby',el.id)
+ input.oninput=()=>{
+  const d=parseDate(input.value,step)
+  el.textContent=d?short(d.n)+' '+stamp(d.n).getUTCFullYear()+' · '+relativeDay(d.n):'Use 16 Dec 2026'+(step?' · Call':'')+'. Short dates use 2026.'
+  input.removeAttribute('aria-invalid')
+  input.form.querySelector('.error').textContent=''
+ }
+ input.oninput()
+}
+const agendaIndex=r=>r&&(unsentRole(r)||pipeline.includes(r.status))?parseDate(r.when)?.n??null:null
+const booked=r=>pipeline.includes(r.status)&&agendaIndex(r)!==null
+const events=n=>data.filter(r=>agendaIndex(r)===n)
+function agenda(n){
+ const selected=current()
+ const items=events(n)
+ const timing=r=>unsentRole(r)?'Closes':r.when.split(' · ')[1]||'Next step'
+ const line=r=>btn('jump'+r.id,'<span class=grow><strong>'+esc(r.name)+'</strong><small>'+esc(r.title)+'</small></span><span class=appointment>'+esc(timing(r))+'<small>'+r.status+' · '+r.track+'</small></span>'+icon('move'),'option'+(selected===r?' currentRole':''))
+ modal(format(n,{weekday:'long',day:'numeric',month:'long'}),'<div class=agenda><div class=caption>All Tracks · '+stamp(n).getUTCFullYear()+'</div>'+(items.length?items.map(line).join(''):'<p class=copy>No deadlines or next steps.</p>')+'</div>')
+}
+</script>
+<script>
+const TODAY=-1, SEARCH=-2
+screens[TODAY]='Today'
+screens[SEARCH]='All applications'
+views[TODAY]=['Today','Closing soon','Appointments','Follow-up due']
+views[SEARCH]=['All applications','Leads','Drafts','Pipeline','Dismissed','Filtered']
+const saved=new Map()
+let back, nextId
+const samples={
+ 6:['Melbourne','Hybrid','A$140–160k','Help an energy team make its cloud infrastructure more reliable. Own incident response and improve release tooling.','The migration work at Fern Works maps well to this team’s release pipeline.'],
+ 7:['Sydney','Remote','A$130–150k','Design public APIs and maintain the developer portal.','The platform background is useful for this API team.'],
+ 8:['Melbourne','Hybrid','A$135–155k','Build mapping services for Australian transport networks.','Strong service experience. Check the geospatial requirements.'],
+ 9:['Brisbane','Remote','A$150–170k','Improve developer tooling across eight product teams.',''],
+ 10:['Melbourne','On site','A$120–135k','Maintain production services for a small logistics team.','Less scope for platform work.']
+}
+for(const [key,[location,terms,salary,jd,reason]] of Object.entries(samples))Object.assign(data[key],{location,terms,salary,jd,reason})
+for(const [key,person,role] of [[11,'Alex Dale','Recruiter'],[12,'Jo Ellis','Talent partner'],[13,'Sam Lake','Engineering lead'],[14,'Rae Bell','Hiring manager']]){
+ const r=data[key]
+ Object.assign(r,{person,role,history:['12 Nov · Applied',...(key===13?['27 Nov · Interviewing']:key===14?['24 Nov · Interviewing','30 Nov · Offer']:[])]})
+}
+data[15].closeReason=data[15].when;data[15].when='—'
+for(const r of data.slice(11,15)){
+ r.submissions=[{date:'12 Nov 2026',files:{...r.files}}]
+ r.history.splice(1,0,'12 Nov · Submitted files · '+Object.values(r.files).map(f=>f.name).join(', '))
+}
+const dueNow=r=>r.when==='Follow-up due'&&['Applied','Interviewing'].includes(r.status)
+const expired=r=>unsentRole(r)&&agendaIndex(r)<0
+const soon=r=>!expired(r)&&agendaIndex(r)!==null&&agendaIndex(r)<7
+const today=r=>dueNow(r)||soon(r)||expired(r)
+function snapshot(){
+ return {screen,view,track,sort,id,tab,expanded,q:Q.value,left:$('#rows').scrollTop,right:A.scrollTop}
+}
+function restore(state){
+ ;({screen,view,track,sort,id,tab,expanded}=state)
+ Q.value=state.q
+ render()
+ $('#rows').scrollTop=state.left
+ A.scrollTop=state.right
+}
+function navigate(to){
+ if(to===TODAY&&$('#expired'))$('#expired').open=false
+ if(to===SEARCH&&screen===SEARCH){Q.focus();Q.select();return}
+ if(to!==TODAY&&to===screen&&!back)return
+ const from=snapshot()
+ if(screen!==SEARCH&&!back)saved.set(screen,from)
+ back=to===SEARCH?{...from,previous:back}:null
+ const previous=to===TODAY?null:saved.get(to)
+ restore(previous||{screen:to,view:screens[to],track:'All Tracks',sort:to===TODAY?'Soonest':'Saved order',tab:0,id:undefined,expanded:false,q:'',left:0,right:0})
+ if(to===SEARCH)Q.focus()
+ else $('header [aria-pressed=true]')?.focus({preventScroll:true})
+}
+function followRecord(r){
+ const from=snapshot()
+ const pos=shown.findIndex(x=>x.id===r.id)
+ const next=shown[pos+1]||shown[pos-1]
+ if(screen!==SEARCH&&!back)saved.set(screen,from)
+ back={...from,id:pos<0?from.id:next?.id,tab:0,expanded:false,right:0,previous:back}
+ locate(r)
+ tab=0;expanded=false;sort='Saved order'
+ render();A.scrollTop=0
+}
+function topbar(){
+ const section=(i,action)=>btn(action,screens[i]+(i<3?'<sup>'+data.filter(r=>inView(screens[i],r)&&(i!==TODAY||!expired(r))).length+'</sup>':''),'','aria-pressed="'+(i===screen)+'"')
+ $('header').innerHTML='<div class=brand>'+icon('logo')+'Rolecall</div><nav>'+section(TODAY,'today')+[0,1,2,3,4].map(i=>section(i,'page'+i)).join('')+'</nav><time class=mono>Mon 14 Dec 2026</time>'+btn('searchAll',icon('search')+'Search all','','aria-pressed="'+(screen===SEARCH)+'"')+(prior?btn('undo','Undo','link'):'')+btn('page5',icon('settings'),'','aria-pressed="'+(screen===5)+'" aria-label="Settings" title="Settings"')
+ Q.placeholder=screen===SEARCH?'Company, role or person':'Filter by company or title'
+ Q.setAttribute('aria-label',Q.placeholder)
+}
+function task(r){
+ if(dueNow(r))return 'Follow up'
+ if(unsentRole(r))return (agendaIndex(r)<0?'Closed ':'Closes ')+r.when
+ if(inView('Closed',r))return 'Appointment · '+r.when
+ return (r.status==='Interviewing'?'Interview':r.when.endsWith(' · Decide')?'Decision':'Next step')+' · '+r.when.replace(' · Decide','')
+}
+function latestUpdate(r){
+ const latest=r.history.at(-1)
+ if(!latest.includes(' · Submitted files · ')||!r.submissions?.length)return latest
+ const count=Object.keys(r.submissions.at(-1).files).length
+ return latest.split(' · ')[0]+' · '+count+(count===1?' file':' files')+' submitted'
+}
+function row(r){
+ let tag=esc(r.status),detail=esc(r.when),extra=''
+ if(screen===TODAY){
+  tag=esc(r.status);detail=''
+  extra='<span class=task>'+esc(task(r))+'</span>'
+ }else if(screen===0){
+  tag=esc(r.fit)+(r.fit==='—'?'':' fit')
+  extra='<small class=extra>'+esc([r.location,r.terms,r.salary].filter(Boolean).join(' · '))+'</small>'
+ }else if(screen===1){
+  tag=meter(r)
+  extra='<small class=extra>'+(missing(r).length?'Attach '+missing(r).map(k=>labels[k].toLowerCase()).join(' and '):'Ready to send')+'</small>'
+ }else if(screen===2){
+  extra='<small class=extra>'+esc([r.person,latestUpdate(r)].filter(Boolean).join(' · '))+'</small>'
+ }
+ return btn('select'+r.id,'<strong>'+esc(r.name)+(edits.has(r.id)?' · Editing':'')+'</strong><b class=small>'+tag+'</b><span class=title>'+esc(r.title)+'</span><span class=mono>'+detail+'</span>'+extra,'row','aria-current="'+(id===r.id)+'" title="'+esc(r.title+' · '+r.track)+'"')
+}
+function primaryAction(r){
+ const primary=(a,t)=>btn(a,t,'primary wide')
+ if(r.status==='Lead')return tab===1||tab===2?primary('start','Start draft →'):primary('review','Review opportunity →')
+ if(r.status==='Draft')return missing(r).length?'':primary('applied','I’ve applied')
+ if(dueNow(r))return primary('follow','Record follow-up')
+ if(r.status==='Interviewing')return primary('prep','Prepare for interview →')
+ if(r.status==='Applied'||r.status==='Offer')return primary('timing',r.when==='—'?'Add next step':'Edit next step')
+ return primary('move',r.status==='Dismissed'?'Restore lead':'Change status')
+}
+// Inline drafts belong to the record, even when a filter hides it.
+const edits=new Map()
+function inlineEdit(r,person){
+ const origin=document.activeElement
+ const trigger=person?(origin.matches('.link')?'#people .link':'#people [aria-label]'):origin.matches('.primary')?'#timing .primary':'#timing [aria-label]'
+ const restoreFocus=()=>{if(id===r.id)($(trigger)||$('#people [aria-label]'))?.focus()}
+
+ const timing=unsentRole(r)?'Closing date':r.status==='Dismissed'?'Reason':'Next step'
+ const form=document.createElement('form')
+ form.id='inline'
+ const value=person?r.person:r.when==='—'||dueNow(r)?'':r.when
+ form.innerHTML='<label>'+(person?'Person':timing)+'<input id=inlineValue value="'+esc(value)+'" placeholder="'+(person?'Name':unsentRole(r)?'16 Dec':timing==='Reason'?'Optional':'18 Dec · Call')+'"></label>'+
+ (person?field('role','Role',r.role):'')+'<small class=error role=alert></small><div class=flex>'+btn('cancelInline','Cancel')+'<button class=primary>Save</button></div>'
+ $(person?'#people':'#timing').replaceChildren(form)
+ form.restoreFocus=restoreFocus
+ edits.set(r.id,{form,section:form.parentElement.id})
+ form.addEventListener('focusin',e=>{if(e.target.matches('input'))form.lastInput=e.target})
+ if(!person&&timing!=='Reason')hint($('#inlineValue'),!unsentRole(r))
+ $('#inlineValue').focus()
+ form.onsubmit=e=>{
+  e.preventDefault()
+  r=current()
+  const v=$('#inlineValue').value.trim()
+  const dated=!person&&timing!=='Reason'
+  const d=dated&&parseDate(v,!unsentRole(r))
+  if(dated&&v&&!d){
+   form.querySelector('.error').textContent='Enter a valid date.'
+   $('#inlineValue').setAttribute('aria-invalid','true');$('#inlineValue').focus()
+   return
+  }
+  remember()
+  edits.delete(r.id)
+  if(person){r.person=v;r.role=form.elements.role.value.trim()}
+  else r.when=d?.text||v||'—'
+  r.history.push('14 Dec · '+(person?'Person':timing)+' updated')
+  const open=$('#markdown').open
+  if(!inView(view,r))followRecord(r)
+  done('Changes saved')
+  if(id===r.id)$('#markdown').open=open
+  restoreFocus()
+ }
+}
+function applyStatus(r,status,o={}){
+ remember()
+ const sent=pipeline.includes(status)
+ if(booked(r)){
+  const before=r.when
+  if(o.plan==='clear')r.when='—'
+  if(o.plan==='reschedule')r.when=o.newDate
+  r.history.push('14 Dec · Appointment '+({keep:'kept',clear:'cleared',reschedule:'rescheduled'})[o.plan]+' · '+before+(o.plan==='reschedule'?' → '+r.when:''))
+ }else if(sent)r.when='—'
+ else if(status==='Dismissed')r.when='Manual'
+ else if(r.status==='Dismissed')r.when='—'
+ r.closeReason=o.reason||''
+ if(status==='Applied'){
+  const files={}
+  if(o.sentResume)files.resume=r.files.resume
+  if(o.sentCover)files.cover=r.files.cover
+  ;(r.submissions??=[]).push({date:'14 Dec 2026',files})
+  r.history.push('14 Dec · Submitted files · '+(Object.values(files).map(f=>f.name).join(', ')||'No files recorded'))
+ }
+ Object.assign(r,{sent:r.sent||sent,status,filtered:false,response:r.response||['Offer','Interviewing'].includes(status)})
+ r.history.push('14 Dec · '+r.status)
+ if(!inView(view,r)||status==='Applied'||status==='Draft')followRecord(r)
+ const outcome={keep:'Kept '+r.when,reschedule:'Rescheduled to '+r.when,clear:'Appointment cleared'}
+ done('Moved to '+r.status+(o.plan?' · '+outcome[o.plan]:''))
+}
+function contextual(a,r){
+ switch(a){
+ case 'today':navigate(TODAY);break
+ case 'searchAll':navigate(SEARCH);break
+ case 'return':{const dest=back;if(dest.screen===TODAY)navigate(TODAY);else{back=dest.previous||null;restore(dest)};break}
+ case 'continue':tab=0;select(nextId);$('#toast').replaceChildren();break
+ case 'timing':case 'person':
+ if($('#inline')){$('#inlineValue').focus();toast('Save or cancel the current edit first.');break}
+ inlineEdit(r,a==='person');break
+ case 'cancelInline':{
+  edits.delete(r.id)
+  const restore=$('#inline').restoreFocus,open=$('#markdown').open
+  list();$('#markdown').open=open;restore();break
+ }
+ case 'review':dispatch('tab1');break
+ case 'start':applyStatus(r,'Draft');break
+ case 'applied':move(r,true);break
+ case 'prep':modal('Prepare for '+esc(r.name),copy([r.when,r.person,r.role].filter(Boolean).join(' · '))+sub('Talking points')+copy(r.reason||'Bring a concrete example from Fern Works. Explain what you changed, how you measured it and what you would do differently.')+sub('Questions')+markdown(r.notes[0]?.[1]||'What does success in the first three months look like?')+btn('prepNote','Add interview note','primary wide'));break
+ case 'prepNote':D.close();dispatch('note');break
+ default:return false
+ }
+ return true
+}
+const dateRank=r=>dueNow(r)?-Infinity:agendaIndex(r)??Infinity
+function render(){
+topbar()
+$('aside').hidden=expanded||screen>2
+$('aside').style.display=$('aside').hidden?'none':''
+if(screen>2)return other()
+$('.daytitle').innerHTML=screen===TODAY?'<h2>Monday, 14 Dec</h2><small>Follow-ups due and the next seven days</small>':screen===SEARCH?'<h2>Search all</h2>':''
+$('#sel').innerHTML=menu('view','View',views[screen],view)+menu('track','Track',['All Tracks','Platform','SWE'],track)+menu('sort','Sort',['Saved order','Soonest','Company','Best fit','Most ready'],sort)
+list()
+}
+function list(){
+shown=data.filter(r=>inView(view,r)&&(track==='All Tracks'||r.track===track)&&(r.name+' '+r.title+(screen===SEARCH?' '+(r.person||''):'')).toLowerCase().includes(Q.value.trim().toLowerCase()))
+let fit=['Strong','Good','Marginal','Poor','—']
+shown.sort((a,b)=>({'Soonest':dateRank(a)-dateRank(b),'Company':a.name.localeCompare(b.name),'Best fit':fit.indexOf(a.fit)-fit.indexOf(b.fit),'Most ready':readiness(b)-readiness(a)}[sort]||0))
+const past=view==='Today'?shown.filter(expired):[]
+if(past.length)shown=shown.filter(r=>!expired(r))
+const activePast=past.includes(current())
+if(!activePast&&!shown.includes(current()))id=shown[0]?.id
+const reveal=activePast||$('#expired')?.open||Q.value.trim()
+const group=past.length?'<details id=expired '+(reveal?'open':'')+'><summary>Expired deadlines · '+past.length+'</summary>'+past.map(row).join('')+'</details>':''
+$('#rows').innerHTML=shown.map(row).join('')+group
+$('#asideEnd').innerHTML='<span>'+shown.length+(past.length?' active · '+past.length+' expired':shown.length===1?' application':' applications')+'</span>'+(screen===1?'<span class="flex muted">'+shown.filter(r=>!missing(r).length).length+' ready</span>':btn('clear','Clear filters','link'))
+$('#rows [aria-current=true]')?.scrollIntoView({block:'nearest'})
+read()
+}
+const sub=(label,action='')=>'<div class="space sub"><h2>'+label+'</h2>'+action+'</div>'
+const copy=s=>'<div class=copy>'+esc(s)+'</div>'
+function workingFiles(r){
+ const files=slot(r,'resume')+(!r.only||r.files.cover?slot(r,'cover'):'')+
+  (r.only?'<small>Resume only · Cover letter not required</small>':'')+
+  (r.status==='Draft'?primaryAction(r):'')
+ const submitted=r.submissions?.at(-1).files
+ const same=submitted&&Object.keys(submitted).length&&['resume','cover'].every(k=>r.files[k]===submitted[k])
+ if(same)return '<details id=working><summary>Working files <small>Same as submitted</small></summary>'+files+'</details>'
+ return '<div class=space><h3>'+(submitted?'Working files':'Documents')+'</h3>'+meter(r)+'</div>'+files
+}
+function read(){
+const r=current()
+const origin=back?'<div class=back>'+btn('return','← Back to '+screens[back.screen],'link')+'</div>':''
+if(!r&&$('#expired')){
+ A.innerHTML='<div class=page><h2>No upcoming tasks</h2><p>Open Expired deadlines to review past closing dates.</p></div>';return
+}
+if(!r&&screen===TODAY&&view==='Today'&&!Q.value&&track==='All Tracks'){
+ A.innerHTML='<div class=page><h2>You’re up to date</h2><p>No follow-ups, deadlines or appointments in the next seven days.</p>'+btn('page0','Browse leads →','link')+'</div>';return
+}
+if(!r){A.innerHTML=origin+'<div class=page><h2>No matching applications</h2><p>Try another company, title or Track.</p>'+btn('clear','Clear filters','link')+'</div>';return}
+const due=dueNow(r)
+const unsent=['Lead','Draft'].includes(r.status)
+const timing=expired(r)?'Deadline passed':unsent?'Closing date':r.status==='Dismissed'?'Reason':inView('Closed',r)?'Appointment':due?'Follow-up due':'Next step'
+const n=agendaIndex(r)
+const relative=relativeDay(n)
+const deadline=n===null?'<h2>'+(due?'Applied 12 Nov':esc(r.when))+'</h2>':btn('date'+n,'<span>'+esc(r.when)+'</span><small>'+relative+'</small>'+icon('move'),'deadline','aria-haspopup="dialog" title="See all events on this day"')
+const fitText=(r.fit==='—'?'Awaiting assessment':r.fit+' fit')
+let notes=(tab===0?r.notes.slice(0,1):r.notes).map(([d,t])=>'<small class=mono>'+esc(d)+'</small><div class=note>'+markdown(t)+'</div>').join('<hr>')||'<p class=muted>No notes yet.</p>'
+let body=[
+markdown(r.jd||'No job description recorded.')+sub(fitText,btn('tab2','Read fit →','link small'))+markdown(r.reason||'No reasoning recorded.')+(r.gap?'<div style="margin-top:.9rem">'+markdown('**Gap** · '+r.gap)+'</div>':'')+sub('Latest note',btn('note','＋ Note','link small'))+notes,
+markdown(pages(r)['jd.md']||'No job description recorded.'),
+'<h2>'+fitText+'</h2><br>'+markdown(r.reason||'No reasoning recorded.')+sub('Gaps',btn('tab5','Read gaps →','link'))+markdown(r.gap||'No gaps recorded.')+sub('Profile evidence')+copy(r.id===0?'Fern Works · 14 minutes saved per deployment. Check the rollout details before sending.':'No evidence linked.'),
+btn('note','＋ Add note','outline')+'<br><br>'+notes,
+r.history.toReversed().map(t=>'<div class=option>'+esc(t)+'</div>').join(''),
+markdown(pages(r)['gaps.md']||'No gaps recorded.')
+][tab]
+if(tab===0&&pipeline.includes(r.status)){
+ const summary=due?'Follow up with '+(r.person||'the hiring team')+'. Record the follow-up after you’ve made contact.':
+ inView('Closed',r)?'Closed · '+(r.closeReason||'No reason recorded'):r.when==='—'?'No next step booked.':task(r)
+ body=copy(summary)+sub('Recent activity',btn('tab4','Full history →','link small'))+
+  r.history.toReversed().slice(0,3).map(t=>'<div class=option>'+esc(t)+'</div>').join('')+
+  sub('Latest note',btn('note','＋ Note','link small'))+notes
+}
+A.innerHTML=`<div class=spread>
+<div class=lede><section>${origin}<div class=caps><i class=dot></i>${r.status} <span class=muted>/</span> ${r.track}</div>
+<h1>${esc(r.name)}</h1><h2>${esc(r.title)}</h2>
+<div class="facts muted">${esc([r.location,r.terms,r.salary].filter(Boolean).join(' · '))}</div></section>
+<div class="flex actions">${btn('edit',icon('edit')+'Edit')}${btn('move','Move '+icon('move'),'outline')}${btn('expand',icon(expanded?'collapse':'expand'),'','aria-label="Toggle focus" title="Toggle focus"')}</div></div>
+<section><nav class=tabs>${[0,1,2,5,3,4].map(i=>btn('tab'+i,tabs[i]+(i===3&&r.notes.length?'<sup>'+r.notes.length+'</sup>':''),'','aria-pressed="'+(i===tab)+'"')).join('')}</nav>${body}</section>
+<section class=rail>
+<div id=timing><div class=space><h3>${timing}</h3>${btn('timing',icon('edit'),'small','aria-label="Edit timing"')}</div>
+${deadline}
+${r.when==='—'&&['Applied','Interviewing'].includes(r.status)?'<small>Follow-up due '+short(days)+'</small>':''}
+${r.status!=='Draft'?primaryAction(r):''}</div>
+${archive(r)}
+<div id=documents>${workingFiles(r)}
+<details id=markdown><summary>Markdown files</summary>${pageLinks(pages(r))}${btn('readLocal','Read a local .md file','link small')}</details>
+</div>
+<div id=people><div class=space><h3>People</h3>${btn('person',icon('edit'),'small','aria-label="Edit person"')}</div>
+${r.person?'<div style="margin-top:.5rem">'+esc(r.person)+'</div><small>'+esc(r.role)+'</small>':btn('person','＋ Add person','link')}</div>
+</section></div>`
+const draft=edits.get(id)
+if(draft)$('#'+draft.section).replaceChildren(draft.form)
+if(r.submissions)$('#submitted').insertAdjacentHTML('beforeend','<small>Local preview · Files clear on reload.</small>')
+else $('#documents').insertAdjacentHTML('beforeend','<small>Local preview · Files clear on reload.</small>')
+}
+const field=(key,l,v='',kind='text')=>'<label>'+l+'<input name="'+key+'" value="'+esc(v)+'" type="'+kind+'"></label>'
+const choose=(key,l,a,v)=>'<label>'+l+'<select name="'+key+'">'+opt(a,v)+'</select></label>'
+function other(){
+let body=''
+if(screen===3){
+const set=data.filter(r=>track==='All Tracks'||r.track===track)
+const count=f=>set.filter(f).length
+const sent=count(r=>r.sent),responded=count(r=>r.response)
+const metrics=[['Lead',set.length],['Draft',count(r=>r.sent||r.status==='Draft'||r.history.some(t=>t.endsWith('Draft')))],['Applied',sent],['Interviewing',responded],['Offer',count(r=>r.id===14||r.history.some(t=>t.endsWith('Offer')))]]
+let due=set.filter(r=>dueNow(r)||booked(r)).sort((a,b)=>dateRank(a)-dateRank(b))
+body=`<div class="space"><h1>Stats</h1>${menu('track','Track',['All Tracks','Platform','SWE'],track)}</div>
+<div class=sub><h2>Ever reached each Status</h2></div>
+<div class=funnel>${metrics.map(([s,n])=>'<b>'+s+'</b><div class=stripe>'+set.map((r,i)=>'<i class="'+(i>=n?'off':'')+'"></i>').join('')+'</div><h2>'+n+'</h2>').join('')}</div>
+${sub('Response rate · November', '<h2 class=accent>'+Math.round(100*count(r=>[13,14].includes(r.id))/count(r=>r.id>=11&&r.id<=15))+'%</h2>')}
+${copy(count(r=>[13,14].includes(r.id))+' of '+count(r=>r.id>=11&&r.id<=15)+' eligible applications reached Interviewing or Offer.')}
+<small>Sent in November · excludes the most recent 7 days</small>
+${sub('Now')}<p>${pipeline.map(s=>s+' '+count(r=>r.status===s)).join('　·　')}</p>
+${due.map(r=>btn('jump'+r.id,esc(r.name)+(inView('Closed',r)?' · Appointment kept':'')+'<span class=mono>'+esc(r.when)+'</span>','option')).join('')}
+${sub('Insights')}<p>Recorded gap · Multi-region failover (${count(r=>r.gap?.startsWith('Multi-region'))})</p>
+${sub('Close reasons')}${set.filter(r=>inView('Closed',r)).map(r=>esc(r.name)+' · '+esc(r.closeReason||'No reason recorded')).join('<br>')}`
+}else if(screen===4){
+body='<h1>Profile</h1>'+sub('Contact',btn('contact','Edit','outline'))+copy(owner+' · '+email)+sub('Profile')+markdown(profilePages['master-profile.md'])+sub('CV')+slot(profile,'cv')+sub('Markdown files')+pageLinks(profilePages)+btn('readLocal','Read a local .md file','link')
+
+}else{
+body='<h1>Settings</h1>'+sub('Appearance')+'<div class=flex>'+btn('theme',document.documentElement.classList.contains('dark')?'Light theme':'Dark theme','outline')+btn('size',document.documentElement.classList.contains('large')?'Standard text':'Larger text','outline')+'</div>'+sub('Follow-up period',btn('days',days+' days · Edit','outline'))+sub('Workspace')+['Location','Editor','Downloads folder','Tracks and Search rules','Sources'].map(t=>btn('external',t+'<span>↗</span>','option')).join('')+'<p class=muted>Preview only. Changes last until reload.</p>'
+}
+A.innerHTML='<div class=page>'+body+'</div>'
+}
+function toast(s){
+clearTimeout(timer)
+$('#toast').innerHTML=esc(s)
+const next=shown[shown.findIndex(r=>r.id===id)+1]||shown.find(r=>r.id!==id)
+if(next&&screen<3&&/^(Note saved|Changes saved)/.test(s)){
+ nextId=next.id
+ $('#toast').innerHTML+=btn('continue','Next · '+esc(next.name)+' →')
+}
+timer=setTimeout(()=>$('#toast').innerHTML='',4500)
+}
+function remember(){prior={profile:structuredClone(profile),data:structuredClone(data),screen,view,id,track,sort,tab,days,owner,email,expanded,back,q:Q.value}}
+function done(s){D.close();render();toast(s);if(screen<3)A.focus({preventScroll:true})}
+function undo(){
+if(!prior)return
+Object.assign(profile,prior.profile)
+Q.value=prior.q
+;({data,screen,view,id,track,sort,tab,days,owner,email,expanded,back}=prior)
+prior=null
+done('Undone')
+}
+function modal(label,body,submit,fn){
+D.innerHTML='<form><div class="space head"><h2 id="modal-label">'+label+'</h2>'+btn('cancel','✕','','aria-label="Close"')+'</div>'+body+'<div id=err role=alert class=error></div>'+(submit?'<div class=end>'+btn('cancel','Cancel')+'<button class=primary>'+submit+'</button></div>':'')+'</form>'
+D.querySelector('form').onsubmit=e=>{
+e.preventDefault()
+let obj=Object.fromEntries(new FormData(e.target))
+for(let k in obj)obj[k]=obj[k].trim()
+let error=fn?.(obj)
+if(error)$('#err').textContent=error
+}
+D.showModal()
+D.querySelector('input,textarea')?.focus()
+}
+function locate(r){
+screen=inView('Leads',r)||r.status==='Dismissed'?0:r.status==='Draft'?1:2
+view=r.filtered?'Filtered':r.status==='Dismissed'?'Dismissed':screens[screen]
+track='All Tracks';Q.value='';id=r.id
+}
+function edit(add){
+let r=add?{}:current()
+const reason=r.status==='Dismissed'
+modal(add?'Add a Lead':'Edit application',
+'<div class=stack>'+field('name','Company',r.name)+field('title','Role title',r.title)+'<div class=fieldset>'+
+choose('track','Track',['Platform','SWE'],r.track)+choose('fit','Fit',['—','Strong','Good','Marginal','Poor'],r.fit)+field('when',reason?'Reason':pipeline.includes(r.status)?'Next step or reminder':'Closing date · e.g. 16 Dec',r.when==='—'||dueNow(r)?'':r.when)+(inView('Closed',r)?field('closeReason','Close reason',r.closeReason):'')+field('location','Location',r.location)+field('terms','Work arrangement',r.terms)+field('salary','Salary',r.salary)+field('person','Person',r.person)+field('role','Person’s role',r.role)+'</div><label><input type=checkbox name=only '+(r.only?'checked':'')+'>Resume only</label></div>',add?'Add Lead':'Save changes',o=>{
+if(!o.name||!o.title)return 'Enter both company and role title.'
+if(data.some(x=>x!==r&&(x.name+x.title).toLowerCase()===(o.name+o.title).toLowerCase())&&!o.override){
+$('#err').before(Object.assign(document.createElement('div'),{innerHTML:'<label><input type=checkbox name=override>This is a different role</label>'}))
+return 'Likely duplicate. Check the saved application first.'
+}
+if(!reason&&o.when){
+ const d=parseDate(o.when,pipeline.includes(r.status))
+ if(!d){D.querySelector('[name=when]').focus();return 'Enter a valid date.'}
+ o.when=d.text
+}else if(dueNow(r))o.when=r.when
+remember()
+if(add){Object.assign(r,{id:data.length,status:'Lead',files:{},notes:[],history:['14 Dec · Lead']});data.unshift(r)}
+Object.assign(r,o,{only:!!o.only,when:o.when||'—'})
+if(add||!inView(view,r)||track!=='All Tracks'&&track!==r.track)followRecord(r)
+done(add?'Lead added':'Changes saved')
+})
+if(!reason)hint(D.querySelector('[name=when]'),pipeline.includes(r.status))
+}
+function submission(r){
+ const missingFiles=missing(r)
+ return '<p>Record this only after you’ve applied yourself. Nothing will be sent by Rolecall.</p>'+
+ (missingFiles.length?'<p class=warning>Missing '+missingFiles.map(k=>labels[k].toLowerCase()).join(' and ')+'. Only selected files will be recorded.</p>':'')+
+ (Object.keys(r.files).length?'<fieldset><legend>Which files did you send?</legend>'+
+ ['resume','cover'].filter(k=>r.files[k]).map(k=>'<label class=pick><input type=checkbox checked name="'+(k==='resume'?'sentResume':'sentCover')+'">'+esc(r.files[k].name)+'</label>').join('')+'</fieldset>':'')
+}
+function archive(r){
+ if(!r.submissions?.length)return ''
+ return '<div id=submitted><h3>Submitted files</h3>'+r.submissions.map(({date,files},i)=>{
+  const items=Object.entries(files).map(([key,file])=>{
+   const action='archive:'+i+':'+key+':'
+   return '<div class=file><div class=space><strong>'+labels[key]+'</strong><div class=flex>'+
+    (readable(file)?btn(action+'read','Read','link small'):'')+btn(action+'download','Download','link small')+'</div></div><div class=filename>'+esc(file.name)+'</div></div>'
+  }).join('')
+  return '<small>'+date+' · Read only</small>'+(items||'<p>No files recorded</p>')
+ }).reverse().join('')+'</div>'
+}
+function move(r,direct=false){
+ const choices=({Lead:['Draft','Dismissed'],Draft:['Applied','Lead','Dismissed'],Dismissed:['Lead'],Applied:['Interviewing','Offer','Rejected','Withdrawn'],Interviewing:['Offer','Rejected','Withdrawn'],Offer:['Withdrawn','Rejected'],Rejected:['Applied'],Withdrawn:['Applied']})[r.status]
+ const options=direct?'<input type=hidden name=status value=Applied>':'<p class=muted>Currently '+r.status+'</p>'+choices.map((s,i)=>'<label class="option flex"><span><input type=radio name=status value="'+s+'" '+(!i?'checked':'')+'>'+s+'</span><span>→</span></label>').join('')
+ const decision=booked(r)?'<fieldset><legend>Appointment · '+esc(r.when)+'</legend><div class="flex wrap">'+['Keep','Reschedule','Clear'].map(v=>'<label class=pick><input type=radio name=plan value='+v.toLowerCase()+'>'+v+'</label>').join('')+'</div><div id=reschedule hidden>'+field('newDate','New date and details',r.when)+'</div></fieldset>':''
+ modal((direct?'Record application · ':'Move ')+esc(r.name),options+'<div id=explain></div>'+decision,'Move application',o=>{
+  if(booked(r)){
+   if(!o.plan){D.querySelector('[name=plan]').focus();return 'Choose Keep, Reschedule or Clear.'}
+   if(o.plan==='reschedule'){
+    const date=parseDate(o.newDate)
+    if(!date||date.text===r.when){D.querySelector('[name=newDate]').focus();return 'Enter a different valid date or time.'}
+    o.newDate=date.text
+   }
+  }
+  applyStatus(r,o.status,o)
+ })
+ const explain=()=>{
+  const s=D.querySelector('[name=status]:checked,[type=hidden][name=status]').value
+  D.querySelector('.primary').textContent=s==='Applied'?'Mark as applied':'Move to '+s
+  $('#explain').innerHTML=s==='Applied'?submission(r):['Rejected','Withdrawn'].includes(s)?'<br>'+field('reason','Close reason · optional'):''
+  $('#err').textContent=''
+ }
+ D.querySelectorAll('[name=status]').forEach(el=>el.onchange=()=>{
+  explain()
+  for(const choice of D.querySelectorAll('[name=plan]'))choice.checked=false
+  if($('#reschedule'))$('#reschedule').hidden=true
+ });explain()
+ if(booked(r)){
+  const input=D.querySelector('[name=newDate]')
+  hint(input,true)
+  D.querySelectorAll('[name=plan]').forEach(el=>el.onchange=()=>{
+   $('#err').textContent=''
+   $('#reschedule').hidden=el.value!=='reschedule'
+   if(!$('#reschedule').hidden){input.focus();input.select()}
+  })
+ }
+ if(direct)D.querySelector('[type=checkbox],.primary').focus()
+}
+function select(i){
+if(i==null)return
+id=i;list();A.scrollTop=0
+}
+function dispatch(a,keyboard=false){
+let r=current()
+if(a!=='continue')$('#toast').replaceChildren()
+if(a==='cancel')return D.close()
+if($('#inline')&&['edit','move','start','applied','follow'].includes(a)){
+ $('#inlineValue').focus()
+ return toast('Save or cancel the current edit first.')
+}
+
+if(a.startsWith('date'))return agenda(+a.slice(4))
+if(a.startsWith('archive:')){
+ const [,i,k,verb]=a.split(':')
+ return fileAction(verb+'-'+k,r.submissions[i])
+}
+if(fileAction(a,r))return
+if(a==='readLocal')return browseMarkdown()
+if(a.startsWith('pageFile:')){
+ const name=a.slice(9)
+ return showReader(name,screen===4?profilePages[name]:pages(r)[name])
+}
+if(contextual(a,r))return
+if(a.startsWith('page'))return navigate(+a.at(-1))
+if(a.startsWith('tab')&&!r)return
+if(a.startsWith('tab')){
+ const opened=[...A.querySelectorAll('details[open]')].map(el=>el.id)
+ tab=+a.at(-1);read()
+ for(const key of opened)if(key&&document.getElementById(key))document.getElementById(key).open=true
+ $('.tabs [aria-pressed=true]').focus({preventScroll:true});return}
+if(a.startsWith('select')){select(+a.slice(6))
+ const action=$('#inlineValue')||$('.rail .primary')||$('.rail [data-do^="attach-"]')
+ if(keyboard&&action)action.focus()
+ else A.focus({preventScroll:true})
+ return}
+if(a.startsWith('jump')){D.close();followRecord(data.find(x=>x.id===+a.slice(4)));return}
+switch(a){
+case 'clear':track='All Tracks';Q.value='';view=screens[screen];render();Q.focus();break
+case 'expand':{
+ const input=$('#inline')?.lastInput
+ expanded=!expanded
+ $('aside').hidden=expanded
+ $('aside').style.display=expanded?'none':''
+ const toggle=$('[data-do=expand]')
+ toggle.innerHTML=icon(expanded?'collapse':'expand')
+ toggle.setAttribute('aria-pressed',expanded)
+ ;(input||toggle).focus()
+ break
+}
+case 'theme':document.documentElement.classList.toggle('dark');render();break
+case 'size':document.documentElement.classList.toggle('large');render();break
+case 'add':edit(true);break
+case 'edit':if(r)edit(false);break
+case 'move':if(r)move(r);break
+case 'note':if(r)modal('Add note','<label>'+esc(r.name)+'<textarea rows=6 name=note placeholder="Research, questions or next conversation"></textarea></label>','Save note',o=>{
+if(!o.note)return 'Write a note before saving.'
+remember();r.notes.unshift(['14 Dec',o.note]);r.history.push('14 Dec · Note added');tab=3;done('Note saved')
+});break
+case 'follow':{
+ const next=shown.find(x=>x!==r&&dueNow(x))
+ remember();r.when='—';r.history.push('14 Dec · Followed up')
+ done(r.name+' · Follow-up recorded'+(screen===TODAY&&!data.some(dueNow)?' · All follow-ups recorded':''))
+ if(next&&next.id!==id){nextId=next.id;$('#toast').innerHTML+=btn('continue','Next · '+esc(next.name)+' →')}
+ break
+}
+case 'undo':undo();break
+case 'contact':modal('Contact','<div class=stack>'+field('name','Name',owner)+field('email','New email · optional',email==='Email verified'?'':email,'email')+'</div>','Save',o=>{if(!o.name)return 'Enter a name.';remember();owner=o.name;email=o.email||email;done('Contact saved')});break
+case 'days':modal('Follow-up period',field('days','Days',days,'number')+'<br><small>The sample reminders use a fixed seven-day period.</small>','Save',o=>{if(+o.days<1)return 'Enter a positive number.';remember();days=+o.days;done('Period saved · sample dates unchanged')});break
+case 'external':modal('Preview only',copy('This action needs the local Workspace. This setting is unavailable in the prototype.'));break
+}
+}
+document.onclick=e=>{let b=e.target.closest('button[data-do]');if(b)dispatch(b.dataset.do,e.detail===0)}
+Q.oninput=()=>{$('#toast').replaceChildren();list();A.scrollTop=0}
+document.onchange=e=>{
+if(D.open)return
+$('#toast').replaceChildren()
+switch(e.target.id){
+case 'track':track=e.target.value;break
+case 'sort':sort=e.target.value;break
+case 'view':view=e.target.value;sort=view==='Deadlines'?'Soonest':'Saved order';break
+default:return
+}
+render();$('#'+e.target.id).focus()
+}
+render()
+</script></html>

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Rolecall · Component reference</title>
+<link rel=stylesheet href="../tokens.css"><link rel=stylesheet href="../primitives.css">
+<style>
+body{height:auto;display:block}
+header{position:sticky;top:0;background:var(--paper);z-index:2;flex-wrap:wrap;height:auto;min-height:var(--head);padding-block:.5rem}
+header a{color:var(--link);margin-left:auto}
+.specimen{margin:auto;max-width:86rem;padding:1.6rem var(--pad) 4rem}
+.intro{display:flex;justify-content:space-between;align-items:baseline;gap:2rem;margin-bottom:1.4rem}
+h1{font-size:var(--company)}
+.grid{display:grid;grid-template-columns:minmax(17rem, .8fr) minmax(22rem,1.2fr) minmax(15rem,.7fr);gap:var(--pad)}
+.grid>section{border-top:var(--divider) solid}
+h2{font-style:italic;margin:.75rem 0 1rem}
+h3{margin:1.15rem 0 .6rem}
+p{margin:.65rem 0;max-width:64ch}
+nav{flex-wrap:wrap}
+#list{background:var(--index)}
+#list .row{grid-template-columns:minmax(0,1fr) auto;padding:.85rem}
+#list .title{width:100%;grid-column:1/-1}
+#list .row small{grid-column:1/-1;color:var(--blue)}
+#list [aria-current=true] small{color:inherit}
+.demoHover{background:var(--hover);color:var(--blue)}
+.demoFocus{outline:var(--ring) solid var(--focus);outline-offset:-2px}
+.demoActive{background:var(--selection);color:var(--on-selection);translate:0 1px}
+.notice{background:var(--feedback);color:var(--paper);padding:.75rem}
+.swatches{display:flex;gap:.5rem;flex-wrap:wrap}
+.swatches span{display:flex;gap:.4rem;align-items:center}
+.swatches i{width:1.1rem;height:1.1rem;background:var(--sample);border:1px solid var(--gray)}
+#hint{position:relative}
+#hint span{display:none;position:absolute;bottom:100%;background:var(--ink);color:var(--paper);padding:.5rem;right:0;width:13rem;font-weight:400}
+#hint:is(:hover,:focus-visible) span{display:block}
+@media(max-width:72rem){.grid{grid-template-columns:1fr 1fr}.grid section:last-child{grid-column:1/-1}}
+@media(max-width:50rem){.grid{display:block}.grid section{margin-bottom:2rem}.intro{display:block}}
+</style>
+<header><div class=brand>Rolecall</div><a href="../states.html">State reference</a><a href="../approved/index.html">Open prototype →</a><button id=theme aria-pressed=false>Dark theme</button><button id=size aria-pressed=false>Larger text</button></header>
+<main class=specimen style="display:block">
+<div class=intro><h1>Component reference</h1><small>Approved · Simulated records and actions</small></div>
+<div class=grid>
+<section>
+<h2>Work queue</h2>
+<nav class=tabs aria-label="Work example" id=work><button aria-pressed=true>Today <sup>2</sup></button><button aria-pressed=false>Drafts</button></nav>
+<div class="search flex"><label for=q>Filter</label><input type=search id=q placeholder="Company or title"></div>
+<div id=sel class=space><select aria-label=Track id=track><option>All Tracks</option><option>Platform</option><option>SWE</option></select><select aria-label=Order id=sort><option>Soonest</option><option>Company</option></select></div>
+<div id=list></div>
+<p class=muted>Choose a row to move the notch. Filter by Track or type a name with no matches.</p>
+<h3>Application tabs</h3>
+<nav class=tabs aria-label="Reading example" id=reading><button aria-pressed=true>Overview</button><button aria-pressed=false>Fit</button><button aria-pressed=false>Activity</button></nav>
+<div class=md id=content></div>
+</section>
+<section>
+<h2>Actions and editing</h2>
+<div class="flex wrap"><button class=primary id=open>Move application</button><button class=outline id=reset>Reset</button><button class=link id=hint>Help<span role=tooltip>Tab to a control, then press Enter or Space.</span></button></div>
+<h3>Button states</h3>
+<div class="flex wrap"><button class=outline>Default</button><button class=demoHover>Hover</button><button class=demoFocus>Focus</button><button class=demoActive>Pressed</button><button disabled>Disabled</button></div>
+<p class=muted>State samples only. Try keyboard focus on the controls above.</p>
+<h3>Next step</h3>
+<form id=dateForm><label>Appointment<input aria-describedby=dateHelp id=date value="31 Feb" aria-invalid=true></label>
+<div id=dateHelp class=error role=alert>Enter a valid date, for example 15 Dec.</div>
+<div class=end><button type=button id=example>Use 15 Dec</button><button class=primary>Save</button></div></form>
+<h3>Feedback</h3>
+<div role=status class=notice id=notice>Arc &amp; Vale · Follow-up recorded</div>
+<p aria-busy=true>Reading job description…</p><small>Loading sample only. No file is opened.</small>
+</section>
+<section>
+<h2>Documents</h2>
+<div class=space><strong>Attachments</strong><span class="meter mono" aria-label="1 of 2 files attached"><i class=filled></i><i></i><b>1/2</b></span></div>
+<div class=file><strong>Resume</strong><div class=filename>Northline_platform_engineering_resume_December_2026.pdf</div></div>
+<div class=file><div class=space><strong>Cover letter</strong><button class="outline small" id=attach>＋ Attach</button></div><small id=fileName>Simulated attachment</small></div>
+<h3>Submitted files</h3><small>12 Nov 2026 · Read only</small>
+<div class=file>Arc &amp; Vale resume.md</div>
+<details><summary>Working files</summary><p>Same as submitted</p></details>
+<h3>Ever reached</h3>
+<div class=stripe aria-hidden=true><i></i><i></i><i class=off></i><i class=off></i><i class=off></i></div>
+<p>Interviewing · 2 of 5</p>
+<h3>Functional colour</h3><div class=swatches></div>
+</section></div>
+</main>
+<dialog aria-labelledby=title><form method=dialog><div class="space head"><h2 id=title>Move Relay House</h2><button value=cancel aria-label=Close>✕</button></div>
+<p>Interviewing → Offer</p><fieldset><legend>Appointment · 15 Dec · 10am</legend>
+<div class="flex wrap"><label class=pick><input type=radio name=plan value=Kept>Keep</label><label class=pick><input type=radio name=plan value=Rescheduled>Reschedule</label><label class=pick><input type=radio name=plan value=Cleared>Clear</label></div></fieldset>
+<div id=when hidden><label>New date<input type=date value="2026-12-16"></label></div><p role=alert class=error></p>
+<div class=end><button value=cancel>Cancel</button><button class=primary value=move>Move to Offer</button></div></form></dialog>
+<script>
+const $=s=>document.querySelector(s)
+for(const [key,cls] of [['theme','dark'],['size','large']])$('#'+key).onclick=e=>e.currentTarget.setAttribute('aria-pressed',document.documentElement.classList.toggle(cls))
+const rows=[['Arc & Vale','Applied','Infrastructure Engineer','Follow up','Platform'],['Saltbush','Applied','Backend Engineer','Follow up','SWE'],['Northline','Draft','Senior Platform Engineer','Closes 16 Dec','Platform'],['Fieldwork','Draft','Software Engineer, Payments','Closes 21 Dec','SWE']]
+let selected=0,drafts=false,tab=0
+function render(){
+ const matches=rows.map((r,i)=>i).filter(i=>drafts===(i>=2)&&(!$('#track').selectedIndex||rows[i][4]===$('#track').value)&&[rows[i][0],rows[i][2]].join(' ').toLowerCase().includes($('#q').value.toLowerCase()))
+ if($('#sort').selectedIndex)matches.sort((a,b)=>rows[a][0].localeCompare(rows[b][0]))
+ if(!matches.includes(selected))selected=matches[0]
+ $('#list').innerHTML=matches.map(i=>'<button class=row data-i="'+i+'" aria-current="'+(selected===i)+'"><strong>'+rows[i][0]+'</strong><b class=small>'+rows[i][1]+'</b><span class=title>'+rows[i][2]+'</span><small>'+rows[i][3]+'</small></button>').join('')||'<p>No matching applications</p>'
+ $('#content').textContent=selected==null?'Clear the filter to see a record.':[rows[selected][2],'Check experience against the role requirements.',rows[selected][1]+' · '+rows[selected][0]][tab]
+}
+$('#list').onclick=e=>{const b=e.target.closest('button');if(b){selected=+b.dataset.i;render();$('#list [aria-current=true]').focus()}}
+for(const key of ['work','reading'])$('#'+key).onclick=e=>{
+ const button=e.target.closest('button');if(!button)return
+ const group=[...e.currentTarget.children];group.forEach(b=>b.setAttribute('aria-pressed',b===button))
+ if(key==='work')drafts=!!group.indexOf(button);else tab=group.indexOf(button)
+ render()
+}
+for(const sel of ['#q','#track','#sort'])$(sel).oninput=render
+render()
+const notify=s=>$('#notice').textContent=s
+$('#reset').onclick=()=>location.reload()
+$('#example').onclick=()=>{$('#date').value='15 Dec';$('#date').focus();$('#date').oninput()}
+$('#date').oninput=()=>{$('#dateHelp').textContent='Use day and short month · 2026';$('#dateHelp').className='muted';$('#date').removeAttribute('aria-invalid')}
+$('#dateForm').onsubmit=e=>{
+ e.preventDefault()
+ const m=/^(\d{1,2}) ([A-Za-z]{3})$/.exec($('#date').value.trim())
+ const month=m?'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].toLowerCase()):-1
+ if(month<0||new Date(Date.UTC(2026,month,+m[1])).getUTCDate()!==+m[1]){
+ $('#date').setAttribute('aria-invalid','true');$('#dateHelp').className='error';$('#dateHelp').textContent='Enter a valid date, for example 15 Dec.';$('#date').focus();return}
+ notify('Next step saved · '+$('#date').value+' 2026')
+}
+const d=$('dialog')
+$('#open').onclick=()=>{d.querySelector('form').reset();$('#when').hidden=true;d.querySelector('.error').textContent='';d.showModal()}
+d.onchange=()=>$('#when').hidden=d.querySelector('form').elements.plan.value!=='Rescheduled'
+d.onsubmit=e=>{
+ if(e.submitter.value==='cancel')return
+ const plan=e.target.elements.plan.value
+ if(!plan||plan==='Rescheduled'&&!$('#when input').value){e.preventDefault();d.querySelector('.error').textContent='Choose an appointment action and date if needed.';return}
+ notify('Relay House · '+plan+' appointment')
+}
+$('#attach').onclick=e=>{
+ const full=$('.meter i:nth-child(2)').classList.toggle('filled')
+ $('.meter b').textContent=full?'2/2':'1/2';$('.meter').setAttribute('aria-label',(full?2:1)+' of 2 files attached')
+ e.target.textContent=full?'Remove':'＋ Attach';$('#fileName').textContent=full?'Northline letter.pdf':'Simulated attachment'
+}
+$('.swatches').innerHTML=['paper','index','ink','blue','acid','red'].map((k,i)=>'<span><i style="--sample:var(--'+k+')"></i>'+['Canvas','Queue','Text','Action','Selection','Error'][i]+'</span>').join('')
+</script></html>
