@@ -6,6 +6,7 @@
 <title>{{.Screen.Name}} - Rolecall</title>
 {{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup. */}}
 <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
+<link rel="icon" href="{{path "/static/icon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{path "/static/app.css"}}">
 {{- block "styles" .}}{{end}}
 <script src="{{path "/static/htmx.min.js"}}" defer></script>

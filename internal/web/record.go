@@ -134,7 +134,7 @@ func timingOf(a store.Application, env core.Env) timing {
 		fact("Closes", a.Closes)
 	case schedule.FollowUpDue(a, env.Now, env.FollowUpDays):
 		on, _ := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays)
-		main("Follow-up due", on.Format(time.DateOnly))
+		main(followUpDue, on.Format(time.DateOnly))
 	case step != nil:
 		main(stepName(a.Status), step.Day())
 		t.Date = join([]string{t.Date, step.Time()})
@@ -144,7 +144,7 @@ func timingOf(a store.Application, env core.Env) timing {
 	default:
 		main(a.Status, changed)
 		if on, ok := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays); ok {
-			fact("Follow-up due", on.Format(time.DateOnly))
+			fact(followUpDue, on.Format(time.DateOnly))
 		}
 	}
 	fact("Applied", applied)

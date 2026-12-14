@@ -46,9 +46,9 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 			row.Detail = pipelineDetail(r, env)
 		}
 	case spec == draftsList:
-		done, total := core.Coverage(r)
-		row.Meter = &meter{Done: done, Total: total, Label: strconv.Itoa(done) + " of " + plural(total, "document", "documents") + " built"}
-		row.Note, row.Detail = missingDocuments(r), closing(r, env)
+		c := core.CoverageOf(r)
+		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " attached"}
+		row.Note, row.Detail = missingDocuments(c), closing(r, env)
 		if v.view == core.ViewDeadlines {
 			row.Note = r.Status + " · " + row.Note
 			if d, ok := schedule.Deadline(r, env.Rules); ok {
@@ -128,20 +128,21 @@ func join(parts []string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " · ")
 }
 
-// missingDocuments says which Documents a Draft still lacks.
-func missingDocuments(a store.Application) string {
+// missingDocuments says which Documents a Draft has no file to send for.
+func missingDocuments(c core.Coverage) string {
 	var missing []string
-	if !a.ResumeBuilt {
-		missing = append(missing, "resume")
-	}
-	if !a.CoverLetterBuilt && !a.ResumeOnly {
-		missing = append(missing, "cover letter")
+	for _, d := range c.Documents {
+		if !d.Covered() {
+			missing = append(missing, documentNames[d.Document])
+		}
 	}
 	if len(missing) == 0 {
-		return "All files built"
+		return "All files attached"
 	}
-	return "Missing " + strings.Join(missing, " and ")
+	return "Attach " + strings.Join(missing, " and ")
 }
+
+var documentNames = map[string]string{store.AttachedResume: "resume", store.AttachedCoverLetter: "cover letter"}
 
 // people is the names of the Application's contacts, or their addresses without one.
 func people(a store.Application) string {
@@ -160,7 +161,8 @@ func people(a store.Application) string {
 func pipelineNote(a store.Application, env core.Env) string {
 	var parts []string
 	if len(a.Contacts) > 0 {
-		parts = append(parts, strings.SplitN(people(a), " · ", 2)[0])
+		first, _, _ := strings.Cut(people(a), " · ")
+		parts = append(parts, first)
 	}
 	if e := schedule.LastChange(a); e != nil {
 		at := day(e.At, env.Now)
@@ -170,7 +172,7 @@ func pipelineNote(a store.Application, env core.Env) string {
 		parts = append(parts, at, e.Status)
 	}
 	if a.Status == store.StatusRejected || a.Status == store.StatusWithdrawn {
-		parts = append(parts, a.CloseReason)
+		parts = append(parts, core.CloseReasonLabel(a.CloseReason))
 	}
 	return join(parts)
 }
@@ -179,7 +181,7 @@ func pipelineNote(a store.Application, env core.Env) string {
 // still to come.
 func pipelineDetail(a store.Application, env core.Env) string {
 	if schedule.FollowUpDue(a, env.Now, env.FollowUpDays) {
-		return "Follow-up due"
+		return followUpDue
 	}
 	if step := upcomingStep(a, env); step != nil {
 		return join([]string{day(step.Day(), env.Now), step.Time(), step.What})

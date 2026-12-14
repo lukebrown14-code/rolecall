@@ -40,6 +40,9 @@ func (e *PathError) Error() string {
 // applicationIDParts is how many parts an id has: a Track and a folder.
 const applicationIDParts = 2
 
+// noAccess is the reason for a path the system will not open.
+const noAccess = "cannot be accessed"
+
 // ResolveApplicationID turns a client's id into an Application folder under jobs/ in the
 // Workspace at root. The id must be exactly "<track>/<folder>", must not be absolute or
 // hold "..", ".", a backslash or an empty part. The folder must not be a symlink that
@@ -72,7 +75,7 @@ func ResolveApplicationID(root, id string) (string, error) {
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
-		return "", &PathError{Problem: PathUnreadable, Path: folder, Reason: "cannot be accessed"}
+		return "", &PathError{Problem: PathUnreadable, Path: folder, Reason: noAccess}
 	}
 	if !info.IsDir() {
 		return "", &PathError{Problem: PathInvalid, Path: folder, Reason: "is not a folder"}
@@ -82,7 +85,7 @@ func ResolveApplicationID(root, id string) (string, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", &PathError{Problem: PathMissing, Path: folder, Reason: "is not an Application (no meta.yml)"}
 		}
-		return "", &PathError{Problem: PathUnreadable, Path: meta, Reason: "cannot be accessed"}
+		return "", &PathError{Problem: PathUnreadable, Path: meta, Reason: noAccess}
 	}
 	if _, err := ResolveWithin(root, meta); err != nil {
 		return "", err
@@ -128,11 +131,11 @@ func resolveUnder(dir, path, outside string) (string, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", &PathError{Problem: PathMissing, Path: path, Reason: "does not exist"}
 		}
-		return "", &PathError{Problem: PathUnreadable, Path: path, Reason: "cannot be accessed"}
+		return "", &PathError{Problem: PathUnreadable, Path: path, Reason: noAccess}
 	}
 	resolvedDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", &PathError{Problem: PathUnreadable, Path: dir, Reason: "cannot be accessed"}
+		return "", &PathError{Problem: PathUnreadable, Path: dir, Reason: noAccess}
 	}
 	rel, err := filepath.Rel(resolvedDir, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

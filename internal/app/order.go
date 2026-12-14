@@ -10,22 +10,6 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// Coverage is how many of the Documents an Application sends are there to attach, of how
-// many it needs: the Resume, and the Cover letter unless it is Resume only. A Document is
-// there when its PDF is built.
-func Coverage(a store.Application) (done, total int) {
-	have := []bool{a.ResumeBuilt, a.CoverLetterBuilt}
-	if a.ResumeOnly {
-		have = have[:1]
-	}
-	for _, there := range have {
-		if there {
-			done++
-		}
-	}
-	return done, len(have)
-}
-
 // nextRank places an Application for SortSoonest: the lower rank first, then the earlier
 // day.
 type nextRank struct {
@@ -116,7 +100,8 @@ func Reorder[T any](items []T, of func(T) store.Application, s Sort, env Env) {
 		case SortCompany:
 			k.company = strings.ToLower(a.CompanyLabel())
 		case SortCoverage:
-			k.done, k.of = Coverage(a)
+			c := CoverageOf(a)
+			k.done, k.of = c.Have, c.Need()
 		}
 		all[i] = keyed{item, k}
 	}

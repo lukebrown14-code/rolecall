@@ -51,13 +51,13 @@ func start(t *testing.T) *run {
 	return startIn(t, fixture)
 }
 
-func startIn(t *testing.T, root string) *run {
+func startIn(t *testing.T, root string, options ...web.Option) *run {
 	t.Helper()
 	workspace, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := web.Listen(workspace)
+	server, err := web.Listen(workspace, options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		for _, other := range screens {
 			// A link may carry what the screen it goes to was left showing.
 			link := regexp.MustCompile(`href="` + r.base + other.path + `(?:\?[^"]*)?"`)
-			if !link.MatchString(page) && !(other == s && current.MatchString(page)) {
+			if !link.MatchString(page) && (other != s || !current.MatchString(page)) {
 				t.Errorf("%s: the nav has no link to %s", s.name, other.name)
 			}
 		}

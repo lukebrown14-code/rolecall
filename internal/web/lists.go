@@ -34,6 +34,9 @@ const (
 	trackPrefix = "t:"
 	// maxSearch is the most of a search that is read, in bytes.
 	maxSearch = 200
+
+	// followUpDue is what a Follow-up that is due is called.
+	followUpDue = string(core.ViewFollowUps)
 )
 
 // viewChoice is one view of a screen's View select. Value is what the address says, "" for
@@ -61,39 +64,41 @@ type listSpec struct {
 
 var (
 	todayList = &listSpec{screen: todayScreen, key: "today", views: []viewChoice{
-		{label: "Today"},
+		{label: todayScreen.Name},
 		{value: "closing", label: "Closing soon", kind: core.TodayClosing},
 		{value: "appointments", label: "Appointments", kind: core.TodayStep},
-		{value: "follow-ups", label: "Follow-up due", kind: core.TodayFollowUp},
+		{value: "follow-ups", label: followUpDue, kind: core.TodayFollowUp},
 	}}
 	leadsList = &listSpec{screen: leadsScreen, key: "leads", list: core.Leads, views: []viewChoice{
-		{label: "Leads", view: core.ViewLeads},
+		{label: leadsScreen.Name, view: core.ViewLeads},
 		{value: "dismissed", label: "Dismissed", view: core.ViewDismissed},
 		{value: "filtered", label: "Filtered", view: core.ViewFiltered},
 	}}
 	draftsList = &listSpec{screen: draftsScreen, key: "drafts", list: core.Drafts, views: []viewChoice{
-		{label: "Drafts", view: core.ViewDrafts},
+		{label: draftsScreen.Name, view: core.ViewDrafts},
 		{value: "deadlines", label: "Deadlines", view: core.ViewDeadlines},
 	}}
 	pipelineList = &listSpec{screen: pipelineScreen, key: "pipeline", list: core.Pipeline, views: []viewChoice{
-		{label: "Pipeline", view: core.ViewAll},
+		{label: pipelineScreen.Name, view: core.ViewAll},
 		{value: "applied", label: "Applied", view: core.ViewApplied},
 		{value: "interviewing", label: "Interviewing", view: core.ViewInterviewing},
 		{value: "offer", label: "Offer", view: core.ViewOffer},
 		{value: "closed", label: "Closed", view: core.ViewClosed},
-		{value: "follow-ups", label: "Follow-up due", view: core.ViewFollowUps},
+		{value: "follow-ups", label: followUpDue, view: core.ViewFollowUps},
 	}}
-	searchList = &listSpec{screen: searchScreen, key: "search", views: []viewChoice{
-		{label: "All applications", group: core.GroupAll},
-		{value: "leads", label: "Leads", group: core.GroupLeads},
-		{value: "drafts", label: "Drafts", group: core.GroupDrafts},
-		{value: "pipeline", label: "Pipeline", group: core.GroupPipeline},
-		{value: "dismissed", label: "Dismissed", group: core.GroupDismissed},
-		{value: "filtered", label: "Filtered", group: core.GroupFiltered},
-	}}
+	searchList = &listSpec{screen: searchScreen, key: "search", views: searchViews()}
 
 	listSpecs = []*listSpec{todayList, leadsList, draftsList, pipelineList, searchList}
 )
+
+// searchViews is every Status, then each of internal/app's groups.
+func searchViews() []viewChoice {
+	out := []viewChoice{{label: "All applications"}}
+	for _, g := range core.Groups() {
+		out = append(out, viewChoice{value: strings.ToLower(string(g)), label: string(g), group: g})
+	}
+	return out
+}
 
 // sorts is the Sort select of one view. The first is the view's own order; Today's is
 // soonest first.
@@ -253,22 +258,14 @@ type entry struct {
 // listing is what a list screen finds for a state.
 type listing struct {
 	rows, expired []entry
-	counts        []int // per view of the screen
+	counts        []int // per view of the screen; Search all has none
 }
 
 // find lists the state's rows and counts every view under the same filters. A count leaves
-// out the rows that cannot be read.
+// out the rows that cannot be read. Search all's View select names its groups only, as the
+// design has it: with a count, the longest is cut off.
 func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v viewChoice) listing {
 	var out listing
-	readable := func(rows []store.Application) int {
-		n := 0
-		for _, a := range rows {
-			if a.Malformed == nil {
-				n++
-			}
-		}
-		return n
-	}
 	switch s {
 	case todayList:
 		var matched []store.Application
@@ -298,9 +295,6 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 	case searchList:
 		for _, a := range x.SearchAll(q, v.group) {
 			out.rows = append(out.rows, entry{app: a})
-		}
-		for _, c := range s.views {
-			out.counts = append(out.counts, readable(x.SearchAll(q, c.group)))
 		}
 	default:
 		q.Screen = s.list
@@ -494,7 +488,11 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		Sort: selectBox{ID: "sort", Name: paramSort, Label: "Sort", Bare: true, Selected: state.sort},
 	}
 	for i, c := range spec.views {
-		h.View.Options = append(h.View.Options, choice{Value: c.value, Label: c.label + " · " + strconv.Itoa(counts[i])})
+		label := c.label
+		if i < len(counts) {
+			label += " · " + strconv.Itoa(counts[i])
+		}
+		h.View.Options = append(h.View.Options, choice{Value: c.value, Label: label})
 	}
 	for _, t := range tracks {
 		h.Track.Options = append(h.Track.Options, choice{Value: trackPrefix + t, Label: core.TrackLabel(t)})
@@ -540,7 +538,7 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 			continue
 		}
 		listed++
-		if done, total := core.Coverage(e.app); done == total {
+		if c := core.CoverageOf(e.app); c.Have == c.Need() {
 			complete++
 		}
 	}
