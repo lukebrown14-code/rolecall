@@ -1,4 +1,5 @@
-// Package watch batches Workspace filesystem changes for the terminal application.
+// Package watch batches Workspace filesystem changes for any application that shows or
+// indexes them, independent of a particular UI.
 package watch
 
 import (
@@ -9,9 +10,8 @@ import (
 	"sync"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/fsnotify/fsnotify"
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch/internal/debounce"
+	"github.com/lukebrown14-code/rolecall/internal/watch/internal/debounce"
 )
 
 // archiveDir is the track-level folder the Watcher never looks into.
@@ -30,13 +30,14 @@ type Changed struct {
 type Watcher struct {
 	jobs    string
 	fs      *fsnotify.Watcher
-	batches chan []string
+	ready   chan []string // folder batches waiting to be handed to the reader
+	batches chan Changed  // batches for the reader; closed when the Watcher stops
 	done    chan struct{}
 	once    sync.Once
 	deb     *debounce.Debouncer
 	mu      sync.Mutex
 	dirs    map[string]bool // directories currently watched
-	written []string        // documents written since the last batch, as DocumentKey paths
+	written []string        // documents written since the last delivered batch, as DocumentKey paths
 }
 
 func Start(jobs string, window time.Duration) (*Watcher, error) {
@@ -44,7 +45,7 @@ func Start(jobs string, window time.Duration) (*Watcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Watcher{jobs: jobs, fs: fsw, batches: make(chan []string, batchBuffer), done: make(chan struct{}), dirs: map[string]bool{}}
+	w := &Watcher{jobs: jobs, fs: fsw, ready: make(chan []string, batchBuffer), batches: make(chan Changed, batchBuffer), done: make(chan struct{}), dirs: map[string]bool{}}
 	w.deb = debounce.New(func(f func()) { time.AfterFunc(window, f) }, w.deliver)
 	if _, err := os.Stat(jobs); err == nil {
 		w.addTree(jobs, false)
@@ -53,9 +54,10 @@ func Start(jobs string, window time.Duration) (*Watcher, error) {
 	return w, nil
 }
 
+// deliver queues one debounced batch of folders for the loop to hand to the reader.
 func (w *Watcher) deliver(folders []string) {
 	select {
-	case w.batches <- folders:
+	case w.ready <- folders:
 	case <-w.done:
 	}
 }
@@ -70,23 +72,12 @@ func (w *Watcher) Close() {
 	})
 }
 
-// next waits for the next batch of changed folders.
-func (w *Watcher) Next() tea.Cmd {
-	return func() tea.Msg {
-		select {
-		case b := <-w.batches:
-			w.mu.Lock()
-			written := w.written
-			w.written = nil
-			w.mu.Unlock()
-			return Changed{b, written}
-		case <-w.done:
-			return nil
-		}
-	}
-}
+// Batches is the channel of change batches, for as long as the Watcher runs: it is
+// closed by Close, so a reader that ranges over it stops with the Watcher.
+func (w *Watcher) Batches() <-chan Changed { return w.batches }
 
 func (w *Watcher) loop() {
+	defer close(w.batches)
 	for {
 		select {
 		case ev, ok := <-w.fs.Events:
@@ -99,9 +90,28 @@ func (w *Watcher) loop() {
 				return
 			}
 			w.rescanAll()
+		case folders := <-w.ready:
+			if !w.forward(folders) {
+				return
+			}
 		case <-w.done:
 			return
 		}
+	}
+}
+
+// forward hands one batch to the reader with the documents written since the last one
+// handed out, and reports false once the Watcher has stopped.
+func (w *Watcher) forward(folders []string) bool {
+	w.mu.Lock()
+	written := w.written
+	w.written = nil
+	w.mu.Unlock()
+	select {
+	case w.batches <- Changed{folders, written}:
+		return true
+	case <-w.done:
+		return false
 	}
 }
 

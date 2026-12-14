@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 // Only the documents' own files count: notes, fit reasoning and stray files do not.
@@ -27,7 +27,7 @@ func TestChipFile(t *testing.T) {
 // folder; a note is not a document.
 func TestWatcherReportsWrittenDocuments(t *testing.T) {
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../../fixtures/workspace")); err != nil {
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
 		t.Fatal(err)
 	}
 	jobs := filepath.Join(root, "jobs")

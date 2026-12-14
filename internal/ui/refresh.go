@@ -5,8 +5,25 @@ import (
 	"sort"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
+
+// watchBatch reads one batch of Workspace changes from the watcher's channel and hands it
+// to Update as a message. The watcher closes the channel when it stops, ending the chain.
+func watchBatch(w *watch.Watcher) tea.Cmd {
+	if w == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		batch, ok := <-w.Batches()
+		if !ok {
+			return nil
+		}
+		return batch
+	}
+}
 
 // refresh rescans the changed folders and keeps the Owner's place: the screen, table
 // and cursor Application stay put, and an open detail view re-renders in place.

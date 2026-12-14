@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/lukebrown14-code/rolecall/internal/ui/watch/internal/debounce"
+	"github.com/lukebrown14-code/rolecall/internal/watch/internal/debounce"
 )
 
 // The debounce window is closed by hand, so these tests involve no clock.

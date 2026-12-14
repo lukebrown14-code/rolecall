@@ -8,7 +8,7 @@ and rendering. Its subpackages do not import it.
 | `settings/` | The Settings screen as a Bubble Tea sub-model: its rows and their provenance, navigation, the group key table, inline editing, validation, its pop-ups and its rendering. It writes nothing: keys return intents (a `Save` of `SetRule`, `SetTracks`, `SetMachine`…, `RenameTrack`, `CheckSource`), and ui applies them. |
 | `forms/` | Form field editing, validation, focus, submission, and discard confirmation. |
 | `theme/` | Colour roles, dark and light palettes, the glyph table (`glyphs.go`: each glyph's meaning, ASCII stand-in and `?` legend row), status styling, Markdown styles, and terminal appearance fallbacks (NO_COLOR, inherit, ASCII, `ROLECALL_PLAIN`). |
-| `watch/` | Filesystem subscriptions, debounce windows, changed folders, document-write classification, and shutdown. |
+| `../watch/` | Filesystem subscriptions, debounce windows, changed folders, document-write classification, and shutdown. It knows nothing of the terminal UI: it delivers change batches over a channel. |
 | `tests/` | Behaviour and rendering tests through the UI's public interface, with rendering goldens in `testdata/`. |
 | `../reporting/` | Pure funnel, response, weekly, and track calculations, independent of terminal UI. |
 | `../schedule/` | Pure rules derived from an Application's dates: Follow-up due and the next-step hold, close dates, posting expiry and Now (Stats → Now and `rolecall now`), independent of terminal UI. |
@@ -33,10 +33,10 @@ listed here one by one (`ls internal/ui` is the inventory):
   completion messages; every process start goes through `internal/process`.
 
 Tests for extracted modules live in their own `tests/` directories. The watcher's
-`internal/ui/watch/internal/debounce/` package lets watcher tests control timing without
+`internal/watch/internal/debounce/` package lets watcher tests control timing without
 exposing debounce to other application packages.
 
-Run all UI checks with `go test ./internal/ui/...`, report tests with
+Run all UI checks with `go test ./internal/ui/... ./internal/watch/...`, report tests with
 `go test ./internal/reporting/...`, and the full suite with `go test ./...`.
 Benchmarks for a frame, a keypress, a watcher batch and a bulk move on generated Workspaces
 of 100, 1000 and 3000 Applications run only on request:
