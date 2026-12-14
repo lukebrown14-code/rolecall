@@ -230,7 +230,7 @@ func (a *app) href(s screen) string {
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
-	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/add.html")
+	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/empty.html", "templates/add.html")
 	for _, spec := range listSpecs {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
@@ -557,56 +557,4 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 		f.Notes = append(f.Notes, plural(complete, "complete set", "complete sets"))
 	}
 	return f
-}
-
-// emptyList says why a list shows nothing and where to go.
-func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.Index, apps []store.Application, q core.Query, found listing) *emptyState {
-	filtered := state.text != "" || state.track != ""
-	if len(apps) == 0 {
-		return &emptyState{Heading: "No applications yet", Text: "Run rolecall in a terminal to add your first role."}
-	}
-	if !filtered {
-		switch {
-		case spec == todayList && len(found.expired) > 0 && v.kind == 0:
-			return &emptyState{Heading: "No upcoming tasks", Text: "Open Expired deadlines to review past closing dates."}
-		case spec == todayList:
-			return &emptyState{Heading: "You’re up to date", Text: "No follow-ups, deadlines or appointments in the next seven days.",
-				Actions: []link{{Label: "Browse leads →", Href: a.href(leadsScreen)}}}
-		}
-	}
-	e := &emptyState{Heading: "No matching applications", Text: "Try another company, title or Track."}
-	if !filtered {
-		e = &emptyState{Heading: "Nothing in " + v.label, Text: "Choose another view."}
-	} else {
-		cleared := state
-		cleared.track, cleared.text, cleared.app, cleared.auto = "", "", "", false
-		e.Actions = append(e.Actions, link{Label: "Clear filters", Href: a.address(spec.screen, cleared)})
-	}
-	if spec == searchList {
-		return e
-	}
-	// Where else the filters find something: another view here, then anywhere at all.
-	if spec.list != "" {
-		q.Screen, q.View = spec.list, v.view
-		for _, m := range x.Elsewhere(q) {
-			if m.Screen != spec.list {
-				continue
-			}
-			for _, c := range spec.views {
-				if c.view == m.View {
-					there := state
-					there.view, there.sort, there.app, there.auto = c.value, "", "", false
-					e.Actions = append(e.Actions, link{Label: strconv.Itoa(m.Count) + " in " + c.label, Href: a.address(spec.screen, there)})
-				}
-			}
-		}
-	}
-	if filtered {
-		search := listState{text: state.text}
-		if spec != todayList {
-			search.from = spec.key
-		}
-		e.Actions = append(e.Actions, link{Label: "Search all applications", Href: a.address(searchScreen, search)})
-	}
-	return e
 }

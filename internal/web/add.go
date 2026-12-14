@@ -104,7 +104,7 @@ type addAnswer struct {
 // addRoutes registers the Add dialog: its form (GET), its fetch (POST) and its create
 // (POST). Templates are embedded, so a failure to parse is a bug.
 func (a *app) addRoutes(r router) {
-	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/add.html")
+	t := a.parse("templates/split.html", "templates/list.html", "templates/record.html", "templates/empty.html", "templates/add.html")
 	submits := &addSubmits{}
 	r.get(addPath, func(w http.ResponseWriter, req *http.Request) {
 		draw(w, t, "add-lead", a.buildAddView(addInput{}, rand.Text(), a.addOrigin(req.Header.Get("HX-Current-URL"))))
