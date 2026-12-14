@@ -16,16 +16,11 @@ import (
 // ErrOutsideWorkspace marks a path that is a link leading out of the Workspace.
 var ErrOutsideWorkspace = errors.New("is a link that leads outside the Workspace")
 
-// ErrLinked marks a path the Build would write to that is a symlink, or is reached
-// through one, wherever it leads.
-var ErrLinked = errors.New("is a symlink, and Rolecall writes only to the Workspace's own files")
-
 const (
 	pdfExt = ".pdf"
 	outDir = "out"
-	// opRead and opWrite are the operations an os.PathError from here names.
-	opRead  = "read"
-	opWrite = "write"
+	// opRead is the operation an os.PathError from here names.
+	opRead = "read"
 )
 
 // ReadBuildFile reads a file a Build is made from, as it is on disk. A missing file, or
@@ -85,7 +80,8 @@ func (s *Store) inside(path string) (string, error) {
 	return resolved, nil
 }
 
-// unlinked refuses a path to write that is a symlink, or is under one in the Workspace.
+// unlinked refuses (ErrLinked) a path to write that is a symlink, or is under one in the
+// Workspace.
 // What does not exist yet is fine: the write makes it.
 func (s *Store) unlinked(path string) error {
 	absolute, err := Absolute(path)

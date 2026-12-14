@@ -154,3 +154,73 @@ func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 		}
 	}
 }
+
+// Whatever fails, a stop between the writes included, fit is the verdict of the fit.md
+// beside it or is not set.
+func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
+	const oldReasoning, newReasoning = "# Fit: Poor\n", "# Fit: Strong\n"
+	for _, was := range []string{"Poor", "Strong", ""} {
+		for step := 1; step <= 4; step++ {
+			for name, fail := range map[string]func(int) bool{"once": func(n int) bool { return n == step }, "from then on": func(n int) bool { return n >= step }} {
+				t.Run(fmt.Sprintf("%q step %d %s", was, step, name), func(t *testing.T) {
+					root, renames := t.TempDir(), 0
+					folder := filepath.Join(root, "jobs/SWE/acme")
+					mkdir(t, folder)
+					meta := "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"
+					if was != "" {
+						meta += "fit: " + was + "\n"
+						writeText(t, filepath.Join(folder, "fit.md"), oldReasoning)
+					}
+					writeText(t, filepath.Join(folder, "meta.yml"), meta+"status_log: []\n")
+					s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, fail})
+					if err != nil {
+						t.Fatal(err)
+					}
+					err = s.ReplaceFit(folder, []byte(newReasoning), "Strong")
+					failed := renames >= step
+					if (err != nil) != failed {
+						t.Fatalf("err = %v after %d writes, failing at %d", err, renames, step)
+					}
+					a, readErr := s.Rescan(folder)
+					if readErr != nil || a == nil || a.Malformed != nil {
+						t.Fatalf("Rescan = %+v, %v", a, readErr)
+					}
+					reasoning, _ := os.ReadFile(filepath.Join(folder, "fit.md"))
+					gives := was
+					if string(reasoning) == newReasoning {
+						gives = "Strong"
+					}
+					if a.Fit != "" && a.Fit != gives {
+						t.Errorf("fit.md = %q beside fit %q", reasoning, a.Fit)
+					}
+					if !failed && (string(reasoning) != newReasoning || a.Fit != "Strong") {
+						t.Errorf("succeeded with fit.md = %q, fit %q", reasoning, a.Fit)
+					}
+					if failed && name == "once" && (string(reasoning) == newReasoning || a.Fit != was) {
+						t.Errorf("one failure was not undone: fit.md = %q, fit %q", reasoning, a.Fit)
+					}
+				})
+			}
+		}
+	}
+}
+
+// A capture is its folder with both files or nothing at all.
+func TestAFailedCaptureLeavesNoFolder(t *testing.T) {
+	for step, file := range []string{"jd.md", "meta.yml"} {
+		t.Run(file, func(t *testing.T) {
+			root, renames := t.TempDir(), 0
+			s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, func(n int) bool { return n == step+1 }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE"}
+			if folder, err := s.Capture(keys, "The ad.", time.Now()); err == nil || folder != "" {
+				t.Fatalf("Capture = %q, %v; want the failure", folder, err)
+			}
+			if left, err := os.ReadDir(filepath.Join(root, "jobs", "SWE")); err != nil || len(left) != 0 {
+				t.Errorf("jobs/SWE holds %v, %v; want nothing", left, err)
+			}
+		})
+	}
+}

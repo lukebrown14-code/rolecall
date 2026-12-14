@@ -171,8 +171,6 @@ func buildError(folder string, err error) error {
 		return errBuildCancelled
 	case errors.Is(err, store.ErrOutsideWorkspace) && errors.As(err, &path):
 		return &Error{Code: Invalid, Path: path.Path, Reason: store.ErrOutsideWorkspace.Error()}
-	case errors.Is(err, store.ErrLinked) && errors.As(err, &path):
-		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrLinked.Error()}
 	case !errors.As(err, &failure):
 		return err
 	case failure.Kind == build.Malformed:

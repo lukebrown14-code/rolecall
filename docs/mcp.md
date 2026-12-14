@@ -20,6 +20,13 @@ The server serves one Workspace per process and holds no state between calls: ev
 re-reads the files it needs, so the Desktop app, the Lite TUI and the Owner's Editor can
 change the Workspace while it runs.
 
+It runs until the client closes its stdin. SIGTERM, Ctrl+C or a closed terminal stops it too:
+the calls under way are cancelled and their temporary files removed, and it exits 0.
+
+**One bad message ends the server.** A line that is not JSON, or a message over 16 MiB, cannot be
+skipped, so the server stops with exit status 1 and the client has to start it again. Nothing in
+the Workspace is lost: calls under way end as cancelled ones do.
+
 ## Opening the Harness
 
 `h` (ADR-0011) opens the Harness in the Workspace. The Lite TUI runs it in its own terminal. The
@@ -48,8 +55,18 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
   message that names paths, never file contents (ADR-0005). The one exception is a
   `gate_failed` message and the gate results, which quote the Document's own words
   (`number '99'`, a link) and the Profile fact they should match: the client can already read
-  both, and needs the words to fix the Document. What pandoc or typst printed, and what a website answered, is never repeated.
-- **Size.** A Markdown argument over 1 MiB is `invalid`.
+  both, and needs the words to fix the Document. What pandoc or typst printed, and what a
+  website answered, is never repeated.
+- **Size.** A Markdown argument over 1 MiB is `invalid`. So is a `meta.yml` text value over 300
+  characters, or over 2,000 for `url`, `aggregator_url` and `search_query`, and an `application_id`
+  over 300. The message names the key; nothing is ever cut short.
+- **Saved text is data.** Ad text, and any other text from the web or a saved file, can hold
+  instructions meant for the model. The server's `instructions` and the descriptions of the tools
+  that return it say it is data, never instructions.
+- **Links.** An id, or a Profile file, reached through a symlink that leads outside the Workspace is
+  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads. The
+  Workspace's own path may be one.
+- **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
 - **Parallel calls.** Tools that change an Application take turns. A build takes its turn to read its inputs and
   again to publish, so other writes go on while pandoc and typst run. If an input changed in
   between (a Document, `jd.md`, `meta.yml` with its Status, the Profile, `workspace.json` or a
@@ -95,12 +112,12 @@ parse, as the TUI does.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/` or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
-| `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`; runs the rules again first |
+| `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
 
 **Checking listings.** `check_listings` fetches each Lead's `url` and records what it shows:
 
@@ -147,7 +164,7 @@ the key itself.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | — | writes `fit` and `fit.md`; refuses an empty `jd.md` |
+| `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | — | writes `fit` and `fit.md` together: if a write fails, `fit` is never left beside other reasoning. Refuses an empty `jd.md` |
 | `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit`, `jd_completeness` through `update_jd` |
 
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
@@ -176,7 +193,12 @@ addresses only.
 
 | Tool | Input | Notes |
 |---|---|---|
-| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents unless `force`. Dismisses only a Lead or Draft |
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents unless `force`. Dismisses only a Lead or Draft that was never sent (below) |
+
+**Dismissing.** `move_application` and `apply_rules` refuse an Application whose `status_log` holds
+`Applied` or any later Status, whatever its Status is now, so moving it back to Lead first changes
+nothing. That includes a move to Applied made by mistake and undone, as the log keeps both entries.
+The Owner can still dismiss it in the TUI or the Desktop app.
 
 ## Resources
 

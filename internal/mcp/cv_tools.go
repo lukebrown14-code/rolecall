@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
-	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -14,7 +13,7 @@ import (
 func cvTools(w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "write_cv", "Write the CV cv/<name>.md, a resume for no Application, from the Profile. "+
-			"Refused when that CV is already there, unless replace is set. build_cv builds it.",
+			"Refused when that CV is already there, unless replace is set. build_cv builds it. At most "+markdownLimit+".",
 			Destructive, w.writeCV),
 	}
 }
@@ -51,7 +50,7 @@ func (w *writer) writeCV(in writeCVInput) (writeCVOutput, error) {
 	if e := ownPath(root, path, 0); e != nil {
 		return out, e
 	}
-	replaced, err := w.store.WriteCV(name, []byte(strings.TrimRight(in.Markdown, "\n")+"\n"), in.Replace)
+	replaced, err := w.store.WriteCV(name, markdownBytes(in.Markdown), in.Replace)
 	var spelling *store.CVSpellingError
 	switch {
 	case errors.Is(err, store.ErrCVExists):

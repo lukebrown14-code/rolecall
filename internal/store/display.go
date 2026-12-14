@@ -7,8 +7,8 @@ import (
 
 // DisplayText is s made safe to draw in a terminal on one line: tab, newline, carriage
 // return and the Unicode line and paragraph separators become a space, and every other
-// control character (C0, DEL and C1, ESC among them) is dropped, as are the bidi controls
-// and zero-width characters that can reorder or hide text. meta.yml strings often come
+// control character (C0, DEL and C1, ESC among them) is dropped, as are the bidi controls,
+// zero-width and tag characters that can reorder or hide text. meta.yml strings often come
 // from scraped job ads, and a quoted scalar can decode "\e" or "\u009b", so nothing read
 // from one reaches the screen raw.
 func DisplayText(s string) string {
@@ -51,16 +51,17 @@ func clean(s string, multiline bool) string {
 }
 
 // unsafeRune is a character that must not reach the terminal as stored: a C0 or C1
-// control, DEL, a Unicode line break, a bidi mark, embedding, override or isolate, or a
+// control, DEL, a Unicode line break, a bidi mark, embedding, override or isolate, a
 // zero-width character other than the joiners that shape emoji and scripts (U+200C ZWNJ
-// and U+200D ZWJ are kept).
+// and U+200D ZWJ are kept), or a tag character (U+E0000-E007F), which spells ASCII no
+// reader sees but a model reads.
 func unsafeRune(r rune) bool {
 	switch {
 	case r < 0x20 || (r >= 0x7f && r <= 0x9f), r == 0x2028 || r == 0x2029:
 		return true
 	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x200e || r == 0x200f || r == 0x061c:
 		return true
-	case r == 0x200b || r == 0x2060 || r == 0xfeff:
+	case r == 0x200b || r == 0x2060 || r == 0xfeff, r >= 0xe0000 && r <= 0xe007f:
 		return true
 	}
 	return false

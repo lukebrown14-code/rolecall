@@ -47,14 +47,8 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it, to keep running
-		stopSignals = append(stopSignals, syscall.SIGHUP) // closing the terminal
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
+	ctx, stop := untilStopped()
 	defer stop()
-	// Once stopping has begun, a second Ctrl+C ends the process at once.
-	context.AfterFunc(ctx, stop)
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
 		return err
 	}
@@ -78,6 +72,19 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		}()
 	}
 	return server.Serve(ctx)
+}
+
+// untilStopped is a context that ends when a signal asks the command to stop, so that it
+// can clear up first.
+func untilStopped() (context.Context, context.CancelFunc) {
+	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it, to keep running
+		stopSignals = append(stopSignals, syscall.SIGHUP) // closing the terminal
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
+	// Once stopping has begun, a second Ctrl+C ends the process at once.
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
 }
 
 func cannotOpen(stderr io.Writer, err error) {

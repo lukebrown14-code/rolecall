@@ -9,12 +9,13 @@ import (
 
 // ProfileFileText reads one file of the Owner's profile/ for a reader: its text passes
 // through DocumentText, so no control or escape sequence reaches the reader. name must be
-// a plain file name; a missing file returns an error satisfying os.ErrNotExist. Read-only.
+// a plain file name; a missing file returns an error satisfying os.ErrNotExist, and a link
+// that leads outside the Workspace is ErrOutsideWorkspace. Read-only.
 func (s *Store) ProfileFileText(name string) (string, error) {
 	if name == "" || name != filepath.Base(name) || name == "." || name == ".." {
 		return "", fmt.Errorf("invalid Profile file name %q", name)
 	}
-	b, err := os.ReadFile(filepath.Join(s.root, "profile", name))
+	b, err := s.ReadBuildFile(filepath.Join(s.root, "profile", name))
 	if err != nil {
 		return "", err
 	}
