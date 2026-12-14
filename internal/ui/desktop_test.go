@@ -3,6 +3,8 @@ package ui
 import (
 	"reflect"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/app"
 )
 
 func TestDesktopCommand(t *testing.T) {
@@ -20,7 +22,8 @@ func TestDesktopCommand(t *testing.T) {
 		{"windows", true, "rundll32.exe", []string{"url.dll,FileProtocolHandler", "/tmp/Owner Resume.pdf"}},
 	} {
 		t.Run(tc.platform+map[bool]string{true: "/reveal", false: "/open"}[tc.reveal], func(t *testing.T) {
-			command, args := desktopCommand(tc.platform, "/tmp/Owner Resume.pdf", tc.reveal)
+			got := app.DesktopCommand(tc.platform, "/tmp/Owner Resume.pdf", tc.reveal)
+			command, args := got.Name, got.Args
 			if command != tc.command || !reflect.DeepEqual(args, tc.args) {
 				t.Fatalf("got %s %q; want %s %q", command, args, tc.command, tc.args)
 			}
@@ -44,7 +47,8 @@ func TestWSLDesktopCommand(t *testing.T) {
 			[]string{"-c", `explorer.exe "$1"; [ $? -le 1 ]`, "rolecall-open", "https://example.com/x"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			command, args := wslDesktopCommand(tc.path, tc.wslview, tc.xdg)
+			got := app.WSLDesktopCommand(tc.path, tc.wslview, tc.xdg)
+			command, args := got.Name, got.Args
 			if command != tc.command || !reflect.DeepEqual(args, tc.args) {
 				t.Fatalf("got %s %q; want %s %q", command, args, tc.command, tc.args)
 			}
