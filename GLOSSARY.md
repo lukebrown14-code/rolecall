@@ -188,7 +188,7 @@ A Document's first step: its file has text. It does not mean a PDF exists; an em
 _Avoid_: done
 
 **Built**:
-A Document's second step: its PDF is in `out/`, drawn as "✓ PDF" beside the Document's name ("✓ Resume ○ PDF"). Every needed Document Built is Ready.
+A Document's second step: its PDF is in `out/`, drawn as "✓ PDF" beside the Document's name ("✓ Resume ○ PDF"). A PDF older than its Document is out of date ("⚠ PDF") and is not Built until built again (SCHEMA.md). Every needed Document Built is Ready.
 
 **Attached file**:
 A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. It is never a Document itself, so it makes nothing Written, Built or Ready. Attach, replace and remove change only the copy.

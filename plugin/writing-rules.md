@@ -155,7 +155,7 @@ employers and every line has to be stood behind.
 ```
 plugin/
   skills/        one folder per skill: capture-job, find-jobs, assess-fit, prepare-documents
-  scripts/       meta.py, manualsweep.py, sync-github.py
+  scripts/       meta.py, sync-github.py
   templates/     brand.typ, resume.typ, cover-letter.typ, fonts/ (Hanken Grotesk)
   styles/au.md   the Australian style guide (the presentation layer)
   writing-rules.md   these general rules
