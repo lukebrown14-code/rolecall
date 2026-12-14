@@ -432,6 +432,11 @@ func (a *app) statsAddHref() string { return a.path("/leads/add") }
 // given none. reporting.Build and schedule.NowFor must read the same number, so the TUI,
 // `rolecall now` and this page never count differently.
 func (a *app) statsFollowUpDays() int {
+	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
+	// at once; the value serve read at start is the fallback when there is no machine.
+	if days := a.liveFollowUpDays(); days > 0 {
+		return days
+	}
 	if a.followUpDays > 0 {
 		return a.followUpDays
 	}

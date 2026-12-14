@@ -27,8 +27,7 @@
 {{- with .Error}}{{template "error-state" .}}
 {{- else}}
 <div class="sub"><h2>{{.Group}}</h2></div>
-{{- with .Placeholder}}<div class="state"><h2>Not built yet</h2><p>{{.}}</p></div>{{end}}
-{{- range .Rows}}{{template "settings-row" .}}{{end}}
+{{- template "settings-rows" .Rows}}
 {{- with .Add}}{{template "settings-add" .}}{{end}}
 {{- end}}
 {{end}}
@@ -66,6 +65,7 @@
 {{define "settings-form"}}
 <form hx-post="{{.Action}}" hx-target="#dialog-body">
 {{template "dialog-head" .Title}}
+{{template "settings-rest-note" .}}
 {{with .Conflict}}<p class="warning" role="alert">{{.}}</p>{{end}}
 <div class="field-grid">
 {{- range .Fields}}{{template "field" .}}{{end}}

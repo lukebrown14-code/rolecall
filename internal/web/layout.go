@@ -37,7 +37,11 @@ type page struct {
 	Undo       *undoAction // under More; nil keeps its place hidden
 	Workspace  string
 	PostToken  string
-	Data       any
+	// RootClass is the theme, text size and density the root element carries, from
+	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
+	// draws the defaults. The server sets it, so no page flashes the wrong theme.
+	RootClass string
+	Data      any
 	// OOB marks a list screen's parts for the out-of-band swap a POST answers with.
 	OOB bool
 
@@ -60,7 +64,8 @@ func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data
 	draw(w, t, "layout.html", page{
 		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
 		Undo: undo, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
-		DueToday: a.dueToday(), hrefs: a.mastheadLinks(s),
+		RootClass: a.rootClass(),
+		DueToday:  a.dueToday(), hrefs: a.mastheadLinks(s),
 	})
 }
 
