@@ -9,18 +9,19 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/process/terminal"
 	"github.com/lukebrown14-code/rolecall/internal/ui/settings"
 )
 
 // ExternalRunner substitutes the suspend/run/resume boundary in tests.
-type ExternalRunner = process.ExternalRunner
+type ExternalRunner = terminal.ExternalRunner
 
 // CapturedResult is a captured run's outcome: what it printed and how it ended.
 type CapturedResult = process.CapturedResult
 
 // CapturedRunner substitutes the background run in tests: it starts a command
 // without suspending the TUI and reports its output through done.
-type CapturedRunner = process.CapturedRunner
+type CapturedRunner = terminal.CapturedRunner
 
 // ResolveEditor follows the Owner's configured editor preference.
 func ResolveEditor(configured string) string { return config.ResolveEditor(configured) }
@@ -42,7 +43,7 @@ type externalFinished struct {
 func (m model) suspend(c app.Command, done tea.ExecCallback) tea.Cmd {
 	runner := m.external
 	if runner == nil {
-		runner = process.Exec
+		runner = terminal.Exec
 	}
 	return runner(c.Cmd(), done)
 }
@@ -74,7 +75,7 @@ func (m model) runCaptured(c app.Command, done func(CapturedResult) tea.Msg) tea
 // runCapturedProcess is the default captured runner: no suspend, stdout, stderr
 // and the exit status kept.
 func runCapturedProcess(c *exec.Cmd, done func(CapturedResult) tea.Msg) tea.Cmd {
-	return process.RunCaptured(c, done)
+	return terminal.RunCaptured(c, done)
 }
 
 // runEditor opens path in the Owner's Editor, at line when line > 0 and the Editor takes one.

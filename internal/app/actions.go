@@ -28,7 +28,7 @@ type Command struct {
 	Dir  string // the start folder; empty means the caller's own
 }
 
-// Cmd is c ready for one of internal/process's runners.
+// Cmd is c ready for a runner of internal/process or internal/process/terminal.
 func (c Command) Cmd() *exec.Cmd {
 	cmd := process.Command(c.Name, c.Args...)
 	cmd.Dir = c.Dir

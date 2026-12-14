@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -50,20 +51,28 @@ func (m model) refresh(folders []string) model {
 	return m.syncDetail()
 }
 
-// syncMove keeps an open Move pop-up true to its Application: closed if it is gone,
-// its options rebuilt if its Status changed on disk.
+// syncMove keeps an open Move pop-up true to the Applications it was opened for: each is
+// taken as the rows now have it, one whose folder is gone is left out, and with none left
+// the pop-up closes. The Statuses offered follow those left, the cursor staying on its
+// Status when that is still one of them.
 func (m *model) syncMove() {
 	mv, ok := m.overlay.(*moveMode)
 	if !ok {
 		return
 	}
-	a, ok := m.application(mv.app.Folder)
-	if !ok {
+	apps := mv.bulk
+	if apps == nil {
+		apps = []store.Application{mv.app}
+	}
+	if apps = m.asNow(apps); len(apps) == 0 {
 		m.overlay = nil
 		return
 	}
-	mv.setApp(a)
-	mv.sel = min(mv.sel, len(mv.options)-1)
+	next := newMove(apps...)
+	if next.sel = slices.Index(next.options, mv.options[mv.sel]); next.sel < 0 {
+		next.sel = min(mv.sel, len(next.options)-1)
+	}
+	m.overlay = next
 }
 
 // rescanPaths is apps brought in line with the changed paths, in one pass however many

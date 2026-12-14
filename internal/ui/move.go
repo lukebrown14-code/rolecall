@@ -14,17 +14,27 @@ import (
 
 var statusLetters = map[string]string{store.StatusLead: "l", store.StatusDraft: "d", store.StatusApplied: "a", store.StatusInterviewing: "i", store.StatusOffer: "o", store.StatusRejected: "r", store.StatusWithdrawn: "w", store.StatusDismissed: "x"}
 
-// newMove is the Move pop-up for one Application.
-func newMove(a store.Application) *moveMode {
-	mv := &moveMode{}
-	mv.setApp(a)
+// newMove is the Move pop-up for apps, which is not empty: one Application's own, or for
+// several rows one naming their count, with the Statuses that suit them together.
+func newMove(apps ...store.Application) *moveMode {
+	mv := &moveMode{app: apps[0]}
+	if len(apps) == 1 {
+		mv.options, mv.likely = app.MoveTargets(apps[0])
+	} else {
+		mv.bulk, mv.options = apps, app.BulkTargets(apps)
+	}
 	return mv
 }
 
-// setApp points the pop-up at a, with the Statuses a can move to.
-func (mv *moveMode) setApp(a store.Application) {
-	mv.app = a
-	mv.options, mv.likely = app.MoveTargets(a)
+// asNow is apps as the rows have them now, leaving out any whose folder is gone.
+func (m model) asNow(apps []store.Application) []store.Application {
+	out := make([]store.Application, 0, len(apps))
+	for _, a := range apps {
+		if now, ok := m.application(a.Folder); ok {
+			out = append(out, now)
+		}
+	}
+	return out
 }
 
 // requestMove moves immediately, except that a non-Ready Application going to Applied

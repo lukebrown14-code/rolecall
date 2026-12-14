@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 )
 
@@ -195,14 +194,9 @@ var listActions = []listAction{
 		listed:  func(m model) bool { return onRow(m) && usable(m) },
 		enabled: onRow,
 		run: func(m *model, _ string) tea.Cmd {
-			switch marked := m.markedHere(); {
-			case len(marked) > 1:
-				// Marked rows move together: the pop-up names the count, and the pick moves them.
-				m.overlay = &moveMode{app: marked[0], options: app.BulkTargets(marked), bulk: marked}
-				return nil
-			case len(marked) == 1:
-				// One marked row moves as a plain m on it would.
-				m.overlay = newMove(marked[0])
+			// Marked rows move together. One marked row moves as a plain m on it would.
+			if marked := m.markedHere(); len(marked) > 0 {
+				m.overlay = newMove(marked...)
 				return nil
 			}
 			a, ok := m.current()

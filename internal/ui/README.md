@@ -31,7 +31,8 @@ listed here one by one (`ls internal/ui` is the inventory):
   reloads, and reports on the feedback line. `config.go` loads and reports config.toml.
 - `profile.go`, `stats.go`, `detail.go`, `form.go`: screens and their forms.
 - `external.go`, `handoff.go`, `build.go`, `fetch.go`, `download.go`, `sourcecheck.go`: external actions and their
-  completion messages; every process start goes through `internal/process`.
+  completion messages; every process start goes through `internal/process`, or
+  `internal/process/terminal` when it runs as a Bubble Tea command.
 
 Tests for extracted modules live in their own `tests/` directories. The watcher's
 `internal/watch/internal/debounce/` package lets watcher tests control timing without
