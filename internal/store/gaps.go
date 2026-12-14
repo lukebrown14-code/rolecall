@@ -58,7 +58,7 @@ func (s *Store) CommonGaps(apps []Application) []GapCount {
 		if a.Malformed != nil || !a.HasFit {
 			continue
 		}
-		b, err := readRegular(filepath.Join(a.Folder, "fit.md"))
+		b, err := readRegular(filepath.Join(a.Folder, fitFile))
 		if err != nil {
 			continue
 		}
