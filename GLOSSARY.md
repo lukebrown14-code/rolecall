@@ -220,7 +220,7 @@ An Application sent without a cover letter, by choice. It is Ready with the resu
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools, not the Workspace's files. Two things still go by files: the Profile, which the create-profile skill writes itself, and the CSV import, a Plugin script. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
@@ -234,5 +234,5 @@ _Avoid_: API, plugin host (for this)
 _Avoid_: AI action, job (for this), task
 
 **Plugin**:
-The skills and templates Rolecall ships for the Harness. Its skills call the MCP server's tools instead of reading and writing the Workspace's files directly, so the Harness meets Rolecall through MCP. Most of its Python scripts are now MCP tools; the ones that remain are listed in `docs/mcp.md` (ADR 0011, ADR 0013).
+The Rolecall skill and Templates. The skill routes the Owner’s request to focused guides and uses typed MCP to work with the Workspace.
 _Avoid_: extension, integration

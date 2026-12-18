@@ -1,15 +1,4 @@
----
-name: prepare-documents
-description: Write an Application's tailored resume, cover letter and gaps.md from the Owner's Profile, then run the build and fix any gate failures. Use when a fit verdict says to proceed, when the Owner asks to prepare, tailor, write or rewrite the documents for a role, or when a task names prepare-documents. Reads jd.md, fit.md and the Profile; writes resume.md, cover-letter.md and gaps.md, then proves them with build_documents or build_cv.
----
-
 # Prepare documents
-
-> **Plugin paths.** `${CLAUDE_PLUGIN_ROOT}` is this plugin's folder (the one holding `skills/`
-> and `scripts/`). Claude Code fills it in; in another harness, or if it reaches the shell
-> unexpanded, use the absolute path of the folder two levels above this file. Never run a
-> script by a path relative to the Workspace: if one is not found, stop and say which path
-> failed.
 
 > **Rolecall tools.** This skill works the Workspace through the `rolecall mcp` server's tools.
 > If they are not connected, stop and tell the Owner: "Connect Rolecall's MCP server to your
@@ -31,29 +20,22 @@ You write exactly three files, all in the Application folder, each with `write_d
 
 Nothing else in the folder is yours to write.
 
-## 1. One-time Workspace setup
+Read the Profile from `rolecall://profile`. Resolve the bundled AU style guide relative to this guide.
 
-The Owner's writing preferences are personal data and never live in this repository. Before the
-first run in a Workspace, make sure they are at:
+## 1. Check preferences
 
-    <workspace>/profile/writing-preferences.md
-
-If the Owner has an older `docs/writing-preferences.md` (or `docs/application-rules.md`) outside
-the Workspace, move it to `profile/writing-preferences.md`. Do not copy it into the code repo,
-do not paste its contents into a commit, and do not recreate it from memory. If the file is
-missing, write the documents from the general rules and the AU style guide alone, and say so in
-the hand-back.
+Use the preferences returned with the Profile, when present. If they are missing,
+use the general rules and bundled AU guide and mention that in the hand-back.
 
 ## 2. Read the inputs, in this order
 
 The tools name an Application by its `id`, its folder's path under `jobs/`
 (`SWE/acme-engineer-2026-12-12`); `list_applications` with `query` finds it from a title or
-company. `not_found` for a folder the Owner named means the tools serve another Workspace: stop
-and say so.
+company. If the Application is missing, check the title and the connected Workspace with the Owner.
 
 - `profile/master-profile.md` and `profile/projects.md` — the only facts you may use.
-- `${CLAUDE_PLUGIN_ROOT}/writing-rules.md`, then `${CLAUDE_PLUGIN_ROOT}/styles/au.md`, then
-  `<workspace>/profile/writing-preferences.md` — the layering order. **Later files win:** the
+- `rolecall://writing-rules`, then `../../../styles/au.md`, then
+  `profile/writing-preferences.md from rolecall://profile` — the layering order. **Later files win:** the
   style guide overrides the general rules, and the Owner's preferences override both in tone and
   convention. The facts-only rule below overrides all three.
 - `read_application_file` with `file: "jd"` and, when there is one, `file: "fit"` — the ad and
@@ -62,9 +44,6 @@ and say so.
 - `profile/phrasing-bank.md` — the Owner's own wording for each fact. Use it: it is what makes the
   output sound like the Owner rather than like a model. Each track has its own verb register; do
   not mix them.
-
-Every script takes the Workspace from `--data <path>` or `ROLECALL_WORKSPACE`; it must be the
-one the tools serve. Resolve it before running anything, and do not guess a path.
 
 ## 3. The rule that overrides all others
 
@@ -96,7 +75,7 @@ The templates depend on this structure; deviate and the layout breaks silently.
   ad's wording, each one evidenced in the body below it or in the Profile. A keyword with nothing
   behind it is an overclaim, and the build catches it.
 - The Owner's conventions (length, work-rights line, approved job titles, metrics) live in
-  `profile/writing-preferences.md` and `${CLAUDE_PLUGIN_ROOT}/styles/au.md`. Follow them exactly.
+  `profile/writing-preferences.md` and `../../../styles/au.md`. Follow them exactly.
 
 ## 5. Write `cover-letter.md`
 
@@ -110,7 +89,7 @@ The letter is an **offer of help, not a request for consideration**.
 - Carry the closing practical note at most once, and leave it out when the style guide says to;
   the build styles it by its opening words, `One practical note`.
 - **Respect the configured maximum word count** (default 350), the closing note included. It is hard.
-- Use none of the banned phrases in `${CLAUDE_PLUGIN_ROOT}/styles/au.md` ("I am writing to apply…", "I believe I
+- Use none of the banned phrases in `../../../styles/au.md` ("I am writing to apply…", "I believe I
   would be a great fit…", and the rest of that section).
 
 ## 6. Write `gaps.md`
@@ -183,11 +162,10 @@ they asked to change. The version replaced is kept in `cv/.previous/<name>.md`: 
 A refusal is not that request: ask the Owner, or use another name.
 
 Then build it with `build_cv` (`name`). The headline comes from the Profile's `General` row in
-`## Headlines`; if there is none, ask the Owner for one and pass `headline`, or add the row once
-they approve it. The same gates apply, minus the ad's: there is no JD, letter or Status. On
+`## Headlines`; if there is none, ask the Owner for one and pass `headline`. The same gates apply, minus the ad's: there is no JD, letter or Status. On
 `gate_failed`, fix what the message names and build again; a CV you were only asked to build is
 the Owner's to change, so ask before you replace it. The PDF lands in `cv/out/<name>/`, and the
-Owner downloads it from the app's Profile screen with `d`.
+Owner downloads it from the app's Profile screen.
 
 ## 9. Writer rules
 

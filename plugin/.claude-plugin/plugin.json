@@ -1,5 +1,5 @@
 {
   "name": "rolecall",
-  "description": "Skills and scripts that let a coding harness work a rolecall Workspace.",
+  "description": "One Rolecall skill for working with Applications and Documents through MCP.",
   "version": "0.7.4"
 }

@@ -136,7 +136,7 @@ rolecall serve
 3. When you start preparing your application, use **Move** to change its Status to Draft.
 
 You can [keep tracking jobs by hand](#use-rolecall-without-a-harness). For help preparing
-documents, [connect your AI client](#connect-your-ai-client) and run the `create-profile` skill.
+documents, [connect your AI client](#connect-your-ai-client) and ask Rolecall to help draft your Profile.
 
 `rolecall serve` listens only on `127.0.0.1`. Keep the printed link private. It grants access
 until you press `Ctrl+C` to stop the server. Use `--no-open` to print the link without opening a browser.
@@ -198,8 +198,8 @@ it with one command:
 claude mcp add rolecall -- rolecall mcp     # also: codex, gemini, opencode; see below
 ```
 
-Install the Plugin too, so the client has the skills (`create-profile`, `capture-job`,
-`find-jobs`, `assess-fit`, `prepare-documents` and more). [Connect a Harness](docs/harnesses.md)
+Install the Plugin to use the **Rolecall skill**. Ask in ordinary language or invoke
+`/rolecall:rolecall` in Claude Code. [Connect a Harness](docs/harnesses.md)
 has the command for each client, how to point one at another Workspace, and the Plugin install.
 
 ### The MCP server

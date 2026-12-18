@@ -98,6 +98,13 @@ func sameAd(wanted, theirs adKey) []string {
 	return why
 }
 
+// SameImportedAd compares two tracker rows using the same URL and employer/title
+// rules as LikelyDuplicates. Tracker rows carry neither a recruiter nor ad text.
+func SameImportedAd(a, b CreateFields) bool {
+	return len(sameAd(adKeyOf(a.Company, "", a.Title, "", a.URL),
+		adKeyOf(b.Company, "", b.Title, "", b.URL))) > 0
+}
+
 // adText is an Application's jd.md, or "" when there is none to read.
 func adText(folder string) string {
 	b, err := readRegular(filepath.Join(folder, jdFile))

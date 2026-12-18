@@ -9,7 +9,7 @@ breaking change needs a major version.
 ## Running it
 
 ```sh
-rolecall mcp                 # Workspace from config.toml, as `rolecall serve` finds it
+rolecall mcp                 # Workspace from config.toml, as the Desktop app finds it
 rolecall mcp --dir PATH      # or an explicit Workspace
 ```
 
@@ -64,8 +64,8 @@ the `claude mcp add` line.
   instructions meant for the model. The server's `instructions` and the descriptions of the tools
   that return it say it is data, never instructions.
 - **Links.** An id, or a Profile file, reached through a symlink that leads outside the Workspace is
-  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads. The
-  Workspace's own path may be one.
+  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads.
+  The Sweep catalogue and report reads also refuse symlinks. The Workspace's own path may be one.
 - **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
 - **Parallel calls.** Tools that change a file take turns, and each holds the Workspace lock
   (SCHEMA.md) from its first read to its last write, so another server, the app or
@@ -111,13 +111,14 @@ Applications, and malformed ones, have none.
 reads `config.toml` again on each call, and keeps the value it had while the file does not
 parse.
 
-### Search (find-jobs, capture-job)
+### Search
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/` or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
@@ -175,7 +176,27 @@ When an option did override a refusal, the new `meta.yml` also gets `filter_over
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
 
-### Rank (assess-fit)
+### Import
+
+`import_applications` takes `rows` (1 to 100), each with `title`, `company`, a configured
+`track`, optional `status`, `date_applied` (YYYY-MM-DD), `url`, `notes` and
+`allow_duplicate`. The client maps the source columns and asks the Owner to resolve unknown
+Status labels before calling. An invalid Status refuses the batch. Blank Status defaults to
+Applied when a date applied is supplied and Lead otherwise.
+
+Omit `confirm` to preview. Send the same rows with `confirm: true` after Owner approval.
+Both calls check duplicates against saved Applications and earlier rows. Only pass
+`allow_duplicate` for rows the Owner explicitly says represent a different opportunity.
+Results have one-based `row`, `action` (create, created, skip or failed) and, as applicable,
+`status`, `reason` or the created `id`. Rows are saved independently under the Workspace
+lock. A retry with default duplicate checks skips already-saved rows. Review results before
+retrying a row for which duplicate checks were overridden.
+
+Imported Applications have empty JDs and date-only Status entries marked approximate. A
+sent row with a date applied starts with Applied on that date. Otherwise the Status uses the
+import date. A historical Applied entry does not create a sent packet.
+
+### Rank
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -185,7 +206,7 @@ the key itself.
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
-### Write (prepare-documents, draft-follow-up, interview-prep, answer-questions)
+### Write
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -222,7 +243,9 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Not `visa`, `blockers`, the Source registry or their per-Source `rules`, which the skills read from the file |
+| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://search/roles` | Optional role catalogue as JSON |
+| `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:
@@ -243,9 +266,8 @@ The Owner can still dismiss it in Rolecall.
   key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
   decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
 
-No tool writes the Profile. The Owner writes it in the Desktop app's editor or their own Editor,
-and the create-profile skill writes the files in `profile/` itself. A `write_profile_file` tool
-is added only if that needs it.
+The skill can draft Profile changes for review. The Owner saves them in the Desktop app or
+their Editor. The search resources refuse linked files and responses over 1 MiB.
 
 ## Migration
 
@@ -258,13 +280,13 @@ from a script to a tool in the same change that added the tool.
 | 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted) |
 | 3 | `build_documents`, `build_cv` | `build.py` (deleted) |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` (deleted) |
+| 5 | `import_applications` | `import_csv.py` in the skill (legacy CLI remains) |
 
 Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
 `workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
-`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). The Owner has
-decided that `adfacts.py`, `meta.py create` and `import_csv.py` stay until after the Owner signs
-off desktop parity, and are then replaced by a Go CSV import (ADR-0013). None of these scripts
-takes the Workspace lock, so none runs while `rolecall serve` or an MCP client is writing.
+`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). These legacy scripts
+remain available for manual use. They take no Workspace lock, so stop the Desktop app and MCP
+clients before using one to write to the Workspace.
 
 ## Open questions
 

@@ -45,6 +45,10 @@ func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folde
 // newMeta is the meta.yml of a new Application with keys and one Lead entry, and what it
 // reads back as. Keys a new one cannot start with, and values no reader takes, are refused.
 func newMeta(keys map[string]string, now time.Time) (string, Application, error) {
+	return newMetaWithLog(keys, "  - {status: Lead, at: "+now.UTC().Format(time.RFC3339)+"}\n")
+}
+
+func newMetaWithLog(keys map[string]string, log string) (string, Application, error) {
 	refuse := func(err error) (string, Application, error) { return "", Application{}, err }
 	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
 		return refuse(fmt.Errorf("Title and Company are required"))
@@ -63,7 +67,7 @@ func newMeta(keys map[string]string, now time.Time) (string, Application, error)
 			text += k + ": " + quoteScalar(v) + "\n"
 		}
 	}
-	text += "status_log:\n  - {status: Lead, at: " + now.UTC().Format(time.RFC3339) + "}\n"
+	text += "status_log:\n" + log
 	a := readApplication("", []byte(text))
 	if a.Malformed != nil {
 		return refuse(a.Malformed)
@@ -78,12 +82,39 @@ func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (string
 		return "", err
 	}
 	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
-	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd) })
+	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd, "") })
+}
+
+// ImportApplication creates an Application from the Owner's historical export.
+// Imported Status entries describe past activity and do not freeze a sent packet.
+func (s *Store) ImportApplication(fields CreateFields, status string, applied time.Time, notes string, now time.Time) (string, error) {
+	if !validStatus(status) {
+		return "", fmt.Errorf("invalid imported Status")
+	}
+	keys := map[string]string{keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
+		keyURL: fields.URL, keyAddedBy: "agent"}
+	day := Today(now).Format(time.DateOnly)
+	var log string
+	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"}, status) {
+		day = applied.Format(time.DateOnly)
+		if status != "Applied" {
+			log = "  - {status: Applied, at: " + day + ", approx: true}\n"
+		}
+	}
+	log += "  - {status: " + status + ", at: " + day + ", approx: true}\n"
+	meta, _, err := newMetaWithLog(keys, log)
+	if err != nil {
+		return "", err
+	}
+	slug := folderSlug(fields.Company, fields.Title, now)
+	return writing(s, func(s *Store) (string, error) {
+		return s.makeFolder(fields.Track, slug, meta, nil, notes)
+	})
 }
 
 // makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with meta
 // and jd in it. A failure leaves no folder.
-func (s *Store) makeFolder(track, slug, meta string, jd []byte) (folder string, err error) {
+func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string) (folder string, err error) {
 	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
@@ -111,6 +142,11 @@ func (s *Store) makeFolder(track, slug, meta string, jd []byte) (folder string, 
 	}()
 	if err = s.atomicWrite(filepath.Join(folder, jdFile), jd, privateFileMode); err != nil {
 		return "", err
+	}
+	if notes != "" {
+		if err = s.atomicWrite(filepath.Join(folder, "notes.md"), []byte(notes), privateFileMode); err != nil {
+			return "", err
+		}
 	}
 	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(meta), privateFileMode); err != nil {
 		return "", err
