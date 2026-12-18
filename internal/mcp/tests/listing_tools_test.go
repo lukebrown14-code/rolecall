@@ -414,7 +414,6 @@ func TestCheckListingsInTheBinaryRefusesThisMachine(t *testing.T) {
 	root := listingWorkspace(t)
 	putApplication(t, root, "number", address(server.URL+"/ad"), "Lead")
 	putApplication(t, root, "name", address("http://localhost:"+port+"/ad"), "Lead")
-	before := tree(t, root)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -424,6 +423,7 @@ func TestCheckListingsInTheBinaryRefusesThisMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = session.Close() }()
+	before := tree(t, root)
 	expect(t, checkListings(t, session, nil),
 		map[string]string{"SWE/number": "unchecked local_address", "SWE/name": "unchecked local_address"})
 	if !equalFiles(before, tree(t, root)) {

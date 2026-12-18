@@ -179,6 +179,7 @@ func runDoctor(dir string, fix bool) error {
 		workspaceErr = fmt.Errorf("open Workspace: %w", err)
 		c.Workspace = ""
 	} else {
+		defer func() { _ = s.Close() }()
 		if fix {
 			fixed, err := doctor.Fix(c.Workspace)
 			if err != nil {

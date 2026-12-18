@@ -1,0 +1,166 @@
+package web_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func openProduction(t *testing.T, root string) *store.Store {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+func TestCutoverRestart(t *testing.T) {
+	root := restartWorkspace(t)
+	meta := restartFile(t, root, restartMeta)
+	const original = `{"tracks":["SWE"],"sources":[{"type":"manual","name":"jobs","notes":"by hand"}]}`
+	put(t, filepath.Join(root, "workspace.json"), original)
+	put(t, filepath.Join(root, "profile/master-profile.md"), "## Experience\nBuilt bridges\n")
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, desktop.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}), "Saved Max posting age: 45 days")
+	checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return openProduction(t, root) })
+	reader := openProduction(t, root)
+	migratedResource(t, reader, "rolecall://settings", `"max_posting_age_days":45`)
+	migratedResource(t, reader, "rolecall://profile", "Built bridges")
+	if restartFile(t, root, restartMeta) != meta || desktop.file() != original {
+		t.Fatal("overwrote the legacy records")
+	}
+	if restartFile(t, root, filepath.Join(".rolecall-original", restartMeta)) != meta {
+		t.Fatal("missing recovery copy")
+	}
+}
+
+func TestCutoverHeadless(t *testing.T) {
+	root := restartWorkspace(t)
+	original := restartFile(t, root, restartMeta)
+	cmd := exec.CommandContext(t.Context(), build(t), "mcp", "--dir", root)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &sdk.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	live := startLiveWithStore(t, openProduction(t, root))
+	stream := live.stream()
+	stream.next("refresh")
+	edit := m.edit("fern").set("title", "Old draft")
+	result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "update_application", Arguments: map[string]any{"id": restartID, "fields": map[string]any{"title": "Principal"}}})
+	if err != nil || result.IsError {
+		t.Fatalf("headless edit: %v %v", result, err)
+	}
+	if e := stream.next("refresh"); e.data != "{}" {
+		t.Fatal("refresh leaked data")
+	}
+	says(t, edit.save(), "Principal", "Save anyway", "Reload")
+	says(t, m.get("/leads"), "Principal")
+	get := func() (record struct {
+		Revision string                 `json:"revision"`
+		Meta     struct{ Title string } `json:"meta"`
+	}) {
+		t.Helper()
+		res, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_application", Arguments: map[string]any{"id": restartID}})
+		if err != nil || res.IsError {
+			t.Fatalf("headless read: %v %v", res, err)
+		}
+		if err := json.Unmarshal([]byte(res.Content[0].(*sdk.TextContent).Text), &record); err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	record := get()
+	if record.Revision == "" || record.Meta.Title != "Principal" {
+		t.Fatalf("missing current revision: %+v", record)
+	}
+	says(t, m.edit("fern").set("title", "Senior").save(), "Saved")
+	result, err = client.CallTool(t.Context(), &sdk.CallToolParams{Name: "update_application", Arguments: map[string]any{"id": restartID, "expected_revision": record.Revision, "fields": map[string]any{"title": "Stale"}}})
+	if err != nil || !result.IsError || !strings.Contains(result.Content[0].(*sdk.TextContent).Text, "refused") {
+		t.Fatalf("stale MCP edit: %v %v", result, err)
+	}
+	if got := get(); got.Meta.Title != "Senior" || got.Revision == record.Revision {
+		t.Fatalf("lost Desktop edit: %+v", got)
+	}
+	if restartFile(t, root, restartMeta) != original {
+		t.Fatal("headless server wrote legacy metadata")
+	}
+}
+
+func TestCutoverRetry(t *testing.T) {
+	root := restartWorkspace(t)
+	original := restartFile(t, root, restartMeta)
+	// Settings succeeded on the private copy when Application import fails.
+	bad := "unsupported_value: original\n" + original
+	put(t, filepath.Join(root, restartMeta), bad)
+	if _, err := store.OpenWorkspace(root); err == nil || !strings.Contains(err.Error(), "retry") || !strings.Contains(err.Error(), filepath.Join(root, restartMeta)) {
+		t.Fatalf("failure should name the file to repair and how to retry: %v", err)
+	}
+	if restartFile(t, root, restartMeta) != bad {
+		t.Fatal("changed the malformed original")
+	}
+	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("published an incomplete database: %v", err)
+	}
+	put(t, filepath.Join(root, restartMeta), original)
+	writeFile(t, filepath.Join(root, "jobs", restartID, "sent/manifest.yml"), "files:\n  - {path: resume.md, bytes: 10}\n")
+	if _, err := store.OpenWorkspace(root); err == nil || !strings.Contains(err.Error(), "resume.md") {
+		t.Fatalf("accepted broken sent reference: %v", err)
+	}
+	writeFile(t, filepath.Join(root, "jobs", restartID, "sent/resume.md"), "sent bytes")
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	says(t, m.get("/leads"), "Fern Systems")
+	if restartFile(t, root, ".rolecall-original/jobs/SWE/fern/sent/resume.md") != "sent bytes" {
+		t.Fatal("missing sent recovery copy")
+	}
+}
+
+func TestCutoverInterrupted(t *testing.T) {
+	root := restartWorkspace(t)
+	legacy, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A crash during the private import leaves an untrusted partial copy.
+	writeFile(t, filepath.Join(root, ".rolecall-import-123/rolecall.sqlite"), "partial")
+	db := openProduction(t, root)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Reproduce the on-disk boundary between the two atomic renames.
+	live := filepath.Join(root, "rolecall.sqlite")
+	staged := filepath.Join(root, ".rolecall-original/rolecall.sqlite")
+	if err := os.Rename(live, staged); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Open(root); err == nil {
+		t.Fatal("read legacy data from an interrupted cutover")
+	}
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	says(t, m.get("/leads"), "Fern Systems")
+	if err := legacy.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"title": "Old writer"}); err == nil {
+		t.Fatal("pre-migration writer changed the original")
+	}
+	if err := os.Rename(live, filepath.Join(root, "missing.sqlite")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.OpenWorkspace(root); err == nil {
+		t.Fatal("silently recreated a lost database")
+	}
+}

@@ -34,7 +34,7 @@ CREATE TABLE setting_items (
 // MigrateSettingsSQLite imports a disposable Workspace copy. Schema creation
 // and verification share the transaction, so failed imports can be retried.
 func MigrateSettingsSQLite(root string) error {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return err
 	}
@@ -115,9 +115,9 @@ func (s *Store) importSettings() error {
 	return tx.Commit()
 }
 
-// OpenSettingsSQLite explicitly opens a migrated copy. Open remains file-backed.
+// OpenSettingsSQLite explicitly opens a migrated copy. Production opens both domains together.
 func OpenSettingsSQLite(root string) (*Store, func() error, error) {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -56,10 +56,7 @@ func TestCLIDefaultLaunchesDesktop(t *testing.T) {
 	binary := buildRolecall(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	workspace, err := filepath.Abs("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := moveWorkspace(t)
 	cmd := exec.CommandContext(ctx, binary, "--no-open", "--dir", workspace)
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 	out, err := cmd.StdoutPipe()

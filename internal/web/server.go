@@ -104,6 +104,12 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
 		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external}
+	if err := workspace.WatchCommits(a.hub.done, cfg.watchWindow, func() { a.hub.broadcast(fullRefresh) }); err != nil {
+		a.hub.stop()
+		watcher.Close()
+		_ = listener.Close()
+		return nil, fmt.Errorf("watch Workspace commits: %w", err)
+	}
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, cfg.now)

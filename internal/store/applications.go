@@ -64,14 +64,14 @@ func workspaceDB(root string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)"}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"}
 	return sql.Open("sqlite", u.String())
 }
 
 // MigrateApplications imports the caller's disposable Workspace copy once.
 // All tables, Tracks and verified records commit together.
 func MigrateApplications(root string) error {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return err
 	}
@@ -169,10 +169,10 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 			}
 			data, err := readRegular(filepath.Join(dir, metaFile))
 			if err != nil {
-				return fmt.Errorf("%s: %w", dir, err)
+				return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
 			}
 			if err = s.insertApplication(tx, dir, data); err != nil {
-				return fmt.Errorf("%s: %w", dir, err)
+				return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
 			}
 		}
 	}
@@ -181,7 +181,7 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 
 // OpenApplications only opens a previously committed migration.
 func OpenApplications(root string) (*Store, func() error, error) {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,9 +201,9 @@ func OpenApplications(root string) (*Store, func() error, error) {
 }
 
 type applicationRecordRow struct {
-	id, revision int64
-	app          Application
-	lines        []string
+	id, revision, trackRevision int64
+	app                         Application
+	lines                       []string
 }
 
 func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
@@ -215,7 +215,11 @@ func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
 		return applicationRecordRow{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.loadApplication(tx, folder)
+	row, err := s.loadApplication(tx, folder)
+	if err == nil {
+		row.app.Revision = fmt.Sprintf("%d.%d.%d", row.id, row.revision, row.trackRevision)
+	}
+	return row, err
 }
 
 func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow, error) {
@@ -223,11 +227,11 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	var track string
 	var at, what sql.NullString
 	values := make([]any, len(applicationColumns))
-	dst := []any{&r.id, &r.revision, &track, &at, &what}
+	dst := []any{&r.id, &r.revision, &r.trackRevision, &track, &at, &what}
 	for i := range values {
 		dst = append(dst, &values[i])
 	}
-	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+" FROM applications a JOIN tracks t ON t.id=a.track_id WHERE folder=?", s.relativePath(folder)).Scan(dst...)
+	err := tx.QueryRow("SELECT a.id,a.revision,t.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+" FROM applications a JOIN tracks t ON t.id=a.track_id WHERE folder=?", s.relativePath(folder)).Scan(dst...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
