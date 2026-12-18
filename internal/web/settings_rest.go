@@ -393,7 +393,20 @@ func (a *app) undoGate(key, was string) func() error {
 func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 	counts, _ := a.workspace.TrackUseAll()
 	apps, _ := a.applications(false)
-	rows := a.trackRows(ws.Tracks, counts, apps)
+	paused, err := a.workspace.PausedTracks()
+	if err != nil {
+		page.Error = &errorState{Heading: "Tracks unavailable", Reason: err.Error()}
+		return
+	}
+	var roles []store.TargetRole
+	if a.workspace.ManagesTrackDiscovery() {
+		roles, err = a.workspace.TargetRoles()
+		if err != nil {
+			page.Error = &errorState{Heading: "Roles unavailable", Reason: err.Error()}
+			return
+		}
+	}
+	rows := a.trackRows(ws.Tracks, counts, apps, paused, roles)
 	// The Add button draws among the rows, before the Reminders heading, as the design has it.
 	rows = append(rows, settingRow{Add: true, Actions: []rowAction{{Label: labelAddTrack, Href: a.path("/settings/track/new")}}})
 	rows = append(rows, a.followUpRow())
@@ -404,7 +417,7 @@ func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 }
 
 // trackRows are one row per Track with its actions, then the Tracks only Applications name.
-func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.Application) []settingRow {
+func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.Application, paused map[string]bool, roles []store.TargetRole) []settingRow {
 	rows := make([]settingRow, 0, len(tracks)+1)
 	for i, t := range tracks {
 		actions := []rowAction{a.trackRenameAction(t)}
@@ -412,7 +425,24 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 			actions = append(actions, a.trackMoveAction(t))
 		}
 		actions = append(actions, a.trackRemoveAction(t, counts[t] > 0))
-		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps), Actions: actions})
+		value := plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps)
+		if paused != nil && a.workspace.ManagesTrackDiscovery() {
+			label := "Pause search"
+			if paused[t] {
+				label = "Resume search"
+				value += " · Paused"
+			}
+			actions = append(actions, rowAction{Label: label, Post: true, Field: fieldName, Value: t,
+				Href: a.path("/settings/track/state") + "?paused=" + strconv.FormatBool(!paused[t])})
+			roleURL := a.path(trackRolePath) + "?name=" + urlQueryEscape(t)
+			actions = append(actions, rowAction{Label: "Add role", Href: roleURL})
+			for _, role := range roles {
+				if role.Track == t && len(role.Titles) > 0 {
+					actions = append(actions, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})
+				}
+			}
+		}
+		rows = append(rows, settingRow{Label: t, Value: value, Actions: actions})
 	}
 	for _, t := range offListTracks(tracks, counts) {
 		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + " · not listed",
@@ -754,6 +784,8 @@ func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
+		a.snapshot.drop()
+		a.hub.broadcast(fullRefresh)
 		a.answerSettings(w, t, groupTracking, feedback{Message: renameSaved(old, name, res)})
 	}
 }
@@ -766,6 +798,10 @@ func (a *app) renameConfirmForm(old, name string, impact store.RenameImpact) set
 		note += " jobs/roles.json: its roles on " + old + " move to " + name + "."
 	}
 	note += " Folders stay where they are, under jobs/" + old + "/. This cannot be undone."
+	if a.workspace.ManagesTrackDiscovery() {
+		note = fmt.Sprintf("%s will show the new Track name. Related roles, Documents and history stay linked.",
+			plural(impact.Applications, "Application", "Applications"))
+	}
 	return settingsForm{Title: "Rename Track " + old, Action: a.path("/settings/track/rename"),
 		Note:    note,
 		Hidden:  []hiddenField{{Name: fieldOld, Value: old}, {Name: fieldName, Value: name}, {Name: "confirm", Value: "1"}},
@@ -1209,4 +1245,24 @@ func (a *app) answerReload(w http.ResponseWriter) {
 	a.hub.broadcast(fullRefresh)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		value := r.FormValue("paused")
+		if value != "true" && value != "false" {
+			a.formError(w, t, errors.New("Choose pause or resume"), nil)
+			return
+		}
+		name := r.FormValue(fieldName)
+		if err := a.workspace.SetTrackPaused(name, value == "true"); err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		message := "Resumed search for "
+		if value == "true" {
+			message = "Paused search for "
+		}
+		a.answerSettings(w, t, groupTracking, feedback{Message: message + name})
+	}
 }

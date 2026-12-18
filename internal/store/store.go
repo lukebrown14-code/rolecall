@@ -30,6 +30,9 @@ type Application struct {
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
 	Schema                                                               int
 	URL, Closes, Fit                                                     string
+	// Structured ratings are separate from the shared legacy scan format.
+	Assessment    RoleAssessment `json:"-"`
+	OwnerInterest Rating         `json:"-"`
 	// AggregatorURL is the listing the ad was found on, when URL is the employer's own
 	// posting. It is not part of the scan shape meta.py shares (fixtures/application-keys.json).
 	AggregatorURL string `json:"-"`

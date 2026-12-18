@@ -1,0 +1,137 @@
+package web_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func assessmentWorkspace(t *testing.T) (signed, *sdk.ClientSession) {
+	t.Helper()
+	root := workspaceWith(t,
+		record{"SWE/fern", draftMeta + "fit: Strong\n", map[string]string{"jd.md": "Platform role\n", "fit.md": "Original reasoning\n"}},
+		record{"SWE/orbit", draftMeta, map[string]string{"jd.md": "Another platform role\n"}},
+		record{"SWE/good", draftMeta + "fit: Good\n", nil},
+		record{"SWE/marginal", draftMeta + "fit: Marginal\n", nil},
+		record{"SWE/poor", draftMeta + "fit: Poor\n", nil},
+	)
+	writeFile(t, root+"/workspace.json", `{"tracks":["SWE"]}`)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	s, closeDB, err := store.OpenApplications(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeDB() })
+	run := startWithStore(t, s)
+	mcpStore, closeMCP, err := store.OpenApplications(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeMCP() })
+	clientSide, serverSide := sdk.NewInMemoryTransports()
+	server, err := mcp.NewServer("test", mcp.Tools(mcpStore, func() int { return 14 })).Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return signed{run, run.signIn()}, client
+}
+
+func assessmentCall(t *testing.T, client *sdk.ClientSession, name string, arguments map[string]any) string {
+	t.Helper()
+	result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: arguments})
+	if err != nil || result.IsError {
+		t.Fatalf("%s: %+v, %v", name, result, err)
+	}
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func expectAssessmentText(t *testing.T, got string, want ...string) {
+	t.Helper()
+	for _, fragment := range want {
+		if !strings.Contains(got, fragment) {
+			t.Errorf("missing %q", fragment)
+		}
+	}
+}
+
+func TestLegacyFitAssessmentSurvivesMigration(t *testing.T) {
+	desktop, client := assessmentWorkspace(t)
+	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Ffern&tab=fit", ""),
+		"Fit · High", "Strong", "Original reasoning", "Predicted Interest", "Unassessed")
+	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit&tab=fit", ""), "Fit · Unassessed")
+	got := assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"})
+	expectAssessmentText(t, got, `"fit":"Strong"`, `"fit_level":"High"`, `"effective_interest":"Unassessed"`)
+	expectAssessmentText(t, assessmentCall(t, client, "read_application_file",
+		map[string]any{"id": "SWE/fern", "file": "fit"}), "Original reasoning")
+	for _, example := range []struct{ id, verdict, level string }{
+		{"SWE/good", "Good", "Medium"},
+		{"SWE/marginal", "Marginal", "Low"},
+		{"SWE/poor", "Poor", "Low"},
+	} {
+		got := assessmentCall(t, client, "get_application", map[string]any{"id": example.id})
+		expectAssessmentText(t, got, `"fit":"`+example.verdict+`"`, `"fit_level":"`+example.level+`"`)
+	}
+}
+
+func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
+	desktop, client := assessmentWorkspace(t)
+	id := map[string]any{"id": "SWE/fern"}
+	assessmentCall(t, client, "set_role_assessment", map[string]any{
+		"id": "SWE/fern", "fit_level": "High", "fit_evidence": "Operated a production platform",
+		"transferable_skills": "Linux operations", "gaps": "No Rust yet",
+		"uncertainty": "Team size unknown", "predicted_interest": "Low",
+		"interest_reasoning": "Owner prefers application development",
+	})
+	const fitTab = "/drafts?app=SWE%2Ffern&tab=fit"
+	page := desktop.get(fitTab, "")
+	expectAssessmentText(t, page, "Fit · High", "Operated a production platform", "Linux operations",
+		"No Rust yet", "Team size unknown", "Owner prefers application development", "Original reasoning")
+	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
+		`"fit":"Strong"`, `"fit_level":"High"`, `"fit_evidence":"Operated a production platform"`,
+		`"predicted_interest":"Low"`, `"effective_interest":"Low"`)
+
+	action := address(t, page, "hx-post", "/record/interest")
+	desktop.form(action, url.Values{"owner_interest": {"Medium"}, "was": {""}})
+	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · Low")
+	stale := desktop.form(action, url.Values{"owner_interest": {"Low"}, "was": {""}})
+	expectAssessmentText(t, stale, "Owner Interest changed", "Owner Interest · Medium")
+	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
+		`"predicted_interest":"Low"`, `"owner_interest":"Medium"`, `"effective_interest":"Medium"`)
+
+	assessmentCall(t, client, "set_role_assessment", map[string]any{
+		"id": "SWE/fern", "fit_level": "High", "fit_evidence": "Operated a production platform",
+		"predicted_interest": "High",
+	})
+	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · High")
+	desktop.form(action, url.Values{"owner_interest": {""}, "was": {"Medium"}})
+	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
+		`"owner_interest":"Unassessed"`, `"effective_interest":"High"`)
+}
+
+func TestInterestCanBeAssessedWhileFitStaysUnassessed(t *testing.T) {
+	desktop, client := assessmentWorkspace(t)
+	assessmentCall(t, client, "set_role_assessment", map[string]any{
+		"id": "SWE/orbit", "predicted_interest": "Low", "uncertainty": "Requirements are unclear",
+	})
+	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit&tab=fit", ""),
+		"Fit · Unassessed", "Requirements are unclear", "Predicted Interest · Low")
+	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/orbit"}),
+		`"fit_level":"Unassessed"`, `"effective_interest":"Low"`)
+}
