@@ -17,7 +17,7 @@ The Plugin root is two folders above this file (`<plugin>/skills/help/SKILL.md`)
 | --- | --- |
 | A skill: what it does, when to use it, what it reads and writes | `<plugin>/skills/*/SKILL.md`, read live. The front matter `description` says when; the body says what it touches. List the folders: never answer from memory of which skills exist. |
 | The app: screens, Statuses, keys, Settings, setup, troubleshooting | [`app.md`](app.md) beside this file. For the exact keys on one screen, the app's own `?` help is authoritative. |
-| Plugin scripts and the one-time migration | `<plugin>/README.md`, and `python3 <plugin>/scripts/<script>.py --help`. |
+| The Plugin's remaining Python scripts and the one-time migration | `<plugin>/README.md`, and `python3 <plugin>/scripts/<script>.py --help`. |
 | The Owner's own setup: which Workspace, Plugin, Harness, Editor | `rolecall doctor`, when `rolecall` is on the PATH. It changes nothing. |
 | The Owner's own data | The Workspace (`--data` or `ROLECALL_WORKSPACE`; `rolecall doctor` names it): `jobs/<track>/<folder>/meta.yml`, `profile/`. Read, never write. |
 

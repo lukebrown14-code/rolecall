@@ -59,12 +59,6 @@ def test_migrate_resolves_data_from_argv(tmp_path, capsys):
     assert capsys.readouterr().out != ""
 
 
-def test_sweep_resolves_data_from_argv(tmp_path, capsys):
-    ws = copy_fixture_workspace(tmp_path)
-    load("sweep.py").main(["--data", str(ws), "--platforms"])
-    assert "greenhouse" in capsys.readouterr().out.lower()
-
-
 def test_sync_github_resolves_data_from_argv(tmp_path, monkeypatch):
     ws = copy_fixture_workspace(tmp_path)
     sync = load("sync-github.py")

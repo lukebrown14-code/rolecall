@@ -203,3 +203,23 @@ func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
 		t.Errorf("kept %d, %d already captured", len(result.ToAssess), result.Known)
 	}
 }
+
+// One role listed under "Acme" on one board and "Acme Pty Ltd" on another, with different
+// addresses, is one role in the run.
+func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
+	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme","acme-pty-ltd"]}]}`)
+	serve(t, func(r *http.Request) (*http.Response, error) {
+		board := "acme"
+		if strings.Contains(r.URL.Path, "acme-pty-ltd") {
+			board = "acme-pty-ltd"
+		}
+		return ok(r, fmt.Sprintf(`[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/%s/1"}]`, board)), nil
+	})
+	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ToAssess) != 1 {
+		t.Errorf("kept %d roles, want 1: %+v", len(result.ToAssess), result.ToAssess)
+	}
+}

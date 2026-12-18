@@ -1,0 +1,593 @@
+package web
+
+import (
+	"errors"
+	"html/template"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	core "github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// The record's files: what is attached to each Document, the built PDFs, the copy in sent/
+// and the Markdown files. The Desktop app attaches, reads and hands them out. It builds
+// none.
+
+const (
+	// attachPath takes a file, so security.go lets it send a larger body than a form.
+	attachPath = "/files/attach"
+	// maxUploadBytes is the largest attached file and the form around it.
+	maxUploadBytes = store.MaxAttachedSize + 64<<10
+
+	// The kinds of file a download names.
+	kindAttached = "attached"
+	kindPDF      = "pdf"
+	kindSent     = "sent"
+)
+
+var documentLabels = map[string]string{store.AttachedResume: "Resume", store.AttachedCoverLetter: "Cover letter"}
+
+var documentFiles = map[string]string{store.AttachedResume: fileResume, store.AttachedCoverLetter: fileLetter}
+
+// fileLink is one file and what can be done with it. Read is "" for one the app cannot
+// show, Open "" for one the Owner's Editor cannot open.
+type fileLink struct{ Name, Read, Download, Open string }
+
+// slotView is one Document's place for a file to send.
+type slotView struct {
+	Document, Label string
+	Upload          string // where a picked or dropped file goes
+	Attached        *fileLink
+	Remove          string     // opens the question
+	PDFs            []fileLink // built, shown while nothing is attached
+}
+
+type filesView struct {
+	Title     string
+	Meter     meter
+	Slots     []slotView
+	Note      string
+	Collapsed bool // the working files are the ones sent
+	Accept    string
+	MaxBytes  int
+	Pages     []fileLink // the Markdown files with text
+	All       string     // opens the list of every file
+	// Applied opens the Move dialog at Applied, under a Draft whose files are all there
+	// (the design's "I've applied"). Empty for any other Application.
+	Applied string
+}
+
+// submittedView is what was sent, from sent/.
+type submittedView struct {
+	Date string
+	Rows []submittedRow
+}
+
+type submittedRow struct {
+	Label string
+	File  fileLink
+}
+
+// readable reports that the app can show a file's text.
+func readable(name string) bool {
+	return slices.Contains([]string{".md", ".markdown", ".txt"}, strings.ToLower(filepath.Ext(name)))
+}
+
+// sentCopy is sent/, or nil when there is none or it cannot be listed.
+func (a *app) sentCopy(r store.Application) *store.Sent {
+	if !r.HasSent {
+		return nil
+	}
+	sent, err := a.workspace.SentCopy(r.Folder)
+	if err != nil {
+		return nil
+	}
+	return sent
+}
+
+func (a *app) sentLink(id string, f store.SentFile) fileLink {
+	l := fileLink{Name: f.Name, Download: a.dialogHref("/files/download", id, "kind", kindSent, "file", f.Path)}
+	if readable(f.Name) {
+		l.Read = a.dialogHref("/files/read", id, "sent", f.Path)
+	}
+	return l
+}
+
+// submitted is each Document as it was sent: the file the Owner had attached, else the
+// built PDF, else the Markdown.
+func (a *app) submitted(r store.Application, id string, sent *store.Sent, env core.Env) *submittedView {
+	if sent == nil {
+		return nil
+	}
+	v := &submittedView{Date: "Read only"}
+	if !sent.At.IsZero() {
+		v.Date = day(sent.At.In(env.Now.Location()).Format(time.DateOnly), env.Now) + " · Read only"
+	}
+	for _, document := range []string{store.AttachedResume, store.AttachedCoverLetter} {
+		var attached, pdfs, markdown []store.SentFile
+		for _, f := range sent.Files {
+			switch {
+			case f.Document != document:
+			case f.Attached:
+				attached = append(attached, f)
+			case filepath.Ext(f.Name) == ".pdf":
+				pdfs = append(pdfs, f)
+			default:
+				markdown = append(markdown, f)
+			}
+		}
+		for _, files := range [][]store.SentFile{attached, pdfs, markdown} {
+			if len(files) == 0 {
+				continue
+			}
+			for _, f := range files {
+				v.Rows = append(v.Rows, submittedRow{Label: documentLabels[document], File: a.sentLink(id, f)})
+			}
+			break
+		}
+	}
+	return v
+}
+
+// files is the side rail's files panel.
+func (a *app) files(r store.Application, id string, sent *store.Sent) filesView {
+	coverage := core.CoverageOf(r)
+	v := filesView{Title: "Documents", MaxBytes: store.MaxAttachedSize, Accept: strings.Join(store.AttachedTypes, ","),
+		All: a.dialogHref("/files/all", id),
+		Meter: meter{Done: coverage.Have, Total: coverage.Need(),
+			Label: plural(coverage.Have, "file", "files") + " of " + plural(coverage.Need(), "Document", "Documents") + " to send"}}
+	slot := func(document, label string, held *store.Attached) slotView {
+		s := slotView{Document: document, Label: label,
+			Upload: a.dialogHref(attachPath, id, "document", document, "was", held.Version())}
+		if held == nil {
+			for _, pdf := range r.BuiltPDFs(document) {
+				s.PDFs = append(s.PDFs, a.pdfLink(id, pdf))
+			}
+			return s
+		}
+		link := fileLink{Name: held.Name, Download: a.dialogHref("/files/download", id, "kind", kindAttached, "document", document)}
+		if readable(held.Name) {
+			// Only a text file is worth opening in the Owner's Editor; a PDF is not.
+			link.Read = a.dialogHref("/files/read", id, "document", document)
+			link.Open = a.openHref(id, editKindDocument, "", document, 0)
+		}
+		s.Attached, s.Remove = &link, a.dialogHref("/files/remove", id, "document", document, "was", held.Version())
+		return s
+	}
+	for _, d := range coverage.Documents {
+		v.Slots = append(v.Slots, slot(d.Document, documentLabels[d.Document], d.Attached))
+	}
+	if r.Status == store.StatusDraft && coverage.Have == coverage.Need() {
+		v.Applied = a.dialogHref("/move", id, "to", store.StatusApplied)
+	}
+	if r.ResumeOnly {
+		v.Note = "Resume only · Cover letter not required"
+		if r.AttachedCoverLetter != nil {
+			v.Slots = append(v.Slots, slot(store.AttachedCoverLetter, documentLabels[store.AttachedCoverLetter]+" · Optional", r.AttachedCoverLetter))
+		}
+	}
+	if sent != nil {
+		v.Title = "Working files"
+		v.Collapsed = a.sameAsSent(r, sent)
+	}
+	for _, name := range markdownFiles {
+		text, problem := a.readingText(r.Folder, name)
+		if problem == "" && strings.TrimSpace(string(text)) == "" {
+			continue
+		}
+		v.Pages = append(v.Pages, fileLink{Name: name, Read: a.dialogHref("/files/read", id, "name", name)})
+	}
+	return v
+}
+
+// sameAsSent reports that the attached files are exactly the ones in sent/.
+func (a *app) sameAsSent(r store.Application, sent *store.Sent) bool {
+	held := map[string]bool{store.AttachedResume: r.AttachedResume != nil, store.AttachedCoverLetter: r.AttachedCoverLetter != nil}
+	any := false
+	for document, now := range held {
+		then := slices.ContainsFunc(sent.Files, func(f store.SentFile) bool { return f.Attached && f.Document == document })
+		if now != then {
+			return false
+		}
+		if !now {
+			continue
+		}
+		same, err := a.workspace.SameAsSent(r.Folder, document)
+		if err != nil || !same {
+			return false
+		}
+		any = true
+	}
+	return any
+}
+
+func (a *app) pdfLink(id, name string) fileLink {
+	return fileLink{Name: name, Download: a.dialogHref("/files/download", id, "kind", kindPDF, "name", name)}
+}
+
+func (a *app) fileRoutes(r router, t *template.Template) {
+	r.get("/files/all", a.allFiles(t))
+	r.get("/files/read", a.readFile(t))
+	r.get("/files/download", a.download)
+	r.get("/files/remove", a.removeDialog(t))
+	r.post("/files/remove", a.removeFile(t))
+	r.post(attachPath, a.attach(t))
+}
+
+// download hands out one file as a file, never as a page: GET /files/download?app=&kind=.
+// Only a file a listing of the Application holds can be named.
+func (a *app) download(w http.ResponseWriter, q *http.Request) {
+	query := q.URL.Query()
+	r, ok := a.chosen(query.Get(paramApp))
+	if !ok {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	var (
+		f    io.ReadSeekCloser
+		name string
+		at   time.Time
+		err  = os.ErrNotExist
+	)
+	open := func(file string) {
+		var info os.FileInfo
+		var opened *os.File
+		if opened, info, err = a.workspace.OpenKept(r.Folder, file); err == nil {
+			f, name, at = opened, path.Base(file), info.ModTime()
+		}
+	}
+	switch query.Get("kind") {
+	case kindAttached:
+		var slot store.Slot
+		if slot, err = store.ApplicationSlot(r.Folder, query.Get("document")); err == nil {
+			var held *store.Attached
+			if f, held, err = a.workspace.OpenAttached(slot); err == nil {
+				name, at = held.Name, held.At
+			}
+		}
+	case kindPDF:
+		if pdf := query.Get("name"); slices.Contains(r.PDFs, pdf) {
+			open("out/" + pdf)
+		}
+	case kindSent:
+		if sent := a.sentCopy(r); sent != nil {
+			file := query.Get("file")
+			if slices.ContainsFunc(sent.Files, func(s store.SentFile) bool { return s.Path == file }) {
+				open(file)
+			}
+		}
+	}
+	if err != nil {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Disposition", attachmentHeader(name))
+	http.ServeContent(w, q, "", at, f)
+}
+
+// attachmentHeader is the Content-Disposition of a download under a name no system will
+// read as a path or an instruction.
+func attachmentHeader(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/\:*?"<>|`, r) || unicode.Is(unicode.Cf, r) {
+			return '_'
+		}
+		return r
+	}, store.DisplayText(name))
+	if name = strings.TrimLeft(name, ". "); name == "" {
+		name = "download"
+	}
+	if v := mime.FormatMediaType("attachment", map[string]string{"filename": name}); v != "" {
+		return v
+	}
+	return "attachment"
+}
+
+// uploadedFile is the file part of an upload, with the name exactly as it was sent:
+// Part.FileName would cut a path down to its last part, and the store refuses it instead.
+func uploadedFile(q *http.Request) (string, *multipart.Part, error) {
+	reader, err := q.MultipartReader()
+	if err != nil {
+		return "", nil, err
+	}
+	for {
+		part, err := reader.NextPart()
+		if err != nil {
+			return "", nil, err
+		}
+		if part.FormName() != "file" {
+			continue
+		}
+		_, params, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		if err != nil {
+			return "", nil, store.ErrAttachedName
+		}
+		return params["filename"], part, nil
+	}
+}
+
+// refusedFile says why a file was not attached or removed.
+func refusedFile(err error) string {
+	var tooLong *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLong):
+		return store.ErrAttachedTooLarge.Error()
+	case errors.Is(err, store.ErrAttachedChanged):
+		return "the attached file changed since this page was drawn. Check it, then try again"
+	case errors.Is(err, store.ErrAttachedName), errors.Is(err, store.ErrAttachedType),
+		errors.Is(err, store.ErrAttachedEmpty), errors.Is(err, store.ErrAttachedTooLarge):
+		return err.Error()
+	}
+	return "rolecall could not change the file in this Workspace"
+}
+
+// attach is POST /files/attach?app=&document=&was=: it keeps a copy of the one file sent,
+// in place of the one there.
+func (a *app) attach(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		query := q.URL.Query()
+		say := func(message string) { draw(w, t, "feedback", feedback{Message: message}) }
+		r, ok := a.chosen(query.Get(paramApp))
+		if !ok {
+			say(gone)
+			return
+		}
+		document := query.Get("document")
+		slot, err := store.ApplicationSlot(r.Folder, document)
+		if err != nil {
+			say(gone)
+			return
+		}
+		filename, part, err := uploadedFile(q)
+		id := a.id(r.Folder)
+		done := documentLabels[document] + " attached"
+		if query.Get("was") != "" {
+			done = documentLabels[document] + " replaced"
+		}
+		// The write and its Undo are recorded together, so another tab's change in between
+		// cannot leave the button naming the wrong one.
+		var undo *undoAction
+		if err == nil {
+			undo = a.undoLog.change(func() (string, undoFunc) {
+				if _, err = a.session.Attach(slot, filename, part, query.Get("was")); err != nil {
+					return "", nil
+				}
+				return name(id, r) + " · " + done, a.undoFile(id)
+			})
+		}
+		if err != nil {
+			if errors.Is(err, store.ErrAttachedChanged) {
+				a.changedNow(id)
+			}
+			say("Not attached: " + refusedFile(err) + ".")
+			return
+		}
+		a.changedNow(id)
+		draw(w, t, "feedback", feedback{Message: done, Undo: undo})
+	}
+}
+
+// undoFile takes back the Session's last change, an attached file's.
+func (a *app) undoFile(id string) undoFunc {
+	var moved error
+	return func() (string, error) {
+		// The Session forgets a change it could not undo, so it is not asked twice.
+		if moved != nil {
+			return "", moved
+		}
+		res, err := a.session.Undo()
+		if err != nil {
+			return "", errors.New("rolecall could not put the file back")
+		}
+		for _, u := range res.Items {
+			if u.Changed || u.Gone {
+				moved = errors.New("the file changed since, so it was left as it is")
+				return "", moved
+			}
+		}
+		a.changedNow(id)
+		return "", nil
+	}
+}
+
+type removeView struct {
+	Title, Text, Action string
+	Actions             dialogActions
+}
+
+// removing is the question, or false when there is nothing to remove.
+func (a *app) removing(q *http.Request) (removeView, store.Application, store.Slot, bool) {
+	query := q.URL.Query()
+	r, ok := a.chosen(query.Get(paramApp))
+	if !ok {
+		return removeView{}, r, store.Slot{}, false
+	}
+	document := query.Get("document")
+	slot, err := store.ApplicationSlot(r.Folder, document)
+	if err != nil {
+		return removeView{}, r, slot, false
+	}
+	label := documentLabels[document]
+	text := "This file will be detached from " + r.CompanyLabel() + "."
+	if held, err := a.workspace.Attached(slot); err == nil && held != nil {
+		text = held.Name + " will be detached from " + r.CompanyLabel() + "."
+	}
+	return removeView{Title: "Remove " + strings.ToLower(label) + "?", Text: text + " Your original file stays on this device.",
+		Action:  a.dialogHref("/files/remove", a.id(r.Folder), "document", document, "was", query.Get("was")),
+		Actions: dialogActions{Commit: "Remove file"}}, r, slot, true
+}
+
+// removeDialog asks before a file goes: GET /files/remove?app=&document=&was=.
+func (a *app) removeDialog(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		v, _, _, ok := a.removing(q)
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		draw(w, t, "record-remove", v)
+	}
+}
+
+// removeFile is POST /files/remove: it deletes the Workspace's copy.
+func (a *app) removeFile(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		v, r, slot, ok := a.removing(q)
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		id := a.id(r.Folder)
+		done := documentLabels[slot.Document()] + " removed"
+		// The write and its Undo are recorded together, as a move's are (undo.go).
+		var err error
+		undo := a.undoLog.change(func() (string, undoFunc) {
+			if err = a.session.RemoveAttached(slot, q.URL.Query().Get("was")); err != nil {
+				if errors.Is(err, store.ErrAttachedChanged) || errors.Is(err, os.ErrNotExist) {
+					err = store.ErrAttachedChanged
+					a.changedNow(id)
+				}
+				return "", nil
+			}
+			return name(id, r) + " · " + done, a.undoFile(id)
+		})
+		if err != nil {
+			v.Actions.Error = "Not removed: " + refusedFile(err) + "."
+			draw(w, t, "record-remove", v)
+			return
+		}
+		a.changedNow(id)
+		draw(w, t, "feedback", feedback{Message: done, Undo: undo})
+	}
+}
+
+type fileRow struct {
+	Label, State string
+	File         fileLink
+}
+
+type allFilesView struct {
+	Title                        string
+	Inputs, Documents, PDFs, Old []fileRow
+}
+
+// allFiles lists every file of the record: GET /files/all?app=.
+func (a *app) allFiles(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		r, ok := a.chosen(q.URL.Query().Get(paramApp))
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		id := a.id(r.Folder)
+		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
+		markdown := func(label, name, state, missing string) fileRow {
+			// A file that is not written yet still opens in the Editor: writing it is the
+			// normal next step, as the TUI's o does.
+			open := a.openHref(id, editKindPage, name, "", 0)
+			text, problem := a.readingText(r.Folder, name)
+			if problem == "" && strings.TrimSpace(string(text)) == "" {
+				return fileRow{Label: label, State: missing, File: fileLink{Open: open}}
+			}
+			return fileRow{Label: label, State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name), Open: open}}
+		}
+		for _, name := range []string{fileJD, fileFit, fileGaps} {
+			v.Inputs = append(v.Inputs, markdown(name, name, "Ready", "Missing"))
+		}
+		for _, document := range []string{store.AttachedResume, store.AttachedCoverLetter} {
+			needed := document == store.AttachedResume || !r.ResumeOnly
+			missing := "Not written"
+			if !needed {
+				missing = "Not needed · Resume only"
+			}
+			v.Documents = append(v.Documents, markdown(documentLabels[document], documentFiles[document], "Written", missing))
+			if needed && len(r.BuiltPDFs(document)) == 0 {
+				v.PDFs = append(v.PDFs, fileRow{Label: documentLabels[document] + " PDF", State: "Not built yet. Your AI client builds it."})
+			}
+		}
+		for _, pdf := range r.PDFs {
+			v.PDFs = append(v.PDFs, fileRow{Label: pdf, File: a.pdfLink(id, pdf)})
+		}
+		if sent := a.sentCopy(r); sent != nil {
+			for _, f := range sent.Files {
+				v.Old = append(v.Old, fileRow{Label: strings.TrimPrefix(f.Path, "sent/"), File: a.sentLink(id, f)})
+			}
+		}
+		draw(w, t, "record-inventory", v)
+	}
+}
+
+type readerView struct {
+	Title string
+	Doc   document
+	Plain string // a text file, shown as it is
+}
+
+// readFile shows one file's text: GET /files/read?app= with name= for a Markdown file of
+// the folder, document= for an attached file, or sent= for one in sent/.
+func (a *app) readFile(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		query := q.URL.Query()
+		r, ok := a.chosen(query.Get(paramApp))
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		var (
+			title string
+			text  []byte
+			err   = os.ErrNotExist
+		)
+		switch file, sentFile, document := query.Get("name"), query.Get("sent"), query.Get("document"); {
+		case slices.Contains(markdownFiles, file):
+			title = file
+			text, err = a.workspace.ReadText(r.Folder, file)
+		case document != "":
+			slot, slotErr := store.ApplicationSlot(r.Folder, document)
+			if slotErr != nil {
+				break
+			}
+			var held *store.Attached
+			if held, err = a.workspace.Attached(slot); err != nil || held == nil || !readable(held.Name) {
+				err = os.ErrNotExist
+				break
+			}
+			if text, held, err = a.workspace.ReadAttachedText(slot); err == nil {
+				title = held.Name
+			}
+		case sentFile != "":
+			sent := a.sentCopy(r)
+			if sent != nil && readable(sentFile) && slices.ContainsFunc(sent.Files, func(f store.SentFile) bool { return f.Path == sentFile }) {
+				title = path.Base(sentFile)
+				text, err = a.workspace.ReadText(r.Folder, sentFile)
+			}
+		}
+		v := readerView{Title: title}
+		switch {
+		case errors.Is(err, store.ErrTextTooLarge):
+			v = readerView{Title: "Too large", Doc: document{Empty: "This file is too large to show here. Download it instead."}}
+		case err != nil:
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		case strings.EqualFold(filepath.Ext(title), ".txt"):
+			v.Plain = string(text)
+		default:
+			v.Doc = document{HTML: prose(text)}
+		}
+		draw(w, t, "record-read", v)
+	}
+}

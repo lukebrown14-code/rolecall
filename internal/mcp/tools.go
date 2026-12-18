@@ -14,7 +14,7 @@ import (
 // followUpDays gives the Owner's follow_up_days, asked on each call that needs it.
 func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools := []Tool{}
-	// Every tool that writes takes its turn on this one lock, the builds too.
+	// Every tool that writes takes its turn on this one writer, the builds too.
 	w := writerFor(s)
 	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
@@ -22,10 +22,12 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
-	// CVs (docs/mcp.md → Write): write_cv.
+	// CVs (docs/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
+	// Listings (docs/mcp.md → Search): check_listings.
+	tools = append(tools, listingTools(w)...)
 	return tools
 }
 
@@ -57,7 +59,7 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 type Effect int
 
 const (
-	// ReadOnly changes nothing.
+	// ReadOnly changes nothing and makes no request.
 	ReadOnly Effect = iota + 1
 	// Additive writes something new and replaces nothing.
 	Additive
@@ -66,21 +68,28 @@ const (
 	// Destructive appends a Status, dismisses an Application or can replace a file the
 	// Owner wrote.
 	Destructive
+	// DestructiveWeb is Destructive, and reaches addresses outside the Workspace.
+	DestructiveWeb
 	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
 	ReadsWeb
+	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
+	RecordsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
-	// MCP reads an absent destructiveHint as true, so a safe write has to say false.
-	destructive := e == Destructive
+	// MCP reads an absent destructiveHint as true, and an absent openWorldHint as true too,
+	// so a safe write and a tool that makes no request each have to say false.
+	destructive := e == Destructive || e == DestructiveWeb
+	web := e == DestructiveWeb || e == ReadsWeb || e == RecordsWeb
 	switch e {
-	case ReadOnly:
-		return &sdk.ToolAnnotations{ReadOnlyHint: true}
-	case ReadsWeb:
-		openWorld := true
-		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}
+	case ReadOnly, ReadsWeb:
+		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &web}
 	case Additive, Idempotent, Destructive:
-		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive}
+		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive, OpenWorldHint: &web}
+	case DestructiveWeb:
+		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &web}
+	case RecordsWeb:
+		return &sdk.ToolAnnotations{IdempotentHint: true, DestructiveHint: &destructive, OpenWorldHint: &web}
 	}
 	panic(fmt.Sprintf("mcp: unknown Effect %d", e))
 }

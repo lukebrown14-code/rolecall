@@ -1,6 +1,4 @@
-// Package process is, with its terminal subpackage, rolecall's single boundary for
-// starting external programs. It imports nothing of the terminal UI: what runs a program
-// as a Bubble Tea command is in internal/process/terminal.
+// Package process is Rolecall's boundary for starting external programs.
 package process
 
 import (
@@ -58,6 +56,17 @@ func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult
 	return CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err}
 }
 
+// Start begins c and returns at once, without waiting for it: the Owner's Editor runs on
+// after the request that opened it, and the request never blocks on it. The child is reaped
+// when it exits. c's standard streams are the null device unless the caller set them.
+func Start(c *exec.Cmd) error {
+	if err := c.Start(); err != nil {
+		return err
+	}
+	go func() { _ = c.Wait() }()
+	return nil
+}
+
 // Output runs a program to completion and returns what it printed and its exit status.
 // A program that could not be run at all is an error.
 func Output(name string, args ...string) (stdout, stderr string, status int, err error) {
@@ -82,39 +91,6 @@ func Run(name string, args ...string) (status int, err error) {
 		return exit.ExitCode(), nil
 	}
 	return 0, err
-}
-
-// ErrNoClipboard means no clipboard program was found for this system.
-var ErrNoClipboard = errors.New("no clipboard program found (pbcopy, wl-copy, xclip or xsel)")
-
-// clipboardCommands are the programs that take text on stdin and put it on the system
-// clipboard, in the order they are tried. Wayland's comes first where it applies.
-func clipboardCommands(goos string, wayland bool) [][]string {
-	if goos == "darwin" {
-		return [][]string{{"pbcopy"}}
-	}
-	var cmds [][]string
-	if wayland {
-		cmds = append(cmds, []string{"wl-copy"})
-	}
-	return append(cmds, []string{"xclip", "-selection", "clipboard"}, []string{"xsel", "--clipboard", "--input"})
-}
-
-// CopyToClipboard puts text on the system clipboard with the first clipboard program
-// installed, or returns ErrNoClipboard.
-func CopyToClipboard(text string) error {
-	for _, argv := range clipboardCommands(runtime.GOOS, os.Getenv("WAYLAND_DISPLAY") != "") {
-		if _, err := exec.LookPath(argv[0]); err != nil {
-			continue
-		}
-		c := Command(argv[0], argv[1:]...)
-		c.Stdin = strings.NewReader(text)
-		if output, err := c.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s failed: %s: %w", argv[0], strings.TrimSpace(string(output)), err)
-		}
-		return nil
-	}
-	return ErrNoClipboard
 }
 
 // InitGit creates a local repository for a newly initialized Workspace.

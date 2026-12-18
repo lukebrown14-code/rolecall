@@ -147,10 +147,10 @@ func TestBlockerOfTheWrongShapeIsNamed(t *testing.T) {
 		dropped    []string
 		want       string
 	}{
-		{[]any{3}, nil, "blockers[0]"},
-		{[]any{" "}, nil, "blockers[0]"},
-		{[]any{"fine", []any{"one"}}, nil, "blockers[1]"},
-		{[]any{[]any{"(", "broken"}}, nil, "not a regular expression"},
+		{[]any{3}, nil, "blockers entry 1"},
+		{[]any{" "}, nil, "blockers entry 1"},
+		{[]any{"fine", []any{"one"}}, nil, "blockers entry 2"},
+		{[]any{[]any{"(", "broken"}}, nil, "blockers entry 1 is not valid RE2"},
 		{nil, []string{"citizen"}, "drop_default_blockers"},
 	}
 	for _, c := range cases {
@@ -193,5 +193,49 @@ func TestDefaultBlockersCompiled(t *testing.T) {
 		if b.Pattern == "" {
 			t.Fatalf("empty pattern for %q", b.Label)
 		}
+	}
+}
+
+// A pattern RE2 refuses is named by its entry, counted from 1, and never quoted.
+func TestInvalidRE2BlockerNamesTheEntryAndNotThePattern(t *testing.T) {
+	for _, pattern := range []string{`ZEBRA(?!ok)`, `(?<!no )ZEBRA`, `(ZEBRA) \1`, `ZEBRA\Z`, `ZEBRA{2000}`} {
+		_, err := sweep.BlockersFor([]any{"fine", []any{pattern, "label"}}, nil)
+		want := `blockers entry 2 is not valid RE2: no lookahead, lookbehind, backreferences, \Z or repeat count over 1000`
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: err = %v, want %q", pattern, err, want)
+		}
+	}
+}
+
+func blockerHits(t *testing.T, text string) []string {
+	t.Helper()
+	blockers, err := sweep.BlockersFor(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sweep.BlockerHits(text, blockers)
+}
+
+// The 40-unit reach of "no ... needed" counts characters, as Python's does: a dash and
+// curly quotes are three bytes each but one unit each.
+func TestNegationWindowCountsCharactersNotBytes(t *testing.T) {
+	const waived = "No Australian citizenship \u2013 or \u201cPR\u201d \u2013 needed."
+	if got := blockerHits(t, waived); len(got) != 0 {
+		t.Errorf("hits = %v, want none: the requirement is waived", got)
+	}
+	// Past 40 characters the "no" no longer reaches "needed".
+	const far = "No Australian citizenship \u2013 or \u201cPR\u201d \u2013 or anything of the kind at all, needed."
+	if got := blockerHits(t, far); len(got) != 1 {
+		t.Errorf("hits = %v, want the citizenship blocker", got)
+	}
+}
+
+// A ";" ends the reach of "no": the clause after it is a new one.
+func TestSemicolonEndsTheNegationWindow(t *testing.T) {
+	if got := blockerHits(t, "Australian citizens: no exceptions, required."); len(got) != 0 {
+		t.Errorf("with a comma, hits = %v, want none", got)
+	}
+	if got := blockerHits(t, "Australian citizens: no exceptions; required."); len(got) != 1 {
+		t.Errorf("with a semicolon, hits = %v, want the citizenship blocker", got)
 	}
 }

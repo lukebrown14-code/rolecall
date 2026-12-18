@@ -16,6 +16,7 @@ func TestChipFile(t *testing.T) {
 	for path, want := range map[string]string{
 		"resume.md": "resume.md", "cover-letter.md": "cover-letter.md", "jd.md": "jd.md",
 		"out/Owner Resume Role.pdf": watch.PDFDocument, "notes.md": "", "fit.md": "", "out/build.log": "", "sent/resume.md": "",
+		".previous/resume.md": "", ".previous": "",
 	} {
 		if got := watch.DocumentFile(strings.Split(path, "/")); got != want {
 			t.Errorf("%s: got %q, want %q", path, got, want)

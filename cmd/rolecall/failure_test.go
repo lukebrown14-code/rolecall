@@ -90,29 +90,18 @@ func TestInitFailsWhenConfigCannotBeWritten(t *testing.T) {
 	}
 }
 
-func TestRunReportsMissingOrBrokenSetupWithoutOpeningTheApp(t *testing.T) {
-	for _, tc := range []struct {
-		name, config, dir, want string
-	}{
-		{"no workspace", "", "", "No Workspace yet"},
-		{"broken config", "workspace = \n[[[\n", "", "has an error"},
-		{"workspace missing", "", filepath.Join(t.TempDir(), "gone"), "does not exist; check --dir"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			writeConfig(t, tc.config)
-			err := run(tc.dir)
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("err = %v, want it to mention %q", err, tc.want)
-			}
-		})
+// serve without a usable Workspace keeps the command's error, with the next step named:
+// the design's folder picker is simulated, so the browser shows no such state (W15).
+func TestServeNamesTheNextStepWithoutAWorkspace(t *testing.T) {
+	writeConfig(t, "")
+	if err := serveCommand(nil, io.Discard, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "No Workspace yet") || !strings.Contains(err.Error(), "rolecall init") {
+		t.Fatalf("err = %v, want the next step", err)
 	}
-}
-
-func TestRunNamesTheConfigFileForAMissingConfiguredWorkspace(t *testing.T) {
-	writeConfig(t, "workspace = \""+filepath.Join(t.TempDir(), "gone")+"\"\n")
-	err := run("")
-	if err == nil || !strings.Contains(err.Error(), "workspace in ") {
-		t.Fatalf("err = %v", err)
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := serveCommand([]string{"--dir", gone}, io.Discard, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "--dir PATH") {
+		t.Fatalf("err = %v, want the next step", err)
 	}
 }
 

@@ -92,19 +92,25 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 	}
 	text, facts := readAdPage(first.body, IsATS(link))
 	ad := Ad{URL: first.url}
-	if IsAggregator(link) {
+	followedOriginal := false
+	switch {
+	case IsAggregator(link) && !IsAggregator(first.url):
+		// The listing link itself answered with a redirect to the employer's page, which is
+		// what was read: the listing is where the Owner found it, not a cut-down copy.
+		ad.ListingURL = link
+		text, facts = readAdPage(first.body, IsATS(first.url))
+	case IsAggregator(link):
 		original := OriginalLink(first.body, link)
-		followed := false
 		if original != "" {
 			if second, err := fetchAdPage(ctx, original); err == nil {
 				originalText, originalFacts := readAdPage(second.body, IsATS(original))
 				if utf8.RuneCountInString(originalText) >= minAdText {
-					text, facts, followed = originalText, originalFacts, true
+					text, facts, followedOriginal = originalText, originalFacts, true
 					ad.URL, ad.ListingURL = second.url, link
 				}
 			}
 		}
-		if !followed {
+		if !followedOriginal {
 			ad.Completeness = completenessSummary
 			if original != "" {
 				ad.Unreadable = original
@@ -116,7 +122,7 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 		return Ad{}, err
 	}
 	length := utf8.RuneCountInString(text)
-	if ad.ListingURL == "" && length < minAdText {
+	if !followedOriginal && length < minAdText {
 		return Ad{}, &FetchError{Kind: kindThinPage, Message: fmt.Sprintf(
 			"Fetched %s but only got %d characters of text; the page is probably built in the browser",
 			shownURL(link), length)}
@@ -125,14 +131,14 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 		ad.Completeness = store.JDBlurb
 	}
 	ad.Text = text
-	ad.Title, ad.Company = line(facts.role, maxField), line(facts.company, maxField)
-	ad.Pay, ad.Closes = line(facts.salary, maxField), line(facts.closes, maxField)
-	ad.Posted, ad.Employment = line(facts.posted, maxField), line(facts.employment, maxField)
+	ad.Title, ad.Company = line(facts.role, MaxField), line(facts.company, MaxField)
+	ad.Pay, ad.Closes = line(facts.salary, MaxField), line(facts.closes, MaxField)
+	ad.Posted, ad.Employment = line(facts.posted, MaxField), line(facts.employment, MaxField)
 	if ad.Pay == "" {
-		ad.Pay = line(statedPay(text), maxField)
+		ad.Pay = line(statedPay(text), MaxField)
 	}
 	if ad.Closes == "" {
-		ad.Closes = line(closingDate(text), maxField)
+		ad.Closes = line(closingDate(text), MaxField)
 	}
 	if ad.Employment == "" {
 		ad.Employment = statedType(text)
@@ -152,7 +158,7 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 // fetchAdPage is one guarded fetch of an ad's page, its failure reworded to name no more
 // than the address and the reason.
 func fetchAdPage(ctx context.Context, link string) (fetched, error) {
-	if len(link) > maxURL {
+	if len(link) > MaxURL {
 		return fetched{}, &FetchError{Kind: kindBadURL, Message: "the address is too long to be a web address"}
 	}
 	page, err := fetchPage(ctx, link, FetchOptions{UserAgent: adUserAgent, HTMLOnly: true})
@@ -215,5 +221,5 @@ func shownURL(link string) string {
 	if u.Opaque != "" {
 		u.Opaque = "..."
 	}
-	return line(u.String(), maxURL)
+	return line(u.String(), MaxURL)
 }

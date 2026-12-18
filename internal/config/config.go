@@ -17,12 +17,13 @@ type Config struct {
 	FollowUpDays int    `toml:"follow_up_days"`
 	Downloads    string `toml:"downloads"`
 	Plugin       string `toml:"plugin"`
-	Harness      string `toml:"harness"`
-	ASCII        bool   `toml:"ascii"`
-	// InheritTerminal draws with the terminal's own ANSI-16 colours and paints no background.
-	InheritTerminal bool `toml:"inherit_terminal"`
-	// CompactRows draws list rows on one line at wide sizes; z toggles it in the TUI.
+	// CompactRows draws list rows on one line at wide sizes.
 	CompactRows bool `toml:"compact_rows"`
+	// Theme and TextSize are the Desktop app's appearance: which colour scheme to draw
+	// (system, light or dark) and the base type size (100 or 120 percent). Both are kept
+	// for every page, so a page never flashes the wrong theme.
+	Theme    string `toml:"theme"`
+	TextSize int    `toml:"text_size"`
 
 	// EditorSource names where the effective Editor came from: one of the Source*
 	// constants. Editor itself stays the configured value (empty when unset), so the
@@ -34,7 +35,9 @@ type Config struct {
 	FollowUpDaysSource string `toml:"-"`
 	DownloadsSource    string `toml:"-"`
 	PluginSource       string `toml:"-"`
-	HarnessSource      string `toml:"-"`
+	ThemeSource        string `toml:"-"`
+	TextSizeSource     string `toml:"-"`
+	CompactRowsSource  string `toml:"-"`
 
 	// Warnings are problems Load worked around, such as a follow_up_days outside 1-90
 	// that it clamped into range.
@@ -101,6 +104,20 @@ const (
 	MaxFollowUpDays = 90
 )
 
+// The Theme values the Desktop app's Appearance group sets. system is the default: the page
+// follows the operating system's colour scheme.
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+)
+
+// The TextSize values: TextSizeNormal is 100% of the user default, TextSizeLarge 120%.
+const (
+	TextSizeNormal = 100
+	TextSizeLarge  = 120
+)
+
 // ErrNoWorkspace reports that neither config.toml nor --dir names a Workspace. Load
 // still returns every other setting alongside it, so doctor can check the rest.
 var ErrNoWorkspace = errors.New("no Workspace configured")
@@ -150,7 +167,9 @@ func keyKind(key string) string {
 	switch key {
 	case "follow_up_days":
 		return "a whole number of days, like 14"
-	case "ascii", "inherit_terminal", "compact_rows":
+	case "text_size":
+		return "100 or 120"
+	case "compact_rows":
 		return "true or false"
 	}
 	return "a quoted string"
@@ -170,9 +189,14 @@ func Load(home, dir string) (Config, error) {
 	if err := toml.Unmarshal(b, &c); err != nil {
 		bad, b, c = fileError(path, err), nil, Config{}
 	}
-	// A pointer tells an explicit follow_up_days = 0 from an absent key.
+	// A pointer tells an explicit follow_up_days = 0 from an absent key. Theme and
+	// text_size use one too, so a value written but unusable is reported rather than
+	// quietly read as absent.
 	var present struct {
-		FollowUpDays *int `toml:"follow_up_days"`
+		FollowUpDays *int    `toml:"follow_up_days"`
+		Theme        *string `toml:"theme"`
+		TextSize     *int    `toml:"text_size"`
+		CompactRows  *bool   `toml:"compact_rows"`
 	}
 	_ = toml.Unmarshal(b, &present)
 	set := func(configured bool) string {
@@ -189,9 +213,29 @@ func Load(home, dir string) (Config, error) {
 			"follow_up_days = %d is outside %d-%d; using %d", c.FollowUpDays, MinFollowUpDays, MaxFollowUpDays, days)})
 		c.FollowUpDays = days
 	}
+	// An unknown or unusable appearance value falls back to its default and is reported,
+	// so a hand-edited config.toml never leaves a page unreadable.
+	switch {
+	case present.Theme == nil:
+		c.Theme = ThemeSystem
+	case c.Theme != ThemeSystem && c.Theme != ThemeLight && c.Theme != ThemeDark:
+		c.Warnings = append(c.Warnings, Warning{Key: "theme", Text: fmt.Sprintf(
+			"theme = %q is not %s, %s or %s; using %s", c.Theme, ThemeSystem, ThemeLight, ThemeDark, ThemeSystem)})
+		c.Theme = ThemeSystem
+	}
+	switch {
+	case present.TextSize == nil:
+		c.TextSize = TextSizeNormal
+	case c.TextSize != TextSizeNormal && c.TextSize != TextSizeLarge:
+		c.Warnings = append(c.Warnings, Warning{Key: "text_size", Text: fmt.Sprintf(
+			"text_size = %d is not %d or %d; using %d", c.TextSize, TextSizeNormal, TextSizeLarge, TextSizeNormal)})
+		c.TextSize = TextSizeNormal
+	}
 	c.DownloadsSource = set(c.Downloads != "")
-	c.HarnessSource = set(c.Harness != "")
 	c.WorkspaceSource = set(c.Workspace != "")
+	c.ThemeSource = set(present.Theme != nil)
+	c.TextSizeSource = set(present.TextSize != nil)
+	c.CompactRowsSource = set(present.CompactRows != nil)
 	if dir != "" {
 		c.Workspace, c.WorkspaceSource = dir, SourceFlag
 	}

@@ -80,6 +80,38 @@ func (s *Store) inside(path string) (string, error) {
 	return resolved, nil
 }
 
+// unlinked refuses (ErrLinked) a path to write that is a symlink, or is under one in the
+// Workspace.
+// What does not exist yet is fine: the write makes it.
+func (s *Store) unlinked(path string) error {
+	absolute, err := Absolute(path)
+	if err != nil {
+		return err
+	}
+	root, err := Absolute(s.root)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, absolute)
+	if err != nil || !filepath.IsLocal(rel) {
+		return &os.PathError{Op: opWrite, Path: path, Err: ErrOutsideWorkspace}
+	}
+	at := root
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		info, err := os.Lstat(at)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case info.Mode()&os.ModeSymlink != 0:
+			return &os.PathError{Op: opWrite, Path: at, Err: ErrLinked}
+		}
+	}
+	return nil
+}
+
 // resolve is path as an absolute path with every link followed.
 func resolve(path string) (string, error) {
 	absolute, err := Absolute(path)
@@ -104,17 +136,27 @@ func (s *Store) ContactOmit(track string) ([]string, error) {
 }
 
 // PublishPDF writes a built PDF to out/name in an Application folder, replacing one of
-// that name in one step, and returns where it is.
+// that name in one step, and returns where it is. An out/ or a meta.yml that is a symlink
+// is refused, meta.yml because AppendDraft comes next and would replace it.
 func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
-	if err := s.applicationRecord(folder); err != nil {
-		return "", err
-	}
-	return s.publish(filepath.Join(folder, outDir), name, data)
+	return writing(s, func(s *Store) (string, error) {
+		if err := s.applicationRecord(folder); err != nil {
+			return "", err
+		}
+		if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
+			return "", err
+		}
+		return s.publish(filepath.Join(folder, outDir), name, data)
+	})
 }
 
 // PublishCVPDF writes cv/out/<cv>/name and removes that folder's other PDFs: a CV has
 // one, so an older one (a renamed Owner) is replaced, not kept.
 func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
+	return writing(s, func(s *Store) (string, error) { return s.publishCVPDF(cv, name, data) })
+}
+
+func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	if cv != filepath.Base(cv) || strings.HasPrefix(cv, ".") {
 		return "", fmt.Errorf("invalid CV name %q", cv)
 	}
@@ -148,7 +190,7 @@ func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 }
 
 // publish writes a PDF into dir, which it makes private if it is new. dir must lie in
-// the Workspace once its links are followed.
+// the Workspace and be reached through no symlink.
 func (s *Store) publish(dir, name string, data []byte) (string, error) {
 	if name != filepath.Base(name) || !strings.HasSuffix(name, pdfExt) {
 		return "", fmt.Errorf("invalid PDF name %q", name)
@@ -162,6 +204,9 @@ func (s *Store) publish(dir, name string, data []byte) (string, error) {
 		existing = filepath.Dir(existing)
 	}
 	if _, err := s.inside(existing); err != nil {
+		return "", err
+	}
+	if err := s.unlinked(dir); err != nil {
 		return "", err
 	}
 	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {

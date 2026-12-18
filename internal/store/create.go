@@ -10,14 +10,16 @@ import (
 	"time"
 )
 
-// CreateFields contains the fields supplied by the Add form.
-type CreateFields struct{ Title, Company, Track, URL, Closes, Fit string }
+// CreateFields contains the fields supplied by the Add form. Location and WorkArrangement
+// are optional and written only when set.
+type CreateFields struct{ Title, Company, Track, URL, Closes, Fit, Location, WorkArrangement string }
 
 // Create creates a Lead using the supplied clock value and returns its folder.
 func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err error) {
 	return s.create(map[string]string{
 		keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
 		keyURL: fields.URL, keyCloses: fields.Closes, keyFit: fields.Fit,
+		keyLocation: fields.Location, keyWorkArrangement: fields.WorkArrangement,
 		// The TUI's Add is the Owner's own: the Sweep and the agent write their own added_by.
 		keyAddedBy: AddedByOwner,
 	}, nil, now)
@@ -28,13 +30,14 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 // capture_lead sets (SCHEMA.md).
 var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, keyCloses, keyFit,
 	keyPosted, keyPostedLabel, keyApplicants, keySource,
-	keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
+	keyLocation, keyWorkArrangement, keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
 	keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery, keyFilterOverruled}
 
 // Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values
 // (captureKeys; any other is refused), and jd is the ad, saved as jd.md. The folder appears
-// with both files or not at all. The caller has looked for a likely duplicate and
-// run CheckCapture.
+// with both files or not at all. The caller has looked for a likely duplicate and run
+// CheckCapture, inside the one Exclusively that calls this, or the same ad saved at once by
+// another program is missed.
 func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folder string, err error) {
 	return s.create(keys, jdBytes(jd), now)
 }
@@ -69,16 +72,22 @@ func newMeta(keys map[string]string, now time.Time) (string, Application, error)
 }
 
 // create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
-func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder string, err error) {
-	text, _, err := newMeta(keys, now)
+func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (string, error) {
+	meta, _, err := newMeta(keys, now)
 	if err != nil {
 		return "", err
 	}
-	parent := filepath.Join(s.root, "jobs", keys[keyTrack])
+	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
+	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd) })
+}
+
+// makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with meta
+// and jd in it. A failure leaves no folder.
+func (s *Store) makeFolder(track, slug, meta string, jd []byte) (folder string, err error) {
+	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
 	}
-	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
 	for n := 1; ; n++ {
 		name := slug
 		if n > 1 {
@@ -103,7 +112,7 @@ func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (folder
 	if err = s.atomicWrite(filepath.Join(folder, jdFile), jd, privateFileMode); err != nil {
 		return "", err
 	}
-	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(text), privateFileMode); err != nil {
+	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(meta), privateFileMode); err != nil {
 		return "", err
 	}
 	return folder, nil

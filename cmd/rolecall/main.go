@@ -1,23 +1,19 @@
 package main
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/lukebrown14-code/rolecall/internal/config"
-	"github.com/lukebrown14-code/rolecall/internal/doctor"
-	"github.com/lukebrown14-code/rolecall/internal/process"
-	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/ui"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
-)
 
-// watchDebounce groups bursts of file events into one rescan.
-const watchDebounce = 200 * time.Millisecond
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/doctor"
+	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
 
 const usageErrorExitCode = 2
 
@@ -70,16 +66,14 @@ func main() {
 	}
 	flag.Usage = usage
 	showVersion := flag.Bool("version", false, "Print the version and exit")
-	dir := flag.String("dir", "", "Workspace path (default: workspace in config.toml)")
+	flag.String("dir", "", "Workspace path (default: workspace in config.toml)")
+	flag.Bool("no-open", false, "Print the browser link without opening it")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("rolecall %s\n", version)
 		return
 	}
-	if err := run(*dir); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	exitOn(serveCommand(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 // exitOn ends a subcommand: quietly for --help, with the message and status 1 for an error.
@@ -92,10 +86,10 @@ func exitOn(err error) {
 }
 
 // usage is `rolecall --help`: the subcommands first, so someone who skipped the install
-// script can find init, doctor and move from the binary, then the TUI's own flags.
+// script can find init, doctor and move from the binary, then the desktop launch flags.
 func usage() {
 	out := flag.CommandLine.Output()
-	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the terminal app
+	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in your browser
        rolecall init [--switch] [DIR]
                                  create a Workspace (default: ./rolecall); --switch
                                  makes DIR the default when config.toml names another
@@ -193,6 +187,13 @@ func runDoctor(dir string, fix bool) error {
 			if fixed > 0 {
 				fmt.Printf("FIXED: Made %d files and folders private (chmod go-rwx).\n", fixed)
 			}
+			added, err := s.IgnoreLockAndKept()
+			if err != nil {
+				return fmt.Errorf("update the Workspace .gitignore: %w", err)
+			}
+			if len(added) > 0 {
+				fmt.Printf("FIXED: Added %s to the Workspace .gitignore.\n", strings.Join(added, " and "))
+			}
 		}
 		warnings, err := doctor.Check(c.Workspace, doctor.GitHubVisibilityLookup)
 		if err != nil {
@@ -213,7 +214,7 @@ func runDoctor(dir string, fix bool) error {
 		workspaceErr = checkWorkspaceFile(s)
 	}
 
-	report := doctor.CheckSetup(doctor.Setup{Workspace: c.Workspace, Plugin: c.Plugin, Harness: c.Harness, Editor: c.Editor, EditorIsFallback: c.EditorSource == config.SourceDefault, ConfigPath: config.Path(home)}, nil)
+	report := doctor.CheckSetup(doctor.Setup{Workspace: c.Workspace, Plugin: c.Plugin, Editor: c.Editor, EditorIsFallback: c.EditorSource == config.SourceDefault, ConfigPath: config.Path(home)}, nil)
 	report.Checks = append(report.Checks, doctor.CheckMCP(c.Workspace))
 	for _, check := range report.Checks {
 		if check.Found && check.Note != "" {
@@ -237,7 +238,7 @@ func runDoctor(dir string, fix bool) error {
 	if strings.HasPrefix(report.Template, "Workspace override") {
 		fmt.Println("  Plugin updates to an overridden file do not reach your copy; compare it with the Plugin's after updating.")
 	}
-	scripts := doctor.CheckPlugin(c.Plugin, c.Workspace, process.Output)
+	scripts := doctor.CheckPlugin(c.Plugin, c.Workspace)
 	for _, problem := range scripts.Problems {
 		fmt.Printf("PROBLEM: %s\n", problem)
 	}
@@ -270,7 +271,7 @@ func checkWorkspaceFile(s *store.Store) error {
 		return nil
 	}
 	fmt.Printf("PROBLEM: %s cannot be used: %v\n", ws.Path, ws.Err)
-	fmt.Println("  Fix it in your editor, or open rolecall and press 6 then e. Until then no Workspace settings apply.")
+	fmt.Println("  Fix it in your editor. Until then no Workspace settings apply.")
 	return errors.New("workspace.json is invalid")
 }
 
@@ -306,44 +307,4 @@ func printRepeatedStatusWarnings(apps []store.Application, workspace string) {
 			fmt.Printf("WARNING: %s lists {status: %s, at: %s} more than once; delete the earlier copy (the app reads the last)\n", filepath.ToSlash(rel), e.Status, e.At)
 		}
 	}
-}
-
-func run(dir string) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	c, err := config.Load(home, dir)
-	var configErr *config.FileError
-	var problem error // config.toml's error, shown in the app when it can still open
-	switch {
-	case errors.As(err, &configErr) && c.Workspace == "":
-		// The Workspace path is in the file that does not parse, so there is nothing to open.
-		return brokenConfigError(configErr)
-	case errors.As(err, &configErr):
-		// --dir names the Workspace: open it on defaults and show the error on the feedback
-		// line and in Settings, as a bad reload inside the app does.
-		problem = configErr
-	case errors.Is(err, config.ErrNoWorkspace):
-		return noWorkspaceError(home)
-	case err != nil:
-		return err
-	}
-	s, err := store.Open(c.Workspace)
-	if errors.Is(err, os.ErrNotExist) {
-		source := "workspace in " + config.Path(home)
-		if dir != "" {
-			source = "--dir"
-		}
-		return fmt.Errorf("Workspace %s does not exist; check %s", c.Workspace, source)
-	}
-	if err != nil {
-		return err
-	}
-	m, err := ui.New(s, nil, ui.WithEditor(c.Editor), ui.WithEditorSource(c.EditorSource), ui.WithFollowUpDays(c.FollowUpDays), ui.WithDownloads(c.Downloads), ui.WithPlugin(c.Plugin), ui.WithHarness(c.Harness), ui.WithConfigHome(home), ui.WithSettingSources(ui.SettingSources{Workspace: c.WorkspaceSource, FollowUpDays: c.FollowUpDaysSource, Downloads: c.DownloadsSource, Plugin: c.PluginSource, Harness: c.HarnessSource}), ui.WithASCII(c.ASCII), ui.WithInheritTerminal(c.InheritTerminal), ui.WithCompactRows(c.CompactRows), ui.DetectTheme(os.Stdin, os.Stdout), ui.WithWatch(watchDebounce), ui.WithFirstRunSetup(), ui.WithConfigProblem(problem, c.Warnings))
-	if err != nil {
-		return err
-	}
-	_, err = tea.NewProgram(m).Run()
-	return err
 }

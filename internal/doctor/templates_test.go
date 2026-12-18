@@ -74,7 +74,7 @@ func TestCheckSetupNamesEveryOverrideAndWarnsAboutIgnoredFiles(t *testing.T) {
 	writeWorkspaceFiles(t, workspace, "templates/resume.typ", "templates/style.md")
 	lookup := func(name string) (string, error) { return "/stub/" + name, nil }
 
-	report := CheckSetup(Setup{Workspace: workspace, Plugin: t.TempDir(), Harness: "claude"}, lookup)
+	report := CheckSetup(Setup{Workspace: workspace, Plugin: t.TempDir()}, lookup)
 
 	if report.Template != "Workspace override (templates/resume.typ)" {
 		t.Errorf("Template = %q", report.Template)

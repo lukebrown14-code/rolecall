@@ -41,7 +41,15 @@ func TestScanFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The attached files are the Go store's alone, so expected.json does not hold them.
+	attached := map[string]string{}
 	for i := range got {
+		for document, a := range map[string]*store.Attached{"resume": got[i].AttachedResume, "cover-letter": got[i].AttachedCoverLetter} {
+			if a != nil {
+				attached[got[i].Title+" "+document] = a.Name
+			}
+		}
+		got[i].AttachedResume, got[i].AttachedCoverLetter = nil, nil
 		if (got[i].Malformed != nil) != expected[i].MalformedExpected {
 			t.Fatalf("unexpected malformed error: %v", got[i].Malformed)
 		}
@@ -50,6 +58,9 @@ func TestScanFixture(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
+	}
+	if want := map[string]string{"docs-none resume": "Owner Resume Cover Letter.txt", "docs-partial cover-letter": "Letter to Fictional Labs.md"}; !reflect.DeepEqual(attached, want) {
+		t.Fatalf("attached = %v, want %v", attached, want)
 	}
 }
 

@@ -54,9 +54,13 @@
 </div>
 {{- end}}
 
-{{- /* queue-row (queueRow): one Application in a queue, inside <ul class="queue-list">. */}}
+{{- /* queue-row (queueRow): one Application in a queue, inside <ul class="queue-list">. The
+   checkbox is the work lists' bulk selection (bulk.js); it stays out of the way until
+   Select mode. */}}
 {{- define "queue-row"}}
-<li><a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}">
+<li>
+{{- if .Pick}}<input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">{{end}}
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}">
 <strong>{{.Company}}</strong>
 <span class="queue-tag">{{if .Meter}}{{template "meter" .Meter}}{{else}}{{.Tag}}{{end}}</span>
 <span class="queue-title">{{.Title}}</span>
@@ -112,7 +116,7 @@
 {{- /* feedback (feedback): the message a write answers with. It fills the live region and,
    when the change can be undone, the slot under More. */}}
 {{- define "feedback"}}
-<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}</span>
+<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}{{with .Where}} · now in <a href="{{.Href}}">{{.Label}}</a>{{end}}</span>
 {{- with .Undo}}<button type="button" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end -}}
 </div></div>
 {{- with .Undo}}
@@ -120,21 +124,36 @@
 {{- end}}
 {{- end}}
 
+{{- /* undo-clear: takes the button under More away, in answer to a POST. */}}
+{{- define "undo-clear"}}<div hx-swap-oob="outerHTML:#more-undo">{{template "undo-slot" false}}</div>{{end}}
+
 {{- /* state (emptyState): nothing to show, and what to do about it. */}}
 {{- define "state"}}
 <div class="state">
 <h2>{{.Heading}}</h2>
 <p>{{.Text}}</p>
+{{- with .Primary}}{{template "state-action" .}}{{end}}
 {{- template "state-actions" .Actions}}
+{{- with .Setup}}{{template "setup-summary" .}}{{end}}
 </div>
 {{- end}}
 
-{{- /* error-state (errorState): a file rolecall could not use, and where. Never its contents. */}}
+{{- /* state-action (emptyAction): the one primary action, a link or a dialog button. */}}
+{{- define "state-action"}}
+{{- if .Get}}<button type="button" class="button-primary" hx-get="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" hx-disinherit="hx-target hx-select hx-swap hx-select-oob">{{.Label}}</button>
+{{- else}}<a class="button button-primary" href="{{.Href}}">{{.Label}}</a>{{end}}
+{{- end}}
+
+{{- /* error-state (errorState): a file rolecall could not use, and where. Reason names the
+   rule the failing line broke; never the file's contents. */}}
 {{- define "error-state"}}
 <div class="state">
 <h2>{{.Heading}}</h2>
+{{- with .Reason}}<p class="error-text">{{.}}</p>{{end}}
 <p class="error-text">{{.Problem}}</p>
 <p class="mono">{{.File}}{{if .Line}} · line {{.Line}}{{end}}</p>
+{{- with .Edit}}<button type="button" class="button-outline" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>{{end}}
+{{- if .Rescan}}{{template "rescan" "Rescan"}}{{end}}
 {{- template "state-actions" .Actions}}
 </div>
 {{- end}}

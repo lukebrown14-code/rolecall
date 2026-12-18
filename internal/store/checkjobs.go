@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,13 +22,23 @@ const archiveDir = "_archive"
 
 // nonTrackJobsEntries are the folders directly under jobs/ that hold no Applications
 // (SCHEMA.md): the migration archive and the manual Sweep records.
-var nonTrackJobsEntries = []string{archiveDir, "manual-sweeps"}
+var nonTrackJobsEntries = []string{archiveDir, manualSweepsDir}
 
-// BrokenFolders reports the folders under jobs/ that hold no meta.yml, and, among
+// symlinkProblem is the finding for jobs/, a track or an Application folder that is a
+// symlink. The check never follows one, so what is behind it is not read.
+const symlinkProblem = "symlink, not read"
+
+// BrokenFolders reports jobs/, a track or an Application folder that is a symlink (named,
+// never followed), the folders under jobs/ that hold no meta.yml, and, among
 // Applications not Dismissed, an empty jd.md, a fit set while jd.md is empty, a url that is
 // a page of search results, and a url another Application already has. `rolecall doctor` and
 // the check_workspace tool show it. Read-only: it writes nothing.
 func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
+	jobs := filepath.Join(s.root, "jobs")
+	if info, err := os.Lstat(jobs); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		// Reads of jobs/ would follow it, and writes refuse it, so it is a finding of its own.
+		return []BrokenFolder{{s.relativePath(jobs), symlinkProblem}}, nil
+	}
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -38,7 +49,14 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 	var found []BrokenFolder
 	addresses := map[string][]string{} // url_key -> the folders saved with it, in scan order
 	for _, track := range tracks {
-		if !track.IsDir() || isNonTrack(track.Name()) {
+		if isNonTrack(track.Name()) {
+			continue
+		}
+		if track.Type()&fs.ModeSymlink != 0 {
+			found = append(found, BrokenFolder{s.relativePath(filepath.Join(s.root, "jobs", track.Name())), symlinkProblem})
+			continue
+		}
+		if !track.IsDir() {
 			continue
 		}
 		folders, err := os.ReadDir(filepath.Join(s.root, "jobs", track.Name()))
@@ -46,10 +64,17 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 			return nil, err
 		}
 		for _, folder := range folders {
-			if !folder.IsDir() || strings.HasPrefix(folder.Name(), ".") {
+			if strings.HasPrefix(folder.Name(), ".") {
 				continue
 			}
 			dir := filepath.Join(s.root, "jobs", track.Name(), folder.Name())
+			if folder.Type()&fs.ModeSymlink != 0 {
+				found = append(found, BrokenFolder{s.relativePath(dir), symlinkProblem})
+				continue
+			}
+			if !folder.IsDir() {
+				continue
+			}
 			name := s.relativePath(dir)
 			a := s.ScanFolder(dir) // nil when the folder holds no meta.yml
 			if a == nil {

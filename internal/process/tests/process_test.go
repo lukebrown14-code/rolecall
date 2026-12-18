@@ -54,50 +54,6 @@ func TestOnPath(t *testing.T) {
 	}
 }
 
-func TestCopyToClipboardWithoutAProgramReturnsErrNoClipboard(t *testing.T) {
-	fakeBin(t, nil)
-	if err := process.CopyToClipboard("x"); !errors.Is(err, process.ErrNoClipboard) {
-		t.Fatalf("err = %v, want ErrNoClipboard", err)
-	}
-}
-
-func TestCopyToClipboardSendsTextToTheFirstProgram(t *testing.T) {
-	dir := fakeBin(t, nil)
-	out := filepath.Join(dir, "captured")
-	// Both X programs exist on Linux and pbcopy on macOS; whichever applies records stdin.
-	for _, name := range []string{"pbcopy", "xclip", "xsel"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\ncat > "+out+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The shell script needs cat, which PATH no longer has.
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/bin:/usr/bin")
-	if err := process.CopyToClipboard("hello clip"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(out)
-	if err != nil || string(got) != "hello clip" {
-		t.Fatalf("clipboard got %q (%v)", got, err)
-	}
-}
-
-func TestCopyToClipboardReportsAFailingProgram(t *testing.T) {
-	dir := fakeBin(t, nil)
-	for _, name := range []string{"pbcopy", "xclip", "xsel"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho no display >&2\nexit 3\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := process.CopyToClipboard("x")
-	if err == nil || errors.Is(err, process.ErrNoClipboard) || !strings.Contains(err.Error(), "no display") {
-		t.Fatalf("err = %v, want the program's own message", err)
-	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		t.Fatalf("err = %v, want it to wrap the exit error", err)
-	}
-}
-
 func TestInitGitCreatesARepository(t *testing.T) {
 	if !process.OnPath("git") {
 		t.Skip("git is not installed")

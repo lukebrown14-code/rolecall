@@ -57,13 +57,20 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-// tree is every file and folder under dir with what it holds, to show that nothing changed.
+// lockFile is the Workspace's lock. A call that writes, even one then refused, leaves it
+// there with nothing in it, so it is no change to the Workspace.
+const lockFile = ".rolecall-lock"
+
+// tree is every file and folder under dir but the lock, with what it holds, to show that nothing changed.
 func tree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.Name() == lockFile {
+			return nil
 		}
 		out[path] = d.Type().String()
 		if d.Type().IsRegular() {
@@ -263,7 +270,8 @@ func TestNoToolButMoveAppendsAStatus(t *testing.T) {
 func TestOnlyALeadOrDraftIsDismissed(t *testing.T) {
 	session, root := workspaceCopy(t)
 	for id, allowed := range map[string]bool{
-		"SWE/fern": true, "SWE/status-draft": true, "SWE/orbit": false, "SWE/status-interviewing": false, "SWE/status-offer": false,
+		// status-draft is a Draft now, but its status_log holds an Applied.
+		"SWE/fern": true, "SWE/docs-none": true, "SWE/status-draft": false, "SWE/orbit": false, "SWE/status-interviewing": false, "SWE/status-offer": false,
 		"SWE/status-rejected": false, "SWE/status-withdrawn": false, "SWE/status-dismissed": false,
 	} {
 		args := map[string]any{"id": id, "status": "Dismissed", "force": true}
@@ -292,9 +300,9 @@ func TestWriteToolsSayWhatTheyDo(t *testing.T) {
 	for name, want := range map[string]string{
 		"capture_lead":       "idempotent=false destructive=false",
 		"update_application": "idempotent=true destructive=false",
-		"set_fit":            "idempotent=true destructive=false",
-		"update_jd":          "idempotent=true destructive=false",
-		"write_document":     "idempotent=true destructive=false",
+		"set_fit":            "idempotent=false destructive=true",
+		"update_jd":          "idempotent=false destructive=true",
+		"write_document":     "idempotent=false destructive=true",
 		"move_application":   "idempotent=false destructive=true",
 		"write_cv":           "idempotent=false destructive=true",
 	} {
@@ -340,6 +348,7 @@ func TestCaptureLeadCreatesTheFolder(t *testing.T) {
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
 		"title": "Backend Engineer\n(Remote)", "closes": "2026-12-31", "posted": "2026-12-10", "applicants": 0, "source": "greenhouse", "recruiter": "Wattle Talent",
 		"employment_type": "contract", "term_months": 6, "pay_min": 95.5, "pay_unit": "hour", "currency": "AUD", "search_query": "backend",
+		"location": "Melbourne, VIC", "work_arrangement": "on-site",
 	})))
 	if !regexp.MustCompile(`^SWE/acme-backend-engineer-remote-\d{4}-\d{2}-\d{2}$`).MatchString(out.ID) || len(out.Warnings) != 0 {
 		t.Fatalf("capture = %+v", out)
@@ -354,6 +363,8 @@ closes: "2026-12-31"
 posted: "2026-12-10"
 applicants: "0"
 source: "greenhouse"
+location: "Melbourne, VIC"
+work_arrangement: "on-site"
 recruiter: "Wattle Talent"
 employment_type: "contract"
 term_months: "6"

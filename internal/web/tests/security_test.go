@@ -8,7 +8,6 @@ import (
 	"errors"
 	"html"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"syscall"
@@ -51,13 +51,13 @@ func start(t *testing.T) *run {
 	return startIn(t, fixture)
 }
 
-func startIn(t *testing.T, root string) *run {
+func startIn(t *testing.T, root string, options ...web.Option) *run {
 	t.Helper()
 	workspace, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := web.Listen(workspace)
+	server, err := web.Listen(workspace, options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,8 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
-// htmx runs no code or script from markup, asks no other server, and stores no page.
+// htmx runs no code or script from markup, asks no other server, and stores no page. It
+// settles no style attribute, which the Content-Security-Policy would refuse.
 func TestHtmxSettings(t *testing.T) {
 	r := start(t)
 	cookie := r.signIn()
@@ -493,8 +494,9 @@ func TestHtmxSettings(t *testing.T) {
 	want := map[string]any{
 		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
 		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
+		"attributesToSettle": []any{"class", "width", "height"},
 	}
-	if !maps.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("htmx-config = %v, want %v", got, want)
 	}
 }
@@ -528,16 +530,24 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		if status != http.StatusOK || !strings.Contains(page, "<h1>"+s.name+"</h1>") {
 			t.Errorf("%s: status %d, or no heading", s.name, status)
 		}
-		current := regexp.MustCompile(`href="` + r.base + s.path + `" aria-current="page"`)
-		if strings.Count(page, "aria-current") != 1 || !current.MatchString(page) {
+		// An open list's own link is empty: the address it is on, filters and all.
+		current := regexp.MustCompile(`href="(?:` + r.base + s.path + `)?" aria-current="page"`)
+		// The masthead marks the screen; the Settings directory marks its group too, so
+		// count within the masthead and More panel only.
+		nav := between(t, page, "<header", "<main")
+		if strings.Count(nav, `aria-current="page"`) != 1 || !current.MatchString(nav) {
 			t.Errorf("%s: the nav does not mark only this screen as current", s.name)
 		}
 		for _, other := range screens {
-			if !strings.Contains(page, `href="`+r.base+other.path+`"`) {
+			// A link may carry what the screen it goes to was left showing.
+			link := regexp.MustCompile(`href="` + r.base + other.path + `(?:\?[^"]*)?"`)
+			if !link.MatchString(page) && (other != s || !current.MatchString(page)) {
 				t.Errorf("%s: the nav has no link to %s", s.name, other.name)
 			}
 		}
-		if strings.Contains(page, "//") {
+		// A job ad's link is followed only when the Owner clicks it; nothing loads it.
+		ad := regexp.MustCompile(`<a class="link" href="https?://[^"]*" target="_blank" rel="noopener noreferrer">Job ad</a>`)
+		if strings.Contains(ad.ReplaceAllString(page, ""), "//") {
 			t.Errorf("%s: the page names an address on another host", s.name)
 		}
 		for _, link := range regexp.MustCompile(`(?:href|src|hx-[a-z]+|data-events)="(/[^"]*)"`).FindAllStringSubmatch(page, -1) {

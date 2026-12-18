@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 //go:embed templates
@@ -36,15 +37,60 @@ type page struct {
 	Undo       *undoAction // under More; nil keeps its place hidden
 	Workspace  string
 	PostToken  string
-	Data       any
+	// RootClass is the theme, text size and density the root element carries, from
+	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
+	// draws the defaults. The server sets it, so no page flashes the wrong theme.
+	RootClass string
+	Data      any
+	// OOB marks a list screen's parts for the out-of-band swap a POST answers with.
+	OOB bool
+
+	hrefs map[string]string // where each screen's masthead link goes, by its path
 }
+
+// Href is where the masthead's link for a screen goes.
+func (p page) Href(s screen) string { return p.hrefs[s.Path] }
+
+// DueCount is DueToday for the "due-count" template.
+func (p page) DueCount() int { return p.DueToday }
 
 // render writes one full page.
 func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data any) {
+	// The last undoable change, shared across tabs; nil keeps the slot hidden.
+	var undo *undoAction
+	if a.undoLog != nil {
+		undo = a.undoLog.current()
+	}
 	draw(w, t, "layout.html", page{
 		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
-		Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
+		Undo: undo, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
+		RootClass: a.rootClass(),
+		DueToday:  a.dueToday(), hrefs: a.mastheadLinks(s),
 	})
+}
+
+// mastheadLinks is where each masthead link goes from the current screen. A list comes
+// back as it was left, and Today starts fresh. The open list's own link is empty, which a
+// browser reads as the address it is on, filters changed since the page loaded and all.
+// Search all is told where the Owner was.
+func (a *app) mastheadLinks(current screen) map[string]string {
+	links := map[string]string{}
+	for _, s := range workScreens {
+		links[s.Path] = a.href(s)
+		if s == current && s != todayScreen {
+			links[s.Path] = ""
+		}
+	}
+	links[todayScreen.Path] = a.path(todayScreen.Path)
+	switch current {
+	case searchScreen:
+		links[searchScreen.Path] = ""
+	case todayScreen:
+		links[searchScreen.Path] = a.path(searchScreen.Path) // back to Today is its default
+	default:
+		links[searchScreen.Path] = a.address(searchScreen, listState{from: strings.TrimPrefix(current.Path, "/")})
+	}
+	return links
 }
 
 // draw writes one template of t: a whole page, or a fragment htmx swaps in, such as a
@@ -58,10 +104,4 @@ func draw(w http.ResponseWriter, t *template.Template, name string, data any) {
 	}
 	w.Header().Set("Content-Type", htmlType)
 	_, _ = body.WriteTo(w) // an error here means the browser has gone
-}
-
-// placeholder is a screen that is not built yet.
-func (a *app) placeholder(s screen) http.HandlerFunc {
-	layout := a.parse()
-	return func(w http.ResponseWriter, _ *http.Request) { a.render(w, layout, s, nil) }
 }

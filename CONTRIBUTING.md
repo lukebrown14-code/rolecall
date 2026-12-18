@@ -18,8 +18,7 @@ python3 -m pytest plugin/tests scripts/test_check_personal_data.py
 ```
 
 CI (`.github/workflows/go.yml`) runs these on every branch push and pull request, with
-golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with `NO_COLOR`,
-`TERM=linux`, `LANG=C` and the other display variables set, and a macOS job
+golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with hostile Editor, Plugin, locale and timezone settings, and a macOS job
 (`scripts/check-go.sh` and `go test ./...`). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
@@ -45,7 +44,7 @@ git config core.hooksPath .githooks
 ## Reproduce bugs with the example workspace
 
 ```sh
-go run ./cmd/rolecall --dir ./examples/workspace
+go run ./cmd/rolecall serve --dir ./examples/workspace
 ```
 
 `examples/workspace` is the showcase: one fictional Owner with a full Profile and Applications at
@@ -69,10 +68,7 @@ The repository holds no personal data
 - [GLOSSARY.md](GLOSSARY.md) defines the terms to use in code, issues and docs.
 - [docs/adr/](docs/adr/) holds the architecture decisions. Read the relevant ADR before
   changing a rule it sets; propose a new ADR to change one.
-- Only `store` reads or writes Workspace files and only `internal/process` launches processes:
-  `process.go`, and `terminal/terminal.go` for what needs Bubble Tea, so shared packages never
-  import it. Colours live in `internal/ui/theme/theme.go` and UI styling in
-  `internal/ui/styles.go`; the check script enforces the last two.
+- Only `store` reads or writes Workspace files, and only `internal/process` launches external programs.
 
 ## Releasing (maintainers)
 
@@ -99,7 +95,7 @@ Contributions are released under the MIT licence ([LICENSE](LICENSE)).
 | Path | Holds |
 |---|---|
 | `cmd/rolecall/` | the command-line entry point |
-| `internal/` | `config`, `doctor`, `process`, `reporting`, `store`, `ui` ([UI guide](internal/ui/README.md)) |
+| `internal/` | `config`, `doctor`, `process`, `reporting`, `store`, `web`, `mcp` |
 | `plugin/` | the Harness plugin |
 | `fixtures/` | shared fictional Workspaces |
 | `scripts/` | the development checks |

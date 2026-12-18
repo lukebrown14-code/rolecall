@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -28,18 +29,35 @@ type Resource struct {
 }
 
 // NewResource builds a row. read returns the resource's text; an error reaches the client
-// as a protocol error whose message names paths, never file contents.
+// as a protocol error whose message names paths, never file contents. A JSON-RPC error has
+// no field for docs/mcp.md's code, so it is in the error's data as {"code": "not_found"}
+// and the message starts with it ("not_found: profile/form-answers.yml: does not exist").
 func NewResource(uri, name, description, mimeType string, read func(context.Context) (string, error)) Resource {
 	return Resource{add: func(server *sdk.Server) {
 		server.AddResource(&sdk.Resource{URI: uri, Name: name, Description: description, MIMEType: mimeType},
 			func(ctx context.Context, _ *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 				text, err := read(ctx)
 				if err != nil {
-					return nil, err
+					return nil, resourceError(err)
 				}
 				return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: uri, MIMEType: mimeType, Text: text}}}, nil
 			})
 	}}
+}
+
+// resourceError is err as a JSON-RPC error that carries its code: the message starts with
+// the code and the data is {"code": ...}. not_found uses the MCP resource-not-found code (-32602),
+// anything else the internal-error code.
+func resourceError(err error) error {
+	coded := toError(err)
+	code := int64(jsonrpc.CodeInternalError)
+	if coded.Code == NotFound {
+		code = jsonrpc.CodeInvalidParams // the MCP resource-not-found code
+	}
+	data, _ := json.Marshal(struct {
+		Code Code `json:"code"`
+	}{coded.Code})
+	return &jsonrpc.Error{Code: code, Message: string(coded.Code) + ": " + coded.Error(), Data: data}
 }
 
 // Resources is the table of resources `rolecall mcp` serves (docs/mcp.md → Resources).
@@ -50,7 +68,7 @@ func Resources(s *store.Store, plugin string) []Resource {
 		NewResource(profileURI, "profile", "The Profile files, read-only", "application/json", func(context.Context) (string, error) {
 			return profileText(s)
 		}),
-		NewResource(formAnswersURI, "form-answers", "profile/form-answers.yml", "text/yaml", func(context.Context) (string, error) {
+		NewResource(formAnswersURI, "form-answers", "profile/form-answers.yml, checked: the answers and a warning for each unknown key", "application/json", func(context.Context) (string, error) {
 			return formAnswersText(s)
 		}),
 		NewResource(writingRulesURI, "writing-rules", "The Plugin's writing rules", "text/markdown", func(context.Context) (string, error) {
@@ -92,16 +110,34 @@ func profileText(s *store.Store) (string, error) {
 	return marshal(out)
 }
 
-// formAnswersText is rolecall://profile/form-answers: profile/form-answers.yml.
+// formAnswersResource is rolecall://profile/form-answers: the answers, checked, and a
+// warning for each key nothing reads. A clean file has no warnings.
+type formAnswersResource struct {
+	Answers  map[string]any       `json:"answers"`
+	Warnings []formAnswersWarning `json:"warnings"`
+}
+
+type formAnswersWarning struct {
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+}
+
+// formAnswersText is rolecall://profile/form-answers: profile/form-answers.yml, checked
+// (SCHEMA.md → form-answers.yml). A file that breaks the format is a malformed error naming
+// the line and key, never a value; a missing file is not_found.
 func formAnswersText(s *store.Store) (string, error) {
-	text, err := s.ProfileFileText("form-answers.yml")
+	got, err := s.FormAnswers()
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", &Error{Code: NotFound, Path: "profile/form-answers.yml", Reason: reasonMissing}
 	}
 	if err != nil {
 		return "", toError(err)
 	}
-	return text, nil
+	out := formAnswersResource{Answers: got.Answers, Warnings: []formAnswersWarning{}}
+	for _, w := range got.Warnings {
+		out.Warnings = append(out.Warnings, formAnswersWarning{Line: w.Line, Message: w.Message})
+	}
+	return marshal(out)
 }
 
 // writingRulesText is rolecall://writing-rules: the Plugin's writing rules. The Plugin is

@@ -202,7 +202,11 @@ func (g *gate) protect(next http.Handler) http.Handler {
 				http.Error(w, stalePageMsg, http.StatusForbidden)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+			limit := int64(maxBodyBytes)
+			if r.URL.Path == g.base+attachPath || r.URL.Path == g.base+profileCVAttachPath {
+				limit = maxUploadBytes // the POSTs that carry a file
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

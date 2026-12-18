@@ -90,11 +90,11 @@ func initCommand(args []string, out, errOut io.Writer) error {
 	case exists:
 		_, _ = fmt.Fprintf(out, "rolecall now opens %s by default.\n", root)
 	default:
-		open := "rolecall"
+		dir := ""
 		if keep {
-			open = "rolecall --dir " + process.QuoteShellArgument(root)
+			dir = " --dir " + process.QuoteShellArgument(root)
 		}
-		writeInitDone(out, root, before.Harness, open)
+		writeInitDone(out, root, dir)
 	}
 	switch {
 	case keep:
@@ -113,22 +113,19 @@ func isWorkspace(root string) bool {
 }
 
 // writeInitDone is what init prints once the Workspace exists: the next steps first, as
-// a short list, then the privacy note. The Harness half of that note shows only once a
-// Harness is set; before then the steps say what a Harness is. open is the command that
-// opens the new Workspace.
-func writeInitDone(out io.Writer, root, harness, open string) {
-	lines := []string{"Created your Workspace at " + root, "", "Next:", "  1. Run `" + open + "` to open it and add your Contact."}
-	if harness == "" {
-		lines = append(lines,
-			"  2. Connect a Harness, the AI coding assistant that runs rolecall's skills: see "+doctor.HarnessDocsURL+".",
-			"  3. In your Harness, run the create-profile skill to build your Profile.",
-			"  No Harness? Fill in profile/master-profile.md by hand (rolecall's 5 Profile screen shows what goes in each section): "+doctor.WithoutHarnessURL)
-	} else {
-		lines = append(lines, "  2. In your Harness, run the create-profile skill to build your Profile.")
-	}
-	lines = append(lines, "", "Keep this Workspace private: it holds your personal data.")
-	if harness != "" {
-		lines = append(lines, "Your Harness sends the Profile, resume and job text you give it to its AI service.")
+// a short list, then the privacy note. dir is " --dir PATH" when the new Workspace is not the default, and ""
+// when it is, so the commands below open the right one.
+func writeInitDone(out io.Writer, root, dir string) {
+	lines := []string{
+		"Created your Workspace at " + root,
+		"",
+		"Next:",
+		"  1. Run `rolecall serve" + dir + "` to open the desktop app in your browser and add your Contact.",
+		"  2. Connect your AI client to the MCP server, e.g. `claude mcp add rolecall -- rolecall mcp" + dir + "`: see " + doctor.MCPDocsURL + ".",
+		"  3. In your AI client, run the create-profile skill to build your Profile.",
+		"  No AI client? Fill in profile/master-profile.md by hand: " + doctor.WithoutHarnessURL,
+		"",
+		"Keep this Workspace private: it holds your personal data.",
 	}
 	for _, l := range lines {
 		_, _ = fmt.Fprintln(out, l)

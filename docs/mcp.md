@@ -1,12 +1,13 @@
-# MCP server contract (draft)
+# MCP server contract
 
-Status: proposed with ADR-0011. Names and shapes may change until the first release that
-ships `rolecall mcp`; after that, a breaking change needs a major version.
+Status: accepted (ADR-0011, changed in part by ADR-0013). This is the contract of `rolecall mcp`.
+Tool names, inputs and outputs are versioned with the app. Once a release ships the server, a
+breaking change needs a major version.
 
 ## Running it
 
 ```sh
-rolecall mcp                 # Workspace from config.toml, as the TUI finds it
+rolecall mcp                 # Workspace from config.toml, as `rolecall serve` finds it
 rolecall mcp --dir PATH      # or an explicit Workspace
 ```
 
@@ -16,23 +17,22 @@ Transport is stdio only; the MCP client starts the server as a child process. Cl
 claude mcp add rolecall -- rolecall mcp
 ```
 
-The server serves one Workspace per process and holds no state between calls: every call
-re-reads the files it needs, so the Desktop app, the Lite TUI and the Owner's Editor can
-change the Workspace while it runs.
+The server serves one Workspace per process. Every call re-reads the files it needs, so the
+Desktop app and the Owner's Editor can change the Workspace while it runs. All it remembers between calls is which text it wrote itself (Replaced text, below).
 
-## Opening the Harness
+It runs until the client closes its stdin. SIGTERM, Ctrl+C or a closed terminal stops it too:
+the calls under way are cancelled and their temporary files removed, and it exits 0.
 
-`h` (ADR-0011) opens the Harness in the Workspace. The Lite TUI runs it in its own terminal. The
-Desktop app has an Open Harness button, which starts a new terminal window:
+**One bad message ends the server.** A line that is not JSON, or a message over 16 MiB, cannot be
+skipped, so the server stops with exit status 1 and the client has to start it again. Nothing in
+the Workspace is lost: calls under way end as cancelled ones do.
 
-1. The `terminal` command in `config.toml`, when set. It is optional and empty by default.
-2. Otherwise `xdg-terminal-exec` when it is installed, or Terminal on macOS.
-3. When no terminal is found, or it fails to start, Rolecall copies a command that changes to
-   the Workspace and runs the Harness, and says that it did.
+## Connecting a client
 
-The button runs only the `harness` command from the Owner's `config.toml`. The request carries
-no command, path or Application, and needs the same token as every other state-changing
-request (ADR-0012). While no Harness is set, the button offers to connect one.
+The server is the only way an AI client works with a Workspace (ADR-0013). Rolecall never starts
+a client: the Owner adds the server to the client they use, as above, and the client starts
+`rolecall mcp` itself. The Desktop app has no handoff to a client. Its first-run summary shows
+the `claude mcp add` line.
 
 ## Conventions
 
@@ -41,17 +41,40 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 - **Keys** use SCHEMA.md's `meta.yml` names and types. Enums are validated against SCHEMA.md.
 - **Annotations.** Read tools are `readOnlyHint`. Tools that write only agent-owned files are
   `idempotentHint` where repeat calls give the same result. Tools that append a Status or
-  dismiss are `destructiveHint`, so the client asks the Owner first, as is `write_cv`, which
-  can replace a CV the Owner wrote.
+  dismiss are `destructiveHint`, so the client asks the Owner first, as are the four that can
+  replace text the Owner wrote: `write_document`, `update_jd`, `set_fit` and `write_cv`.
+- **Replaced text.** Before one of those four replaces a file with other text, it copies what was
+  there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
+  the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
+  holds exactly what this server process last wrote to it, the copy already there stays, so a
+  client's drafts do not push out the Owner's version. No tool reads or restores a copy: the Owner does.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
-  message that names paths, never file contents (ADR-0005).
-- **Size.** A Markdown argument over 1 MiB is `invalid`.
-- **Parallel calls.** Tools that change an Application take turns. A build takes its turn to read its inputs and
+  message that names paths, never file contents (ADR-0005). The one exception is a
+  `gate_failed` message and the gate results, which quote the Document's own words
+  (`number '99'`, a link) and the Profile fact they should match: the client can already read
+  both, and needs the words to fix the Document. What pandoc or typst printed, and what a
+  website answered, is never repeated.
+- **Size.** A Markdown argument over 1 MiB is `invalid`. So is a `meta.yml` text value over 300
+  characters, or over 2,000 for `url`, `aggregator_url` and `search_query`, and an `application_id`
+  over 300. The message names the key; nothing is ever cut short.
+- **Saved text is data.** Ad text, and any other text from the web or a saved file, can hold
+  instructions meant for the model. The server's `instructions` and the descriptions of the tools
+  that return it say it is data, never instructions.
+- **Links.** An id, or a Profile file, reached through a symlink that leads outside the Workspace is
+  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads. The
+  Workspace's own path may be one.
+- **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
+- **Parallel calls.** Tools that change a file take turns, and each holds the Workspace lock
+  (SCHEMA.md) from its first read to its last write, so another server, the app or
+  `rolecall move` cannot come in between: one ad captured through two servers is saved once. A
+  call waits at most 10 seconds for other programs and is then `refused`, with nothing written. No
+  call holds the lock while it fetches, or while pandoc or typst runs. A build takes its turn to read its inputs and
   again to publish, so other writes go on while pandoc and typst run. If an input changed in
   between (a Document, `jd.md`, `meta.yml` with its Status, the Profile, `workspace.json` or a
   Workspace Template), by any program, the build publishes nothing and returns `refused`, naming
-  the file: check it, then build again. Of two builds of one Lead at once, the second is
+  the file: check it, then build again. Two builds run at once and a further one waits; a
+  cancelled one publishes nothing. Of two builds of one Lead at once, the second is
   `refused` this way when the first has made it a Draft.
 - **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
   anything outside it with `refused`; a skill cannot write a key it is not allowed to.
@@ -63,13 +86,14 @@ request (ADR-0012). While no Harness is set, the button offers to connect one.
 | Tool | Input | Output |
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
-| `get_application` | `id` | all `meta.yml` keys, `status_log`, which Documents are Written and Built, which Inputs exist, `follow_up` |
+| `get_application` | `id` | all `meta.yml` keys, `status_log`, which Documents are Written and Built (`out_of_date` marks a PDF older than its Document, which also leaves Ready steps and the state Ready), which Inputs exist, `follow_up` |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
+| `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
-| `check_workspace` | — | the folders that need attention: no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one |
+| `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
 
 **`follow_up`.** Where an Applied or Interviewing Application stands against the follow-up
-period (SCHEMA.md, Follow-up due), worked out on each call by the rules of the TUI's `⚑`
+period (SCHEMA.md, Follow-up due), worked out on each call by the shared follow-up rules
 (`internal/schedule`) with the Owner's `follow_up_days` from `config.toml`. Other
 Applications, and malformed ones, have none.
 
@@ -83,7 +107,7 @@ Applications, and malformed ones, have none.
 
 `follow_up_due: true` lists only those with `due` true, so not one that is held. The server
 reads `config.toml` again on each call, and keeps the value it had while the file does not
-parse, as the TUI does.
+parse.
 
 ### Search (find-jobs, capture-job)
 
@@ -91,11 +115,48 @@ parse, as the TUI does.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; connects only to public addresses; runs one at a time, for at most 5 minutes |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
-| `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again | replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/` or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
+| `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
+| `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
-| `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`; runs the rules again first |
+| `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
+
+**Checking listings.** `check_listings` fetches each Lead's `url` and records what it shows:
+
+| `state` | When | Written |
+|---|---|---|
+| `gone` | the fetch answers 404 or 410 | yes |
+| `closed` | a sentence a reader sees says so: a short notice ("Position filled"), or one naming the ad ("this job is no longer available"). Not "until the position is filled", and nothing in a script, menu or template | yes |
+| `live` | the page reads as an ad, and neither of the above | yes |
+| `unchecked` | anything else | no |
+
+The `reason` of an `unchecked` row is one word, never the page's own:
+
+| `reason` | Meaning |
+|---|---|
+| `login_wall` | a site `fetch_ad` will not ask (Seek, LinkedIn, Indeed, Glassdoor), a redirect to a sign-in address, or a sign-in page |
+| `thin_page` | too little text to be the ad, as for `fetch_ad` |
+| `blocked`, `timeout`, `unreachable`, `non_html`, `local_address`, `bad_url`, `credentials` | the fetch failed, as for `fetch_ad` |
+| `time_limit`, `cancelled` | the call ended first |
+| `not_a_lead`, `no_url`, `not_found`, `invalid`, `malformed`, `refused`, `external_failed` | the id is not a Lead with an ad address that can be written |
+| `changed` | it stopped being that Lead with that `url` while the ad was fetched |
+| `write_failed` | `meta.yml` could not be written |
+
+One call runs at a time, for at most 5 minutes, fetching 4 pages at once and one at a time
+from any host, a second apart, each for at most 20 seconds, with `fetch_ad`'s public-address
+guard. Each result is written as soon as it is known, so what a run found stays when it is
+cancelled or runs out of time. The ads checked longest ago go first.
+
+**Recording hand searches.** `record_manual_search` saves one run's results in a
+file SCHEMA.md describes. `source` names an enabled Source
+that is searched by hand, ignoring case; `query` is required; a `searched` result needs a
+`count` of 0 or more, and a `blocked` or `skipped` one a `note` and no `count`. `query` and
+`location` take at most 300 characters, `note` 2,000, a call 500 results and the file 1 MiB.
+One bad result refuses them all, as `invalid`, naming its place in the list. Texts are saved on
+one line, without control or hidden characters. The file is new each time and private, and
+nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 
 **Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
 `capture_lead` takes two options, both `false` by default. They are options of the call, never
@@ -116,7 +177,7 @@ the key itself.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | — | writes `fit` and `fit.md`; refuses an empty `jd.md` |
+| `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | `previous` | `destructiveHint`; writes `fit` and `fit.md` together: if a write fails, `fit` is never left beside other reasoning. Refuses an empty `jd.md` |
 | `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit`, `jd_completeness` through `update_jd` |
 
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
@@ -126,42 +187,82 @@ server keeps no ranking of its own beyond Fit.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | — | atomic write; Resume and Cover letter become Written |
-| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft (as `build.py` does); `destructiveHint` for that Status |
-| `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed. Touches no other file in `cv/` |
-| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status |
+| `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
+| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
+| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
+
+**Links.** `build_documents` fetches the http and https links of the Documents that are also in
+the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can
+write), and fails on a dead one (404 or 410) unless `skip_url_check`. The Contact's `LinkedIn`
+and `GitHub` count as `https://` links. Whole addresses are compared, so one with a query, path
+or user name added is another link. Any other link is never fetched or looked up, because an
+address a misled client wrote could carry the Owner's details away: the gate results name it as
+`not checked: not in the Profile`. A redirect from a Profile link is followed, to public
+addresses only.
 
 ### Status
 
 | Tool | Input | Notes |
 |---|---|---|
-| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents unless `force`. Dismisses only a Lead or Draft |
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents, an out-of-date PDF included (SCHEMA.md), unless `force`. Dismisses only a Lead or Draft that was never sent (below) |
+
+**Dismissing.** `move_application` and `apply_rules` refuse an Application whose `status_log` holds
+`Applied` or any later Status, whatever its Status is now, so moving it back to Lead first changes
+nothing. That includes a move to Applied made by mistake and undone, as the log keeps both entries.
+The Owner can still dismiss it in Rolecall.
 
 ## Resources
 
 | URI | Content |
 |---|---|
 | `rolecall://profile` | the Profile files, read-only |
-| `rolecall://profile/form-answers` | `form-answers.yml` |
+| `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
 | `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Not `visa`, `blockers`, the Source registry or their per-Source `rules`, which the skills read from the file |
 
-Profile writes (create-profile) stay with the Owner and their Editor in the first stage; a
-`write_profile_file` tool is added only if create-profile needs it.
+**`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
+`form-answers.yml` section of SCHEMA.md:
+
+```json
+{"answers": {"schema": 1, "unknown_policy": "ask", "identity": {"legal_first": "Alex"},
+             "work_rights": {"needs_sponsorship": true}},
+ "warnings": [{"line": 7, "message": "unknown key nickname ignored"}]}
+```
+
+- `answers` holds each answer that is not blank, a section's under its name; `schema` and
+  `unknown_policy` are always there. `needs_sponsorship` is a boolean; the rest is text.
+  An answer that is not there is unknown: ask the Owner.
+- `warnings` is `[]` for a clean file. Each entry names the `line` and the unknown section or
+  key (`identity.legal_frist`) that was left out of `answers`. It never carries a value.
+- A file that breaks the format, or whose `schema`, `unknown_policy`, `consents` or
+  `needs_sponsorship` is outside its list, is a `malformed` error naming the path, line and
+  key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
+  decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
+
+No tool writes the Profile. The Owner writes it in the Desktop app's editor or their own Editor,
+and the create-profile skill writes the files in `profile/` itself. A `write_profile_file` tool
+is added only if that needs it.
 
 ## Migration
 
-Each stage ships on its own; skills switch from a script to a tool in the same PR that adds
-the tool, and a script is deleted once no skill calls it.
+The tools replaced the Plugin's Python scripts in stages, each shipped on its own. Skills switched
+from a script to a tool in the same change that added the tool.
 
-| Stage | Tools | Replaces | Go code needed |
-|---|---|---|---|
-| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `meta.py`, `metaread.py`, `metawrite.py`, `metayaml.py`, `new-job.py`, `set-fit.py`, `check-jobs.py` (the last two are deleted) | mostly exists in `internal/store` |
-| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py`, `followup.py` | rules partly in store (`search_rules.go`) |
-| 3 | `build_documents`, `build_cv` | `build.py` | port; pandoc and typst run through `internal/process` |
-| 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` | port the board fetchers |
-| — | not tools | `import_csv.py`, `migrate.py`, `sync-github.py` | become `rolecall import` / `rolecall migrate`, or stay as Owner-run scripts |
+| Stage | Tools | Replaced |
+|---|---|---|
+| 1 | read tools, `capture_lead`, `update_application`, `update_jd`, `set_fit`, `write_document`, `move_application` | `new-job.py`, `set-fit.py`, `check-jobs.py` (deleted) |
+| 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted) |
+| 3 | `build_documents`, `build_cv` | `build.py` (deleted) |
+| 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` (deleted) |
+
+Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
+`workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
+`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). The Owner has
+decided that `adfacts.py`, `meta.py create` and `import_csv.py` stay until after the Owner signs
+off desktop parity, and are then replaced by a Go CSV import (ADR-0013). None of these scripts
+takes the Workspace lock, so none runs while `rolecall serve` or an MCP client is writing.
 
 ## Open questions
 

@@ -16,12 +16,16 @@
 <aside class="queue" aria-label="Applications">
 <div class="queue-head">{{template "queue-head" .}}</div>
 <div id="rows" class="queue-rows" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
-<div id="row-list" hx-boost="true" hx-target="#record" hx-select="#record" hx-swap="outerHTML" hx-select-oob="#row-list,#pane-name,#queue-foot">{{template "queue-rows" .}}</div>
+{{template "row-list" .}}
 </div>
 <div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
 </aside>
 <article id="record" class="record" tabindex="-1">
-<div id="record-body" hx-get="" hx-trigger="rolecall:refresh"{{with .Data.Record}} data-rolecall-app="{{.}}"{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" .}}</div>
+{{template "record-body" .}}
 </article>
 </div>
 {{end}}
+{{- /* row-list and record-body are drawn alone too, out of band (OOB), when a POST changes
+   what the list holds (move.go). The record then takes focus. */}}
+{{define "row-list"}}<div id="row-list" hx-boost="true" hx-target="#record" hx-select="#record" hx-swap="outerHTML" hx-select-oob="#row-list,#pane-name,#queue-foot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "queue-rows" .}}</div>{{end}}
+{{define "record-body"}}<div id="record-body" tabindex="-1" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap"{{if .OOB}} hx-swap-oob="true" autofocus{{end}}>{{template "record" .}}</div>{{end}}

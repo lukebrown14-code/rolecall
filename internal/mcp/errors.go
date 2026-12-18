@@ -53,11 +53,16 @@ func toError(err error) *Error {
 	var notReady *app.NotReadyError
 	var changed *app.ChangedError
 	var rules *store.RulesError
+	var answers *store.FormAnswersError
 	switch {
 	case errors.As(err, &own):
 		return own
 	case errors.Is(err, store.ErrConflict):
 		return &Error{Code: Refused, Reason: "another program kept changing meta.yml, so the change was not made. Read the Application again and retry"}
+	case errors.As(err, &path) && errors.Is(err, store.ErrLocked):
+		return &Error{Code: Refused, Path: path.Path, Reason: "another program is still writing to the Workspace, so the change was not made. Wait a moment and retry"}
+	case errors.As(err, &path) && errors.Is(err, store.ErrReplacedChanged):
+		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrReplacedChanged.Error()}
 	case errors.As(err, &changed):
 		return &Error{Code: Refused, Path: changed.Folder, Reason: "changed since it was read, so nothing was done. Read the Application again and retry"}
 	case errors.Is(err, store.ErrNoNewSent):
@@ -74,8 +79,18 @@ func toError(err error) *Error {
 		return &Error{Code: Malformed, Path: parse.Path, Reason: reason}
 	case errors.As(err, &rules):
 		return &Error{Code: Malformed, Path: rules.Path, Reason: rules.Reason} // names a key, never a value
+	case errors.As(err, &answers):
+		reason := answers.Reason
+		if answers.Line > 0 {
+			reason = fmt.Sprintf("line %d: %s", answers.Line, reason) // names a key, never a value
+		}
+		return &Error{Code: Malformed, Path: answers.Path, Reason: reason}
 	case errors.As(err, &tracks):
 		return &Error{Code: Malformed, Path: tracks.Path, Reason: "the tracks list is not valid"}
+	case errors.As(err, &path) && errors.Is(err, store.ErrLinked):
+		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrLinked.Error()}
+	case errors.As(err, &path) && errors.Is(err, store.ErrOutsideWorkspace):
+		return &Error{Code: Invalid, Path: path.Path, Reason: store.ErrOutsideWorkspace.Error()}
 	case errors.As(err, &path) && errors.Is(err, fs.ErrNotExist):
 		return &Error{Code: NotFound, Path: path.Path, Reason: "does not exist"}
 	case errors.As(err, &path):

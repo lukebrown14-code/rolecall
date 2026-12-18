@@ -1,0 +1,259 @@
+/* Stats: the funnel, the Response rate, the weekly chart, By Track, Now, Closure and
+   Insights (DESIGN.md "Secondary workspaces" and "Reports"). Colours come from the tokens
+   in app.css and nowhere else. Layout only: every figure is the page's. */
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: var(--pad);
+  align-items: start;
+}
+
+.stats-grid + .stats-grid,
+.stats-block + .stats-grid {
+  margin-top: 1.65rem;
+}
+
+.stats-wide {
+  margin-top: 1.65rem;
+}
+
+.stats-col {
+  display: grid;
+  gap: 1.65rem;
+  min-width: 0;
+}
+
+/* A section: its heading over a 2px rule, with an action or a figure at the far end. */
+.stats-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding-top: .7rem;
+  border-top: var(--divider) solid;
+}
+
+.stats-head h2 {
+  font-style: italic;
+}
+
+.stats-block > p,
+.stats-block > .funnel,
+.stats-block > .weeks,
+.stats-block > table,
+.stats-block > ul {
+  margin-top: .7rem;
+}
+
+.stats-caption,
+.stats-note {
+  color: var(--gray);
+  font-size: var(--small);
+}
+
+.stats-caption {
+  max-width: 61ch;
+}
+
+.stats-statement a {
+  font-weight: 600;
+}
+
+/* The funnel: every rung shares one denominator, so the strips compare. */
+.funnel {
+  display: grid;
+  gap: .55rem;
+}
+
+.rung {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) 2rem 4.2rem;
+  gap: .65rem;
+  align-items: center;
+}
+
+.rung-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rung-now {
+  color: var(--gray);
+  font-size: var(--small);
+}
+
+.rate {
+  color: var(--blue);
+  font: normal 1.62rem/1.16 var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The weekly chart: twelve equal columns, an 80px peak and a 2px baseline under each. */
+.weeks {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: .3rem;
+}
+
+.week {
+  display: grid;
+  grid-template-rows: auto 5rem auto;
+  gap: .25rem;
+  justify-items: center;
+  min-width: 0;
+}
+
+.week-count {
+  font: .8rem var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.week-bar {
+  display: flex;
+  align-items: end;
+  width: 100%;
+  height: 5rem;
+  border-bottom: var(--divider) solid var(--blue);
+}
+
+.week-bar i {
+  display: block;
+  width: 100%;
+  background: var(--blue);
+}
+
+.week-date {
+  color: var(--gray);
+  font-size: .76rem;
+  white-space: nowrap;
+}
+
+.w0 { height: 0; }
+.w1 { height: 12.5%; }
+.w2 { height: 25%; }
+.w3 { height: 37.5%; }
+.w4 { height: 50%; }
+.w5 { height: 62.5%; }
+.w6 { height: 75%; }
+.w7 { height: 87.5%; }
+.w8 { height: 100%; }
+
+/* By Track */
+.tracks {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracks :is(th, td) {
+  padding: .55rem .3rem;
+  border-bottom: var(--rule) solid var(--line);
+  text-align: right;
+}
+
+.tracks thead th {
+  font-size: var(--small);
+}
+
+.tracks thead th:first-child,
+.tracks tbody th {
+  text-align: left;
+}
+
+/* Now: the statement, then one row per Application that wants doing today. */
+.now-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: var(--pad);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: .7rem .2rem;
+  border-bottom: var(--rule) solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.now-row:hover {
+  color: var(--blue);
+  background: var(--hover);
+}
+
+.now-task {
+  color: var(--gray);
+  font-size: var(--small);
+  white-space: nowrap;
+}
+
+/* Closure and Insights */
+.stats-sub {
+  margin-top: 1rem;
+  font-size: 1.1rem;
+}
+
+.insights {
+  display: grid;
+  gap: .2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.insights li {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  padding: .45rem 0;
+  border-bottom: var(--rule) solid var(--line);
+}
+
+.insight-count {
+  font: .8rem var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* At 74rem or less the reports stack (DESIGN.md "Secondary workspaces"). */
+@media (max-width: 74rem) {
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .now-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Through 57rem the workspace keeps its padding and the figures shrink with it. */
+@media (max-width: 57rem) {
+  .rung {
+    grid-template-columns: 5.5rem minmax(0, 1fr) 1.6rem 3.6rem;
+  }
+
+  .week {
+    grid-template-rows: auto 4rem auto;
+  }
+
+  .week-bar {
+    height: 4rem;
+  }
+
+  .week-date {
+    font-size: .7rem;
+  }
+}
+
+/* What a rung's count owes the one above it: its own line under the strip, level with it. */
+.rung-note {
+  grid-column: 2 / -1;
+  margin-top: -.25rem;
+  color: var(--gray);
+  font-size: var(--small);
+}

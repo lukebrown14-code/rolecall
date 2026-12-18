@@ -111,11 +111,10 @@ declines.
   never infer gender, a diversity answer or a declaration from anything else.
 - Write `unknown_policy: ask`. Show the file for approval before saving it, and ask before
   replacing one.
-- Check it reads, and fix any line it names or warns about:
-
-```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/form-answers.py" --data <workspace>
-```
+- Check it reads: read the resource `rolecall://profile/form-answers`. A `malformed` error
+  names the line and key to fix, and each entry in `warnings` is an unknown key to fix or
+  remove. Fix it, then read it again. When it reads clean, confirm its `answers` hold what
+  you showed the Owner.
 
 ## Writer rules
 

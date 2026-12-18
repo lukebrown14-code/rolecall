@@ -1,0 +1,43 @@
+{{- /* Help (DESIGN.md, "Secondary workspaces"; design/COVERAGE.md, "Help and commands"):
+   the Settings frame's own page, reached from its directory. It draws where things are,
+   rolecall's own words and the marks the Desktop app draws. It reads nothing and writes
+   nothing, so it takes no Rescan. The words and glyphs come from help.go's tables, never
+   from this file. */ -}}
+
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/help.css"}}">{{end}}
+
+{{define "desk-actions"}}{{end}}
+
+{{define "desk-directory"}}{{template "help-directory" .Data}}{{end}}
+
+{{define "desk-main"}}{{template "help-main" .Data}}{{end}}
+
+{{define "desk-rail"}}{{template "help-rail" .Data}}{{end}}
+
+{{- /* help-directory (*helpPage): the Settings groups, Help marked current. */}}
+{{define "help-directory"}}
+{{- range .Groups}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>
+{{- end}}
+{{end}}
+
+{{- /* help-main (*helpPage): where things are, the Words block and the glyphs. */}}
+{{define "help-main"}}
+<div class="sub"><h2>Where things are</h2></div>
+{{- range .Where}}<p class="copy">{{.}}</p>{{end}}
+<div class="sub"><h2>Words</h2></div>
+<dl class="help-terms">
+{{- range .Words}}<div class="help-term"><dt>{{.Word}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
+</dl>
+<div class="sub"><h2>Glyphs</h2></div>
+<dl class="help-terms">
+{{- range .Glyphs}}<div class="help-term"><dt class="help-mark">{{.Mark}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
+</dl>
+{{end}}
+
+{{- /* help-rail (*helpPage): what this page is. */}}
+{{define "help-rail"}}
+<div class="rail-block">
+<h3>Help</h3>
+<p class="muted">rolecall's own words and marks, as the app uses them.</p>
+</div>
+{{end}}

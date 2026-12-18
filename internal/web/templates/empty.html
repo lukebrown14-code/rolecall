@@ -1,0 +1,21 @@
+{{- /* The first-run setup summary (setupSummary, empty.go). It is drawn inside "state"
+   (parts.html) while the Workspace holds no Applications, so doctor runs only then. Setup
+   that is not done is a warning, never an error: the desktop still opens and reads. The
+   one action for documents or a Sweep is to ask the AI client, and the connect line says
+   how. Collapsing the disclosure dismisses it; no config key is written. */}}
+{{- define "setup-summary"}}
+<details class="setup-summary" open>
+<summary>Set up Rolecall</summary>
+{{- if .Missing}}
+<ul class="warning">
+{{- range .Missing}}<li>{{.}}</li>{{end}}
+</ul>
+{{- else if .Timeout}}
+<p class="muted">The setup check did not finish. Run <code>rolecall doctor</code> in a terminal.</p>
+{{- else}}
+<p class="muted">Local setup is complete.</p>
+{{- end}}
+<p>Rolecall does not prepare documents or search for roles itself: ask your AI client. Connect it once with <code>{{.Connect}}</code>, then ask it to prepare your documents or run a Sweep.</p>
+<p class="origin"><a class="link" href="{{.Docs}}">How to connect your AI client</a></p>
+</details>
+{{- end}}

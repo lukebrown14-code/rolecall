@@ -34,8 +34,13 @@ func (e *CVSpellingError) Error() string { return "the CV is spelled " + e.Name 
 
 // WriteCV writes cv/<name>.md, private to the Owner, and reports whether it replaced one.
 // cv/ also holds what the Owner wrote or imported, so a file already there is replaced
-// only when replace is set, and only a regular file is. No other file in cv/ is touched.
+// only when replace is set, and only a regular file is. No other file in cv/ is touched
+// but the copy KeepingPrevious makes.
 func (s *Store) WriteCV(name string, data []byte, replace bool) (replaced bool, err error) {
+	return writing(s, func(s *Store) (bool, error) { return s.writeCV(name, data, replace) })
+}
+
+func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, err error) {
 	if !cvName.MatchString(name) {
 		return false, fmt.Errorf("invalid CV name %q", name)
 	}
@@ -58,7 +63,7 @@ func (s *Store) WriteCV(name string, data []byte, replace bool) (replaced bool, 
 	}
 	path := filepath.Join(dir, file)
 	// Looked at again just before the rename, so a file that appeared meanwhile is kept.
-	err = atomicWriteIf(s.files, path, data, privateFileMode, func() error {
+	err = s.replace(path, data, privateFileMode, func() error {
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -69,7 +74,7 @@ func (s *Store) WriteCV(name string, data []byte, replace bool) (replaced bool, 
 		case !replace:
 			return ErrCVExists
 		case !info.Mode().IsRegular():
-			return &os.PathError{Op: "write", Path: path, Err: errors.New("is not a regular file")}
+			return &os.PathError{Op: opWrite, Path: path, Err: errors.New("is not a regular file")}
 		}
 		replaced = true
 		return nil

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const resumeFile = "resume.md"
@@ -12,7 +13,19 @@ const resumeFile = "resume.md"
 const gapsFile = "gaps.md"
 const jdFile = "jd.md"
 
+// metaFile is the file that makes a folder an Application.
+const metaFile = "meta.yml"
+
+// fitFile is the reasoning behind `fit`.
+const fitFile = "fit.md"
+
 const coverLetterFile = "cover-letter.md"
+
+// builtSlack is how much newer than its PDF a document has to be before the PDF counts as
+// out of date (SCHEMA.md, Documents state). Closer times cannot tell: a file clock can be
+// coarse, and a clone or a copy writes a folder's files one after another, a document after
+// its PDF among them.
+const builtSlack = 2 * time.Second
 
 // readRegular reads a harness-written doc in an Application folder, refusing anything
 // that is not a regular file (a symlink above all), so no file outside the Workspace is
@@ -34,8 +47,9 @@ func readFolder(a *Application) error {
 		dest *bool
 		dir  bool
 	}{
-		{jdFile, &a.HasJD, false}, {"notes.md", &a.HasNotes, false}, {"fit.md", &a.HasFit, false}, {gapsFile, &a.HasGaps, false}, {resumeFile, &a.HasResume, false}, {coverLetterFile, &a.HasCoverLetter, false}, {"sent", &a.HasSent, true},
+		{jdFile, &a.HasJD, false}, {"notes.md", &a.HasNotes, false}, {fitFile, &a.HasFit, false}, {gapsFile, &a.HasGaps, false}, {resumeFile, &a.HasResume, false}, {coverLetterFile, &a.HasCoverLetter, false}, {"sent", &a.HasSent, true},
 	}
+	changed := map[string]time.Time{}
 	for _, f := range flags {
 		// Lstat: a symlinked doc or sent/ is not the harness's file, so it does not count.
 		info, err := os.Lstat(filepath.Join(a.Folder, f.name))
@@ -50,6 +64,7 @@ func readFolder(a *Application) error {
 		} else {
 			*f.dest = info.Mode().IsRegular()
 		}
+		changed[f.name] = info.ModTime()
 	}
 
 	for _, doc := range []struct {
@@ -71,32 +86,53 @@ func readFolder(a *Application) error {
 		}
 		*doc.text = strings.TrimSpace(string(b)) != ""
 	}
+	if err := readAttached(a); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(filepath.Join(a.Folder, "out"))
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	// built is when the newest PDF of each Document was written: an older one of another
+	// name, left by an earlier build, says nothing about the text now.
+	var resumeAt, letterAt time.Time
 	resume, letter := false, false
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".pdf" {
 			continue
 		}
-		a.PDFs = append(a.PDFs, e.Name())
-		resume = resume || strings.Contains(e.Name(), "Resume")
-		letter = letter || strings.Contains(e.Name(), "Cover Letter")
-	}
-	a.ResumeBuilt, a.CoverLetterBuilt = resume, letter
-	if resume && (letter || a.ResumeOnly) {
-		a.Documents = DocsReady
-		return nil
-	}
-	if a.HasResume {
-		b, err := readRegular(filepath.Join(a.Folder, resumeFile))
+		info, err := e.Info()
+		if os.IsNotExist(err) {
+			continue // replaced or removed since the folder was listed
+		}
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(string(b)) != "" {
-			a.Documents = DocsWritten
+		a.PDFs = append(a.PDFs, e.Name())
+		if pdfOf(e.Name(), AttachedResume) {
+			resume, resumeAt = true, later(resumeAt, info.ModTime())
+		}
+		if pdfOf(e.Name(), AttachedCoverLetter) {
+			letter, letterAt = true, later(letterAt, info.ModTime())
 		}
 	}
+	a.ResumeBuilt, a.CoverLetterBuilt = resume, letter
+	// An emptied document holds no newer text, and no build would replace its PDF.
+	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
+	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
+	if resume && !a.ResumeOutOfDate && (a.ResumeOnly || letter && !a.CoverLetterOutOfDate) {
+		a.Documents = DocsReady
+		return nil
+	}
+	if a.ResumeHasText {
+		a.Documents = DocsWritten
+	}
 	return nil
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }

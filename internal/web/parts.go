@@ -73,6 +73,8 @@ type queueRow struct {
 	Note           string // quiet metadata
 	Detail         string // a date, at the row's end
 	Current        bool
+	// Pick draws the row's bulk-selection checkbox (the work lists, bulk.go).
+	Pick bool
 }
 
 // meter is a segmented count of Done out of Total. Label says it in words.
@@ -132,17 +134,32 @@ type undoAction struct{ Label, Href string }
 type feedback struct {
 	Message string
 	Undo    *undoAction // nil when the change cannot be undone
+	// Where is the screen and view a changed Application went to, when the change took it
+	// out of the list the Owner is on.
+	Where *link
+	// moved is the Application a change moved, so answerChange can tell whether it left
+	// the list and fill Where.
+	moved string
 }
 
-// emptyState is a screen or pane with nothing to show.
+// emptyState is a screen or pane with nothing to show. Primary is the one action the
+// design draws as a button (the Add form on first run); Actions are the quiet links.
+// Setup is the read-only internal/doctor summary shown on first run, or nil.
 type emptyState struct {
 	Heading, Text string
+	Primary       *emptyAction
 	Actions       []link
+	Setup         *setupSummary
 }
 
-// errorState is a file that could not be used: File is its path, Line 0 when unknown.
+// errorState is a file that could not be used: File is its path, Line 0 when unknown, and
+// Reason the rule the failing line broke ("" when there is none to name). Rescan draws the
+// Rescan button, for a record that will read again once the file is fixed. Edit, when set,
+// opens the broken file in the Owner's Editor at the line.
 type errorState struct {
-	Heading, Problem, File string
-	Line                   int
-	Actions                []link
+	Heading, Problem, File, Reason string
+	Line                           int
+	Rescan                         bool
+	Edit                           *editorButton
+	Actions                        []link
 }

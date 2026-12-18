@@ -96,12 +96,13 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("capture-job", ("find_duplicates", "fetch_ad", "capture_lead", "update_jd", "update_application")),
     ("assess-fit", ("get_application", "read_application_file", "update_jd", "set_fit")),
     ("prepare-documents", (
-        "read_application_file", "write_document", "update_application", "write_cv", "build_cv",
+        "read_application_file", "write_document", "update_application", "read_cv", "write_cv",
+        "build_cv", "build_documents",
     )),
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("get_application", "read_application_file", "write_document")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
-    ("find-jobs", ("check_workspace",)),
+    ("find-jobs", ("list_sources", "run_sweep", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):
     text = (ROOT / "plugin" / "skills" / name / "SKILL.md").read_text()
@@ -124,3 +125,9 @@ def test_draft_follow_up_reads_what_is_due_from_the_tools():
     text = (ROOT / "plugin" / "skills" / "draft-follow-up" / "SKILL.md").read_text()
     assert "`follow_up_due: true`" in text and "`held_by`" in text
     assert "meta.py" not in text
+
+
+def test_find_jobs_records_hand_searches_with_the_tool():
+    text = (ROOT / "plugin" / "skills" / "find-jobs" / "SKILL.md").read_text()
+    assert "call `record_manual_search`" in text
+    assert ".py" not in text

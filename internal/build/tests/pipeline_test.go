@@ -1,14 +1,21 @@
 package build_test
 
 import (
+	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"maps"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -134,6 +141,12 @@ func (w *workspace) write(rel, text string) {
 func (w *workspace) doc(name, text string) {
 	w.t.Helper()
 	w.write("jobs/SWE/acme-developer/"+name, text)
+}
+
+// profileLinks puts links in the Profile, which is what lets a Build fetch them.
+func (w *workspace) profileLinks(links ...string) {
+	w.t.Helper()
+	w.write("profile/projects.md", "# Projects\n\n"+strings.Join(links, "\n")+"\n")
 }
 
 func (w *workspace) meta(title, company, status, extra string) {
@@ -276,6 +289,12 @@ func TestBuildPublishesNamedPDFsAndMovesALeadToDraft(t *testing.T) {
 	if again := w.mustBuild(); again.MovedToDraft || w.metaText() != after {
 		t.Errorf("a Draft was appended twice:\n%s", w.metaText())
 	}
+	// The build writes only out/ and the one Status entry: no legacy tracker or sent/.
+	for _, path := range []string{filepath.Join(w.folder, "sent"), filepath.Join(w.root, "jobs", "SWE", "TRACKER.md")} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the build made %s: %v", path, err)
+		}
+	}
 }
 
 func TestBuildAddsNoStatusToAnythingButALead(t *testing.T) {
@@ -301,6 +320,7 @@ func (m moves) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestBuildLeavesALeadMovedWhileItRan(t *testing.T) {
 	w := newWorkspace(t)
+	w.profileLinks("https://example.test/me")
 	w.doc("resume.md", pipelineResume+"\nSee https://example.test/me\n")
 	w.builder.Transport = moves{w}
 	result := w.mustBuild()
@@ -358,6 +378,18 @@ func TestBuildCompilesInsideAScratchRoot(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(result.Notes, "\n"), "templates: Workspace") {
 		t.Errorf("notes name an override: %q", result.Notes)
+	}
+}
+
+// A wrongly shaped contactOmit omits nothing, as the Python reader did.
+func TestBuildIgnoresMalformedContactOmit(t *testing.T) {
+	for _, value := range []string{`[]`, `{"SWE": "GitHub"}`, `{"SWE": [1]}`, `"GitHub"`} {
+		w := newWorkspace(t)
+		w.write("workspace.json", `{"contactOmit": `+value+`}`)
+		w.mustBuild()
+		if source := w.read(outDir + "/" + resumeFile); !strings.Contains(source, "github.com/alexquinn") {
+			t.Errorf("contactOmit %s dropped a Contact field", value)
+		}
 	}
 }
 
@@ -437,6 +469,9 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 			build.ExternalFailed, []string{"A build loads no Typst packages."}},
 		{"the PDF lacks the Contact", func(w *workspace) { w.tools.PDFText("Someone Else\n") },
 			build.GateFailed, []string{"resume.md fails the contact gate: the Profile name 'Alex Quinn'"}},
+		{"the PDF text fails the ATS check", func(w *workspace) {
+			w.tools.PDFText("Alex Quinn\nalex.quinn@example.test\nProfessional Summary\n")
+		}, build.GateFailed, []string{"fails the ATS check"}},
 		{"a title that is not a file name", func(w *workspace) { w.meta("DevOps/Platform", "Acme", store.StatusLead, "") },
 			build.GateFailed, []string{"the PDF name 'Alex Quinn Resume Acme DevOps/Platform.pdf' is not a file name"}},
 		{"a company that climbs out", func(w *workspace) {
@@ -524,6 +559,7 @@ func TestBuildReportsTheATSCheck(t *testing.T) {
 func TestBuildChecksTheLinks(t *testing.T) {
 	withLinks := func(t *testing.T, a answers) *workspace {
 		w := newWorkspace(t)
+		w.profileLinks("https://a.test/p", "https://b.test/q")
 		w.doc("resume.md", pipelineResume+"\nSee [me](https://a.test/p) and https://b.test/q.\n")
 		w.builder.Transport = a
 		return w
@@ -531,13 +567,13 @@ func TestBuildChecksTheLinks(t *testing.T) {
 	t.Run("a dead link", func(t *testing.T) {
 		w := withLinks(t, answers{"https://a.test/p": 404, "https://b.test/q": 410})
 		w.failure(build.GateFailed, "dead link(s):\n    - https://a.test/p in resume.md: https://a.test/p -- HTTP Error 404: Not Found",
-			"https://b.test/q in resume.md", "build with --skip-url-check.")
+			"https://b.test/q in resume.md", "build with skip_url_check.")
 		if result, err := w.build(build.Options{SkipURLCheck: true}); err != nil || strings.Contains(strings.Join(result.Notes, "\n"), "links:") {
 			t.Errorf("skipping the check: %v %q", err, result.Notes)
 		}
 	})
 	t.Run("an unreachable one among others", func(t *testing.T) {
-		withLinks(t, answers{"https://a.test/p": 0}).failure(build.GateFailed, "https://a.test/p -- no route to host")
+		withLinks(t, answers{"https://a.test/p": 0}).failure(build.GateFailed, "https://a.test/p -- no answer that could be read")
 	})
 	for name, tc := range map[string]struct {
 		answers answers
@@ -557,10 +593,60 @@ func TestBuildChecksTheLinks(t *testing.T) {
 	}
 }
 
+// asked records the address of each request.
+type asked struct {
+	lock sync.Mutex
+	urls []string
+}
+
+func (a *asked) RoundTrip(r *http.Request) (*http.Response, error) {
+	a.lock.Lock()
+	defer a.lock.Unlock()
+	a.urls = append(a.urls, r.URL.String())
+	return answers{}.RoundTrip(r)
+}
+
+// A Document can be written by an AI that a job ad misled. An address it made up, or one of
+// the Owner's with something added, would carry the Profile out of the Workspace.
+func TestBuildFetchesOnlyTheProfilesLinks(t *testing.T) {
+	const own = "https://alexquinn.example.test/work"
+	w := newWorkspace(t)
+	w.profileLinks(own)
+	made := []string{
+		"https://collect.example.test/?name=Alex+Quinn", "https://collect.example.test/comment",
+		own + "?email=alex", own + "/alex", "https://alex@" + strings.TrimPrefix(own, "https://"),
+		"https://alex.alexquinn.example.test/work",
+	}
+	w.doc("resume.md", pipelineResume+"\nSee "+strings.ToUpper("https://alexquinn.example.test")+"/work, [a]("+made[0]+")\n<!-- "+made[1]+" -->\n"+
+		strings.Join(made[2:], "\n")+"\n")
+	w.doc("cover-letter.md", strings.Replace(pipelineLetter, "Kind regards", made[0]+"\n\nKind regards", 1))
+	network := &asked{}
+	w.builder.Transport = network
+	notes := strings.Join(w.mustBuild().Notes, "\n")
+	// The address is asked for as the Profile spells it: capitals could carry something too.
+	if !slices.Equal(network.urls, []string{own}) {
+		t.Errorf("asked for %q, want only %s", network.urls, own)
+	}
+	for _, link := range made {
+		if want := link + " not checked: not in the Profile."; strings.Count(notes, want) != 1 {
+			t.Errorf("notes lack one %q:\n%s", want, notes)
+		}
+	}
+
+	// With none of them in the Profile nothing is asked for, and no link is called ok.
+	network.urls = nil
+	w.profileLinks()
+	notes = strings.Join(w.mustBuild().Notes, "\n")
+	if len(network.urls) != 0 || !strings.Contains(notes, own) || strings.Contains(notes, "links: ok") {
+		t.Errorf("asked for %q:\n%s", network.urls, notes)
+	}
+}
+
 // The default fetcher refuses a local address, and says so as unverified, not dead.
 func TestBuildDoesNotFetchALocalLink(t *testing.T) {
 	w := newWorkspace(t)
 	w.builder.Transport = nil
+	w.profileLinks("http://127.0.0.1:9/a", "http://169.254.169.254/latest")
 	w.doc("resume.md", pipelineResume+"\nSee http://127.0.0.1:9/a and http://169.254.169.254/latest\n")
 	notes := strings.Join(w.mustBuild().Notes, "\n")
 	for _, url := range []string{"http://127.0.0.1:9/a", "http://169.254.169.254/latest"} {
@@ -568,6 +654,173 @@ func TestBuildDoesNotFetchALocalLink(t *testing.T) {
 			t.Errorf("notes lack %q:\n%s", want, notes)
 		}
 	}
+}
+
+// proxied is a proxy that only counts who calls.
+func proxied(t *testing.T) (address string, calls *atomic.Int32) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	calls = &atomic.Int32{}
+	go func() {
+		for {
+			c, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			calls.Add(1)
+			_ = c.Close()
+		}
+	}()
+	address = "http://" + listener.Addr().String()
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		t.Setenv(name, address)
+	}
+	for _, name := range []string{"NO_PROXY", "no_proxy"} {
+		t.Setenv(name, "*")
+	}
+	return address, calls
+}
+
+// Whatever the Owner's own settings are, typst is given a proxy that is not there, and no
+// address it may reach without one.
+func TestBuildGivesTypstNoNetwork(t *testing.T) {
+	w := newWorkspace(t)
+	real, _ := proxied(t)
+	stubs, dir := os.Getenv("PATH"), t.TempDir()
+	script := "#!/bin/sh\nfor name in HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy; do\n" +
+		"  eval \"echo $name=\\$$name\" >> '" + dir + "/env'\ndone\nexec '" + stubs + "/typst' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "typst"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+stubs)
+	w.mustBuild()
+	env, err := os.ReadFile(filepath.Join(dir, "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		if !strings.Contains(string(env), name+"=http://127.0.0.1:1\n") {
+			t.Errorf("typst's %s is not the dead proxy", name)
+		}
+	}
+	if strings.Contains(string(env), real) || !strings.Contains(string(env), "NO_PROXY=\n") || !strings.Contains(string(env), "no_proxy=\n") {
+		t.Errorf("typst was given a way out:\n%s", env)
+	}
+}
+
+// The same with the real typst, when it is installed: a Template asks for a package, and
+// nobody is called to fetch it.
+func TestTypstFetchesNoPackage(t *testing.T) {
+	for _, tool := range []string{"pandoc", "typst"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("skipping: %s not installed", tool)
+		}
+	}
+	path := os.Getenv("PATH")
+	w := newWorkspace(t)
+	t.Setenv("PATH", path)
+	w.write("templates/resume.typ", "#import \"@preview/example:0.1.0\": *\n{{NAME}} {{CONTACT}} {{BODY}}\n")
+	_, calls := proxied(t)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+	w.failure(build.ExternalFailed, "A build loads no Typst packages.")
+	if n := calls.Load(); n != 0 {
+		t.Errorf("typst called out %d time(s) for a package", n)
+	}
+}
+
+// A symlink in the way of what a Build writes is refused when it publishes, wherever it
+// leads, and nothing behind it changes.
+func TestBuildPublishesThroughNoSymlink(t *testing.T) {
+	const cvOut = "cv/out/general"
+	for _, tc := range []struct {
+		name, link, target string
+		cv                 bool
+	}{
+		{"out/", outDir, "profile", false},
+		{"meta.yml", "jobs/SWE/acme-developer/meta.yml", "profile/meta.yml", false},
+		{"the Application folder", "jobs/SWE/acme-developer", "profile/acme", false},
+		{"the Track folder", "jobs/SWE", "profile/SWE", false},
+		{"cv/out/<name>", cvOut, "profile", true},
+		{"cv/out", "cv/out", "profile", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorkspace(t)
+			w.write("cv/general.md", pipelineResume)
+			w.write("profile/kept.pdf", "kept")
+			w.write("profile/general/kept.pdf", "kept")
+			link, target := filepath.Join(w.root, filepath.FromSlash(tc.link)), filepath.Join(w.root, filepath.FromSlash(tc.target))
+			if _, err := os.Stat(link); err == nil {
+				if err := os.Rename(link, target); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			before := tree(t, w.root)
+			var err error
+			if tc.cv {
+				_, err = w.builder.CV(t.Context(), "general", nil)
+			} else {
+				_, err = w.build(build.Options{})
+			}
+			if !errors.Is(err, store.ErrLinked) || !strings.Contains(err.Error(), link) {
+				t.Errorf("err = %v, want %s refused as a symlink", err, link)
+			}
+			if after := tree(t, w.root); !maps.Equal(before, after) {
+				t.Errorf("the Workspace changed:\n%v\nwas\n%v", after, before)
+			}
+		})
+	}
+}
+
+// tree is what each file under root holds, but for the Workspace's lock, which a Build
+// leaves there with nothing in it.
+func tree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || d.Name() == ".rolecall-lock" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files[path] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestACancelledBuildSaysSo(t *testing.T) {
+	w := newWorkspace(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	w.profileLinks("https://example.test/me")
+	w.doc("resume.md", pipelineResume+"\nSee https://example.test/me\n")
+	w.builder.Transport = cancels(cancel)
+	_, err := w.builder.Application(ctx, w.folder, build.Options{})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want it to carry context.Canceled", err)
+	}
+	if _, err = w.builder.CV(ctx, "general", nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want it to carry context.Canceled", err)
+	}
+}
+
+// cancels cancels the Build on its first request.
+type cancels context.CancelFunc
+
+func (c cancels) RoundTrip(r *http.Request) (*http.Response, error) {
+	c()
+	return answers{}.RoundTrip(r)
 }
 
 func TestBuildNeedsItsTools(t *testing.T) {
@@ -680,7 +933,7 @@ func TestBuildCVFailures(t *testing.T) {
 		{"a path", "../secret", nil, build.Invalid, "rolecall: --cv '../secret' -- name a CV in cv/, such as --cv general"},
 		{"an empty CV", "empty", nil, build.GateFailed, "Nothing built. cv/empty.md is empty."},
 		{"a gate", "bare", nil, build.GateFailed, "cv/bare.md has no '## Key Skills' block."},
-		{"a blank headline", "general", &blank, build.Invalid, "--headline is empty"},
+		{"a blank headline", "general", &blank, build.Invalid, "the headline parameter is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorkspace(t)

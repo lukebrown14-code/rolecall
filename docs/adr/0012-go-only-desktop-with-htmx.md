@@ -20,6 +20,8 @@ needs no Node toolchain or second build.
 
 - One `rolecall` binary: `rolecall` (Lite TUI), `rolecall serve` (Desktop app in the
   browser) and `rolecall mcp`.
+  *Note (ADR-0013): there is no Lite TUI. `rolecall` opens the full TUI until the Owner signs off
+  desktop parity, and the TUI is dropped after that.*
 - `rolecall serve` binds to 127.0.0.1 only, on a random port, and never another interface.
   It checks the `Host` header against rebinding.
 - Every address is under a random per-run path, and the session cookie's `Path` is that path:

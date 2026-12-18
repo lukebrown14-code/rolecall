@@ -74,10 +74,6 @@ func TestMastheadOrder(t *testing.T) {
 	if !strings.Contains(more, `<div id="more-undo" class="more-undo" hidden></div>`) {
 		t.Error("More keeps no hidden place for Undo")
 	}
-	// The count beside Today is for the screen that knows what is due.
-	if strings.Contains(page, "<sup>") {
-		t.Error("the placeholder counts something due")
-	}
 }
 
 // More is a button, so it marks itself when one of its screens is open.
@@ -111,11 +107,16 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 }
 
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
+// The screens still to be built say so; the built ones have their own tests.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	r := start(t)
+	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all", "Profile"}
 	for _, s := range screens {
+		if s.name == "Stats" || s.name == "Settings" {
+			continue
+		}
 		page := r.page(s.path)
-		if !strings.Contains(page, "This screen is not built yet.") {
+		if !slices.Contains(built, s.name) && !strings.Contains(page, "This screen is not built yet.") {
 			t.Errorf("%s: no placeholder", s.name)
 		}
 		for _, part := range []string{`id="feedback" class="feedback" role="status"></div>`, `<dialog id="dialog"`, `<div id="dialog-body" class="dialog-body"></div>`} {
@@ -134,7 +135,9 @@ func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 }
 
 // design/tokens.css stays the source of values. app.css holds a copy, changed only so the
-// dark values follow the system setting.
+// dark values follow the system setting and can also be asked for outright: the system
+// media query skips a page whose root carries "light" (Settings' theme = "light"), and a
+// page with "dark" takes the same values the media query would.
 func TestShippedTokensAreTheDesigns(t *testing.T) {
 	design := read(t, "../../../design/tokens.css")
 	light, rest, found := strings.Cut(design, ":root.dark {")
@@ -142,7 +145,10 @@ func TestShippedTokensAreTheDesigns(t *testing.T) {
 	if !found || !closed {
 		t.Fatal("design/tokens.css has no :root.dark block")
 	}
-	want := light + "@media (prefers-color-scheme: dark) {\n:root {" + dark + "\n}\n}" + after
+	want := light +
+		"@media (prefers-color-scheme: dark) {\n:root:not(.light) {" + dark + "\n}\n}\n" +
+		":root.dark {" + dark + "\n}" +
+		after
 	_, shipped := tokens(t)
 	if shipped != want {
 		t.Errorf("app.css's tokens differ from design/tokens.css: copy the change there.\ngot:\n%s\nwant:\n%s", shipped, want)
@@ -308,5 +314,24 @@ func TestShellScript(t *testing.T) {
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A Settings row's columns do not depend on the row's own buttons: a last column sized by
+// `auto` made the value column start at a different place on every row.
+func TestFactRowsShareTheirColumns(t *testing.T) {
+	css := read(t, "../static/app.css")
+	last := ""
+	for _, m := range regexp.MustCompile(`(?s)\n\s*\.fact \{([^}]*)\}`).FindAllStringSubmatch(css, -1) {
+		// The wide window's three columns; the narrow window's two are not the subject.
+		if strings.Contains(m[1], "grid-template-columns") && strings.Contains(m[1], "minmax") {
+			last = m[1]
+		}
+	}
+	if last == "" {
+		t.Fatal("app.css sets no columns for .fact")
+	}
+	if strings.Contains(last, "auto") || strings.Contains(last, "max-content") {
+		t.Errorf("the .fact columns the wide window ends with size a column by its content: %s", last)
 	}
 }

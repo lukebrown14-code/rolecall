@@ -1,5 +1,7 @@
 # rolecall: spec
 
+> Historical specification for the retired terminal app. See the [README](../README.md), [Workspace schema](../SCHEMA.md), and [MCP contract](mcp.md) for current behaviour.
+
 A terminal job tracker. The Owner moves Applications between Statuses, reads them, and gets
 their documents. A harness agent, following the Rolecall plugin's skills, does the AI work
 (capture, fit, documents, finding roles) by writing files. The TUI and the agent never talk to
@@ -15,7 +17,7 @@ each other directly: files are the only link.
   bring-your-own-agent docs. 0.7.2 adds manual Sweep history and per-Track Contact omissions and
   fixes escaped pipes in PDF headlines and Sweep startup on Python 3.9. 0.7.3 is a fix release:
   the Search area works in an installed Plugin, `meta.py create` saves the ad it is given,
-  `check-jobs.py` finds broken Application folders, and errors say what a valid value looks like.
+  the folder check (`check_workspace`) finds broken Application folders, and errors say what a valid value looks like.
   0.7.4 fixes: own `blockers` add to the built-in ones, a `null` Source field is unset,
   `rolecall doctor` checks what the scripts refuse, the same ad URL is a duplicate, and more
   countries are placed by the Search area. It also records the expected salary per Application.
@@ -49,7 +51,7 @@ rolecall/  (new, private until v1.0)          <workspace>/  (private data repo)
 │  ├─ .claude-plugin/plugin.json
 │  ├─ skills/  create-profile, capture-job, find-jobs, assess-fit, prepare-documents, draft-follow-up,
 │  │            import-applications, interview-prep, answer-questions
-│  ├─ scripts/ build.py, sweep.py, new-job.py, sync-github.py, migrate.py, import_csv.py
+│  ├─ scripts/ meta.py, sync-github.py, migrate.py, import_csv.py
 │  ├─ templates/ resume.typ, cover-letter.typ, brand.typ, fonts/
 │  ├─ styles/au.md
 │  └─ writing-rules.md
@@ -219,7 +221,7 @@ table, and the feedback line says `Moved to Interviewing · <Title> (<Company>)`
 
 Side effects when moving to Applied:
 1. If the documents are not Ready, ask first: a `⚠ Docs not Ready` pop-up, keys `y yes · n / esc no` (`y` marks it Applied; `enter` does not answer it and the pop-up says `Press y to confirm, or n to cancel.`).
-2. If `sent/` does not exist, copy `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md` and `out/*.pdf` into it: regular files only (a symlink is skipped), in a private folder. The copy is made in a `sent.tmp-*` folder and renamed to `sent/` once whole, before Applied is appended, so a failed copy shows the error and moves nothing (no partial `sent/`, nothing to undo). Never overwrite an existing `sent/`.
+2. If `sent/` does not exist, copy `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and the files in `attached/` into it: regular files only (a symlink is skipped), in a private folder. The copy is made in a `sent.tmp-*` folder and renamed to `sent/` once whole, before Applied is appended, so a failed copy shows the error and moves nothing (no partial `sent/`, nothing to undo). Never overwrite an existing `sent/`.
 
 Every move, dismissal, follow-up and close reason reads the Application's folder again just before it
 writes, and goes by that, not by the row on screen. One that another program has moved since is left
@@ -699,9 +701,9 @@ context-free review. Shared colours and terminal appearance live in `internal/ui
 |---|---|
 | `capture-job` | new folder: `meta.yml` (`title`, `company`, `track`, `url`, `closes` if stated, first `Lead` entry) + `jd.md` |
 | `create-profile` | creates or updates the Owner's Profile from a resume or guided questions, then gets Owner approval |
-| `find-jobs` | runs `sweep.py`, triages, creates a Lead folder per role worth a look (as capture-job; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
+| `find-jobs` | runs the Sweep (`run_sweep`), triages, creates a Lead folder per role worth a look (as capture-job; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
 | `assess-fit` | `fit.md` + `fit:` in `meta.yml` |
-| `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, runs `build.py` |
+| `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, builds them with `build_documents` |
 | `draft-follow-up` | `follow-up.md` (a message for the Owner to send; the TUI never sends it). It says when the Owner last followed up and tells them to press `l` once sent; recording it is the Owner's action, so the skill never writes `followed_up` |
 | `import-applications` | new folders from a CSV export through `import_csv.py` (approximate `status_log`, `notes.md` from the notes column); dry run first, Owner confirms the column and status mapping |
 | `interview-prep` | `prep.md` (likely questions, a STAR story from the Profile per gap, questions to ask; nothing the Profile cannot evidence) |
@@ -717,7 +719,10 @@ Automated
 - Go `ui`: `Update` driven directly (key in → model and disk state out) for Add → Move →
   Undo and Dismiss → restore, plus a few whole-program `teatest` smoke tests; rendering
   goldens are ANSI-stripped except one palette golden.
-- Python: `build.py` tests on the same fixtures (Lead → Draft append, no tracker writes, gates unchanged). `ruff` clean.
+- Go `build`: the gates and the pipeline on `fixtures/workspace` (Lead → Draft append, no tracker
+  writes, gates unchanged), with `pandoc`, `typst` and `pdftotext` stubbed; the real Templates are
+  built when those tools are installed.
+- Python: the remaining scripts' tests on `fixtures/workspace`. `ruff` clean.
 - CI runs both; see `CONTRIBUTING.md` for the checks.
 
 ## Harness, Build, Fetch and Stats
@@ -753,19 +758,19 @@ line. No pop-up, no retry.
 
 ### Build: `b`
 
-- Runs `python3 <plugin>/scripts/build.py <dir> --data <workspace>` in captured mode. It needs only
-  the Plugin, not a Harness: a `resume.md` written by hand builds the same way.
+- Runs the Build (`internal/build`) in process in captured mode. It needs only the Plugin, not a
+  Harness: a `resume.md` written by hand builds the same way.
 - Shown only on Lead or Draft whose Documents state is Written or Ready (rebuilds Ready).
-- Spinner in the feedback line, then `Built 2 PDFs`. If the build fails (e.g. a gate), a pop-up shows
-  `build.py`'s output.
+- Spinner in the feedback line, then `Built 2 PDFs`. If the build fails (e.g. a gate), a pop-up
+  shows the Build's output.
 - A build of a Lead appends `Draft` (SCHEMA). The view stays on the current screen and says
   `Built 2 PDFs · moved to Draft`. This is not the Owner's move, so `u` does not undo it.
 
 ### URL fetch in Add
 
 - URL becomes the first field of the Add form.
-- `Enter` on a URL: duplicate check first (as on save). If new, run
-  `new-job.py --fetch-only --url <url> --data <workspace>` in captured mode, spinner on the field.
+- `Enter` on a URL: duplicate check first (as on save). If new, read
+  the ad as the `fetch_ad` tool does (in the background), spinner on the field.
 - On success: fill Title, Company and Closes where still empty, and keep the ad text. Visa
   and clearance signals show as a `⚠` line under the URL. They are not stored.
 - On save after a successful fetch: `jd.md` gets the fetched text and `$EDITOR` is skipped.
@@ -958,6 +963,13 @@ prose, so the 1.x edit form covers the Contact only.
 - Refresh: re-read on entering the screen, after `$EDITOR` closes, and on `r`. `profile/` is
   not watched.
 - The Contact table is a file contract: see `SCHEMA.md`.
+- Desktop app only: each of `projects.md`, `writing-preferences.md` and `phrasing-bank.md` has an
+  Edit button (Create while the file is missing) that opens the whole file in a dialog's text box,
+  with Save, Cancel and a `Discard changes?` question when it was edited. A save is refused, with
+  the text kept and the file named, when the file changed since it was opened, is a symlink or
+  mixes line endings; otherwise it is written byte for byte, keeping one copy of what it replaced
+  in `profile/.previous/`, and Undo puts the exact bytes back unless the file changed since. No
+  other Profile file, no CV and no document is written from here.
 
 ### Settings screen
 
@@ -1014,7 +1026,7 @@ below are built.
   names once. `Enter` opens the Source's form (name, type, platform, targets, URL, access) and
   saving rewrites those keys in place, keeping its others; `o` turns it off or on (`o turn off`
   on the key line); both save at once with `u` to put it back, and `Enter` never changes whether
-  a Source is on. `c` checks it (`sweep.py --test-source`) and reports `greenhouse: works · 41
+  a Source is on. `c` checks it and reports `greenhouse: works · 41
   jobs`; `t` stays the Track filter.
 - `,` opens Settings from any screen, including the detail view and Stats. `Esc` returns to
   the screen, table, cursor, open detail and filter it was opened from, whether it was opened

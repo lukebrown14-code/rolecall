@@ -219,6 +219,9 @@ func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 		{"wrapped missing file", fmt.Errorf("%s: %w", secret, notExist), mcp.NotFound, missing + ": does not exist"},
 		{"unreadable file", &fs.PathError{Op: "open", Path: missing, Err: fs.ErrPermission}, mcp.ExternalFailed, missing + ": cannot be accessed"},
 		{"a rename that failed", &os.LinkError{Op: "rename", Old: secret, New: missing, Err: fs.ErrPermission}, mcp.ExternalFailed, missing + ": cannot be written"},
+		{"a Workspace in use", &os.PathError{Op: "lock", Path: "/ws/.rolecall-lock", Err: store.ErrLocked}, mcp.Refused, "/ws/.rolecall-lock: another program is still writing to the Workspace, so the change was not made. Wait a moment and retry"},
+		{"a linked lock", &os.PathError{Op: "lock", Path: "/ws/.rolecall-lock", Err: store.ErrLinked}, mcp.Refused, "/ws/.rolecall-lock: is a symlink, and Rolecall writes only to the Workspace's own files"},
+		{"a file edited meanwhile", &os.PathError{Op: "write", Path: missing, Err: store.ErrReplacedChanged}, mcp.Refused, missing + ": changed while it was being replaced, so it was left as it is; read it again"},
 		{"malformed meta.yml", parse, mcp.Malformed, meta + ": line 2 cannot be read"},
 		{"parse error quoting the file", &store.ParseError{Path: meta, Reason: errors.New(secret)}, mcp.Malformed, meta + ": cannot be read"},
 		{"tracks list", &store.TrackListError{Path: "workspace.json", Err: errors.New(secret)}, mcp.Malformed, "workspace.json: the tracks list is not valid"},
@@ -378,5 +381,38 @@ func TestMCPCommandOverStdio(t *testing.T) {
 				t.Errorf("err = %v, stdout = %q, stderr = %q; want a failure saying %q on stderr only", err, stdout.String(), stderr.String(), tc.want)
 			}
 		})
+	}
+}
+
+// A tool's openWorldHint is true only where it makes a network request. MCP reads an absent
+// hint as true, so every other tool has to send false.
+func TestOpenWorldHintIsTrueOnlyWhereARequestIsMade(t *testing.T) {
+	s, err := store.Open(fixtures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, "")...)
+	tools = append(tools, mcp.SweepTools(s, "")...)
+	listed, err := connect(t, tools).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := map[string]bool{"fetch_ad": true, "run_sweep": true, "check_listings": true, "build_documents": true, "build_cv": true}
+	for _, tool := range listed.Tools {
+		a := tool.Annotations
+		if a == nil || a.OpenWorldHint == nil {
+			t.Errorf("%s sends no openWorldHint, which a client reads as true", tool.Name)
+			continue
+		}
+		if *a.OpenWorldHint != requests[tool.Name] {
+			t.Errorf("%s: openWorldHint = %v, want %v", tool.Name, *a.OpenWorldHint, requests[tool.Name])
+		}
+		delete(requests, tool.Name)
+	}
+	for name := range requests {
+		t.Errorf("%s is not served", name)
+	}
+	if len(listed.Tools) < 20 {
+		t.Errorf("only %d tools listed", len(listed.Tools))
 	}
 }

@@ -89,10 +89,15 @@ Settings keeps showing the Workspace path (`.Workspace`).
 | `dialog-actions` | `dialogActions` | Error, discard question, Cancel, commit button |
 | `feedback` | `feedback` | The message after a write, with Undo when set |
 | `undo-button` | `*undoAction` | The "Undo last change" button |
-| `state` | `emptyState` | Nothing to show |
-| `error-state` | `errorState` | A file that could not be used: path and line |
+| `state` | `emptyState` | Nothing to show; an optional `Primary` button, `Actions` links and the first-run `Setup` summary |
+| `state-action` | `emptyAction` | A state's one primary action: a link, or a dialog button when `Get` is set |
+| `error-state` | `errorState` | A file that could not be used: path and line, with Rescan |
 | `rescan` | string | Rescan button; the string is its label |
 | `icon-*` | nothing | `logo`, `search`, `chevron`, `edit`, `move`, `expand` |
+
+`state` asks for `setup-summary` (`setupSummary`, `empty.go`) when `Setup` is set: the
+first-run doctor summary. A list screen that draws `state` must parse
+`templates/empty.html`, which defines it, and `state-action`.
 
 Classes to use as they are:
 
@@ -133,6 +138,22 @@ One native `<dialog>` serves every screen. Swap a form into `#dialog-body` and i
   to clear it.
 - `page.Undo` and `page.DueToday` (layout.go) are not filled yet. The task that adds them
   fills them in `render`.
+
+## Changes that can be undone
+
+One `app.Session` per run (`a.session`) makes Status changes and changes to attached files.
+Record its Undo in the same step, so buttons are drawn in the order the Session stacked
+the changes:
+
+```go
+undo := a.undoLog.change(func() (string, undoFunc) {
+    // write through a.session; return "", nil when nothing was written
+    return "Fern · Dismissed", a.sessionUndo("Fern")
+})
+```
+
+On a list screen, read `a.viewing(r)` before the write and answer with `a.answerChange`
+(move.go): it redraws the list, keeps the filters and chooses the next row when theirs left.
 
 ## Live refresh
 

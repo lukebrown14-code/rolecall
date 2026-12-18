@@ -20,6 +20,9 @@ import (
 // sweepReportFile is the Sweep's report, under jobs/ (SCHEMA.md).
 const sweepReportFile = "sweep-candidates.md"
 
+// opWrite is the operation an os.PathError from a refused write names.
+const opWrite = "write"
+
 // SweepSettings is what workspace.json tells the Sweep.
 type SweepSettings struct {
 	// Path is workspace.json, for an error about something in it.
@@ -302,7 +305,7 @@ func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 // ManualSweeps is each recorded manual-search run under jobs/manual-sweeps/. One that
 // cannot be read is left out, so a damaged log never stops a Sweep.
 func (s *Store) ManualSweeps() [][]byte {
-	dir := filepath.Join(s.root, "jobs", "manual-sweeps")
+	dir := filepath.Join(s.root, "jobs", manualSweepsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -320,13 +323,50 @@ func (s *Store) ManualSweeps() [][]byte {
 	return out
 }
 
-// WriteSweepReport replaces jobs/sweep-candidates.md, private to the Owner, and returns its
-// path.
-func (s *Store) WriteSweepReport(report []byte) (string, error) {
+// ErrLinked marks a path that is a symlink where only the Workspace's own file or folder
+// is written, wherever the link leads.
+var ErrLinked = errors.New("is a symlink, and Rolecall writes only to the Workspace's own files")
+
+// CheckSweepReport refuses a report that has nowhere of its own to go: jobs/ or
+// jobs/sweep-candidates.md is a symlink (ErrLinked) or not a folder and a file. A Sweep
+// asks before it fetches anything; WriteSweepReport looks again.
+func (s *Store) CheckSweepReport() error {
 	dir := filepath.Join(s.root, "jobs")
-	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
-		return "", err
+	for _, own := range []struct {
+		path string
+		kind fs.FileMode
+	}{{dir, fs.ModeDir}, {filepath.Join(dir, sweepReportFile), 0}} {
+		info, err := os.Lstat(own.path)
+		switch {
+		case errors.Is(err, fs.ErrNotExist): // the write makes it
+		case err != nil:
+			return err
+		case info.Mode()&fs.ModeSymlink != 0:
+			return &os.PathError{Op: opWrite, Path: own.path, Err: ErrLinked}
+		case info.Mode().Type() != own.kind:
+			return &os.PathError{Op: opWrite, Path: own.path, Err: errors.New("is not the kind of file a Sweep writes")}
+		}
 	}
-	path := filepath.Join(dir, sweepReportFile)
-	return path, s.atomicWrite(path, report, privateFileMode)
+	return nil
+}
+
+// WriteSweepReport replaces jobs/sweep-candidates.md, private to the Owner, and returns its
+// path. It refuses what CheckSweepReport does, so nothing is written through a link.
+func (s *Store) WriteSweepReport(report []byte) (string, error) {
+	return writing(s, func(s *Store) (string, error) {
+		if err := s.CheckSweepReport(); err != nil {
+			return "", err
+		}
+		dir := filepath.Join(s.root, "jobs")
+		if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
+			return "", err
+		}
+		path := filepath.Join(dir, sweepReportFile)
+		// Looked at again just before the rename, as the file took time to write.
+		err := atomicWriteIf(s.files, path, report, privateFileMode, func(string) error { return s.CheckSweepReport() })
+		if err != nil {
+			return "", err
+		}
+		return path, nil
+	})
 }

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,18 +25,62 @@ import (
 //
 // The SDK runs a session's calls in parallel, and each of these reads, decides and then
 // writes: two captures of one ad would both find no duplicate. So they take turns, with
-// apply_rules and the builds too (writerFor gives them all the same writer).
+// apply_rules and the builds too (writerFor gives them all the same writer). Another program
+// can write as well, so a call whose turn it is also takes the Workspace lock.
 type writer struct {
 	store *store.Store
-	mu    sync.Mutex
+	turn  turn
 }
+
+// turn holds one value while a call writes. It is a sync.Locker for the builds. A call
+// waits for those before it however long they take; only the wait for other programs, which
+// is store.Exclusively's, has a limit.
+type turn chan struct{}
+
+func (t turn) Lock()   { t <- struct{}{} }
+func (t turn) Unlock() { <-t }
+
+// errWriteCancelled is what a call cancelled while it waited to write returns.
+var errWriteCancelled = &Error{Code: ExternalFailed, Reason: "the call was cancelled before anything was written"}
+
+// exclusively runs change, on a writer that has the Workspace to itself, when it is this
+// call's turn. One cancelled while it waited writes nothing.
+func (w *writer) exclusively(ctx context.Context, change func(*writer) error) error {
+	select {
+	case w.turn <- struct{}{}:
+		defer w.turn.Unlock()
+	case <-ctx.Done():
+		return errWriteCancelled
+	}
+	err := w.store.Exclusively(ctx, func(s *store.Store) error { return change(&writer{store: s, turn: w.turn}) })
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return errWriteCancelled
+	}
+	return err
+}
+
+// replacing is the Store to replace a file of the Workspace through: it keeps the version
+// that was there, and says in previous where, relative to the Workspace.
+func (w *writer) replacing(previous *string) *store.Store {
+	root := w.store.Root()
+	return w.store.KeepingPrevious(func(path string) {
+		if rel, err := filepath.Rel(root, path); err == nil {
+			path = rel
+		}
+		*previous = filepath.ToSlash(path)
+	})
+}
+
+// keepsPrevious ends the description of each tool that replaces a file through replacing.
+const keepsPrevious = " The version replaced is kept in .previous/ beside the file, one copy that this session's own rewrites do not push out; " +
+	"previous in the result says where, so tell the Owner when it was theirs."
 
 // writers holds the one writer of each Store, so that Tools and BuildTools, which are
 // made apart, take turns on the same lock.
 var writers sync.Map
 
 func writerFor(s *store.Store) *writer {
-	w, _ := writers.LoadOrStore(s, &writer{store: s})
+	w, _ := writers.LoadOrStore(s, &writer{store: s, turn: make(turn, 1)})
 	return w.(*writer)
 }
 
@@ -43,36 +88,35 @@ func writeTools(w *writer) []Tool {
 	return []Tool{
 		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
 			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
-			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner.",
-			Additive, w.captureLead),
+			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
+			textLimits+" jd_markdown takes at most "+markdownLimit+".",
+			Additive, (*writer).captureLead),
 		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
-			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+
+			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+textLimits+" "+
 			"Write the salary_* keys only with what the Owner says they gave this employer.",
-			Idempotent, w.updateApplication),
+			Idempotent, (*writer).updateApplication),
 		writeTool(w, "update_jd", "Replace the ad's text, jd.md, and say how complete it is, such as when the full ad is found for a blurb. "+
-			"The Fit is left as it is; the result says when there is one to assess again.",
-			Idempotent, w.updateJD),
-		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty.",
-			Idempotent, w.setFit),
-		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+".",
-			Idempotent, w.writeDocument),
+			"The Fit is left as it is; the result says when there is one to assess again. At most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).updateJD),
+		writeTool(w, "set_fit", "Record how well the Owner fits a role: the Fit, and the reasoning as fit.md. Refused while jd.md is empty. The reasoning takes at most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).setFit),
+		writeTool(w, "write_document", "Replace one Markdown file of an Application: "+strings.Join(agentDocuments, ", ")+". Read one that is there with read_application_file first. At most "+markdownLimit+"."+keepsPrevious,
+			Destructive, (*writer).writeDocument),
 		writeTool(w, "move_application", "Move an Application to another Status. Only when the Owner asks for it in this session. "+
-			"Moving to Applied also saves a copy of what was sent, and is refused while the Documents are not Ready. Only a Lead or a Draft can be Dismissed.",
-			Destructive, w.moveApplication),
+			"Moving to Applied also saves a copy of what was sent, and is refused while the Documents are not Ready. Only a Lead or a Draft that was never sent can be Dismissed.",
+			Destructive, (*writer).moveApplication),
 	}
 }
 
-// writeTool is NewTool for a tool that writes: it waits its turn, and a call cancelled
-// while it waited writes nothing.
-func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(In) (Out, error)) Tool {
-	return NewTool(name, description, effect, func(ctx context.Context, in In) (Out, error) {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		if ctx.Err() != nil {
-			var none Out
-			return none, &Error{Code: ExternalFailed, Reason: "the call was cancelled before anything was written"}
-		}
-		return run(in)
+// writeTool is NewTool for a tool that writes: run has the Workspace to itself, from its
+// first read to its last write (writer.exclusively), so it does nothing slow.
+func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
+	return NewTool(name, description, effect, func(ctx context.Context, in In) (out Out, err error) {
+		err = w.exclusively(ctx, func(w *writer) (err error) {
+			out, err = run(w, in)
+			return err
+		})
+		return out, err
 	})
 }
 
@@ -128,29 +172,31 @@ func (w *writer) values(rules map[string]keyRule, fields map[string]any) (map[st
 // captureLeadInput is a new Lead under SCHEMA.md's meta.yml names, which is how its fields
 // reach captureRules.
 type captureLeadInput struct {
-	Title          string   `json:"title" jsonschema:"the role title as advertised"`
-	Company        string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
-	Track          string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
-	URL            string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
-	JDMarkdown     string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
-	JDCompleteness string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
-	AggregatorURL  string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
-	Closes         string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
-	ClosesUnclear  bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
-	Posted         string   `json:"posted,omitempty" jsonschema:"when the ad was posted, YYYY-MM-DD"`
-	PostedLabel    string   `json:"posted_label,omitempty" jsonschema:"the age exactly as the site shows it, such as 14d ago"`
-	Applicants     *float64 `json:"applicants,omitempty" jsonschema:"the applicant count the site shows"`
-	Source         string   `json:"source,omitempty" jsonschema:"the Source registry name it was found on"`
-	SearchQuery    string   `json:"search_query,omitempty" jsonschema:"the search that found it"`
-	Recruiter      string   `json:"recruiter,omitempty" jsonschema:"the agency that posted the ad, when it is not the employer"`
-	EmploymentType string   `json:"employment_type,omitempty" jsonschema:"permanent, contract, fixed-term, casual or part-time"`
-	TermMonths     *float64 `json:"term_months,omitempty" jsonschema:"the contract or fixed term's length in months"`
-	Extension      string   `json:"extension,omitempty" jsonschema:"yes, no or possible"`
-	Sponsorship    string   `json:"sponsorship,omitempty" jsonschema:"what the ad says about visa sponsorship: offered, not-offered or unknown"`
-	PayMin         *float64 `json:"pay_min,omitempty" jsonschema:"the lowest pay the ad states"`
-	PayMax         *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
-	PayUnit        string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
-	Currency       string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
+	Title           string   `json:"title" jsonschema:"the role title as advertised"`
+	Company         string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
+	Track           string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
+	URL             string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
+	JDMarkdown      string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
+	JDCompleteness  string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+	AggregatorURL   string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
+	Closes          string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
+	ClosesUnclear   bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
+	Posted          string   `json:"posted,omitempty" jsonschema:"when the ad was posted, YYYY-MM-DD"`
+	PostedLabel     string   `json:"posted_label,omitempty" jsonschema:"the age exactly as the site shows it, such as 14d ago"`
+	Applicants      *float64 `json:"applicants,omitempty" jsonschema:"the applicant count the site shows"`
+	Source          string   `json:"source,omitempty" jsonschema:"the Source registry name it was found on"`
+	SearchQuery     string   `json:"search_query,omitempty" jsonschema:"the search that found it"`
+	Location        string   `json:"location,omitempty" jsonschema:"where the role is, as the ad states it, such as Melbourne, VIC; leave out when the ad does not say"`
+	WorkArrangement string   `json:"work_arrangement,omitempty" jsonschema:"on-site, hybrid or remote, only as the ad states it"`
+	Recruiter       string   `json:"recruiter,omitempty" jsonschema:"the agency that posted the ad, when it is not the employer"`
+	EmploymentType  string   `json:"employment_type,omitempty" jsonschema:"permanent, contract, fixed-term, casual or part-time"`
+	TermMonths      *float64 `json:"term_months,omitempty" jsonschema:"the contract or fixed term's length in months"`
+	Extension       string   `json:"extension,omitempty" jsonschema:"yes, no or possible"`
+	Sponsorship     string   `json:"sponsorship,omitempty" jsonschema:"what the ad says about visa sponsorship: offered, not-offered or unknown"`
+	PayMin          *float64 `json:"pay_min,omitempty" jsonschema:"the lowest pay the ad states"`
+	PayMax          *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
+	PayUnit         string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
+	Currency        string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
 	// The two overrides are options of the call, not meta.yml keys.
 	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
 	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`
@@ -345,8 +391,9 @@ type updateJDOutput struct {
 	ID             string `json:"id"`
 	JDCompleteness string `json:"jd_completeness"`
 	// Fit is the Fit the Application already had, judged on the text this replaced.
-	Fit     string `json:"fit,omitempty"`
-	Warning string `json:"warning,omitempty"`
+	Fit      string `json:"fit,omitempty"`
+	Warning  string `json:"warning,omitempty"`
+	Previous string `json:"previous,omitempty" jsonschema:"where the ad's text as it was is kept, relative to the Workspace"`
 }
 
 // updateJD is docs/mcp.md's update_jd.
@@ -365,10 +412,11 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 	if e := ownPath(w.store.Root(), filepath.Join(a.Folder, applicationFiles["jd"]), 0); e != nil {
 		return out, e
 	}
-	if err := w.store.ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
+	var previous string
+	if err := w.replacing(&previous).ReplaceJD(a.Folder, in.JDMarkdown, in.JDCompleteness); err != nil {
 		return out, about(a.Folder, err)
 	}
-	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit}
+	out = updateJDOutput{ID: in.ID, JDCompleteness: in.JDCompleteness, Fit: a.Fit, Previous: previous}
 	if a.Fit != "" {
 		out.Warning = "the Application already has a Fit, " + a.Fit + ", judged on the earlier text: assess it again with set_fit"
 	}
@@ -382,12 +430,12 @@ type setFitInput struct {
 }
 
 type setFitOutput struct {
-	ID  string `json:"id"`
-	Fit string `json:"fit"`
+	ID       string `json:"id"`
+	Fit      string `json:"fit"`
+	Previous string `json:"previous,omitempty" jsonschema:"where fit.md as it was is kept, relative to the Workspace"`
 }
 
-// setFit is docs/mcp.md's set_fit. The reasoning is saved first, so a failure between the
-// two writes never leaves a verdict with no reasons.
+// setFit is docs/mcp.md's set_fit.
 func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	var out setFitOutput
 	fit := choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
@@ -401,13 +449,14 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if !a.JDHasText {
 		return out, &Error{Code: Refused, Path: filepath.Join(a.Folder, applicationFiles["jd"]), Reason: "is empty, so there is no ad to judge"}
 	}
-	if err := w.saveMarkdown(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
+	if _, err := w.documentPath(a, keyFit, "reasoning_markdown", in.Reasoning); err != nil {
 		return out, err
 	}
-	if err := w.store.Patch(a.Folder, map[string]string{keyFit: in.Fit}); err != nil {
-		return out, about(a.Folder, err)
+	if err := w.replacing(&out.Previous).ReplaceFit(a.Folder, markdownBytes(in.Reasoning), in.Fit); err != nil {
+		return setFitOutput{}, about(a.Folder, err)
 	}
-	return setFitOutput{ID: in.ID, Fit: in.Fit}, nil
+	out.ID, out.Fit = in.ID, in.Fit
+	return out, nil
 }
 
 type writeDocumentInput struct {
@@ -417,8 +466,10 @@ type writeDocumentInput struct {
 }
 
 type writeDocumentOutput struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Warning  string `json:"warning,omitempty"`
+	Previous string `json:"previous,omitempty" jsonschema:"where the file as it was is kept, relative to the Workspace"`
 }
 
 // writeDocument is docs/mcp.md's write_document.
@@ -435,27 +486,54 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 	if err != nil {
 		return out, err
 	}
-	if err := w.saveMarkdown(a, in.Kind, "markdown", in.Markdown); err != nil {
+	path, err := w.documentPath(a, in.Kind, "markdown", in.Markdown)
+	if err != nil {
 		return out, err
 	}
-	return writeDocumentOutput{ID: in.ID, Kind: in.Kind}, nil
+	// The same text again is not written: a new file time would make its PDF look out of date.
+	data := markdownBytes(in.Markdown)
+	was, readErr := w.store.ReadBuildFile(path)
+	same := readErr == nil && bytes.Equal(was, data)
+	if !same {
+		if err := w.replacing(&out.Previous).WriteDocument(a.Folder, applicationFiles[in.Kind], data); err != nil {
+			return writeDocumentOutput{}, about(path, err)
+		}
+	}
+	out.ID, out.Kind, out.Warning = in.ID, in.Kind, pdfWarning(a, in.Kind, !same)
+	return out, nil
 }
 
-// saveMarkdown replaces one of applicationFiles with text, the client's argument called
-// argument.
-func (w *writer) saveMarkdown(a store.Application, file, argument, text string) error {
+// pdfWarning says that the PDF built from a Document is out of date, or "": a, as it was
+// before the write, has one and the text changed, or it was out of date already.
+func pdfWarning(a store.Application, kind string, changed bool) string {
+	var built, old bool
+	switch kind {
+	case store.AttachedResume: // the kinds are the names the slots have
+		built, old = a.ResumeBuilt, a.ResumeOutOfDate
+	case store.AttachedCoverLetter:
+		built, old = a.CoverLetterBuilt, a.CoverLetterOutOfDate
+	}
+	if !old && (!built || !changed) {
+		return ""
+	}
+	return "the PDF of " + applicationFiles[kind] + " in out/ is now out of date: build it again with build_documents before it is sent"
+}
+
+// documentPath is where one of applicationFiles is, when it may be replaced with text, the
+// client's argument called argument.
+func (w *writer) documentPath(a store.Application, file, argument, text string) (string, error) {
 	if e := allowedMarkdown(argument, text); e != nil {
-		return e
+		return "", e
 	}
 	path := filepath.Join(a.Folder, applicationFiles[file])
 	if e := ownPath(w.store.Root(), path, 0); e != nil {
-		return e
+		return "", e
 	}
-	if err := w.store.WriteDocument(a.Folder, applicationFiles[file], []byte(strings.TrimRight(text, "\n")+"\n")); err != nil {
-		return about(path, err)
-	}
-	return nil
+	return path, nil
 }
+
+// markdownBytes is a client's Markdown as a file holds it: with one newline at the end.
+func markdownBytes(text string) []byte { return []byte(strings.TrimRight(text, "\n") + "\n") }
 
 type moveApplicationInput struct {
 	ID            string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
@@ -463,6 +541,9 @@ type moveApplicationInput struct {
 	ApplicationID string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
 	Force         bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
 }
+
+// reasonEverSent refuses to dismiss a Lead or Draft whose status_log says otherwise.
+const reasonEverSent = "was sent before, by its status_log, so it is not dismissed here. The Owner can dismiss it in Rolecall"
 
 type moveApplicationOutput struct {
 	ID     string `json:"id"`
@@ -474,7 +555,7 @@ type moveApplicationOutput struct {
 }
 
 // moveApplication is docs/mcp.md's move_application: `rolecall move`, except that only a
-// Lead or a Draft can be Dismissed. There is no undo tool, so like that command each call
+// Lead or a Draft that was never sent can be Dismissed. There is no undo tool, so like that command each call
 // is an app.Session of its own.
 func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput, error) {
 	var out moveApplicationOutput
@@ -482,6 +563,9 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 		return out, &Error{Code: Invalid, Reason: fmt.Sprintf("status %q is not a Status: %s", in.Status, strings.Join(store.Statuses, ", "))}
 	}
 	reference, _ := readText(in.ApplicationID)
+	if e := allowedLength("application_id", reference, sweep.MaxField); e != nil {
+		return out, e
+	}
 	if reference != "" && in.Status != store.StatusApplied {
 		return out, &Error{Code: Invalid, Reason: "application_id is recorded only on a move to Applied"}
 	}
@@ -495,6 +579,10 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	session := app.NewSession(w.store, nil)
 	var moved store.MoveResult
 	if in.Status == store.StatusDismissed {
+		// Moving a sent Application back to Lead first does not make it unsent.
+		if a.Unsent() && a.EverSent() {
+			return out, &Error{Code: Refused, Path: a.Folder, Reason: reasonEverSent}
+		}
 		moved, err = session.Dismiss(a)
 	} else {
 		moved, err = session.Move(a, in.Status, app.MoveOptions{Force: in.Force, ApplicationID: reference})

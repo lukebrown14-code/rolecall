@@ -51,7 +51,7 @@
   --motion: 140ms;
 }
 @media (prefers-color-scheme: dark) {
-:root {
+:root:not(.light) {
   color-scheme: dark;
   --paper: #202320;
   --index: #191c19;
@@ -62,6 +62,17 @@
   --hover: #303c50;
   --red: #ffa58e;
 }
+}
+:root.dark {
+  color-scheme: dark;
+  --paper: #202320;
+  --index: #191c19;
+  --ink: #f6f4e9;
+  --gray: #b9bab6;
+  --line: #46494b;
+  --blue: #a7b5ff;
+  --hover: #303c50;
+  --red: #ffa58e;
 }
 :root.large {font-size:120%}
 @media(max-width:84rem){
@@ -268,6 +279,7 @@ sup, .mono {
 
 /* A wide table scrolls by itself, so wrap it in this. */
 .prose .table-wrap {
+  margin: 0 0 1em;
   overflow: auto;
 }
 
@@ -279,6 +291,8 @@ sup, .mono {
 }
 
 .prose :is(th, td) {
+  /* Words stay whole: the table scrolls instead. */
+  overflow-wrap: break-word;
   padding: .5rem;
   border-bottom: var(--rule) solid var(--line);
 }
@@ -671,6 +685,23 @@ main:focus {
   color: var(--gray);
 }
 
+/* The queue's filter row: the Filter box, then Add (W7, the "queue-add" block), with the
+   View, Track and Sort selects on their own line. */
+.queue-head form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.queue-head .search-field {
+  flex: 1 1 auto;
+}
+
+.queue-head .queue-selects {
+  flex-basis: 100%;
+}
+
 .queue-selects {
   display: flex;
   justify-content: space-between;
@@ -825,7 +856,10 @@ main:focus {
 .lede {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: subgrid;
+  /* The actions take the width they need, the company the rest: a Lead's four controls
+     (Edit, Move, Dismiss, Focus) stay on one line instead of pushing Focus to a second. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--pad);
   align-items: start;
   margin-bottom: 1.35rem;
 }
@@ -1301,6 +1335,17 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--selection);
 }
 
+/* Where a moved record went: a link in the message, in the message's own colour. */
+.feedback-box a {
+  color: inherit;
+  font-weight: 500;
+}
+
+.feedback-box a:focus-visible {
+  outline-color: var(--paper);
+  outline-offset: 2px;
+}
+
 @keyframes feedback-leave {
   to {
     visibility: hidden;
@@ -1643,5 +1688,56 @@ input:is([type="radio"], [type="checkbox"]) {
   :focus-visible {
     outline: var(--ring) solid Highlight !important;
     outline-offset: -3px !important;
+  }
+}
+
+/* The count beside Today is the link's own child, so its sup sits as the design has it. */
+.due-count {
+  display: contents;
+}
+
+/* The Add dialog (templates/add.html). */
+.add-fetch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem var(--space);
+}
+
+/* htmx marks the status while the fetch is in flight; it is out of sight otherwise. */
+.add-fetching {
+  display: none;
+  color: var(--gray);
+}
+
+.add-fetching.htmx-request {
+  display: inline;
+}
+
+/* The date as understood, as Edit's echo is, in the field's own colour. */
+.add-form .add-echo {
+  font-weight: 600;
+}
+
+/* Closes spans the row, so its placeholder (every form it reads) is not cut off. */
+.add-form .field-grid > .add-closes {
+  grid-column: 1 / -1;
+}
+
+.add-form .add-closes input {
+  text-overflow: ellipsis;
+}
+
+.feedback-box a.link {
+  color: inherit;
+  white-space: nowrap;
+}
+
+/* Settings rows line up. The last column was `auto`, so each row sized it to its own
+   buttons and slid its value column with it. A fixed track gives every row of a group the
+   same columns; the narrow window keeps its two-column layout above. */
+@media (min-width: 57.01rem) {
+  .fact {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 14rem);
   }
 }

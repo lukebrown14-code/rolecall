@@ -1,7 +1,7 @@
 // Default cover letter template -- "Header Band", shared with the resume
 // through brand.typ so the pair reads as one set of documents.
-// Fed by scripts/build.py: pandoc converts cover-letter.md to Typst markup,
-// injected at the body marker below. build.py lifts the letter's first
+// Fed by the build: pandoc converts cover-letter.md to Typst markup,
+// injected at the body marker below. The build lifts the letter's first
 // paragraph (the "Company — Role (Ref)" line) out into the subject marker.
 // The voice rules live in plugin/styles/au.md.
 

@@ -3,8 +3,11 @@ package web
 import (
 	"embed"
 	"net/http"
+	"sync"
 	"time"
 
+	core "github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -18,6 +21,39 @@ type app struct {
 	postToken string
 	hub       *hub
 	keepAlive time.Duration
+	// followUpDays is the Owner's Follow-up period (config.toml's follow_up_days), which
+	// Stats counts Responses against. Zero means reporting's own default.
+	followUpDays int
+	// now is the clock, so a test can fix the day the reports are read for; nil is
+	// time.Now. Its zone is the Owner's.
+	now      func() time.Time
+	snapshot snapshot
+	lists    listMemory
+	// setup and lookup are what the first-run summary checks (internal/doctor): the
+	// Workspace's Plugin, Harness and Editor settings, and how a command is resolved.
+	setup  doctor.Setup
+	lookup doctor.LookupPath
+	// setupOnce guards the first-run summary, so doctor runs at most once per run.
+	setupOnce sync.Once
+	firstRun  *setupSummary
+	// undoLog is the last undoable change, shared across every tab of this run.
+	undoLog *undoHolder
+	// session makes the changes to Applications that can be undone, for every tab.
+	session *core.Session
+	// machine is this computer's settings (config.toml), read afresh so a change in
+	// Settings takes effect without a restart. nil when serve was given none.
+	machine *Machine
+	// external is the process boundary the Editor is opened through (external.go). nil
+	// uses internal/process; a test passes its own and starts no program.
+	external *External
+}
+
+// clock is the moment a page is drawn for, in the Owner's time zone.
+func (a *app) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
 }
 
 // path is the one way to build an address. Every page, file and action is under this run's
@@ -85,13 +121,53 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
-	r.get(todayScreen.Path, a.placeholder(todayScreen))
-	r.get(searchScreen.Path, a.placeholder(searchScreen))
-	r.get(leadsScreen.Path, a.placeholder(leadsScreen))
-	r.get(draftsScreen.Path, a.placeholder(draftsScreen))
-	r.get(pipelineScreen.Path, a.placeholder(pipelineScreen))
-	r.get(statsScreen.Path, a.placeholder(statsScreen))
-	r.get(profileScreen.Path, a.placeholder(profileScreen))
-	r.get(settingsScreen.Path, a.placeholder(settingsScreen))
+	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
+	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
+	stats := a.parse("templates/stats.html")
+	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
+
+	// Profile (W12): the desk frame, its directory, the section reader and the one write.
+	// It draws "state" for a missing Profile, so it parses empty.html too.
+	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/empty.html")
+	a.profileRoutes(r, profileT)
+
+	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
+	// groups. The frame is parsed once; every group's form is one of its templates.
+	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
+	partsT := a.parse()
+	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
+	r.get("/settings/search/places", a.placesHandler(settingsT))
+	r.post("/settings/search/places", a.savePlaces(settingsT))
+	r.get("/settings/search/remote", a.remoteHandler(settingsT))
+	r.post("/settings/search/remote", a.saveRemote(settingsT))
+	r.get("/settings/rule", a.ruleHandler(settingsT))
+	r.post("/settings/rule", a.saveRule(settingsT))
+	r.get("/settings/source/new", a.sourceNewHandler(settingsT))
+	r.get("/settings/source/edit", a.sourceEditHandler(settingsT))
+	r.post("/settings/source/save", a.saveSource(settingsT))
+	r.post("/settings/source/toggle", a.toggleSource(settingsT))
+	r.post("/settings/source/remove", a.removeSource(settingsT))
+	r.post("/settings/source/check", a.checkSource(settingsT))
+	// Settings (W13b): Documents (the Build gates), Tracking (Tracks and Follow-up days),
+	// This machine (config.toml) and Appearance (theme, text size, density).
+	r.get("/settings/gate", a.gateHandler(settingsT))
+	r.post("/settings/gate", a.saveGate(settingsT))
+	r.get("/settings/track/new", a.trackNewHandler(settingsT))
+	r.post("/settings/track/add", a.addTrack(settingsT))
+	r.get("/settings/track/rename", a.trackRenameHandler(settingsT))
+	r.post("/settings/track/rename", a.renameTrack(settingsT))
+	r.post("/settings/track/adopt", a.adoptTrack(settingsT))
+	r.post("/settings/track/move", a.moveTrack(settingsT))
+	r.get("/settings/track/in-use", a.trackInUseHandler(settingsT))
+	r.post("/settings/track/remove", a.removeTrack(settingsT))
+	r.get("/settings/config", a.configHandler(settingsT))
+	r.post("/settings/config", a.saveConfig(settingsT))
+	r.post("/undo", a.undo(partsT))
+
+	// Help (W14): the Settings frame's own page, reached from its directory.
+	helpT := a.parse("templates/desk.html", "templates/help.html")
+	a.helpRoutes(r, helpT)
+
+	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	return mux
 }
