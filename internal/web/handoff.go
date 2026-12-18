@@ -229,8 +229,12 @@ func (h *handoffs) execute(request handoffRequest, show func(handoffPhase)) hand
 }
 
 func readHandoffEvents(reader io.Reader, show func(handoffPhase)) bool {
+	const (
+		initialBufferBytes = 256
+		maxEventBytes      = 4096
+	)
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 256), 4096)
+	scanner.Buffer(make([]byte, initialBufferBytes), maxEventBytes)
 	completed := false
 	for scanner.Scan() {
 		var update struct {
