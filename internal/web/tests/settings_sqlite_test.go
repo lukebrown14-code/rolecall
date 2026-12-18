@@ -204,3 +204,17 @@ func TestMigratedProfileIndependentOfLegacyFiles(t *testing.T) {
 	}
 	migratedResource(t, s, "rolecall://profile/form-answers", "Jo", "Smith")
 }
+
+func TestPauseTrackFromDesktop(t *testing.T) {
+	root := restartWorkspace(t)
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	s := migratedSettings(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, d.get("/settings?group=Tracking"), "Pause search")
+	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"true"}}), "Resume search")
+	says(t, d.get("/settings?group=Tracking"), "Paused")
+	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"false"}}), "Pause search")
+}
