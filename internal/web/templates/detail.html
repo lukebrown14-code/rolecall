@@ -277,6 +277,7 @@
 {{- with .History}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">History</button>{{end}}
 {{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
 {{- with .File.Download}}<a class="link small" href="{{.}}" download>Download</a>{{end}}
+{{- with .Word}}<a class="link small" href="{{.}}" download>Download Word</a>{{end}}
 {{- template "edit-file" .File}}
 </span>
 </div>

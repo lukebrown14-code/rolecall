@@ -488,8 +488,8 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 }
 
 type fileRow struct {
-	Label, State, History string
-	File                  fileLink
+	Label, State, History, Word string
+	File                        fileLink
 }
 
 type allFilesView struct {
@@ -532,7 +532,12 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 			if !needed {
 				missing = "Not needed · Resume only"
 			}
-			v.Documents = append(v.Documents, markdown(documentLabels[document], documentFiles[document], "Written", missing))
+			name := documentFiles[document]
+			row := markdown(documentLabels[document], name, "Written", missing)
+			if row.File.Read != "" {
+				row.Word = a.dialogHref(wordExportPath, id, fieldName, name)
+			}
+			v.Documents = append(v.Documents, row)
 			pdfReady := r.ResumePDFReady()
 			if document == store.AttachedCoverLetter {
 				pdfReady = r.CoverLetterPDFReady()

@@ -3,6 +3,7 @@ package web_test
 import (
 	"archive/zip"
 	"encoding/xml"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"io"
 	"mime"
 	"net/http"
@@ -90,4 +91,54 @@ func wordDocument(t *testing.T, data string) string {
 		}
 	}
 	return parts["word/document.xml"]
+}
+
+func TestWordExportWorkingDocumentAndFailure(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	const letter = "---\nheadline: Internal metadata\n---\n\nDear Fern,\n\nI would welcome an interview.\n"
+	restartClient(t, s)("write_document", map[string]any{"id": restartID, "kind": "cover-letter", "markdown": letter})
+	if err := s.WriteDocument(folder, "resume.md", []byte("# Resume\n")); err != nil {
+		t.Fatal(err)
+	}
+	const pdf = "Applicant Resume.pdf"
+	if _, err := s.PublishPDF(folder, pdf, []byte("%PDF-1.4\n%%EOF\n")); err != nil {
+		t.Fatal(err)
+	}
+	m := signedInMover(t, startWithStore(t, migratedStore(t, s.Root())), s.Root())
+	const inventory = "/files/all?app=SWE%2Ffern"
+	all := m.get(inventory)
+	pdfLink := address(t, all, "href", "kind=pdf")
+	if got := m.get(strings.TrimPrefix(pdfLink, m.base)); got != "%PDF-1.4\n%%EOF\n" {
+		t.Fatal(got)
+	}
+	link := address(t, all, "href", "/files/word?app=SWE%2Ffern&name=cover-letter.md")
+	target := strings.TrimPrefix(link, m.base)
+	doc := wordDocument(t, m.get(target))
+	if !strings.Contains(doc, "Dear Fern,") || strings.Contains(doc, "Internal metadata") {
+		t.Fatal(doc)
+	}
+	for _, suffix := range []string{"&version=99999", "&version=0", "&version=junk", "&version="} {
+		res := m.send(http.MethodGet, target+suffix, func(q *http.Request) { q.AddCookie(m.cookie) })
+		if got := body(t, res); res.StatusCode != http.StatusNotFound || res.Header.Get("Content-Disposition") != "" || strings.Contains(got, "Dear Fern") {
+			t.Fatalf("invalid version %s returned %d and %q", suffix, res.StatusCode, got)
+		}
+	}
+	a, err := s.Rescan(folder)
+	if err != nil || !a.ResumePDFReady() || a.CoverLetterPDFReady() || a.Documents == store.DocsReady {
+		t.Fatal("Word export counted as PDF readiness", err)
+	}
+	if got := restartFile(t, folder, "cover-letter.md"); got != letter {
+		t.Fatal(got)
+	}
+	const frontMatterOnly = "---\nheadline: Internal metadata\n---\n"
+	if err := s.WriteDocument(folder, "cover-letter.md", []byte(frontMatterOnly)); err != nil {
+		t.Fatal(err)
+	}
+	res := m.send(http.MethodGet, target, func(q *http.Request) { q.AddCookie(m.cookie) })
+	if got := body(t, res); res.StatusCode != http.StatusUnprocessableEntity || res.Header.Get("Content-Disposition") != "" {
+		t.Fatalf("empty document returned %d and %q", res.StatusCode, got)
+	}
+	if got := restartFile(t, folder, "cover-letter.md"); got != frontMatterOnly {
+		t.Fatal(got)
+	}
 }

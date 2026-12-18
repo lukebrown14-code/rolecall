@@ -175,13 +175,12 @@ func (p *wordParagraphs) walk(n *html.Node, properties string) {
 		p.end()
 		p.style = "Heading" + n.Data[1:]
 		defer func() { p.end(); p.style = "" }()
-	case "p", "ul", "ol", "tr", "pre":
+	case "p", "tr", "pre":
 		p.end()
 		defer p.end()
-	case "li":
-		p.end()
-		p.run(listMarker(n), "")
-		defer p.end()
+	case "ul", "ol":
+		p.list(n, properties)
+		return
 	case "strong", "th":
 		properties += `<w:b/>`
 	case "em":
@@ -203,20 +202,35 @@ func (p *wordParagraphs) walk(n *html.Node, properties string) {
 	}
 }
 
-func listMarker(item *html.Node) string {
-	if item.Parent.Data != "ol" {
-		return "• "
-	}
+func (p *wordParagraphs) list(n *html.Node, properties string) {
+	p.end()
 	number := 1
-	for _, attr := range item.Parent.Attr {
+	for _, attr := range n.Attr {
 		if attr.Key == "start" {
 			_, _ = fmt.Sscan(attr.Val, &number)
 		}
 	}
-	for prev := item.PrevSibling; prev != nil; prev = prev.PrevSibling {
-		if prev.Data == "li" {
+	for item := n.FirstChild; item != nil; item = item.NextSibling {
+		if item.Data != "li" {
+			continue
+		}
+		marker := "• "
+		if n.Data == "ol" {
+			marker = fmt.Sprintf("%d. ", number)
 			number++
 		}
+		p.run(marker, "")
+		for child := item.FirstChild; child != nil; child = child.NextSibling {
+			if child.Data == "p" && child == item.FirstChild {
+				// A loose list wraps the first line in a paragraph.
+				for inline := child.FirstChild; inline != nil; inline = inline.NextSibling {
+					p.walk(inline, properties)
+				}
+				p.end()
+				continue
+			}
+			p.walk(child, properties)
+		}
+		p.end()
 	}
-	return fmt.Sprintf("%d. ", number)
 }
