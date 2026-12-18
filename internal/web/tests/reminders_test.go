@@ -6,6 +6,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,5 +82,39 @@ func TestReminderChanges(t *testing.T) {
 	check(1, 3)
 	if strings.Contains(strings.Join(calls, " "), "Private") {
 		t.Fatal("private title in alert")
+	}
+}
+
+func TestReminderDates(t *testing.T) {
+	for _, tc := range []struct{ label, extra string }{
+		{"Deadline", "closes: 2026-12-22\n"},
+		{"Follow-up", "  - {status: Applied, at: 2026-12-08, approx: true}\n"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			root := restartWorkspace(t)
+			meta := strings.Replace(restartFile(t, root, restartMeta), "posted: 2026-09-04", "posted: 2026-12-07", 1)
+			if err := os.WriteFile(filepath.Join(root, restartMeta), []byte(meta+tc.extra), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.MigrateApplications(root); err != nil {
+				t.Fatal(err)
+			}
+			ws := migratedStore(t, root)
+			now := time.Date(2026, 12, 22, 8, 44, 0, 0, time.FixedZone("local", 11*3600))
+			cfg := config.Config{DeadlineAlert: "15", FollowUpAlert: "15", FollowUpDays: 14}
+			r := startWithStore(t, ws, web.WithClock(func() time.Time { return now }), web.WithMachine(web.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
+			var calls []string
+			notify := func(body string) error { calls = append(calls, body); return nil }
+			r.server.CheckReminders(notify)
+			if len(calls) != 0 {
+				t.Fatal(calls)
+			}
+			now = now.Add(time.Minute)
+			r.server.CheckReminders(notify)
+			r.server.CheckReminders(notify)
+			if len(calls) != 1 || !strings.Contains(calls[0], tc.label) {
+				t.Fatal(calls)
+			}
+		})
 	}
 }

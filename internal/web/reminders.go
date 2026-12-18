@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	core "github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/schedule"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 func alertEnabled(value string) bool {
@@ -25,7 +29,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 		return
 	}
 	cfg, err := a.machine.Read()
-	if err != nil || (!alertEnabled(cfg.InterviewAlert) && !alertEnabled(cfg.AssessmentAlert)) {
+	if err != nil || (!alertEnabled(cfg.DeadlineAlert) && !alertEnabled(cfg.FollowUpAlert) && !alertEnabled(cfg.InterviewAlert) && !alertEnabled(cfg.AssessmentAlert)) {
 		return
 	}
 	apps, err := a.workspace.Scan()
@@ -33,8 +37,20 @@ func (s *Server) CheckReminders(notify func(string) error) {
 		return
 	}
 	now := a.clock()
+	settings, _ := a.workspace.Settings()
 	for _, app := range apps {
-		if app.Malformed != nil || app.Status == "Rejected" || app.Status == "Withdrawn" || a.workspace.ArchivedApplication(app.Folder) {
+		if app.Malformed != nil || app.Status == store.StatusRejected || app.Status == store.StatusWithdrawn || a.workspace.ArchivedApplication(app.Folder) {
+			continue
+		}
+		if group, ok := core.DeadlineGroupOf(app, settings.Rules, now); ok && group == core.DeadlineLive {
+			if day, ok := schedule.Deadline(app, settings.Rules); ok {
+				a.alert(now, app.Folder, 0, "Deadline", day.Format(time.DateOnly), cfg.DeadlineAlert, notify)
+			}
+		}
+		if day, ok := schedule.FollowUpDueOn(app, now, cfg.FollowUpDays); ok && cfg.FollowUpDays > 0 {
+			a.alert(now, app.Folder, 0, "Follow-up", day.Format(time.DateOnly), cfg.FollowUpAlert, notify)
+		}
+		if !alertEnabled(cfg.InterviewAlert) && !alertEnabled(cfg.AssessmentAlert) {
 			continue
 		}
 		events, err := a.workspace.ApplicationEvents(a.id(app.Folder))
