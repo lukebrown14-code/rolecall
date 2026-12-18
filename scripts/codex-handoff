@@ -8,7 +8,9 @@ import sys
 
 TASKS = {
     "assess-fit": ("set_fit", "Assess Fit against the job requirements and save the verdict and evidence with set_fit."),
-    "draft-documents": ("write_document", "Draft and save both resume and cover-letter with write_document."),
+    "draft-documents": ("write_document", ("Read meta.cover_letter_requirement from get_application. If required or requested, "
+                         "draft and save both resume and cover-letter with write_document. If omitted, save only the resume. "
+                         "If unclear, return an answer event before writing so the Owner can confirm the requirement.")),
     "prepare-interview": ("write_document", "Save interview questions and evidence-based talking points as prep with write_document."),
     "draft-follow-up": ("write_document", "Save a short unsent follow-up draft as follow-up with write_document."),
 }

@@ -54,7 +54,7 @@ const (
 
 // addKeys are the Add form's internal/app fields, the keys its answers are read by.
 var addKeys = []core.FieldKey{core.KeyURL, core.KeyTitle, core.KeyCompany, core.KeyTrack, core.KeyCloses, core.KeyFit,
-	core.KeyLocation, core.KeyWorkArrangement, core.KeyResumeOnly}
+	core.KeyLocation, core.KeyWorkArrangement, core.KeyCoverLetterRequirement}
 
 // addView is what templates/add.html draws: the form, and what the last fetch or save said.
 type addView struct {
@@ -63,7 +63,7 @@ type addView struct {
 	URL           addText
 	Top           []field   // Company and Role title
 	Role          []addPart // Track, Fit, Closing date, Location and Work arrangement, in the design's order
-	ResumeOnly    addCheck
+	CoverLetter   selectBox
 	Ad            field
 	AdOpen        bool
 	FetchErr      string
@@ -85,12 +85,6 @@ type addText struct {
 	// EchoHref is where the typed date is read back from; Echoed is what it said for the
 	// value drawn. Both empty for a field with no echo.
 	EchoHref, Echoed string
-}
-
-// addCheck is a tick box: Resume only, whose unticked state the browser sends as nothing.
-type addCheck struct {
-	ID, Name, Label string
-	Checked         bool
 }
 
 // addPart is one control of the role fieldset: a field, a text input or a select, never
@@ -165,12 +159,11 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 	view := addView{
 		Action: a.path(addPath), Fetch: a.path(addFetchPath), Nonce: nonce, From: from,
 		URL: url, Top: []field{company, title},
-		Role: a.roleParts(fields, in.errs),
-		ResumeOnly: addCheck{ID: addFieldPrefix + string(core.KeyResumeOnly), Name: string(core.KeyResumeOnly),
-			Label: core.LabelResumeOnly, Checked: fieldByKey(fields, core.KeyResumeOnly).Value == "true"},
-		Ad:      field{ID: addFieldPrefix + adField, Name: adField, Label: "Job description", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the job ad here"},
-		AdOpen:  strings.TrimSpace(in.ad) != "",
-		Signals: in.signals, Warning: in.warning,
+		Role:        a.roleParts(fields, in.errs),
+		CoverLetter: addWebSelect(fieldByKey(fields, core.KeyCoverLetterRequirement), in.errs[core.KeyCoverLetterRequirement]),
+		Ad:          field{ID: addFieldPrefix + adField, Name: adField, Label: "Job description", Kind: kindTextarea, Value: in.ad, Placeholder: "Paste the job ad here"},
+		AdOpen:      strings.TrimSpace(in.ad) != "",
+		Signals:     in.signals, Warning: in.warning,
 		FetchErr: in.fetchErr,
 		Draft:    in.typed != nil && addDrafted(fields, a.addFieldsFrom(nil), in.ad),
 	}
@@ -270,13 +263,12 @@ func addWebSelect(f core.Field, errMsg string) selectBox {
 		Options: options, Selected: f.Value, Error: errMsg}
 }
 
-// addValue reads one answer of the posted form. A tick box left unticked sends nothing, which
-// is Resume only being "false".
+// addValue reads one posted answer, falling back to the default letter choice.
 func addValue(r *http.Request) func(core.FieldKey) string {
 	return func(k core.FieldKey) string {
 		v := r.FormValue(string(k))
-		if k == core.KeyResumeOnly && v != "true" {
-			return "false"
+		if k == core.KeyCoverLetterRequirement && v == "" {
+			return store.LetterOmitted
 		}
 		return v
 	}
@@ -396,13 +388,6 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	// The folder exists now, so a jd.md failure is said in the feedback rather than
 	// retried, which would make a second Lead.
 	message := "Added Lead · " + addDisplay(create)
-	if answers.ResumeOnly == "true" {
-		// resume_only is not a key a new folder starts with (store.CreateFields), so it is
-		// set on the folder just made, like jd.md below.
-		if err := a.workspace.Patch(folder, map[string]string{string(core.KeyResumeOnly): "true"}); err != nil {
-			message += " · but Resume only could not be saved"
-		}
-	}
 	if strings.TrimSpace(ad) != "" {
 		if err := a.workspace.WriteDocument(folder, "jd.md", []byte(strings.TrimSpace(ad)+"\n")); err != nil {
 			message += " · but its ad could not be saved"

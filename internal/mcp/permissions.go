@@ -59,20 +59,21 @@ const (
 // which only set_fit writes because it checks that there is an ad to judge, and
 // jd_completeness, which only update_jd writes because it describes the text beside it.
 var updateRules = map[string]keyRule{
-	keyTitle:           {want: wantText, required: true, read: readText},
-	keyCompany:         {want: wantText, required: true, read: readText},
-	keyTrack:           {want: "a Track", required: true, read: readText},
-	keyURL:             {want: wantAddress, read: readAddress, limit: sweep.MaxURL},
-	keyAggregatorURL:   {want: wantAddress, read: readAddress, limit: sweep.MaxURL},
-	"closes":           {want: wantDate, read: readDate},
-	"resume_only":      {want: wantFlag, required: true, read: readFlag},
-	"posted":           {want: wantDate, read: readDate},
-	"posted_label":     {want: wantText, read: readText},
-	"applicants":       {want: "a whole number", read: readWhole(0)},
-	"source":           {want: wantText, read: readText},
-	"salary_expected":  {want: wantAmount, read: readAmount},
-	"salary_basis":     choiceRule(store.SalaryBases),
-	"salary_stated_as": {want: wantText, read: readText},
+	store.KeyCoverLetterRequirement: choiceRule(store.CoverLetterRequirements),
+	keyTitle:                        {want: wantText, required: true, read: readText},
+	keyCompany:                      {want: wantText, required: true, read: readText},
+	keyTrack:                        {want: "a Track", required: true, read: readText},
+	keyURL:                          {want: wantAddress, read: readAddress, limit: sweep.MaxURL},
+	keyAggregatorURL:                {want: wantAddress, read: readAddress, limit: sweep.MaxURL},
+	"closes":                        {want: wantDate, read: readDate},
+	"resume_only":                   {want: wantFlag, required: true, read: readFlag},
+	"posted":                        {want: wantDate, read: readDate},
+	"posted_label":                  {want: wantText, read: readText},
+	"applicants":                    {want: "a whole number", read: readWhole(0)},
+	"source":                        {want: wantText, read: readText},
+	"salary_expected":               {want: wantAmount, read: readAmount},
+	"salary_basis":                  choiceRule(store.SalaryBases),
+	"salary_stated_as":              {want: wantText, read: readText},
 }
 
 // captureRules are the keys capture_lead may start a Lead with: the Agent row's, apart
@@ -80,20 +81,21 @@ var updateRules = map[string]keyRule{
 // which only a new folder takes.
 var captureRules = func() map[string]keyRule {
 	rules := map[string]keyRule{
-		"location":         {want: wantText, read: readText},
-		"work_arrangement": choiceRule(store.WorkArrangements),
-		"recruiter":        {want: wantText, read: readText},
-		"employment_type":  choiceRule(store.EmploymentTypes),
-		"term_months":      {want: "a whole number of 1 or more", read: readWhole(1)},
-		"extension":        choiceRule(store.ExtensionValues),
-		"sponsorship":      choiceRule(store.SponsorshipValues),
-		"pay_min":          {want: wantAmount, read: readAmount},
-		"pay_max":          {want: wantAmount, read: readAmount},
-		"pay_unit":         choiceRule(store.PayUnits),
-		"currency":         {want: "a three-letter code such as AUD", read: readCurrency},
-		"closes_unclear":   {want: wantFlag, required: true, read: readFlag},
-		keyJDCompleteness:  choiceRule(store.JDCompleteness),
-		"search_query":     {want: wantText, read: readText, limit: sweep.MaxURL},
+		store.KeyCoverLetterRequirement: updateRules[store.KeyCoverLetterRequirement],
+		"location":                      {want: wantText, read: readText},
+		"work_arrangement":              choiceRule(store.WorkArrangements),
+		"recruiter":                     {want: wantText, read: readText},
+		"employment_type":               choiceRule(store.EmploymentTypes),
+		"term_months":                   {want: "a whole number of 1 or more", read: readWhole(1)},
+		"extension":                     choiceRule(store.ExtensionValues),
+		"sponsorship":                   choiceRule(store.SponsorshipValues),
+		"pay_min":                       {want: wantAmount, read: readAmount},
+		"pay_max":                       {want: wantAmount, read: readAmount},
+		"pay_unit":                      choiceRule(store.PayUnits),
+		"currency":                      {want: "a three-letter code such as AUD", read: readCurrency},
+		"closes_unclear":                {want: wantFlag, required: true, read: readFlag},
+		keyJDCompleteness:               choiceRule(store.JDCompleteness),
+		"search_query":                  {want: wantText, read: readText, limit: sweep.MaxURL},
 	}
 	for _, key := range []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, "closes", "posted", "posted_label", "applicants", "source"} {
 		rules[key] = updateRules[key]

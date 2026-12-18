@@ -26,19 +26,20 @@ type FieldKey string
 // The Add and Edit fields: the meta.yml key where a field writes one, else the part of
 // next_step or of the first of contacts that it edits.
 const (
-	KeyURL          FieldKey = "url"
-	KeyTitle        FieldKey = "title"
-	KeyCompany      FieldKey = "company"
-	KeyTrack        FieldKey = "track"
-	KeyCloses       FieldKey = "closes"
-	KeyFit          FieldKey = "fit"
-	KeyResumeOnly   FieldKey = "resume_only"
-	KeyNextAt       FieldKey = "next_step_at"
-	KeyNextWhat     FieldKey = "next_step_what"
-	KeyContactName  FieldKey = "contact_name"
-	KeyContactRole  FieldKey = "contact_role"
-	KeyContactReach FieldKey = "contact_reach"
-	KeyCloseReason  FieldKey = "close_reason"
+	KeyURL                    FieldKey = "url"
+	KeyTitle                  FieldKey = "title"
+	KeyCompany                FieldKey = "company"
+	KeyTrack                  FieldKey = "track"
+	KeyCloses                 FieldKey = "closes"
+	KeyFit                    FieldKey = "fit"
+	KeyResumeOnly             FieldKey = "resume_only"
+	KeyCoverLetterRequirement FieldKey = store.KeyCoverLetterRequirement
+	KeyNextAt                 FieldKey = "next_step_at"
+	KeyNextWhat               FieldKey = "next_step_what"
+	KeyContactName            FieldKey = "contact_name"
+	KeyContactRole            FieldKey = "contact_role"
+	KeyContactReach           FieldKey = "contact_reach"
+	KeyCloseReason            FieldKey = "close_reason"
 )
 
 // The desktop Add and Edit fields for where the role is and how it is worked
@@ -171,17 +172,25 @@ func workArrangementField(value string) Field {
 	return f
 }
 
-// resumeOnlyField is the Resume only choice, which Edit and the Desktop app's Add share:
-// "true" when the Application needs no Cover letter (SCHEMA.md → resume_only).
+// resumeOnlyField is the TUI's legacy Resume only choice.
 func resumeOnlyField(on bool) Field {
 	return Field{Key: KeyResumeOnly, Label: LabelResumeOnly, Kind: KindChoice, Value: strconv.FormatBool(on),
 		Choices: []FieldChoice{{Value: "false", Label: "No"}, {Value: "true", Label: "Yes"}}}
 }
 
-// DesktopAddFields are the Desktop app's Add fields: AddFields, then the location and work
-// arrangement of the design, then Resume only. The TUI's Add keeps AddFields.
+func coverLetterField(value string) Field {
+	return Field{Key: KeyCoverLetterRequirement, Label: "Cover letter requirement", Kind: KindChoice, Value: value,
+		Choices: []FieldChoice{
+			{Value: store.LetterOmitted, Label: "Omitted (Resume only)"},
+			{Value: store.LetterRequired, Label: "Required by employer"},
+			{Value: store.LetterRequested, Label: "Requested by Owner"},
+			{Value: store.LetterUnclear, Label: "Unclear"},
+		}}
+}
+
+// DesktopAddFields adds location, work arrangement and the Cover letter requirement.
 func DesktopAddFields(tracks []string, now func() time.Time) []Field {
-	return append(AddFields(tracks, now), locationField(""), workArrangementField(""), resumeOnlyField(false))
+	return append(AddFields(tracks, now), locationField(""), workArrangementField(""), coverLetterField(store.LetterOmitted))
 }
 
 // AddFields are the Add form's fields. With no Tracks yet, as in a fresh Workspace, the
@@ -378,7 +387,7 @@ type FormAnswers struct {
 	Title, Company, Track, URL, Closes, Fit, ResumeOnly string
 	// Location and WorkArrangement are the Desktop app's two extra fields; "" on a form
 	// without them.
-	Location, WorkArrangement string
+	Location, WorkArrangement, CoverLetterRequirement string
 	// The Edit form's next step and first contact.
 	NextAt, NextWhat, ContactName, ContactRole, ContactReach string
 	CloseReason                                              string
@@ -393,14 +402,14 @@ func ReadAnswers(value func(FieldKey) string, now time.Time) FormAnswers {
 		NextAt: normaliseFieldDateTime(value(KeyNextAt), now), NextWhat: trimmed(KeyNextWhat), ContactName: trimmed(KeyContactName),
 		ContactRole: trimmed(KeyContactRole), ContactReach: trimmed(KeyContactReach),
 		CloseReason: value(KeyCloseReason),
-		Location:    trimmed(KeyLocation), WorkArrangement: value(KeyWorkArrangement)}
+		Location:    trimmed(KeyLocation), WorkArrangement: value(KeyWorkArrangement), CoverLetterRequirement: value(KeyCoverLetterRequirement)}
 }
 
 // CreateFields are the store's create fields for the Add form's answers.
 func (v FormAnswers) CreateFields() store.CreateFields {
 	return store.CreateFields{Title: strings.TrimSpace(v.Title), Company: strings.TrimSpace(v.Company), Track: strings.TrimSpace(v.Track),
 		URL: strings.TrimSpace(v.URL), Closes: v.Closes, Fit: v.Fit,
-		Location: strings.TrimSpace(v.Location), WorkArrangement: v.WorkArrangement}
+		Location: strings.TrimSpace(v.Location), WorkArrangement: v.WorkArrangement, CoverLetterRequirement: v.CoverLetterRequirement}
 }
 
 // EditProblem is a rule of the Edit form that spans fields, as the field and why: a next

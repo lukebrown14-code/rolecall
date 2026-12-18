@@ -67,11 +67,12 @@ fixed by `SCHEMA.md`: `Lead`, `Draft`, `Applied`, `Interviewing`, `Offer`, `Reje
 Two further states are worked out from the files, never stored:
 
 - **Written** — `resume.md` has text.
-- **Ready** — `out/` holds a resume PDF, plus a cover-letter PDF unless `resume_only: true`.
+- **Ready** — every needed Document has a current built or valid attached PDF.
 
-**Resume only** is a deliberate per-application choice stored as `resume_only: true` in
-`meta.yml`. It is never inferred from an empty letter. An empty letter without it is an
-incomplete application: write the letter, or ask the Owner whether this one is resume only.
+`cover_letter_requirement` is `required` when the employer requires a letter, `requested`
+when the Owner wants one, `omitted` for Resume only or `unclear` when the requirement
+needs review. Read it with `get_application` before drafting. An empty draft carries no
+information about the requirement.
 
 ## Finding roles
 
@@ -231,8 +232,8 @@ The build refuses to produce a document that breaks a hard rule, rather than war
 
 - **Cover letter over the configured maximum word count** (default 350), closing note included. Hard
   failure.
-- **Empty cover letter without Resume only** — hard failure, naming `cover-letter.md`. With
-  `resume_only: true` in `meta.yml` the letter is skipped and the resume still builds.
+- **Missing Cover letter** — the build needs the letter Markdown or a current letter PDF
+  when the Cover letter is needed. For Resume only, the build skips the letter.
 - **Key Skills outside the configured count** (default 8–12), or any keyword with no evidence in
   the resume body or the profile. Hard failure — that block is the most ATS-visible part of the
   document and so the easiest place to overclaim by accident. Matching is by word boundary. A

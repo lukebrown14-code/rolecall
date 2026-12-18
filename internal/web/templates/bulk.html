@@ -23,7 +23,7 @@
 {{- end}}
 </ul>
 {{- if .NotReady}}
-<p class="warning">{{.NotReady}}: not every PDF is built.</p>
+<p class="warning">{{.NotReady}}: a current PDF is missing.</p>
 <label class="pick"><input type="checkbox" name="force" value="1"{{if eq .Focus "force"}} autofocus{{end}}>Move them anyway</label>
 {{- end}}
 {{- if .Booked}}
