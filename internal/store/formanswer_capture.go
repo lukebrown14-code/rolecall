@@ -38,8 +38,15 @@ func setFormAnswer(raw, section, field, value string) (string, error) {
 		lines = []string{"schema: 1"}
 	}
 	if section == "" {
-		next := slices.Insert(lines, len(lines), answer)
-		return bom + strings.Join(next, "\n") + "\n", nil
+		// Blank top-level scalars do not appear in formEntries.
+		for i, line := range lines {
+			key, _, _ := strings.Cut(line, ":")
+			if key == field {
+				lines[i] = answer
+				return bom + strings.Join(lines, "\n") + "\n", nil
+			}
+		}
+		return bom + strings.Join(append(lines, answer), "\n") + "\n", nil
 	}
 	for i, line := range lines {
 		key, rest, _ := strings.Cut(line, ":")

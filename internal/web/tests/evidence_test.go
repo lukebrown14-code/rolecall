@@ -18,10 +18,13 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func evidenceWorkspace(t *testing.T) (*settings, *store.Store) {
+func evidenceWorkspace(t *testing.T, answers string) (*settings, *store.Store) {
 	t.Helper()
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "profile", "master-profile.md"), "## Experience\nBuilt bridges\n")
+	if answers != "" {
+		put(t, filepath.Join(root, "profile", "form-answers.yml"), answers)
+	}
 	if err := store.MigrateSettingsSQLite(root); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +33,7 @@ func evidenceWorkspace(t *testing.T) (*settings, *store.Store) {
 }
 
 func TestEvidenceCapture(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	d, s := evidenceWorkspace(t, "")
 	a, b := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
 	session, err := server.Connect(t.Context(), b, nil)
@@ -61,7 +64,7 @@ func TestEvidenceCapture(t *testing.T) {
 }
 
 func TestEvidenceOwnerHistory(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	d, s := evidenceWorkspace(t, "")
 	const route = "/profile/history"
 	for kind, text := range map[string]string{"private": "Family budget 89%", "evidence": "Built 14 homes"} {
 		says(t, d.post(route, url.Values{"kind": {kind}, "action": {"add"}, "text": {text}, "source": {"Diary"}}), text)
@@ -108,7 +111,7 @@ func TestEvidenceOwnerHistory(t *testing.T) {
 }
 
 func TestProfileDocumentHistory(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	d, s := evidenceWorkspace(t, "")
 	doc, err := s.ReadMasterProfile()
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +131,16 @@ func TestProfileDocumentHistory(t *testing.T) {
 }
 
 func TestConversationCaptureAndDesktopReversal(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	testConversationCapture(t, "")
+}
+
+func TestConversationCapturePreservesPreviousAnswers(t *testing.T) {
+	testConversationCapture(t, "schema: 1\nflexible_work: # Owner left this open\nwork_rights: {notice: Four weeks, needs_sponsorship: false}\nconsents: {privacy_statement: decline}\n")
+}
+
+func testConversationCapture(t *testing.T, original string) {
+	t.Helper()
+	d, s := evidenceWorkspace(t, original)
 	a, b := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
 	session, err := server.Connect(t.Context(), b, nil)
@@ -193,6 +205,27 @@ func TestConversationCaptureAndDesktopReversal(t *testing.T) {
 	}
 	migratedResource(t, s, "rolecall://profile", "Led 12 projects")
 
+	if original != "" {
+		answer := map[string]any{"key": "flexible_work"}
+		call("capture_form_answer", "Hybrid", "explicit", answer, "Added")
+		migratedResource(t, s, "rolecall://profile/form-answers", "Hybrid", "Four weeks", `"needs_sponsorship":false`, "decline")
+		page := d.get("/profile?view=answers")
+		says(t, page, "Owner conversation", "SWE/fern", "Added reusable answer")
+		match := regexp.MustCompile(`name="restore" value="([0-9]+)"`).FindStringSubmatch(page)
+		if match == nil {
+			t.Fatal("missing original answers in Desktop history")
+		}
+		baseline, err := strconv.ParseInt(match[1], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		says(t, restore("answers", baseline), "Restored")
+		doc, err := s.ReadBuildFile(filepath.Join(d.root, "profile", "form-answers.yml"))
+		if err != nil || string(doc) != original {
+			t.Fatalf("restore changed previous answers: %q (%v)", doc, err)
+		}
+		return
+	}
 	answer := map[string]any{"key": "work_rights.notice"}
 	call("capture_form_answer", "Four weeks", "private", answer, "")
 	call("capture_form_answer", "accept", "explicit", map[string]any{"key": "consents.privacy_statement"}, "")
@@ -218,7 +251,9 @@ func TestConversationCaptureAndDesktopReversal(t *testing.T) {
 	if _, err := s.FormAnswers(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("reversing first capture should restore absence: %v", err)
 	}
-	if facts, err := s.DocumentEvidence(); err != nil || facts != "Led 12 projects" {
+	says(t, d.post("/profile/history", url.Values{"kind": {"evidence"}, "action": {"remove"}, "was": {fmt.Sprint(revision("evidence"))}}), "Removed")
+	call("capture_evidence", "Led 12 projects", "explicit", nil, "")
+	if facts, err := s.DocumentEvidence(); err != nil || facts != "" {
 		t.Fatalf("unexpected Document evidence %q, %v", facts, err)
 	}
 }
