@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -50,6 +49,14 @@ sys.exit(int(os.environ["EXIT"]))
         self.assertTrue(server["required"])
         self.assertEqual(args[args.index("--sandbox")+1], "read-only")
         self.assertIn("shell_tool", args)
+
+    def test_workspace_path_round_trips_through_toml(self):
+        self.request["workspace"] = str(self.root / 'résumé-📁-\x7f')
+        run = self.launch()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        args = json.loads(self.trace.read_text())
+        server = tomllib.loads(args[args.index("-c") + 1])["mcp_servers"]["rolecall"]
+        self.assertEqual(server["args"], ["mcp", "--dir", self.request["workspace"]])
 
     def test_invalid_request_never_starts_codex(self):
         for key, value in (("workspace", "relative"), ("application", ""), ("task", "send")):

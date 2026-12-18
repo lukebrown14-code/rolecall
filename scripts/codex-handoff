@@ -25,8 +25,8 @@ def main():
     if not isinstance(application, str) or not application.strip():
         sys.exit(1)
     write, task = TASKS[request["task"]]
-    # JSON string quoting also protects TOML basic strings, including paths with quotes.
-    args = json.dumps(["mcp", "--dir", root], ensure_ascii=False)
+    # TOML basic strings also require escaping ASCII DEL, which JSON leaves literal.
+    args = json.dumps(["mcp", "--dir", root], ensure_ascii=False).replace("\x7f", r"\u007f")
     server = ('mcp_servers.rolecall={command="rolecall",required=true,args=' + args +
               ',enabled_tools=["get_application","read_application_file","' + write + '"]}')
     prompt = f"""Use only Rolecall MCP for Application ID {json.dumps(application)}.
