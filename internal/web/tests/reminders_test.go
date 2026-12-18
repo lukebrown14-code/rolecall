@@ -80,9 +80,11 @@ func TestReminderChanges(t *testing.T) {
 	assessment := store.EventDetails{Kind: "assessment", Title: "Take home", Deadline: "2026-12-22T10:15"}
 	save(store.ApplicationEvent{}, assessment)
 	check(5, 3)
+	assessment.Deadline = "2026-12-22T10:17"
+	save(store.ApplicationEvent{}, assessment)
 	r = start()
-	check(1, 3)
-	says(t, signedInMover(t, r, root).get("/reminders"), "Assessment", "Fern Systems", "10:15", "tab=interviews")
+	check(5, 3)
+	says(t, signedInMover(t, r, root).get("/reminders"), "Assessment", "Fern Systems", "10:15", "10:17", "tab=interviews")
 	if strings.Contains(strings.Join(calls, " "), "Private") {
 		t.Fatal("private title in alert")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -26,5 +27,14 @@ func TestNativeReminder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNativeReminderSmoke(t *testing.T) {
+	if os.Getenv("ROLECALL_SMOKE_REMINDER") != "1" {
+		t.Skip("set ROLECALL_SMOKE_REMINDER=1 to send a synthetic desktop notification")
+	}
+	if err := nativeReminder(t.Context(), runtime.GOOS, "Synthetic reminder. No action needed."); err != nil {
+		t.Fatal(err)
 	}
 }
