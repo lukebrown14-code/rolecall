@@ -63,6 +63,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	ctx, stop := untilStopped()
 	defer stop()
+	go runReminders(ctx,server)
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
 		return err
 	}
