@@ -1,0 +1,263 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// A NULL Track identifies Workspace defaults. The stable Track ID retains overrides on rename.
+const searchPreferencesSchema = `
+CREATE TABLE IF NOT EXISTS search_preferences (
+ track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
+ category TEXT NOT NULL CHECK(category IN ('salary','location','arrangement','sources','search')),
+ value TEXT CHECK(value IS NULL OR json_valid(value)),
+ revision INTEGER NOT NULL CHECK(revision > 0)
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS search_preferences_scope
+ON search_preferences(coalesce(track_id,0),category);
+`
+
+var ErrSearchPreferencesInvalid = errors.New("invalid search preferences")
+
+const (
+	PreferenceSalary      = "salary"
+	PreferenceLocation    = "location"
+	PreferenceArrangement = "arrangement"
+	PreferenceSources     = "sources"
+	PreferenceSearch      = "search"
+)
+
+// SearchCriteria holds Owner context for each preference strength.
+type SearchCriteria struct {
+	Required    string `json:"required,omitempty"`
+	Prefer      string `json:"prefer,omitempty"`
+	Avoid       string `json:"avoid,omitempty"`
+	DealBreaker string `json:"deal_breaker,omitempty"`
+}
+
+// SearchPreferenceValues is a patch when used as input. An omitted category
+// leaves it alone, while a present empty value explicitly clears the category.
+type SearchPreferenceValues struct {
+	Salary      *string         `json:"salary,omitempty" jsonschema:"salary constraint including currency and period as relevant"`
+	Location    *SearchArea     `json:"location,omitempty"`
+	Arrangement *[]string       `json:"arrangement,omitempty"`
+	Sources     *[]string       `json:"sources,omitempty" jsonschema:"names from the Source registry"`
+	Search      *SearchCriteria `json:"search,omitempty"`
+}
+
+type SearchPreferences struct {
+	Track       string                 `json:"track,omitempty"`
+	Revision    Revision               `json:"revision"`
+	Effective   SearchPreferenceValues `json:"effective"`
+	Origins     map[string]string      `json:"origins"`
+	SourceNames []string               `json:"source_names"`
+}
+
+func searchPreferenceCategories(values *SearchPreferenceValues) map[string]any {
+	return map[string]any{
+		PreferenceSalary: &values.Salary, PreferenceLocation: &values.Location,
+		PreferenceArrangement: &values.Arrangement, PreferenceSources: &values.Sources,
+		PreferenceSearch: &values.Search,
+	}
+}
+
+func searchPreferenceError(message string) error {
+	return fmt.Errorf("%w: %s", ErrSearchPreferencesInvalid, message)
+}
+
+func (s *Store) SearchPreferences(track string) (SearchPreferences, error) {
+	if !s.ManagesTrackDiscovery() {
+		return SearchPreferences{}, searchPreferenceError("requires migrated settings")
+	}
+	tx, err := s.settingsDB.Begin()
+	if err != nil {
+		return SearchPreferences{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, _, err := readSearchPreferences(tx, s.root, track)
+	return result, err
+}
+
+func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, sql.NullInt64, error) {
+	result := SearchPreferences{Track: track, Origins: map[string]string{}, SourceNames: []string{}}
+	var id sql.NullInt64
+	if track != "" {
+		id.Valid = true
+		if err := tx.QueryRow("SELECT id FROM tracks WHERE name=?", track).Scan(&id.Int64); err != nil {
+			return result, id, err
+		}
+	}
+	w, err := sqliteWorkspace(tx, root)
+	if err != nil {
+		return result, id, err
+	}
+	ws := settingsFrom(w)
+	if ws.Err != nil {
+		return result, id, ws.Err
+	}
+	enabled := []string{}
+	for _, source := range ws.SourceList {
+		result.SourceNames = append(result.SourceNames, source.Name)
+		if source.On() {
+			enabled = append(enabled, source.Name)
+		}
+	}
+	empty := ""
+	arrangements := []string{}
+	result.Effective = SearchPreferenceValues{
+		Salary: &empty, Location: &SearchArea{Places: ws.Places, Remote: ws.Remote},
+		Arrangement: &arrangements, Sources: &enabled, Search: &SearchCriteria{},
+	}
+	defaultOrigin := "global"
+	if track != "" {
+		defaultOrigin = "inherited"
+	}
+	fields := searchPreferenceCategories(&result.Effective)
+	for category := range fields {
+		result.Origins[category] = defaultOrigin
+	}
+	rows, err := tx.Query(`SELECT track_id, category, value, revision FROM search_preferences
+		WHERE track_id IS NULL OR track_id=? ORDER BY track_id NULLS FIRST, category`, id)
+	if err != nil {
+		return result, id, err
+	}
+	defer func() { _ = rows.Close() }()
+	revisions := []int64{id.Int64}
+	for rows.Next() {
+		var scope sql.NullInt64
+		var category string
+		var value sql.NullString
+		var revision int64
+		if err := rows.Scan(&scope, &category, &value, &revision); err != nil {
+			return result, id, err
+		}
+		revisions = append(revisions, revision)
+		if value.Valid {
+			if err := json.Unmarshal([]byte(value.String), fields[category]); err != nil {
+				return result, id, err
+			}
+			if scope.Valid {
+				result.Origins[category] = "override"
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return result, id, err
+	}
+	snapshot, err := json.Marshal(result)
+	if err != nil {
+		return result, id, err
+	}
+	counters, err := json.Marshal(revisions)
+	if err != nil {
+		return result, id, err
+	}
+	result.Revision = revisionOf(append(snapshot, counters...))
+	return result, id, nil
+}
+
+// SaveSearchPreferences applies selected changes and resets in one transaction.
+func (s *Store) SaveSearchPreferences(track string, revision Revision, patch SearchPreferenceValues, reset []string) error {
+	if !s.ManagesTrackDiscovery() {
+		return searchPreferenceError("requires migrated settings")
+	}
+	return s.exclusively(func(s *Store) error {
+		tx, err := s.settingsDB.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		current, id, err := readSearchPreferences(tx, s.root, track)
+		if err != nil {
+			return err
+		}
+		if revision != current.Revision {
+			return ErrWorkspaceChanged
+		}
+		if err := patch.Validate(current.SourceNames); err != nil {
+			return err
+		}
+		fields := searchPreferenceCategories(&patch)
+		changes := map[string]sql.NullString{}
+		for category, field := range fields {
+			value, err := json.Marshal(field)
+			if err != nil {
+				return err
+			}
+			if string(value) != "null" {
+				changes[category] = sql.NullString{String: string(value), Valid: true}
+			}
+		}
+		for _, category := range reset {
+			if _, ok := fields[category]; !ok || changes[category].Valid || track == "" {
+				return searchPreferenceError("reset requires a Track and a category without a replacement value")
+			}
+			changes[category] = sql.NullString{}
+		}
+		// Global location is the existing Search area, also used by Sweep.
+		if track == "" && patch.Location != nil {
+			value := changes[PreferenceLocation].String
+			if _, err := tx.Exec("DELETE FROM preferences WHERE name='search_area'"); err != nil {
+				return err
+			}
+			if err := putSetting(tx, "search_area", json.RawMessage(value)); err != nil {
+				return err
+			}
+			changes[PreferenceLocation] = sql.NullString{}
+		}
+		for category, value := range changes {
+			if _, err := tx.Exec(`INSERT INTO search_preferences(track_id,category,value,revision)
+				VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET value=excluded.value, revision=revision+1`, id, category, value); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	})
+}
+
+// Validate checks settings from either a saved edit or a one-off request.
+func (v SearchPreferenceValues) Validate(sources []string) error {
+	if v.Location != nil {
+		switch v.Location.Remote {
+		case RemoteInPlaces, RemoteAnywhere, RemoteNo:
+		default:
+			return searchPreferenceError("choose a remote policy: in-places, anywhere or no")
+		}
+	}
+	if v.Arrangement != nil {
+		for _, arrangement := range *v.Arrangement {
+			if !slices.Contains([]string{"onsite", "hybrid", "remote"}, arrangement) {
+				return searchPreferenceError("work arrangement must be onsite, hybrid or remote")
+			}
+		}
+	}
+	if v.Sources != nil {
+		for _, name := range *v.Sources {
+			if !slices.Contains(sources, name) {
+				return searchPreferenceError(fmt.Sprintf("unknown Source %q", name))
+			}
+		}
+	}
+	for _, list := range []*[]string{v.Arrangement, v.Sources} {
+		if list == nil {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, item := range *list {
+			if seen[item] {
+				return searchPreferenceError(fmt.Sprintf("duplicate value %q", item))
+			}
+			seen[item] = true
+		}
+	}
+	if v.Location != nil && slices.ContainsFunc(v.Location.Places, func(place string) bool {
+		return strings.TrimSpace(place) == ""
+	}) {
+		return searchPreferenceError("location names cannot be blank")
+	}
+	return nil
+}
