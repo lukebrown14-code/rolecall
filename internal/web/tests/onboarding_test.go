@@ -15,7 +15,7 @@ import (
 )
 
 func TestOnboardingReview(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	d, s := evidenceWorkspace(t, "")
 	const raw = "Experience\r\n- Led 17 builds\r\n"
 	page := signed{d.run, d.cookie}.upload(d.base+"/profile/onboarding/import?revision=0", "original.txt", []byte(raw))
 	says(t, page, "Review extracted facts", "Led 17 builds", "original.txt")
@@ -55,7 +55,7 @@ func onboardingCall(t *testing.T, s *store.Store, args map[string]any, refused b
 }
 
 func TestOnboardingManualResume(t *testing.T) {
-	d, _ := evidenceWorkspace(t)
+	d, _ := evidenceWorkspace(t, "")
 	says(t, d.get("/profile?view=onboarding"), "Start manually", "employer")
 	says(t, d.post("/profile/onboarding", url.Values{"action": {"answer"}, "revision": {"0"}, "text": {"Engineer at Fern, 2020–2024"}}), "responsibilities")
 	s := migratedSettings(t, d.root)
@@ -73,7 +73,7 @@ func TestOnboardingManualResume(t *testing.T) {
 }
 
 func TestOnboardingIncompleteResume(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	d, s := evidenceWorkspace(t, "")
 	original := "Role: Developer at Fern, 2021–2023\nResponsibilities: Maintained site"
 	args := map[string]any{"action": "import", "revision": 0, "name": "early.md", "original": base64.StdEncoding.EncodeToString([]byte(original))}
 	says(t, onboardingCall(t, s, args, false), "Maintained site")
@@ -90,7 +90,7 @@ func TestOnboardingIncompleteResume(t *testing.T) {
 }
 
 func TestOnboardingPDF(t *testing.T) {
-	d, _ := evidenceWorkspace(t)
+	d, _ := evidenceWorkspace(t, "")
 	tools := testenv.FakeBuildTools(t)
 	tools.PDFText("Built roads")
 	page := signed{d.run, d.cookie}.upload(d.base+"/profile/onboarding/import?revision=0", "original.pdf", []byte("%PDF"))
@@ -98,7 +98,7 @@ func TestOnboardingPDF(t *testing.T) {
 }
 
 func TestOnboardingAnswerCoversMultipleTopics(t *testing.T) {
-	d, _ := evidenceWorkspace(t)
+	d, _ := evidenceWorkspace(t, "")
 	page := d.post("/profile/onboarding", url.Values{"action": {"answer"}, "revision": {"0"}, "text": {"Engineer at Fern, 2021–2023\nResponsibilities: Maintained site\nOutcome: "}})
 	says(t, page, "What outcome")
 }
@@ -122,7 +122,7 @@ func TestOnboardingEarlierProfileDatabase(t *testing.T) {
 }
 
 func TestOnboardingUnreadableOriginal(t *testing.T) {
-	d, s := evidenceWorkspace(t)
+	d, s := evidenceWorkspace(t, "")
 	t.Setenv("PATH", t.TempDir())
 	page := signed{d.run, d.cookie}.upload(d.base+"/profile/onboarding/import?revision=0", "scan.pdf", []byte("%PDF scan"))
 	says(t, page, "No readable text extracted", "Paste facts")

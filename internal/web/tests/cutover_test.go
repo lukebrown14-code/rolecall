@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -220,5 +221,56 @@ func TestCutoverDoesNotReplaceLostStarterDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("database after open: %v", err)
+	}
+}
+
+func TestProductionWorkspaceCapabilities(t *testing.T) {
+	for _, kind := range []string{"starter", "migration", "upgrade"} {
+		t.Run(kind, func(t *testing.T) {
+			var root string
+			if kind == "starter" {
+				root = t.TempDir()
+				if err := store.InitializeStarterWorkspace(root); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				root = restartWorkspace(t)
+			}
+			if kind == "upgrade" {
+				s, err := store.OpenWorkspace(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = db.Exec("DROP TABLE application_event_revisions; DROP TABLE application_events; DROP TABLE application_assessments; DROP TABLE paused_tracks; DROP TABLE IF EXISTS interview_answers; DROP TABLE IF EXISTS onboarding; DROP TABLE IF EXISTS resume_sources")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := openProduction(t, root)
+			if state, err := s.Onboarding(); err != nil || state.Question == "" {
+				t.Errorf("onboarding: %+v %v", state, err)
+			}
+			if _, err := s.PausedTracks(); err != nil {
+				t.Error(err)
+			}
+			if kind != "starter" {
+				if _, err := s.ApplicationEvents(restartID); err != nil {
+					t.Error(err)
+				}
+				if _, err := s.Rescan(filepath.Join(root, "jobs", restartID)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
 	}
 }

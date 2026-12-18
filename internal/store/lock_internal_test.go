@@ -55,7 +55,7 @@ func lockBench(t *testing.T) (s *Store, folder string) {
 // hold takes the Workspace lock as another program would, until the test ends or release is called.
 func hold(t *testing.T, root string) (release func()) {
 	t.Helper()
-	other, err := Open(root)
+	other, err := openFolder(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

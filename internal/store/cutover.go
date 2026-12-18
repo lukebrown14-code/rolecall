@@ -35,12 +35,31 @@ func OpenWorkspace(root string) (*Store, error) {
 		} else if err != nil {
 			return err
 		}
-		return s.openDatabase()
+		if err := locked.openDatabase(); err != nil {
+			return err
+		}
+		if err := locked.upgradeWorkspace(); err != nil {
+			_ = locked.Close()
+			return fmt.Errorf("upgrade Workspace: %w", err)
+		}
+		s.applications, s.settingsDB = locked.applications, locked.settingsDB
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Upgrade only on writer startup. Inspection must leave older databases intact.
+func (s *Store) upgradeWorkspace() error {
+	if err := s.upgradeApplicationTables(); err != nil {
+		return err
+	}
+	if _, err := s.settingsDB.Exec(trackDiscoverySchema); err != nil {
+		return err
+	}
+	return s.ensureOnboarding()
 }
 
 func (s *Store) Close() error {
