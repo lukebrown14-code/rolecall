@@ -327,3 +327,20 @@ Found a bug or want a feature? [Open an issue](https://github.com/lukebrown14-co
 ## License
 
 [MIT](LICENSE)
+
+### Desktop reminders
+
+In Settings → Tracking, choose a time for deadlines, follow-ups, interviews
+and assessments. Each starts off. Dates without a time use 9 am local time.
+Desktop checks every 30 seconds while running, including when its browser
+tab is closed. Quitting the server stops checks. No background service runs.
+
+On reopening, Desktop can still alert until the scheduled minute ends.
+Missed reminders from the past day appear under Reminders in the header
+with links to their Applications. This list works even if notifications
+are blocked. Linux uses `notify-send` and macOS uses `osascript`. The OS
+can silence a notification without reporting an error.
+
+An alert shows only its category. Desktop records each attempt, including
+denials, under `reminders/` beside this machine’s config file. Changing
+the lead time won’t repeat it. Moving the scheduled date creates a new alert.

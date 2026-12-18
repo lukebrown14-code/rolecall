@@ -59,7 +59,7 @@
   }
 
   function onRefresh() {
-    triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps], [data-rolecall-handoff]"));
+    triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps], [data-rolecall-handoff], [data-rolecall-reminders]"));
   }
 
   function followVisibility() {
@@ -71,6 +71,9 @@
       source.addEventListener("changed", onChanged);
       source.addEventListener("refresh", onRefresh);
       source.addEventListener("handoff", onHandoff);
+      source.addEventListener("reminders", function () {
+        triggerAll(optedIn("[data-rolecall-reminders]"));
+      });
     }
   }
 

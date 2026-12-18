@@ -2,15 +2,16 @@ package web_test
 
 import (
 	"errors"
-	"github.com/lukebrown14-code/rolecall/internal/config"
-	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/web"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
 func TestReminderSettings(t *testing.T) {
@@ -67,6 +68,7 @@ func TestReminderChanges(t *testing.T) {
 	check(4, 0)
 	check(5, 1)
 	check(0, 1)
+	says(t, signedInMover(t, r, root).get("/reminders"), "Desktop notification unavailable", "Interview", "Fern Systems")
 	says(t, signedInMover(t, r, root).get("/leads?app=SWE%2Ffern&tab=interviews"), "Private round", "10:05")
 	cfg.InterviewAlert = "0"
 	check(15, 1)
@@ -80,6 +82,7 @@ func TestReminderChanges(t *testing.T) {
 	check(5, 3)
 	r = start()
 	check(1, 3)
+	says(t, signedInMover(t, r, root).get("/reminders"), "Assessment", "Fern Systems", "10:15", "tab=interviews")
 	if strings.Contains(strings.Join(calls, " "), "Private") {
 		t.Fatal("private title in alert")
 	}
