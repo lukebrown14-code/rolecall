@@ -434,11 +434,11 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 			}
 			actions = append(actions, rowAction{Label: label, Post: true, Field: fieldName, Value: t,
 				Href: a.path("/settings/track/state") + "?paused=" + strconv.FormatBool(!paused[t])})
-			roleURL := a.path("/settings/track/role") + "?name=" + urlQueryEscape(t)
+			roleURL := a.path(trackRolePath) + "?name=" + urlQueryEscape(t)
 			actions = append(actions, rowAction{Label: "Add role", Href: roleURL})
 			for _, role := range roles {
 				if role.Track == t && len(role.Titles) > 0 {
-					actions = append(actions, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&role_id=" + urlQueryEscape(role.ID)})
+					actions = append(actions, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})
 				}
 			}
 		}

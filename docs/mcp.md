@@ -337,7 +337,6 @@ changes its `track` field.
 | `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
 | `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
 
-
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:
 

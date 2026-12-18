@@ -289,11 +289,11 @@ func TestEditTrackRolesFromDesktop(t *testing.T) {
 	reader := migratedSettings(t, root)
 	migratedResource(t, reader, "rolecall://search/roles", "Insights Analyst", "data analyst", "Data Engineer")
 	page := d.get("/settings/track/role?name=Data&role_id=engineering")
-	revision := regexp.MustCompile(`name="revision" value="([a-f0-9]+)"`).FindStringSubmatch(page)
+	revision := regexp.MustCompile(`name="rev" value="([a-f0-9]+)"`).FindStringSubmatch(page)
 	if revision == nil {
 		t.Fatal("role editor did not include its revision")
 	}
-	role.Set("revision", revision[1])
+	role.Set("rev", revision[1])
 	role.Set("titles", "Data Engineer\nData Platform Engineer")
 	says(t, d.post("/settings/track/role", role), "Saved role engineering")
 	role.Set("titles", "Stale alias")
