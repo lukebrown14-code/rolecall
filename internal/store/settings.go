@@ -9,26 +9,28 @@ import (
 
 // Default Build gates, as the build applies them when workspace.json sets none.
 const (
-	DefaultLetterWordCap = 350
-	DefaultLetterWordMin = 150
-	DefaultKeySkillsMin  = 8
-	DefaultKeySkillsMax  = 12
+	DefaultResumePageTarget = 2
+	DefaultLetterWordCap    = 350
+	DefaultLetterWordMin    = 150
+	DefaultKeySkillsMin     = 8
+	DefaultKeySkillsMax     = 12
 )
 
 // WorkspaceSettings is workspace.json as the Settings screen shows it. A missing file or
 // key means the default. An unreadable file sets Err and leaves the rest at defaults.
 type WorkspaceSettings struct {
-	Path          string
-	Err           error // parse or schema error for a workspace.json this build cannot use
-	ErrLine       int   // the line Err names, or 0 when unknown
-	Tracks        []string
-	Places        []string
-	Remote        string
-	LetterWordCap int
-	LetterWordMin int
-	KeySkillsMin  int
-	KeySkillsMax  int
-	Sources       int // entries in sources
+	Path             string
+	Err              error // parse or schema error for a workspace.json this build cannot use
+	ErrLine          int   // the line Err names, or 0 when unknown
+	Tracks           []string
+	Places           []string
+	Remote           string
+	ResumePageTarget int
+	LetterWordCap    int
+	LetterWordMin    int
+	KeySkillsMin     int
+	KeySkillsMax     int
+	Sources          int // entries in sources
 	// Rules are the Search rules; SourceList is the sources registry, a legacy object
 	// read as one api Source per platform.
 	Rules      SearchRules
@@ -68,9 +70,10 @@ func (s *Store) SettingsRevision() (WorkspaceSettings, Revision, error) {
 // workspace.json.
 func settingsFrom(w workspace) WorkspaceSettings {
 	out := WorkspaceSettings{
-		Path:          w.Path,
-		Schema:        1,
-		LetterWordCap: DefaultLetterWordCap, LetterWordMin: DefaultLetterWordMin,
+		Path:             w.Path,
+		Schema:           1,
+		ResumePageTarget: DefaultResumePageTarget,
+		LetterWordCap:    DefaultLetterWordCap, LetterWordMin: DefaultLetterWordMin,
 		KeySkillsMin: DefaultKeySkillsMin, KeySkillsMax: DefaultKeySkillsMax,
 		Rules: SearchRules{ExpiryWarningDays: DefaultExpiryWarningDays, Set: map[string]bool{}},
 	}
@@ -121,6 +124,7 @@ func settingsFrom(w workspace) WorkspaceSettings {
 		key string
 		dst *int
 	}{
+		{GateResumePages, &out.ResumePageTarget},
 		{GateLetterCap, &out.LetterWordCap}, {GateLetterMin, &out.LetterWordMin},
 		{GateSkillsMin, &out.KeySkillsMin}, {GateSkillsMax, &out.KeySkillsMax},
 	} {
@@ -130,6 +134,10 @@ func settingsFrom(w workspace) WorkspaceSettings {
 		if _, ok := w.Values[g.key]; ok {
 			out.Set[g.key] = true
 		}
+	}
+	if err := CheckResumePageTarget(out.ResumePageTarget); err != nil {
+		out.Err = fmt.Errorf("%s: %w", w.Path, err)
+		return out
 	}
 	rules, err := decodeSearchRules(w.Values["search_rules"])
 	if err != nil {
