@@ -78,7 +78,7 @@ var profileContactFields = []struct {
 	key, name, id, label string
 	kind                 inputKind
 }{
-	{profileContactName, "name", "profile-name", profileContactName, ""},
+	{profileContactName, fieldName, "profile-name", profileContactName, ""},
 	{"Email", "email", "profile-email", "Email", kindEmail},
 	{"Phone", "phone", "profile-phone", "Phone", ""},
 	{"Location", "location", "profile-location", "Location", ""},
@@ -681,7 +681,7 @@ func (a *app) startProfile(w http.ResponseWriter, t *template.Template, typed ma
 // both are there.
 func profileContactRequired(contact map[string]string) string {
 	if strings.TrimSpace(contact[profileContactName]) == "" {
-		return "name"
+		return fieldName
 	}
 	if strings.TrimSpace(contact["Email"]) == "" {
 		return "email"

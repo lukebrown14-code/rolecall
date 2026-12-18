@@ -33,9 +33,9 @@ func (a *app) positioningForm(name string, p store.TrackPositioning, problem str
 		Actions: dialogActions{Commit: "Save positioning"}, Conflict: problem,
 		Hidden: []hiddenField{{Name: fieldName, Value: name}, {Name: hiddenRevision, Value: strconv.FormatInt(p.Revision, 10)}},
 		Fields: []field{
-			{ID: "emphasis", Name: "emphasis", Label: "Emphasis", Kind: "textarea", Value: p.Emphasis},
-			{ID: "tone", Name: "tone", Label: "Tone", Kind: "textarea", Value: p.Tone},
-			{ID: "restrictions", Name: "restrictions", Label: "Restrictions", Kind: "textarea", Value: p.Restrictions},
+			{ID: "emphasis", Name: "emphasis", Label: "Emphasis", Kind: kindTextarea, Value: p.Emphasis},
+			{ID: "tone", Name: "tone", Label: "Tone", Kind: kindTextarea, Value: p.Tone},
+			{ID: "restrictions", Name: "restrictions", Label: "Restrictions", Kind: kindTextarea, Value: p.Restrictions},
 		},
 	}
 }

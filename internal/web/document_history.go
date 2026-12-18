@@ -32,7 +32,7 @@ func versionID(q *http.Request, key string) int64 {
 func (a *app) history(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		query := q.URL.Query()
-		id, name := query.Get(paramApp), query.Get("name")
+		id, name := query.Get(paramApp), query.Get(fieldName)
 		r, ok := a.chosen(id)
 		if !ok {
 			http.NotFound(w, q)
@@ -47,7 +47,7 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 		selected := versionID(q, "version")
 		for i, item := range versions {
 			href := func(route string, args ...string) string {
-				return a.dialogHref("/files/"+route, id, append([]string{"name", name, "version", fmt.Sprint(item.ID)}, args...)...)
+				return a.dialogHref("/files/"+route, id, append([]string{fieldName, name, "version", fmt.Sprint(item.ID)}, args...)...)
 			}
 			row := versionRow{DocumentVersion: item, Compare: href("history"), Download: href("version"), Open: href("open-version"), Reveal: href("open-version", "reveal", "1")}
 			if !item.Current {
@@ -72,7 +72,8 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 			}
 			v.Rows = append(v.Rows, row)
 		}
-		if len(v.Selected) == 2 {
+		const comparisonPair = 2
+		if len(v.Selected) == comparisonPair {
 			latest, old := v.Selected[0], v.Selected[1]
 			switch {
 			case latest.Digest == old.Digest:
@@ -98,7 +99,7 @@ func (a *app) versionDownload(w http.ResponseWriter, q *http.Request) {
 		http.NotFound(w, q)
 		return
 	}
-	name := query.Get("name")
+	name := query.Get(fieldName)
 	data, err := a.workspace.ReadDocumentVersion(r.Folder, name, versionID(q, "version"))
 	if err != nil {
 		http.NotFound(w, q)
@@ -113,7 +114,7 @@ func (a *app) versionDownload(w http.ResponseWriter, q *http.Request) {
 func (a *app) versionAction(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		query := q.URL.Query()
-		id, name := query.Get(paramApp), query.Get("name")
+		id, name := query.Get(paramApp), query.Get(fieldName)
 		r, ok := a.chosen(id)
 		if !ok {
 			http.NotFound(w, q)

@@ -164,3 +164,37 @@ func (s *Store) profileBytes(name string) ([]byte, error) {
 	}
 	return doc.data, err
 }
+
+// Seed older Workspaces from their current SQLite sections, never from retired files.
+func (s *Store) ensureProfileHistory() error {
+	const check = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='profile_records')"
+	var exists bool
+	if err := s.settingsDB.QueryRow(check).Scan(&exists); err != nil || exists {
+		return err
+	}
+	return s.exclusively(func(locked *Store) error {
+		tx, err := locked.settingsDB.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := tx.QueryRow(check).Scan(&exists); err != nil || exists {
+			return err
+		}
+		if _, err := tx.Exec(historySchema); err != nil {
+			return err
+		}
+		for _, name := range append(EditableProfileFiles(), masterProfileName) {
+			doc, err := sqlProfile(tx, name)
+			if err != nil {
+				return err
+			}
+			if doc.Exists() {
+				if err := recordDocument(tx, name, doc.data, "Import"); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Commit()
+	})
+}

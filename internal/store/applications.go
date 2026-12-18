@@ -192,24 +192,26 @@ func OpenApplications(root string) (*Store, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s.applications = db
-	if err = checkApplicationTables(db); err != nil {
-		_ = db.Close()
-		return nil, nil, err
-	}
-	if err := s.upgradeApplicationTables(); err != nil {
-		_ = db.Close()
-		return nil, nil, err
-	}
-	if _, err = db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
-		_ = db.Close()
-		return nil, nil, err
-	}
-	if err = s.exclusively((*Store).recoverDocuments); err != nil {
+	if err = s.attachApplications(db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
 	return s, db.Close, nil
+}
+
+// Both Application-only and combined Workspaces need identical upgrades and recovery.
+func (s *Store) attachApplications(db *sql.DB) error {
+	if err := checkApplicationTables(db); err != nil {
+		return err
+	}
+	s.applications = db
+	if err := s.upgradeApplicationTables(); err != nil {
+		return err
+	}
+	if _, err := db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
+		return err
+	}
+	return s.exclusively((*Store).recoverDocuments)
 }
 
 // upgradeApplicationTables upgrades previously migrated Application stores.

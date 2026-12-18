@@ -135,11 +135,14 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}
+	if err = s.ensureProfileHistory(); err != nil {
+		_ = s.settingsDB.Close()
+		return nil, nil, err
+	}
 	var migratedApplications bool
 	err = s.settingsDB.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='applications')").Scan(&migratedApplications)
 	if err == nil && migratedApplications {
-		err = checkApplicationTables(s.settingsDB)
-		s.applications = s.settingsDB
+		err = s.attachApplications(s.settingsDB)
 	}
 	if err != nil {
 		_ = s.settingsDB.Close()
