@@ -2,16 +2,15 @@ package store
 
 import (
 	"context"
-	"time"
-
-	"github.com/lukebrown14-code/rolecall/internal/process"
-
 	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
 const onboardingSchema = `
@@ -25,6 +24,29 @@ CREATE TABLE onboarding (
 INSERT INTO onboarding VALUES(1,0,NULL,'');
 CREATE TABLE interview_answers (topic TEXT PRIMARY KEY) STRICT;
 `
+
+// Upgrade earlier Profile copies without taking the writer lock on normal opens.
+func (s *Store) ensureOnboarding() error {
+	var exists bool
+	const check = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='onboarding')"
+	if err := s.settingsDB.QueryRow(check).Scan(&exists); err != nil || exists {
+		return err
+	}
+	return s.exclusively(func(locked *Store) error {
+		tx, err := locked.settingsDB.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := tx.QueryRow(check).Scan(&exists); err != nil || exists {
+			return err
+		}
+		if _, err := tx.Exec(onboardingSchema); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
 
 var interviewQuestions = []struct{ topic, question string }{
 	{"role", "What was your role, employer and date range?"},
@@ -151,22 +173,24 @@ func (s *Store) UpdateOnboarding(c OnboardingChange, actor string) error {
 					return ErrProfileChanged
 				}
 				v.Source, v.Reason = "Profile interview", state.Question
-				err = markAnswered(tx, interviewQuestions[state.Step].topic)
+				if err := markAnswered(tx, interviewQuestions[state.Step].topic); err != nil {
+					return err
+				}
 			} else {
 				if state.Name == "" {
 					return ErrProfileChanged
 				}
 				v.Source, v.Reason = state.Name, "Reviewed Resume"
-				for line := range strings.SplitSeq(v.Text, "\n") {
-					label, value, ok := strings.Cut(line, ":")
-					if !ok || strings.TrimSpace(value) == "" {
-						continue
-					}
-					for _, prompt := range interviewQuestions {
-						if strings.EqualFold(strings.TrimSpace(label), prompt.topic) {
-							if err := markAnswered(tx, prompt.topic); err != nil {
-								return err
-							}
+			}
+			for line := range strings.SplitSeq(v.Text, "\n") {
+				label, value, ok := strings.Cut(line, ":")
+				if !ok || strings.TrimSpace(value) == "" {
+					continue
+				}
+				for _, prompt := range interviewQuestions {
+					if strings.EqualFold(strings.TrimSpace(label), prompt.topic) {
+						if err := markAnswered(tx, prompt.topic); err != nil {
+							return err
 						}
 					}
 				}

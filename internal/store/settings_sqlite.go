@@ -129,6 +129,10 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}
+	if err := s.ensureOnboarding(); err != nil {
+		_ = s.settingsDB.Close()
+		return nil, nil, err
+	}
 	return s, s.settingsDB.Close, nil
 }
 

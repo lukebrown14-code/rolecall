@@ -1,12 +1,13 @@
 package web
 
 import (
-	"github.com/lukebrown14-code/rolecall/internal/store"
 	"html/template"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 const onboardingImportPath = "/profile/onboarding/import"
@@ -38,6 +39,7 @@ func (a *app) onboard(t *template.Template) http.HandlerFunc {
 		a.answerProfile(w, t, url.Values{"view": {"onboarding"}}, feedback{Message: "Saved"})
 	}
 }
+
 func (a *app) resumeSource(w http.ResponseWriter, q *http.Request) {
 	id, _ := strconv.ParseInt(q.URL.Query().Get("id"), 10, 64)
 	name, data, err := a.workspace.ResumeSource(id)

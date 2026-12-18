@@ -19,6 +19,7 @@ or a draft. Ask a focused question if the intended action or Application is ambi
 |---|---|
 | “Bring over the jobs from my old tracker spreadsheet.” | [Import Applications](references/import-applications.md) |
 | “Help me build my Profile from my CV.” | [Draft a Profile](references/create-profile.md) |
+| “Resume my Profile interview.” | [Continue a Profile](references/create-profile.md) |
 | “Save this job ad so I can look at it later.” | [Capture a job](references/capture-job.md) |
 | “Find platform engineering jobs around Melbourne.” | [Find jobs](references/find-jobs.md) |
 | “Show me the Leads I’ve already saved” or “Which applications should I chase this week?” | [Look up Applications](references/lookup.md) |

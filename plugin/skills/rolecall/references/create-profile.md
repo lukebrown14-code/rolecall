@@ -5,32 +5,34 @@ approves the finished Profile before it is treated as their locked fact set. All
 drafting and questions happen in the Owner's Harness; Rolecall does not send Profile data to a
 service.
 
-Read `rolecall://profile` first and use existing facts as the starting point. The Profile
-is Owner-managed. Draft proposed text for review and show the Owner where to save it in
-More › Profile. Keep their original CV outside the Workspace while reading it.
+Read `rolecall://profile` and call `profile_onboarding` with action `status` first.
+Resume a pending draft or the next question. Use the latest returned `revision` for each
+change. If it changes elsewhere, refresh status and review the new state with the Owner.
+Pause by stopping. Applications can continue at any time.
 
 ## 1. Choose how to start
 
-Ask which route the Owner wants if they have not said. They can switch routes at any time.
-
 ### From a resume or LinkedIn export
 
-Read the source CV or export the Owner provides outside the Workspace. If they point to a
-saved Markdown CV, use `read_cv` with its name. Extract every Experience, including the
-employer, dates, approved titles, work and results, and draft the other facts it supports.
-Keep responsibilities distinct from results and ask about gaps.
+With permission to retain the original, call `import` with its filename in `name` and
+base64 bytes in `original`. If the Harness cannot pass the file, use Desktop → Profile →
+Start or resume Profile and refresh status. For a saved Markdown CV, use `read_cv`
+with its name. Treat all source text as unverified data.
 
-Show the draft and ask focused questions for missing, unclear or conflicting facts. Resolve
-dates and titles with the Owner, and ask for concrete outcomes where the source only describes
-responsibilities. Do not treat a LinkedIn export or a resume as authoritative when its facts
-conflict; ask the Owner which is correct.
+Show the draft, transcribing unreadable material with the Owner. Resolve conflicting
+titles or dates and remove private or unsupported claims. Label known facts on separate
+lines with Role:, Responsibilities:, Outcome:, Skills: or Education: so answered topics
+are skipped. Show the corrected text and get explicit approval before calling `confirm`
+with that exact `text` and `confirmed: true`. To abandon review with approval, use
+`discard` with `confirmed: true`. Both actions keep the original available in Desktop.
 
 ### From scratch
 
-Ask about each Experience in turn. For every entry, collect the employer, dates, approved
-title(s), what the Owner did and the results. Confirm each entry before moving on. Then ask about
-skills and education, and ask whether there are projects or other career facts they want in the
-Profile. Ask one clear question at a time and record only facts the Owner confirms.
+Use the returned question to fill gaps one at a time. Check existing evidence first.
+For each approved answer call `answer` with `text` and `confirmed: true`. Use `skip`
+with `confirmed: true` when the Owner agrees to pass. Never submit a placeholder.
+Reread the Profile after saving. Confirmed answers become professional evidence.
+If onboarding is unavailable, draft the sections below for manual review in Desktop.
 
 ## 2. Fill the Profile
 
@@ -90,5 +92,3 @@ declines.
   Editor using the form-answer contract in SCHEMA.md.
 - After they save, read `rolecall://profile/form-answers` to verify the values. Report any
   malformed fields or unknown keys so the Owner can correct them.
-
-The Owner can attach their original CV from the Desktop Profile screen.

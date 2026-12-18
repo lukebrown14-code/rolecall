@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/base64"
+
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 

@@ -204,6 +204,7 @@
 {{if .Name}}
 <h3>Review extracted facts from {{.Name}}</h3>
 <p>Correct mistakes and remove anything unverified or private. Only confirmed text becomes professional evidence.</p>
+<p>Keep up to 16,000 bytes. Label separate lines with Role:, Responsibilities:, Outcome:, Skills: or Education: to skip those questions.</p>
 {{if not .Draft}}<p>No readable text extracted. Paste facts from the original below.</p>{{end}}
 <form hx-post="{{path "/profile/onboarding"}}">
 <input type="hidden" name="revision" value="{{.Revision}}">

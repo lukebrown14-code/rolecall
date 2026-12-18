@@ -1,15 +1,17 @@
 package web_test
 
 import (
+	"database/sql"
 	"encoding/base64"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"net/url"
-	"strings"
-	"testing"
 )
 
 func TestOnboardingReview(t *testing.T) {
@@ -93,4 +95,40 @@ func TestOnboardingPDF(t *testing.T) {
 	tools.PDFText("Built roads")
 	page := signed{d.run, d.cookie}.upload(d.base+"/profile/onboarding/import?revision=0", "original.pdf", []byte("%PDF"))
 	says(t, page, "Built roads")
+}
+
+func TestOnboardingAnswerCoversMultipleTopics(t *testing.T) {
+	d, _ := evidenceWorkspace(t)
+	page := d.post("/profile/onboarding", url.Values{"action": {"answer"}, "revision": {"0"}, "text": {"Engineer at Fern, 2021–2023\nResponsibilities: Maintained site\nOutcome: "}})
+	says(t, page, "What outcome")
+}
+
+func TestOnboardingEarlierProfileDatabase(t *testing.T) {
+	root := restartWorkspace(t)
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Simulate the previous Profile schema on this disposable copy.
+	if _, err = db.Exec("ALTER TABLE onboarding RENAME TO unused_onboarding; ALTER TABLE resume_sources RENAME TO unused_sources; ALTER TABLE interview_answers RENAME TO unused_answers"); err != nil {
+		t.Fatal(err)
+	}
+	s := migratedSettings(t, root)
+	says(t, onboardingCall(t, s, map[string]any{"action": "status"}, false), "employer")
+}
+
+func TestOnboardingUnreadableOriginal(t *testing.T) {
+	d, s := evidenceWorkspace(t)
+	t.Setenv("PATH", t.TempDir())
+	page := signed{d.run, d.cookie}.upload(d.base+"/profile/onboarding/import?revision=0", "scan.pdf", []byte("%PDF scan"))
+	says(t, page, "No readable text extracted", "Paste facts")
+	args := map[string]any{"action": "discard", "confirmed": true, "revision": 1}
+	says(t, onboardingCall(t, s, args, false), "employer")
+	if d.get("/profile/onboarding/source?id=1") != "%PDF scan" {
+		t.Fatal("discard removed original")
+	}
 }

@@ -145,6 +145,9 @@ var writers = map[string]func(s *Store, folder string) error{
 	"Attach":         attachOne,
 	"RemoveAttached": removeOne,
 	"SetContact":     func(s *Store, _ string) error { return s.SetContact(map[string]string{"name": "Alex Quinn"}) },
+	"UpdateOnboarding": func(s *Store, _ string) error {
+		return s.UpdateOnboarding(OnboardingChange{Action: "import", Name: "resume.txt", Original: []byte("Built bridges")}, "Owner")
+	},
 	"SetProfileSection": func(s *Store, _ string) error {
 		p, err := s.ReadMasterProfile()
 		if err != nil {
@@ -273,6 +276,17 @@ func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
 			prepare(t, name, folder)
+			if name == "UpdateOnboarding" {
+				if err := MigrateSettingsSQLite(s.root); err != nil {
+					t.Fatal(err)
+				}
+				migrated, closeDB, err := OpenSettingsSQLite(s.root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeDB()
+				s = migrated
+			}
 			s.lock.wait = 30 * time.Millisecond
 			before := workspaceTree(t, s.root)
 			release := hold(t, s.root)
