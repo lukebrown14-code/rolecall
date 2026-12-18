@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,8 +17,7 @@ import (
 
 const settingsSources = "sources"
 
-const settingsSchema = `
-CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK(trim(name) <> ''), position INTEGER NOT NULL UNIQUE CHECK(position >= 0), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)) STRICT;
+const settingsSchema = trackSchema + `
 CREATE TABLE preferences (
  name TEXT PRIMARY KEY,
  value TEXT NOT NULL CHECK(json_valid(value))
@@ -32,22 +30,6 @@ CREATE TABLE setting_items (
  PRIMARY KEY(preference,position), UNIQUE(preference,name)
 ) STRICT;
 `
-
-func settingsDatabase(root string) (*sql.DB, error) {
-	path, err := filepath.Abs(filepath.Join(root, "rolecall.sqlite"))
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: expected regular file", path)
-	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)"}
-	return sql.Open("sqlite", u.String())
-}
 
 // MigrateSettingsSQLite imports a disposable Workspace copy. Schema creation
 // and verification share the transaction, so failed imports can be retried.
@@ -87,7 +69,7 @@ func (s *Store) importSettings() error {
 	} else if !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	db, err := settingsDatabase(root)
+	db, err := workspaceDB(root)
 	if err != nil {
 		return err
 	}
@@ -139,7 +121,7 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s.settingsDB, err = settingsDatabase(root)
+	s.settingsDB, err = workspaceDB(root)
 	if err != nil {
 		return nil, nil, err
 	}

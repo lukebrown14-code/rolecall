@@ -15,8 +15,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const applicationSchema = `
-CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK(trim(name) <> ''), position INTEGER NOT NULL UNIQUE CHECK(position >= 0), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)) STRICT;
+const trackSchema = `CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK(trim(name) <> ''), position INTEGER NOT NULL UNIQUE CHECK(position >= 0), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)) STRICT;`
+
+const applicationSchema = trackSchema + `
 CREATE TABLE applications (
  id INTEGER PRIMARY KEY, folder TEXT NOT NULL UNIQUE,
  track_id INTEGER NOT NULL REFERENCES tracks(id),
@@ -51,7 +52,7 @@ var applicationColumns = strings.Fields(`title company url aggregator_url closes
  pay_unit currency closes_unclear jd_completeness added_by search_query listing listing_checked
  salary_expected salary_basis salary_stated_as`)
 
-func applicationsDB(root string) (*sql.DB, error) {
+func workspaceDB(root string) (*sql.DB, error) {
 	path, err := filepath.Abs(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		return nil, err
@@ -86,7 +87,7 @@ func MigrateApplications(root string) error {
 		} else if !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		db, err := applicationsDB(root)
+		db, err := workspaceDB(root)
 		if err != nil {
 			return err
 		}
@@ -184,7 +185,7 @@ func OpenApplications(root string) (*Store, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	db, err := applicationsDB(root)
+	db, err := workspaceDB(root)
 	if err != nil {
 		return nil, nil, err
 	}
