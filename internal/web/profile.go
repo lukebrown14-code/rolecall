@@ -226,14 +226,14 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	}
 	page := &profilePage{Rail: a.profileRail()}
 	page.History = a.workspace.HasProfileHistory()
-	if page.History && v.Get("view") == "onboarding" {
-		page.View = "onboarding"
+	if page.History && v.Get(paramView) == onboardingView {
+		page.View = onboardingView
 		page.Onboarding, err = a.workspace.Onboarding()
 		if err != nil {
 			return nil, err
 		}
 	}
-	if view := v.Get("view"); page.History && (view == "evidence" || view == "private" || view == "document" || view == "answers") {
+	if view := v.Get(paramView); page.History && (view == "evidence" || view == "private" || view == "document" || view == "answers") {
 		page.View = view
 		versions, err := a.workspace.ProfileHistory(view)
 		for _, version := range versions {
@@ -934,6 +934,6 @@ func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: message})
 			return
 		}
-		a.answerProfile(w, t, url.Values{"view": {c.Kind}}, feedback{Message: "Profile updated"})
+		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated"})
 	}
 }

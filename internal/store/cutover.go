@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	databaseName = "rolecall.sqlite"
-	originalDir  = ".rolecall-original"
+	legacyWorkspaceFile = "workspace.json"
+	profileDir          = "profile"
+	databaseName        = "rolecall.sqlite"
+	originalDir         = ".rolecall-original"
 )
 
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
@@ -186,9 +188,9 @@ func (s *Store) prepareOriginal(original string) (err error) {
 	}
 	// A new Workspace has no legacy records. Losing its database must
 	// never look like an invitation to publish an empty replacement.
-	_, legacy := files["workspace.json"]
+	_, legacy := files[legacyWorkspaceFile]
 	for path := range files {
-		if filepath.Base(path) == metaFile || path == filepath.Join("profile", masterProfileName) {
+		if filepath.Base(path) == metaFile || path == filepath.Join(profileDir, masterProfileName) {
 			legacy = true
 			break
 		}
@@ -227,7 +229,7 @@ func verifyOriginal(root, original string) error {
 // follow links or copy unrelated directories alongside a Workspace.
 func workspaceFiles(root, dest string) (map[string][sha256.Size]byte, error) {
 	files := make(map[string][sha256.Size]byte)
-	for _, name := range []string{"workspace.json", "profile", "jobs", "cv", "templates", "brand.typ", ".gitignore"} {
+	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"} {
 		path := filepath.Join(root, name)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue

@@ -86,10 +86,11 @@ func (s *Store) ProfileHistory(kind string) ([]ProfileVersion, error) {
 		return nil, errInvalidFact
 	}
 	filter := "r.kind=?"
-	if kind == "answers" {
+	switch kind {
+	case "answers":
 		filter = "r.kind='document' AND r.document=?"
 		kind = formAnswersFile
-	} else if kind == profileDocument {
+	case profileDocument:
 		filter += " AND r.document<>'" + formAnswersFile + "'"
 	}
 	return s.profileVersions(filter, kind)

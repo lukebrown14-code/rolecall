@@ -227,7 +227,7 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 	draft := c.Text
 	ext := strings.ToLower(filepath.Ext(c.Name))
 	switch ext {
-	case ".pdf", ".docx", ".odt", ".rtf":
+	case pdfExt, ".docx", ".odt", ".rtf":
 		if draft == "" {
 			draft = extractResume(ext, c.Original)
 		}
@@ -249,7 +249,7 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 		return 0, "", errInvalidFact
 	}
 	dir := filepath.Join(s.root, "resume-sources")
-	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := os.Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, os.ErrExist) {
 		return 0, "", err
 	}
 	info, err := os.Lstat(dir)
@@ -284,12 +284,13 @@ func markAnswered(tx *sql.Tx, topic string) error {
 // Use the same optional tools as Document builds. Unreadable sources remain
 // available for manual transcription without accepting partial converter output.
 func extractResume(ext string, original []byte) string {
+	const extractionTimeout = 5 * time.Second
 	job := process.Job{Name: "pandoc", Args: []string{"--sandbox", "-f", ext[1:], "-t", "plain", "--wrap=none"}, Stdin: string(original)}
-	if ext == ".pdf" {
+	if ext == pdfExt {
 		job.Name = "pdftotext"
 		job.Args = []string{"-", "-"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), extractionTimeout)
 	defer cancel()
 	var out resumeOutput
 	if err := process.RunStreaming(ctx, job, &out); err != nil {

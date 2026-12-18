@@ -10,6 +10,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const onboardingView = "onboarding"
 const onboardingImportPath = "/profile/onboarding/import"
 
 func (a *app) onboard(t *template.Template) http.HandlerFunc {
@@ -36,7 +37,7 @@ func (a *app) onboard(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: "Could not save. Refresh to check progress. Use a supported file up to 20 MiB or enter a fact up to 16,000 bytes."})
 			return
 		}
-		a.answerProfile(w, t, url.Values{"view": {"onboarding"}}, feedback{Message: "Saved"})
+		a.answerProfile(w, t, url.Values{paramView: {onboardingView}}, feedback{Message: "Saved"})
 	}
 }
 

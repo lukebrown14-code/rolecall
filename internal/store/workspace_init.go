@@ -83,7 +83,7 @@ func makeWorkspaceDirs(root string, files FileSystem) error {
 	if err := os.Chmod(root, privateDirMode); err != nil {
 		return err
 	}
-	for _, dir := range []string{"profile", "c" + "v", "jobs"} {
+	for _, dir := range []string{profileDir, "c" + "v", jobsSegment} {
 		if err := fs.Mkdir(filepath.Join(root, dir), privateDirMode); err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func initializeWorkspace(root string, files FileSystem, contact map[string]strin
 	}
 	starter := map[string]string{
 		gitignoreFile:                    newGitignore(),
-		"workspace.json":                 string(b) + "\n",
+		legacyWorkspaceFile:              string(b) + "\n",
 		"profile/master-profile.md":      profile,
 		"profile/phrasing-bank.md":       "",
 		"profile/projects.md":            "",

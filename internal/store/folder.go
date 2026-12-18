@@ -98,7 +98,7 @@ func readFolder(a *Application) error {
 	var resumeAt, letterAt time.Time
 	resume, letter := false, false
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".pdf" {
+		if e.IsDir() || filepath.Ext(e.Name()) != pdfExt {
 			continue
 		}
 		info, err := e.Info()

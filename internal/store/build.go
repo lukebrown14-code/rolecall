@@ -44,10 +44,10 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 			return nil, ErrOutsideWorkspace
 		}
 		switch {
-		case s.settingsDB != nil && rel == "workspace.json":
+		case s.settingsDB != nil && rel == legacyWorkspaceFile:
 			w, err := s.readWorkspace()
 			return w.Raw, err
-		case s.settingsDB != nil && filepath.Dir(rel) == "profile":
+		case s.settingsDB != nil && filepath.Dir(rel) == profileDir:
 			name := filepath.Base(rel)
 			if name == masterProfileName || name == formAnswersFile || slices.Contains(profileFileNames, name) {
 				return s.profileBytes(name)
