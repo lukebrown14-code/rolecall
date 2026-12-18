@@ -26,7 +26,7 @@ _Avoid_: category, stream, career path
 ### Front end
 
 **Desktop app**:
-Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and no Harness controls (ADR-0010, ADR-0012, ADR-0013).
+Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX over a loopback server on 127.0.0.1 and opens in a native window (AppKit + WKWebView on macOS, GTK4 + WebKitGTK on Linux), with browser mode kept as a fallback behind `--browser`. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and no Harness controls (ADR-0010, ADR-0012, ADR-0013, ADR-0014).
 _Avoid_: dashboard, web app (for this)
 
 ### Screens
