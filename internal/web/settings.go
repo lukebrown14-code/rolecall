@@ -1,0 +1,327 @@
+package web
+
+import (
+	"html/template"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// Settings uses the desk frame (DESIGN.md, "Secondary workspaces"): a directory of the
+// groups, the current group's rows, and the file they are kept in. Search, Rules and
+// Sources are built here; Appearance, Documents, Tracking and This machine in
+// settings_rest.go.
+
+// settingsGroups are the directory, in the design's order.
+var settingsGroups = []string{groupAppearance, groupSearch, groupRules, groupSources,
+	groupDocuments, groupTracking, groupMachine}
+
+// The group names, as the design's directory reads them.
+const (
+	groupAppearance = "Appearance"
+	groupSearch     = "Search"
+	groupRules      = "Rules"
+	groupSources    = "Sources"
+	groupDocuments  = "Documents"
+	groupTracking   = "Tracking"
+	groupMachine    = "This machine"
+)
+
+// settingsPage is what the Settings frame draws.
+type settingsPage struct {
+	Group  string
+	Groups []settingsGroup
+	Rows   []settingRow
+	// Empty says what a group with nothing in it holds and how to add the first, or "".
+	Empty string
+	// Add is the "+ add" button under the rows, or nil.
+	Add *rowAction
+	// Rail is the explanation beside the rows: the file a group is kept in, and a note.
+	Rail settingsRail
+	// Workspace is the Workspace path, shown read-only as Settings always has.
+	Workspace string
+	// Error is a workspace.json this build cannot use: the file and line, with every write
+	// blocked. Rows is empty then.
+	Error *errorState
+	// OOB marks the page for the out-of-band swap a POST answers with.
+	OOB bool
+}
+
+// settingsGroup is one directory entry.
+type settingsGroup struct {
+	Name, Href string
+	Current    bool
+}
+
+// settingsRail names the file the current group is kept in and says what it is for.
+type settingsRail struct{ File, Note string }
+
+// settingRow is one line: its label, its effective value with unit, where the value comes
+// from, a description where one helps, and its own local actions.
+type settingRow struct {
+	Label, Value, Unit string
+	// Section draws a heading above the row (Tracking's "Reminders"), when set.
+	Section string
+	// Add makes the row an "+ add a …" button rather than a setting, so it draws among the
+	// rows where the design puts it; Actions[0] is its dialog.
+	Add bool
+	// Origin is where the value comes from: "workspace.json", "default", or "" when the
+	// rail already names it.
+	Origin string
+	// Detail is a quiet description under the value, as a Source's kind and access.
+	Detail   string
+	ReadOnly bool
+	Reason   string
+	Warning  string
+	Actions  []rowAction
+}
+
+// AddAction is the "+ add a …" dialog when the row is one, or nil.
+func (r settingRow) AddAction() *rowAction {
+	if r.Add && len(r.Actions) > 0 {
+		return &r.Actions[0]
+	}
+	return nil
+}
+
+// ValueText is the value with its unit, as the row shows it.
+func (r settingRow) ValueText() string {
+	if r.Value != "" && r.Unit != "" {
+		return r.Value + " " + r.Unit
+	}
+	return r.Value
+}
+
+// rowAction is one local button on a row: a dialog it opens (Get), or a change it posts
+// (Post) with the row's identity carried as a hidden field. Indicator names an element
+// htmx marks while the request runs, with Progress the words it shows.
+type rowAction struct {
+	Label, Href  string
+	Post         bool
+	Field, Value string
+	Indicator    string
+	Progress     string
+}
+
+// settingsForm is one dialog form. Fields and Selects are drawn by the shared parts;
+// Hidden carries the row's identity and the revision the form read. Actions holds the
+// refusal, if any; Conflict names the value now on disk when the file changed under the
+// form.
+type settingsForm struct {
+	Title    string
+	Action   string
+	Fields   []field
+	Selects  []selectBox
+	Hidden   []hiddenField
+	Actions  dialogActions
+	Conflict string
+	// Note is a quiet line under the title, for a dialog that must say something before it
+	// commits, such as a Track rename's affected count.
+	Note string
+}
+
+// hiddenField is a form value the Owner never sees.
+type hiddenField struct{ Name, Value string }
+
+// settingsAnswer is a POST's successful reply: the refreshed group and the message.
+type settingsAnswer struct {
+	Page     *settingsPage
+	Feedback feedback
+}
+
+// settingsPageHandler serves GET /settings, one group at a time.
+func (a *app) settingsPageHandler(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		page, err := a.buildSettings(r.URL.Query().Get("group"))
+		if err != nil {
+			http.Error(w, cannotDraw, http.StatusInternalServerError)
+			return
+		}
+		a.render(w, t, settingsScreen, page)
+	}
+}
+
+// buildSettings reads workspace.json and builds the page for one group. A group the
+// directory does not name falls back to the first.
+func (a *app) buildSettings(group string) (*settingsPage, error) {
+	ws, _, err := a.workspace.SettingsRevision()
+	if err != nil {
+		return nil, err
+	}
+	page := &settingsPage{Group: settingsGroupNamed(group), Groups: a.directory(settingsGroupNamed(group)), Workspace: a.workspace.Root()}
+	page.Rail = settingsRailFor(page.Group)
+	if ws.Err != nil {
+		page.Error = &errorState{
+			Heading: "Settings could not reload",
+			Problem: ws.Err.Error(),
+			File:    ws.Path,
+			Line:    ws.ErrLine,
+			Edit:    a.settingsFileButton(editKindWorkspace, settingsFileName, ws.ErrLine),
+		}
+		return page, nil
+	}
+	switch page.Group {
+	case groupSearch:
+		page.Rows = a.searchRows(ws)
+	case groupRules:
+		page.Rows = a.ruleRows(ws)
+	case groupSources:
+		page.Rows = a.sourceRows(ws)
+		if len(page.Rows) == 0 {
+			page.Empty = "No Sources yet. A Source is a job board or careers page the Sweep reads, such as greenhouse or a company's own page."
+		}
+		page.Add = &rowAction{Label: "+ add a Source", Href: a.path("/settings/source/new")}
+	default:
+		// Appearance, Documents, Tracking and This machine (settings_rest.go).
+		a.restSettings(page, ws)
+	}
+	return page, nil
+}
+
+// settingsGroupNamed is a group of the directory, or the first when the name is not one.
+func settingsGroupNamed(name string) string {
+	for _, g := range settingsGroups {
+		if g == name {
+			return g
+		}
+	}
+	return settingsGroups[0]
+}
+
+// directory is the group links, the current one marked, then Help: its own page under
+// Settings (help.go), not a group of workspace.json or config.toml.
+func (a *app) directory(current string) []settingsGroup {
+	out := make([]settingsGroup, len(settingsGroups))
+	for i, name := range settingsGroups {
+		out[i] = settingsGroup{Name: name, Href: a.path("/settings") + "?group=" + url.QueryEscape(name), Current: name == current}
+	}
+	return append(out, settingsGroup{Name: helpGroup, Href: a.path(helpPath), Current: current == helpGroup})
+}
+
+// settingsRailFor names the file a group is kept in and what it is for.
+func settingsRailFor(group string) settingsRail {
+	switch group {
+	case groupSearch:
+		return settingsRail{File: settingsFileName, Note: "Where the job Sweep looks, and whether a remote role counts. Every other key is kept as it is."}
+	case groupRules:
+		return settingsRail{File: settingsFileName, Note: "Limits guide imported listings. Changing them leaves existing records intact."}
+	case groupSources:
+		return settingsRail{File: settingsFileName, Note: "Saving a Source never changes whether it is on, and keeps keys rolecall does not know. Checking one makes a network request."}
+	case groupDocuments:
+		return settingsRail{File: settingsFileName, Note: "The limits the Build checks a cover letter and Key Skills against."}
+	case groupTracking:
+		return settingsRail{File: settingsFileName, Note: "A Track groups related roles. A Track in use cannot be removed."}
+	case groupAppearance:
+		return settingsRail{File: configFileName, Note: "Choose how every page draws, for this computer only."}
+	default:
+		return settingsRail{File: configFileName, Note: "Settings for this computer only, kept outside the Workspace."}
+	}
+}
+
+// originOf is where a value comes from: the file that holds it, or its default.
+func originOf(set bool) string {
+	if set {
+		return settingsFileName
+	}
+	return "default"
+}
+
+// editAction opens a row's dialog form.
+func (a *app) editAction(href string) rowAction {
+	return rowAction{Label: "Edit", Href: href}
+}
+
+// The Settings screen's shared words and field names.
+const (
+	settingsFileName = "workspace.json"
+	notSet           = "not set"
+	hiddenRevision   = "rev"
+	fieldValue       = "value"
+	fieldName        = "name"
+	noSuchSource     = "There is no such Source."
+)
+
+// yesNo is a Yes/No setting as it reads.
+func yesNo(on bool) string {
+	if on {
+		return "Yes"
+	}
+	return "No"
+}
+
+// answerSettings writes a POST's success: the refreshed group as an out-of-band swap, so a
+// dialog form closes and a row action leaves its target alone, then the feedback message.
+func (a *app) answerSettings(w http.ResponseWriter, t *template.Template, group string, fb feedback) {
+	page, err := a.buildSettings(group)
+	if err != nil {
+		draw(w, t, "feedback", feedback{Message: err.Error()})
+		return
+	}
+	page.OOB = true
+	draw(w, t, "settings-answer", settingsAnswer{Page: page, Feedback: fb})
+}
+
+// settingsRevision reads the revision a form carries. A form without one (an old page)
+// reads the file fresh, so it is never refused for a revision it never had.
+func (a *app) settingsRevision(r *http.Request) (store.Revision, error) {
+	rev := store.Revision(r.FormValue(hiddenRevision))
+	if rev == "" {
+		return a.workspace.WorkspaceRevision()
+	}
+	return rev, nil
+}
+
+// conflictText is the note a form shows when workspace.json changed under it: the value now
+// on disk beside the Owner's draft, and how to carry on.
+func conflictText(field, now string) string {
+	return "workspace.json changed while you were editing. " + field + " is now: " + now + ". Reload the form to edit it."
+}
+
+// listOrNone is a comma list, or "none" while it is empty.
+func listOrNone(list []string) string {
+	if len(list) == 0 {
+		return "none"
+	}
+	return strings.Join(list, ", ")
+}
+
+// undo is POST /undo?n=N: it takes back the last change when N names it, and says so. A
+// button from before a newer change is refused, so it can never undo the wrong thing.
+func (a *app) undo(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.ParseUint(r.FormValue("n"), 10, 64)
+		if err != nil {
+			draw(w, t, "feedback", feedback{Message: "That Undo button is not one rolecall drew."})
+			return
+		}
+		label, about, err := a.undoLog.run(n)
+		// The button under More goes once there is nothing left to undo.
+		spent := func() {
+			if a.undoLog.current() == nil {
+				draw(w, t, "undo-clear", nil)
+			}
+		}
+		if err != nil {
+			draw(w, t, "feedback", feedback{Message: err.Error()})
+			spent()
+			return
+		}
+		// Other tabs see the change, and this one re-reads the group it is showing.
+		a.hub.broadcast(fullRefresh)
+		draw(w, t, "feedback", feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about)})
+		spent()
+	}
+}
+
+// sourceDetail is a Source's kind and access, as its row's detail reads.
+func sourceDetail(src store.Source) string {
+	parts := []string{src.Type}
+	if src.Type == store.SourceAPI {
+		parts = append(parts, src.Platform, plural(len(src.Targets), "target", "targets"))
+	}
+	parts = append(parts, src.AccessText())
+	return strings.Join(parts, " · ")
+}

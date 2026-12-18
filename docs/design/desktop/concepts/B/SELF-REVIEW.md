@@ -1,0 +1,9 @@
+# Self-review
+
+Inspected Chromium captures at 1440 × 900 and 1280 × 800, including the first dark pass. First-pass reductions are under screenshots/review. Increased small label sizing and title leading after review. Fixed the build dialog for resumes and added dialog names. The shorter window still shows the next step, document matrix, fit and note for Northline. A partially visible row signals more below.
+
+The strongest connection is between four list slots and the two-by-two document matrix. It rewards selecting and completing a role without a separate progress screen. Stage sectors make a readable sequence, though their resemblance to completion measures could confuse first-time readers. The serif headline costs vertical space on long company names. I would test stage comprehension and the number of visible rows with a frequent keyboard user before settling density.
+
+Ran node verify.cjs with the locally installed Playwright and Chromium. This development-only script regenerates the seven comparison PNGs and exercises search recovery, keyboard selection and expansion, Move and undo, simulated build, note creation, Add validation and recovery, Track, sorting, Closed, dark and large compact settings, and narrow reading mode. No browser page errors in that run.
+
+Limitations include one-level role undo, approximate Stats history after unusual backwards moves, no live follow-up clock, no malformed file parser, no resume-only configuration, and no bulk changes. Native file operations and external assistance are outside the sample. The keyboard model reserves up/down for selection, leaving Page Down for reading. Replacing fragments can lose focus after edits. No screen reader, exhaustive contrast audit, cross-browser or user tests. Narrow windows and very long edited content need more testing.

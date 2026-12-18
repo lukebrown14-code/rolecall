@@ -1,12 +1,8 @@
-"""The create-profile skill writes a Profile the Contact reader can consume."""
+"""The create-profile skill writes a Profile in the shape the Go reader consumes."""
 
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "plugin" / "scripts"))
-import contact  # noqa: E402
-
 SKILL = ROOT / "plugin" / "skills" / "create-profile" / "SKILL.md"
 WORKSPACE = ROOT / "fixtures" / "workspace"
 
@@ -20,19 +16,12 @@ def test_skill_documents_resume_and_questionnaire_paths_and_final_approval():
     assert "approve" in text.lower()
 
 
-def test_documented_profile_shape_has_contact_readable_by_plugin():
+def test_documented_profile_shape_has_the_sections_the_go_reader_needs():
     text = (WORKSPACE / "profile" / "master-profile.md").read_text()
-    fields = contact.parse_contact(text)
 
-    assert fields == {
-        "Name": "Alex Quinn",
-        "Email": "alex.quinn@example.test",
-        "Phone": "+61 400 000 000",
-        "Location": "Brisbane, QLD",
-        "LinkedIn": "linkedin.com/in/alexquinn",
-        "GitHub": "github.com/alexquinn",
-        "Work rights": "Full working rights in Australia",
-    }
+    assert "## Contact" in text
+    assert "| Name | Alex Quinn |" in text
+    assert "| Email | alex.quinn@example.test |" in text
     assert "## Experience" in text
     assert "### Acme — Brisbane, AU" in text
     assert "**Dates:** 2023 – Ongoing" in text

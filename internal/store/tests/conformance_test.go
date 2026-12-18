@@ -184,7 +184,8 @@ func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
 func TestAdFactTablesMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
 	enums := map[string][]string{
-		"employment_type": store.EmploymentTypes, "extension": store.ExtensionValues,
+		"work_arrangement": store.WorkArrangements,
+		"employment_type":  store.EmploymentTypes, "extension": store.ExtensionValues,
 		"sponsorship": store.SponsorshipValues, "pay_unit": store.PayUnits,
 		"jd_completeness": store.JDCompleteness, "added_by": store.AddedByValues,
 		"listing": store.ListingValues, "salary_basis": store.SalaryBases,

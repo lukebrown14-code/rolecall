@@ -1,11 +1,16 @@
 package main_test
 
 import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -47,6 +52,50 @@ func TestCLI(t *testing.T) {
 	}
 }
 
+func TestCLIDefaultLaunchesDesktop(t *testing.T) {
+	binary := buildRolecall(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	workspace, err := filepath.Abs("../../../fixtures/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, binary, "--no-open", "--dir", workspace)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		_ = cmd.Wait()
+	}()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	url, ok := strings.CutPrefix(strings.TrimSpace(line), "Rolecall is at ")
+	if err != nil || !ok {
+		t.Fatalf("desktop did not print a launch URL: %v", err)
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal("could not create the desktop request")
+	}
+	res, err := (&http.Client{Jar: jar}).Do(req)
+	if err != nil {
+		t.Fatal("could not reach the desktop server")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("desktop returned HTTP %d", res.StatusCode)
+	}
+}
+
 // Before init there is no config file: doctor still runs its setup checks, then
 // fails with the next step instead of stopping at the missing Workspace.
 func TestCLIDoctorWithoutConfigRunsChecksAndPointsToInit(t *testing.T) {
@@ -58,7 +107,7 @@ func TestCLIDoctorWithoutConfigRunsChecksAndPointsToInit(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), "Run `rolecall init` to create one") {
 		t.Fatalf("doctor output = %q, err = %v; want a failure pointing to rolecall init", out, err)
 	}
-	for _, check := range []string{"typst", "Plugin path", "Harness command", "Template in use"} {
+	for _, check := range []string{"typst", "Plugin path", "Template in use"} {
 		if !strings.Contains(string(out), check) {
 			t.Errorf("doctor output missing %s: %q", check, out)
 		}
@@ -249,7 +298,7 @@ func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), workspace+" (directory)") || !strings.Contains(string(out), "chmod 700 "+workspace) || !strings.Contains(string(out), "Template in use: Header Band (default)") || !strings.Contains(string(out), "#make-your-documents-yours") {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
 	}
-	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "Harness command"} {
+	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "MCP server"} {
 		if !strings.Contains(string(out), "WARNING: "+check) && !strings.Contains(string(out), "OK: "+check) {
 			t.Errorf("doctor output missing %s result: %q", check, out)
 		}
@@ -293,12 +342,12 @@ func TestCLIInitCreatesPrivateWorkspaceAndLocalGitRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init failed: %s %v", out, err)
 	}
-	for _, text := range []string{workspace, "Harness", "create-profile", "private", "run `rolecall`"} {
+	for _, text := range []string{workspace, "create-profile", "private", "run `rolecall serve`", "rolecall mcp"} {
 		if !strings.Contains(strings.ToLower(string(out)), strings.ToLower(text)) {
 			t.Errorf("init output %q does not mention %q", out, text)
 		}
 	}
-	for _, path := range []string{"workspace.json", "profile/master-profile.md", "profile/phrasing-bank.md", "profile/projects.md", "profile/writing-preferences.md", "cv", "jobs"} {
+	for _, path := range []string{"workspace.json", "profile/master-profile.md", "profile/phrasing-bank.md", "profile/projects.md", "profile/writing-preferences.md", "cv", "jobs", ".gitignore"} {
 		if _, err := os.Stat(filepath.Join(workspace, path)); err != nil {
 			t.Errorf("missing %s: %v", path, err)
 		}
@@ -445,7 +494,7 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 	if err == nil {
 		t.Fatalf("doctor passed:\n%s", out)
 	}
-	for _, want := range []string{"PROBLEM: workspace.json sources 'jora': last_swept", "need"} {
+	for _, want := range []string{"PROBLEM: ", "workspace.json", "last_swept must be a YYYY-MM-DD date", "need"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out)
 		}
@@ -507,5 +556,37 @@ func TestCLIDoctorFixMakesTheWorkspacePrivate(t *testing.T) {
 	}
 	if out := run("doctor"); !strings.Contains(out, "Workspace permissions are private.") {
 		t.Errorf("doctor after --fix still warns:\n%s", out)
+	}
+}
+
+// doctor --fix adds the lock file and .previous/ to a Workspace .gitignore made before init
+// wrote them, keeps what the Owner wrote, and says so.
+func TestCLIDoctorFixIgnoresTheLockAndKeptCopies(t *testing.T) {
+	binary := buildRolecall(t)
+	workspace := filepath.Join(t.TempDir(), "ws")
+	home := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(binary, args...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	if out := run("init", workspace); !strings.Contains(out, workspace) {
+		t.Fatalf("init: %s", out)
+	}
+	path := filepath.Join(workspace, ".gitignore")
+	if err := os.WriteFile(path, []byte("*.swp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out := run("doctor", "--fix"); !strings.Contains(out, "FIXED: Added .rolecall-lock and .previous/ to the Workspace .gitignore.") {
+		t.Errorf("doctor --fix output:\n%s", out)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "*.swp\n.rolecall-lock\n.previous/\n" {
+		t.Errorf(".gitignore = %q, want the Owner's line kept and two added", got)
+	}
+	if out := run("doctor", "--fix"); strings.Contains(out, ".gitignore") {
+		t.Errorf("a second doctor --fix says it changed .gitignore:\n%s", out)
 	}
 }

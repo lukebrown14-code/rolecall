@@ -11,8 +11,9 @@ linters:
     - unused
   settings:
     forbidigo:
-      # ADR-0003: internal/process is the only process launch boundary. os/exec types
-      # and LookPath stay usable elsewhere; launching a process does not.
+      # ADR-0003: internal/process is the only process
+      # launch boundary. os/exec types and LookPath stay usable elsewhere; launching a
+      # process does not.
       analyze-types: true
       forbid:
         - pattern: '^exec\.(Command|CommandContext)$'
@@ -27,21 +28,17 @@ linters:
         - pattern: '^syscall\.(Exec|ForkExec|StartProcess)$'
           pkg: '^syscall$'
           msg: launch processes through internal/process (ADR-0003)
-        - pattern: '^tea\.ExecProcess$'
-          pkg: '^charm\.land/bubbletea/v2$'
-          msg: launch processes through internal/process (ADR-0003)
     dupl:
       threshold: 60
     goconst:
-      # Domain names (Status, table, Fit, meta.yml keys) must be constants. Bubble Tea
-      # key names, pop-up hint words and YAML booleans read better as literals.
+      # Domain names (Status, table, Fit, meta.yml keys) must be constants. UI labels and YAML booleans read better as literals.
       min-len: 3
       min-occurrences: 3
       ignore-string-values:
         - '^(esc|enter|tab|shift\+tab|up|down|left|right|ctrl\+c|cancel|true|false)$'
     staticcheck:
       # staticcheck's own defaults, minus ST1005: error messages begin with domain terms
-      # (Workspace, Track, Status) and are often sentences shown in the TUI, so they are
+      # (Workspace, Track, Status) and are often sentences shown in the app, so they are
       # capitalised by design and frozen with the rest of the Owner-visible text.
       checks:
         - all

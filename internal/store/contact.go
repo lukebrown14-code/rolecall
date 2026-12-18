@@ -19,20 +19,29 @@ var contactFields = []string{"Name", "Email", "Phone", "Location", "LinkedIn", "
 // outside the `## Contact` section is left as it was; a file with no Contact section
 // gets one after its title.
 func (s *Store) SetContact(fields map[string]string) error {
-	path := filepath.Join(s.root, "profile", "master-profile.md")
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	text := strings.ReplaceAll(string(b), "\r\n", "\n")
-	contact := parseContact(section(text, "Contact"))
-	for k, v := range fields {
-		contact[k] = strings.TrimSpace(v)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
-		return err
-	}
-	return atomicWrite(nil, path, []byte(replaceContact(text, contactSection(contact))), privateFileMode)
+	return s.exclusively(func(s *Store) error {
+		path := filepath.Join(s.root, "profile", "master-profile.md")
+		b, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		text := strings.ReplaceAll(string(b), "\r\n", "\n")
+		contact := parseContact(section(text, "Contact"))
+		for k, v := range fields {
+			contact[k] = strings.TrimSpace(v)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
+			return err
+		}
+		return atomicWrite(nil, path, []byte(replaceContact(text, contactSection(contact))), privateFileMode)
+	})
+}
+
+// ContactFields reads the `## Contact` table of master-profile.md text, and names the
+// required fields with no value, in Name, Email order.
+func ContactFields(profile string) (fields map[string]string, missing []string) {
+	fields = parseContact(section(profile, "Contact"))
+	return fields, missingContact(fields)
 }
 
 // contactSection is the `## Contact` heading and its table, ending in a newline.

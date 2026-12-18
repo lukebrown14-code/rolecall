@@ -54,7 +54,8 @@ func Check(root string, lookup VisibilityLookup) ([]string, error) {
 
 // Fix removes the group and other permission bits from every path Check would warn
 // about, as `chmod go-rwx` does, and returns how many it changed. The Owner's own bits
-// are kept. Hidden folders and symlinks are left alone, as Check leaves them.
+// are kept. Symlinks, and hidden folders other than .previous/, are left alone, as Check
+// leaves them.
 func Fix(root string) (int, error) {
 	fixed := 0
 	err := walkLoose(root, func(path string, mode os.FileMode, _ bool) error {
@@ -70,16 +71,20 @@ func Fix(root string) (int, error) {
 // othersBits are the group and other permission bits: none belong in a Workspace.
 const othersBits os.FileMode = 0o077
 
+// keptFolder holds the versions of the Owner's files that MCP writes replaced (SCHEMA.md),
+// as private as the files themselves.
+const keptFolder = ".previous"
+
 // walkLoose calls loose for each folder and regular file under root (root included)
-// whose permission has a group or other bit. Hidden folders are skipped: they are not
-// Workspace data. .git alone holds thousands of files whose modes git manages. Symlinks
+// whose permission has a group or other bit. Hidden folders but keptFolder are skipped: they
+// are not Workspace data. .git alone holds thousands of files whose modes git manages. Symlinks
 // and other special files are not followed or reported.
 func walkLoose(root string, loose func(path string, mode os.FileMode, isDir bool) error) error {
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if path != root && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") {
+		if path != root && entry.IsDir() && strings.HasPrefix(entry.Name(), ".") && entry.Name() != keptFolder {
 			return fs.SkipDir
 		}
 		info, err := entry.Info()

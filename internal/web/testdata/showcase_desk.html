@@ -1,0 +1,52 @@
+{{- /* Test-only: the secondary workspace with the parts for forms, reports and states. No route
+   serves it. */ -}}
+{{define "desk-actions"}}
+<button type="button" class="button-outline">Refresh</button>
+<button type="button" class="button-outline" hx-get="{{path "/dialog"}}" hx-target="#dialog-body">Open dialog</button>
+<button type="button" class="button-outline" hx-post="{{path "/feedback"}}" hx-swap="none">Show feedback</button>
+{{end}}
+{{define "desk-directory"}}<a href="#main" aria-current="page">Contact</a><a href="#main">Headlines</a><a href="#main">Experience</a>{{end}}
+{{define "desk-main"}}
+<div class="sub"><h2>Facts and fields</h2><button type="button" class="button-outline">Edit</button></div>
+<div class="fact"><strong>Name</strong><div>Ada Quill<small>From the Profile</small></div><button type="button" class="link">Edit</button></div>
+<div class="fact"><strong>Location</strong><div>Melbourne, VIC</div><span></span></div>
+<form class="stack">
+<div class="field-grid">{{range .Data.Fields}}{{template "field" .}}{{end}}</div>
+<div class="field-grid">{{range .Data.Selects}}{{template "select" .}}{{end}}</div>
+<fieldset><legend>Appointment</legend>
+<div class="cluster cluster-wrap"><label class="pick"><input type="radio" name="plan" checked>Keep</label><label class="pick"><input type="radio" name="plan">Clear</label></div>
+</fieldset>
+<label class="option"><span><input type="radio" name="status" checked>Withdrawn</span><span>→</span></label>
+<label class="option"><span><input type="radio" name="status">Rejected</span><span>→</span></label>
+<label class="pick"><input type="checkbox">Resume only</label>
+</form>
+<div class="sub"><h2>Buttons</h2></div>
+<div class="cluster cluster-wrap">
+<button type="button" class="button-primary">Primary</button>
+<button type="button" class="button-solid">Solid</button>
+<button type="button" class="button-outline">Outline</button>
+<button type="button">Quiet</button>
+<button type="button" class="link">Link</button>
+<a class="button button-outline" href="#main">Link as button</a>
+<button type="button" class="button-outline" disabled>Disabled</button>
+</div>
+<div class="sub"><h2>Meters and report</h2></div>
+<div class="stack">
+<div class="cluster cluster-wrap">{{range .Data.Meters}}{{template "meter" .}}{{end}}</div>
+<div>{{range .Data.Report}}{{template "report-row" .}}{{end}}</div>
+</div>
+<div class="sub"><h2>States</h2></div>
+{{template "state" .Data.Empty}}
+{{template "error-state" .Data.Error}}
+{{end}}
+{{define "desk-rail"}}
+<div class="rail-block"><h3>Profile files</h3><p>master-profile.md</p></div>
+<div class="rail-block"><h3>Undo</h3><p>The slot under More, filled:</p>{{template "undo-button" .Data.Undo}}</div>
+{{end}}
+{{define "dialog"}}
+<form>
+{{template "dialog-head" "Move Fern & Fig"}}
+{{range .Fields}}{{template "field" .}}{{end}}
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}

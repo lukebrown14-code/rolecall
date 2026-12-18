@@ -1,6 +1,7 @@
 """``meta.py create`` saves the ad with the folder, and a refusal writes nothing."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,9 @@ import pytest
 from conftest import ROOT, copy_fixture_workspace, run_script
 
 META = ROOT / "plugin" / "scripts" / "meta.py"
-SET_FIT = ROOT / "plugin" / "scripts" / "set-fit.py"
+sys.path.insert(0, str(META.parent))
+import metawrite  # noqa: E402
+
 AD = "We want an engineer to look after our services. " * 20
 ROLE = ("--track", "SWE", "--title", "Lighthouse Engineer", "--company", "Example Beacon")
 
@@ -105,18 +108,20 @@ def test_a_duplicate_is_refused_naming_its_folder_and_writes_nothing(tmp_path):
     assert tree(workspace) == before
 
 
-@pytest.mark.parametrize("jd", ["", " \n", None])
-def test_set_fit_refuses_a_folder_without_an_ad(tmp_path, jd):
+def test_a_failed_ad_write_leaves_no_folder(tmp_path, monkeypatch):
     workspace = copy_fixture_workspace(tmp_path)
-    folder = Path(create(workspace).stdout.strip())
-    if jd is None:
-        (folder / "jd.md").unlink()
-    else:
-        (folder / "jd.md").write_text(jd)
-    before = (folder / "meta.yml").read_bytes()
+    before = tree(workspace)
+    write = metawrite.atomic_write
 
-    result = run_script(workspace, SET_FIT, "--folder", str(folder), "--fit", "Good")
+    def fail_on_jd(path, data, mode):
+        if Path(path).name == "jd.md":
+            raise OSError("no space left for jd.md")
+        write(path, data, mode)
 
-    assert result.returncode == 1
-    assert "jd.md" in result.stderr
-    assert (folder / "meta.yml").read_bytes() == before
+    monkeypatch.setattr(metawrite, "atomic_write", fail_on_jd)
+    fields = {"title": "Lighthouse Engineer", "company": "Example Beacon", "track": "SWE"}
+
+    with pytest.raises(OSError, match="jd.md"):
+        metawrite.create(workspace, fields, jd_text=AD)
+
+    assert tree(workspace) == before

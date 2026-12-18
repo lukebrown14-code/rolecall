@@ -1,0 +1,697 @@
+package web
+
+import (
+	"errors"
+	"html/template"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	core "github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/schedule"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// The Application detail inside the record pane (templates/detail.html): the header's
+// facts, the reading tabs, the side rail's sent copies, files and people, and the dialogs
+// they open. The open tab is in the address, beside the chosen Application.
+
+// paramTab is the address parameter of the open reading tab; the first tab has no value.
+const paramTab = "tab"
+
+// The reading tabs, in the design's order.
+const (
+	tabOverview = "overview"
+	tabJD       = "jd"
+	tabFit      = "fit"
+	tabGaps     = "gaps"
+	tabNotes    = "notes"
+	tabActivity = "activity"
+)
+
+var readingTabs = []struct{ id, label string }{
+	{tabOverview, "Overview"}, {tabJD, "JD"}, {tabFit, "Fit"},
+	{tabGaps, "Gaps"}, {tabNotes, "Notes"}, {tabActivity, "Activity"},
+}
+
+// The Markdown files of an Application a screen reads, as the side rail lists them.
+const (
+	fileJD     = "jd.md"
+	fileFit    = "fit.md"
+	fileGaps   = "gaps.md"
+	fileResume = "resume.md"
+	fileLetter = "cover-letter.md"
+	fileNotes  = "notes.md"
+)
+
+var markdownFiles = []string{fileJD, fileFit, fileGaps, fileResume, fileLetter, fileNotes, "prep.md", "follow-up.md", "answers.md"}
+
+const (
+	noJD        = "No job description recorded."
+	noReasoning = "No reasoning recorded."
+	// recentEvents is how many of the history the Overview shows.
+	recentEvents = 3
+	// gone answers a request for an Application or a file that is not there any more.
+	gone = "That is not there any more. Reload the page."
+)
+
+// readTab is the tab an address names, or "" for the first and for one there is none of.
+func readTab(value string) string {
+	for _, t := range readingTabs[1:] {
+		if t.id == value {
+			return value
+		}
+	}
+	return ""
+}
+
+// document is one file as a reading tab shows it: its HTML, or a line saying why not.
+type document struct {
+	HTML  template.HTML
+	Empty string
+}
+
+// detailView is what templates/detail.html draws beside recordView.
+type detailView struct {
+	Facts  string // the header's line of terms and pay
+	Ad     string // opens the ad's facts
+	Agenda string // opens the day of the record's main date, "" when there is none
+	Tabs   tabStrip
+	To     map[string]string // each tab's address, by its id
+
+	// Overview: a role not yet sent shows what it is and how it fits; a sent one what to
+	// do and what happened.
+	Sent    bool
+	Summary string
+	Excerpt document
+	FitHead string
+	Fit     document
+	Gap     document
+	Recent  []string
+	Latest  *noteView
+
+	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
+	Doc     document
+	History []string
+	AddNote string // opens the Add note dialog
+	// Open is the "Open in editor" button for the open tab's file, nil for a tab that
+	// shows no Markdown file (Overview, Activity).
+	Open *editorButton
+
+	// Primary is the one filled button the design puts under the record's main date, for the
+	// Status it is in; nil where the Status has none that needs no AI client.
+	Primary *railPrimary
+
+	Submitted *submittedView
+	Files     filesView
+	People    []personView
+}
+
+// railPrimary is the rail's primary action. It goes to a reading tab (Tab) or opens a dialog
+// (Dialog); the template draws whichever is set.
+type railPrimary struct {
+	ID, Label   string
+	Tab, Dialog string
+}
+
+// primaryOf is the design's primary action for r (design/approved: primaryAction), as far as
+// the Desktop app can take it. A Draft's "I've applied" sits with its files and a due
+// follow-up's button with the timing (move-dialog.html), so neither is here. "Prepare for
+// interview" is left out: what it shows is written by the AI client, not by Rolecall.
+func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpDue bool) *railPrimary {
+	switch r.Status {
+	case store.StatusLead:
+		if d.Tabs.Current == tabJD || d.Tabs.Current == tabFit {
+			return &railPrimary{ID: "record-start-draft", Label: "Start draft →", Dialog: a.dialogHref("/move", id, fieldTo, store.StatusDraft)}
+		}
+		return &railPrimary{ID: "record-review", Label: "Review opportunity →", Tab: d.To[tabJD]}
+	case store.StatusApplied, store.StatusOffer:
+		if followUpDue {
+			return nil
+		}
+		label := "Add next step"
+		if r.NextStep != nil && r.NextStep.At != "" {
+			label = "Edit next step"
+		}
+		return &railPrimary{ID: "record-next-step", Label: label, Dialog: a.dialogHref(editPath, id, paramFocus, string(core.KeyNextAt))}
+	case store.StatusRejected, store.StatusWithdrawn:
+		return &railPrimary{ID: "record-change-status", Label: "Change status", Dialog: a.dialogHref("/move", id)}
+	case store.StatusDismissed:
+		return &railPrimary{ID: "record-restore", Label: "Restore lead", Dialog: a.dialogHref("/move", id)}
+	}
+	return nil
+}
+
+// gotoLink is a link from one reading tab to another.
+type gotoLink struct{ Tab, Label, Href string }
+
+// Goto is the link to a tab, under a label.
+func (d *detailView) Goto(tab, label string) gotoLink { return gotoLink{tab, label, d.To[tab]} }
+
+// noteView is one note as it is shown.
+type noteView struct {
+	Heading string
+	Body    template.HTML
+}
+
+// personView is one Person of the Application. Href is how to reach them, when that is a
+// link.
+type personView struct{ Name, Detail, Reach, Href string }
+
+// dialogHref is the address of a dialog or an action about one Application.
+func (a *app) dialogHref(path, id string, more ...string) string {
+	q := url.Values{paramApp: {id}}
+	for i := 0; i+1 < len(more); i += 2 {
+		q.Set(more[i], more[i+1])
+	}
+	return a.path(path) + "?" + q.Encode()
+}
+
+// chosen is the Application an address names, read now, or false for one that is not
+// there, cannot be read or leads outside jobs/. The id is hostile.
+func (a *app) chosen(id string) (store.Application, bool) {
+	folder := a.folderOf(id)
+	if folder == "" || !store.MetaInJobs(a.workspace.Root(), folder) {
+		return store.Application{}, false
+	}
+	r := a.workspace.ScanFolder(folder)
+	if r == nil || r.Malformed != nil {
+		return store.Application{}, false
+	}
+	return *r, true
+}
+
+// detail is the record pane's content for r, on the screen and state that show it.
+func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec *listSpec, state listState) *detailView {
+	if r.Malformed != nil {
+		return nil
+	}
+	id := a.id(r.Folder)
+	d := &detailView{Facts: adLine(r, ws), Ad: a.dialogHref("/record/ad", id), To: map[string]string{},
+		AddNote: a.dialogHref("/record/note", id), People: peopleOf(r)}
+	if day := timingOf(r, env).Day; day != "" {
+		d.Agenda = a.dialogHref("/record/agenda", id, "day", day)
+	}
+
+	notes, notesProblem := a.readingText(r.Folder, fileNotes)
+	written := notesIn(notes)
+	shown := tabOverview
+	d.Tabs = tabStrip{Label: "Application sections", Target: "#record-body"}
+	for _, t := range readingTabs {
+		// Gaps appears only once it is written, but an address that asks for it is still
+		// answered below, by name, rather than falling back to Overview without a word (D21).
+		if t.id == tabGaps && !r.GapsHasText && state.tab != tabGaps {
+			continue
+		}
+		there := state
+		there.app, there.auto, there.tab = id, false, readTab(t.id)
+		tab := readingTab{ID: t.id, Label: t.label, Href: a.address(spec.screen, there)}
+		if t.id == tabNotes {
+			tab.Count = len(written)
+		}
+		if state.tab == t.id {
+			shown = t.id
+		}
+		d.To[t.id] = tab.Href
+		d.Tabs.Tabs = append(d.Tabs.Tabs, tab)
+	}
+	d.Tabs.Current = shown
+	if name, ok := editorTabFiles[shown]; ok {
+		d.Open = a.openButton(id, editKindPage, name, "", 0)
+	}
+
+	history := historyOf(r, env)
+	switch shown {
+	case tabOverview:
+		a.overview(d, r, env, history)
+		if len(written) > 0 {
+			last := written[len(written)-1] // a note is added at the end
+			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
+		}
+	case tabJD:
+		d.Doc = a.tabFile(r.Folder, fileJD)
+	case tabFit:
+		d.FitHead = fitHeading(r.Fit)
+		d.Doc = a.tabFile(r.Folder, fileFit)
+		d.Gap = a.gap(r)
+	case tabGaps:
+		d.Doc = a.tabFile(r.Folder, fileGaps)
+	case tabNotes:
+		switch {
+		case notesProblem != "":
+			d.Doc = document{Empty: notesProblem}
+		default:
+			d.Doc = a.tabFile(r.Folder, fileNotes)
+		}
+	case tabActivity:
+		d.History = history
+	}
+
+	d.Primary = a.primaryOf(r, d, id, timingOf(r, env).Heading == followUpDue)
+
+	sent := a.sentCopy(r)
+	d.Submitted = a.submitted(r, id, sent, env)
+	d.Files = a.files(r, id, sent)
+	return d
+}
+
+// overview fills the first tab.
+func (a *app) overview(d *detailView, r store.Application, env core.Env, history []string) {
+	d.Sent = !r.Unsent() && r.Status != store.StatusDismissed
+	if d.Sent {
+		d.Summary = summaryOf(r, env)
+		d.Recent = history[:min(len(history), recentEvents)]
+		return
+	}
+	d.Excerpt = excerpt(a.readingText(r.Folder, fileJD))
+	if d.Excerpt.HTML == "" && d.Excerpt.Empty == "" {
+		d.Excerpt.Empty = noJD
+	}
+	d.FitHead = fitHeading(r.Fit)
+	d.Fit = excerpt(a.readingText(r.Folder, fileFit))
+	if d.Fit.HTML == "" && d.Fit.Empty == "" {
+		d.Fit.Empty = noReasoning
+	}
+	d.Gap = a.gap(r)
+}
+
+// gap is the start of gaps.md, led by the word, or nothing when there is none.
+func (a *app) gap(r store.Application) document {
+	if !r.GapsHasText {
+		return document{}
+	}
+	text, problem := a.readingText(r.Folder, fileGaps)
+	if problem != "" {
+		return document{Empty: problem}
+	}
+	block := firstParagraph(text)
+	if isParagraph(block) {
+		block = append([]byte("**Gap** · "), block...)
+	} else {
+		block = append([]byte("**Gap**\n\n"), block...)
+	}
+	return document{HTML: prose(block)}
+}
+
+// readingText is a file's text, and a line to show instead when there is a file that
+// cannot be shown. A missing one is no text and no line.
+func (a *app) readingText(folder, name string) (text []byte, problem string) {
+	text, err := a.workspace.ReadText(folder, name)
+	switch {
+	case err == nil:
+		return text, ""
+	case errors.Is(err, os.ErrNotExist):
+		return nil, ""
+	case errors.Is(err, store.ErrTextTooLarge):
+		return nil, name + " is too large to show here."
+	}
+	return nil, name + " can’t be read. A link is not followed."
+}
+
+// document is a whole file for a tab, or empty's words when it has none.
+func (a *app) document(folder, name, empty string) document {
+	text, problem := a.readingText(folder, name)
+	switch {
+	case problem != "":
+		return document{Empty: problem}
+	case strings.TrimSpace(string(text)) == "":
+		return document{Empty: empty}
+	}
+	return document{HTML: prose(text)}
+}
+
+// tabFile is a reading tab's own file: its HTML, or the words for one that is gone or
+// empty. A reader names its file, so a tab whose file is not there says so rather than
+// falling back to another tab without a word (D21).
+func (a *app) tabFile(folder, name string) document {
+	text, problem := a.readingText(folder, name)
+	switch {
+	case problem != "":
+		return document{Empty: problem}
+	case strings.TrimSpace(string(text)) == "":
+		return document{Empty: name + " is gone"}
+	}
+	return document{HTML: prose(text)}
+}
+
+// excerpt is the first paragraph of what readingText gave.
+func excerpt(text []byte, problem string) document {
+	if problem != "" {
+		return document{Empty: problem}
+	}
+	block := firstParagraph(text)
+	if len(block) == 0 {
+		return document{}
+	}
+	return document{HTML: prose(block)}
+}
+
+func fitHeading(f string) string {
+	if f == "" {
+		return "Awaiting assessment"
+	}
+	return f + " fit"
+}
+
+// adLine is what the header says of the ad beside its link.
+func adLine(r store.Application, ws workspaceFacts) string {
+	pay, _ := core.PayText(r.AdFacts, ws.payFX)
+	recruiter := ""
+	if r.Recruiter != "" {
+		recruiter = "via " + r.Recruiter
+	}
+	return join([]string{core.TermText(r.AdFacts), pay, recruiter})
+}
+
+// adWord words an ad-fact value the meta.yml reader keeps as one token: "not-offered" as
+// "Not offered". The reference shows each value in words, not its stored spelling.
+func adWord(value string) string {
+	words := strings.NewReplacer("-", " ", "_", " ").Replace(value)
+	if words == "" {
+		return ""
+	}
+	return strings.ToUpper(words[:1]) + words[1:]
+}
+
+// summaryOf is what a sent Application asks of the Owner now.
+func summaryOf(r store.Application, env core.Env) string {
+	step := upcomingStep(r, env)
+	switch {
+	case schedule.FollowUpDue(r, env.Now, env.FollowUpDays):
+		who := "the hiring team"
+		if len(r.Contacts) > 0 && r.Contacts[0].Name != "" {
+			who = r.Contacts[0].Name
+		}
+		return "Follow up with " + who + ". Record the follow-up after you’ve made contact."
+	case core.CarriesCloseReason(r.Status) && step == nil:
+		return "Closed · " + closeReason(r)
+	case step == nil:
+		return "No next step booked."
+	}
+	return join([]string{stepName(r.Status), day(step.Day(), env.Now), step.Time(), step.What})
+}
+
+func closeReason(r store.Application) string {
+	if label := core.CloseReasonLabel(r.CloseReason); label != "" {
+		return label
+	}
+	return "No reason recorded"
+}
+
+// historyOf is the timeline, newest first: each Status of status_log, undone moves taken
+// out, and the last follow-up the Owner recorded. When the stops span years every one
+// carries its year, so two stops on the same day of different years never read alike (D3).
+func historyOf(r store.Application, env core.Env) []string {
+	type event struct{ on, line string }
+	log := schedule.EffectiveLog(r)
+	years := spansYears(log, env.Now)
+	date := func(at string) string {
+		if years {
+			if t, ok := store.LocalDay(at, env.Now.Location()); ok {
+				return t.Format(fullDate)
+			}
+		}
+		return day(at, env.Now)
+	}
+	events := make([]event, 0, len(log)+1)
+	for i, e := range log {
+		at := date(e.At)
+		if e.Approx {
+			at = "About " + at
+		}
+		reason := ""
+		if i == len(log)-1 && core.CarriesCloseReason(e.Status) && r.CloseReason != "" {
+			reason = closeReason(r)
+		}
+		events = append(events, event{e.At, join([]string{at, e.Status, reason})})
+	}
+	if r.FollowedUp != "" {
+		events = append(events, event{r.FollowedUp, join([]string{date(r.FollowedUp), "Followed up"})})
+	}
+	// By day, so a follow-up sits among the moves; on one day the log's order stands.
+	dayOf := func(at string) string { return at[:min(len(at), len(time.DateOnly))] }
+	slices.SortStableFunc(events, func(a, b event) int { return strings.Compare(dayOf(a.on), dayOf(b.on)) })
+	lines := make([]string, 0, len(events))
+	for _, e := range slices.Backward(events) {
+		lines = append(lines, e.line)
+	}
+	return lines
+}
+
+// fullDate is a date in full as the timeline words it: "25 Sep 2026".
+const fullDate = "2 Jan 2006"
+
+// spansYears reports whether a Status log has an entry outside this year, so its timeline
+// gives every stop its year.
+func spansYears(log []store.StatusEntry, now time.Time) bool {
+	return slices.ContainsFunc(log, func(e store.StatusEntry) bool {
+		t, ok := store.LocalDay(e.At, now.Location())
+		return ok && t.Year() != now.Year()
+	})
+}
+
+func peopleOf(r store.Application) []personView {
+	var out []personView
+	for _, c := range r.Contacts {
+		p := personView{Name: c.Name, Detail: c.Role, Reach: c.Reach()}
+		if p.Name == "" {
+			p.Name = c.Role
+			p.Detail = ""
+		}
+		switch {
+		case c.Email != "" && !strings.ContainsAny(c.Email, "?&# "):
+			p.Href = "mailto:" + c.Email
+		case c.Email == "":
+			p.Href = webAddress(c.URL)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// detailRoutes registers what the record pane opens, with the templates the list screens
+// draw with.
+func (a *app) detailRoutes(r router, t *template.Template) {
+	r.get("/record/ad", a.adDialog(t))
+	r.get("/record/agenda", a.agendaDialog(t))
+	r.get("/record/note", a.noteDialog(t))
+	r.post("/record/note", a.addNote(t))
+	a.fileRoutes(r, t)
+}
+
+// adRow is one fact of the ad.
+type adRow struct{ Label, Value, Warn string }
+
+type adDialogView struct {
+	Title       string
+	Facts       []adRow
+	URL, Text   string // Text is the address as written, when it is not one to open
+	Aggregator  string
+	Description document
+}
+
+// adDialog is what the ad says: GET /record/ad?app=.
+func (a *app) adDialog(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		r, ok := a.chosen(q.URL.Query().Get(paramApp))
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		env, ws := a.env()
+		or := func(value, unknown string) string {
+			if value == "" {
+				return unknown
+			}
+			return value
+		}
+		pay, warn := core.PayText(r.AdFacts, ws.payFX)
+		posted := r.Posted
+		if posted != "" {
+			posted = day(posted, env.Now)
+		}
+		closes := ""
+		switch {
+		case r.Closes != "":
+			closes = day(r.Closes, env.Now)
+		case r.ClosesUnclear:
+			closes = "Date unclear"
+		}
+		v := adDialogView{Title: r.CompanyLabel() + " · Job ad", Facts: []adRow{
+			{Label: "Employer", Value: or(r.Company, "Unknown")},
+			{Label: "Recruiter", Value: or(r.Recruiter, "Not recorded")},
+			{Label: "Source", Value: or(r.Source, "Unknown")},
+			{Label: "Terms", Value: or(core.TermText(r.AdFacts), "Unknown")},
+			{Label: "Salary", Value: or(pay, "Not listed"), Warn: warn},
+			{Label: "Sponsorship", Value: or(adWord(r.Sponsorship), "Unknown")},
+			{Label: "Posted", Value: or(join([]string{posted, r.PostedLabel}), "Unknown")},
+			{Label: "Closes", Value: or(closes, "Unknown")},
+		}, URL: webAddress(r.URL), Text: r.URL, Aggregator: webAddress(r.AggregatorURL)}
+		more := func(label, value string) {
+			if value != "" {
+				v.Facts = append(v.Facts, adRow{Label: label, Value: value})
+			}
+		}
+		if r.Applicants != nil {
+			more("Applicants", strconv.Itoa(*r.Applicants))
+		}
+		checked := ""
+		if r.ListingChecked != "" {
+			checked = "checked " + day(r.ListingChecked, env.Now)
+		}
+		more("Listing", join([]string{adWord(r.Listing), checked}))
+		if r.JDCompleteness == store.JDBlurb {
+			more("Ad text", core.AdBadgeBlurbText)
+		} else {
+			more("Ad text", adWord(r.JDCompleteness))
+		}
+		query := ""
+		if r.SearchQuery != "" {
+			query = strconv.Quote(r.SearchQuery)
+		}
+		more("Added by", join([]string{adWord(r.AddedBy), query}))
+		if r.Filtered() {
+			more("Filtered", join([]string{core.FilterReasonLabel(r.FilterReason), r.FilterNote}))
+		}
+		v.Description = a.document(r.Folder, fileJD, noJD)
+		draw(w, t, "record-ad", v)
+	}
+}
+
+type agendaRow struct {
+	Company, Title, When, About, Href string
+	Current                           bool
+}
+
+type agendaView struct {
+	Title, Caption string
+	Rows           []agendaRow
+}
+
+// agendaDialog is everything dated on one day: GET /record/agenda?day=&app=.
+func (a *app) agendaDialog(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		on, err := time.Parse(time.DateOnly, q.URL.Query().Get("day"))
+		if err != nil {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		apps, err := a.applications(false)
+		if err != nil {
+			http.Error(w, "rolecall cannot read the jobs folder in this Workspace.", http.StatusInternalServerError)
+			return
+		}
+		env, _ := a.env()
+		v := agendaView{Title: on.Format("Monday, 2 January"), Caption: "All Tracks · " + strconv.Itoa(on.Year())}
+		current := q.URL.Query().Get(paramApp)
+		screens := map[core.Screen]screen{core.Leads: leadsScreen, core.Drafts: draftsScreen, core.Pipeline: pipelineScreen}
+		for _, item := range core.AgendaOn(apps, env, on.Format(time.DateOnly)) {
+			r, id := item.App, a.id(item.App.Folder)
+			when := "Ad expires"
+			switch {
+			case item.Step != nil:
+				when = join([]string{item.Step.Time(), item.Step.What})
+				if when == "" {
+					when = stepName(r.Status)
+				}
+			case item.Closes:
+				when = "Closes"
+			}
+			where, _ := core.Location(r)
+			v.Rows = append(v.Rows, agendaRow{Company: r.CompanyLabel(), Title: r.Title, When: when,
+				About: join([]string{r.Status, core.TrackLabel(r.Track)}), Current: id == current,
+				Href: a.address(screens[where], listState{app: id})})
+		}
+		draw(w, t, "record-agenda", v)
+	}
+}
+
+type noteDialogView struct {
+	Action, Label, Was, Value string
+	Invalid                   bool
+	Actions                   dialogActions
+}
+
+const noteCommit = "Save note"
+
+// noteDialog is the form that adds a note: GET /record/note?app=.
+func (a *app) noteDialog(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		r, ok := a.chosen(q.URL.Query().Get(paramApp))
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		notes, err := a.workspace.ReadNotes(r.Folder)
+		if err != nil {
+			http.Error(w, "notes.md can’t be read. A link is not followed.", http.StatusConflict)
+			return
+		}
+		draw(w, t, "record-note", noteDialogView{Action: a.dialogHref("/record/note", a.id(r.Folder)),
+			Label: r.CompanyLabel(), Was: notes.Revision(), Actions: dialogActions{Commit: noteCommit}})
+	}
+}
+
+// addNote is POST /record/note?app=. A refusal draws the form again with what was typed.
+func (a *app) addNote(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		r, ok := a.chosen(q.URL.Query().Get(paramApp))
+		if !ok {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		if err := q.ParseForm(); err != nil {
+			http.Error(w, "That note is too long to save.", http.StatusRequestEntityTooLarge)
+			return
+		}
+		id := a.id(r.Folder)
+		v := noteDialogView{Action: a.dialogHref("/record/note", id), Label: r.CompanyLabel(),
+			Was: q.PostForm.Get("was"), Value: q.PostForm.Get("note"), Actions: dialogActions{Commit: noteCommit}}
+		if strings.TrimSpace(v.Value) == "" {
+			v.Invalid, v.Actions.Error = true, "Write a note before saving."
+			draw(w, t, "record-note", v)
+			return
+		}
+		env, _ := a.env()
+		folder := r.Folder
+		var before store.Notes
+		var wrote string
+		var err error
+		// The write and its Undo are recorded together, as a move's are (undo.go): another
+		// tab's change in between must not leave the button naming the wrong one.
+		undo := a.undoLog.change(func() (string, undoFunc) {
+			before, wrote, err = a.workspace.AddNote(folder, env.Now.Format("2 Jan 2006"), v.Value, v.Was)
+			if err != nil {
+				return "", nil
+			}
+			return name(id, r) + " · Note added", func() (string, error) {
+				if err := a.workspace.PutNotesBack(folder, before, wrote); err != nil {
+					return "", err
+				}
+				a.changedNow(id)
+				return "", nil
+			}
+		})
+		if err != nil {
+			v.Actions.Error = "notes.md could not be saved. Your note is kept here."
+			if errors.Is(err, store.ErrNotesChanged) {
+				if now, err := a.workspace.ReadNotes(r.Folder); err == nil {
+					v.Was = now.Revision()
+					v.Actions.Error = "notes.md changed since you opened this. Save again to add your note above the newer text."
+				}
+			}
+			draw(w, t, "record-note", v)
+			return
+		}
+		a.changedNow(id)
+		draw(w, t, "feedback", feedback{Message: "Note saved", Undo: undo})
+	}
+}
+
+// changedNow tells every open page that an Application was just written, without waiting
+// for the watcher.
+func (a *app) changedNow(id string) { a.hub.broadcast(changed([]string{id})) }

@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rolecall · C2</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#191c21;--paper:#fffef8;--index:#f3f2eb;--line:#cfcec5;--gray:#5f6263;--acid:#ffdd42;--blue:#2247cf;--hover:#e6e8f6;--red:#aa2911;--serif:"Liberation Serif",Georgia,serif;--mono:"Liberation Mono",monospace;--pad:clamp(22px,3vw,56px)}
+.dark{--ink:#efece4;--paper:#222527;--index:#191c1e;--line:#46494b;--gray:#b9bab6;--blue:#9eb5ff;--hover:#303c50;--red:#ffa58e;color-scheme:dark}
+.large{font-size:120%}
+body{margin:0;color:var(--ink);background:var(--paper);font: .94rem/1.35 "Liberation Sans",Arial,sans-serif}
+button,input,textarea,select{color:inherit;font:inherit;background:none;border:0;border-radius:0;padding:0}
+button,select,summary{cursor:pointer}
+button{display:inline-flex;gap:.52em;align-items:center;justify-content:center;font-weight:600;min-height:2.2em;padding:0 .55em}
+button:hover,select:hover,summary:hover{background:var(--hover)}
+button:active{translate:0 1px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:-2px}
+button:disabled{cursor:default;opacity:.52;translate:none}
+svg{width:1.28em;height:1.28em;flex:none}
+h1,h2,h3,p{margin:0}
+h1{font:normal 3.3rem/.98 var(--serif);letter-spacing:-.047em;overflow-wrap:anywhere}
+h2{font:normal 1.62rem/1.16 var(--serif);letter-spacing:-.035em}
+h3{font-size:1.07rem;letter-spacing:-.02em}
+small,.muted{color:var(--gray)}
+small,.small,summary{font-size:.855rem}
+sup,.mono,kbd{font: .8rem var(--mono);font-variant-numeric:tabular-nums}
+.caps{font:bold .76rem var(--mono);letter-spacing:.07em;text-transform:uppercase}
+kbd{border:1px solid var(--gray);padding:1px 5px}
+.accent{color:var(--blue)}
+.error{color:var(--red)}
+.solid,.primary,.outline{padding:.5em .95em;min-height:2.55em}
+.solid{background:var(--ink);color:var(--paper)}
+.primary{background:var(--blue);color:var(--paper)}
+.outline{border:1px solid var(--gray)}
+.solid:hover,.primary:hover,.outline:hover{background:var(--acid);color:#15181e}
+.link{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--gray);padding:0 .1em;font-weight:500}
+.flex,.space,header,nav,footer{display:flex;align-items:center;gap:.75em}
+.space{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.stack{display:grid;gap:1.15rem}
+.search{gap:8px;border-bottom:1px solid var(--gray);height:2.55em}
+.search input{width:10px;flex:1;min-width:0}
+.search:focus-within{border-color:var(--blue)}
+.search input::placeholder{color:var(--gray)}
+#sel select{font-size:.875rem;font-weight:bold;max-width:38%;padding:5px 0}
+.meter{display:flex;gap:2px;align-items:center}
+.meter i{display:block;width:10px;height:13px;border:1px solid var(--gray);transform:skew(-14deg)}
+.meter i:nth-child(3){margin-left:3px}
+.meter .filled{background:currentColor;border-color:currentColor}
+.meter b{margin-left:10px;min-width:3ch;font-weight:400}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:var(--blue)}
+.actions{justify-content:end}
+.tabs{gap:clamp(8px,1.4vw,27px);flex-wrap:wrap;border-top:2px solid;border-bottom:1px solid var(--line);margin-bottom:1.75rem}
+.tabs button{padding:0;min-height:3.2rem;font-weight:500;position:relative}
+.tabs [aria-pressed=true]{font-weight:bold}
+.tabs [aria-pressed=true]:after{content:"";position:absolute;width:100%;bottom:-1px;border-bottom:3px solid}
+section{min-width:0;overflow-wrap:anywhere}
+.copy{font:1.225rem/1.47 var(--serif);max-width:61ch;white-space:pre-line;overflow-wrap:anywhere}
+.copy p+p{margin-top:.75em}
+.sub{display:flex;align-items:center;gap:1em;margin:1.8rem 0 .75rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.sub h2{font-style:italic}
+.note{font:italic 1.18rem/1.42 var(--serif);white-space:pre-line;margin-top:.35rem;overflow-wrap:anywhere}
+.rubric{display:flex;align-items:center;gap:.55em;margin:1rem 0 .4rem}
+.rail>div{border-top:2px solid;padding-top:.9rem;margin-bottom:2rem}
+.rail h3{font-size:1.1rem}
+.week{display:grid;grid-template-columns:repeat(7,1fr);margin:1rem 0;align-items:center;justify-items:center;gap:6px 0}
+.week b{display:grid;place-items:center;width:2.22em;height:2.22em;font:bold .875rem var(--mono);border-radius:50%}
+.today{border:1px solid var(--ink)}
+.doc{width:100%;text-align:left;justify-content:start;padding:.85rem 0;border-bottom:1px solid var(--line);gap:.75rem}
+.doc svg{width:1.75rem;height:2.1rem}
+.doc small{display:block;font-weight:400;margin-top:.25em}
+.wide{width:100%}
+.rail .primary{margin-top:1rem}
+summary{padding:.75rem 0}
+footer{height:2.7rem;border-top:1px solid var(--line);font-size:.82rem;padding:0 2vw;gap:1.7vw;color:var(--gray)}
+footer button{font-weight:400;padding:0}
+#toast{position:fixed;bottom:3.5rem;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:.65em 1em;z-index:1}
+#toast:empty{display:none}
+#toast button{margin-left:1rem;color:var(--ink);background:var(--paper)}
+dialog{padding:0;width:38rem;max-width:95vw;max-height:92dvh;color:inherit;background:var(--paper);border:1px solid var(--ink)}
+dialog::backdrop{background:#10131962}
+dialog>div,dialog form{padding:1.6rem 2rem 2rem}
+dialog h2{font-size:2rem}
+dialog .head{border-bottom:1px solid;padding-bottom:.95rem;margin-bottom:1.35rem}
+label{display:grid;gap:.38rem;font-size:.87rem;font-weight:600;min-width:0}
+label input:not([type=radio],[type=checkbox]),textarea,label select{font:normal 1rem/1.4 "Liberation Sans",sans-serif;padding:.53rem .65rem;border:1px solid var(--gray);width:100%;min-width:0;background:var(--paper)}
+textarea{resize:vertical}
+label:has([type=checkbox]){display:flex;align-items:center}
+input[type=radio],input[type=checkbox]{width:1rem;padding:0}
+.fieldset{display:grid;grid-template-columns:1fr 1fr;gap:1.15rem}
+.end{display:flex;justify-content:end;align-items:center;gap:1rem;margin-top:1.45rem}
+.option{width:100%;border-bottom:1px solid var(--line);justify-content:space-between;padding:.82rem .5rem}
+.option:has(input:checked){color:#17191a;background:var(--acid)}
+.option input{accent-color:#17191a;margin-right:.8rem}
+details{margin-top:.3rem}
+.warning{border-left:4px solid var(--acid);padding-left:.8rem;margin-top:.85rem}
+.funnel{display:grid;grid-template-columns:9rem 1fr 3rem;gap:1.15rem 1rem;align-items:center;margin-top:1.5rem}
+.stripe{display:flex;gap:4px;height:2.3rem}
+.stripe i{flex:1;transform:skew(-14deg);background:var(--blue)}
+.stripe .off{background:var(--index);border:1px solid var(--line)}
+.page{max-width:62rem}
+.page>h1{margin-bottom:1.6rem}
+.rail h2{margin-top:.4rem}
+.rail .week{margin-bottom:.3rem}
+.rail>div{margin-bottom:1.55rem}
+.rail details:not([open]) summary{padding-bottom:0}
+.rail h2 small{font: .85rem "Liberation Sans",sans-serif;letter-spacing:0;margin-left:.4rem}
+.rail h2{overflow-wrap:anywhere}
+:focus-visible:is(.primary,.solid){outline-color:var(--paper);outline-offset:-5px}
+:root{--paper:#fff8e5;--ink:#191d41;--index:#eee4c9;--blue:#2544bb;--gray:#615d5b;--line:#ccc4ac;--acid:#ffcf57;--red:#b82e14;--desk:#243f8c;--rim:#fff2cc;--g:2.5vw;--gutter:2vw;--pad:clamp(20px,2.1vw,50px)}
+:root.dark{--paper:#272943;--ink:#fff5dc;--index:#141836;--blue:#9cb7ff;--gray:#d2cabc;--desk:#0e112a;--line:#585a70;--red:#ff9477;--hover:#3c4064}
+.dark .thumbnail .picture,.dark .cover{filter:saturate(.8) brightness(.89)}
+html{background:var(--desk)}
+body{display:flex;flex-direction:column;background:transparent;height:100dvh}
+body:after{position:fixed;content:'';inset:0;background:var(--grain);pointer-events:none;opacity:.042;mix-blend-mode:multiply;z-index:9}
+header,footer,#filters{color:var(--rim);--gray:#c6d3ff;--hover:#ffffff22;--blue:#ffdc70}
+header{margin:0 var(--g);gap:2vw;min-height:4.55rem;white-space:nowrap;overflow:auto}
+header time{margin-left:auto}
+.brand{display:flex;align-items:center;font:bold italic 2.22rem var(--serif);letter-spacing:-.06em;gap:9px}
+.brand svg{width:1.33em;height:1em;color:var(--acid)}
+header nav{gap:.5vw;padding-left:1vw}
+header nav button{font-size:1.06rem;font-weight:500}
+header [aria-pressed=true]{border-bottom:2px solid}
+header button:hover,footer button:hover,[aria-pressed=true]{color:var(--blue)}
+sup{font-size:.75rem;margin:-.6em 0 0 .08em}
+main{display:flex;flex:1;min-height:0;flex-direction:column-reverse;margin:0 var(--g)}
+article{flex:1;min-height:0;background:var(--paper);overflow:auto;box-shadow:0 4px 0 #c1b99e,0 7px 0 #161839,0 14px 21px #09163c59;border:9px solid var(--paper);position:relative}
+article:focus-visible{outline:none}
+.spread{min-height:100%;display:grid;grid-template-columns:32% 1fr clamp(16.5rem,22vw,24rem);align-items:stretch;gap:var(--pad)}
+.cover{display:flex;flex-direction:column;text-align:center;position:relative;min-height:100%;background:var(--base);color:var(--base);isolation:isolate}
+.sky{background:var(--sky);padding:1.48rem .9rem 1rem;flex:1}
+.sky .caps{display:flex;justify-content:center;align-items:center;gap:1em;letter-spacing:.16em}
+.sky .caps:before,.sky .caps:after{content:'';height:1px;width:12%;background:currentColor}
+.sky h1{font-size:clamp(3rem,5.75vw,7.7rem);font-weight:bold;font-style:italic;letter-spacing:-.07em;padding-right:.08em;margin:.05em auto .12em}
+.sky h1.long{font-size:clamp(2rem,3.65vw,5rem)}
+.sky h2{font:600 1.22rem "Liberation Sans",Arial,sans-serif;letter-spacing:-.035em}
+.picture{width:100%;height:auto;display:block}
+.cover .picture{height:clamp(16rem,34vh,29rem);flex:2;flex-basis:17rem}
+.facts{font:1rem/1.5 var(--mono);padding:.5rem .75rem 1.28rem;color:#ffefcb}
+.facts b{display:block;font:italic 1.52rem/1.34 var(--serif)}
+.reading{padding:1.25rem 0}
+.reading .caps{font-size:.83rem;color:var(--red)}
+.tabs{border-top:0;margin:.9rem 0 1.35rem;gap:1.6vw}
+.tabs button{min-height:2.7rem}
+.copy{font-size:1.19rem;line-height:1.42}
+.sub{margin-top:1.26rem;padding-top:1rem}
+.sub h2{color:var(--red);font-weight:bold;letter-spacing:-.025em}
+.note{color:var(--blue)}
+.rail{margin:1.3rem 0;padding:0 var(--pad);padding-left:1.8vw;border-left:2px dotted var(--line)}
+.rail>div{border-top:0;border-bottom:1px solid var(--line);padding:0 0 1rem;margin-bottom:1.02rem}
+.rail>div:last-child{border-bottom:0;padding:0;margin:0}
+.rail h3{font-size:1rem}
+.rail .doc{padding:.63rem .12rem}
+.rail .week{margin:.7rem 0 0}
+.week b.hot{color:#fff;background:#c43921;transform:rotate(-8deg);border:2px solid var(--paper);outline:1px solid #c43921}
+.meter i{transform:none;width:9px;height:12px}
+.meter .filled{color:var(--blue)}
+.rail .primary{margin-top:.75rem}
+.primary{box-shadow:2px 2px var(--ink)}
+.page{margin:auto;padding:2rem var(--pad);overflow-wrap:anywhere}
+.page h1{font-style:italic;font-weight:bold}
+aside{padding-top:1rem;display:flex;flex-direction:column;gap:.1rem}
+#filters{display:flex;align-items:center;gap:2.6vw;min-height:3rem}
+#filters>.flex{flex:1;max-width:36rem}
+#filters .solid{color:var(--rim);background:none;border:1px solid;min-height:2rem;padding:.3em 1em}
+#filters .solid:hover{color:var(--ink);background:var(--paper)}
+.search{height:2.1rem}
+.search input::placeholder{color:var(--gray)}
+#sel{gap:1.6vw}
+#sel select{max-width:none}
+#sel option{color:var(--ink);background:var(--paper)}
+#asideEnd{margin-left:auto;display:flex;align-items:center;gap:.45rem}
+#rows{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 6vw)/6);gap:1.2vw;overflow:auto;padding:1.05rem 0 .56rem;scrollbar-width:thin;scrollbar-color:#babecd transparent}
+.row{position:relative;padding:11px 12px 12px;background:var(--paper);color:var(--ink);display:block;text-align:left;mask:radial-gradient(circle at top,transparent 2.8px,black 3.3px) 0 top/10px 100% repeat-x,radial-gradient(circle at bottom,transparent 2.8px,black 3.3px) 0 bottom/10px 100% repeat-x,radial-gradient(circle at left,transparent 2.8px,black 3.3px) left 0/100% 10px repeat-y,radial-gradient(circle at right,transparent 2.8px,black 3.3px) right 0/100% 10px repeat-y;mask-composite:intersect}
+.row strong,.row .title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row strong{font:bold italic 1.39rem/1.2 var(--serif);letter-spacing:-.032em;margin:.16em 0 .02em}
+.row .title{font-size:.82rem;font-weight:400}
+.row .space{margin-top:.38rem}
+.row .mono{font-size:.78rem}
+.row .picture{height:clamp(48px,7.6vh,96px)}
+.thumbnail{display:block;overflow:hidden}
+.thumbnail .picture{transform:scaleY(1.55);transform-origin:center}
+.row[aria-current=true]{background:var(--acid);color:#181c44;--blue:#181c44;--gray:#181c44;transform:translateY(-.77rem)}
+.row[aria-current=true]:after{content:"✓";background:var(--acid);position:absolute;right:11px;top:10px;padding:0 6px 3px}
+.row:hover{translate:0 -5px}
+.row:focus-visible{outline:3px solid var(--blue);outline-offset:-8px}
+footer{color:#e3e7ff;border-top:0;height:2.5rem;flex-shrink:0;padding:0 var(--g);white-space:nowrap;overflow:auto}
+dialog{box-shadow:0 5px 0 #151736,0 2rem 8rem #13153060}
+dialog::backdrop{background:#0b113387}
+dialog form{border-top:8px solid transparent;border-image:repeating-linear-gradient(-50deg,#c53f25 0 15px,var(--paper) 15px 29px,#243f8c 29px 44px,var(--paper) 44px 58px) 8}
+dialog h2{font-weight:bold;font-style:italic}
+#toast{z-index:4;box-shadow:0 4px 15px #0006}
+#back{width:min(74rem,90vw)}
+#back form{padding:3rem;background:transparent}
+#back .head{border:0;margin:0;padding:0}
+#back .head h2{font-size:3.5rem}
+.reverse{display:grid;grid-template-columns:1.22fr 1fr;gap:3rem;margin:1.3rem 0 0}
+.reverse textarea{background:repeating-linear-gradient(transparent 0 calc(2.3rem - 1px),var(--line) calc(2.3rem - 1px) 2.3rem);font:italic 1.65rem/2.3rem var(--serif);padding:0;border:0;color:var(--blue);margin:.7rem 0 1em}
+.address{border-left:2px solid var(--line);padding-left:3rem;display:flex;flex-direction:column;justify-content:end;position:relative;gap:12px}
+.address h2,.address h3{border-bottom:1px solid var(--gray);padding-bottom:10px}
+.address .postage{width:39%;align-self:end;padding:10px;background:var(--paper);border:2px dashed var(--gray);transform:rotate(5deg)}
+.address .postage{margin-bottom:1rem}
+.cancelmark{width:61%;max-width:18rem;height:auto;position:absolute;right:16%;top:-6%;transform:rotate(-11deg);color:var(--blue)}
+.stampPicker{display:flex;flex-wrap:wrap;gap:.4rem}
+.stampPicker label{display:flex;align-items:center;cursor:pointer;border:1px solid var(--gray);padding:.38rem .55rem;font:bold .82rem var(--mono)}
+.stampPicker label:has(:checked){background:var(--blue);color:var(--paper)}
+.stampPicker input{margin:0;accent-color:var(--blue)}
+@media(prefers-reduced-motion:no-preference){
+.cover:hover .train{animation:journey 3s linear}
+.cover:hover .flock{animation:fly 3s ease-in-out}
+@keyframes fly{50%{translate:25px -12px}}
+@keyframes journey{0%{translate:0}49%{translate:450px}49.9%{opacity:0}50%{translate:-356px;opacity:0}51%{opacity:1}100%{translate:0}}
+}
+#back .end{border-top:1px solid var(--line);padding-top:1.5rem}
+#back .end:before{content:'Private note  /  Local preview';margin-right:auto;font: .85rem var(--mono)}
+@media(prefers-reduced-motion:no-preference){
+.row{transition:translate .16s,transform .2s}
+#back[open]{animation:flip .44s ease-out}
+.cancelmark{animation:press .78s ease-out}
+@keyframes flip{from{transform:perspective(1000px) rotateX(-86deg)}}
+@keyframes press{0%,57%{opacity:0;scale:1.6}85%{opacity:1;scale:.97}}
+}
+@media(max-width:84rem),(max-height:850px){
+header{min-height:3.9rem}
+.rail,.reading{padding-block:0;margin-block:.75rem}
+.rail>div{padding-bottom:.68rem;margin-bottom:.6rem}
+.rail .doc{padding:.45rem 0}
+.rail small{font-size:.8rem}
+.week b{width:2em;height:2em}
+.tabs{margin:.6rem 0 .9rem}
+.copy,.note{font-size:1.1rem;line-height:1.38}
+.sub{margin:.85rem 0 .38rem;padding-top:.7rem}
+.sky{padding-top:1rem}
+.facts{font-size:.86rem;padding-bottom:.8rem}
+#rows{padding:.95rem 0 .25rem}
+.row strong{font-size:1.24rem}
+.row .title{font-size:.79rem}
+.row .picture{height:6.7vh}
+}
+@media(max-width:74rem){
+#rows{grid-auto-columns:calc((100% - 3.6vw)/4)}
+header time{display:none}header nav{margin-right:auto}
+.spread{grid-template-columns:36% 1fr}
+.reading{padding-right:1.5rem}
+.rail{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:1rem;border:0}
+#filters{gap:1vw;flex-wrap:wrap}
+#filters>.flex{min-width:16rem}
+#asideEnd{display:none}
+}
+@media(max-width:52rem){
+#rows{grid-auto-columns:calc((100% - 1.2vw)/2)}
+.spread,.rail,.reverse{display:block}
+.reading{padding:0 .8rem}
+.cover{min-height:0}
+.funnel{grid-template-columns:6rem 1fr 2rem}
+.address{display:none}
+#back form{padding:1.5rem}
+.fieldset{grid-template-columns:1fr}
+}
+@media(max-height:680px){
+.row .thumbnail,.row .title{display:none}
+.row[aria-current=true]:after{display:none}
+}
+
+
+@media(min-width:74rem){
+.cover{min-height:0;align-self:start;height:100%;min-height:min-content;max-height:calc(100dvh - 24.25rem)}
+.cover .picture{min-height:8rem;flex:1 1 0;height:0}
+.sky{flex:none}
+aside[hidden]+article .cover{max-height:calc(100dvh - 9rem)}
+aside[hidden]+article .sky{padding-top:4rem}
+aside[hidden]+article .facts{padding-block:2rem}
+aside[hidden]+article .reading{padding-block:2.2rem}
+aside[hidden]+article .sub{margin-top:2.15rem;padding-top:1.55rem}
+aside[hidden]+article .rail{margin-top:2.1rem}
+aside[hidden]+article .rail>div{margin-bottom:2.3rem}
+aside:not([hidden])+article .sub{margin:.93rem 0 .45rem;padding-top:.8rem}
+aside:not([hidden])+article .tabs{margin:.54rem 0 1rem}
+aside:not([hidden])+article .rail>div{margin-bottom:.7rem;padding-bottom:.8rem}
+aside:not([hidden])+article .rail .doc{padding:.48rem 0}
+aside:not([hidden])+article .rail{margin-top:.86rem}
+aside:not([hidden])+article .reading{padding-top:.86rem}
+}
+@media(min-width:74rem) and (max-height:850px){
+.cover{max-height:calc(100dvh - 21.75rem)}
+aside:not([hidden])+article .sub{margin:.6rem 0 .3rem;padding-top:.5rem}
+aside:not([hidden])+article .tabs{margin:.15rem 0 .65rem}
+aside:not([hidden])+article .rail>div{margin-bottom:.4rem;padding-bottom:.43rem}
+aside:not([hidden])+article .rail .doc{padding:.36rem 0}
+aside:not([hidden])+article .rail{margin-top:.6rem}
+aside:not([hidden])+article .reading{padding-top:0}
+.rail details{margin-top:0}
+.rail .week{margin-top:.3rem}
+.rail .primary{margin-top:.55rem}
+.rail h2{margin-top:0}
+}
+</style>
+<header></header>
+<main>
+<aside>
+<div id="filters"><div class="flex"><div class="search flex grow"><span id="glass"></span><input type=search id=q placeholder="Company or title" aria-label="Search by company or title"><kbd>/</kbd></div><button class="solid" data-do="add">＋ Add</button></div>
+<div id=sel class=space></div><div id=asideEnd></div></div>
+<div id=rows></div>
+</aside>
+<article tabindex="-1"></article>
+</main>
+<footer></footer><div id=toast role=status></div><dialog></dialog>
+<script>
+// Six block prints. The sky and foreground run into the typeset margins.
+const inks=[
+['#ffd194','#fff4cb','#ff4b31','#c4757b','#655692','#382f69','#181c44'],
+['#ffe979','#fff6d4','#eb4322','#ffb225','#ed6824','#b7372b','#4b1c39'],
+['#b1dfdc','#fff2bb','#fa5b40','#68bb99','#2a8f65','#1f6056','#0d343b'],
+['#98caff','#fff7cc','#ed4a32','#54bade','#3e89d6','#274fb2','#121759'],
+['#fbb0bf','#ffebbf','#f6363d','#e86c83','#b65284','#733a78','#361e4d'],
+['#c2d88f','#fff1c3','#ff8545','#93ab60','#297d70','#275048','#102d36']]
+const inkIndex=r=>r.id<6?r.id:(r.id+Math.floor(r.id/6))%6
+function illustration(r){
+const [sky,paper,red,pale,mid,deep,black]=inks[inkIndex(r)]
+const path=(d,c)=>'<path fill="'+c+'" d="'+d+'"/>'
+const circ=(x,y,s,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+s+'" fill="'+c+'"/>'
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+const birds=(x,y)=>'<g class="flock">'+repeat(4,i=>'<g transform="translate('+(x+i*17)+' '+(y+[11,5,-8,1][i])+') scale('+(i%2?.7:1)+')">'+path('M-9 -4 Q-2 -4 0 1 Q4 -4 11 -3 Q3 -2 0 4Z',black)+'</g>')+'</g>'
+const trees=(x,y,n,s,c)=>repeat(n,i=>'<g transform="translate('+(x+i*15)+' '+y+') scale('+(s*(.55+(Math.cos(i*7)+1)*.27))+')">'+path('M0 -100L-10 -67L-7 -69L-16 -43L-11 -47L-22 -9L-3 -14V0H3V-14L22 -9L12 -46L16 -44L7 -70L11 -68Z',c)+'</g>')
+const sea=()=>path('M0 214H440V370H0Z',deep)+repeat(28,i=>path('M'+(155+110*Math.sin(i*6.6))+' '+(217+i*4)+'h'+(32+i*3)+'l-41 2h-25Z',i%3?mid:paper))+path('M0 222L63 244L84 270L126 274L175 311L291 305L376 261L440 237V370H0Z',black)
+const sun=(x,y,s)=>circ(x,y,s,red)+repeat(5,i=>path('M'+(x-s)+' '+(y+s*(.48+i*.1))+'h'+(s*2)+'v'+(.3+i*.6)+'h-'+(s*2)+'Z',sky))
+const windows=(x,y,n)=>repeat(n,i=>path('M'+(x+14*i)+' '+y+'h9v10h-9Z',paper))
+const clouds=path('M-10 44h43q14 -25 45 -9q14 14 28 14l90 5H0ZM216 91l112 -8q35 -36 59 -13q30 -11 42 6H450V91Z',paper)
+let art=''
+switch(r.id%6){
+case 0:
+art=sun(310,98,90)+clouds+birds(138,55)
++path('M0 149L67 115L106 148L202 71L243 114L261 104L315 165L403 88L440 109V290H0Z',pale)
++path('M102 154L202 71L234 108L208 97L214 111L195 99L152 133L166 110ZM318 165L403 88L381 129L378 115Z',paper)
++path('M0 162L116 69L166 142L190 128L234 179L301 215L440 104V289H0Z',mid)
++path('M-6 169L116 69L142 108L121 98L135 123L110 106L75 163L82 122L49 151L56 138Z',paper)
++path('M116 69L173 146L190 128L235 176L287 200L260 211L145 156L160 182L116 117L137 128Z',deep)
++path('M0 139L106 196L164 192L221 224L294 217L440 144V299H0Z',deep)
++trees(0,237,11,.7,deep)+trees(331,231,8,.83,deep)
++path('M0 233H440V361H0Z',black)
++repeat(7,i=>path('M'+(i*68-13)+' 353v-73a28 28 0 0 1 56 0v73Z',pale))
++path('M0 300L155 319L231 296L440 265V370H0Z',deep)
++path('M0 267L164 332L272 324L440 265V370H0Z',black)
++'<g class="train">'+path('M0 210H317Q338 210 353 228H0Z',red)+path('M0 214H323L333 218H0Z',black)+windows(6,214,22)
++path('M0 228H354Q348 234 328 234H0ZM320 215Q333 215 342 223H320Z',black)
++'</g>'+path('M0 236H440V238H0Z',paper)
++trees(386,333,5,1.96,black)+trees(-10,302,6,1.3,black)
+break
+case 1:
+art=sun(138,115,92)+clouds+birds(301,72)
++repeat(3,i=>path('M0 '+(132+i*47)+'Q109 '+(113+i*50)+' 248 '+(156+i*50)+'Q320 '+(171+i*30)+' 440 '+(130+i*39)+'V370H0Z',[pale,mid,deep][i]))
++path('M96 252L149 204L169 125L191 108L204 132L230 123L253 219L313 245Z',deep)
++path('M214 129L230 123L253 219L313 245H259L228 212Z',mid)
++path('M0 246Q170 340 440 220V370H0Z',black)
++repeat(12,i=>path('M0 '+(230+i*5)+'Q105 '+(309+i*6)+' 217 310Q147 310 0 '+(231+i*5),pale))
+break
+case 2:
+art=sun(314,91,66)+clouds+birds(99,109)
++path('M0 177Q86 90 211 162T440 162V370H0Z',pale)
++path('M0 225Q316 178 440 121V370H0Z',mid)
++path('M0 160Q155 166 440 290V370H0Z',deep)
++repeat(22,i=>path('M233 208Q'+(i*36-170)+' 233 '+(i*41-200)+' 370h22Q'+(i*36-164)+' 233 233 208Z',pale))
++path('M261 191L311 147L359 190Z',red)+path('M269 184H353V211H269Z',paper)+path('M299 211V185H320V211Z',black)
++trees(372,211,5,.9,deep)+trees(0,267,5,1.7,black)+path('M0 212Q200 351 440 262V370H0Z',black)
+break
+case 3:
+art=sun(140,111,82)+clouds+birds(255,74)
++path('M0 168L102 191L189 177L300 197L440 156V370H0Z',mid)+sea()
++path('M263 213L280 111H309L328 211Z',paper)+path('M276 111V89H313V111ZM274 85L294 67L316 85ZM271 137H314L318 156H269Z',red)
++path('M204 220L241 201L282 191L367 206L440 190V231Z',black)
++path('M51 218L121 218L111 226H57Z',black)+path('M59 214L91 167V214ZM94 181L114 213H94Z',paper)
+break
+case 4:
+art=sun(147,114,91)+birds(338,51)
++repeat(3,i=>repeat(10,j=>{
+let x=j*48-12*i,y=137+Math.floor(Math.sin(j*5+i)*59)+i*63
+return path('M'+x+' '+y+'h50V370H'+x+'Z',[pale,mid,deep][i])+repeat(5,k=>windows(x+5,y+6+16*k,3))
+}))+path('M0 255H440V370H0Z',black)
++repeat(3,i=>path('M'+(247+i*24)+' 320V'+(81-i*27)+'h23V320Z',black)+repeat(13,k=>path('M'+(251+i*24)+' '+(92-i*27+k*12)+'h15v4h-15Z',paper)))
+break
+case 5:
+art=sun(253,100,89)+clouds+birds(99,70)
++path('M0 136L100 179L201 103L304 181L440 126V370H0Z',pale)
++trees(0,233,31,1,mid)+path('M0 213H440V370H0Z',mid)
++path('M10 370Q410 273 224 218Q400 249 356 370Z',paper)+trees(0,265,12,1.64,deep)+trees(324,259,9,1.54,deep)
++path('M0 217L201 308L440 213V370H0Z',black)+trees(-8,315,7,2.63,black)+trees(389,324,6,2.73,black)
+}
+return '<svg class="picture" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 440 370" xmlns="http://www.w3.org/2000/svg" style="background:'+sky+'">'+art+'</svg>'
+}
+
+const noise=document.createElement('canvas')
+noise.width=noise.height=180
+const ctx=noise.getContext('2d')
+let seed=123
+for(let y=0;y<180;y++)for(let x=0;x<180;x++){
+seed=seed*16807%2_147_483_647
+ctx.fillStyle='rgba(10,10,30,'+Math.floor(seed/2_147_483_647*5)/5+')'
+ctx.fillRect(x,y,1,1)}
+document.documentElement.style.setProperty('--grain','url('+noise.toDataURL()+')')
+const sample=
+[
+["Northline","Senior Platform Engineer","Platform","Draft","Strong",3,"16 Dec"],
+["Ochre Labs","Backend Engineer","SWE","Draft","Good",4,"18 Dec"],
+["Fieldwork","Software Engineer, Payments","SWE","Draft","Strong",2,"21 Dec"],
+["Tidal Grid","Site Reliability Engineer","Platform","Draft","Good",1,"22 Dec"],
+["Inkstone","Staff Software Engineer, Data Infrastructure","Platform","Draft","Marginal",0,"5 Jan"],
+["Juniper Lane","Product Engineer","SWE","Draft","Good",4,"—"],
+["Lumen Ferry","Cloud Engineer","Platform","Lead","Strong",0,"15 Dec"],
+["Paper Kite","API Engineer","SWE","Lead","Good",0,"19 Dec"],
+["Morrow Maps","Geospatial Software Engineer","SWE","Lead","Good",0,"23 Dec"],
+["Signal Orchard","Developer Experience Engineer","Platform","Lead","—",0,"—"],
+["Evergreen Mill","Software Engineer","SWE","Lead","Marginal",0,"—"],
+["Arc & Vale","Infrastructure Engineer","Platform","Applied","Good",4,"Follow-up due"],
+["Saltbush","Backend Engineer","SWE","Applied","Strong",4,"Follow-up due"],
+["Relay House","Platform Engineer","Platform","Interviewing","Strong",4,"15 Dec · 10am"],
+["Delta Loom","Go Engineer","SWE","Offer","Strong",4,"17 Dec · Decide"],
+["Blue Fig","Systems Engineer","Platform","Rejected","Good",4,"No interview"],
+["Clay Street","Web Engineer","SWE","Dismissed","Poor",0,"Manual"],
+["Vista Wharf","Cloud Architect","Platform","Dismissed","—",0,"Filtered · expired"]
+]
+const $=s=>document.querySelector(s), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const glyph={
+ logo:'<path fill="currentColor" stroke="none" d="M0 4h24L12 22l-1-8L21 6 8 12 5 9h4L6 8H4L2 6h6L1 5Z"/>',
+ search:'<circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/>',
+ edit:'<path d="m4 20 1-5L17 3l4 4L9 19zM14 6l4 4"/>',
+ profile:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-11 14 0"/>',
+ settings:'<path d="M2 7h4m5 0h11M2 17h11m5 0h4"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+ doc:'<path d="M4 2h10l6 6v14H4zM14 2v6h6M8 12h8M8 16h6"/>',
+ move:'<path d="M3 12h17m-7-7 7 7-7 7"/>',
+ expand:'<path d="M3 10V3h7m4 0h7v7m0 4v7h-7m-4 0H3v-7"/>',
+ collapse:'<path d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3"/>'
+}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">'+glyph[k]+'</svg>'
+const btn=(a,l,c='',attrs='')=>'<button type="button" class="'+c+'" data-do="'+a+'" '+attrs+'>'+l+'</button>'
+const opt=(a,v)=>a.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
+const menu=(id,label,a,v)=>'<select id="'+id+'" aria-label="'+label+'">'+opt(a,v)+'</select>'
+const meter=r=>'<span class="meter mono" aria-label="'+r.n+' of '+total(r)+' document steps ready">'+Array.from({length:total(r)},(_,i)=>'<i class="'+(i<r.n?'filled':'')+'"></i>').join('')+'<b>'+r.n+'/'+total(r)+'</b></span>'
+const total=r=>r.only?2:4
+let data=sample.map(([name,title,track,status,fit,n,when],id)=>({id,name,title,track,status,fit,n,when,notes:[],history:[status],filtered:id===17,sent:id>=11&&id<=15,response:id===13||id===14}))
+Object.assign(data[0],{location:'Melbourne',terms:'Hybrid · Permanent',salary:'A$155–175k + super',person:'Mira Vale',role:'Engineering manager',history:['8 Dec · Lead','11 Dec · Draft'],notes:[['11 Dec','Ask Mira how the on-call rotation works across time zones.']],
+jd:'Northline needs a platform engineer to make Go deployments safer for 12 product teams and give each team a clearer view of its services in production.',
+reason:'At Fern Works, I cut deploy time from 22 to 8 minutes. Lead with the rollout checks that made those faster releases safe.',
+gap:'Multi-region failover. Ask how much of the recovery plan this role would own.',
+resume:'Fern Works\nPlatform Engineer\n\nReduced Go deployment time from 22 to 8 minutes by moving rollout checks into the delivery pipeline.',
+cover:'Dear Mira,\n\nI’ve worked on the same trade-off your platform team faces. At Fern Works we brought deploys down from 22 minutes to eight while keeping rollout checks in place. I’d like to put that experience to work across your 12 product teams.\n\nAlex River'})
+const screens=['Leads','Drafts','Pipeline','Stats','Profile','Settings'], pipeline=['Applied','Interviewing','Offer','Rejected','Withdrawn']
+const tabs=['Overview','JD','Fit','Notes','Activity']
+let screen=1,track='All Tracks',sort='Saved order',view='Drafts',tab=0,id=0,expanded=false,shown=[],prior,timer,days=7,owner='Alex River',email='Email verified',working=false
+const views=[['Leads','Dismissed','Filtered'],['Drafts','Deadlines'],['Pipeline','Applied','Interviewing','Offer','Closed','Follow-up due']]
+const inView=(v,r)=>({Leads:r.status==='Lead',Drafts:r.status==='Draft',Pipeline:pipeline.includes(r.status),Dismissed:r.status==='Dismissed'&&!r.filtered,Filtered:r.filtered,Deadlines:['Lead','Draft'].includes(r.status)&&r.when!=='—',Closed:['Rejected','Withdrawn'].includes(r.status),'Follow-up due':r.when==='Follow-up due'}[v]??r.status===v)
+const current=()=>data.find(r=>r.id===id)
+const A=$('article'),Q=$('#q'),D=$('dialog')
+$('#glass').innerHTML=icon('search')
+function topbar(){
+$('header').innerHTML='<div class=brand>'+icon('logo')+'Rolecall</div><nav>'+screens.slice(0,4).map((s,i)=>btn('page'+i,s+(i<3?'<sup>'+data.filter(r=>inView(s,r)).length+'</sup>':''),'','aria-pressed="'+(i===screen)+'"')).join('')+'</nav><time class="mono">Mon 14 Dec 2026</time>'+btn('page4',icon('profile')+esc(owner),'','aria-pressed="'+(screen===4)+'" title="Profile"')+btn('page5',icon('settings'),'','aria-pressed="'+(screen===5)+'" aria-label="Settings" title="Settings"')
+$('footer').innerHTML=(screen<3?btn('next','<kbd>↑ ↓</kbd> Browse')+btn('expand','<kbd>↵</kbd> '+(expanded?'Show list':'Focus'))+btn('edit','<kbd>E</kbd> Edit')+btn('move','<kbd>M</kbd> Move')+btn('note','<kbd>N</kbd> Note'):'')+btn('undo','<kbd>U</kbd> Undo','',prior?'':'disabled')+'<span class=grow></span>'+btn('keys','<kbd>?</kbd> Shortcuts')
+}
+const dateRank=r=>r.when.startsWith('Follow')?0:(parseInt(r.when)||100)+(r.when.includes('Jan')?31:0)
+function render(){
+topbar()
+$('aside').hidden=expanded||screen>2
+$('aside').style.display=$('aside').hidden?'none':''
+if(screen>2)return other()
+$('#sel').innerHTML=menu('view','View',views[screen],view)+menu('track','Track',['All Tracks','Platform','SWE'],track)+menu('sort','Sort',['Saved order','Soonest','Company','Best fit','Most ready'],sort)
+list()
+}
+$('#rows').onwheel=e=>{
+const rail=e.currentTarget
+if(!e.deltaX&&rail.scrollWidth>rail.clientWidth&&!e.ctrlKey){
+e.preventDefault()
+rail.scrollBy(e.deltaY,0)
+}}
+function list(){
+shown=data.filter(r=>inView(view,r)&&(track==='All Tracks'||r.track===track)&&(r.name+' '+r.title).toLowerCase().includes(Q.value.trim().toLowerCase()))
+let fit=['Strong','Good','Marginal','Poor','—']
+shown.sort((a,b)=>({'Soonest':dateRank(a)-dateRank(b),'Company':a.name.localeCompare(b.name),'Best fit':fit.indexOf(a.fit)-fit.indexOf(b.fit),'Most ready':b.n/total(b)-a.n/total(a)}[sort]||0))
+if(!shown.includes(current())){id=shown[0]?.id;A.scrollTop=0}
+$('#rows').innerHTML=shown.map(r=>btn('select'+r.id,'<span class=thumbnail>'+illustration(r)+'</span><strong>'+esc(r.name)+'</strong><span class=title>'+esc(r.title)+'</span><span class=space>'+(screen===1?meter(r):'<b class=small>'+esc(screen===0?r.fit:r.status)+'</b>')+'<span class=mono>'+esc(r.when)+'</span></span>','row','aria-current="'+(id===r.id)+'" title="'+esc(r.title+' · '+r.track+' · '+r.fit)+'"')).join('')
+$('#asideEnd').innerHTML=btn('prev','←','','aria-label="Previous role"')+'<span class=mono>'+(shown.indexOf(current())+1)+' / '+shown.length+'</span>'+btn('next','→','','aria-label="Next role"')
+$('#rows [aria-current=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+read()
+}
+const sub=(label,action='')=>'<div class="space sub"><h2>'+label+'</h2>'+action+'</div>'
+const copy=s=>'<div class=copy>'+esc(s)+'</div>'
+function read(){
+const r=current()
+$('footer').querySelectorAll('[data-do=edit],[data-do=move],[data-do=note],[data-do=expand],[data-do=next]').forEach(b=>b.disabled=!r)
+if(!r){A.innerHTML='<div class=page><h2>No matching applications</h2><p>Try another company, title or Track.</p>'+btn('clear','Clear filters','link')+'</div>';return}
+const due=r.when==='Follow-up due'
+const unsent=['Lead','Draft'].includes(r.status)
+const timing=unsent?'Closing date':r.status==='Dismissed'||inView('Closed',r)?'Reason':due?'Follow-up due':'Next step'
+let day=dateRank(r)
+const week=day>=14&&day<=20&&r.when.includes('Dec')?'<div class="week mono"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>'+Array.from({length:7},(_,i)=>'<b class="'+(i===day-14?'hot':i?'':'today')+'">'+(14+i)+'</b>').join('')+'</div>':''
+const doc=(key,name,step)=>btn(key,icon('doc')+'<span class=grow>'+name+'<small>'+(r.n>step?'Written · Built PDF':r.n===step?'Written · Build pending':'Not written')+'</small></span><span>'+(r.n>step?'✓':'↗')+'</span>','doc')
+const fitText=(r.fit==='—'?'Awaiting assessment':r.fit+' fit')
+let notes=(tab===0?r.notes.slice(0,1):r.notes).map(([d,t])=>(tab?'<small class=mono>'+esc(d)+'</small>':'')+'<p class=note>'+esc(t)+'</p>').join('<hr>')||'<p class=muted>No notes yet.</p>'
+let body=[
+copy(r.jd||'No job description recorded.')+sub(fitText,btn('tab2','Read fit →','link small'))+copy(r.reason||'No reasoning recorded.')+(r.gap?'<div style="margin-top:.5rem">'+copy('Gap · '+r.gap)+'</div>':'')+sub('Latest note '+(r.notes.length?'<small class=mono> · '+esc(r.notes[0][0])+'</small>':''),btn('note','↶ Flip to write','link small'))+notes,
+copy(r.jd||'No job description recorded.')+(r.id===0?sub('Your first six months')+copy('Work with product teams to replace bespoke release scripts with a shared Go pipeline. Pair with service owners to define useful alerts and agree on rollback criteria.\n\nDuring an incident you’ll join the on-call engineer, then help the team turn what they learned into a safer release.\n\nYou’ll also run a multi-region failover exercise. Document the recovery procedure and make it usable by an engineer outside the platform team.')+sub('Working together')+copy('We meet twice a week in Melbourne. Our on-call rotation spans several time zones. The platform team reports to Mira Vale, engineering manager.'):'')+sub('Source',btn('external','Open jd.md ↗','link')),
+'<h2>'+fitText+'</h2><br>'+copy(r.reason||'No reasoning recorded.')+sub('Gaps',btn('external','Open gaps.md ↗','link'))+copy(r.gap||'No gaps recorded.')+sub('Profile evidence')+copy(r.id===0?'Fern Works · 14 minutes saved per deployment. Check the rollout details before sending.':'No evidence linked.'),
+btn('note','＋ Add note','outline')+'<br><br>'+notes,
+r.history.toReversed().map(t=>'<div class=option>'+esc(t)+'</div>').join('')
+][tab]
+const [sky,,,,,,base]=inks[inkIndex(r)]
+A.innerHTML=`<div class=spread>
+<section class=cover style="--sky:${sky};--base:${base}">
+<div class=sky><div class=caps>${r.track} · Nº ${String(r.id+1).padStart(2,'0')}</div>
+<h1 class="${r.name.length>10?'long':''}">${esc(r.name)}</h1><h2>${esc(r.title)}</h2></div>
+${illustration(r)}
+<div class=facts>${esc([r.location,r.terms].filter(Boolean).join(' · ')||r.track)}<b>${esc(r.salary||r.fit+' fit')}</b></div>
+</section>
+<section class=reading>
+<div class=space><span class=caps>● ${r.status}</span>
+<div class="flex actions">${btn('edit',icon('edit')+'Edit')}${btn('move','Move '+icon('move'),'outline')}${btn('expand',icon(expanded?'collapse':'expand'),'','aria-label="Toggle focus" title="Toggle focus"')}</div></div>
+<nav class=tabs>${tabs.map((t,i)=>btn('tab'+i,t+(i===3&&r.notes.length?'<sup>'+r.notes.length+'</sup>':''),'','aria-pressed="'+(i===tab)+'"')).join('')}</nav>${body}</section>
+<section class=rail>
+<div><div class=space><h3>${timing}</h3>${btn('edit',icon('edit'),'small','aria-label="Edit timing"')}</div>
+<h2>${due?'Last change in November':esc(r.when)}${week?'<small>'+((day===14)?'Today':day===15?'Tomorrow':'In '+(day-14)+' days')+'</small>':''}</h2>${week}
+${due?btn('follow','Log follow-up','outline wide'):''}</div>
+<div><div class=space><h3>Documents</h3>${meter(r)}</div>
+${doc('resume','Resume',1)}${r.only?'':doc('cover','Cover letter',3)}
+${btn('build',working?'Building…':r.n===total(r)?'Download PDFs ↓':'Build PDFs →','primary wide',working||!(r.n%2)&&r.n!==total(r)?'disabled':'')}
+<details><summary>More actions</summary>${btn('external','Open Harness ↗','link')} ${btn('external','Open folder ↗','link')} ${btn('external','Show inputs ↗','link')}</details></div>
+<div><div class=space><h3>People</h3>${btn('edit',icon('edit'),'small','aria-label="Edit person"')}</div>
+${r.person?'<div style="margin-top:.5rem">'+esc(r.person)+'</div><small>'+esc(r.role)+'</small>':btn('edit','＋ Add person','link')}</div>
+</section></div>`
+}
+const field=(key,l,v='',kind='text')=>'<label>'+l+'<input name="'+key+'" value="'+esc(v)+'" type="'+kind+'"></label>'
+const choose=(key,l,a,v)=>'<label>'+l+'<select name="'+key+'">'+opt(a,v)+'</select></label>'
+function other(){
+let body=''
+if(screen===3){
+const set=data.filter(r=>track==='All Tracks'||r.track===track)
+const count=f=>set.filter(f).length
+const sent=count(r=>r.sent),responded=count(r=>r.response)
+const metrics=[['Lead',set.length],['Draft',count(r=>r.sent||r.status==='Draft'||r.history.some(t=>t.endsWith('Draft')))],['Applied',sent],['Interviewing',responded],['Offer',count(r=>r.id===14||r.history.some(t=>t.endsWith('Offer')))]]
+let due=set.filter(r=>inView('Follow-up due',r)||(['Interviewing','Offer','Applied'].includes(r.status)&&r.when!=='—'))
+body=`<div class="space"><h1>Stats</h1>${menu('track','Track',['All Tracks','Platform','SWE'],track)}</div>
+<div class=sub><h2>Ever reached each Status</h2></div>
+<div class=funnel>${metrics.map(([s,n])=>'<b>'+s+'</b><div class=stripe>'+set.map((r,i)=>'<i class="'+(i>=n?'off':'')+'"></i>').join('')+'</div><h2>'+n+'</h2>').join('')}</div>
+${sub('Response rate · November', '<h2 class=accent>'+Math.round(100*count(r=>[13,14].includes(r.id))/count(r=>r.id>=11&&r.id<=15))+'%</h2>')}
+${copy(count(r=>[13,14].includes(r.id))+' of '+count(r=>r.id>=11&&r.id<=15)+' eligible applications reached Interviewing or Offer.')}
+<small>Sent in November · excludes the most recent 7 days</small>
+${sub('Now')}<p>${pipeline.map(s=>s+' '+count(r=>r.status===s)).join('　·　')}</p>
+${due.map(r=>btn('jump'+r.id,esc(r.name)+'<span class=mono>'+esc(r.when)+'</span>','option')).join('')}
+${sub('Insights')}<p>Recorded gap · Multi-region failover (${count(r=>r.gap?.startsWith('Multi-region'))})</p>
+${sub('Close reasons')}${set.filter(r=>inView('Closed',r)).map(r=>esc(r.name)+' · '+esc(r.when)).join('<br>')}`
+}else if(screen===4){
+body='<h1>Profile</h1>'+sub('Contact',btn('contact','Edit','outline'))+copy(owner+' · '+email)+sub('Experience',btn('external','Open facts ↗','link'))+copy('Fern Works · Platform Engineer\nReduced deployment time from 22 to 8 minutes.')+sub('CVs',btn('external','Build CV','outline'))+copy('General · cv/general.md')+btn('external','Download PDF ↓','link')+sub('Writing rules',btn('external','Open in editor ↗','link'))+copy('Only use approved facts. Keep the evidence specific to each role.')
+}else{
+body='<h1>Settings</h1>'+sub('Appearance')+'<div class=flex>'+btn('theme',document.documentElement.classList.contains('dark')?'Light theme':'Dark theme','outline')+btn('size',document.documentElement.classList.contains('large')?'Standard text':'Larger text','outline')+'</div>'+sub('Follow-up period',btn('days',days+' days · Edit','outline'))+sub('Workspace')+['Location','Editor','Downloads folder','Harness','Plugin','Tracks and Search rules','Sources','Template'].map(t=>btn('external',t+'<span>↗</span>','option')).join('')+'<p class=muted>Preview only. Changes last until reload.</p>'
+}
+A.innerHTML='<div class=page>'+body+'</div>'
+}
+function toast(s){
+clearTimeout(timer)
+$('#toast').innerHTML=s+(prior?btn('undo','Undo'):'')
+timer=setTimeout(()=>$('#toast').innerHTML='',4500)
+}
+function remember(){prior={data:structuredClone(data),screen,view,id,track,sort,tab,days,owner,email,expanded,q:Q.value}}
+function done(s){D.close();render();toast(s);if(screen<3)A.focus({preventScroll:true})}
+function undo(){
+if(!prior)return
+Q.value=prior.q
+;({data,screen,view,id,track,sort,tab,days,owner,email,expanded}=prior)
+prior=null
+done('Undone')
+}
+function modal(label,body,submit,fn){
+D.id=label==='Note to self'?'back':''
+D.innerHTML='<form><div class="space head"><h2>'+label+'</h2>'+btn('cancel','✕','','aria-label="Close"')+'</div>'+body+'<div id=err role=alert class=error></div>'+(submit?'<div class=end>'+btn('cancel','Cancel')+'<button class=primary>'+submit+'</button></div>':'')+'</form>'
+D.querySelector('form').onsubmit=e=>{
+e.preventDefault()
+let obj=Object.fromEntries(new FormData(e.target))
+for(let k in obj)obj[k]=obj[k].trim()
+let error=fn?.(obj)
+if(error)$('#err').textContent=error
+}
+D.showModal()
+if(D.id==='back'){
+D.querySelector('textarea').focus()
+D.querySelectorAll('[name=stamp]').forEach(b=>b.onchange=()=>{
+$('#seal').textContent=b.value.toUpperCase()
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches) $('.cancelmark').animate([{scale:1.45,opacity:0},{scale:1,opacity:1}],{duration:200})
+})
+}else D.querySelector('input,textarea')?.focus()
+}
+function locate(r){
+screen=inView('Leads',r)||r.status==='Dismissed'?0:r.status==='Draft'?1:2
+view=r.filtered?'Filtered':r.status==='Dismissed'?'Dismissed':screens[screen]
+track='All Tracks';Q.value='';id=r.id
+}
+function edit(add){
+let r=add?{}:current()
+const reason=inView('Closed',r)||r.status==='Dismissed'
+modal(add?'Add a Lead':'Edit application',
+'<div class=stack>'+field('name','Company',r.name)+field('title','Role title',r.title)+'<div class=fieldset>'+
+choose('track','Track',['Platform','SWE'],r.track)+choose('fit','Fit',['—','Strong','Good','Marginal','Poor'],r.fit)+field('when',reason?'Reason':pipeline.includes(r.status)?'Next step or reminder':'Closing date · e.g. 16 Dec',r.when==='—'?'':r.when)+field('location','Location',r.location)+field('terms','Work arrangement',r.terms)+field('salary','Salary',r.salary)+field('person','Person',r.person)+field('role','Person’s role',r.role)+'</div><label><input type=checkbox name=only '+(r.only?'checked':'')+'>Resume only</label></div>',add?'Add Lead':'Save changes',o=>{
+if(!o.name||!o.title)return 'Enter both company and role title.'
+if(data.some(x=>x!==r&&(x.name+x.title).toLowerCase()===(o.name+o.title).toLowerCase())&&!o.override){
+$('#err').before(Object.assign(document.createElement('div'),{innerHTML:'<label><input type=checkbox name=override>This is a different role</label>'}))
+return 'Likely duplicate. Check the saved application first.'
+}
+if(!reason&&!pipeline.includes(r.status)&&o.when&&!/^([1-9]|[12][0-9]|3[01]) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/.test(o.when))return 'Use day and short month, e.g. 16 Dec.'
+remember()
+if(add){Object.assign(r,{id:data.length,status:'Lead',n:0,notes:[],history:['14 Dec · Lead']});data.unshift(r)}
+Object.assign(r,o,{only:!!o.only,when:o.when||'—',n:o.only?Math.min(2,r.n):r.n})
+if(add||track!=='All Tracks'&&track!==r.track||Q.value||view==='Deadlines'&&r.when==='—')locate(r)
+done(add?'Lead added':'Changes saved')
+})
+}
+function move(r){
+const choices=({Lead:['Draft','Dismissed'],Draft:['Applied','Lead','Dismissed'],Dismissed:['Lead'],Applied:['Interviewing','Offer','Rejected','Withdrawn'],Interviewing:['Offer','Rejected','Withdrawn'],Offer:['Withdrawn','Rejected'],Rejected:['Applied'],Withdrawn:['Applied']})[r.status]
+modal('Move '+esc(r.name),'<p class=muted>Currently '+r.status+'</p><br>'+choices.map((s,i)=>'<label class="option flex"><span><input type=radio name=status value="'+s+'" '+(!i?'checked':'')+'>'+s+'</span><span>→</span></label>').join('')+'<div id=explain></div>','Move application',o=>{
+remember()
+const sent=pipeline.includes(o.status)
+r.when=sent?(o.reason||'—'):o.status==='Dismissed'?'Manual':r.status==='Dismissed'?'—':r.when
+Object.assign(r,{sent:r.sent||sent,status:o.status,filtered:false,response:r.response||['Offer','Interviewing'].includes(o.status)})
+r.history.push('14 Dec · '+r.status)
+if(!inView(view,r)){expanded=false;tab=0;A.scrollTop=0}
+done('Moved to '+r.status)
+})
+const explain=()=>{let s=D.querySelector(':checked').value
+$('#explain').innerHTML=s==='Applied'&&r.n<total(r)?'<div class=warning>Only '+r.n+' of '+total(r)+' document steps ready. Move only if you’ve already applied.</div>':['Rejected','Withdrawn'].includes(s)?'<br>'+field('reason','Close reason · optional'):''}
+D.querySelectorAll('input').forEach(el=>el.onchange=explain);explain()
+}
+function select(i){
+if(i==null)return
+id=i;list();A.scrollTop=0
+}
+function dispatch(a){
+let r=current()
+if(a==='cancel')return D.close()
+if(working)return
+if(a.startsWith('page')){
+screen=+a.at(-1);tab=0;expanded=false;view=screens[screen];track='All Tracks';Q.value='';sort='Saved order';render();A.scrollTop=0;return
+}
+if(a.startsWith('tab')&&!r)return
+if(a.startsWith('tab')){tab=+a.at(-1);read();$('.tabs [aria-pressed=true]').focus({preventScroll:true});return}
+if(a.startsWith('select')){select(+a.slice(6));A.focus({preventScroll:true});return}
+if(a.startsWith('jump')){locate(data.find(x=>x.id===+a.slice(4)));render();A.scrollTop=0;return}
+switch(a){
+case 'clear':track='All Tracks';Q.value='';view=screens[screen];render();break
+case 'prev':select(shown[(shown.indexOf(r)+shown.length-1)%shown.length]?.id);break
+case 'next':select(shown[(shown.indexOf(r)+1)%shown.length]?.id);break
+case 'expand':expanded=!expanded;render();A.focus({preventScroll:true});break
+case 'theme':document.documentElement.classList.toggle('dark');render();break
+case 'size':document.documentElement.classList.toggle('large');render();break
+case 'add':edit(true);break
+case 'edit':if(r)edit(false);break
+case 'move':if(r)move(r);break
+case 'note':if(r)modal('Note to self',`<div class=reverse>
+<section><div class=stampPicker>${['Private','Question','Research','Idea'].map((t,i)=>'<label><input type=radio name=stamp value="'+t+'" '+(!i?'checked':'')+'>'+t+'</label>').join('')}</div><br><label><span class=caps>Monday · 14 December 2026</span><textarea rows=6 name=note placeholder="Research, questions or next conversation"></textarea></label>
+${r.notes.length?'<small class=caps>Previous · '+esc(r.notes[0][0])+'</small><p class=note>'+esc(r.notes[0][1])+'</p>':''}</section>
+<section class=address>
+<div class=postage>${illustration(r)}</div>
+<svg class=cancelmark aria-hidden="true" viewBox="0 0 340 190" fill="none" stroke="currentColor" stroke-width="2">
+<circle cx="95" cy="95" r="89"/><circle cx="95" cy="95" r="81"/>
+<path d="M22 65H168M22 125H168"/>
+${[62,77,92,107,122].map(y=>'<path d="M183 '+y+'q18 -11 39 0t39 0t39 0t39 0"/>').join('')}
+<g fill="currentColor" stroke="none" font-family="monospace" font-size="17" font-weight="bold" text-anchor="middle">
+<text x="95" y="52">ROLECALL</text><text x="95" y="102" font-size="20">14 DEC 26</text><text x="95" id="seal" y="151">PRIVATE</text></g></svg>
+<div class=caps style="margin-top:1rem">File under</div><h2>${esc(r.name)}</h2><h3>${esc(r.title)}</h3><h3>${esc(r.track)} / ${r.status}</h3></section>
+</div>`,'Save note',o=>{
+if(!o.note)return 'Write a note before saving.'
+remember();r.notes.unshift(['14 Dec',o.stamp==='Private'?o.note:o.stamp+' · '+o.note]);r.history.push('14 Dec · Note added');tab=3;done('Note saved')
+});break
+case 'resume':case 'cover':modal(a==='resume'?'Resume':'Cover letter',copy(r[a]||'Document text unavailable in this sample.')+'<br>'+btn('external','Open in editor ↗','outline'));break
+case 'build':if(r.n===total(r))return dispatch('external')
+working=true;$('aside').inert=true;read();setTimeout(()=>{working=false;$('aside').inert=false;remember();r.n++;if(r.status==='Lead'){r.status='Draft';locate(r)}
+r.history.push('14 Dec · Built PDF');done('Built 1 PDF · Preview only')},850);break
+case 'follow':remember();r.when='—';r.history.push('14 Dec · Followed up');done('Follow-up recorded');break
+case 'undo':undo();break
+case 'contact':modal('Contact','<div class=stack>'+field('name','Name',owner)+field('email','New email · optional',email==='Email verified'?'':email,'email')+'</div>','Save',o=>{if(!o.name)return 'Enter a name.';remember();owner=o.name;email=o.email||email;done('Contact saved')});break
+case 'days':modal('Follow-up period',field('days','Days',days,'number')+'<br><small>The sample reminders use a fixed seven-day period.</small>','Save',o=>{if(+o.days<1)return 'Enter a positive number.';remember();days=+o.days;done('Period saved · sample dates unchanged')});break
+case 'external':modal('Preview only',copy('This action needs the local Workspace. The prototype does not open programs, write files or download documents.'));break
+case 'keys':modal('Shortcuts',screens.map((s,i)=>'<div class="space option">'+s+'<kbd>'+(i+1)+'</kbd></div>').join('')+'<br>'+copy('↑ ↓ Browse　 / Search　 Enter Focus\nA Add　 E Edit　 M Move　 N Note\n← → Reading tabs　 U Undo　 Esc Return'));break
+}
+}
+document.onclick=e=>{let b=e.target.closest('button[data-do]');if(b)dispatch(b.dataset.do)}
+Q.oninput=list
+document.onchange=e=>{
+if(D.open)return
+switch(e.target.id){
+case 'track':track=e.target.value;break
+case 'sort':sort=e.target.value;break
+case 'view':view=e.target.value;sort=view==='Deadlines'?'Soonest':'Saved order';break
+default:return
+}
+render();$('#'+e.target.id).focus()
+}
+document.onkeydown=e=>{
+if(D.open||e.altKey||e.ctrlKey||e.metaKey||working)return
+if(e.target===Q){if(e.key==='Escape'){Q.value='';list();Q.blur()}if(e.key==='Enter')A.focus();return}
+if(e.target.matches('select,input,textarea,summary')||e.key==='Enter'&&e.target.matches('button'))return
+let k=e.key.toLowerCase(),action=({'?':'keys','u':'undo'})[k]||(/^[1-6]$/.test(k)?'page'+(k-1):null)
+if(screen<3){
+if(k==='/'){e.preventDefault();expanded=false;render();Q.focus();Q.select();return}
+if(k==='arrowup'||k==='arrowdown'){e.preventDefault();if(!shown.length)return;select(shown[shown.indexOf(current())+(k==='arrowup'?-1:1)]?.id);return}
+action=action||({a:'add',e:'edit',m:'move',n:'note',enter:'expand',escape:expanded?'expand':null,arrowleft:'tab'+((tab+4)%5),arrowright:'tab'+((tab+1)%5)})[k]
+}
+if(action){e.preventDefault();dispatch(action)}
+}
+render()
+</script></html>

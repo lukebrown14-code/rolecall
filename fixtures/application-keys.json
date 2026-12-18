@@ -30,6 +30,8 @@
     "FilterReason",
     "FilterNote",
     "FilterOverruled",
+    "Location",
+    "WorkArrangement",
     "Recruiter",
     "EmploymentType",
     "TermMonths",

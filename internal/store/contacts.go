@@ -72,7 +72,8 @@ func legacyContact(v string) (Contact, bool) {
 
 // SetContacts replaces the contacts list, and drops the legacy `contact` key whose value
 // the list now carries (a Contact read from it is in the list the Owner saved). An empty
-// list removes both. The block sits above status_log.
+// list removes both. The block stays where it is, else goes above status_log, and the line
+// of a Contact that did not change is kept byte for byte, wherever it moved in the list.
 func (s *Store) SetContacts(folder string, contacts []Contact) error {
 	for _, c := range contacts {
 		if c.empty() {
@@ -81,19 +82,39 @@ func (s *Store) SetContacts(folder string, contacts []Contact) error {
 	}
 	return s.update(folder, func(lines []string) ([]string, error) {
 		lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyLegacyContact+":") })
-		if start := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyContacts+":") }); start >= 0 {
-			end := start + 1
+		at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyContacts+":") })
+		header := keyContacts + ":"
+		var old []string
+		if at >= 0 {
+			end := at + 1
 			for end < len(lines) && strings.HasPrefix(lines[end], "  ") {
 				end++
 			}
-			lines = slices.Delete(lines, start, end)
+			old = slices.Clone(lines[at+1 : end])
+			// An inline comment after the key stays, unless it followed "[]".
+			if strings.HasPrefix(strings.TrimSpace(lines[at][len(header):]), "#") {
+				header = lines[at]
+			}
+			lines = slices.Delete(lines, at, end)
 		}
 		if len(contacts) == 0 {
 			return lines, nil
 		}
-		block := []string{keyContacts + ":"}
+		block := []string{header}
 		for _, c := range contacts {
+			i := slices.IndexFunc(old, func(l string) bool {
+				was, err := readContactEntry(l)
+				return err == nil && was == c
+			})
+			if i >= 0 {
+				block = append(block, old[i])
+				old = slices.Delete(old, i, i+1)
+				continue
+			}
 			block = append(block, "  - "+flowEntry("name", c.Name, "role", c.Role, "email", c.Email, "url", c.URL))
+		}
+		if at >= 0 {
+			return slices.Insert(lines, at, block...), nil
 		}
 		return insertBeforeLog(lines, block), nil
 	})

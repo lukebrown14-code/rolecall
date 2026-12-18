@@ -1,0 +1,143 @@
+{{- /* Profile (DESIGN.md, "Secondary workspaces"; docs/spec.md, "Profile screen"): the desk
+   frame with a directory of master-profile.md's `##` sections, the other Profile files and
+   the CVs, the chosen one rendered as Markdown, and the general CV's attachment controls.
+   The watcher covers jobs/ only, so nothing here opts into live refresh: Refresh re-reads
+   the Workspace. */ -}}
+
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/profile.css"}}">{{end}}
+
+{{define "desk-actions"}}{{template "rescan" .Screen.Rescan}}{{end}}
+
+{{define "desk-directory"}}{{template "profile-directory" .Data}}{{end}}
+
+{{define "desk-main"}}{{template "profile-main" .Data}}{{end}}
+
+{{define "desk-rail"}}{{template "profile-rail" .Data}}{{end}}
+
+{{- /* profile-directory (*profilePage): the sections, then the other Profile files, then
+   the CVs. */}}
+{{define "profile-directory"}}
+{{- range .Sections}}{{template "profile-entry" .}}{{end}}
+{{- with .Files}}<p class="directory-label">Profile files</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
+{{- with .CVs}}<p class="directory-label">CVs</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
+{{end}}
+
+{{- /* profile-entry (profileEntry): a directory link, with its count or mark. */}}
+{{define "profile-entry"}}
+<a class="profile-entry" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>
+<span class="profile-entry-name">{{.Name}}</span>
+<span class="profile-entry-mark{{if .Warn}} warn{{end}}">{{if .Mark}}{{.Mark}}{{else if .Kind}}{{.Count}}{{end}}{{with .MarkLabel}}<span class="visually-hidden"> {{.}}</span>{{end}}</span>
+</a>
+{{end}}
+
+{{- /* profile-main (*profilePage): the content pane, swapped out of band after a write. */}}
+{{define "profile-main"}}<div id="profile-main"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{- if .Error}}{{template "error-state" .Error}}
+{{- else if .Missing}}{{template "state" .Missing}}
+{{- else}}{{template "profile-chosen" .Chosen}}{{end}}
+</div>{{end}}
+
+{{- /* profile-chosen (profileChosen): the heading with its Edit action, the Markdown, and
+   the file the selection is in. */}}
+{{define "profile-chosen"}}
+<div class="sub">
+<h2>{{.Name}}</h2>
+{{- with .Edit}}<button type="button" class="button-outline" hx-get="{{.}}" hx-target="#dialog-body" aria-label="{{or $.EditLabel "Edit"}} {{$.Name}}">{{or $.EditLabel "Edit"}}</button>{{end}}
+</div>
+{{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
+{{- if .HTML}}{{.HTML}}
+{{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}{{end}}
+{{- with .Guide}}{{template "profile-guide" .}}{{end}}
+{{- with .PDF}}<p class="profile-pdf"><a class="link" href="{{.Download}}" download>{{.Name}}</a> <span class="muted">built PDF</span></p>{{end}}
+<small class="origin">{{.Origin}}</small>
+{{end}}
+
+{{- /* profile-guide (*profileGuide): the sections a Contact-only Profile still needs. */}}
+{{define "profile-guide"}}
+<section class="profile-guide" aria-label="The rest of your Profile">
+<p class="muted">{{.Intro}}</p>
+{{- with .Entries}}
+<dl>
+{{- range .}}<dt>{{.Heading}}</dt><dd>{{.How}}</dd>{{end}}
+</dl>
+{{- end}}
+</section>
+{{end}}
+
+{{- /* profile-rail (*profilePage): the attachments panel and what Refresh does. */}}
+{{define "profile-rail"}}<div id="profile-rail"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<div class="rail-block">
+<h3>Attachments</h3>
+{{template "profile-slot" .Rail}}
+</div>
+<div class="rail-block">
+<h3>profile/</h3>
+<p class="muted">Refresh re-reads the Workspace now. This screen does not update by itself: rolecall watches jobs/ only.</p>
+</div>
+</div>{{end}}
+
+{{- /* profile-slot (profileRail): the general CV's one file. */}}
+{{define "profile-slot"}}
+<div class="profile-file" data-slot="cv">
+<div class="cluster cluster-between">
+<strong>General CV</strong>
+<form class="profile-attach" hx-post="{{.Upload}}" hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none" data-max-bytes="{{.MaxBytes}}">
+<label class="{{if .Attached}}link small{{else}}button button-outline profile-attach-new{{end}}">{{if .Attached}}Replace{{else}}＋ Attach{{end}}
+<input type="file" class="visually-hidden" id="profile-cv-file" name="file" accept="{{.Accept}}" aria-label="{{if .Attached}}Replace{{else}}Attach{{end}} the general CV">
+</label>
+</form>
+</div>
+{{- if .Attached}}
+<div class="profile-filename"><span>{{.Attached.Name}}</span></div>
+<div class="cluster cluster-wrap">
+{{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
+<a class="link small" href="{{.Attached.Download}}" download aria-label="Download the general CV">Download</a>
+<button type="button" class="link small" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>
+</div>
+{{- else}}<small class="profile-drop">Drop a file here</small>{{end}}
+</div>
+{{end}}
+
+{{- /* profile-form (profileForm): one edit form. A refused write keeps what was typed. */}}
+{{define "profile-form"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+{{with .Note}}<p class="note">{{.}}</p>{{end}}
+{{- if .Fields}}
+<div class="field-grid">
+{{- range .Fields}}{{template "field" .}}{{end}}
+</div>
+{{- end}}
+{{- if .Markdown}}
+<div class="field">
+<label for="profile-text">Markdown</label>
+<textarea id="profile-text" name="text" rows="{{or .Rows 14}}"{{if .Rows}} class="profile-source" spellcheck="false"{{end}}{{if .Actions.Error}} aria-invalid="true"{{end}}>
+{{.Text}}</textarea>
+</div>
+{{- end}}
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+
+{{- /* profile-cv-remove (removeView): the question before the general CV's copy goes. */}}
+{{define "profile-cv-remove"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+<p>{{.Text}}</p>
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+
+{{- /* profile-read (readerView): the general CV's attached file as text. */}}
+{{define "profile-read"}}
+<div>
+{{template "dialog-head" .Title}}
+{{- if .Plain}}<div class="prose plain" hx-disable>{{.Plain}}</div>
+{{- else}}{{.Doc.HTML}}{{end}}
+</div>
+{{end}}
+
+{{- /* profile-answer (profileAnswer): a POST's success. Every element is out of band, so
+   the dialog closes and the part the write changed is shown. */}}
+{{define "profile-answer"}}{{template "profile-main" .Page}}{{template "profile-rail" .Page}}{{template "feedback" .Feedback}}{{end}}

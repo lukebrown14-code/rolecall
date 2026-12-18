@@ -1,0 +1,151 @@
+{{- /* Stats (DESIGN.md "Secondary workspaces" and "Reports", docs/spec.md "Stats screen").
+   A full-width workspace with no directory: this screen defines "content" itself, inside
+   .scroll and .workspace. Every figure is the view's, from internal/reporting and
+   internal/schedule; the template only draws it. No inline style or script: the policy in
+   security.go allows none. */ -}}
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/stats.css"}}">{{end}}
+{{define "content"}}
+<div class="scroll">
+<div class="workspace stats">
+<div class="desk-head">
+<h1>{{.Screen.Name}}</h1>
+<div class="cluster cluster-wrap">
+<form class="stats-track" method="get" action="{{path "/stats"}}" hx-get="{{path "/stats"}}" hx-target="#stats-report" hx-select="#stats-report" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+{{template "select" .Data.Track}}
+<button type="submit" class="visually-hidden">Show</button>
+</form>
+<button type="button" class="button-outline" hx-get="{{.Data.AddHref}}" hx-target="#dialog-body">＋ Add</button>
+</div>
+</div>
+{{- if .Data.Problem}}
+<div class="state">
+<h2>Can’t read the Workspace</h2>
+<p class="error-text">{{.Data.Problem}}</p>
+</div>
+{{- else}}
+<div id="stats-report" class="stats-report" hx-get="{{.Data.ReportHref}}" hx-trigger="rolecall:refresh" hx-select="#stats-report" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap" data-rolecall-apps>
+{{- if .Data.Empty}}
+<div class="state">
+<h2>{{.Data.EmptyText}}</h2>
+<p>Add a Lead to start tracking your search.</p>
+<button type="button" class="button-primary" hx-get="{{.Data.AddHref}}" hx-target="#dialog-body">＋ Add a Lead</button>
+{{- if .Data.Unreadable}}
+<p class="muted">Not counted: {{.Data.Unreadable}}.</p>
+{{- end}}
+</div>
+{{- else}}
+<div class="stats-grid">
+<div class="stats-col">
+<section class="stats-block">
+<div class="stats-head"><h2>Ever reached</h2></div>
+<p class="stats-caption">Ever reached each Status. “Now” is how many are at it today, so a rung is never below it.{{if .Data.FunnelSkips}} Any Status can be a start, so a bar can outgrow the one above.{{end}}</p>
+<div class="funnel">
+{{- range .Data.Funnel}}
+<div class="rung">
+<b>{{.Status}}</b>
+<span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
+<strong class="rung-count">{{.Ever}}</strong>
+<span class="rung-now">{{.Now}} now</span>
+{{- with .Note}}<small class="rung-note">{{.}}</small>{{end}}
+</div>
+{{- end}}
+</div>
+</section>
+<section class="stats-block">
+<div class="stats-head"><h2>Response rate</h2><strong class="rate">{{if .Data.Report.Response.OK}}{{.Data.Report.Response.Rate}}%{{else}}—{{end}}</strong></div>
+<p>{{if .Data.Report.Response.OK}}{{.Data.Report.Response.Reached}} of {{.Data.Report.Response.Applied}} eligible Applications reached Interviewing or Offer.{{else}}No eligible Applications yet.{{end}}</p>
+<p class="stats-note">{{.Data.Report.Response.TooNew}} too recent · {{.Data.FollowUpDays}} day window · {{.Data.Report.Counted}} Applications counted</p>
+</section>
+</div>
+<div class="stats-col">
+<section class="stats-block">
+<div class="stats-head"><h2>Applied per week</h2></div>
+<div class="weeks">
+{{- range .Data.Weeks}}
+<div class="week">
+<span class="week-count">{{.Count}}</span>
+<span class="week-bar"><i class="w{{.Level}}" aria-hidden="true"></i></span>
+<small class="week-date">{{.Start}}</small>
+</div>
+{{- end}}
+</div>
+<p class="stats-note">{{.Data.ThisWeek}} this week · Peak {{.Data.WeekSummary.Peak}} · {{printf "%.1f" .Data.WeekSummary.Average}} per week</p>
+</section>
+{{- if .Data.ByTrack}}
+<section class="stats-block">
+<div class="stats-head"><h2>By Track</h2></div>
+{{- if .Data.TrackRows}}
+<table class="tracks">
+<caption class="visually-hidden">Applications and Responses by Track</caption>
+<thead><tr><th scope="col">Track</th><th scope="col">Applied</th><th scope="col">Counted</th><th scope="col">Responses</th><th scope="col">Rate</th></tr></thead>
+<tbody>
+{{- range .Data.TrackRows}}
+<tr><th scope="row">{{.Track}}</th><td>{{.Applied}}</td><td>{{.Judged}}</td><td>{{.Responses}}</td><td>{{.Rate}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- end}}
+{{- if .Data.IdleTracks}}
+<p class="stats-note">{{.Data.IdleTracks}}</p>
+{{- end}}
+<p class="stats-note">Applied: ever reached Applied, as in the funnel. Counted: applied at least {{.Data.FollowUpDays}} days ago, as in the Response rate.</p>
+</section>
+{{- end}}
+</div>
+</div>
+<section class="stats-block stats-wide">
+<div class="stats-head"><h2>Now</h2><a class="link" href="{{path "/today"}}">Open Today</a></div>
+{{- if .Data.Now.Phrases}}
+<p class="stats-statement">{{range $i, $p := .Data.Now.Phrases}}{{if $i}} <span class="muted">·</span> {{end}}<a href="{{$p.Href}}">{{$p.Text}}</a>{{end}}</p>
+<ul class="now-list">
+{{- range .Data.Now.Rows}}
+<li><a class="now-row" href="{{.Href}}" title="{{.Title}}"><strong>{{.Company}}</strong><span class="now-task">{{.Task}}</span></a></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="stats-note">Nothing wants doing today.</p>
+{{- end}}
+</section>
+<div class="stats-grid">
+<div class="stats-col">
+<section class="stats-block">
+<div class="stats-head"><h2>Closure</h2></div>
+{{- if .Data.Closure.None}}
+<p class="stats-note">No Applications closed or dismissed yet.</p>
+{{- else}}
+<p>Closed {{.Data.Closure.Closed}}: Rejected {{.Data.Closure.Rejected}} · Withdrawn {{.Data.Closure.Withdrawn}}</p>
+<p class="stats-note">Dismissed {{.Data.Closure.Dismissed}}, let go before applying</p>
+{{- if .Data.Closure.Recorded}}
+<h3 class="stats-sub">Dropped off</h3>
+<p class="stats-note">{{range $i, $r := .Data.Closure.Reasons}}{{if $i}} · {{end}}<b>{{$r.Label}}</b> {{$r.Count}}{{end}}{{if .Data.Closure.NoReason}} · no reason {{.Data.Closure.NoReason}}{{end}}</p>
+{{- else}}
+<p class="stats-note">No close reason recorded.</p>
+{{- end}}
+{{- end}}
+</section>
+</div>
+<div class="stats-col">
+<section class="stats-block">
+<div class="stats-head"><h2>Insights</h2></div>
+{{- if .Data.Insights}}
+<p class="stats-caption">Applications naming each gap in fit.md</p>
+<ul class="insights">
+{{- range .Data.Insights}}
+<li><b>{{.Name}}</b> <span class="insight-count">{{.Count}}</span> <span class="muted">· would unlock {{.Unlocks}}</span></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="stats-note">No gaps recorded yet: assess-fit lists them under ## Gaps in fit.md</p>
+{{- end}}
+{{- if .Data.Unreadable}}
+<p class="stats-note">Not counted: {{.Data.Unreadable}}.</p>
+{{- end}}
+</section>
+</div>
+</div>
+{{- end}}
+</div>
+{{- end}}
+</div>
+</div>
+{{end}}

@@ -2,6 +2,7 @@
 package reporting
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -12,9 +13,11 @@ import (
 
 // StatsWeeks is the number of Monday-start weeks in the weekly chart.
 const (
-	StatsWeeks          = 12
-	daysPerWeek         = 7
-	defaultFollowUpDays = 14
+	StatsWeeks  = 12
+	daysPerWeek = 7
+	// DefaultFollowUpDays is the Follow-up period when the Owner has no setting, as
+	// config.toml's absent follow_up_days reads.
+	DefaultFollowUpDays = 14
 )
 
 // UndoWindow is how soon after a move an entry restoring the Status before it reads as
@@ -33,6 +36,12 @@ type StatsReport struct {
 	Dismissed int
 	Rejected  int
 	Withdrawn int
+	// Closed is Rejected plus Withdrawn, as the Pipeline screen's Closed view counts them.
+	Closed int
+	// Counted is how many Applications the report read, and Malformed how many it left out
+	// because they could not be read, so a screen can reconcile its counts with the lists.
+	Counted   int
+	Malformed int
 	Response  Response
 	Weeks     []Week
 	Tracks    []TrackStats
@@ -54,9 +63,11 @@ type DropOff struct {
 // reached the previous rung's Status before this one; Skipped is how many reached this
 // one without the previous rung first. Conversion is Through as a percentage of the
 // previous rung, OK only when that rung is not empty. All are zero on the first rung.
+// Current is how many Applications are at this Status now, so a rung is never below it.
 type FunnelStep struct {
 	Status       string
 	Count        int
+	Current      int
 	Through      int
 	Skipped      int
 	Conversion   int
@@ -79,6 +90,28 @@ type Response struct {
 type Week struct {
 	Start time.Time
 	Count int
+}
+
+// WeeksSummary is what a weekly chart reads beside its bars: the busiest week's count, the
+// average per week and the total. An empty series reads as zeros, so a caller shows a dash
+// rather than dividing by zero.
+type WeeksSummary struct {
+	Peak    int
+	Total   int
+	Average float64
+}
+
+// SummariseWeeks is the summary of a week series (see AppliedWeeks and StatsReport.Weeks).
+func SummariseWeeks(weeks []Week) WeeksSummary {
+	var s WeeksSummary
+	for _, w := range weeks {
+		s.Total += w.Count
+		s.Peak = max(s.Peak, w.Count)
+	}
+	if len(weeks) > 0 {
+		s.Average = float64(s.Total) / float64(len(weeks))
+	}
+	return s
 }
 
 // TrackStats is one row of the per-track table. Applied counts Applications that ever
@@ -238,24 +271,36 @@ func (p path) judged(now time.Time, followUpDays int) bool {
 // left out of every figure. followUpDays defaults to the configured default; pass it
 // explicitly when the Owner has a setting.
 func Build(apps []store.Application, now time.Time, followUpDays ...int) StatsReport {
-	days := defaultFollowUpDays
+	days := DefaultFollowUpDays
 	if len(followUpDays) > 0 {
 		days = followUpDays[0]
 	}
 	var paths []path
 	var tracked []store.Application
+	var malformed int
 	for _, a := range apps {
 		if a.Malformed == nil {
 			paths = append(paths, pathOf(a))
 			tracked = append(tracked, a)
+			continue
 		}
+		malformed++
 	}
 
 	var report StatsReport
+	report.Malformed = malformed
 	report.Funnel = make([]FunnelStep, len(FunnelStatuses))
 	for i, status := range FunnelStatuses {
 		report.Funnel[i].Status = status
 	}
+	for _, a := range tracked {
+		for i, status := range FunnelStatuses {
+			if a.Status == status {
+				report.Funnel[i].Current++
+			}
+		}
+	}
+	report.Counted = len(tracked)
 	for _, p := range paths {
 		for i, status := range FunnelStatuses {
 			if !p.reached(status) {
@@ -300,6 +345,7 @@ func Build(apps []store.Application, now time.Time, followUpDays ...int) StatsRe
 	if report.Response.OK {
 		report.Response.Rate = percentOf(report.Response.Reached, report.Response.Applied)
 	}
+	report.Closed = report.Rejected + report.Withdrawn
 
 	report.DropOff, report.Unrecorded = dropOff(tracked)
 	report.Weeks = weeksOf(paths, now, StatsWeeks)
@@ -482,4 +528,38 @@ func dropOff(apps []store.Application) ([]DropOff, int) {
 		return strings.Compare(a.Reason, b.Reason)
 	})
 	return out, unrecorded
+}
+
+// FunnelNote explains a rung against the previous one. Where every Application on the
+// rung came through the previous one, it is the share of that rung: "29% of Applied".
+// Lead and Draft are optional starts, so a rung can hold Applications that never were on
+// the one before; a share of the previous rung would then read as a drop beside a full
+// bar ("0% of Lead" beside 2), so it says how they arrived, as counts: on the rung after
+// the first, "2 from Leads · 1 started at Draft"; later, "3 via Draft · 8 never a Draft", or
+// "11 never a Draft" when none came through. Never a drop-off, which a rising
+// ever-reached count makes a lie, and nothing when the previous rung is empty.
+func FunnelNote(step FunnelStep, prev string, second bool) string {
+	switch {
+	case step.Skipped == 0 && step.ConversionOK:
+		return fmt.Sprintf("%d%% of %s", step.Conversion, prev)
+	case step.Skipped == 0:
+		return ""
+	case second && step.Through == 0:
+		return fmt.Sprintf("%d started at %s", step.Skipped, step.Status)
+	case second:
+		return fmt.Sprintf("%d from %s · %d started at %s", step.Through, statusPlural(prev), step.Skipped, step.Status)
+	case step.Through == 0:
+		return fmt.Sprintf("%d never a %s", step.Skipped, prev)
+	default:
+		return fmt.Sprintf("%d via %s · %d never a %s", step.Through, prev, step.Skipped, prev)
+	}
+}
+
+// statusPlural is a Status as a group of Applications: Leads and Drafts read as nouns,
+// the later Statuses as states ("came from Applied").
+func statusPlural(status string) string {
+	if status == store.StatusLead || status == store.StatusDraft {
+		return status + "s"
+	}
+	return status
 }

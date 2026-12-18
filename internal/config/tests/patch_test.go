@@ -3,7 +3,6 @@ package config_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
@@ -48,38 +47,38 @@ func TestPatchKeepsCommentsAndOtherLines(t *testing.T) {
 
 func TestPatchAddsMissingKeyAndCreatesFile(t *testing.T) {
 	p := patchFile(t, "# c\nworkspace = \"/w\"\n[other]\nx = 1\n")
-	if err := config.Patch(p, "harness", `claude "/{skill} {dir}"`); err != nil {
+	if err := config.Patch(p, "editor", `claude "/{skill} {dir}"`); err != nil {
 		t.Fatal(err)
 	}
-	want := "# c\nworkspace = \"/w\"\nharness = \"claude \\\"/{skill} {dir}\\\"\"\n[other]\nx = 1\n"
+	want := "# c\nworkspace = \"/w\"\neditor = \"claude \\\"/{skill} {dir}\\\"\"\n[other]\nx = 1\n"
 	if got := read(t, p); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
 	n := patchFile(t, "")
-	if err := config.Patch(n, "ascii", true); err != nil {
+	if err := config.Patch(n, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, n); got != "ascii = true\n" {
+	if got := read(t, n); got != "compact_rows = true\n" {
 		t.Fatalf("new file: %q", got)
 	}
 }
 
-func TestAsciiParsedAndRoundTrips(t *testing.T) {
+func TestCompactRowsParsedAndRoundTrips(t *testing.T) {
 	home := t.TempDir()
 	p := config.Path(home)
 	if err := config.Patch(p, "workspace", "/w"); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := config.Load(home, ""); err != nil || c.ASCII {
+	if c, err := config.Load(home, ""); err != nil || c.CompactRows {
 		t.Fatalf("default: %+v %v", c, err)
 	}
-	if err := config.Patch(p, "harness", `a "b" \ c`); err != nil {
+	if err := config.Patch(p, "editor", `a "b" \ c`); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Patch(p, "ascii", true); err != nil {
+	if err := config.Patch(p, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := config.Load(home, ""); err != nil || !c.ASCII || c.Harness != `a "b" \ c` {
+	if c, err := config.Load(home, ""); err != nil || !c.CompactRows || c.Editor != `a "b" \ c` {
 		t.Fatalf("%+v %v", c, err)
 	}
 }
@@ -90,10 +89,10 @@ func TestPatchFixtureConfigKeepsEveryComment(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := patchFile(t, string(orig))
-	if err := config.Patch(p, "ascii", true); err != nil {
+	if err := config.Patch(p, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Replace(string(orig), "ascii = false #", "ascii = true #", 1)
+	want := string(orig) + "compact_rows = true\n"
 	if got := read(t, p); got != want {
 		t.Fatalf("got:\n%s", got)
 	}

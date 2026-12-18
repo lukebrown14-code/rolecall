@@ -49,6 +49,8 @@ NUMBER = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 # The ad facts (SCHEMA.md): key -> (attribute, JSON name, kind). A kind is a set of allowed
 # values, "text", "int" (whole number >= 1), "number", "bool", "date" or "currency".
 FACTS = {
+    "location": ("location", "Location", "text"),
+    "work_arrangement": ("work_arrangement", "WorkArrangement", {"on-site", "hybrid", "remote"}),
     "recruiter": ("recruiter", "Recruiter", "text"),
     "employment_type": ("employment_type", "EmploymentType",
                         {"permanent", "contract", "fixed-term", "casual", "part-time"}),

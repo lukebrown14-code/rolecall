@@ -12,27 +12,31 @@ import (
 // The meta.yml keys that record what the ad itself says: who posted it, its terms and
 // pay, how complete its text is, how it was found and whether the listing is still up.
 const (
-	keyRecruiter      = "recruiter"
-	keyEmploymentType = "employment_type"
-	keyTermMonths     = "term_months"
-	keyExtension      = "extension"
-	keySponsorship    = "sponsorship"
-	keyPayMin         = "pay_min"
-	keyPayMax         = "pay_max"
-	keyPayUnit        = "pay_unit"
-	keyCurrency       = "currency"
-	keyClosesUnclear  = "closes_unclear"
-	keyJDCompleteness = "jd_completeness"
-	keyAddedBy        = "added_by"
-	keySearchQuery    = "search_query"
-	keyListing        = "listing"
-	keyListingChecked = "listing_checked"
+	keyLocation        = "location"
+	keyWorkArrangement = "work_arrangement"
+	keyRecruiter       = "recruiter"
+	keyEmploymentType  = "employment_type"
+	keyTermMonths      = "term_months"
+	keyExtension       = "extension"
+	keySponsorship     = "sponsorship"
+	keyPayMin          = "pay_min"
+	keyPayMax          = "pay_max"
+	keyPayUnit         = "pay_unit"
+	keyCurrency        = "currency"
+	keyClosesUnclear   = "closes_unclear"
+	keyJDCompleteness  = "jd_completeness"
+	keyAddedBy         = "added_by"
+	keySearchQuery     = "search_query"
+	keyListing         = "listing"
+	keyListingChecked  = "listing_checked"
 )
 
 // The values the enumerated ad-fact keys take.
 var (
-	EmploymentTypes = []string{"permanent", "contract", "fixed-term", "casual", "part-time"}
-	ExtensionValues = []string{"yes", "no", "possible"}
+	// WorkArrangements are where the work is done: at the employer's site, split, or away.
+	WorkArrangements = []string{WorkOnSite, WorkHybrid, WorkRemote}
+	EmploymentTypes  = []string{"permanent", "contract", "fixed-term", "casual", "part-time"}
+	ExtensionValues  = []string{"yes", "no", "possible"}
 	// Sponsorship: whether the ad offers visa sponsorship.
 	SponsorshipValues = []string{SponsorshipOffered, SponsorshipNotOffered, "unknown"}
 	PayUnits          = []string{PayHour, PayDay, PayWeek, PayMonth, PayYear}
@@ -43,6 +47,9 @@ var (
 
 // Named values the code refers to.
 const (
+	WorkOnSite            = "on-site"
+	WorkHybrid            = "hybrid"
+	WorkRemote            = "remote"
 	SponsorshipOffered    = "offered"
 	SponsorshipNotOffered = "not-offered"
 	JDBlurb               = "blurb"
@@ -67,14 +74,17 @@ var (
 // AdFacts are the optional meta.yml keys about the ad. Company is always the employer;
 // Recruiter is the agency that posted the ad for it, if one did. Empty means unknown.
 type AdFacts struct {
-	Recruiter      string
-	EmploymentType string
-	TermMonths     *int
-	Extension      string
-	Sponsorship    string
-	PayMin, PayMax *float64
-	PayUnit        string
-	Currency       string
+	// Location is where the role is, as the ad says it ("Melbourne, VIC"); free text, one
+	// line. WorkArrangement is how it is worked: one of WorkArrangements.
+	Location, WorkArrangement string
+	Recruiter                 string
+	EmploymentType            string
+	TermMonths                *int
+	Extension                 string
+	Sponsorship               string
+	PayMin, PayMax            *float64
+	PayUnit                   string
+	Currency                  string
 	// ClosesUnclear marks an ad whose close date could not be read; Closes stays empty.
 	ClosesUnclear  bool
 	JDCompleteness string
@@ -109,6 +119,10 @@ func (a *Application) readAdFact(k, v string) (handled bool, err error) {
 	}
 	f := &a.AdFacts
 	switch k {
+	case keyLocation:
+		f.Location = strings.TrimSpace(DisplayText(v))
+	case keyWorkArrangement:
+		return enum(&f.WorkArrangement, WorkArrangements)
 	case keyRecruiter:
 		f.Recruiter = strings.TrimSpace(DisplayText(v))
 	case keySearchQuery:

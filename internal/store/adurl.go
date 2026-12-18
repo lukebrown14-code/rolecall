@@ -27,8 +27,9 @@ var (
 	adNumber = regexp.MustCompile(`[0-9]{4,}|[0-9a-f]{8}-[0-9a-f]{4}-`)
 )
 
-// webURL parses an http or https address; nil for anything else.
-func webURL(raw string) *url.URL {
+// WebURL parses an http or https address with a host, spaces around it ignored; nil for
+// anything else.
+func WebURL(raw string) *url.URL {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil
@@ -51,7 +52,7 @@ func queryPairs(u *url.URL) (names, pairs []string) {
 // URLKey is an ad URL as two are compared: no scheme, "www.", trailing slash, tracking
 // parameter or plain anchor, the other parameters sorted. "" for no web address.
 func URLKey(raw string) string {
-	u := webURL(raw)
+	u := WebURL(raw)
 	if u == nil {
 		return ""
 	}
@@ -75,7 +76,7 @@ func URLKey(raw string) string {
 
 // IsSearchURL reports a URL that looks like a page of search results rather than one ad.
 func IsSearchURL(raw string) bool {
-	u := webURL(raw)
+	u := WebURL(raw)
 	if u == nil || strings.Contains(u.EscapedFragment(), "/") {
 		return false
 	}

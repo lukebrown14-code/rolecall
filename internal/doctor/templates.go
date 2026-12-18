@@ -7,7 +7,7 @@ import (
 )
 
 // templateFiles are the Plugin Template files a Workspace may override by putting its
-// own copy in <workspace>/templates/ (build.py's TEMPLATE_FILES).
+// own copy in <workspace>/templates/ (the files the build reads).
 var templateFiles = []string{"brand.typ", "resume.typ", "cover-letter.typ"}
 
 // ignoredHints says why a known file the build never reads is ignored and what to do

@@ -132,8 +132,8 @@ Rules for this paragraph:
 
 - **350 words maximum. Hard cap.** Seek's guidance is 150–350; 350 is a ceiling, not a
   target to creep up to. The practical note **counts toward it**. In practice the body runs to
-  roughly 280–300 words so the closing note fits inside the cap. `build.py` refuses to build
-  a letter over 350 words.
+  roughly 280–300 words so the closing note fits inside the cap. The build refuses a letter
+  over 350 words.
 - Name the company and the exact role title.
 - Every factual claim traces to `master-profile.md` or `projects.md`.
 - No paragraph whose grammatical subject is the Owner's enthusiasm.

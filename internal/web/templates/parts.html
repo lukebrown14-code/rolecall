@@ -1,0 +1,175 @@
+{{- /* The parts screens share. Each takes one value of the type named beside it (parts.go).
+   How to use them: ../README.md. */ -}}
+
+{{- /* search (searchField): the queue's Filter box. */}}
+{{- define "search"}}
+<div class="search-field">
+<label for="q">{{.Label}}</label>
+<input type="search" id="q" name="q" value="{{.Value}}" placeholder="{{.Placeholder}}" aria-label="{{.Name}}" autocomplete="off" data-pane-focus>
+</div>
+{{- end}}
+
+{{- /* field (field): a labelled input or textarea, with its hint or error. */}}
+{{- define "field"}}
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+{{- if eq .Kind "textarea"}}
+<textarea id="{{.ID}}" name="{{.Name}}" rows="8" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}>{{.Value}}</textarea>
+{{- else}}
+<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}>
+{{- end}}
+{{- if .Error}}
+<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
+{{- else if .Hint}}
+<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
+{{- end}}
+</div>
+{{- end}}
+
+{{- /* select (selectBox): a native select, labelled in words or, in the queue, by name only. */}}
+{{- define "select"}}
+{{- if .Bare}}
+<select id="{{.ID}}" name="{{.Name}}" aria-label="{{.Label}}">
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Selected}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select>
+{{- else}}
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+<select id="{{.ID}}" name="{{.Name}}"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{end}}>
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Selected}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select>
+{{- if .Error}}
+<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{- /* tabs (tabStrip): reading tabs. A tab swaps Target, which holds the tabs themselves. */}}
+{{- define "tabs"}}
+<div class="tabs" role="group" aria-label="{{.Label}}">
+{{- range .Tabs}}
+<button type="button" id="tab-{{.ID}}" aria-pressed="{{eq .ID $.Current}}" hx-get="{{.Href}}" hx-target="{{$.Target}}" hx-select="{{$.Target}}" hx-swap="outerHTML" hx-push-url="true">{{.Label}}{{if .Count}}<sup>{{.Count}}</sup>{{end}}</button>
+{{- end}}
+</div>
+{{- end}}
+
+{{- /* queue-row (queueRow): one Application in a queue, inside <ul class="queue-list">. The
+   checkbox is the work lists' bulk selection (bulk.js); it stays out of the way until
+   Select mode. */}}
+{{- define "queue-row"}}
+<li>
+{{- if .Pick}}<input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">{{end}}
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}">
+<strong>{{.Company}}</strong>
+<span class="queue-tag">{{if .Meter}}{{template "meter" .Meter}}{{else}}{{.Tag}}{{end}}</span>
+<span class="queue-title">{{.Title}}</span>
+{{- with .Task}}<span class="queue-task">{{.}}</span>{{end}}
+{{- with .Note}}<span class="queue-note">{{.}}</span>{{end}}
+{{- with .Detail}}<span class="queue-detail mono">{{.}}</span>{{end}}
+</a></li>
+{{- end}}
+
+{{- /* meter (meter): done of total. */}}
+{{- define "meter"}}<span class="meter" role="img" aria-label="{{.Label}}">{{range .Segments}}<i{{if .}} class="filled"{{end}}></i>{{end}}<b>{{.Done}}/{{.Total}}</b></span>{{end}}
+
+{{- /* report-row (reportRow): a label, a strip and the count. The strip says nothing the count does not. */}}
+{{- define "report-row"}}
+<div class="report-row">
+<b>{{.Label}}</b>
+<span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
+<strong>{{.Count}}</strong>
+</div>
+{{- end}}
+
+{{- /* dialog-head (string): the dialog's title and Close. */}}
+{{- define "dialog-head"}}
+<div class="dialog-head">
+<h2 id="dialog-title">{{.}}</h2>
+<button type="submit" form="dialog-close" aria-label="Close">✕</button>
+</div>
+{{- end}}
+
+{{- /* dialog-actions (dialogActions): the error, the discard question, Cancel and the one
+   commit button. It goes at the end of the screen's own form. */}}
+{{- define "dialog-actions"}}
+<p class="error-text" role="alert" data-dialog-error>{{.Error}}</p>
+<div class="dialog-discard" data-discard{{if .Error}} data-draft{{end}} hidden>
+<strong>Discard changes?</strong>
+<p>Your edits have not been saved.</p>
+<div class="dialog-end">
+<button type="button" class="button-outline" data-keep-editing>Keep editing</button>
+<button type="submit" form="dialog-close" class="button-solid" data-discard-confirm>Discard</button>
+</div>
+</div>
+<div class="dialog-end">
+<button type="submit" form="dialog-close">Cancel</button>
+<button type="submit" class="button-primary">{{.Commit}}</button>
+</div>
+{{- end}}
+
+{{- /* undo-slot (*undoAction): the last change that can be undone, under More. */}}
+{{- define "undo-slot"}}<div id="more-undo" class="more-undo"{{if not .}} hidden{{end}}>{{with .}}{{template "undo-button" .}}{{end}}</div>{{end}}
+
+{{- define "undo-button"}}<button type="button" hx-post="{{.Href}}" hx-swap="none">Undo last change<small>{{.Label}}</small></button>{{end}}
+
+{{- /* feedback (feedback): the message a write answers with. It fills the live region and,
+   when the change can be undone, the slot under More. */}}
+{{- define "feedback"}}
+<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}{{with .Where}} · now in <a href="{{.Href}}">{{.Label}}</a>{{end}}</span>
+{{- with .Undo}}<button type="button" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end -}}
+</div></div>
+{{- with .Undo}}
+<div hx-swap-oob="outerHTML:#more-undo">{{template "undo-slot" .}}</div>
+{{- end}}
+{{- end}}
+
+{{- /* undo-clear: takes the button under More away, in answer to a POST. */}}
+{{- define "undo-clear"}}<div hx-swap-oob="outerHTML:#more-undo">{{template "undo-slot" false}}</div>{{end}}
+
+{{- /* state (emptyState): nothing to show, and what to do about it. */}}
+{{- define "state"}}
+<div class="state">
+<h2>{{.Heading}}</h2>
+<p>{{.Text}}</p>
+{{- with .Primary}}{{template "state-action" .}}{{end}}
+{{- template "state-actions" .Actions}}
+{{- with .Setup}}{{template "setup-summary" .}}{{end}}
+</div>
+{{- end}}
+
+{{- /* state-action (emptyAction): the one primary action, a link or a dialog button. */}}
+{{- define "state-action"}}
+{{- if .Get}}<button type="button" class="button-primary" hx-get="{{.Get}}" hx-target="#dialog-body" hx-swap="innerHTML" hx-disinherit="hx-target hx-select hx-swap hx-select-oob">{{.Label}}</button>
+{{- else}}<a class="button button-primary" href="{{.Href}}">{{.Label}}</a>{{end}}
+{{- end}}
+
+{{- /* error-state (errorState): a file rolecall could not use, and where. Reason names the
+   rule the failing line broke; never the file's contents. */}}
+{{- define "error-state"}}
+<div class="state">
+<h2>{{.Heading}}</h2>
+{{- with .Reason}}<p class="error-text">{{.}}</p>{{end}}
+<p class="error-text">{{.Problem}}</p>
+<p class="mono">{{.File}}{{if .Line}} · line {{.Line}}{{end}}</p>
+{{- with .Edit}}<button type="button" class="button-outline" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>{{end}}
+{{- if .Rescan}}{{template "rescan" "Rescan"}}{{end}}
+{{- template "state-actions" .Actions}}
+</div>
+{{- end}}
+
+{{- define "state-actions"}}
+{{- with .}}
+<div class="state-actions">{{range .}}<a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}</div>
+{{- end}}
+{{- end}}
+
+{{- /* rescan (string, the button's label): re-read the Workspace, as the TUI's r does. */}}
+{{- define "rescan"}}<button type="button" class="button-outline" hx-post="{{path "/rescan"}}" hx-swap="none">{{.}}</button>{{end}}
+
+{{- define "icon-logo"}}<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M1 22 6 2h5L6 22zm7 0 5-20h4a6 6 0 0 1 1.5 11.8L23 22h-6l-4-8-2 8Z"/><circle class="logo-eye" cx="16.5" cy="8" r="2.2"/></svg>{{end}}
+{{- define "icon-search"}}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>{{end}}
+{{- define "icon-chevron"}}<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5l6 6 6-6"/></svg>{{end}}
+{{- define "icon-edit"}}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 20 1-5L17 3l4 4L9 19zM14 6l4 4"/></svg>{{end}}
+{{- define "icon-move"}}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>{{end}}
+{{- define "icon-expand"}}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 10V3h7m4 0h7v7m0 4v7h-7m-4 0H3v-7"/></svg>{{end}}

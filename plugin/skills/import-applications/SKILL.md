@@ -23,6 +23,12 @@ guessed. A row without a title or a company is skipped and reported.
 Every script takes the Workspace from `--data <path>` or `ROLECALL_WORKSPACE`. Resolve it before
 running anything, and do not guess a path.
 
+**The script takes no Workspace lock.** Before the real import (step 5), ask the Owner to stop
+`rolecall serve` and any other MCP client using this Workspace, and call no Rolecall tool until the
+import has finished. Otherwise a write from the app or another client can collide with the
+import's. The inspect and dry-run steps write nothing and need no stop. Tell the Owner they can
+start the app again afterwards.
+
 ## 1. Get a CSV
 
 The script reads CSV and TSV (comma, tab or semicolon separated; UTF-8). For a `.xlsx`, Numbers or

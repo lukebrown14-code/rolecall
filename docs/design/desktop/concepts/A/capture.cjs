@@ -1,0 +1,28 @@
+const {chromium}=require('/usr/lib/node_modules/@playwright/cli/node_modules/playwright')
+;(async()=>{
+let b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']})
+try{
+let p=await b.newPage({viewport:{width:1440,height:900}})
+p.setDefaultTimeout(2000)
+p.on('pageerror',console.error)
+await p.goto('file://'+process.cwd()+'/index.html')
+let shot=async name=>{await p.waitForTimeout(200);await p.screenshot({path:'screenshots/'+name+'.png'})},click=c=>p.click('[data-cmd="'+c+'"]'),key=k=>p.keyboard.press(k)
+await shot('workspace')
+await click('expand');await shot('detail');await click('back')
+for(let s of ['edit','move','Stats']){await click(s);await shot(s.toLowerCase());await key('Escape')}
+await p.setViewportSize({width:1280,height:800});await shot('compact')
+await click('Settings');await click('theme');await key('Escape');await shot('dark')
+await click('Settings');await click('size');await key('Escape');await shot('large')
+await click('down');await key('ArrowUp')
+await click('build');await p.waitForTimeout(940);await click('download');await key('Escape');await click('undo')
+await click('move');await click('toApplied')
+let submit=()=>p.click('form .primary'), fill=(k,v)=>p.fill('[name="'+k+'"]',v)
+await submit();await click('undo');await click('note');await fill('text','Try this');await submit();await p.getByText('Try this').waitFor();await click('undo')
+await click('edit');await fill('date','never');await submit();await p.locator('.err').first().waitFor();await fill('date','17 Dec');await submit()
+await click('add');await fill('co','New role');await fill('title','Tester');await submit()
+await p.fill('#query','xxxyyy');await click('clear');await click('Pipeline');await click('Overview');await click('follow');await click('undo')
+await click('Active');await p.selectOption('#view','Deadlines');await p.selectOption('#track','SWE');await p.selectOption('#sort','Company')
+await click('Profile');await key('Escape');await click('Stats');await click('Now');await click('Insights')
+await p.setViewportSize({width:860,height:780});await click('Drafts');await click('row1');await click('back')
+}finally{await b.close()}
+})()

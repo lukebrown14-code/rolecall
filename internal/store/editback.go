@@ -1,0 +1,156 @@
+package store
+
+import (
+	"bytes"
+	"path/filepath"
+	"strings"
+)
+
+// The Undo of a desktop Edit. An Edit writes meta.yml and, when the Owner changed the ad,
+// jd.md; its Undo puts back every byte of them as they were, and only while they hold what
+// the Edit left. Nothing else of the Application is read or written: not sent/, not out/,
+// and not .previous/, whose one kept copy stays the one an MCP client made.
+
+// FileBytes is one file exactly as it was read, or no file.
+type FileBytes struct {
+	data []byte
+	has  bool
+}
+
+func (f FileBytes) same(g FileBytes) bool { return f.has == g.has && bytes.Equal(f.data, g.data) }
+
+// EditFiles is what an Edit can change: meta.yml, and jd.md when HasJD.
+type EditFiles struct {
+	Meta  FileBytes
+	JD    FileBytes
+	HasJD bool
+}
+
+// Size is how many bytes the files hold.
+func (e EditFiles) Size() int { return len(e.Meta.data) + len(e.JD.data) }
+
+// Same reports that e and f hold the same files, byte for byte.
+func (e EditFiles) Same(f EditFiles) bool {
+	return e.HasJD == f.HasJD && e.Meta.same(f.Meta) && (!e.HasJD || e.JD.same(f.JD))
+}
+
+// EditChangedError refuses the Undo of an Edit because File holds something other than what
+// the Edit left. Nothing was written.
+type EditChangedError struct{ File string }
+
+func (e *EditChangedError) Error() string {
+	return e.File + " changed since the edit, so it was left as it is"
+}
+
+// ReadEditFiles reads meta.yml of the Application in folder and, when jd, its jd.md, byte
+// for byte and never through a link. A missing jd.md is no file. Read with the Workspace
+// lock held, they are what a write is about to change or has just left.
+func (s *Store) ReadEditFiles(folder string, jd bool) (EditFiles, error) {
+	if err := s.application(folder); err != nil {
+		return EditFiles{}, err
+	}
+	meta, err := readRegular(filepath.Join(folder, metaFile))
+	if err != nil {
+		return EditFiles{}, err
+	}
+	out := EditFiles{Meta: FileBytes{data: meta, has: true}, HasJD: jd}
+	if !jd {
+		return out, nil
+	}
+	ad, err := readIfPresent(filepath.Join(folder, jdFile))
+	if err != nil {
+		return EditFiles{}, err
+	}
+	out.JD = FileBytes{data: ad, has: ad != nil}
+	return out, nil
+}
+
+// PutEditBack undoes an Edit of the Application in folder: meta.yml, and jd.md when the
+// Edit wrote it, go back to before, byte for byte, while they still hold after. A file that
+// holds anything else is an *EditChangedError and nothing is written. It writes no other file.
+//
+// jd.md and the jd_completeness that describes it cannot be written as one, so meta.yml
+// first says nothing of the ad while jd.md goes back. An undo stopped part way is finished by
+// the next call, which knows each step it left.
+func (s *Store) PutEditBack(folder string, before, after EditFiles) error {
+	return s.exclusively(func(s *Store) error {
+		if err := s.application(folder); err != nil {
+			return err
+		}
+		now, err := s.ReadEditFiles(folder, after.HasJD)
+		if err != nil {
+			return err
+		}
+		if !after.HasJD {
+			if now.Meta.same(before.Meta) {
+				return nil // already undone
+			}
+			if !now.Meta.same(after.Meta) {
+				return &EditChangedError{File: metaFile}
+			}
+			return s.putBack(folder, metaFile, before.Meta, after.Meta)
+		}
+		blank := FileBytes{data: withoutKey(after.Meta.data, keyJDCompleteness), has: true}
+		jdBack := now.JD.same(before.JD)
+		switch {
+		case jdBack && now.Meta.same(before.Meta):
+			return nil // already undone
+		case !now.Meta.same(after.Meta) && !now.Meta.same(blank):
+			return &EditChangedError{File: metaFile}
+		case !jdBack && !now.JD.same(after.JD):
+			return &EditChangedError{File: jdFile}
+		}
+		if !jdBack {
+			if err := s.putBack(folder, metaFile, blank, now.Meta); err != nil {
+				return err
+			}
+			if err := s.putBack(folder, jdFile, before.JD, after.JD); err != nil {
+				return err
+			}
+			now.Meta = blank
+		}
+		return s.putBack(folder, metaFile, before.Meta, now.Meta)
+	})
+}
+
+// putBack replaces name in folder with to, or removes it when to is no file, while it holds
+// was. A writer that takes no lock, such as an Editor, is looked for again just before.
+func (s *Store) putBack(folder, name string, to, was FileBytes) error {
+	if to.same(was) {
+		return nil
+	}
+	path := filepath.Join(folder, name)
+	unchanged := func(string) error {
+		data, err := readIfPresent(path)
+		if err != nil {
+			return err
+		}
+		if !(FileBytes{data: data, has: data != nil}).same(was) {
+			return &EditChangedError{File: name}
+		}
+		return nil
+	}
+	if !to.has {
+		if err := unchanged(""); err != nil {
+			return err
+		}
+		return s.fs().Remove(path)
+	}
+	mode, err := preserveMode(path, privateFileMode)
+	if err != nil {
+		return err
+	}
+	return atomicWriteIf(s.files, path, to.data, mode, unchanged)
+}
+
+// withoutKey is meta.yml without the top-level scalar key; every other byte stays.
+func withoutKey(meta []byte, key string) []byte {
+	lines := strings.SplitAfter(string(meta), "\n")
+	var b strings.Builder
+	for _, l := range lines {
+		if !strings.HasPrefix(l, key+":") {
+			b.WriteString(l)
+		}
+	}
+	return []byte(b.String())
+}

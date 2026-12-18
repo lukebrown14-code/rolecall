@@ -94,14 +94,9 @@ approved Profile is the locked fact set: future application documents may select
 facts, but must not add claims it cannot support. Report the files written and any questions the
 Owner left unresolved.
 
-Then run the read-only drift check, so drafts written against the old Profile are flagged:
-
-```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/drift.py" --data <workspace>
-```
-
-It lists each unsent Application whose `resume.md` or `cover-letter.md` no longer matches the
-Profile. Report the list to the Owner; do not edit those drafts from this skill.
+Then call `profile_drift`, the read-only drift check, so drafts written against the old Profile
+are flagged. It lists each unsent Application whose `resume.md` or `cover-letter.md` no longer
+matches the Profile. Report the list to the Owner; do not edit those drafts from this skill.
 
 ## 4. Offer the form answers
 
@@ -116,11 +111,10 @@ declines.
   never infer gender, a diversity answer or a declaration from anything else.
 - Write `unknown_policy: ask`. Show the file for approval before saving it, and ask before
   replacing one.
-- Check it reads, and fix any line it names or warns about:
-
-```sh
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/form-answers.py" --data <workspace>
-```
+- Check it reads: read the resource `rolecall://profile/form-answers`. A `malformed` error
+  names the line and key to fix, and each entry in `warnings` is an unknown key to fix or
+  remove. Fix it, then read it again. When it reads clean, confirm its `answers` hold what
+  you showed the Owner.
 
 ## Writer rules
 

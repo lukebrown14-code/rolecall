@@ -1,0 +1,128 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// Code is one of the stable error codes of docs/mcp.md.
+type Code string
+
+const (
+	NotFound       Code = "not_found"
+	Malformed      Code = "malformed"
+	Refused        Code = "refused"
+	Invalid        Code = "invalid"
+	GateFailed     Code = "gate_failed"
+	ExternalFailed Code = "external_failed"
+)
+
+// Error is a failed tool call as the client sees it. Path and Reason are shown to the
+// client, so neither may carry anything read from a file (ADR-0005).
+type Error struct {
+	Code Code
+	// Path is the file or folder the failure is about, or "".
+	Path   string
+	Reason string
+}
+
+func (e *Error) Error() string {
+	if e.Path == "" {
+		return e.Reason
+	}
+	return e.Path + ": " + e.Reason
+}
+
+// toError gives err a code and a message built here. An error's own text is never passed
+// on, because the store's parse errors can quote the file they failed on.
+func toError(err error) *Error {
+	var own *Error
+	var parse *store.ParseError
+	var tracks *store.TrackListError
+	var path *fs.PathError
+	var link *os.LinkError
+	var notReady *app.NotReadyError
+	var changed *app.ChangedError
+	var rules *store.RulesError
+	var answers *store.FormAnswersError
+	switch {
+	case errors.As(err, &own):
+		return own
+	case errors.Is(err, store.ErrConflict):
+		return &Error{Code: Refused, Reason: "another program kept changing meta.yml, so the change was not made. Read the Application again and retry"}
+	case errors.As(err, &path) && errors.Is(err, store.ErrLocked):
+		return &Error{Code: Refused, Path: path.Path, Reason: "another program is still writing to the Workspace, so the change was not made. Wait a moment and retry"}
+	case errors.As(err, &path) && errors.Is(err, store.ErrReplacedChanged):
+		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrReplacedChanged.Error()}
+	case errors.As(err, &changed):
+		return &Error{Code: Refused, Path: changed.Folder, Reason: "changed since it was read, so nothing was done. Read the Application again and retry"}
+	case errors.Is(err, store.ErrNoNewSent):
+		return &Error{Code: Refused, Reason: "this move saves no new sent/, so there is nowhere to record application_id. Move without it"}
+	case errors.Is(err, app.ErrNotDismissable):
+		return &Error{Code: Refused, Reason: "only a Lead or a Draft can be Dismissed"}
+	case errors.As(err, &notReady):
+		return &Error{Code: Refused, Reason: "the Documents are not Ready (" + notReady.Missing + "). Build them first, or pass force when the Owner says to move it anyway"}
+	case errors.As(err, &parse):
+		reason := "cannot be read"
+		if parse.Line > 0 {
+			reason = fmt.Sprintf("line %d cannot be read", parse.Line)
+		}
+		return &Error{Code: Malformed, Path: parse.Path, Reason: reason}
+	case errors.As(err, &rules):
+		return &Error{Code: Malformed, Path: rules.Path, Reason: rules.Reason} // names a key, never a value
+	case errors.As(err, &answers):
+		reason := answers.Reason
+		if answers.Line > 0 {
+			reason = fmt.Sprintf("line %d: %s", answers.Line, reason) // names a key, never a value
+		}
+		return &Error{Code: Malformed, Path: answers.Path, Reason: reason}
+	case errors.As(err, &tracks):
+		return &Error{Code: Malformed, Path: tracks.Path, Reason: "the tracks list is not valid"}
+	case errors.As(err, &path) && errors.Is(err, store.ErrLinked):
+		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrLinked.Error()}
+	case errors.As(err, &path) && errors.Is(err, store.ErrOutsideWorkspace):
+		return &Error{Code: Invalid, Path: path.Path, Reason: store.ErrOutsideWorkspace.Error()}
+	case errors.As(err, &path) && errors.Is(err, fs.ErrNotExist):
+		return &Error{Code: NotFound, Path: path.Path, Reason: "does not exist"}
+	case errors.As(err, &path):
+		return &Error{Code: ExternalFailed, Path: path.Path, Reason: "cannot be accessed"}
+	case errors.As(err, &link):
+		return &Error{Code: ExternalFailed, Path: link.New, Reason: "cannot be written"}
+	}
+	return &Error{Code: ExternalFailed, Reason: "the tool failed; the detail is withheld because it may quote a file. Run `rolecall doctor` to check the Workspace"}
+}
+
+// codedErrors gives every failed tool call the same body: {"code": ..., "message": ...}.
+func codedErrors(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		result, err := next(ctx, method, req)
+		call, ok := result.(*sdk.CallToolResult)
+		if !ok || call == nil || !call.IsError {
+			return result, err
+		}
+		var coded *Error
+		if !errors.As(call.GetError(), &coded) {
+			// Only the SDK's argument check fails without one. It quotes the client's
+			// own arguments, not a file.
+			coded = &Error{Code: Invalid, Reason: fmt.Sprint(call.GetError())}
+		}
+		body, err := json.Marshal(struct {
+			Code    Code   `json:"code"`
+			Message string `json:"message"`
+		}{coded.Code, coded.Error()})
+		if err != nil {
+			return nil, err
+		}
+		call.Content = []sdk.Content{&sdk.TextContent{Text: string(body)}}
+		return call, nil
+	}
+}

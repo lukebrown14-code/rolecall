@@ -32,25 +32,22 @@ pass the Workspace explicitly when it is not the current directory.
 # One-time setup
 brew install pandoc typst poppler
 
-# 1. Capture a job description
-python3 plugin/scripts/new-job.py --track <track> --url https://...
-python3 plugin/scripts/new-job.py --track <track> --paste            # reads stdin
-python3 plugin/scripts/new-job.py --track <track> --file ~/Desktop/jd.txt
-#    --company and --role override what is parsed from the JD
-#    --source <url> records the ad URL when pasting
+# 1. Capture a job description: the capture-job skill does this with `rolecall mcp`, and the
+#    TUI's Add form does it by hand. Without either, from a saved ad:
+python3 plugin/scripts/meta.py create --data "$ROLECALL_WORKSPACE" --track <track> \
+  --title <title> --company <company> --url https://... --jd-file ~/Desktop/jd.txt
 
 # 2. (the agent writes fit.md -- the verdict -- and the Owner decides whether to proceed)
 
 # 3. (the agent writes resume.md, cover-letter.md and gaps.md)
 
-# 4. Build PDFs
-python3 plugin/scripts/build.py jobs/<track>/<company>-<role>-<date> --data "$ROLECALL_WORKSPACE"
+# 4. Build PDFs (the prepare-documents skill calls `build_documents`; a CV uses `build_cv`)
 
 # Refresh GitHub-derived project facts
 python3 plugin/scripts/sync-github.py --data "$ROLECALL_WORKSPACE"
 
-# Sweep for new roles -- collects candidates, judges nothing
-python3 plugin/scripts/sweep.py --data "$ROLECALL_WORKSPACE" --track <track> --track <track>
+# Sweep for new roles -- the find-jobs skill calls the `run_sweep` tool; it collects
+# candidates and judges nothing
 ```
 
 ## The pipeline stages
@@ -61,8 +58,9 @@ fixed by `SCHEMA.md`: `Lead`, `Draft`, `Applied`, `Interviewing`, `Offer`, `Reje
 `Withdrawn`, `Dismissed`.
 
 - **Lead** is a captured job nobody has worked on yet.
-- **Draft** means the documents are built but not sent. `build.py` appends `Draft` only when
-  the current Status is `Lead` and it produced PDFs. Every later Status is the Owner's decision.
+- **Draft** means the documents are built but not sent. `build_documents` appends `Draft` only
+  when the current Status is `Lead` and it produced PDFs. Every later Status is the Owner's
+  decision.
 - **Applied** and beyond record what happened. The first `Applied` entry supplies the applied
   date; nothing is stored twice.
 
@@ -77,15 +75,15 @@ incomplete application: write the letter, or ask the Owner whether this one is r
 
 ## Finding roles
 
-`sweep.py` does the mechanical half of the search: it fetches the configured boards, filters by
-track and location, dedupes against every `meta.yml` `url` including Dismissed Applications, and
-flags visa signals using the same `BLOCKERS` patterns as `new-job.py`. It writes
+The `run_sweep` tool does the mechanical half of the search: it fetches the configured boards,
+filters by track and location, dedupes against every `meta.yml` `url` including Dismissed
+Applications, and flags visa signals using the same blocker patterns the app reads. It writes
 `jobs/sweep-candidates.md` and **decides nothing** — the judgement is the Owner's.
 
 The `find-jobs` skill reads that candidate list, adds manual searches, and creates a Lead
-folder for each role worth pursuing. Capture is what turns a candidate into an Application:
-`new-job.py` writes the `meta.yml` and the `jd.md`. A candidate is not an Application until
-that folder exists.
+folder for each role worth pursuing. Capture is what turns a candidate into an Application: it
+writes the `meta.yml` and the `jd.md`. A candidate is not an Application until that folder
+exists.
 
 When present, `jobs/roles.json` is the master search catalogue: title phrases, track mappings,
 priorities, fit guidance and additional sources. The script uses its title phrases; the
@@ -103,9 +101,9 @@ Rules that rule a role out (posting age, applicant caps, contract length) are Se
 `workspace.json` `search_rules`, never prose. `writing-preferences.md` is for writing style
 only: a rule written there is not applied.
 
-The script prints its effective source plan through
-`python3 plugin/scripts/sweep.py --data <workspace> --sources`. Adding or removing a Source
-materialises that plan, preserving catalogue additions unless explicitly removed.
+The `list_sources` tool prints the effective source plan: which Sources `run_sweep` fetches and
+which you search by hand. Adding or removing a Source materialises that plan, preserving
+catalogue additions unless explicitly removed.
 
 Sweep candidates include the matching role families, priorities and title phrases. The Role
 coverage table counts unique fetched postings per family, split into known, outside-location,
@@ -121,7 +119,7 @@ the JD against `profile/master-profile.md` and give the role a verdict before sp
 Owner's time or yours on tailoring. The Owner decides whether to proceed; never skip straight to
 the documents, and never talk the Owner into a role to be agreeable.
 
-`new-job.py` already prints visa and clearance signals at capture. Start from those.
+Capture already reports visa and clearance signals. Start from those.
 
 ### The verdict
 
@@ -157,7 +155,7 @@ employers and every line has to be stood behind.
 ```
 plugin/
   skills/        one folder per skill: capture-job, find-jobs, assess-fit, prepare-documents
-  scripts/       new-job.py, build.py, sweep.py, meta.py, set-fit.py, sync-github.py
+  scripts/       meta.py, sync-github.py
   templates/     brand.typ, resume.typ, cover-letter.typ, fonts/ (Hanken Grotesk)
   styles/au.md   the Australian style guide (the presentation layer)
   writing-rules.md   these general rules
@@ -174,7 +172,7 @@ The code repo holds no Owner data at all.
 
 ### How a build works
 
-`build.py` runs Markdown → Typst → PDF:
+`build_documents` runs Markdown → Typst → PDF:
 
 1. `pandoc --to typst` converts `resume.md` to Typst markup.
 2. The leading top-level heading (the Owner's name) is stripped — the template prints the name
@@ -191,8 +189,8 @@ The code repo holds no Owner data at all.
    out of order, a non-standard or unreadable `##` heading, merged-letter characters, a word split at a
    hyphen, or an unembedded font. The page count is then checked (2 pages, 3 for a senior
    role; a 1-page resume warns as UNDERFULL).
-6. If the current Status in `meta.yml` is `Lead` and PDFs were produced, `build.py` appends
-   `Draft`. It writes only `out/` and that one Status entry; it never rewrites other keys.
+6. If the current Status in `meta.yml` is `Lead` and PDFs were produced, `build_documents`
+   appends `Draft`. It writes only `out/` and that one Status entry; it never rewrites other keys.
 
 **Markers are braced (`{{BODY}}`) deliberately.** They were bare words once and the word
 `BODY` in a template comment got substituted too, injecting the resume twice.
@@ -229,7 +227,7 @@ whole string renders as the title.
 
 ### Build-time gates
 
-`build.py` refuses to produce a document that breaks a hard rule, rather than warning:
+The build refuses to produce a document that breaks a hard rule, rather than warning:
 
 - **Cover letter over the configured maximum word count** (default 350), closing note included. Hard
   failure.

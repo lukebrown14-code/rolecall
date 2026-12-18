@@ -1,0 +1,204 @@
+package mcp_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
+)
+
+const buildResume = `## Key Skills
+
+Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux
+`
+
+const buildProfile = `## Contact
+
+| Field | Value |
+| :-- | :-- |
+| Name | Alex Quinn |
+| Email | alex.quinn@example.test |
+
+## Headlines
+
+| Track | Headline |
+| :-- | :-- |
+| SWE | Full Stack Software Engineer |
+| General | Software Engineer |
+
+## Key Skills keyword pool
+
+Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux
+`
+
+// buildSession serves the build tools on a temp Workspace with one Lead that is Resume
+// only, with stand-ins for pandoc and typst.
+func buildSession(t *testing.T) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
+	t.Helper()
+	return buildSessionOn(t, nil)
+}
+
+// buildSessionOn is buildSession with a Store that publishes through files; nil is the OS.
+func buildSessionOn(t *testing.T, files store.FileSystem) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
+	t.Helper()
+	tools = testenv.FakeBuildTools(t)
+	root = t.TempDir()
+	for rel, text := range map[string]string{
+		"profile/master-profile.md": buildProfile,
+		"cv/general.md":             buildResume,
+		"jobs/SWE/acme/meta.yml": "schema: 1\ntitle: Developer\ncompany: Acme\ntrack: SWE\nresume_only: true\n" +
+			"status_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n",
+		"jobs/SWE/acme/jd.md":     "Acme needs a developer.\n",
+		"jobs/SWE/acme/resume.md": buildResume,
+	} {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+	}
+	s, err := store.OpenWithFileSystem(root, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientSide, serverSide := sdk.NewInMemoryTransports()
+	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))
+	mcp.AddTools(server, mcp.BuildTools(s, pluginDir(t)))
+	connected, err := server.Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connected.Close() })
+	session, err = sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return session, root, tools
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type built struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	PDFs         []string `json:"pdfs"`
+	GateResults  []string `json:"gate_results"`
+	MovedToDraft bool     `json:"moved_to_draft"`
+}
+
+func TestBuildDocuments(t *testing.T) {
+	session, root, _ := buildSession(t)
+	got := decode[built](t, callTool(t, session, "build_documents", map[string]any{"id": "SWE/acme"}))
+	want := "jobs/SWE/acme/out/Alex Quinn Resume Acme Developer.pdf"
+	if got.ID != "SWE/acme" || !slices.Equal(got.PDFs, []string{want}) || !got.MovedToDraft {
+		t.Errorf("build_documents = %+v", got)
+	}
+	for _, line := range []string{"key skills: 8 keywords, all evidenced", "facts: ok", "status: Lead -> Draft"} {
+		if !slices.Contains(got.GateResults, line) {
+			t.Errorf("gate_results lack %q: %q", line, got.GateResults)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(want))); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestBuildCVTool(t *testing.T) {
+	session, root, _ := buildSession(t)
+	got := decode[built](t, callTool(t, session, "build_cv", map[string]any{"name": "general", "headline": "Principal Engineer"}))
+	want := "cv/out/general/Alex Quinn Resume.pdf"
+	if got.Name != "general" || !slices.Equal(got.PDFs, []string{want}) {
+		t.Errorf("build_cv = %+v", got)
+	}
+	source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(want)))
+	if err != nil || !strings.Contains(string(source), "Principal Engineer") {
+		t.Errorf("the headline was not used: %v", err)
+	}
+}
+
+// A failed build is a coded error: the gate's own words for a gate, and never what
+// pandoc or typst printed.
+func TestBuildToolFailures(t *testing.T) {
+	const secret = "ZEBRA-DOCUMENT-LINE"
+	for _, tc := range []struct {
+		name  string
+		tool  string
+		args  map[string]any
+		setup func(root string, tools *testenv.BuildTools)
+		code  mcp.Code
+		want  string
+	}{
+		{"a gate", "build_documents", map[string]any{"id": "SWE/acme"}, func(root string, _ *testenv.BuildTools) {
+			writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "resume.md"), "No skills.\n")
+		}, mcp.GateFailed, "resume.md has no '## Key Skills' block"},
+		{"typst", "build_documents", map[string]any{"id": "SWE/acme"}, func(_ string, tools *testenv.BuildTools) {
+			tools.Fail("typst", secret)
+		}, mcp.ExternalFailed, "typst failed on resume.md. Its output is withheld"},
+		{"pandoc", "build_cv", map[string]any{"name": "general"}, func(_ string, tools *testenv.BuildTools) {
+			tools.Fail("pandoc", secret)
+		}, mcp.ExternalFailed, "pandoc failed on cv/general.md. Its output is withheld"},
+		{"malformed", "build_documents", map[string]any{"id": "SWE/acme"}, func(root string, _ *testenv.BuildTools) {
+			writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), "schema: 1\n"+secret+"\n")
+		}, mcp.Malformed, "meta.yml: is malformed and was not touched"},
+		{"a link out", "build_documents", map[string]any{"id": "SWE/acme"}, func(root string, _ *testenv.BuildTools) {
+			outside := filepath.Join(t.TempDir(), "outside.md")
+			writeFile(t, outside, secret)
+			resume := filepath.Join(root, "jobs", "SWE", "acme", "resume.md")
+			if err := os.Remove(resume); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, resume); err != nil {
+				t.Fatal(err)
+			}
+		}, mcp.Invalid, "leads outside the Workspace"},
+		{"an id outside jobs/", "build_documents", map[string]any{"id": "../acme"}, nil, mcp.Invalid, "id must not hold"},
+		{"no such Application", "build_documents", map[string]any{"id": "SWE/nope"}, nil, mcp.NotFound, "does not exist"},
+		{"no such CV", "build_cv", map[string]any{"name": "nope"}, nil, mcp.NotFound, "Write cv/nope.md first."},
+		{"a CV name that is a path", "build_cv", map[string]any{"name": "../x"}, nil, mcp.Invalid, "name a CV in cv/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, root, tools := buildSession(t)
+			if tc.setup != nil {
+				tc.setup(root, tools)
+			}
+			result := callTool(t, session, tc.tool, tc.args)
+			got := failureOf(t, result)
+			if got.Code != tc.code || !strings.Contains(got.Message, tc.want) {
+				t.Errorf("failure = %+v, want %s %q", got, tc.code, tc.want)
+			}
+			if strings.Contains(errorText(t, result), secret) {
+				t.Errorf("the error repeated file or tool text: %s", errorText(t, result))
+			}
+		})
+	}
+}
+
+// A Lead's Status changes, so build_documents asks the Owner first.
+func TestBuildToolAnnotations(t *testing.T) {
+	session, _, _ := buildSession(t)
+	list, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destructive := map[string]bool{}
+	for _, tool := range list.Tools {
+		if strings.HasPrefix(tool.Name, "build_") {
+			destructive[tool.Name] = *tool.Annotations.DestructiveHint
+		}
+	}
+	if len(destructive) != 2 || !destructive["build_documents"] || destructive["build_cv"] {
+		t.Errorf("destructiveHint = %v", destructive)
+	}
+}

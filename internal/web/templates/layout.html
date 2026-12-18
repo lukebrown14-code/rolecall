@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en"{{with .RootClass}} class="{{.}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Screen.Name}} - Rolecall</title>
+{{- /* htmx keeps no copy of a page in browser storage, and runs no code or script from markup.
+   It settles no style attribute: an inline style that an extension set through CSSOM would be
+   written back with setAttribute, which the Content-Security-Policy refuses. */}}
+<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class","width","height"]}'>
+<link rel="icon" href="{{path "/static/icon.svg"}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{path "/static/app.css"}}">
+{{- block "styles" .}}{{end}}
+<script src="{{path "/static/htmx.min.js"}}" defer></script>
+{{- /* Live refresh: our own EventSource client, since htmx 2 has no SSE support. */}}
+<script src="{{path "/static/events.js"}}" data-events="{{path "/events"}}" defer></script>
+<script src="{{path "/static/shell.js"}}" defer></script>
+</head>
+<body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wordmark">{{template "icon-logo"}}Rolecall</div>
+<nav class="masthead-nav" aria-label="Work">
+{{- range .Work}}
+<a class="masthead-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
+{{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{end}}</a>
+{{- end}}
+</nav>
+{{- with .Search}}
+<a class="masthead-link masthead-search" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}{{.Name}}</a>
+{{- end}}
+<button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
+</header>
+{{- /* A native popover: Enter or Space opens it, Escape closes it and gives focus back. */}}
+<div id="more-panel" class="more-panel" popover>
+<nav aria-label="More screens">
+{{- range $i, $screen := .More}}
+<a href="{{path $screen.Path}}"{{if eq $screen.Path $.Screen.Path}} aria-current="page"{{end}}{{if eq $i 0}} autofocus{{end}}>{{$screen.Name}}</a>
+{{- end}}
+</nav>
+{{template "undo-slot" .Undo}}
+</div>
+<main id="main" tabindex="-1">
+{{- block "content" .}}
+{{- /* A screen that is not built yet. */}}
+<div class="scroll">
+<div class="workspace">
+<div class="desk-head">
+<h1>{{.Screen.Name}}</h1>
+{{- with .Screen.Rescan}}{{template "rescan" .}}{{end}}
+</div>
+<p>This screen is not built yet. Run <code>rolecall</code> in a terminal to work with your Applications.</p>
+{{- if eq .Screen.Name "Settings"}}
+<p class="muted">Workspace: {{.Workspace}}</p>
+{{- end}}
+</div>
+</div>
+{{- end}}
+</main>
+<div id="feedback" class="feedback" role="status"></div>
+{{- /* One dialog for every screen: swap a form into #dialog-body and it opens. */}}
+<dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
+<form id="dialog-close" method="dialog"></form>
+<div id="dialog-body" class="dialog-body"></div>
+</dialog>
+</body>
+</html>
+{{- /* due-count (dueCount): beside Today in the masthead. It follows live refresh. */}}
+{{- define "due-count"}}<span class="due-count" hx-get="{{path "/today/count"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML">{{if .}}<sup>{{.}}<span class="visually-hidden"> due</span></sup>{{end}}</span>{{end}}

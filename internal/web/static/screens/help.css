@@ -1,0 +1,28 @@
+/* Help's own styles. Colours come from the tokens only (app.css). */
+
+/* The Words and Glyphs blocks: a label and its meaning, aligned in two columns. */
+.help-terms {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr);
+  gap: .35rem 1.5rem;
+}
+
+/* Each row's dt and dd take the columns above. */
+.help-term {
+  display: contents;
+}
+
+.help-terms dt {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.help-terms dd {
+  margin: 0;
+}
+
+/* A glyph is drawn as the frame draws it: one mark, its meaning beside it in words. */
+.help-mark {
+  font-family: var(--mono);
+  font-size: 1.1rem;
+}
