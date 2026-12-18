@@ -10,8 +10,13 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
+const (
+	reminderPollInterval   = 30 * time.Second
+	reminderCommandTimeout = 5 * time.Second
+)
+
 func runReminders(ctx context.Context, server *web.Server) {
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(reminderPollInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		server.CheckReminders(func(body string) error { return nativeReminder(ctx, runtime.GOOS, body) })
@@ -35,5 +40,5 @@ end run`, body}}
 	default:
 		return errors.New("native reminders unavailable")
 	}
-	return process.Capture(ctx, 5*time.Second, job).Err
+	return process.Capture(ctx, reminderCommandTimeout, job).Err
 }

@@ -1021,12 +1021,17 @@ type configSetting struct {
 	Placeholder, Hint string
 }
 
+const (
+	labelOff = "Off"
+	valueOff = "off"
+)
+
 // configSettings are the editable config.toml rows: Appearance first, then Follow-up due
 // after, then This machine's. Harness and Plugin are deliberately absent (no desktop
 // controls), and Downloads is kept but drawn by no row until a native app can offer
 // Download all (docs/desktop-parity.md K17); its edit path stays reachable for then.
 var alertChoices = []choice{
-	{Value: "off", Label: "Off"}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
+	{Value: valueOff, Label: labelOff}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
 }
 var configSettings = []configSetting{
 	{Key: "deadline_alert", Label: "Deadline alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
@@ -1082,7 +1087,7 @@ func configText(set configSetting, cfg configfile.Config) string {
 		if v := set.alert(cfg); v != "" {
 			return v
 		}
-		return "off"
+		return valueOff
 	}
 	switch set.Key {
 	case cfgKeyTheme:
@@ -1173,7 +1178,7 @@ func configDisplay(set configSetting, value any) string {
 				return c.Label
 			}
 		}
-		return "Off"
+		return labelOff
 	}
 	switch set.Key {
 	case cfgKeyTheme:

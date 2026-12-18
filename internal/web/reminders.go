@@ -16,6 +16,11 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const (
+	reminderDirMode   = 0o700
+	reminderClaimMode = 0o600
+)
+
 func alertEnabled(value string) bool {
 	switch value {
 	case "0", "15", "60", "1440":
@@ -145,11 +150,11 @@ func (c *reminderCheck) alert(app store.Application, event int64, label, date, s
 	if !now.Before(at.Add(time.Minute)) {
 		return
 	}
-	if os.MkdirAll(dir, 0700) != nil {
+	if os.MkdirAll(dir, reminderDirMode) != nil {
 		link.Unavailable = true
 		return
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, reminderClaimMode)
 	if err != nil {
 		info, statErr := os.Stat(path)
 		link.Unavailable = statErr != nil || info.Size() != 0
