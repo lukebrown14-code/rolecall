@@ -49,6 +49,7 @@
 {{- template "select" .View}}
 {{- template "select" .Track}}
 {{- template "select" .Sort}}
+{{- range .Filters}}{{template "select" .}}{{end}}
 <input type="hidden" name="app" id="chosen" value="{{.Chosen}}">
 {{- if $.Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}
 {{- with .Tab}}<input type="hidden" name="tab" value="{{.}}">{{end}}
@@ -58,7 +59,20 @@
 
 {{- define "queue-rows"}}
 {{- with .Data}}
-{{- if .Rows}}
+{{- if and .Rows .Head.Filters}}
+<table class="pipeline" aria-label="Applications">
+<thead><tr><th>Application</th><th>Stage</th><th>Track</th><th>Fit</th><th>Interest</th><th>Salary</th><th>Arrangement</th><th>Deadline</th><th>Source</th></tr></thead>
+<tbody>
+{{range .Rows}}
+<tr>
+<td><input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></td>
+<td>{{.Tag}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
+<td>{{.Track}}</td><td>{{.Fit}}</td><td>{{.Interest}}</td><td>{{or .Salary "–"}}</td><td>{{or .Arrangement "–"}}</td><td>{{or .Deadline "–"}}</td><td>{{or .Source "–"}}</td>
+</tr>
+{{end}}
+</tbody></table>
+{{- else if .Rows}}
 <ul class="queue-list">
 {{- range .Rows}}{{template "queue-row" .}}{{end}}
 </ul>

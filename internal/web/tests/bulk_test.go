@@ -426,3 +426,30 @@ func multipartFile(t *testing.T, filename string, content []byte) (string, []byt
 	}
 	return w.FormDataContentType(), buf.Bytes()
 }
+
+func TestPipelineFilteredBulk(t *testing.T) {
+	root := workspaceWith(t,
+		record{"SWE/a", bulkMeta("Draft", "Fern") + "fit: Strong\nsource: board\nwork_arrangement: remote\ncloses: 2027-01-15\npay_min: 90000\n", nil},
+		record{"SWE/b", bulkMeta("Lead", "Orbit"), nil},
+		record{"SWE/c", bulkMeta("Rejected", "Closed Co") + "close_reason: Other\n", nil},
+		record{"SWE/d", bulkMeta("Dismissed", "Pass"), nil})
+	s := startLists(t, root)
+	page := s.get("/pipeline", "")
+	if got := bulkPicks(page); len(got) != 2 {
+		t.Fatalf("active %v", got)
+	}
+	says(t, page, "<table", "Preparing", "Interest", "Salary", "Arrangement", "Deadline", "Source")
+	if got := bulkPicks(s.get("/pipeline?view=inactive", "")); len(got) != 4 {
+		t.Fatalf("including inactive %v", got)
+	}
+	on := "/pipeline?view=preparing&fit=High&interest=Unassessed&source=board&deadline=2027-01-15&arrangement=remote&track=t%3ASWE&q=Fern&salary=Known"
+	picks := bulkPicks(s.get(on, ""))
+	if !slices.Equal(picks, []string{"SWE/a"}) {
+		t.Fatalf("filtered %v", picks)
+	}
+	dialog := s.get("/bulk/move?pick=SWE%2Fa&to=Shortlisted", "")
+	s.movedTo(on, "Shortlisted", seenIn(t, dialog), picks...)
+	if lastStatus(t, root, "SWE/a") != "Shortlisted" || lastStatus(t, root, "SWE/b") != "Lead" {
+		t.Fatal("wrong selection moved")
+	}
+}

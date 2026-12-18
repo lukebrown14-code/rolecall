@@ -32,6 +32,18 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		return queueRow{Company: a.id(r.Folder), Title: title, Tag: "Can’t read"}
 	}
 	row := queueRow{Company: r.CompanyLabel(), Title: r.Title, Tag: r.Status}
+	if spec == pipelineList {
+		fields := core.FieldsForPipeline(r)
+		row.Tag = core.Stage(r)
+		row.Track = core.TrackLabel(r.Track)
+		row.Fit, row.Interest = fields.Fit, fields.Interest
+		row.Salary, _ = core.PayText(r.AdFacts, ws.payFX)
+		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, fields.Deadline, fields.Source
+		if row.Tag == "Closed" {
+			row.Note = join([]string{r.Status, r.CloseReason})
+		}
+		return row
+	}
 	if e.today != nil {
 		row.Task = task(*e.today, env)
 		return row

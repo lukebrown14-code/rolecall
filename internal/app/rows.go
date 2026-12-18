@@ -158,6 +158,12 @@ func (x *Index) list(q Query) []store.Application {
 
 func listed(a store.Application, s Screen, v View, env Env) bool {
 	switch v {
+	case ViewCombined:
+		return a.Status != store.StatusDismissed && a.Status != store.StatusRejected && a.Status != store.StatusWithdrawn
+	case ViewIncludingInactive:
+		return true
+	case ViewLead, ViewShortlisted, ViewPreparing, ViewReady:
+		return Stage(a) == string(v)
 	case ViewDeadlines:
 		_, ok := DeadlineGroupOf(a, env.Rules, env.Now)
 		return ok
