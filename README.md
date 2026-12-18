@@ -47,31 +47,19 @@ Both programs lock the Workspace while they write, so the app and a client can r
 
 macOS and Linux are supported. On Windows, use WSL.
 
-**No release yet ships the desktop app and the MCP server.** The install script and
-`go install ...@latest` below give v0.7.4: the terminal app only, with no `rolecall serve` or
-`rolecall mcp`. To get them, [build from source](#build-from-source).
+### Linux
 
-### Build from source
+#### Runtime libraries
 
-Needs Go 1.21 or newer (Go fetches the toolchain Rolecall needs) and git.
+The Linux desktop app uses GTK4 and WebKitGTK 6.0. Install the runtime libraries for your
+distribution before launching the desktop build (or install the `nogui` build below on headless
+machines and bare WSL, which needs no GUI libraries):
 
-```sh
-git clone https://github.com/lukebrown14-code/rolecall.git
-cd rolecall
-go build -o rolecall ./cmd/rolecall
-mkdir -p ~/.local/bin && ln -sf "$PWD/rolecall" ~/.local/bin/rolecall
-```
+- **Arch Linux (`x86_64` and `aarch64`):** `sudo pacman -S gtk4 webkitgtk-6.0`
+- **Ubuntu 24.04+ / Debian 13+:** `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`
+- **Fedora:** `sudo dnf install gtk4 webkitgtk6.0`
 
-- Make sure `~/.local/bin` is on your `PATH`: an AI client starts `rolecall mcp` by name.
-- Keep the clone. The executable finds the Plugin in the `plugin` folder beside it, through the
-  link. To update, `git pull` and run `go build` again.
-- Building a resume or cover letter to PDF needs `pandoc` and `typst` on your `PATH`, and uses
-  `pdftotext` (poppler) when present. On macOS: `brew install pandoc typst poppler`. Python is
-  not needed for it.
-- Check the result with `rolecall --version` (a source build reports `dev`) and
-  `rolecall doctor`.
-
-### Install script (v0.7.4, terminal app only)
+#### Install script
 
 No Go needed:
 
@@ -79,17 +67,56 @@ No Go needed:
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 ```
 
-The script downloads the latest release, verifies its checksum, and installs Rolecall with the
-Plugin to `~/.local/bin/rolecall`; make sure `~/.local/bin` is on your `PATH`. Run it again to
-update (your Workspace and settings are kept). Set `ROLECALL_VERSION=v0.7.4` to pick a release or
-`ROLECALL_PREFIX=/usr/local` to install elsewhere. Until a release includes them, it installs
-neither `rolecall serve` nor `rolecall mcp`.
+The script downloads the latest release for your architecture (`amd64` or `arm64`), verifies its
+SHA-256 checksum, installs `rolecall` and `plugin/` under `~/.local/share/rolecall`, symlinks
+`~/.local/bin/rolecall` (make sure `~/.local/bin` is on your `PATH`), and installs the desktop
+launcher entry (`~/.local/share/applications/dev.rolecall.Rolecall.desktop`) and SVG icon
+(`~/.local/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg`). Afterwards Rolecall
+appears in your application launcher and `rolecall mcp` finds the Plugin automatically. Run it
+again to update (your Workspace and settings are kept).
+
+Environment options:
+
+- `ROLECALL_VARIANT=nogui` installs the pure-Go MCP-only build (`rolecall_nogui_linux_<arch>.tar.gz`)
+  with no GTK or WebKit dependency — useful on headless servers and bare WSL:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VARIANT=nogui sh
+  ```
+- `ROLECALL_VERSION=v0.8.0` pins a specific release tag.
+- `ROLECALL_PREFIX=/usr/local` installs under a different prefix.
+
+#### Release tarballs
+
+Each release publishes native Linux tarballs on the [releases][releases] page for both `amd64`
+and `arm64`:
+
+- **Desktop app + MCP (`rolecall_linux_amd64.tar.gz`, `rolecall_linux_arm64.tar.gz`):** contains
+  `rolecall`, `plugin/`, `dev.rolecall.Rolecall.desktop`, `dev.rolecall.Rolecall.svg`, `LICENSE`
+  and `README.md`. Extract it, keep `rolecall` beside `plugin/` (symlink `~/.local/bin/rolecall`
+  to it), and copy the `.desktop` file to `~/.local/share/applications/` and the SVG icon to
+  `~/.local/share/icons/hicolor/scalable/apps/` for a launcher entry.
+- **MCP-only (`rolecall_nogui_linux_amd64.tar.gz`, `rolecall_nogui_linux_arm64.tar.gz`):** pure-Go
+  binary built with `CGO_ENABLED=0 -tags nogui` plus `plugin/`, `LICENSE` and `README.md`. Supports
+  `rolecall mcp`, `rolecall doctor`, `rolecall export`, and browser mode (`rolecall serve`) with
+  no GUI libraries installed.
+
+#### Arch Linux (`PKGBUILD`)
+
+An in-repo `PKGBUILD` at [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD) supports `aarch64`
+(Arch Linux ARM) and `x86_64`, declares `gtk4` and `webkitgtk-6.0` (plus optional `pandoc`,
+`typst` and `poppler`), and installs `/usr/bin/rolecall` (linked to `/usr/share/rolecall/rolecall`
+beside `/usr/share/rolecall/plugin`), the `.desktop` entry and the SVG icon:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
 
 #### Verify a download
 
 From v0.8.0 each release carries a signed `checksums.txt`, a build provenance attestation and an
-SBOM (`<archive>.sbom.json`, what the archive contains). To check an archive you downloaded,
-either ask GitHub where it was built:
+SBOM (`<archive>.sbom.json`, what the archive contains) covering every release artifact. To check
+an archive you downloaded, either ask GitHub where it was built:
 
 ```sh
 gh attestation verify rolecall_linux_amd64.tar.gz --repo lukebrown14-code/rolecall
@@ -106,8 +133,32 @@ cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
 sha256sum --ignore-missing -c checksums.txt
 ```
 
-Or download `rolecall_<os>_<arch>.tar.gz` from the [releases][releases] page, extract it, and keep
-the `rolecall` executable next to its `plugin` folder.
+### Build from source
+
+Needs Go 1.21 or newer (Go fetches the toolchain Rolecall needs) and git. On Linux, building the
+native desktop app also requires CGo development packages for GTK4 and WebKitGTK 6.0:
+
+- **Arch Linux:** `sudo pacman -S gtk4 webkitgtk-6.0 pkgconf`
+- **Ubuntu 24.04+ / Debian 13+:** `sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev`
+- **Fedora:** `sudo dnf install pkgconf-pkg-config gtk4-devel webkitgtk6.0-devel`
+
+```sh
+git clone https://github.com/lukebrown14-code/rolecall.git
+cd rolecall
+go build -o rolecall ./cmd/rolecall
+mkdir -p ~/.local/bin && ln -sf "$PWD/rolecall" ~/.local/bin/rolecall
+```
+
+To build the MCP-only binary without GUI headers, run `CGO_ENABLED=0 go build -tags nogui -o rolecall ./cmd/rolecall`.
+
+- Make sure `~/.local/bin` is on your `PATH`: an AI client starts `rolecall mcp` by name.
+- Keep the clone. The executable finds the Plugin in the `plugin` folder beside it, through the
+  link. To update, `git pull` and run `go build` again.
+- Building a resume or cover letter to PDF needs `pandoc` and `typst` on your `PATH`, and uses
+  `pdftotext` (poppler) when present. On macOS: `brew install pandoc typst poppler`. Python is
+  not needed for it.
+- Check the result with `rolecall --version` (a source build reports `dev`) and
+  `rolecall doctor`.
 
 ### Go
 
@@ -115,8 +166,9 @@ the `rolecall` executable next to its `plugin` folder.
 go install github.com/lukebrown14-code/rolecall/cmd/rolecall@latest
 ```
 
-Needs Go 1.21 or newer. This installs only the executable, and today it is v0.7.4: no `serve`,
-no `mcp`. Put `$(go env GOPATH)/bin` on your `PATH`.
+Needs Go 1.21 or newer (and on Linux, the GTK4/WebKitGTK 6.0 development headers above, or pass
+`-tags nogui` with `CGO_ENABLED=0`). This installs only the executable, without the bundled Plugin.
+Put `$(go env GOPATH)/bin` on your `PATH`.
 
 [releases]: https://github.com/lukebrown14-code/rolecall/releases
 

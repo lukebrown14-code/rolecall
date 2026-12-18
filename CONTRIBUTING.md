@@ -98,10 +98,13 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The tag runs `.github/workflows/release.yml`: it first runs the whole CI workflow on the tagged
-commit, then GoReleaser (pinned to an exact version) builds macOS and Linux archives (with
-the Plugin) and publishes the GitHub Release with `checksums.txt`, which the install script
-picks up, its cosign signature and an SBOM per archive; the job then attests the build's
-provenance. Only the GoReleaser job holds a write token, and the identity token it signs with. Check it in a fresh shell:
+commit, then builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`
+(`arm64`) via `scripts/package-linux.sh` (both the GTK4/WebKitGTK desktop tarballs with the Plugin,
+`.desktop` entry and SVG icon, and the pure-Go `nogui` MCP-only tarballs). The publishing job
+collects all build artifacts, generates an SPDX SBOM per archive with syft (pinned), writes
+`checksums.txt`, signs it with keyless cosign (pinned), attests the build provenance, and publishes
+the GitHub Release. Only the `release` job holds a write token and the identity token it signs
+with. Check it in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
 
 ## Licence

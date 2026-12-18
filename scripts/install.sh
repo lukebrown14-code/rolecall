@@ -4,15 +4,19 @@
 #   curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 #
 # Environment:
-#   ROLECALL_VERSION  release tag to install, such as v0.1.1 (default: latest)
+#   ROLECALL_VERSION  release tag to install, such as v0.8.0 (default: latest)
 #   ROLECALL_PREFIX   install prefix (default: ~/.local)
+#   ROLECALL_VARIANT  release variant: desktop (default) or nogui (MCP-only, no GUI libraries)
 #   ROLECALL_BASE_URL release download URL to use instead of GitHub (mirrors and tests)
 #
 # Layout: $PREFIX/share/rolecall holds the executable and plugin/ side by side, and
 # $PREFIX/bin/rolecall links to it, so rolecall finds the Plugin without configuration.
+# On Linux, desktop builds also install the .desktop launcher entry under
+# $PREFIX/share/applications/ and the SVG icon under $PREFIX/share/icons/hicolor/scalable/apps/.
 set -eu
 
 repo="lukebrown14-code/rolecall"
+app_id="dev.rolecall.Rolecall"
 
 fail() { echo "rolecall install: $*" >&2; exit 1; }
 
@@ -36,6 +40,49 @@ sha256() {
   fi
 }
 
+install_linux_desktop_assets() {
+  prefix="$1"
+  home_dir="$2"
+  exec_path="$3"
+
+  desktop_src="$home_dir/${app_id}.desktop"
+  icon_src="$home_dir/${app_id}.svg"
+  apps_dir="$prefix/share/applications"
+  icons_root="$prefix/share/icons/hicolor"
+  icons_dir="$icons_root/scalable/apps"
+
+  if [ -f "$desktop_src" ]; then
+    mkdir -p "$apps_dir"
+    # Quote Exec per the FreeDesktop Desktop Entry Spec only when the path has spaces or
+    # reserved characters, and point directly at $PREFIX/bin/rolecall so Wayland/systemd
+    # launchers work even when ~/.local/bin is not in their default PATH.
+    case "$exec_path" in
+      *[[:space:]\"\'\\\$]*)
+        escaped=$(printf '%s' "$exec_path" | sed 's/["\\$`]/\\&/g')
+        exec_value="\"$escaped\""
+        ;;
+      *)
+        exec_value="$exec_path"
+        ;;
+    esac
+    awk -v val="$exec_value" '/^Exec=/ { print "Exec=" val; next } { print }' \
+      "$desktop_src" > "$apps_dir/${app_id}.desktop"
+    chmod 644 "$apps_dir/${app_id}.desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [ -f "$icon_src" ]; then
+    mkdir -p "$icons_dir"
+    cp "$icon_src" "$icons_dir/${app_id}.svg"
+    chmod 644 "$icons_dir/${app_id}.svg"
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f "$icons_root" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
 main() {
   case "$(uname -s)" in
     Linux) os=linux ;;
@@ -46,6 +93,19 @@ main() {
     x86_64 | amd64) arch=amd64 ;;
     aarch64 | arm64) arch=arm64 ;;
     *) fail "unsupported architecture $(uname -m)" ;;
+  esac
+
+  variant="${ROLECALL_VARIANT:-}"
+  case "$variant" in
+    "" | desktop)
+      archive="rolecall_${os}_${arch}.tar.gz"
+      ;;
+    nogui)
+      archive="rolecall_nogui_${os}_${arch}.tar.gz"
+      ;;
+    *)
+      fail "unsupported ROLECALL_VARIANT '$variant' (expected empty, desktop, or nogui)"
+      ;;
   esac
 
   tmp=$(mktemp -d)
@@ -65,7 +125,6 @@ main() {
     fi
     base="https://github.com/$repo/releases/download/$version"
   fi
-  archive="rolecall_${os}_${arch}.tar.gz"
 
   prefix="${ROLECALL_PREFIX:-$HOME/.local}"
   home_dir="$prefix/share/rolecall"
@@ -91,20 +150,38 @@ main() {
   rm -rf "$home_dir"
   mv "$tmp/extract" "$home_dir"
   chmod 755 "$home_dir/rolecall"
-  ln -sf "$home_dir/rolecall" "$bin_dir/rolecall"
 
-  echo "Installed rolecall to $bin_dir/rolecall (Plugin: $home_dir/plugin)"
+  home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
+  bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
+  ln -sf "$home_abs/rolecall" "$bin_abs/rolecall"
+
+  installed_desktop=0
+  if [ "$os" = "linux" ]; then
+    install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
+    if [ -f "$prefix/share/applications/${app_id}.desktop" ]; then
+      installed_desktop=1
+    fi
+  fi
+
+  echo "Installed rolecall to $bin_abs/rolecall (Plugin: $home_abs/plugin)"
+  if [ "$installed_desktop" -eq 1 ]; then
+    echo "Installed desktop entry to $prefix/share/applications/${app_id}.desktop"
+  fi
   case ":$PATH:" in
-    *":$bin_dir:"*) ;;
-    *) echo "Add $bin_dir to your PATH to run rolecall from anywhere." ;;
+    *":$bin_abs:"* | *":$bin_dir:"*) ;;
+    *) echo "Add $bin_abs to your PATH to run rolecall from anywhere." ;;
   esac
 
-  # An update keeps the Workspace; a first install says the next two commands.
+  # An update keeps the Workspace; a first install says the next commands.
   if [ ! -f "$HOME/.config/rolecall/config.toml" ]; then
     echo
     echo "Next:"
     echo "  rolecall init   # creates ./rolecall here, or pass a folder: rolecall init ~/jobs"
-    echo "  rolecall        # opens the app and asks for your details"
+    if [ "$variant" = "nogui" ]; then
+      echo "  rolecall mcp    # start the MCP server from your AI client (or rolecall serve for browser mode)"
+    else
+      echo "  rolecall        # opens the desktop app (also available in your application launcher)"
+    fi
   fi
 }
 
