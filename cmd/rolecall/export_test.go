@@ -43,53 +43,6 @@ func exportWorkspace(t *testing.T) string {
 	return root
 }
 
-func TestNowPrintsOnePlainLine(t *testing.T) {
-	root := exportWorkspace(t)
-	var out, errOut bytes.Buffer
-	if err := nowCommand([]string{"--dir", root}, &out, &errOut, testClock); err != nil {
-		t.Fatal(err)
-	}
-	// The Rejected Application's next step is closed business; the malformed one is skipped.
-	want := "1 follow-up due | 1 next step within 7 days | 1 closing within 7 days\n"
-	if out.String() != want {
-		t.Fatalf("got %q, want %q", out.String(), want)
-	}
-	if strings.ContainsAny(out.String(), "\x1b") {
-		t.Fatal("colour in a scriptable line")
-	}
-}
-
-func TestNowPrintsNothingWhenNothingIsDue(t *testing.T) {
-	root := exportWorkspace(t)
-	var out bytes.Buffer
-	far := func() time.Time { return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC) }
-	if err := nowCommand([]string{"--dir", root, "--days", "1"}, &out, &bytes.Buffer{}, far); err != nil {
-		t.Fatal(err)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("printed %q", out.String())
-	}
-}
-
-func TestNowListAndDaysWindow(t *testing.T) {
-	root := exportWorkspace(t)
-	var out bytes.Buffer
-	if err := nowCommand([]string{"--dir", root, "--list", "--days", "2"}, &out, &bytes.Buffer{}, testClock); err != nil {
-		t.Fatal(err)
-	}
-	want := "follow-up\tjobs/SWE/stale\t\tStale\tStaleco\n" + "next-step\tjobs/SWE/step\t2026-10-03T14:30\t=Engineer\tStepco\n"
-	if out.String() != want {
-		t.Fatalf("got %q, want %q", out.String(), want)
-	}
-}
-
-func TestNowFailsWithoutAWorkspace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	if err := nowCommand([]string{"--dir", filepath.Join(t.TempDir(), "missing")}, &bytes.Buffer{}, &bytes.Buffer{}, testClock); err == nil {
-		t.Fatal("no error for a missing Workspace")
-	}
-}
-
 func snapshotTree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

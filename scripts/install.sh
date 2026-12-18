@@ -176,11 +176,11 @@ main() {
   if [ ! -f "$HOME/.config/rolecall/config.toml" ]; then
     echo
     echo "Next:"
-    echo "  rolecall init   # creates ./rolecall here, or pass a folder: rolecall init ~/jobs"
     if [ "$variant" = "nogui" ]; then
-      echo "  rolecall mcp    # start the MCP server from your AI client (or rolecall serve for browser mode)"
+      echo "  rolecall mcp        # start the MCP server from your AI client"
+      echo "  rolecall --browser  # open the desktop app in your browser"
     else
-      echo "  rolecall        # opens the desktop app (also available in your application launcher)"
+      echo "  rolecall            # opens the desktop app and creates ~/rolecall on first run (also in your application launcher)"
     fi
   fi
 }

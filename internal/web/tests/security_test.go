@@ -644,7 +644,7 @@ func build(t *testing.T) string {
 	return binary
 }
 
-// serving is one running `rolecall serve`. openers is the folder that stands in for PATH,
+// serving is one running `rolecall --browser`. openers is the folder that stands in for PATH,
 // so the test says what opening a browser does; temp is where private files go.
 type serving struct {
 	t      *testing.T
@@ -663,7 +663,7 @@ func serve(t *testing.T, binary, openers string, args ...string) *serving {
 func serveWithStderr(t *testing.T, binary, openers string, stderr *os.File, args ...string) *serving {
 	t.Helper()
 	s := &serving{t: t, read: make(chan struct{}), temp: t.TempDir()}
-	s.cmd = exec.Command(binary, append([]string{"serve", "--dir", fixture}, args...)...)
+	s.cmd = exec.Command(binary, append([]string{"--browser", "--dir", fixture}, args...)...)
 	s.cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+openers, "TMPDIR="+s.temp)
 	if stderr != nil {
 		s.cmd.Stderr = stderr

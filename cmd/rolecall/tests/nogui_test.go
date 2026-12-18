@@ -184,7 +184,7 @@ func TestCLINoGUI(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
 
-		cmd := exec.CommandContext(ctx, binary, "serve", "--no-open", "--dir", workspace)
+		cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", workspace)
 		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
 		out, err := cmd.StdoutPipe()
 		if err != nil {
@@ -255,7 +255,7 @@ func TestCLINoGUI(t *testing.T) {
 				if strings.Count(msg, "\n") != 1 {
 					t.Errorf("stderr should be one line, got %q", msg)
 				}
-				for _, want := range []string{"no desktop window", "rolecall serve"} {
+				for _, want := range []string{"no desktop window", "rolecall --browser"} {
 					if !strings.Contains(msg, want) {
 						t.Errorf("stderr = %q, want %q", msg, want)
 					}

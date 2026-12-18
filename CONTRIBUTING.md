@@ -38,7 +38,7 @@ Because it uses no CGo, it also cross-compiles cleanly from any host (for exampl
 `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui ./cmd/rolecall`).
 
 The `nogui` build supports every headless command (`mcp`, `export`, `doctor`, `--version`) and
-browser mode (`rolecall serve`). Launching `rolecall` with no subcommand prints a one-line message
+browser mode (`rolecall --browser`). Launching `rolecall` with no subcommand prints a one-line message
 explaining that the build has no desktop window and how to use browser mode, then exits non-zero.
 
 ### Personal data
@@ -62,7 +62,14 @@ git config core.hooksPath .githooks
 ## Reproduce bugs with the example workspace
 
 ```sh
-go run ./cmd/rolecall serve --dir ./examples/workspace
+go run ./cmd/rolecall --dir ./examples/workspace
+```
+
+For browser preview or browser-driven visual and design checks, pass the hidden `--browser` flag
+(and `--no-open` to print the loopback sign-in URL without launching a browser):
+
+```sh
+go run ./cmd/rolecall --browser --no-open --dir ./examples/workspace
 ```
 
 `examples/workspace` is the showcase: one fictional Owner with a full Profile and Applications at

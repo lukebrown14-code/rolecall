@@ -77,9 +77,17 @@ rolecall/                                      <workspace>/  (private data repo)
 
 - **Desktop app (`internal/web`):** Go `html/template` + HTMX over a loopback server on
   `127.0.0.1:0` behind a per-run secret path, strict `Host`/`Origin` checks, `HttpOnly;
-  SameSite=Strict` cookie and strict CSP (ADR-0012). Runs in a native window (ADR-0014), with
-  browser mode kept as a fallback. No keyboard shortcuts, no command palette, no Build button and
-  no Harness controls (ADR-0013). Visual layout and interaction rules live in [`DESIGN.md`](../DESIGN.md).
+  SameSite=Strict` cookie and strict CSP (ADR-0012). Runs in a native window via `rolecall`
+  (ADR-0014), with browser mode kept behind the hidden `--browser` flag (`[--dir PATH] [--no-open]`)
+  for troubleshooting, browser preview and design checks. No keyboard shortcuts, no command
+  palette, no Build button and no Harness controls (ADR-0013). Visual layout and interaction rules
+  live in [`DESIGN.md`](../DESIGN.md).
+- **CLI surface (`cmd/rolecall`):** `rolecall [--dir PATH]` launches the native Desktop app
+  (auto-creating `~/rolecall` on first run). The headless commands `rolecall mcp [--dir PATH]`,
+  `rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]`, `rolecall doctor [--fix] [--dir PATH]`
+  and `rolecall --version` return before any GUI toolkit is initialised. The legacy `serve`,
+  `init`, `move` and `now` subcommands are removed and print a short pointer to their replacement
+  before exiting non-zero.
 - **MCP server (`internal/mcp`):** `rolecall mcp`, a stdio server over the same core. The only
   way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/mcp.md`](mcp.md).
 - **Storage and locking (`internal/store`):** the only Go package that reads or writes Workspace
@@ -99,7 +107,7 @@ rolecall/                                      <workspace>/  (private data repo)
 
 Answers "how is my search going?", filtered by Track (`All` plus each Track in `workspace.json`
 and any off-list Track present in Applications). Counts come from `internal/reporting` and
-`internal/schedule` so the Desktop app, MCP server and CLI agree.
+`internal/schedule` so the Desktop app and MCP server agree.
 
 Stats reads each well-formed Application's `status_log` in order (`approx` entries included;
 malformed Applications are left out of every figure and noted under Insights as unreadable). A

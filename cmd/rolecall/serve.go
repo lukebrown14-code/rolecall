@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -206,27 +205,10 @@ func desktopCommand(dir string) error {
 	return err
 }
 
-// serveCommand is `rolecall serve [--dir PATH] [--no-open]`: the Desktop app, in the
-// browser (ADR-0012). It runs until Ctrl+C.
-func serveCommand(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
-	noOpen := flags.Bool("no-open", false, "print the link without opening a browser")
-	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall serve [--dir PATH] [--no-open]\n\n"+
-			"Opens the Workspace in your browser and runs until Ctrl+C. Only this machine can\n"+
-			"reach it. The link it prints holds a secret that works until it stops: do not share it.")
-		flags.PrintDefaults()
-	}
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 {
-		flags.Usage()
-		return errors.New("serve takes no arguments")
-	}
-	server, err := listenDesktop(*dir)
+// browserCommand is `rolecall --browser [--dir PATH] [--no-open]`: the Desktop app in
+// the browser as a hidden fallback (ADR-0014). It runs until Ctrl+C.
+func browserCommand(dir string, noOpen bool, stdout, stderr io.Writer) error {
+	server, err := listenDesktop(dir)
 	if err != nil {
 		return err
 	}
@@ -235,7 +217,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
 		return err
 	}
-	if !*noOpen {
+	if !noOpen {
 		// Written before Serve, which removes it when the run ends.
 		page, err := server.BrowserFile()
 		if err != nil {

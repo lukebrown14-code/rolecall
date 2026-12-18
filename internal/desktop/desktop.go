@@ -34,13 +34,13 @@ const (
 
 var (
 	// ErrNoDisplay reports that no graphical display server (Wayland or X11) is reachable.
-	ErrNoDisplay = errors.New("cannot open the Desktop app window: no display is available (set WAYLAND_DISPLAY or DISPLAY, or run `rolecall serve`)")
+	ErrNoDisplay = errors.New("cannot open the Desktop app window: no display is available (set WAYLAND_DISPLAY or DISPLAY, or run `rolecall --browser`)")
 
 	// ErrUnsupported reports that the native window shell is not implemented on this platform.
-	ErrUnsupported = errors.New("the native Desktop app window is not available on this platform yet; run `rolecall serve`")
+	ErrUnsupported = errors.New("the native Desktop app window is not available on this platform yet; run `rolecall --browser`")
 
 	// ErrNoGUI reports that this binary was built with the nogui tag and has no desktop window.
-	ErrNoGUI = errors.New("this build has no desktop window; use browser mode (rolecall serve) or install the desktop build")
+	ErrNoGUI = errors.New("this build has no desktop window; use browser mode (rolecall --browser) or install the desktop build")
 
 	// ErrWindowNotRunning reports that a native window action was requested while no window
 	// is active.

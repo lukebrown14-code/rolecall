@@ -49,14 +49,14 @@ func CheckMCP(workspace string) CheckResult {
 // hint saying why the path does not lead to a Workspace.
 func mcpWorkspace(workspace string) (served, hint string) {
 	if workspace == "" {
-		return "", "no Workspace yet: run `rolecall init`, or add --dir PATH to the client's command"
+		return "", "no Workspace yet: launch `rolecall` to create one, or add --dir PATH to the client's command"
 	}
 	served, err := filepath.EvalSymlinks(workspace)
 	if err != nil {
 		return "", workspace + " does not resolve: fix the path, or add --dir PATH to the client's command"
 	}
 	if info, err := os.Stat(served); err != nil || !info.IsDir() {
-		return "", workspace + " is not a folder: point the Workspace at the folder `rolecall init` made"
+		return "", workspace + " is not a folder: point workspace in config.toml at a Workspace folder"
 	}
 	return served, ""
 }

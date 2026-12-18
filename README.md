@@ -1,6 +1,6 @@
 # Rolecall
 
-Track job applications, deadlines and follow-ups in your browser. Rolecall runs locally, with or without an AI client.
+Track job applications, deadlines and follow-ups in a local desktop app. Rolecall runs on your machine, with or without an AI client.
 
 <p align="center">
     <a href="https://github.com/lukebrown14-code/rolecall/releases"><img src="https://img.shields.io/github/release/lukebrown14-code/rolecall.svg" alt="Latest Release"></a>
@@ -15,8 +15,8 @@ or a close, and shows where everything stands: what is due for a follow-up, whic
 booked, and how your search is converting. Every Application is a plain folder of Markdown and
 YAML in a private git repository on your machine. It comes as two commands:
 
-- **`rolecall serve`** opens the desktop app in your browser, served on this machine only. You
-  read, add, edit, move and dismiss Applications there.
+- **`rolecall`** opens the desktop app in a native window, backed by a local server on this
+  machine only. You read, add, edit, move and dismiss Applications there.
 - **`rolecall mcp`** is an [MCP](https://modelcontextprotocol.io) server over stdio that an AI
   client starts itself. Through it the client captures a Lead from a job ad, sets a Fit, writes a
   tailored resume and cover letter checked against your Profile, and builds them to PDF.
@@ -29,12 +29,12 @@ a tracker you fill in yourself.
 ```mermaid
 flowchart LR
     You((You))
-    App["rolecall serve<br/>desktop app"]
+    App["rolecall<br/>desktop app"]
     Client["Your AI client<br/>+ Rolecall Plugin"]
     MCP["rolecall mcp<br/>stdio"]
     WS[("Workspace<br/>Markdown and YAML")]
 
-    You -->|browser| App
+    You -->|window| App
     You -->|chat| Client
     Client -->|tool calls| MCP
     App <-->|reads, writes| WS
@@ -97,7 +97,7 @@ and `arm64`:
   `~/.local/share/icons/hicolor/scalable/apps/` for a launcher entry.
 - **MCP-only (`rolecall_nogui_linux_amd64.tar.gz`, `rolecall_nogui_linux_arm64.tar.gz`):** pure-Go
   binary built with `CGO_ENABLED=0 -tags nogui` plus `plugin/`, `LICENSE` and `README.md`. Supports
-  `rolecall mcp`, `rolecall doctor`, `rolecall export`, and browser mode (`rolecall serve`) with
+  `rolecall mcp`, `rolecall doctor`, `rolecall export`, and browser mode (`rolecall --browser`) with
   no GUI libraries installed.
 
 #### Arch Linux (`PKGBUILD`)
@@ -174,13 +174,15 @@ Put `$(go env GOPATH)/bin` on your `PATH`.
 
 ## Getting started
 
-[Build from source](#build-from-source) for the desktop app. Then create your first Workspace
-and open it in your browser.
+Install Rolecall (or [build from source](#build-from-source)), then launch it from your
+application launcher or terminal:
 
 ```sh
-rolecall init ~/jobs
-rolecall serve
+rolecall
 ```
+
+On first run, Rolecall creates a private Workspace with its own local Git repository at
+`~/rolecall` and records it in [`config.toml`](#the-config-file).
 
 1. Open **More › Profile** and choose Fill in Contact. Enter your name and email.
 2. In **Leads**, choose Add a Lead. Enter the job title and company, or paste a URL and
@@ -190,21 +192,15 @@ rolecall serve
 You can [keep tracking jobs by hand](#use-rolecall-without-a-harness). For help preparing
 documents, [connect your AI client](#connect-your-ai-client) and run the `create-profile` skill.
 
-`rolecall serve` listens only on `127.0.0.1`. Keep the printed link private. It grants access
-until you press `Ctrl+C` to stop the server. Use `--no-open` to print the link without opening a browser.
-
 ### Managing Workspaces
 
-`rolecall init` creates a private Git repository in `./rolecall` unless you specify a path.
-It records your first Workspace in [`config.toml`](#the-config-file). Creating another
-Workspace keeps your existing default.
-
-- Open another Workspace once with `rolecall serve --dir ~/other-jobs`.
-- Create a new default Workspace with `rolecall init --switch ~/other-jobs`.
+- Switch to another Workspace, or create a new one, from **More › Settings › This machine**
+  (**Switch Workspace…**).
+- Open another Workspace for one run with `rolecall --dir ~/other-jobs`.
 
 Until you add a Lead, the app lists the setup steps left. Add Tracks and a Search area later
-under **More › Settings**. `rolecall doctor` checks your setup and `rolecall --help` lists every
-command.
+under **More › Settings**. `rolecall doctor` checks your setup and `rolecall --help` lists the
+remaining CLI commands.
 
 ### Try the demo
 
@@ -212,7 +208,7 @@ Open the fictional showcase Workspace (one Owner, Applications at every
 Status, built PDFs) from a source checkout:
 
 ```sh
-go run ./cmd/rolecall serve --dir ./examples/workspace
+go run ./cmd/rolecall --dir ./examples/workspace
 ```
 
 ## The desktop app
@@ -278,8 +274,8 @@ An AI client is optional. Without one:
 - Stats shows your funnel (how many ever reached each Status; the views count where they are
   now), Response rate and applications per week. Closed means Rejected or Withdrawn; Dismissed
   is counted on its own.
-- Write your Profile by hand in `profile/master-profile.md`, which `init` creates with a how-to
-  under each heading, or from More › Profile.
+- Write your Profile by hand in `profile/master-profile.md`, which Rolecall creates with a how-to
+  under each heading on first run, or from More › Profile.
 - To build PDFs, write `resume.md` and `cover-letter.md` in the Application's folder and ask an
   AI client to build them, or run the build through MCP. The desktop app does not build.
   Documents are checked against your Profile, so keep it current.
@@ -299,31 +295,16 @@ Plugin fixes. `rolecall doctor` lists the overrides in use. See
 
 ## The CLI
 
-These commands read the Workspace without changing it; each takes `--dir PATH`.
+The CLI keeps headless commands for MCP, exports and diagnostics; each takes `--dir PATH` and
+returns before any GUI code runs.
 
 ```sh
-rolecall now                  # 2 follow-ups due | 1 next step within 7 days | 3 closing within 7 days
-rolecall now --days 3 --list  # one tab-separated line per item
+rolecall mcp                                          # MCP server over stdio for an AI client
 rolecall export --format csv --out applications.csv   # or --format json; stdout without --out
 rolecall export --ics --out rolecall.ics              # next steps and close dates
-rolecall doctor               # checks the Workspace, privacy and tools; --fix makes it private
+rolecall doctor                                       # checks the Workspace, privacy and tools; --fix makes it private
+rolecall --version                                    # prints the build version
 ```
-
-### Status lines and cron
-
-`rolecall now` prints nothing when nothing is due, so it fits a status line or cron:
-
-```sh
-set -g status-right '#(rolecall now) %H:%M'   # tmux
-0 9 * * 1-5  rolecall now --dir ~/rolecall    # cron mails only when there is output
-```
-
-### Moving from a script
-
-`rolecall move FOLDER STATUS` (for example `rolecall move jobs/SWE/acme applied`) moves an
-Application the same way the app does. Applied is refused while its PDFs are not built, unless
-you add `--force`. Moving to Applied saves what you sent in `sent/`, with a `manifest.yml`;
-`--application-id ACME-4821` (before the folder) records the employer's reference in it.
 
 ### Python scripts
 
@@ -332,13 +313,13 @@ of past applications), `meta.py create`, `migrate.py` (a one-time upgrade of an 
 and `sync-github.py`. See [plugin/README.md](plugin/README.md).
 
 **Warning:** `import_csv.py`, `meta.py create` and `migrate.py` take no Workspace lock. Stop
-`rolecall serve` and any AI client using `rolecall mcp` while they run, so nothing else writes to
+`rolecall` and any AI client using `rolecall mcp` while they run, so nothing else writes to
 the Workspace meanwhile.
 
 ## The config file
 
 `config.toml` lives at `$XDG_CONFIG_HOME/rolecall/config.toml`, otherwise
-`~/.config/rolecall/config.toml`. `rolecall init` writes it, and **More › Settings** edits the
+`~/.config/rolecall/config.toml`. Rolecall writes it on first run, and **More › Settings** edits the
 desktop keys in place, keeping your comments. If it has an error, `rolecall` and
 `rolecall doctor` name the line and the reason.
 
@@ -354,6 +335,23 @@ plugin = ""            # path to rolecall/plugin; falls back to $ROLECALL_PLUGIN
 
 `plugin` matters only when the executable is not beside its `plugin` folder.
 `--dir` overrides `workspace` for one run. Running `rolecall` opens the desktop app.
+
+## Troubleshooting
+
+### Browser mode fallback (`--browser`)
+
+If the native window or WebView misbehaves on your machine, or if you are running the `nogui`
+build without GUI libraries, you can open the desktop app in your web browser using the hidden
+`--browser` flag (omitted from `--help`):
+
+```sh
+rolecall --browser                # opens the desktop app in your default browser
+rolecall --browser --no-open      # prints the link without opening a browser
+rolecall --browser --dir ~/jobs   # opens another Workspace in your browser
+```
+
+Browser mode listens only on `127.0.0.1` until you press `Ctrl+C`. Keep the printed link private:
+it holds a secret that grants access until the server stops.
 
 ## Privacy
 
