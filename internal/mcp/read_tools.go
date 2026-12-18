@@ -240,6 +240,7 @@ type getApplicationInput struct {
 }
 
 type getApplicationOutput struct {
+	assessmentOutput
 	ID        string           `json:"id"`
 	Malformed bool             `json:"malformed"`
 	Meta      applicationMeta  `json:"meta"`
@@ -251,7 +252,7 @@ type getApplicationOutput struct {
 
 // getApplication is docs/mcp.md's get_application.
 func getApplication(s *store.Store, followUpDays func() int) Tool {
-	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
+	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, Fit and Interest assessments, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in getApplicationInput) (getApplicationOutput, error) {
 			var out getApplicationOutput
 			folder, e := readableApplicationID(s, in.ID)
@@ -266,13 +267,14 @@ func getApplication(s *store.Store, followUpDays func() int) Tool {
 				return out, &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
 			}
 			out = getApplicationOutput{
-				ID:        in.ID,
-				Malformed: a.Malformed != nil,
-				Meta:      metaOf(*a),
-				StatusLog: statusLogOf(*a),
-				Documents: documentsOf(*a),
-				Inputs:    inputsOf(*a),
-				FollowUp:  followUpOf(*a, time.Now(), followUpDays()),
+				ID:               in.ID,
+				assessmentOutput: assessmentOf(*a),
+				Malformed:        a.Malformed != nil,
+				Meta:             metaOf(*a),
+				StatusLog:        statusLogOf(*a),
+				Documents:        documentsOf(*a),
+				Inputs:           inputsOf(*a),
+				FollowUp:         followUpOf(*a, time.Now(), followUpDays()),
 			}
 			return out, nil
 		})

@@ -164,8 +164,12 @@ A sent Application that reached Interviewing or Offer. A rejection without an in
 _Avoid_: reply, callback
 
 **Fit**:
-The verdict on how well an Application matches the Profile: Strong, Good, Marginal or Poor. Empty means not yet assessed; the reasoning lives beside it, not in it.
+How well an Application matches the Profile, rated High, Medium or Low using evidence, transferable skills, gaps and uncertainty. An Application without an assessment is Unassessed. Legacy verdicts map Strong to High, Good to Medium, and Marginal and Poor to Low. The original verdict and reasoning are retained.
+
 _Avoid_: score, match
+
+**Interest**:
+How much the Owner wants a role, rated independently of Fit. Interest is High, Medium, Low or Unassessed. An Owner rating takes precedence over the prediction. Clearing the Owner rating returns to the saved prediction.
 
 **Resume**:
 The resume tailored for one Application, written from the Profile. It is one of the Application's two Documents, beside the Cover letter.

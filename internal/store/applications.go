@@ -42,7 +42,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema
+` + applicationHistorySchema + assessmentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -190,10 +190,11 @@ func OpenApplications(root string) (*Store, func() error, error) {
 		return nil, nil, err
 	}
 	s.applications = db
-	if _, err = db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
+	if _, err = db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest, aa.application_id FROM applications a
  JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
  LEFT JOIN application_contacts c ON c.application_id=a.id
- LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`); err != nil {
+ LEFT JOIN application_sent_files f ON f.application_id=a.id
+ LEFT JOIN application_assessments aa ON aa.application_id=a.id LIMIT 0`); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
@@ -227,7 +228,16 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	for i := range values {
 		dst = append(dst, &values[i])
 	}
-	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+" FROM applications a JOIN tracks t ON t.id=a.track_id WHERE folder=?", s.relativePath(folder)).Scan(dst...)
+	var assessment RoleAssessment
+	var ownerInterest Rating
+	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
+		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest)
+	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
+		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
+		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
+		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,'')
+		FROM applications a JOIN tracks t ON t.id=a.track_id
+		LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
@@ -256,6 +266,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed
 }
 

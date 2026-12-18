@@ -85,14 +85,17 @@ type detailView struct {
 
 	// Overview: a role not yet sent shows what it is and how it fits; a sent one what to
 	// do and what happened.
-	Sent    bool
-	Summary string
-	Excerpt document
-	FitHead string
-	Fit     document
-	Gap     document
-	Recent  []string
-	Latest  *noteView
+	Sent       bool
+	Summary    string
+	Excerpt    document
+	Assessment store.RoleAssessment
+	Interest   interestView
+	LegacyFit  string
+	FitHead    string
+	Fit        document
+	Gap        document
+	Recent     []string
+	Latest     *noteView
 
 	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
 	Doc     document
@@ -236,8 +239,13 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	case tabJD:
 		d.Doc = a.tabFile(r.Folder, fileJD)
 	case tabFit:
-		d.FitHead = fitHeading(r.Fit)
-		d.Doc = a.tabFile(r.Folder, fileFit)
+		d.FitHead = "Fit · " + r.FitLevel().String()
+		d.LegacyFit = r.Fit
+		d.Assessment = r.Assessment
+		d.Interest = a.interest(r)
+		if r.HasFit || r.Assessment.Fit == "" {
+			d.Doc = a.tabFile(r.Folder, fileFit)
+		}
 		d.Gap = a.gap(r)
 	case tabGaps:
 		d.Doc = a.tabFile(r.Folder, fileGaps)
@@ -272,8 +280,12 @@ func (a *app) overview(d *detailView, r store.Application, env core.Env, history
 	if d.Excerpt.HTML == "" && d.Excerpt.Empty == "" {
 		d.Excerpt.Empty = noJD
 	}
-	d.FitHead = fitHeading(r.Fit)
-	d.Fit = excerpt(a.readingText(r.Folder, fileFit))
+	d.FitHead = "Fit · " + r.FitLevel().String()
+	if r.Assessment.Fit != "" {
+		d.Fit = excerpt([]byte(r.Assessment.FitEvidence), "")
+	} else {
+		d.Fit = excerpt(a.readingText(r.Folder, fileFit))
+	}
 	if d.Fit.HTML == "" && d.Fit.Empty == "" {
 		d.Fit.Empty = noReasoning
 	}
@@ -349,13 +361,6 @@ func excerpt(text []byte, problem string) document {
 		return document{}
 	}
 	return document{HTML: prose(block)}
-}
-
-func fitHeading(f string) string {
-	if f == "" {
-		return "Awaiting assessment"
-	}
-	return f + " fit"
 }
 
 // adLine is what the header says of the ad beside its link.
@@ -481,6 +486,7 @@ func (a *app) detailRoutes(r router, t *template.Template) {
 	r.get("/record/agenda", a.agendaDialog(t))
 	r.get("/record/note", a.noteDialog(t))
 	r.post("/record/note", a.addNote(t))
+	r.post(interestPath, a.saveInterest(t))
 	a.fileRoutes(r, t)
 }
 

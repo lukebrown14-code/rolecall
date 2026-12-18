@@ -22,6 +22,11 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
+	if s.SupportsAssessments() {
+		tools = append(tools, writeTool(w, "set_role_assessment",
+			"Save evidence-based Fit and independently predicted Interest for a role with a saved job ad. Owner Interest and legacy Fit are preserved.",
+			Destructive, (*writer).setAssessment))
+	}
 	tools = append(tools, importTool(w))
 	// CVs (docs/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
