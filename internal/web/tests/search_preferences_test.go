@@ -14,17 +14,20 @@ import (
 )
 
 func TestTrackSearchPreferencesAcrossDesktopAndMCP(t *testing.T) {
-	root := restartWorkspace(t)
-	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Software","Platform"],"search_area":{"places":["Melbourne"],"remote":"in-places"},"sources":[{"name":"Local board","type":"manual"}]}`)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
+	productionWorkspaces(t, checkSearchPreferences)
+}
+
+func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Software","Platform","SWE"],"search_area":{"places":["Melbourne"],"remote":"in-places"},"sources":[{"name":"Local board","type":"manual"}]}`)
+	if upgrade {
+		downgradeWorkspace(t, root)
 	}
-	s := migratedSettings(t, root)
+	s := openProduction(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
 
 	a, b := sdk.NewInMemoryTransports()
-	server := mcp.NewServer("test", mcp.Tools(migratedSettings(t, root), func() int { return 14 }))
+	server := mcp.NewServer("test", mcp.Tools(openProduction(t, root), func() int { return 14 }))
 	session, err := server.Connect(t.Context(), b, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +144,7 @@ func TestTrackSearchPreferencesAcrossDesktopAndMCP(t *testing.T) {
 	}
 
 	call("rename_track", map[string]any{"name": "Software", "new_name": "Engineering"})
-	reopened, err := migratedSettings(t, root).SearchPreferences("Engineering")
+	reopened, err := openProduction(t, root).SearchPreferences("Engineering")
 	if err != nil || reopened.Effective.Salary == nil || *reopened.Effective.Salary != "AUD 150,000 per year" {
 		t.Fatalf("Track rename or Workspace reopen lost the override: %v", err)
 	}

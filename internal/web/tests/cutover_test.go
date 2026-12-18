@@ -280,3 +280,35 @@ func TestProductionWorkspaceCapabilities(t *testing.T) {
 		})
 	}
 }
+
+// Exercise both first import and writer startup on a database predating
+// Track preferences and Interview preparation.
+func productionWorkspaces(t *testing.T, check func(*testing.T, string, bool)) {
+	for _, name := range []string{"fresh", "upgrade"} {
+		t.Run(name, func(t *testing.T) {
+			check(t, restartWorkspace(t), name == "upgrade")
+		})
+	}
+}
+
+func downgradeWorkspace(t *testing.T, root string) {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("DROP TABLE interview_preparation; DROP TABLE search_preferences")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,8 +1,6 @@
 package web_test
 
 import (
-	"database/sql"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,23 +9,14 @@ import (
 )
 
 func TestDesktopInterviewPreparation(t *testing.T) {
-	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
+	productionWorkspaces(t, checkInterviewPreparation)
+}
+
+func checkInterviewPreparation(t *testing.T, root string, upgrade bool) {
+	if upgrade {
+		downgradeWorkspace(t, root)
 	}
-	// Reopen a copy migrated before event preparation was added.
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec("DROP TABLE interview_preparation")
-	if closeErr := db.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	call := restartClient(t, migratedStore(t, root))
+	call := restartClient(t, openProduction(t, root))
 	first := call("save_application_event", map[string]any{
 		"id": restartID, "event": map[string]any{"kind": "interview", "title": "Screening",
 			"at": "2000-01-01", "notes": "Explain the release verification trade-offs."},
@@ -54,7 +43,7 @@ func TestDesktopInterviewPreparation(t *testing.T) {
 		t.Fatalf("save preparation: %+v", saved.Content)
 	}
 
-	desktop := signedInMover(t, startWithStore(t, migratedStore(t, root)), root)
+	desktop := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
 	const interviews = "/leads?app=SWE%2Ffern&tab=interviews"
 	says(t, desktop.get(interviews), "Technical round", "Built a release test harness.",
 		"Owner-only note: practise the trade-offs.", "Explain the release verification trade-offs.")

@@ -17,6 +17,8 @@ import (
 
 const settingsSources = "sources"
 
+const trackSettingsSchema = trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema
+
 const settingsSchema = trackSchema + `
 CREATE TABLE preferences (
  name TEXT PRIMARY KEY,
@@ -79,7 +81,7 @@ func (s *Store) importSettings() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(settingsSchema + trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema); err != nil {
+	if _, err = tx.Exec(settingsSchema + trackSettingsSchema); err != nil {
 		return err
 	}
 	if w.Raw != nil {
@@ -130,7 +132,7 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 		return nil, nil, err
 	}
 	// Older preview copies predate Track discovery state.
-	if _, err = s.settingsDB.Exec(trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema); err != nil {
+	if _, err = s.settingsDB.Exec(trackSettingsSchema); err != nil {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}

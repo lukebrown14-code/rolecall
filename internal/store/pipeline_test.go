@@ -21,7 +21,7 @@ func TestPipelineUpgrade(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO tracks(id,name,position) VALUES(1,'SWE',0); INSERT INTO applications(id,folder,track_id,title,company) VALUES(1,'jobs/a',1,'Engineer','A'); INSERT INTO status_history VALUES(1,1,'Draft','2025-01-01',0)"); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
