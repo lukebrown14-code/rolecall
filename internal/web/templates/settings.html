@@ -29,6 +29,24 @@
 <div class="sub"><h2>{{.Group}}</h2></div>
 {{- with .Empty}}<p class="muted">{{.}}</p>{{end}}
 {{- template "settings-rows" .Rows}}
+{{if eq .Group "This machine"}}
+<section class="settings-add">
+<h3>Backup and restore</h3>
+<p>Backups include your private Profile, Applications, files and history. They are unencrypted. Keep the whole folder private. CSV and JSON exports cannot be restored.</p>
+<p>Use full paths. Choose a new folder outside the Workspace for each destination.</p>
+<form class="settings-add" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
+<label>New backup folder <input name="destination" required></label>
+<button type="submit" class="button">Save backup</button>
+<p id="backup-result" role="status"></p>
+</form>
+<form class="settings-add" hx-post="{{path "/settings/restore"}}" hx-target="#restore-result">
+<label>Existing backup folder <input name="source" required></label>
+<label>New Workspace folder <input name="destination" required></label>
+<button type="submit" class="button">Restore a copy</button>
+<p id="restore-result" role="status"></p>
+</form>
+</section>
+{{end}}
 {{- with .Add}}{{template "settings-add" .}}{{end}}
 {{- end}}
 {{end}}

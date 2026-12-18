@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -63,6 +64,25 @@ func TestWorkspaceBackupDamage(t *testing.T) {
 		t.Fatal("published partial restore")
 	}
 	if apps, err := s.Scan(); err != nil || len(apps) != 1 || apps[0].Company != "Fern Systems" {
+		t.Fatal(apps, err)
+	}
+}
+
+func TestWorkspaceBackupDesktop(t *testing.T) {
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, desktop.get("/settings?group=This%20machine"), "/settings/backup", "/settings/restore", "unencrypted")
+	backup := filepath.Join(t.TempDir(), "backup")
+	dest := filepath.Join(t.TempDir(), "new workspace")
+	says(t, desktop.post("/settings/backup", url.Values{"destination": {backup}}), "Backup saved")
+	restore := func(path string) string {
+		return desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {path}})
+	}
+	says(t, restore(filepath.Join(root, "nested")), "outside")
+	says(t, restore(dest), "Restored")
+	if apps, err := openProduction(t, dest).Scan(); err != nil || len(apps) != 1 {
 		t.Fatal(apps, err)
 	}
 }

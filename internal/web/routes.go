@@ -171,6 +171,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/track/remove", a.removeTrack(settingsT))
 	r.get("/settings/config", a.configHandler(settingsT))
 	r.post("/settings/config", a.saveConfig(settingsT))
+	r.post("/settings/backup", a.saveBackup)
+	r.post("/settings/restore", a.restoreBackup)
 	r.post("/undo", a.undo(partsT))
 
 	// Help (W14): the Settings frame's own page, reached from its directory.

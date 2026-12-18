@@ -28,7 +28,7 @@ func (s *Store) Backup(dest string) error {
 		return errors.New("open a complete Workspace before backing up")
 	}
 	return s.exclusively(func(s *Store) error {
-		return publishCopy(s.root, dest, func(stage string) error {
+		return publishCopy([]string{s.root}, dest, func(stage string) error {
 			db := filepath.Join(stage, databaseName)
 			if _, err := s.applications.Exec("VACUUM INTO ?", db); err != nil {
 				return err
@@ -58,8 +58,11 @@ func (s *Store) Backup(dest string) error {
 }
 
 // RestoreBackup publishes a separate Workspace without opening the active one.
-func RestoreBackup(source, dest string) error {
-	return publishCopy(source, dest, func(stage string) error {
+func RestoreBackup(source, dest string, protected ...string) error {
+	if !filepath.IsAbs(source) {
+		return errors.New("enter the full path of the backup folder")
+	}
+	return publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
@@ -75,7 +78,7 @@ func RestoreBackup(source, dest string) error {
 	})
 }
 
-func publishCopy(source, dest string, copyFiles func(string) error) error {
+func publishCopy(protected []string, dest string, copyFiles func(string) error) error {
 	if !filepath.IsAbs(dest) {
 		return errors.New("choose an absolute path for a new folder")
 	}
@@ -86,20 +89,18 @@ func publishCopy(source, dest string, copyFiles func(string) error) error {
 		}
 		return errors.New("destination already exists")
 	}
-	root, err := filepath.Abs(source)
-	if err != nil {
-		return err
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return err
-	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(dest))
 	if err != nil {
 		return err
 	}
-	if rel, err := filepath.Rel(root, parent); err == nil && (rel == "." || filepath.IsLocal(rel)) {
-		return errors.New("choose a folder outside the source Workspace")
+	for _, source := range protected {
+		root, err := resolve(source)
+		if err != nil {
+			return err
+		}
+		if rel, err := filepath.Rel(root, parent); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+			return errors.New("choose a folder outside the Workspace and backup")
+		}
 	}
 	stage, err := os.MkdirTemp(parent, ".rolecall-copy-")
 	if err != nil {
