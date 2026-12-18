@@ -1,6 +1,6 @@
 ---
 name: rolecall
-description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save a job ad, search for roles, explore career directions, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
+description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
 ---
 
 # Rolecall
@@ -13,7 +13,9 @@ Choose the guide by the requested outcome. Open its link relative to this file a
 the selected guide. For a request with multiple outcomes, load each guide when you reach its step.
 Questions about which saved Applications to chase, what is overdue, or when to follow up
 are read-only lookups. Use the drafting guide only when the Owner asks for message wording
-or a draft. Ask a focused question if the intended action or Application is ambiguous.
+or a draft. Use career advice for exploratory questions about career direction, transferable
+skills, or Resume gaps. An explicit request to save an ad or assess Fit keeps its own route.
+Ask a focused question if the intended action or Application is ambiguous.
 
 | Request | Read |
 |---|---|
@@ -23,6 +25,7 @@ or a draft. Ask a focused question if the intended action or Application is ambi
 | “Find platform engineering jobs around Melbourne.” | [Find jobs](references/find-jobs.md) |
 | “Show me the Leads I’ve already saved” or “Which applications should I chase this week?” | [Look up Applications](references/lookup.md) |
 | “What other roles could I target?” or “Change how I present my Platform experience.” | [Explore Tracks and positioning](references/track-positioning.md) |
+| “Am I limited to my current field?” or “What should I strengthen in my Resume?” | [Career advice](references/career-advice.md) |
 | “How well do I meet the requirements for the Acme role?” | [Assess Fit](references/assess-fit.md) |
 | “Tailor my Resume for Acme and build a PDF.” | [Prepare Documents](references/prepare-documents.md) |
 | “Help me answer these application form questions” or “Record the salary I gave Acme.” | [Draft answers](references/answer-questions.md) |

@@ -26,6 +26,25 @@ func (s *Store) Patch(folder string, keys map[string]string) error {
 			}
 			lines = setScalar(lines, k, keys[k])
 		}
+		// Legacy clients still write resume_only. If a newer choice is already
+		// stored, update it in the same transaction.
+		legacy, explicit := keys["resume_only"], keys[KeyCoverLetterRequirement]
+		if explicit == "" && (legacy == "true" || legacy == "false") {
+			for _, line := range lines {
+				raw, ok := strings.CutPrefix(line, KeyCoverLetterRequirement+":")
+				if !ok {
+					continue
+				}
+				current, _ := scalar(raw)
+				switch {
+				case legacy == "true":
+					lines = setScalar(lines, KeyCoverLetterRequirement, LetterOmitted)
+				case current == LetterOmitted || current == LetterUnclear:
+					lines = setScalar(lines, KeyCoverLetterRequirement, LetterRequested)
+				}
+				break
+			}
+		}
 		return lines, nil
 	})
 }

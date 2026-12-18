@@ -59,9 +59,13 @@ def test_prepare_documents_states_the_tone_layering_order():
 def test_prepare_documents_keeps_resume_only_explicit():
     text = read(PREPARE)
 
-    assert "resume_only: true" in text
-    assert "only when" in text.lower()
-    assert "never infer" in text.lower() or "not infer" in text.lower()
+    assert "meta.cover_letter_requirement" in text
+    assert "update_application" in text
+    assert "`required` means the employer requires" in text
+    assert "`requested` means the Owner wants" in text
+    assert "`omitted` means Resume only. Skip the Cover letter" in text
+    assert "`unclear` means confirm the requirement before drafting" in text
+    assert "A missing draft does not say what the employer wants" in text
 
 
 def test_every_plugin_skill_has_matching_front_matter():

@@ -702,7 +702,7 @@ context-free review. Shared colours and terminal appearance live in `internal/ui
 | `create-profile` | creates or updates the Owner's Profile from a resume or guided questions, then gets Owner approval |
 | `find-jobs` | runs the Sweep (`run_sweep`), triages, creates a Lead folder per role worth a look (as capture-job; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
 | `assess-fit` | `fit.md` + `fit:` in `meta.yml` |
-| `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, builds them with `build_documents` |
+| `prepare-documents` | `resume.md`, `gaps.md`, and `cover-letter.md` when required or requested. Records the requirement and builds with `build_documents` |
 | `draft-follow-up` | `follow-up.md` (a message for the Owner to send; the TUI never sends it). It says when the Owner last followed up and tells them to press `l` once sent; recording it is the Owner's action, so the skill never writes `followed_up` |
 | `import-applications` | new folders from a CSV export through `import_csv.py` (approximate `status_log`, `notes.md` from the notes column); dry run first, Owner confirms the column and status mapping |
 | `interview-prep` | `prep.md` (likely questions, a STAR story from the Profile per gap, questions to ask; nothing the Profile cannot evidence) |

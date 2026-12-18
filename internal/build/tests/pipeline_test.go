@@ -440,6 +440,27 @@ func TestBuildWithResumeOnly(t *testing.T) {
 	}
 }
 
+func TestBuildRespectsExplicitCoverLetterRequirement(t *testing.T) {
+	t.Run("omitted with existing text", func(t *testing.T) {
+		w := newWorkspace(t)
+		w.meta("Developer", "Acme", store.StatusLead, "cover_letter_requirement: omitted\n")
+		w.mustBuild()
+		if got := w.pdfs(outDir); !slices.Equal(got, []string{resumeFile}) {
+			t.Errorf("out/ = %q", got)
+		}
+	})
+	t.Run("required with manual PDF", func(t *testing.T) {
+		w := newWorkspace(t)
+		w.meta("Developer", "Acme", store.StatusLead, "cover_letter_requirement: required\n")
+		w.doc("cover-letter.md", "")
+		w.write("jobs/SWE/acme-developer/attached/cover-letter/Letter.pdf", "%PDF-1.4\n%%EOF\n")
+		w.mustBuild()
+		if got := w.pdfs(outDir); !slices.Equal(got, []string{resumeFile}) {
+			t.Errorf("out/ = %q", got)
+		}
+	})
+}
+
 func TestBuildWithNothingWrittenStaysALead(t *testing.T) {
 	w := newWorkspace(t)
 	w.meta("Developer", "Acme", store.StatusLead, "resume_only: true\n")

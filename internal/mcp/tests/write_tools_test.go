@@ -185,20 +185,21 @@ var agentValues = map[string]struct {
 	value any
 	line  string
 }{
-	"title":            {"Staff Engineer", `title: "Staff Engineer"`},
-	"company":          {"Acme", `company: "Acme"`},
-	"track":            {"Platform", `track: "Platform"`},
-	"url":              {"https://example.test/acme/1", `url: "https://example.test/acme/1"`},
-	"aggregator_url":   {"https://example.test/listing/1", `aggregator_url: "https://example.test/listing/1"`},
-	"closes":           {"2026-12-31", `closes: "2026-12-31"`},
-	"resume_only":      {true, `resume_only: "true"`},
-	"posted":           {"2026-12-01", `posted: "2026-12-01"`},
-	"posted_label":     {"14d ago", `posted_label: "14d ago"`},
-	"applicants":       {12, `applicants: "12"`},
-	"source":           {"linkedin", `source: "linkedin"`},
-	"salary_expected":  {160_000, `salary_expected: "160000"`},
-	"salary_basis":     {"incl_super", `salary_basis: "incl_super"`},
-	"salary_stated_as": {"$150k - $160k", `salary_stated_as: "$150k - $160k"`},
+	"title":                    {"Staff Engineer", `title: "Staff Engineer"`},
+	"company":                  {"Acme", `company: "Acme"`},
+	"track":                    {"Platform", `track: "Platform"`},
+	"url":                      {"https://example.test/acme/1", `url: "https://example.test/acme/1"`},
+	"aggregator_url":           {"https://example.test/listing/1", `aggregator_url: "https://example.test/listing/1"`},
+	"closes":                   {"2026-12-31", `closes: "2026-12-31"`},
+	"resume_only":              {true, `resume_only: "true"`},
+	"cover_letter_requirement": {"omitted", `cover_letter_requirement: "omitted"`},
+	"posted":                   {"2026-12-01", `posted: "2026-12-01"`},
+	"posted_label":             {"14d ago", `posted_label: "14d ago"`},
+	"applicants":               {12, `applicants: "12"`},
+	"source":                   {"linkedin", `source: "linkedin"`},
+	"salary_expected":          {160_000, `salary_expected: "160000"`},
+	"salary_basis":             {"incl_super", `salary_basis: "incl_super"`},
+	"salary_stated_as":         {"$150k - $160k", `salary_stated_as: "$150k - $160k"`},
 }
 
 // ownTool is the Agent row's keys that update_application leaves to a tool which writes

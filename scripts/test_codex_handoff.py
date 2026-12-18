@@ -84,6 +84,15 @@ sys.exit(int(os.environ["EXIT"]))
                 self.assertIn("write_document", args[-1])
                 self.assertNotIn("set_fit", args[args.index("-c")+1])
 
+    def test_draft_documents_respects_the_cover_letter_requirement(self):
+        self.request["task"] = "draft-documents"
+        self.assertEqual(self.launch().returncode, 0)
+        prompt = json.loads(self.trace.read_text())[-1]
+        self.assertIn("meta.cover_letter_requirement", prompt)
+        self.assertIn("required or requested", prompt)
+        self.assertIn("omitted, save only the resume", prompt)
+        self.assertIn("unclear, return an answer event before writing", prompt)
+
     def test_unavailable_codex_leaves_handoff_incomplete(self):
         self.cli.rename(self.root / "offline")
         run = self.launch()
