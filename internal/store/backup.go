@@ -1,0 +1,94 @@
+package store
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+)
+
+// Backup takes a SQLite snapshot and copies managed files under one writer lock.
+func (s *Store) Backup(dest string) error {
+	if s.applications == nil || s.settingsDB == nil {
+		return errors.New("open a complete Workspace before backing up")
+	}
+	return s.exclusively(func(s *Store) error {
+		return publishCopy(s.root, dest, func(stage string) error {
+			db := filepath.Join(stage, databaseName)
+			if _, err := s.applications.Exec("VACUUM INTO ?", db); err != nil {
+				return err
+			}
+			if err := os.Chmod(db, privateFileMode); err != nil {
+				return err
+			}
+			files, err := workspaceFiles(s.root, stage, ".versions")
+			if err != nil {
+				return err
+			}
+			// External editors do not take the Workspace lock.
+			current, err := workspaceFiles(s.root, "", ".versions")
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(files, current) {
+				return errors.New("Workspace files changed during backup. Retry after saving edits")
+			}
+			return nil
+		})
+	})
+}
+
+// RestoreBackup publishes a separate Workspace without opening the active one.
+func RestoreBackup(source, dest string) error {
+	return publishCopy(source, dest, func(stage string) error {
+		_, err := workspaceFiles(source, stage, ".versions", databaseName)
+		return err
+	})
+}
+
+func publishCopy(source, dest string, copyFiles func(string) error) error {
+	if !filepath.IsAbs(dest) {
+		return errors.New("choose an absolute path for a new folder")
+	}
+	dest = filepath.Clean(dest)
+	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return errors.New("destination already exists")
+	}
+	root, err := filepath.Abs(source)
+	if err != nil {
+		return err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(dest))
+	if err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(root, parent); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+		return errors.New("choose a folder outside the source Workspace")
+	}
+	stage, err := os.MkdirTemp(parent, ".rolecall-copy-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err = copyFiles(stage); err != nil {
+		return err
+	}
+	db, err := workspaceDB(stage)
+	if err != nil {
+		return err
+	}
+	if err = errors.Join(checkDatabase(db), db.Close()); err != nil {
+		return err
+	}
+	if err = os.Rename(stage, dest); err != nil {
+		return err
+	}
+	return osFiles{}.SyncDir(parent)
+}

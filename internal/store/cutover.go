@@ -230,9 +230,10 @@ func verifyOriginal(root, original string) error {
 
 // Copy the Workspace contract, including managed and submitted files. Never
 // follow links or copy unrelated directories alongside a Workspace.
-func workspaceFiles(root, dest string) (map[string][sha256.Size]byte, error) {
+func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
 	files := make(map[string][sha256.Size]byte)
-	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"} {
+	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
+	for _, name := range append(names, extra...) {
 		path := filepath.Join(root, name)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
