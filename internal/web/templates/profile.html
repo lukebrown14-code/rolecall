@@ -1,8 +1,7 @@
 {{- /* Profile (DESIGN.md, "Secondary workspaces"; docs/spec.md, "Profile screen"): the desk
    frame with a directory of master-profile.md's `##` sections, the other Profile files and
    the CVs, the chosen one rendered as Markdown, and the general CV's attachment controls.
-   The watcher covers jobs/ only, so nothing here opts into live refresh: Refresh re-reads
-   the Workspace. */ -}}
+   Database commits refresh the desk, including section counts and evidence. */ -}}
 
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/profile.css"}}">{{end}}
 
@@ -74,7 +73,7 @@
 </div>
 <div class="rail-block">
 <h3>profile/</h3>
-<p class="muted">Refresh re-reads the Workspace now. This screen does not update by itself: rolecall watches jobs/ only.</p>
+<p class="muted">Profile changes refresh automatically. While editing evidence, use Refresh when you are ready to reload.</p>
 </div>
 </div>{{end}}
 

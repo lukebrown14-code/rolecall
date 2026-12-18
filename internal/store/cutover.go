@@ -77,11 +77,17 @@ func checkDatabase(db *sql.DB) error {
 		return fmt.Errorf("incomplete or unsupported Workspace version %d", version)
 	}
 	_, err := db.Exec(`SELECT 1 FROM applications, tracks, status_history, application_contacts,
- application_sent_files, preferences, setting_items, profile_sections, role_catalogue, target_roles, role_aliases LIMIT 0`)
+ application_sent_files, preferences, setting_items, profile_sections, profile_records, profile_versions, role_catalogue, target_roles, role_aliases LIMIT 0`)
 	return err
 }
 
-func sealDatabase(root string) error {
+func importDatabase(root string) error {
+	if err := MigrateSettingsSQLite(root); err != nil {
+		return err
+	}
+	if err := MigrateApplications(root); err != nil {
+		return err
+	}
 	db, err := workspaceDB(root)
 	if err != nil {
 		return err
@@ -158,13 +164,7 @@ func (s *Store) prepareOriginal(original string) (err error) {
 	if _, err = workspaceFiles(s.root, stage); err != nil {
 		return err
 	}
-	if err = MigrateSettingsSQLite(stage); err != nil {
-		return err
-	}
-	if err = MigrateApplications(stage); err != nil {
-		return err
-	}
-	if err = sealDatabase(stage); err != nil {
+	if err = importDatabase(stage); err != nil {
 		return err
 	}
 	if err = verifyOriginal(s.root, stage); err != nil {

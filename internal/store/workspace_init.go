@@ -46,14 +46,33 @@ func InitializeWorkspace(root string, contact map[string]string, tracks []string
 	return initializeWorkspace(root, fs, contact, tracks, search, false)
 }
 
-// InitializeStarterWorkspace is what `rolecall init` runs: a new Workspace whose
-// master-profile.md already has every expected section under its heading, each with a
-// one-line how-to, so a Profile can be written by hand without a Harness.
+// InitializeStarterWorkspace publishes the same verified schema as an import.
+// Only a temporary folder holds the starter text used to seed the database.
 func InitializeStarterWorkspace(root string) error {
-	return initializeWorkspace(root, nil, nil, nil, SearchArea{}, true)
+	if err := makeWorkspaceDirs(root, nil); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(root, ".rolecall-import-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err = initializeWorkspace(stage, nil, nil, nil, SearchArea{}, true); err != nil {
+		return err
+	}
+	if err = importDatabase(stage); err != nil {
+		return err
+	}
+	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {
+		return err
+	}
+	if err = os.Rename(filepath.Join(stage, databaseName), filepath.Join(root, databaseName)); err != nil {
+		return err
+	}
+	return osFiles{}.SyncDir(root)
 }
 
-func initializeWorkspace(root string, files FileSystem, contact map[string]string, tracks []string, search SearchArea, skeleton bool) error {
+func makeWorkspaceDirs(root string, files FileSystem) error {
 	if err := ValidateWorkspacePath(root); err != nil {
 		return err
 	}
@@ -68,6 +87,13 @@ func initializeWorkspace(root string, files FileSystem, contact map[string]strin
 		if err := fs.Mkdir(filepath.Join(root, dir), privateDirMode); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func initializeWorkspace(root string, files FileSystem, contact map[string]string, tracks []string, search SearchArea, skeleton bool) error {
+	if err := makeWorkspaceDirs(root, files); err != nil {
+		return err
 	}
 	settings := struct {
 		Tracks []string    `json:"tracks"`

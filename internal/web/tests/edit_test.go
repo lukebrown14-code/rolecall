@@ -305,7 +305,7 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 	put(t, path, disk)
 
 	out := e.save()
-	says(t, out, "meta.yml changed since you opened this", "Company", "Initech", "What", "Onsite",
+	says(t, out, "Application changed since you opened this", "Company", "Initech", "What", "Onsite",
 		"you changed this too", "Save anyway", "Reload")
 	m.wantMeta(disk)
 	asked := m.readForm(out)
@@ -318,7 +318,7 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 	later := replaced(t, disk, "my_key: keep this", "my_key: changed")
 	put(t, path, later)
 	out = m.post(anyway, asked.form)
-	says(t, out, "meta.yml changed since you opened this")
+	says(t, out, "Application changed since you opened this")
 	m.wantMeta(later)
 
 	anyway = strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base)
@@ -349,7 +349,7 @@ func TestEditLeavesAContactAddedMeanwhile(t *testing.T) {
 	disk := replaced(t, editMeta, kimLine, kimLine+"\n  - {name: Zed}")
 	put(t, filepath.Join(m.folder("acme"), "meta.yml"), disk)
 	out := e.save()
-	says(t, out, "meta.yml changed", "People", "Zed")
+	says(t, out, "Application changed", "People", "Zed")
 	m.post(strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base), m.readForm(out).form)
 	m.wantMeta(replaced(t, disk, "title: Engineer ", `title: "Staff Engineer" `))
 }
@@ -547,6 +547,6 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	says(t, <-saved, "meta.yml changed since you opened this", "Initech")
+	says(t, <-saved, "Application changed since you opened this", "Initech")
 	m.wantMeta(disk)
 }

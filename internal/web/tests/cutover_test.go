@@ -164,3 +164,43 @@ func TestCutoverInterrupted(t *testing.T) {
 		t.Fatal("silently recreated a lost database")
 	}
 }
+
+func TestCutoverBuildInputs(t *testing.T) {
+	root := restartWorkspace(t)
+	ws := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, ws), root)
+	says(t, m.edit("fern").set("title", "Senior").save(), "Saved")
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, desktop.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}), "Saved Max posting age: 45 days")
+	for name, want := range map[string]string{restartMeta: "Senior", "workspace.json": `"max_posting_age_days":45`} {
+		got, err := ws.ReadBuildFile(filepath.Join(root, name))
+		if err != nil || !strings.Contains(string(got), want) {
+			t.Errorf("build checked obsolete %s: %v", name, err)
+		}
+	}
+}
+
+func TestCutoverProfileRefresh(t *testing.T) {
+	root := restartWorkspace(t)
+	live := startLiveWithStore(t, openProduction(t, root))
+	stream := live.stream()
+	stream.next("refresh")
+	page := body(t, live.get("/profile?view=evidence"))
+	if !strings.Contains(page, "data-rolecall-profile") || !strings.Contains(page, `hx-trigger="rolecall:refresh"`) {
+		t.Fatal("Profile cannot refresh after a commit")
+	}
+	restartClient(t, openProduction(t, root))("capture_evidence", map[string]any{"text": "Led 12 projects", "source": "Owner interview", "basis": "explicit", "application": restartID})
+	stream.next("refresh")
+	says(t, body(t, live.get("/profile?view=evidence")), "Led 12 projects")
+}
+
+func TestCutoverOldFormAfterRevert(t *testing.T) {
+	root := restartWorkspace(t)
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	old := m.edit("fern").set("title", "Draft")
+	call := restartClient(t, openProduction(t, root))
+	for _, title := range []string{"Principal", "Engineer"} {
+		call("update_application", map[string]any{"id": restartID, "fields": map[string]string{"title": title}})
+	}
+	says(t, old.save(), "Application changed since you opened this", "Save anyway")
+}

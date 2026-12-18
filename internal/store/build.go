@@ -27,10 +27,33 @@ const (
 // one that would be a folder, satisfies os.IsNotExist. The Build's inputs may be written
 // by an AI, so a link that leads outside the Workspace is ErrOutsideWorkspace.
 func (s *Store) ReadBuildFile(path string) ([]byte, error) {
-	if s.settingsDB != nil && filepath.Dir(path) == filepath.Join(s.root, "profile") {
-		name := filepath.Base(path)
-		if name == masterProfileName || name == formAnswersFile || slices.Contains(profileFileNames, name) {
-			return s.profileBytes(name)
+	// The build records and rechecks these inputs by their historical
+	// names. Resolve structured inputs from the same snapshot format used
+	// by the editor, including for newly created records with no legacy file.
+	if s.settingsDB != nil || s.applications != nil {
+		root, err := Absolute(s.root)
+		if err != nil {
+			return nil, err
+		}
+		absolute, err := Absolute(path)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(root, absolute)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, ErrOutsideWorkspace
+		}
+		switch {
+		case s.settingsDB != nil && rel == "workspace.json":
+			w, err := s.readWorkspace()
+			return w.Raw, err
+		case s.settingsDB != nil && filepath.Dir(rel) == "profile":
+			name := filepath.Base(rel)
+			if name == masterProfileName || name == formAnswersFile || slices.Contains(profileFileNames, name) {
+				return s.profileBytes(name)
+			}
+		case s.applications != nil && filepath.Base(rel) == metaFile:
+			return s.editMetadata(filepath.Join(s.root, filepath.Dir(rel)))
 		}
 	}
 	resolved, err := s.inside(path)

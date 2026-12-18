@@ -51,7 +51,7 @@
 {{- template "dialog-head" .Title}}
 {{- with .Conflict}}
 <div class="warning edit-changed" role="alert">
-<p><strong>meta.yml changed since you opened this.</strong> Nothing was saved.</p>
+<p><strong>Application changed since you opened this.</strong> Nothing was saved.</p>
 {{- if .Changes}}
 <dl class="edit-changes">
 {{- range .Changes}}
@@ -59,7 +59,7 @@
 {{- end}}
 </dl>
 {{- else}}
-<p>Other lines of meta.yml changed; nothing this form shows.</p>
+<p>The revision changed. The fields shown here still match.</p>
 {{- end}}
 <p>Save anyway writes what you changed over it and leaves the rest. Reload shows the newer values and drops what you typed.</p>
 <div class="cluster cluster-wrap">

@@ -12,7 +12,7 @@ import (
 )
 
 type Application struct {
-	// Revision is the opaque version read with this SQLite record.
+	// Revision is the opaque version read with the record.
 	Revision                              string `json:"-"`
 	Folder, Title, Company, Track, Status string
 	Documents                             string
@@ -293,7 +293,9 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 	if err != nil {
 		return Application{}, err
 	}
-	return readApplication(folder, b), nil
+	a := readApplication(folder, b)
+	a.Revision = string(revisionOf(b))
+	return a, nil
 }
 
 func (s *Store) Rescan(dir string) (*Application, error) {
