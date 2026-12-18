@@ -120,13 +120,7 @@ func readApplication(dir string, b []byte) Application {
 			if !validTimestamp(m[2]) {
 				return fail(n+1, fmt.Errorf("invalid status timestamp"))
 			}
-			e := StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"}
-			a.StatusLog = append(a.StatusLog, e)
-			a.Status = e.Status
-			a.LastChange = &e
-			if e.Status == StatusApplied && a.AppliedDate == nil {
-				a.AppliedDate = &e
-			}
+			a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
 			continue
 		}
 		k, raw, ok := strings.Cut(line, ":")
@@ -134,7 +128,7 @@ func readApplication(dir string, b []byte) Application {
 			return fail(n+1, fmt.Errorf("invalid or duplicate key"))
 		}
 		seen[k] = true
-		inLog = k == "status_log"
+		inLog = k == keyStatusLog
 		inContacts = k == keyContacts
 		if inContacts {
 			if t := strings.Trim(raw, " \t"); t != "" && t != "[]" {

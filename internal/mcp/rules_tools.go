@@ -147,7 +147,7 @@ func applyRules(w *writer) Tool {
 // dismissByRule dismisses one Application the verdicts rule out, or says why not.
 func dismissByRule(s *store.Store, id string, found map[string]store.RuleVerdict, includeDrafts bool, now time.Time) (store.RuleFinding, *Error) {
 	var none store.RuleFinding
-	folder, e := writableApplication(s.Root(), id)
+	folder, e := writableApplication(s, id)
 	if e != nil {
 		return none, e
 	}
@@ -235,7 +235,7 @@ func profileDrift(s *store.Store) Tool {
 // driftFolder is the folder of the one Application profile_drift was asked about. A sent
 // one is refused, as an empty answer would read as "its Documents match".
 func driftFolder(s *store.Store, id string) (string, *Error) {
-	folder, e := resolveApplicationID(s.Root(), id)
+	folder, e := resolveApplicationID(s, id)
 	if e != nil {
 		return "", e
 	}

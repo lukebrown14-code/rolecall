@@ -50,6 +50,12 @@ const noAccess = "cannot be accessed"
 // is a *PathError. A caller that shows meta.yml also asks MetaInJobs; one that writes
 // also refuses symlinks.
 func ResolveApplicationID(root, id string) (string, error) {
+	return (&Store{root: root}).ResolveApplicationID(id)
+}
+
+// ResolveApplicationID checks the folder and requires a record in this Store.
+func (s *Store) ResolveApplicationID(id string) (string, error) {
+	root := s.root
 	invalid := func(reason string) (string, error) { return "", &PathError{Problem: PathInvalid, Reason: reason} }
 	switch {
 	case id == "":
@@ -79,6 +85,12 @@ func ResolveApplicationID(root, id string) (string, error) {
 	}
 	if !info.IsDir() {
 		return "", &PathError{Problem: PathInvalid, Path: folder, Reason: "is not a folder"}
+	}
+	if s.preview != nil {
+		if folder != s.preview.folder {
+			return "", &PathError{Problem: PathMissing, Path: folder, Reason: "is not the preview Application"}
+		}
+		return folder, nil
 	}
 	meta := filepath.Join(folder, "meta.yml")
 	if _, err := os.Lstat(meta); err != nil {

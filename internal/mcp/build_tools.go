@@ -104,7 +104,7 @@ func buildDocuments(b builds) Tool {
 			}
 			defer release()
 			// The store refuses a symlink again when it publishes, as one may appear meanwhile.
-			folder, e := writableApplication(b.Store.Root(), in.ID)
+			folder, e := writableApplication(b.Store, in.ID)
 			if e != nil {
 				return out, e
 			}

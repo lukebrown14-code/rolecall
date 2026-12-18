@@ -131,7 +131,7 @@ func about(path string, err error) error {
 
 // application resolves id for a write and reads the Application as it is now.
 func (w *writer) application(id string) (store.Application, error) {
-	folder, e := writableApplication(w.store.Root(), id)
+	folder, e := writableApplication(w.store, id)
 	if e != nil {
 		return store.Application{}, e
 	}

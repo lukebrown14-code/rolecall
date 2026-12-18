@@ -57,6 +57,11 @@ func startIn(t *testing.T, root string, options ...web.Option) *run {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return startWithStore(t, workspace, options...)
+}
+
+func startWithStore(t *testing.T, workspace *store.Store, options ...web.Option) *run {
+	t.Helper()
 	server, err := web.Listen(workspace, options...)
 	if err != nil {
 		t.Fatal(err)

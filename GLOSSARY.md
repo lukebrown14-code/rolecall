@@ -107,7 +107,7 @@ A role saved with its own job folder, from the moment it is added, whatever its 
 _Avoid_: job, draft (as a noun for the whole thing)
 
 **Status**:
-The single value saying where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed. The Owner's to set; the only automatic change is Lead → Draft when documents are built.
+The single value saying where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed. The Owner's to set; the only automatic change is Lead → Draft when documents are built. The disposable SQLite preview derives Status from the last entry in the same append-only history (ADR-0015).
 _Avoid_: stage, lane, section (for these)
 
 **Lead**:

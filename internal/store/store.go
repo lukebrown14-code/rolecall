@@ -102,9 +102,21 @@ type StatusEntry struct {
 	At     string
 	Approx bool
 }
+
+// appendHistory projects an already validated Status entry in history order.
+func (a *Application) appendHistory(e StatusEntry) {
+	a.StatusLog = append(a.StatusLog, e)
+	a.Status = e.Status
+	a.LastChange = &e
+	if e.Status == StatusApplied && a.AppliedDate == nil {
+		a.AppliedDate = &e
+	}
+}
+
 type Store struct {
-	root  string
-	files FileSystem
+	preview *leadPreview
+	root    string
+	files   FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
 	// Exclusively handed out, which has it. The locks are pointers so that Exclusively and
 	// Expect can hand out a Store that shares them rather than copying a lock.
@@ -187,6 +199,12 @@ func (s *Store) ScanFolder(dir string) *Application {
 // only when it holds a meta.yml. A missing meta.yml returns os.ErrNotExist. Callers that
 // need the parsed record use applicationRecord.
 func (s *Store) application(folder string) error {
+	if s.preview != nil {
+		if folder != s.preview.folder {
+			return os.ErrNotExist
+		}
+		return nil
+	}
 	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
 		return err
 	}
@@ -212,6 +230,13 @@ func (s *Store) applicationRecord(folder string) error {
 // readApplicationFile reads the Application at folder without refusing a malformed
 // meta.yml. A missing meta.yml returns os.ErrNotExist.
 func (s *Store) readApplicationFile(folder string) (Application, error) {
+	if s.preview != nil {
+		if err := s.application(folder); err != nil {
+			return Application{}, err
+		}
+		a, _, err := s.preview.read()
+		return a, err
+	}
 	b, err := os.ReadFile(filepath.Join(folder, "meta.yml"))
 	if err != nil {
 		return Application{}, err
