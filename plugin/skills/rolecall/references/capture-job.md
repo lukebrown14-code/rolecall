@@ -65,6 +65,9 @@ Send:
   furniture only.
 - `jd_completeness`: `full` for the whole ad, `summary` for a condensed copy, `blurb` for a
   snippet or anything under about 600 characters.
+- `cover_letter_requirement`: `required` if the employer requires one, `requested` if the
+  Owner wants one, or `omitted` when neither asks for one. Use `unclear` if the posting
+  or application instructions leave the requirement unresolved.
 - `url`: the ad's own page (`fetch_ad`'s `url`), not a search or listing page. Never type a URL you have not seen;
   leave it out when there is none. `aggregator_url` as in step 2.
 - `closes` as `YYYY-MM-DD`, or `closes_unclear: true` when the ad has a closing date you cannot

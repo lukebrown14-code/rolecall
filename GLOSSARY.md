@@ -199,11 +199,11 @@ _Avoid_: done
 A Document's second step: its PDF is in `out/`, drawn as "✓ PDF" beside the Document's name ("✓ Resume ○ PDF"). A PDF older than its Document is out of date ("⚠ PDF") and is not Built until built again (SCHEMA.md). Every needed Document Built is Ready.
 
 **Attached file**:
-A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. It is never a Document itself, so it makes nothing Written, Built or Ready. Attach, replace and remove change only the copy.
+A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. A current PDF in a Document slot counts toward Ready. Attach, replace and remove change only the copy.
 _Avoid_: upload (for the kept file), attachment (in code and docs)
 
 **Coverage**:
-How many of the Documents an Application needs have a file to send, "1 of 2": an Attached file or, if there is none, the built PDF. The Desktop app's meter. It is not Ready, which only built PDFs make.
+How many of the Documents an Application needs have a file to send, "1 of 2": an Attached file or, if there is none, the built PDF. The Desktop app's meter. Coverage includes non-PDF files.
 _Avoid_: ready, readiness (for this)
 
 **Template**:
@@ -215,11 +215,11 @@ The step that turns an Application's documents into PDFs, run by `build_document
 _Avoid_: compile, render
 
 **Ready**:
-The Documents can be sent: the Resume is Built, and the Cover letter too unless the Application is deliberately Resume only (ADR-0004). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
+The Resume has a current built or attached PDF. The Cover letter also needs one unless its requirement is omitted (ADR-0004). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
 _Avoid_: Stage (retired: Prepared, Assessed, Written, Ready as one pipeline)
 
 **Resume only**:
-An Application sent without a cover letter, by choice. It is Ready with the resume PDF alone. The choice is stored on the Application; it is never inferred from an empty letter.
+An Application sent without a cover letter, by choice. It is Ready with the resume PDF alone. The stored Cover letter requirement is omitted.
 
 ### Agent work
 

@@ -93,7 +93,7 @@ the Owner tells the agent what they entered and Rolecall records it, using only 
 own figures. Interview prep can include it in `prep.md`.
 
 **Documents** are the Resume and the Cover letter (no Cover letter when the Application is
-Resume only), each written (`resume.md` has text) then built (its PDF in `out/`). A Draft's
+Resume only), each with Markdown and a current PDF. A valid current attached PDF also counts toward Ready. A Draft's
 `○ 2/4 ready` counts those steps; Ready means every needed PDF is built. The JD and Gaps are
 inputs, not counted. The AI client writes and builds them (`write_document`, `build_documents`);
 the app shows and downloads them. A Lead whose documents are built becomes a Draft.

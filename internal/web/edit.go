@@ -89,7 +89,7 @@ type editField struct {
 	ID, Name, Label, Value, Was string
 	Placeholder, Hint, Error    string
 	Options                     []choice
-	Textarea, Checkbox, Focus   bool
+	Textarea, Focus             bool
 	// Echo is set for a date: Echoed is the typed value as understood.
 	Echo   string
 	Echoed string
@@ -262,9 +262,6 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 				v.MoreOpen = v.MoreOpen || inMore
 				continue
 			}
-			if f.Key == core.KeyResumeOnly {
-				out.Checkbox, out.Options = true, nil
-			}
 			v.Role = append(v.Role, out)
 		case "Next step":
 			v.Step = append(v.Step, out)
@@ -387,10 +384,6 @@ func readEdit(r *http.Request) (form core.EditForm, people []core.PersonInput, p
 			form.Opened[core.FieldKey(key)] = values[0]
 			form.Typed[core.FieldKey(key)] = r.PostForm.Get(key)
 		}
-	}
-	// A box left unticked sends nothing.
-	if _, ok := form.Opened[core.KeyResumeOnly]; ok && !r.PostForm.Has(string(core.KeyResumeOnly)) {
-		form.Typed[core.KeyResumeOnly] = "false"
 	}
 	names := []string{personName, personRole, personReach, personWasName, personWasRole, personWasEmail, personWasURL}
 	n := len(r.PostForm[personName])
