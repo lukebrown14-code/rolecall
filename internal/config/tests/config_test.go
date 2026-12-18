@@ -129,6 +129,40 @@ func TestInstalledPluginPath(t *testing.T) {
 	}
 }
 
+func TestInstalledPluginPathFindsMacAppBundle(t *testing.T) {
+	root := t.TempDir()
+	macos := filepath.Join(root, "Rolecall.app", "Contents", "MacOS")
+	plugin := filepath.Join(root, "Rolecall.app", "Contents", "Resources", "plugin")
+	for _, d := range []string{macos, plugin} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe := filepath.Join(macos, "rolecall")
+	if got := config.InstalledPluginPath(exe); got != plugin {
+		t.Fatalf("bundle plugin path = %q, want %q", got, plugin)
+	}
+	// A PATH symlink to the bundled executable resolves back into the bundle.
+	if err := os.WriteFile(exe, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "bin", "rolecall")
+	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(plugin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := filepath.EvalSymlinks(config.InstalledPluginPath(link))
+	if err != nil || got != want {
+		t.Fatalf("symlinked bundle plugin path = %q (%v), want %q", got, err, want)
+	}
+}
+
 func TestLoadFindsInstalledPluginWhenUnset(t *testing.T) {
 	if os.Getenv("ROLECALL_PLUGIN_TEST_HELPER") == "1" {
 		c, err := config.Load(os.Getenv("HOME"), "")

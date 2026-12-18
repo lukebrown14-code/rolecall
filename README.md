@@ -47,6 +47,47 @@ Both programs lock the Workspace while they write, so the app and a client can r
 
 macOS and Linux are supported. On Windows, use WSL.
 
+### macOS
+
+Rolecall ships as one Universal `Rolecall.app` (Apple Silicon and Intel, macOS 12 or later) in a
+`.dmg`. It needs no extra libraries.
+
+#### Install script
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
+```
+
+The script downloads `rolecall_macos_universal.dmg`, verifies its SHA-256 checksum, copies
+`Rolecall.app` to `/Applications` (or `~/Applications` when `/Applications` is not writable) and
+links `~/.local/bin/rolecall` to the executable inside the app, so `rolecall mcp` works from a
+terminal and finds the bundled Plugin (make sure `~/.local/bin` is on your `PATH`). Run it again to
+update. `ROLECALL_VERSION`, `ROLECALL_PREFIX` (where the `rolecall` link goes) and
+`ROLECALL_APP_DIR` (where the app goes) change the defaults; `ROLECALL_VARIANT=nogui` installs the
+MCP-only tarball instead, with no app.
+
+#### Download the `.dmg`
+
+Open `rolecall_macos_universal.dmg` from the [releases][releases] page and drag `Rolecall.app` to
+Applications. To get `rolecall` on your `PATH` as well:
+
+```sh
+sudo ln -sf /Applications/Rolecall.app/Contents/MacOS/rolecall /usr/local/bin/rolecall
+```
+
+#### Opening the app the first time
+
+Release builds are ad-hoc signed, not yet notarized by Apple, so macOS blocks a downloaded copy on
+first launch. Either:
+
+- Control-click (right-click) `Rolecall.app`, choose **Open**, then **Open** again; or
+- Remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/Rolecall.app`. On macOS
+  15 and later, if **Open** is not offered, allow it under System Settings > Privacy & Security >
+  **Open Anyway**.
+
+Installing with the script avoids the prompt. Releases signed with a Developer ID and notarized
+open without this step.
+
 ### Linux
 
 #### Runtime libraries

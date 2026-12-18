@@ -278,7 +278,7 @@ func Load(home, dir string) (Config, error) {
 }
 
 // InstalledPluginPath returns the bundled Plugin location for an installed
-// binary, or an empty string when neither supported layout is present.
+// binary, or an empty string when no supported layout is present.
 func InstalledPluginPath(executable string) string {
 	resolved, err := filepath.EvalSymlinks(executable)
 	if err == nil {
@@ -288,6 +288,8 @@ func InstalledPluginPath(executable string) string {
 	for _, candidate := range []string{
 		filepath.Join(binDir, "plugin"),
 		filepath.Join(binDir, "..", "libexec", "plugin"),
+		// macOS app bundle: Rolecall.app/Contents/MacOS/rolecall.
+		filepath.Join(binDir, "..", "Resources", "plugin"),
 	} {
 		info, err := os.Stat(candidate)
 		if err == nil && info.IsDir() {
