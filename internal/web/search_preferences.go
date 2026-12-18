@@ -10,11 +10,18 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const (
+	labelSalary      = "Salary"
+	labelLocation    = "Location"
+	labelRemoteRoles = "Remote roles"
+	remoteField      = "remote"
+)
+
 const searchPreferencesPath = "/settings/search-preferences"
 
 var searchPreferenceCategories = []struct{ Key, Label string }{
-	{store.PreferenceSalary, "Salary"},
-	{store.PreferenceLocation, "Location"},
+	{store.PreferenceSalary, labelSalary},
+	{store.PreferenceLocation, labelLocation},
 	{store.PreferenceArrangement, "Work arrangement"},
 	{store.PreferenceSources, "Sources"},
 	{store.PreferenceSearch, "Search preferences"},
@@ -71,7 +78,7 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 		add("salary", "Salary constraint", *effective.Salary, "Include currency and pay period where relevant", "")
 	case store.PreferenceLocation:
 		add("places", "Places", strings.Join(effective.Location.Places, "\n"), "One place per line", kindTextarea)
-		form.Selects = append(form.Selects, selectBox{ID: "remote", Name: "remote", Label: "Remote roles", Selected: effective.Location.Remote,
+		form.Selects = append(form.Selects, selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Selected: effective.Location.Remote,
 			Options: []choice{{Value: store.RemoteInPlaces, Label: "In these places"}, {Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "Exclude remote roles"}}})
 	case store.PreferenceArrangement:
 		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "One per line: on-site, hybrid or remote", kindTextarea)
@@ -137,7 +144,7 @@ func searchPreferenceFormValues(r *http.Request, category string) store.SearchPr
 		salary := value("salary")
 		return store.SearchPreferenceValues{Salary: &salary}
 	case store.PreferenceLocation:
-		return store.SearchPreferenceValues{Location: &store.SearchArea{Places: *list("places"), Remote: value("remote")}}
+		return store.SearchPreferenceValues{Location: &store.SearchArea{Places: *list("places"), Remote: value(remoteField)}}
 	case store.PreferenceArrangement:
 		return store.SearchPreferenceValues{Arrangement: list("arrangement")}
 	case store.PreferenceSources:

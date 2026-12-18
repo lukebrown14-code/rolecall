@@ -84,9 +84,9 @@ var (
 		{value: "lead", label: "Lead", view: core.ViewLead},
 		{value: "shortlisted", label: "Shortlisted", view: core.ViewShortlisted},
 		{value: "preparing", label: "Preparing", view: core.ViewPreparing},
-		{value: "ready", label: "Ready", view: core.ViewReady},
+		{value: "ready", label: labelReady, view: core.ViewReady},
 		{value: "applied", label: "Applied", view: core.ViewApplied},
-		{value: "interviewing", label: "Interview", view: core.ViewInterviewing},
+		{value: "interviewing", label: labelInterview, view: core.ViewInterviewing},
 		{value: "offer", label: "Offer", view: core.ViewOffer},
 		{value: "accepted", label: "Accepted", view: core.ViewAccepted},
 		{value: "closed", label: "Closed", view: core.ViewClosed},
@@ -664,7 +664,7 @@ func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBo
 		for _, v := range slices.Compact(values) {
 			if v != "" {
 				text := label + " · " + v
-				if label == "Salary" {
+				if label == labelSalary {
 					if _, err := strconv.Atoi(v); err == nil {
 						text = "A$" + v + "+ / year"
 					}
@@ -677,7 +677,7 @@ func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBo
 	ratings := []string{"High", "Medium", "Low", "Unassessed"}
 	add("Fit", f.Fit, ratings)
 	add("Interest", f.Interest, ratings)
-	add("Salary", f.Salary, []string{"Known", "Unknown", "75000", "100000", "125000", "150000", "175000", "200000"})
+	add(labelSalary, f.Salary, []string{"Known", "Unknown", "75000", "100000", "125000", "150000", "175000", "200000"})
 	slices.Sort(arrangements)
 	slices.Sort(deadlines)
 	slices.Sort(sources)

@@ -540,7 +540,7 @@ func (a *app) adDialog(t *template.Template) http.HandlerFunc {
 			{Label: "Recruiter", Value: or(r.Recruiter, "Not recorded")},
 			{Label: "Source", Value: or(r.Source, "Unknown")},
 			{Label: "Terms", Value: or(core.TermText(r.AdFacts), "Unknown")},
-			{Label: "Salary", Value: or(pay, "Not listed"), Warn: warn},
+			{Label: labelSalary, Value: or(pay, "Not listed"), Warn: warn},
 			{Label: "Sponsorship", Value: or(adWord(r.Sponsorship), "Unknown")},
 			{Label: "Posted", Value: or(join([]string{posted, r.PostedLabel}), "Unknown")},
 			{Label: "Closes", Value: or(closes, "Unknown")},

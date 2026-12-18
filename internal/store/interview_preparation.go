@@ -74,10 +74,10 @@ func prepareInterviewContent(prep InterviewPreparation) ([]byte, []byte, error) 
 // CanPrepare reports whether the event is a scheduled interview or assessment that has yet to start.
 func (e EventDetails) CanPrepare(now time.Time) bool {
 	at := e.At
-	if at == "" && e.Kind == "assessment" {
+	if at == "" && e.Kind == eventAssessment {
 		at = e.Deadline
 	}
-	if e.Kind != "interview" && e.Kind != "assessment" {
+	if e.Kind != "interview" && e.Kind != eventAssessment {
 		return false
 	}
 	if len(at) > len(time.DateOnly) {

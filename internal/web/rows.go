@@ -13,6 +13,11 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const (
+	labelReady     = "Ready"
+	labelInterview = "Interview"
+)
+
 // The words on a queue row. Which dates matter, and when, are internal/app's and
 // internal/schedule's to say.
 
@@ -52,20 +57,20 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		return row
 	}
 	screen, view := core.Location(r)
-	switch {
-	case spec == searchList:
+	switch spec {
+	case searchList:
 		row.Note = people(r)
 		if core.BeforeApplied(view) {
 			row.Detail = closing(r, env)
 		} else if screen == core.Pipeline {
 			row.Detail = pipelineDetail(r, env)
 		}
-	case spec == draftsList:
+	case draftsList:
 		c := core.CoverageOf(r)
 		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " attached"}
 		row.Note, row.Detail = missingDocuments(c), closing(r, env)
 		if r.Documents == store.DocsReady {
-			row.Note = "Ready"
+			row.Note = labelReady
 		}
 		if v.view == core.ViewDeadlines {
 			row.Note = r.Status + " · " + row.Note
@@ -217,7 +222,7 @@ const nextStepName = "Next step"
 func stepName(status string) string {
 	switch status {
 	case store.StatusInterviewing:
-		return "Interview"
+		return labelInterview
 	case store.StatusOffer:
 		return "Decision"
 	case store.StatusRejected, store.StatusWithdrawn:

@@ -9,6 +9,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const maxPreparationFormBytes = 512 * 1024
+
 const interviewPreparationPath = "/record/interviews/preparation"
 
 type eventPreparationView struct {
@@ -27,7 +29,7 @@ func (a *app) saveInterviewPreparation(t *template.Template) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 512*1024)
+		r.Body = http.MaxBytesReader(w, r.Body, maxPreparationFormBytes)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "Could not read the preparation form.", http.StatusBadRequest)
 			return

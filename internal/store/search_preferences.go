@@ -193,7 +193,7 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 			if err != nil {
 				return err
 			}
-			if string(value) != "null" {
+			if set(value) {
 				changes[category] = sql.NullString{String: string(value), Valid: true}
 			}
 		}
