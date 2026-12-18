@@ -1,0 +1,76 @@
+{{define "application-events"}}
+<section id="application-events" aria-label="Interviews and assessments">
+{{- with .Problem}}<p role="alert">{{.}}</p>{{end}}
+{{- if .Saved}}<p role="status">Event saved.</p>{{end}}
+{{- if .Loaded}}
+<details class="application-event" {{if and .Draft (eq .Draft.ID 0)}}open{{end}}>
+<summary>Add event</summary>
+{{template "application-event-form" .NewForm}}
+</details>
+{{- $view := .}}
+{{- range .Events}}
+<article class="application-event">
+<h2>{{.Title}}</h2>
+{{template "application-event-details" .EventDetails}}
+<details {{if and $view.Draft (eq $view.Draft.ID .ID)}}open{{end}}>
+<summary>Edit {{.Title}}</summary>
+{{template "application-event-form" ($view.Form .)}}
+</details>
+{{- with .History}}
+<details>
+<summary>Previous revisions</summary>
+{{- range .}}
+<section class="application-event">
+<h3>{{.Title}} · Revision {{.Revision}}</h3>
+{{template "application-event-details" .EventDetails}}
+</section>
+{{- end}}
+</details>
+{{- end}}
+</article>
+{{- else}}<p class="muted">No interviews or assessments recorded.</p>
+{{- end}}
+<input type="hidden" name="app" value="{{.AppID}}">
+{{- end}}
+</section>
+{{end}}
+
+{{define "application-event-details"}}
+<dl class="record-facts event-facts">
+<div><dt>Kind</dt><dd>{{if eq .Kind "interview"}}Interview{{else if eq .Kind "assessment"}}Assessment{{else}}Other{{end}}</dd></div>
+{{- with .At}}<div><dt>Scheduled</dt><dd><time datetime="{{.}}">{{.}}</time></dd></div>{{end}}
+{{- with .Place}}<div><dt>Place or link</dt><dd>{{.}}</dd></div>{{end}}
+{{- with .Contacts}}<div><dt>Contacts</dt><dd>{{.}}</dd></div>{{end}}
+{{- with .Deadline}}<div><dt>Deadline</dt><dd><time datetime="{{.}}">{{.}}</time></dd></div>{{end}}
+{{- with .Outcome}}<div><dt>Outcome</dt><dd>{{.}}</dd></div>{{end}}
+{{- with .NextStep}}<div><dt>Next step</dt><dd>{{.}}</dd></div>{{end}}
+{{- with .Notes}}<div><dt>Notes</dt><dd>{{.}}</dd></div>{{end}}
+</dl>
+{{end}}
+
+{{define "application-event-form"}}
+<form class="event-form" hx-post="{{path "/record/interviews"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
+<input type="hidden" name="event_id" value="{{.ID}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<label>Kind
+<select name="kind">
+<option value="interview" {{if eq .Details.Kind "interview"}}selected{{end}}>Interview</option>
+<option value="assessment" {{if eq .Details.Kind "assessment"}}selected{{end}}>Assessment</option>
+<option value="other" {{if eq .Details.Kind "other"}}selected{{end}}>Other</option>
+</select>
+</label>
+<label>Title <input name="title" required value="{{.Details.Title}}"></label>
+<div class="event-times">
+<label>Date <input type="date" name="date" value="{{.Schedule.Day}}"></label>
+<label>Time <input type="time" name="time" value="{{.Schedule.Time}}"></label>
+<label>Deadline date <input type="date" name="deadline_date" value="{{.Deadline.Day}}"></label>
+<label>Deadline time <input type="time" name="deadline_time" value="{{.Deadline.Time}}"></label>
+</div>
+<label>Place or link <input name="place" value="{{.Details.Place}}"></label>
+<label>Contacts <textarea name="contacts" rows="2">{{.Details.Contacts}}</textarea></label>
+<label>Outcome <input name="outcome" value="{{.Details.Outcome}}"></label>
+<label>Next step <input name="next_step" value="{{.Details.NextStep}}"></label>
+<label>Notes <textarea name="notes" rows="3">{{.Details.Notes}}</textarea></label>
+<div><button type="submit" class="button-primary">Save event</button></div>
+</form>
+{{end}}

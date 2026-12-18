@@ -25,17 +25,18 @@ const paramTab = "tab"
 
 // The reading tabs, in the design's order.
 const (
-	tabOverview = "overview"
-	tabJD       = "jd"
-	tabFit      = "fit"
-	tabGaps     = "gaps"
-	tabNotes    = "notes"
-	tabActivity = "activity"
+	tabOverview   = "overview"
+	tabJD         = "jd"
+	tabFit        = "fit"
+	tabGaps       = "gaps"
+	tabNotes      = "notes"
+	tabActivity   = "activity"
+	tabInterviews = "interviews"
 )
 
 var readingTabs = []struct{ id, label string }{
 	{tabOverview, "Overview"}, {tabJD, "JD"}, {tabFit, "Fit"},
-	{tabGaps, "Gaps"}, {tabNotes, "Notes"}, {tabActivity, "Activity"},
+	{tabGaps, "Gaps"}, {tabNotes, "Notes"}, {tabActivity, "Activity"}, {tabInterviews, "Interviews"},
 }
 
 // The Markdown files of an Application a screen reads, as the side rail lists them.
@@ -97,6 +98,7 @@ type detailView struct {
 	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
 	Doc     document
 	History []string
+	Events  applicationEventsView
 	AddNote string // opens the Add note dialog
 	// Open is the "Open in editor" button for the open tab's file, nil for a tab that
 	// shows no Markdown file (Overview, Activity).
@@ -203,6 +205,9 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	shown := tabOverview
 	d.Tabs = tabStrip{Label: "Application sections", Target: "#record-body"}
 	for _, t := range readingTabs {
+		if t.id == tabInterviews && (!a.workspace.SupportsApplicationEvents() || a.workspace.ArchivedApplication(r.Folder)) {
+			continue
+		}
 		// Gaps appears only once it is written, but an address that asks for it is still
 		// answered below, by name, rather than falling back to Overview without a word (D21).
 		if t.id == tabGaps && !r.GapsHasText && state.tab != tabGaps {
@@ -250,6 +255,8 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 		}
 	case tabActivity:
 		d.History = history
+	case tabInterviews:
+		d.Events = a.applicationEvents(id)
 	}
 
 	d.Primary = a.primaryOf(r, d, id, timingOf(r, env).Heading == followUpDue)

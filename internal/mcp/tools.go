@@ -22,6 +22,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
+	tools = append(tools, applicationEventTools(s, w)...)
 	tools = append(tools, importTool(w))
 	// CVs (docs/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
