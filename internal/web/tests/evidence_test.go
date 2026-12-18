@@ -1,11 +1,14 @@
 package web_test
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,7 +44,11 @@ func TestEvidenceCapture(t *testing.T) {
 	}
 	defer client.Close()
 	for _, basis := range []string{"inferred", "job_ad", "explicit", "confirmed"} {
-		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "capture_evidence", Arguments: map[string]any{"text": "Led 12 projects", "source": "Owner interview", "basis": basis, "application": "SWE/fern"}})
+		text := "Led 12 projects"
+		if basis == "confirmed" {
+			text = "Trained 5 teammates"
+		}
+		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "capture_evidence", Arguments: map[string]any{"text": text, "source": "Owner interview", "basis": basis, "application": "SWE/fern"}})
 		if err != nil || result.IsError != (basis != "explicit" && basis != "confirmed") {
 			t.Fatalf("%s: %+v %v", basis, result, err)
 		}
@@ -117,5 +124,101 @@ func TestProfileDocumentHistory(t *testing.T) {
 	restored, err := migratedSettings(t, d.root).ReadMasterProfile()
 	if err != nil || string(restored.Bytes()) != "## Experience\nBuilt bridges\n" {
 		t.Fatal("failed to restore original", err)
+	}
+}
+
+func TestConversationCaptureAndDesktopReversal(t *testing.T) {
+	d, s := evidenceWorkspace(t)
+	a, b := sdk.NewInMemoryTransports()
+	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
+	session, err := server.Connect(t.Context(), b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	call := func(tool, text, basis string, extra map[string]any, want string) {
+		t.Helper()
+		args := map[string]any{"text": text, "basis": basis, "source": "Owner conversation", "application": "SWE/fern"}
+		for key, value := range extra {
+			args[key] = value
+		}
+		res, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: tool, Arguments: args})
+		if err != nil || res.IsError != (want == "") {
+			t.Fatalf("%s: %+v %v", tool, res, err)
+		}
+		body, err := json.Marshal(res.StructuredContent)
+		if err != nil || (want != "" && !strings.Contains(string(body), want)) {
+			t.Fatalf("expected %q in %s (%v)", want, body, err)
+		}
+	}
+	revision := func(view string) int64 {
+		t.Helper()
+		m := regexp.MustCompile(`name="was" value="([0-9]+)"`).FindStringSubmatch(d.get("/profile?view=" + view))
+		if m == nil {
+			t.Fatal("missing current version")
+		}
+		id, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	restore := func(view string, prior int64) string {
+		t.Helper()
+		return d.post("/profile/history", url.Values{"kind": {view}, "action": {"restore"}, "was": {fmt.Sprint(revision(view))}, "restore": {fmt.Sprint(prior)}})
+	}
+	call("capture_evidence", "Led 12 projects", "explicit", nil, "Added")
+	first := revision("evidence")
+	call("capture_evidence", "Led 12 projects", "explicit", nil, "Already recorded")
+	if revision("evidence") != first {
+		t.Fatal("repeat changed the revision")
+	}
+	call("correct_evidence", "Led 13 projects", "inferred", map[string]any{"was": first}, "")
+	call("correct_evidence", "Led 13 projects", "explicit", map[string]any{"was": first}, "Corrected")
+	call("correct_evidence", "Led 14 projects", "explicit", map[string]any{"was": first}, "")
+	says(t, restore("evidence", first), "Led 12 projects", "Led 13 projects", "Restored")
+	call("capture_evidence", "Led 13 projects", "explicit", nil, "")
+	listed, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "list_evidence", Arguments: map[string]any{}})
+	if err != nil || listed.IsError {
+		t.Fatalf("list current evidence: %+v %v", listed, err)
+	}
+	body := listed.Content[0].(*sdk.TextContent).Text
+	if !strings.Contains(body, "Led 12 projects") || strings.Contains(body, "Led 13 projects") {
+		t.Fatalf("list includes the wrong versions: %s", body)
+	}
+	migratedResource(t, s, "rolecall://profile", "Led 12 projects")
+
+	answer := map[string]any{"key": "work_rights.notice"}
+	call("capture_form_answer", "Four weeks", "private", answer, "")
+	call("capture_form_answer", "accept", "explicit", map[string]any{"key": "consents.privacy_statement"}, "")
+	call("capture_form_answer", "Four weeks", "explicit", answer, "Added")
+	initialAnswer := revision("answers")
+	call("capture_form_answer", "Four weeks", "explicit", answer, "Already recorded")
+	call("capture_form_answer", "Two weeks", "explicit", answer, "")
+	answer["previous"] = "Four weeks"
+	call("correct_form_answer", "Two weeks", "explicit", answer, "Corrected")
+	migratedResource(t, s, "rolecall://profile/form-answers", "Two weeks")
+	says(t, restore("answers", initialAnswer), "Four weeks", "Two weeks", "Restored")
+	migratedResource(t, s, "rolecall://profile/form-answers", "Four weeks")
+	page := d.get("/profile?view=answers")
+	restores := regexp.MustCompile(`name="restore" value="([0-9]+)"`).FindAllStringSubmatch(page, -1)
+	if len(restores) != 3 {
+		t.Fatalf("want three answer versions to restore, including the initial absence, got %v", restores)
+	}
+	baseline, err := strconv.ParseInt(restores[2][1], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	says(t, restore("answers", baseline), "Removed", "Four weeks", "Two weeks")
+	if _, err := s.FormAnswers(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("reversing first capture should restore absence: %v", err)
+	}
+	if facts, err := s.DocumentEvidence(); err != nil || facts != "Led 12 projects" {
+		t.Fatalf("unexpected Document evidence %q, %v", facts, err)
 	}
 }

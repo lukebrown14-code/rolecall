@@ -222,7 +222,7 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	}
 	page := &profilePage{Rail: a.profileRail()}
 	page.History = a.workspace.HasProfileHistory()
-	if view := v.Get("view"); page.History && (view == "evidence" || view == "private" || view == "document") {
+	if view := v.Get("view"); page.History && (view == "evidence" || view == "private" || view == "document" || view == "answers") {
 		page.View = view
 		versions, err := a.workspace.ProfileHistory(view)
 		for _, version := range versions {
