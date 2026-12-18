@@ -204,6 +204,13 @@ func (r *run) publish(ctx context.Context, write func(*store.Store) error) error
 
 // unchanged refuses when an input no longer reads as it did.
 func (r *run) unchanged() error {
+	facts, err := r.Store.DocumentEvidence()
+	if err != nil {
+		return unusable(err)
+	}
+	if facts != r.gates.Profile.Evidence {
+		return &Failure{Kind: Changed, Message: "Profile evidence changed during the build. Check it and build again."}
+	}
 	for _, path := range r.paths {
 		was := r.inputs[path]
 		now, err := r.Store.ReadBuildFile(path)
@@ -252,6 +259,9 @@ func (b Builder) start() (*run, error) {
 		return nil, unusable(err)
 	}
 	var profile Profile
+	if profile.Evidence, err = b.Store.DocumentEvidence(); err != nil {
+		return nil, unusable(err)
+	}
 	if profile.Master, err = r.read(filepath.Join(r.root, "profile", "master-profile.md")); err != nil {
 		return nil, err
 	}
