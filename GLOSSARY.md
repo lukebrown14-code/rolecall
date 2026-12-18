@@ -26,7 +26,7 @@ _Avoid_: category, stream, career path
 ### Front end
 
 **Desktop app**:
-Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and no Harness controls (ADR-0010, ADR-0012, ADR-0013).
+Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and an opt-in Harness handoff (ADR-0010, ADR-0012, ADR-0013).
 _Avoid_: dashboard, web app (for this)
 
 ### Screens
@@ -220,7 +220,7 @@ An Application sent without a cover letter, by choice. It is Ready with the resu
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor. MCP is the Workspace contract (ADR 0011). The optional Handoff passes task and status metadata.
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
@@ -231,7 +231,9 @@ _Avoid_: provider (for the harness), AI connection
 `rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is the only way an AI client calls Rolecall (ADR 0013), replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/mcp.md` (ADR 0011).
 _Avoid_: API, plugin host (for this)
 
-_Avoid_: AI action, job (for this), task
+**Handoff**:
+The Owner sends a supported task and the selected Application's ID from Desktop to a compatible Harness. The Harness does the work through MCP and handles decisions in its own interface. Desktop shows when the Harness needs the Owner's attention and links to the Application.
+_Avoid_: AI action, job (for this)
 
 **Plugin**:
 The Rolecall skill and Templates. The skill routes the Owner’s request to focused guides and uses typed MCP to work with the Workspace.

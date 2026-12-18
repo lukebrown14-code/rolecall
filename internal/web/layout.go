@@ -23,7 +23,7 @@ const (
 // with its placeholder content. Call it once, when the route is registered: templates are
 // embedded, so one that fails to parse is a bug.
 func (a *app) parse(files ...string) *template.Template {
-	files = append([]string{"templates/layout.html", "templates/parts.html"}, files...)
+	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/handoff-status.html"}, files...)
 	return template.Must(template.New("layout.html").Funcs(template.FuncMap{"path": a.path}).ParseFS(templateFiles, files...))
 }
 
@@ -32,8 +32,9 @@ type page struct {
 	Screen     screen
 	Work, More []screen
 	Search     screen
-	InMore     bool        // Screen is under More
-	DueToday   int         // beside Today in the masthead; 0 shows nothing
+	InMore     bool // Screen is under More
+	DueToday   int  // beside Today in the masthead; 0 shows nothing
+	Handoff    handoffStatus
 	Undo       *undoAction // under More; nil keeps its place hidden
 	Workspace  string
 	PostToken  string
@@ -61,9 +62,13 @@ func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data
 	if a.undoLog != nil {
 		undo = a.undoLog.current()
 	}
+	var handoff handoffStatus
+	if a.handoffs != nil {
+		handoff = a.handoffStatus()
+	}
 	draw(w, t, "layout.html", page{
 		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
-		Undo: undo, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
+		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		RootClass: a.rootClass(),
 		DueToday:  a.dueToday(), hrefs: a.mastheadLinks(s),
 	})

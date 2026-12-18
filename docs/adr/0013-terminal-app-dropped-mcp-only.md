@@ -8,6 +8,8 @@ ADR-0010 kept a Lite TUI beside the Desktop app, and ADR-0011 gave the Owner an 
 
 > The terminal app was subsequently removed. Running `rolecall` opens the Desktop app. The decisions below record the original rollout plan.
 
+> [#418](https://github.com/lukebrown14-code/rolecall/issues/418) supersedes the blanket ban on Desktop handoff below. An Owner can explicitly configure a compatible adapter and launch one supported task for a selected Application. Desktop passes a task and identifiers and displays intervention status. The Harness owns execution and the interaction with the Owner. MCP remains the only agent interface for reading or changing Workspace data. The [handoff contract](../mcp.md#opt-in-desktop-handoff) defines the launch and status messages.
+
 ## Decisions
 
 - **The terminal app is dropped after the Owner signs off desktop parity (Y4).** Until then the full TUI stays and `rolecall` opens it. There is no Lite TUI to build, no `h` key and no `terminal` setting. The terminal-only parts (glyph and colour modes, key legends, mouse mode) do not come across.

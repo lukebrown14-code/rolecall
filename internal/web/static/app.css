@@ -471,6 +471,12 @@ details {
   white-space: nowrap;
 }
 
+.handoff-status:not([hidden]) {
+  padding: .45rem 2vw;
+  border-bottom: var(--divider) solid;
+  overflow-wrap: anywhere;
+}
+
 .wordmark {
   display: flex;
   flex-shrink: 0;

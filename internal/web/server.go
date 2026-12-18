@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -39,6 +40,7 @@ type Server struct {
 	handler  http.Handler
 	hub      *hub
 	watcher  *watch.Watcher
+	handoffs *handoffs
 	close    sync.Once
 }
 
@@ -102,9 +104,10 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
 	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
 		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external}
+	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, cfg.now)
-	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
+	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher, handoffs: a.handoffs}, nil
 }
 
 // Close ends live refresh, so the watcher stops and every open /events stream returns, and
@@ -113,6 +116,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 func (s *Server) Close() {
 	s.close.Do(func() {
 		s.gate.dropBrowserLink()
+		s.handoffs.cancel()
 		s.hub.stop()
 		s.watcher.Close()
 	})

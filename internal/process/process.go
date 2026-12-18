@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -54,6 +55,20 @@ func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult
 		err = fmt.Errorf("%s was stopped: %w", job.Name, ctx.Err())
 	}
 	return CapturedResult{Stdout: stdout.String(), Stderr: stderr.String(), Err: err}
+}
+
+// RunStreaming runs a background job and streams stdout to a caller that can bound
+// and interpret it. Stderr goes to the null device.
+func RunStreaming(ctx context.Context, job Job, stdout io.Writer) error {
+	cmd := exec.CommandContext(ctx, job.Name, job.Args...)
+	cmd.Dir = job.Dir
+	cmd.Stdin = strings.NewReader(job.Stdin)
+	if len(job.Env) > 0 {
+		cmd.Env = append(os.Environ(), job.Env...)
+	}
+	cmd.Stdout = stdout
+	cmd.WaitDelay = killWait
+	return cmd.Run()
 }
 
 // Start begins c and returns at once, without waiting for it: the Owner's Editor runs on
