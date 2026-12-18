@@ -105,6 +105,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external, host: cfg.host}
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, cfg.now)
+	a.reveals = newRevealRegistry()
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
 

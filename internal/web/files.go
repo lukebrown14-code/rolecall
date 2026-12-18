@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -224,35 +223,40 @@ func (a *app) fileRoutes(r router, t *template.Template) {
 	r.post(attachPath, a.attach(t))
 }
 
-// download hands out one file as a file, never as a page: GET /files/download?app=&kind=.
-// Only a file a listing of the Application holds can be named.
-func (a *app) download(w http.ResponseWriter, q *http.Request) {
+// downloadSource is one validated Workspace file ready to stream or copy into Downloads.
+type downloadSource struct {
+	file io.ReadSeekCloser
+	name string
+	at   time.Time
+}
+
+// openApplicationDownload resolves one downloadable file of an Application from the request
+// query. Only a file a listing of the Application holds can be named.
+func (a *app) openApplicationDownload(q *http.Request) (downloadSource, bool) {
 	query := q.URL.Query()
 	r, ok := a.chosen(query.Get(paramApp))
 	if !ok {
-		http.Error(w, gone, http.StatusNotFound)
-		return
+		return downloadSource{}, false
 	}
 	var (
-		f    io.ReadSeekCloser
-		name string
-		at   time.Time
-		err  = os.ErrNotExist
+		src downloadSource
+		err = os.ErrNotExist
 	)
 	open := func(file string) {
 		var info os.FileInfo
 		var opened *os.File
 		if opened, info, err = a.workspace.OpenKept(r.Folder, file); err == nil {
-			f, name, at = opened, path.Base(file), info.ModTime()
+			src = downloadSource{file: opened, name: path.Base(file), at: info.ModTime()}
 		}
 	}
 	switch query.Get("kind") {
 	case kindAttached:
 		var slot store.Slot
 		if slot, err = store.ApplicationSlot(r.Folder, query.Get("document")); err == nil {
+			var f io.ReadSeekCloser
 			var held *store.Attached
 			if f, held, err = a.workspace.OpenAttached(slot); err == nil {
-				name, at = held.Name, held.At
+				src = downloadSource{file: f, name: held.Name, at: held.At}
 			}
 		}
 	case kindPDF:
@@ -267,31 +271,37 @@ func (a *app) download(w http.ResponseWriter, q *http.Request) {
 			}
 		}
 	}
-	if err != nil {
-		http.Error(w, gone, http.StatusNotFound)
-		return
+	if err != nil || src.file == nil {
+		return downloadSource{}, false
 	}
-	defer func() { _ = f.Close() }()
+	return src, true
+}
+
+// serveAttachment writes one validated downloadSource as a browser file download.
+func serveAttachment(w http.ResponseWriter, q *http.Request, src downloadSource) {
+	defer func() { _ = src.file.Close() }()
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Disposition", attachmentHeader(name))
-	http.ServeContent(w, q, "", at, f)
+	h.Set("Content-Disposition", attachmentHeader(src.name))
+	http.ServeContent(w, q, "", src.at, src.file)
+}
+
+// download hands out one file as a file, never as a page: GET /files/download?app=&kind=.
+// Only a file a listing of the Application holds can be named.
+func (a *app) download(w http.ResponseWriter, q *http.Request) {
+	src, ok := a.openApplicationDownload(q)
+	if !ok {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	serveAttachment(w, q, src)
 }
 
 // attachmentHeader is the Content-Disposition of a download under a name no system will
 // read as a path or an instruction.
 func attachmentHeader(name string) string {
-	name = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(`/\:*?"<>|`, r) || unicode.Is(unicode.Cf, r) {
-			return '_'
-		}
-		return r
-	}, store.DisplayText(name))
-	if name = strings.TrimLeft(name, ". "); name == "" {
-		name = "download"
-	}
-	if v := mime.FormatMediaType("attachment", map[string]string{"filename": name}); v != "" {
+	if v := mime.FormatMediaType("attachment", map[string]string{"filename": safeDownloadName(name)}); v != "" {
 		return v
 	}
 	return "attachment"

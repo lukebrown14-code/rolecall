@@ -117,6 +117,7 @@
    when the change can be undone, the slot under More. */}}
 {{- define "feedback"}}
 <div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}{{with .Where}} · now in <a href="{{.Href}}">{{.Label}}</a>{{end}}</span>
+{{- with .Action}}<button type="button" hx-post="{{.Href}}" hx-swap="none"{{with .AriaLabel}} aria-label="{{.}}"{{end}}>{{.Label}}</button>{{end -}}
 {{- with .Undo}}<button type="button" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end -}}
 </div></div>
 {{- with .Undo}}

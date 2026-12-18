@@ -919,21 +919,24 @@ func (a *app) undoTracks(was []string) func() error {
 
 // This machine
 
-// machineSettings lists the Workspace path read-only, then the Editor. It draws no Harness
-// or Plugin row: the approved desktop design has no Harness controls, because AI clients
-// call Rolecall over MCP. It draws no Downloads row either, until a native app can offer
-// Download all (docs/desktop-parity.md K17). Their config.toml keys and edit paths stay in
-// this file, and an existing value is left untouched by every other row's save.
+// machineSettings lists the Workspace path read-only, then the Editor, and — when running
+// inside a native Desktop host — the Downloads folder with a native folder picker. In
+// browser mode (no host) Downloads stays hidden, and Harness and Plugin stay absent in
+// both modes. Existing values in config.toml are left untouched by every other row's save.
 func (a *app) machineSettings(page *settingsPage) {
 	cfg, err := a.machineConfig()
 	if err != nil {
 		page.Error = a.configProblem()
 		return
 	}
-	page.Rows = []settingRow{
+	rows := []settingRow{
 		{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"},
 		a.editorRow(cfg),
 	}
+	if a.hasHost() {
+		rows = append(rows, a.downloadsRow(cfg))
+	}
+	page.Rows = rows
 }
 
 // editorNotOnPath is the warning for an Editor whose program cannot be found. It never

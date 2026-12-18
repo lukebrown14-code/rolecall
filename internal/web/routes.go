@@ -49,6 +49,9 @@ type app struct {
 	// host is the native Desktop shell (host.go). nil in browser mode, which hides
 	// host-only actions.
 	host Host
+	// reveals tracks opaque tokens for files downloaded into the Downloads folder during
+	// this server run so Reveal never accepts arbitrary paths from HTTP requests.
+	reveals *revealRegistry
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
@@ -172,5 +175,7 @@ func (a *app) routes() http.Handler {
 	a.helpRoutes(r, helpT)
 
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
+	downloadsT := a.parse("templates/downloads.html")
+	a.downloadRoutes(r, settingsT, downloadsT)
 	return mux
 }

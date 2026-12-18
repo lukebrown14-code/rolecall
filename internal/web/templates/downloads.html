@@ -1,0 +1,29 @@
+{{- /* Native download dialogs (downloads.go): name clash (Skip / Replace, reusable by
+   Download all PDFs) and missing or unwritable Downloads folder recovery. */ -}}
+
+{{define "download-clash"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{- template "dialog-head" .Title}}
+<p>{{.Text}}</p>
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<div class="dialog-end">
+<button type="submit" form="dialog-close">Cancel</button>
+{{- range .Choices}}
+<button type="submit" name="action" value="{{.Value}}" class="{{if .Primary}}button-primary{{else}}button-outline{{end}}">{{.Label}}</button>
+{{- end}}
+</div>
+</form>
+{{end}}
+
+{{define "download-dir-error"}}
+<div>
+{{- template "dialog-head" .Title}}
+<p class="error-text" role="alert">{{.Problem}}</p>
+{{- with .Path}}<p class="mono">{{.}}</p>{{end}}
+<div class="dialog-end">
+<a class="link" href="{{.SettingsHref}}">Open Settings</a>
+<button type="submit" form="dialog-close">Cancel</button>
+{{- with .PickHref}}<button type="button" class="button-primary" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Choose folder…</button>{{end}}
+</div>
+</div>
+{{end}}

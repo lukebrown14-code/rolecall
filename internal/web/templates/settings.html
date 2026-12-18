@@ -53,7 +53,7 @@
    identity in a hidden field. A POST carries no revision: it is an immediate action, not a
    form with a draft. */}}
 {{define "settings-action"}}
-{{- if .Post}}<form class="row-action" hx-post="{{.Href}}" hx-target="#settings-main" hx-swap="none"{{if .Indicator}} hx-indicator="#{{.Indicator}}"{{end}}><input type="hidden" name="{{.Field}}" value="{{.Value}}"><button type="submit" class="link">{{.Label}}</button></form>{{if .Progress}}<span class="settings-progress" id="{{.Indicator}}" role="status">{{.Progress}}</span>{{end}}
+{{- if .Post}}<form class="row-action" hx-post="{{.Href}}" hx-target="#settings-main" hx-swap="none"{{if .Indicator}} hx-indicator="#{{.Indicator}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="link">{{.Label}}</button></form>{{if .Progress}}<span class="settings-progress" id="{{.Indicator}}" role="status">{{.Progress}}</span>{{end}}
 {{- else}}<button type="button" class="link" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button>{{end}}
 {{end}}
 
