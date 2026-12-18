@@ -1,6 +1,6 @@
 # Rolecall
 
-Run your job search from the terminal.
+Track job applications, deadlines and follow-ups in your terminal. Your files stay on your machine.
 
 <p align="center">
     <a href="https://github.com/lukebrown14-code/rolecall/releases"><img src="https://img.shields.io/github/release/lukebrown14-code/rolecall.svg" alt="Latest Release"></a>
@@ -12,56 +12,62 @@ Run your job search from the terminal.
     <img src="docs/demo.gif" width="800" alt="Rolecall moving between screens, reading a Draft's Resume and moving it to Applied">
 </p>
 
-## What is it?
+Rolecall shows which jobs are closing soon, who to follow up with and what’s next for each
+interview. Each Application has its own folder in a private local Git repository called a
+Workspace. You can read and edit the Markdown and YAML files in any editor.
 
-Rolecall is a local job tracker for the terminal. Each Application moves from Lead to Draft to
-Applied and on to an Interview, an Offer or a close, and Rolecall shows where everything stands:
-what is due for a follow-up, which interviews are booked, and how your search is converting.
-Every Application is a plain folder of Markdown and YAML in a private git repository on your
-machine.
+You can track your whole search by hand. If you use Claude Code, Codex, Gemini CLI or opencode,
+the optional [Rolecall Plugin](#connect-your-harness) helps your assistant assess fit and draft
+a tailored resume and cover letter from your Profile.
 
-Rolecall has no AI of its own, so you bring your own agent. With the Rolecall Plugin, your coding
-Harness (Claude Code, Codex, Gemini CLI or opencode) can capture roles, assess your fit and write
-a tailored resume and cover letter, checked against your Profile and built to PDF. The Harness
-writes those files into your Workspace, mostly through Rolecall's
-[MCP server](docs/harnesses.md#connect-the-mcp-server) (finding and importing jobs still use the
-Plugin's scripts), and Rolecall reads them from there. Without a Harness, Rolecall is a tracker
-you fill in yourself.
+## Quick start
 
-```mermaid
-flowchart LR
-    You((You))
-    TUI["Rolecall<br/>terminal app"]
-    Harness["Your Harness<br/>+ Rolecall Plugin"]
-    WS[("Workspace<br/>Markdown and YAML")]
+On macOS, Linux or Windows with WSL, [install Rolecall](#installation) and make sure
+`~/.local/bin` is on your `PATH`. Then create your first Workspace and open it.
 
-    You -->|keys| TUI
-    You -->|chat| Harness
-    TUI -. handoff .-> Harness
-    TUI <-->|reads, updates Status| WS
-    Harness -->|writes| WS
+```sh
+rolecall init ~/jobs
+rolecall
+```
+
+1. Enter your name and email, or press `Esc` to skip for now.
+2. Press `a` to add a Lead. Enter the job title and company, then choose a Track (a type of
+   role, such as Nursing or Marketing). Add the job ad’s URL so you can reopen it with `w`.
+3. Select the Lead and press `m` to move it to Draft when you start preparing your application.
+   Press `2` to see your Drafts.
+
+Press `?` for help on any screen or `q` to quit. Run `rolecall` again to pick up where you left off.
+
+### Try the demo
+
+From a [source checkout](#build) with Go installed, explore the fictional applications from
+the GIF. Changes you make here are saved in the example folder.
+
+```sh
+go run ./cmd/rolecall --dir ./examples/workspace
 ```
 
 ## Installation
 
-macOS and Linux are supported. On Windows, use WSL.
+This README covers the current source tree. Run `rolecall --help` to see which commands your
+installed version supports. If a command such as `mcp` or `serve` is missing, [build from source](#build).
 
 ### Install script
 
-No Go needed:
+The installer works without Go.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh
 ```
 
-The script downloads the latest release, verifies its checksum, and installs Rolecall with the
-Plugin to `~/.local/bin/rolecall`; make sure `~/.local/bin` is on your `PATH`. Run it again to
+The script downloads the latest release, verifies its checksum, and puts the command in
+`~/.local/bin/rolecall` and the Plugin in `~/.local/share/rolecall/plugin`. Run it again to
 update (your Workspace and settings are kept). Set `ROLECALL_VERSION=v0.3.0` to pick a release or
 `ROLECALL_PREFIX=/usr/local` to install elsewhere.
 
 #### Verify a download
 
-From v0.8.0 each release carries a signed `checksums.txt`, a build provenance attestation and an
+Releases from v0.8.0 include a signed `checksums.txt`, a build provenance attestation and an
 SBOM (`<archive>.sbom.json`, what the archive contains). To check an archive you downloaded,
 either ask GitHub where it was built:
 
@@ -107,35 +113,14 @@ The executable finds the Plugin in the `plugin` folder beside it.
 
 [releases]: https://github.com/lukebrown14-code/rolecall/releases
 
-## Getting started
+## Managing Workspaces
 
-```sh
-rolecall init     # creates a rolecall folder here; or pass one: rolecall init ~/jobs
-rolecall          # opens the app
-```
+With no path, `rolecall init` creates `./rolecall`. It records your first Workspace in
+[`config.toml`](#the-config-file). Creating another Workspace keeps your existing default.
 
-`rolecall init` asks nothing. It creates the Workspace (a private folder with its own git
-repository) and records it in [`config.toml`](#the-config-file). If another Workspace is already
-the default, init keeps it and prints how to open the new one; `rolecall init --switch DIR` makes
-DIR the default.
-
-1. Run `rolecall` and enter your Contact (Name and Email required; `Esc` skips until next time).
-2. [Connect your Harness](#connect-your-harness).
-3. In your Harness, run the `create-profile` skill to build your Profile. No Harness? See
-   [Use Rolecall without a Harness](#use-rolecall-without-a-harness).
-
-Until you add a Lead, the app lists the setup steps left, with the key for each. Add Tracks and a
-Search area later under Settings (`6`). `rolecall doctor` checks your setup and `rolecall --help`
-lists every command.
-
-To look around first, open the fictional showcase Workspace from the GIF (one Owner, Applications
-at every Status, built PDFs) from a source checkout:
-
-```sh
-go run ./cmd/rolecall --dir ./examples/workspace
-```
-
-The Plugin's Sweep and Search rules scripts require Python 3.9 or later.
+- Open a different Workspace once with `rolecall --dir ~/other-jobs`.
+- Create a new Workspace and make it the default with `rolecall init --switch ~/other-jobs`.
+- Run `rolecall doctor` to check your Workspace, permissions and installed tools.
 
 ## The TUI
 
@@ -164,9 +149,12 @@ Every key is listed under `?` in the app and in [the spec](docs/spec.md#keys).
 
 ### Connect your Harness
 
-The Harness is your coding assistant (Claude Code, Codex, Gemini CLI, opencode). Point it at the
-Plugin's skills and set the `harness` command in `config.toml` to enable `f`, `p` and `F`. See
-[Connect a Harness](docs/harnesses.md).
+A Harness is your coding assistant. Follow [Connect a Harness](docs/harnesses.md) to install
+the Plugin’s skills and configure the `f`, `p` and `F` keys. Then run `create-profile` in your
+assistant to build your Profile. The Sweep and Search rules scripts need Python 3.9 or later.
+Your assistant writes to the Workspace mostly through Rolecall’s
+[MCP server](docs/harnesses.md#connect-the-mcp-server). Finding and importing jobs still use
+the Plugin’s scripts.
 
 ### The MCP server
 
@@ -240,6 +228,14 @@ set -g status-right '#(rolecall now) %H:%M'   # tmux
 Application the same way the app does. Applied is refused while its PDFs are not built, unless
 you add `--force`. Moving to Applied saves what you sent in `sent/`, with a `manifest.yml`;
 `--application-id ACME-4821` (before the folder) records the employer's reference in it.
+
+### Browser preview
+
+`rolecall serve` opens a local preview in your browser. The screens are placeholders.
+Use the terminal app to view and edit Applications.
+
+Use `rolecall serve --no-open` to print the link without opening a browser. Keep the link
+private because it grants access for the session. Press `Ctrl+C` in the terminal to stop the server.
 
 ## The config file
 
