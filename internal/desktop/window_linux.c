@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && !nogui
 
 #include "window_linux.h"
 #include "_cgo_export.h"

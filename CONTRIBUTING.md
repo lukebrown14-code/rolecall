@@ -18,10 +18,28 @@ python3 -m pytest plugin/tests scripts/test_check_personal_data.py
 ```
 
 CI (`.github/workflows/go.yml`) runs these on every branch push and pull request, with
-golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with hostile Editor, Plugin, locale and timezone settings, and a macOS job
-(`scripts/check-go.sh` and `go test ./...`). Go tests pin their own environment through
+golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with hostile Editor, Plugin, locale and timezone settings, builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), and runs a macOS job
+(`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
+
+### MCP-only build (`nogui`)
+
+The default Linux binary links dynamically against GTK4 and WebKitGTK 6.0 for the native Desktop
+app window. On headless servers, bare WSL, CI containers, or any machine where a Harness needs
+`rolecall mcp` without GUI libraries installed, build the pure-Go `nogui` variant with CGo disabled:
+
+```sh
+CGO_ENABLED=0 go build -tags nogui ./cmd/rolecall
+```
+
+Because it uses no CGo, it also cross-compiles cleanly from any host (for example,
+`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nogui ./cmd/rolecall` or
+`CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui ./cmd/rolecall`).
+
+The `nogui` build supports every headless command (`mcp`, `export`, `doctor`, `--version`) and
+browser mode (`rolecall serve`). Launching `rolecall` with no subcommand prints a one-line message
+explaining that the build has no desktop window and how to use browser mode, then exits non-zero.
 
 ### Personal data
 

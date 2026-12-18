@@ -43,6 +43,28 @@ jobs:
           TZ: Pacific/Kiritimati
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
+      - name: Build and verify nogui (MCP-only) binary
+        run: |
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          CGO_ENABLED=0 go build -tags nogui -o "$out/rolecall-nogui" ./cmd/rolecall
+          libs=$(ldd "$out/rolecall-nogui" 2>&1 || true)
+          echo "$libs"
+          if printf '%s\n' "$libs" | grep -iqE 'gtk|webkit'; then
+            echo "unexpected GTK/WebKit dependency in nogui binary"
+            exit 1
+          fi
+          if readelf -d "$out/rolecall-nogui" 2>/dev/null | grep -iqE 'gtk|webkit'; then
+            echo "unexpected GTK/WebKit NEEDED entry in nogui binary"
+            exit 1
+          fi
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags nogui -o "$out/rolecall-linux-arm64" ./cmd/rolecall
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags nogui -o "$out/rolecall-darwin-amd64" ./cmd/rolecall
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui -o "$out/rolecall-darwin-arm64" ./cmd/rolecall
+      - name: Test nogui build
+        run: |
+          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   macos:
     runs-on: macos-latest
@@ -54,6 +76,17 @@ jobs:
           cache: false
       - run: scripts/check-go.sh
       - run: go test ./...
+      - name: Build and verify nogui (MCP-only) binary
+        run: |
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          CGO_ENABLED=0 go build -tags nogui -o "$out/rolecall-nogui" ./cmd/rolecall
+          if otool -L "$out/rolecall-nogui" | grep -iqE 'webkit|appkit|gtk'; then
+            echo "unexpected GUI framework link in nogui binary"
+            exit 1
+          fi
+          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   python:
     runs-on: ubuntu-latest

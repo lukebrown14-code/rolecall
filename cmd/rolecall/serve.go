@@ -46,6 +46,9 @@ func listenDesktop(dir string) (*web.Server, error) {
 // desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
 // in-process loopback server, signed in with a single-use in-memory token (ADR-0014).
 func desktopCommand(dir string) error {
+	if !desktop.BuiltWithGUI() {
+		return desktop.ErrNoGUI
+	}
 	server, err := listenDesktop(dir)
 	if err != nil {
 		return err

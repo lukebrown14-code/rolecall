@@ -1,0 +1,269 @@
+package main_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"debug/elf"
+	"debug/macho"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func buildNoGUIRolecall(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "rolecall-nogui")
+	cmd := exec.Command("go", "build", "-tags", "nogui", "-o", binary, "..")
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "CGO_ENABLED=") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	cmd.Env = append(env, "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("CGO_ENABLED=0 go build -tags nogui failed: %s %v", out, err)
+	}
+	return binary
+}
+
+// The nogui build compiles without CGo or GUI libraries and supports every headless
+// command plus browser mode, while default launch prints a one-line message and exits 1.
+func TestCLINoGUI(t *testing.T) {
+	binary := buildNoGUIRolecall(t)
+	workspace, err := filepath.Abs("../../../fixtures/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("no GUI libraries linked", func(t *testing.T) {
+		switch runtime.GOOS {
+		case "linux":
+			f, err := elf.Open(binary)
+			if err != nil {
+				t.Fatalf("open ELF %s: %v", binary, err)
+			}
+			defer f.Close()
+			libs, err := f.ImportedLibraries()
+			if err != nil {
+				t.Fatalf("read imported libraries: %v", err)
+			}
+			if len(libs) != 0 {
+				t.Errorf("CGO_ENABLED=0 nogui Linux binary imports dynamic libraries: %v", libs)
+			}
+			for _, lib := range libs {
+				lower := strings.ToLower(lib)
+				for _, forbidden := range []string{"gtk", "webkit", "gdk", "glib"} {
+					if strings.Contains(lower, forbidden) {
+						t.Errorf("nogui binary dynamically links GUI library %q", lib)
+					}
+				}
+			}
+		case "darwin":
+			f, err := macho.Open(binary)
+			if err != nil {
+				t.Fatalf("open Mach-O %s: %v", binary, err)
+			}
+			defer f.Close()
+			libs, err := f.ImportedLibraries()
+			if err != nil {
+				t.Fatalf("read imported libraries: %v", err)
+			}
+			for _, lib := range libs {
+				lower := strings.ToLower(lib)
+				for _, forbidden := range []string{"webkit", "appkit", "cocoa", "gtk"} {
+					if strings.Contains(lower, forbidden) {
+						t.Errorf("nogui binary dynamically links GUI framework %q", lib)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("mcp initializes cleanly without display", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, binary, "mcp", "--dir", workspace)
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+
+		req := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}` + "\n"
+		if _, err := io.WriteString(stdin, req); err != nil {
+			t.Fatalf("write initialize: %v; stderr: %s", err, stderr.String())
+		}
+
+		lines := bufio.NewScanner(stdout)
+		if !lines.Scan() {
+			t.Fatalf("no initialize response: %v; stderr: %s", lines.Err(), stderr.String())
+		}
+		var resp struct {
+			Version string `json:"jsonrpc"`
+			ID      int    `json:"id"`
+			Result  struct {
+				ServerInfo struct {
+					Name string `json:"name"`
+				} `json:"serverInfo"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(lines.Bytes(), &resp); err != nil {
+			t.Fatalf("invalid JSON-RPC response %q: %v", lines.Text(), err)
+		}
+		if resp.Version != "2.0" || resp.ID != 1 || resp.Result.ServerInfo.Name != "rolecall" {
+			t.Fatalf("unexpected initialize response: %s", lines.Text())
+		}
+
+		if err := stdin.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("mcp exit error: %v; stderr: %s", err, stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Errorf("mcp wrote to stderr: %q", stderr.String())
+		}
+	})
+
+	t.Run("version succeeds", func(t *testing.T) {
+		cmd := exec.Command(binary, "--version")
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != "rolecall dev\n" {
+			t.Fatalf("--version = %q, %v; want \"rolecall dev\\n\"", out, err)
+		}
+	})
+
+	t.Run("doctor succeeds", func(t *testing.T) {
+		cmd := exec.Command(binary, "doctor", "--dir", workspace)
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "OK: Workspace found") {
+			t.Fatalf("doctor = %q, %v; want OK: Workspace found", out, err)
+		}
+	})
+
+	t.Run("export succeeds", func(t *testing.T) {
+		cmd := exec.Command(binary, "export", "--dir", workspace, "--format", "json")
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("export failed: %v\nstderr: %s", err, stderr.String())
+		}
+		var apps []map[string]any
+		if err := json.Unmarshal(out, &apps); err != nil || len(apps) == 0 {
+			t.Fatalf("export JSON = %q (%v), want non-empty JSON array", out, err)
+		}
+	})
+
+	t.Run("browser mode serves the Desktop app", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, binary, "serve", "--no-open", "--dir", workspace)
+		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			_ = cmd.Process.Signal(os.Interrupt)
+			_ = cmd.Wait()
+		}()
+
+		line, err := bufio.NewReader(out).ReadString('\n')
+		url, ok := strings.CutPrefix(strings.TrimSpace(line), "Rolecall is at ")
+		if err != nil || !ok {
+			t.Fatalf("serve did not print a launch URL: %q (%v)", line, err)
+		}
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := (&http.Client{Jar: jar}).Do(req)
+		if err != nil {
+			t.Fatalf("could not reach browser mode server: %v", err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("browser mode returned HTTP %d", res.StatusCode)
+		}
+	})
+
+	t.Run("default launch prints one-line no-window message and exits non-zero", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			args []string
+		}{
+			{"no arguments", nil},
+			{"with workspace dir", []string{"--dir", workspace}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				temp := t.TempDir()
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+
+				cmd := exec.CommandContext(ctx, binary, tc.args...)
+				cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "TMPDIR="+temp)
+				var stdout, stderr bytes.Buffer
+				cmd.Stdout = &stdout
+				cmd.Stderr = &stderr
+
+				err := cmd.Run()
+				if err == nil {
+					t.Fatalf("expected non-zero exit; stdout=%q stderr=%q", stdout.String(), stderr.String())
+				}
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+					t.Fatalf("exit err = %v, want exit code 1; stderr=%q", err, stderr.String())
+				}
+				if stdout.Len() != 0 {
+					t.Errorf("stdout = %q, want empty", stdout.String())
+				}
+				msg := stderr.String()
+				if strings.Count(msg, "\n") != 1 {
+					t.Errorf("stderr should be one line, got %q", msg)
+				}
+				for _, want := range []string{"no desktop window", "rolecall serve"} {
+					if !strings.Contains(msg, want) {
+						t.Errorf("stderr = %q, want %q", msg, want)
+					}
+				}
+				if left, readErr := os.ReadDir(temp); readErr != nil || len(left) != 0 {
+					t.Errorf("TMPDIR not empty after nogui failure: %v (%v)", left, readErr)
+				}
+			})
+		}
+	})
+}

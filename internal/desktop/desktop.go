@@ -37,6 +37,9 @@ var (
 
 	// ErrUnsupported reports that the native window shell is not implemented on this platform.
 	ErrUnsupported = errors.New("the native Desktop app window is not available on this platform yet; run `rolecall serve`")
+
+	// ErrNoGUI reports that this binary was built with the nogui tag and has no desktop window.
+	ErrNoGUI = errors.New("this build has no desktop window; use browser mode (rolecall serve) or install the desktop build")
 )
 
 // Options configures a native desktop window session.
