@@ -1,19 +1,18 @@
 # Connect a Harness
 
 The Harness is your AI client: Claude Code, Codex, Gemini CLI or opencode. It works on your
-Workspace through two things Rolecall gives it:
+Workspace through MCP and the Rolecall skill.
 
 - the **MCP server**, `rolecall mcp`, which the client starts itself. Its tools capture a Lead,
   read your Profile, set a Fit, write and build documents, sweep your Sources and record manual
-  searches. They are listed in [docs/mcp.md](mcp.md);
-- the **Plugin's skills**, instructions that say when and how to use those tools: `capture-job`,
-  `find-jobs`, `assess-fit`, `prepare-documents` and more.
+  searches. [MCP contract](mcp.md)
+- the **Rolecall skill**, which routes your request to the tools and opens focused guidance
+  when it needs it.
 
-You read and edit the results in the desktop app, `rolecall serve`. The client never opens it,
-and the app never starts the client.
+You read and edit the results in the Desktop app, `rolecall`. The client and app can run independently.
 
 **Install a build that has `rolecall mcp`.** The install script and `go install ...@latest` give
-v0.7.4, which has no `mcp` or `serve`. [Build from source](../README.md#build-from-source) until a
+v0.7.4, which predates MCP. [Build from source](../README.md#build-from-source) until a
 release includes them.
 
 ## Find the Plugin
@@ -29,8 +28,7 @@ release includes them.
 ## Connect the MCP server
 
 `rolecall mcp` is an MCP server over stdio that your Harness starts itself and does its work
-through. The Plugin's skills that work on one Application, and `find-jobs`, read and write it
-through these tools, and stop when the server is not connected. `rolecall` must be on your
+through. The skill reads and writes Workspace records through these tools. `rolecall` must be on your
 `PATH`, because the client starts it by name.
 
 Each client adds the server with one command:
@@ -68,7 +66,7 @@ Claude Code, Gemini CLI and opencode, whether it is connected. `rolecall doctor`
 `MCP server` line too: it checks that the `rolecall` command is on your `PATH` and that the
 Workspace resolves. It does not start the server.
 
-The server and `rolecall serve` can run on one Workspace at once. Both take the Workspace lock
+The server and the Desktop app can run on one Workspace at once. Both take the Workspace lock
 while they write, and a stale write is refused, never merged silently.
 
 ## Claude Code
@@ -98,45 +96,39 @@ After updating Rolecall, refresh the marketplace:
 claude plugin marketplace update rolecall
 ```
 
-### Work in the Workspace
+### Ask Rolecall
 
-Open Claude Code in the Workspace and ask for what you want: "capture this ad", "find jobs",
-"prepare documents for the Acme role". The skills appear as `/rolecall:capture-job`,
-`/rolecall:assess-fit` and so on. Keep these sessions out of code repositories, since the
-Workspace holds your personal data.
+Ask “save this ad”, “find platform engineering jobs near me”, or “tailor my Resume for Acme”.
+Use `/rolecall:rolecall` to invoke it explicitly. The MCP server selects the Workspace, so you
+can start the Harness from another directory.
 
-```sh
-cd /path/to/your/workspace && claude
-```
+## Other Harnesses
 
-Run `/rolecall:help` (or ask, "which Rolecall skill finds jobs?") to learn how Rolecall or a
-skill works. It changes nothing.
-
-## Codex, Gemini CLI and opencode
-
-These Harnesses load Agent Skills from disk. Link each skill folder into `~/.agents/skills`,
-with `plugin` set to the Plugin folder from the table above:
+For a Harness that discovers skills in `~/.agents/skills`, link the one Rolecall folder:
 
 ```sh
 plugin="/path/to/rolecall/plugin"
 mkdir -p "$HOME/.agents/skills"
-for skill in "$plugin"/skills/*; do
-  ln -s "$skill" "$HOME/.agents/skills/$(basename "$skill")"
-done
+ln -s "$plugin/skills/rolecall" "$HOME/.agents/skills/rolecall"
 ```
 
-If a link already exists, inspect it before replacing it. Updates keep the Plugin at the same
-path, so the links keep working. Start a new Harness session if one was open when you linked the
-skills, then open it in your Workspace.
+Use your Harness's configured skill directory if it differs. Inspect an existing link before
+replacing it. If you previously linked individual Rolecall skills, remove those old links from
+your Harness configuration. Keep the whole Plugin installed so the bundled references and
+writing style guide remain available.
+
+If natural activation does not trigger, use the skill picker or `$rolecall` where supported.
+Without skill discovery, ask the Harness to read `<plugin>/skills/rolecall/SKILL.md` in the
+installed Plugin and give it your request.
 
 ## Check it works
 
 1. Run the client's `list` command for MCP servers: `rolecall` should show as connected.
-2. In the client, ask "which Rolecall skill finds jobs?", or run a read-only one: "list my Leads".
+2. In the client, ask “list my saved Leads” or “where do I see overdue follow-ups?”.
 3. Run `rolecall doctor` for the Workspace, Plugin and tool paths.
 
 - Server not connected: check `rolecall` is on the `PATH` the client starts with, and that
   `rolecall mcp --help` runs. A v0.7.x binary has no `mcp` command.
-- Skills not listed: check each `~/.agents/skills/<skill>` points to the matching folder under
-  the Plugin's `skills/`, then start a new session.
+- Skill not listed: check the `rolecall` link points to the Plugin’s `skills/rolecall` folder,
+  then start a new session.
 - A skill stops and says the tools are not connected: add the server as above.

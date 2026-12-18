@@ -49,10 +49,9 @@ rolecall/  (new, private until v1.0)          <workspace>/  (private data repo)
 ├─ internal/config/                                    └─ jobs/<track>/<slug>/
 ├─ plugin/
 │  ├─ .claude-plugin/plugin.json
-│  ├─ skills/  create-profile, capture-job, find-jobs, assess-fit, prepare-documents, draft-follow-up,
-│  │            import-applications, interview-prep, answer-questions
-│  ├─ scripts/ meta.py, sync-github.py, migrate.py, import_csv.py
-│  ├─ templates/ resume.typ, cover-letter.typ, brand.typ, fonts/
+│  ├─ skills/rolecall/  SKILL.md and references/ for individual workflows
+│  ├─ scripts/         meta.py, sync-github.py, migrate.py, import_csv.py
+│  ├─ templates/       resume.typ, cover-letter.typ, brand.typ, fonts/
 │  ├─ styles/au.md
 │  └─ writing-rules.md
 ├─ fixtures/workspace/

@@ -1,14 +1,4 @@
----
-name: capture-job
-description: Capture a job advertisement into a new Rolecall Application. Use when the Owner gives a job ad URL or pastes ad text and asks to capture, save, add, or start an application for it.
----
-
 # Capture job
-
-> **Rolecall tools.** This skill works the Workspace through the `rolecall mcp` server's tools.
-> If they are not connected, stop and tell the Owner: "Connect Rolecall's MCP server to your
-> Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md#connect-the-mcp-server)
-> describes, then ask me again." Never edit a Workspace file by hand instead.
 
 Turn a job advertisement into an Application folder. Capture is mechanical and is not a
 decision — the Fit assessment is, and it comes next.
@@ -29,8 +19,7 @@ wants a second Application (a re-advertised role, for example) — then say so i
 
 ## 2. Get the ad's text
 
-Pasted text is the ad as it stands. For a text or HTML file the Owner saved, read the file
-yourself and keep the ad's words, dropping markup and page furniture; `fetch_ad` takes no file
+Pasted text is the ad as it stands. For an Owner-supplied text or HTML file outside the Workspace, read it and keep the ad's words, dropping markup and page furniture; `fetch_ad` takes no file
 path.
 
 For a link, call `fetch_ad` with `url`; it saves nothing. It returns `text` (the ad), `facts`
@@ -71,7 +60,7 @@ Send:
 - `title` and `company` as the ad gives them. `company` is the real employer: for an agency ad,
   the client, with the agency as `recruiter`. If the ad hides the client, use the agency as
   `company` and say so.
-- `track`: one of the Workspace's Tracks (`workspace.json` `tracks`); ask when it is unclear.
+- `track`: one of the Workspace's Tracks (from `rolecall://settings`); ask when it is unclear.
 - `jd_markdown`: the ad's text, word for word, as Markdown. Strip navigation and page
   furniture only.
 - `jd_completeness`: `full` for the whole ad, `summary` for a condensed copy, `blurb` for a

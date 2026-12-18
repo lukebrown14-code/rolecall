@@ -7,7 +7,7 @@ breaking change needs a major version.
 ## Running it
 
 ```sh
-rolecall mcp                 # Workspace from config.toml, as `rolecall serve` finds it
+rolecall mcp                 # Workspace from config.toml, as the Desktop app finds it
 rolecall mcp --dir PATH      # or an explicit Workspace
 ```
 
@@ -109,7 +109,7 @@ Applications, and malformed ones, have none.
 reads `config.toml` again on each call, and keeps the value it had while the file does not
 parse.
 
-### Search (find-jobs, capture-job)
+### Search
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -173,7 +173,27 @@ When an option did override a refusal, the new `meta.yml` also gets `filter_over
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
 
-### Rank (assess-fit)
+### Import
+
+`import_applications` takes `rows` (1 to 100), each with `title`, `company`, a configured
+`track`, optional `status`, `date_applied` (YYYY-MM-DD), `url`, `notes` and
+`allow_duplicate`. The client maps the source columns and asks the Owner to resolve unknown
+Status labels before calling. An invalid Status refuses the batch. Blank Status defaults to
+Applied when a date applied is supplied and Lead otherwise.
+
+Omit `confirm` to preview. Send the same rows with `confirm: true` after Owner approval.
+Both calls check duplicates against saved Applications and earlier rows. Only pass
+`allow_duplicate` for rows the Owner explicitly says represent a different opportunity.
+Results have one-based `row`, `action` (create, created, skip or failed) and, as applicable,
+`status`, `reason` or the created `id`. Rows are saved independently under the Workspace
+lock. A retry with default duplicate checks skips already-saved rows. Review results before
+retrying a row for which duplicate checks were overridden.
+
+Imported Applications have empty JDs and date-only Status entries marked approximate. A
+sent row with a date applied starts with Applied on that date. Otherwise the Status uses the
+import date. A historical Applied entry does not create a sent packet.
+
+### Rank
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -183,7 +203,7 @@ the key itself.
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
-### Write (prepare-documents, draft-follow-up, interview-prep, answer-questions)
+### Write
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -220,7 +240,9 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Not `visa`, `blockers`, the Source registry or their per-Source `rules`, which the skills read from the file |
+| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://search/roles` | Optional role catalogue as JSON |
+| `rolecall://search/sweep-report` | Latest Sweep report, including candidate URLs and coverage |
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:
@@ -241,9 +263,8 @@ The Owner can still dismiss it in Rolecall.
   key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
   decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
 
-No tool writes the Profile. The Owner writes it in the Desktop app's editor or their own Editor,
-and the create-profile skill writes the files in `profile/` itself. A `write_profile_file` tool
-is added only if that needs it.
+The skill can draft Profile changes for review. The Owner saves them in the Desktop app or
+their Editor. The search resources refuse linked files and responses over 1 MiB.
 
 ## Migration
 
@@ -256,13 +277,13 @@ from a script to a tool in the same change that added the tool.
 | 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted) |
 | 3 | `build_documents`, `build_cv` | `build.py` (deleted) |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` (deleted) |
+| 5 | `import_applications` | `import_csv.py` in the skill (legacy CLI remains) |
 
 Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
 `workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
-`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). The Owner has
-decided that `adfacts.py`, `meta.py create` and `import_csv.py` stay until after the Owner signs
-off desktop parity, and are then replaced by a Go CSV import (ADR-0013). None of these scripts
-takes the Workspace lock, so none runs while `rolecall serve` or an MCP client is writing.
+`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). These legacy scripts
+remain available for manual use. They take no Workspace lock, so stop the Desktop app and MCP
+clients before using one to write to the Workspace.
 
 ## Open questions
 

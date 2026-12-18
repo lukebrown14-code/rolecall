@@ -1,9 +1,9 @@
-"""The create-profile skill writes a Profile in the shape the Go reader consumes."""
+"""The Profile guide drafts a Profile in the shape the Go reader consumes."""
 
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / "plugin" / "skills" / "create-profile" / "SKILL.md"
+SKILL = ROOT / "plugin" / "skills" / "rolecall" / "references" / "create-profile.md"
 WORKSPACE = ROOT / "fixtures" / "workspace"
 
 
@@ -12,7 +12,8 @@ def test_skill_documents_resume_and_questionnaire_paths_and_final_approval():
 
     assert "From a resume" in text
     assert "From scratch" in text
-    assert "cv/" in text
+    assert "`read_cv`" in text
+    assert "Owner to save the approved sections" in text
     assert "approve" in text.lower()
 
 

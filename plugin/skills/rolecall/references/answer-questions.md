@@ -1,15 +1,4 @@
----
-name: answer-questions
-description: Answer an employer's application-form questions (screening questions, "why do you want this role", selection criteria) from the ad and the Profile, and write them to answers.md. Use when the Owner pastes questions from an application form and asks for answers, or when a task names answer-questions. Also use when the Owner says what expected salary they gave an employer. Reads jd.md, the Profile and profile/form-answers.yml; writes answers.md and records that salary in meta.yml. Never states a fact the Profile cannot evidence.
----
-
 # Answer questions
-
-> **Plugin paths.** `${CLAUDE_PLUGIN_ROOT}` is this plugin's folder (the one holding `skills/`
-> and `scripts/`). Claude Code fills it in; in another harness, or if it reaches the shell
-> unexpanded, use the absolute path of the folder two levels above this file. Never run a
-> script by a path relative to the Workspace: if one is not found, stop and say which path
-> failed.
 
 > **Rolecall tools.** This skill works the Workspace through the `rolecall mcp` server's tools.
 > If they are not connected, stop and tell the Owner: "Connect Rolecall's MCP server to your
@@ -28,12 +17,13 @@ about, never what the Owner has done. Do not state an employer, date, title, too
 qualification or work right the Profile cannot evidence. This is the `prepare-documents` rule,
 and it overrides the style guidance.
 
+Read the Profile from `rolecall://profile`. Resolve the bundled AU style guide relative to this guide.
+
 ## 1. Read
 
 The tools name an Application by its `id`, its folder's path under `jobs/`
 (`SWE/acme-engineer-2026-12-12`); `list_applications` with `query` finds it from a title or
-company. `not_found` for a folder the Owner named means the tools serve another Workspace: stop
-and say so.
+company. If the Application is missing, check the title and the connected Workspace with the Owner.
 
 - The questions the Owner pasted. If they are not pasted yet, ask for them. Keep each one
   exactly as written, with its word or character limit when it states one.
@@ -48,8 +38,8 @@ and say so.
   (an unknown key, with its line) and answer nothing from that key. If the resource is a
   `malformed` error, tell the Owner what it names (the line and key) and answer none of these
   from the file. If it is `not_found`, every answer is unknown.
-- `${CLAUDE_PLUGIN_ROOT}/writing-rules.md`, `${CLAUDE_PLUGIN_ROOT}/styles/au.md`, then
-  `<workspace>/profile/writing-preferences.md`; the later file wins on tone, never on facts.
+- `rolecall://writing-rules`, `../../../styles/au.md`, then
+  `profile/writing-preferences.md from rolecall://profile`; the later file wins on tone, never on facts.
 - `get_application`, for the role and the real employer.
 
 ## 2. Write `answers.md`
@@ -76,7 +66,7 @@ in the order asked:
   you did not read in `jd.md`.
 - **Respect any limit.** Count it. A limit the question gives is hard.
 - **Yes/no and eligibility questions** (work rights, clearance, notice period, salary, start date,
-  relocation, a licence): answer only from the Profile, the form answers or `workspace.json`.
+  relocation, a licence): answer only from the Profile, the form answers or applicable facts in `rolecall://settings`.
   When none holds the fact, or they disagree, write `[Owner to answer: <what is needed>]` and
   ask. Never default to "yes".
 - **Form details** come from the form answers as written. `declarations.default` answers only a

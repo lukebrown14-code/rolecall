@@ -302,6 +302,15 @@ func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 	return data, path, err
 }
 
+// ReadRoleCatalogue returns the configured role catalogue without following Workspace links.
+func (s *Store) ReadRoleCatalogue() ([]byte, error) {
+	path := filepath.Join(s.root, "jobs", "roles.json")
+	if err := s.unlinked(path); err != nil {
+		return nil, err
+	}
+	return readRegular(path)
+}
+
 // ManualSweeps is each recorded manual-search run under jobs/manual-sweeps/. One that
 // cannot be read is left out, so a damaged log never stops a Sweep.
 func (s *Store) ManualSweeps() [][]byte {
@@ -348,6 +357,14 @@ func (s *Store) CheckSweepReport() error {
 		}
 	}
 	return nil
+}
+
+// ReadSweepReport returns the latest Sweep report without following Workspace links.
+func (s *Store) ReadSweepReport() ([]byte, error) {
+	if err := s.CheckSweepReport(); err != nil {
+		return nil, err
+	}
+	return readRegular(filepath.Join(s.root, "jobs", sweepReportFile))
 }
 
 // WriteSweepReport replaces jobs/sweep-candidates.md, private to the Owner, and returns its

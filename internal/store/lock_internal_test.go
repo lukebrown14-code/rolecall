@@ -96,6 +96,9 @@ var writers = map[string]func(s *Store, folder string) error{
 	"Create": func(s *Store, _ string) error {
 		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
 	},
+	"ImportApplication": func(s *Store, _ string) error {
+		return only(s.ImportApplication(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, "Applied", lockDay, "Owner's note", lockDay))
+	},
 	"Capture": func(s *Store, _ string) error {
 		return only(s.Capture(map[string]string{"title": "Tester", "company": "Birch", "track": "SWE"}, "# Tester\n", lockDay))
 	},
