@@ -28,6 +28,59 @@ func withoutDisplay(env []string) []string {
 	return out
 }
 
+// launchUntil starts a default `rolecall` launch and returns its output once it exits by
+// itself or once ready reports what the test waits for. With no display, Linux exits at
+// the window; a macOS session always reaches the window server, so there the window
+// opens and stays open until the test stops it. A nil ready waits briefly instead, for
+// a launch whose point is what it must not do. exited is false when the test stopped it.
+func launchUntil(t *testing.T, cmd *exec.Cmd, ready func() bool) (out []byte, exited bool, err error) {
+	t.Helper()
+	var buf strings.Builder
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	limit := time.After(15 * time.Second)
+	if ready == nil {
+		limit = time.After(3 * time.Second)
+	}
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-done:
+			return []byte(buf.String()), true, err
+		case <-tick.C:
+			if ready == nil || !ready() {
+				continue
+			}
+		case <-limit:
+			if ready != nil {
+				_ = cmd.Process.Kill()
+				<-done
+				t.Fatalf("launch neither exited nor got ready in time; output:\n%s", buf.String())
+			}
+		}
+		_ = cmd.Process.Kill()
+		<-done
+		return []byte(buf.String()), false, nil
+	}
+}
+
+// exists reports whether every path is there.
+func exists(paths ...string) func() bool {
+	return func() bool {
+		for _, p := range paths {
+			if _, err := os.Stat(p); err != nil {
+				return false
+			}
+		}
+		return true
+	}
+}
+
 // `rolecall mcp` returns before any GUI toolkit code runs, so it answers an MCP
 // initialize handshake cleanly when both DISPLAY and WAYLAND_DISPLAY are unset.
 func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
@@ -144,23 +197,22 @@ func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
 func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 	binary := buildRolecall(t)
 	home := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
+	starter := filepath.Join(home, "rolecall")
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
 
-	cmd := exec.CommandContext(ctx, binary)
+	cmd := exec.Command(binary)
 	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
-	out, err := cmd.CombinedOutput()
-	if err == nil {
+	out, exited, err := launchUntil(t, cmd, exists(configPath))
+	if exited && err == nil {
 		t.Fatalf("expected non-zero exit without display; output = %q", out)
 	}
-	starter := filepath.Join(home, "rolecall")
 	if _, statErr := os.Stat(filepath.Join(starter, "workspace.json")); statErr != nil {
 		t.Fatalf("starter workspace.json not created: %v (output: %s)", statErr, out)
 	}
 	if _, statErr := os.Stat(filepath.Join(starter, ".git")); statErr != nil {
 		t.Fatalf("starter .git not created: %v", statErr)
 	}
-	cfgBytes, readErr := os.ReadFile(filepath.Join(home, ".config", "rolecall", "config.toml"))
+	cfgBytes, readErr := os.ReadFile(configPath)
 	if readErr != nil || !strings.Contains(string(cfgBytes), starter) {
 		t.Fatalf("config.toml = %q (%v), want path %q", string(cfgBytes), readErr, starter)
 	}
@@ -180,11 +232,9 @@ func TestCLIFirstRunConflictLeavesDefaultFolderUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary)
+	cmd := exec.Command(binary)
 	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
-	_, _ = cmd.CombinedOutput()
+	_, _, _ = launchUntil(t, cmd, nil)
 
 	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "untouched" {
 		t.Fatalf("sentinel file modified: %q %v", got, err)

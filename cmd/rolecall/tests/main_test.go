@@ -427,7 +427,7 @@ func TestCLIFirstRunMakesThePrivateGitRepoUnderALooseUmask(t *testing.T) {
 	workspace := filepath.Join(home, "rolecall")
 	cmd := exec.Command("sh", "-c", `umask 022 && exec "$0"`, binary)
 	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
-	_, _ = cmd.CombinedOutput()
+	_, _, _ = launchUntil(t, cmd, exists(filepath.Join(home, ".config", "rolecall", "config.toml")))
 	for path, want := range map[string]os.FileMode{".git": 0o700, ".git/objects": 0o700, ".git/config": 0o600, ".git/HEAD": 0o600} {
 		info, err := os.Stat(filepath.Join(workspace, path))
 		if err != nil {
