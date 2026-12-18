@@ -13,7 +13,7 @@ type DocumentCoverage struct {
 func (d DocumentCoverage) Covered() bool { return d.Attached != nil || d.Built }
 
 // Coverage is how many of the Documents an Application needs have a file to send. It is not
-// Ready, which only built PDFs make (SCHEMA.md): an Application can be covered and not Ready.
+// Ready, which requires current PDFs (SCHEMA.md).
 type Coverage struct {
 	Documents []DocumentCoverage // those needed: the Resume and, unless it is Resume only, the Cover letter
 	Have      int                // how many of them are covered

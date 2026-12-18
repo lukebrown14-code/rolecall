@@ -37,7 +37,7 @@
 <label class="pick"><input type="checkbox" name="override" value="1" autofocus>This is a different role</label>
 </div>
 {{- end}}
-<div class="field add-resume"><label class="pick"><input type="checkbox" id="{{.ResumeOnly.ID}}" name="{{.ResumeOnly.Name}}" value="true"{{if .ResumeOnly.Checked}} checked{{end}}>{{.ResumeOnly.Label}}</label></div>
+{{template "select" .CoverLetter}}
 <details id="add-description"{{if .AdOpen}} open{{end}}>
 <summary>Job description</summary>
 {{template "field" .Ad}}

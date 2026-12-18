@@ -22,7 +22,7 @@ type Application struct {
 	// file times on each read, and not in the scan shape meta.py shares.
 	ResumeOutOfDate, CoverLetterOutOfDate bool `json:"-"`
 	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
-	// have no part in Documents, and are not in the scan shape meta.py shares.
+	// are not in the scan shape meta.py shares.
 	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
 	JDHasText, ResumeHasText, CoverLetterHasText, GapsHasText            bool
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
@@ -30,8 +30,11 @@ type Application struct {
 	URL, Closes, Fit                                                     string
 	// AggregatorURL is the listing the ad was found on, when URL is the employer's own
 	// posting. It is not part of the scan shape meta.py shares (fixtures/application-keys.json).
-	AggregatorURL string `json:"-"`
-	ResumeOnly    bool
+	AggregatorURL                                          string `json:"-"`
+	ResumeOnly                                             bool
+	CoverLetterRequirement                                 string `json:"-"`
+	ResumeAttachedPDF, ResumeAttachmentOutOfDate           bool   `json:"-"`
+	CoverLetterAttachedPDF, CoverLetterAttachmentOutOfDate bool   `json:"-"`
 	// Posted is the date the ad was posted (YYYY-MM-DD) and PostedLabel the label the
 	// site showed for it ("14d ago"); either may be empty.
 	Posted, PostedLabel string

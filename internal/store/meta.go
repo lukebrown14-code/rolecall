@@ -254,7 +254,18 @@ func readApplication(dir string, b []byte) Application {
 				return fail(n+1, fmt.Errorf("invalid resume_only"))
 			}
 			a.ResumeOnly = v == "true"
+			if v == "false" && a.CoverLetterRequirement == "" {
+				a.CoverLetterRequirement = LetterRequested
+			}
+		case KeyCoverLetterRequirement:
+			if !slices.Contains(CoverLetterRequirements, v) {
+				return fail(n+1, fmt.Errorf("invalid %s", KeyCoverLetterRequirement))
+			}
+			a.CoverLetterRequirement = v
 		}
+	}
+	if seen[KeyCoverLetterRequirement] {
+		a.ResumeOnly = a.CoverLetterRequirement == LetterOmitted
 	}
 	for _, k := range []string{keyTitle, keyCompany, keyTrack} {
 		if !seen[k] {

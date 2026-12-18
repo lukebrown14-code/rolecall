@@ -562,10 +562,15 @@ func attachedTo(folder, document string) (*Attached, string, error) {
 }
 
 // readAttached fills in what is attached to a scanned Application.
-func readAttached(a *Application) (err error) {
-	if a.AttachedResume, _, err = attachedTo(a.Folder, AttachedResume); err != nil {
+func readAttached(a *Application, changed map[string]time.Time) (err error) {
+	var dir string
+	if a.AttachedResume, dir, err = attachedTo(a.Folder, AttachedResume); err != nil {
 		return err
 	}
-	a.AttachedCoverLetter, _, err = attachedTo(a.Folder, AttachedCoverLetter)
-	return err
+	a.ResumeAttachedPDF, a.ResumeAttachmentOutOfDate = attachmentPDF(dir, a.AttachedResume, a.ResumeHasText, changed[resumeFile])
+	if a.AttachedCoverLetter, dir, err = attachedTo(a.Folder, AttachedCoverLetter); err != nil {
+		return err
+	}
+	a.CoverLetterAttachedPDF, a.CoverLetterAttachmentOutOfDate = attachmentPDF(dir, a.AttachedCoverLetter, a.CoverLetterHasText, changed[coverLetterFile])
+	return nil
 }

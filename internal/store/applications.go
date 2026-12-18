@@ -26,7 +26,8 @@ CREATE TABLE applications (
  url TEXT, aggregator_url TEXT, closes TEXT, fit TEXT, posted TEXT, posted_label TEXT,
  applicants INTEGER CHECK(applicants>=0), source TEXT, filter_reason TEXT, filter_note TEXT,
  filter_overruled INTEGER CHECK(filter_overruled IN (0,1)), followed_up TEXT, close_reason TEXT,
- resume_only INTEGER CHECK(resume_only IN (0,1)), location TEXT, work_arrangement TEXT,
+ resume_only INTEGER CHECK(resume_only IN (0,1)),
+ cover_letter_requirement TEXT CHECK(cover_letter_requirement IN ('required','requested','omitted','unclear')), location TEXT, work_arrangement TEXT,
  recruiter TEXT, employment_type TEXT, term_months INTEGER CHECK(term_months>0),
  extension TEXT, sponsorship TEXT, pay_min REAL, pay_max REAL, pay_unit TEXT, currency TEXT,
  closes_unclear INTEGER CHECK(closes_unclear IN (0,1)), jd_completeness TEXT, added_by TEXT,
@@ -47,7 +48,7 @@ CREATE TABLE application_contacts (
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
 var applicationColumns = strings.Fields(`title company url aggregator_url closes fit posted posted_label
- applicants source filter_reason filter_note filter_overruled followed_up close_reason resume_only
+ applicants source filter_reason filter_note filter_overruled followed_up close_reason resume_only cover_letter_requirement
  location work_arrangement recruiter employment_type term_months extension sponsorship pay_min pay_max
  pay_unit currency closes_unclear jd_completeness added_by search_query listing listing_checked
  salary_expected salary_basis salary_stated_as`)

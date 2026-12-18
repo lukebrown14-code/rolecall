@@ -9,7 +9,7 @@ Tailoring is **selection, not invention**: everything on the page is already in 
 Profile. Your job is to choose what this ad asks for, in the Owner's own phrasing, and to prove
 the result by building it.
 
-You write exactly three files, all in the Application folder, each with `write_document`
+Write the Resume, Gaps and any required or requested letter with `write_document`
 (`id`, `kind`, `markdown`), which replaces the whole file:
 
 | File | `kind` |
@@ -51,7 +51,21 @@ company. If the Application is missing, check the title and the connected Worksp
 evidence.** If the ad asks for something the Profile cannot evidence, it goes in `gaps.md`, never
 on the page. The documents go to real employers and every line has to be stood behind.
 
-## 4. Write `resume.md`
+## 4. Confirm the Cover letter requirement and write `resume.md`
+
+Read `meta.cover_letter_requirement` with `get_application` before drafting.
+
+- `required` means the employer requires a Cover letter.
+- `requested` means the Owner wants a Cover letter.
+- `omitted` means Resume only. Skip the Cover letter and leave any old draft intact.
+- `unclear` means confirm the requirement before drafting. Check employer instructions
+  and ask the Owner if those instructions leave the requirement unresolved.
+
+Use `update_application` with `fields: {cover_letter_requirement: "…"}` when the
+requirement is established. If the employer makes the letter optional and the Owner has
+not requested one, record `omitted`. A missing draft does not say what the employer wants.
+
+
 
 The templates depend on this structure; deviate and the layout breaks silently.
 
@@ -77,7 +91,7 @@ The templates depend on this structure; deviate and the layout breaks silently.
 - The Owner's conventions (length, work-rights line, approved job titles, metrics) live in
   `profile/writing-preferences.md` and `../../../styles/au.md`. Follow them exactly.
 
-## 5. Write `cover-letter.md`
+## 5. Write `cover-letter.md` when required or requested
 
 The letter is an **offer of help, not a request for consideration**.
 
@@ -98,17 +112,7 @@ One bullet per requirement the ad names that the Profile cannot evidence. Be spe
 this is what the Owner prepares an answer for, not a place to hide a weakness. With nothing to
 list, write one line saying so.
 
-## 7. Resume only — only when the Owner says so
-
-`resume_only` is an explicit choice, never an inference. A missing `cover-letter.md` is
-an incomplete application, not evidence that this one is resume only. Set it **only when the
-Owner chooses it in this session** (ADR-0004); never infer it from an empty letter, from the ad,
-or from a previous Application.
-
-When — and only when — the Owner has chosen it, call `update_application` with `id` and
-`fields: {resume_only: true}`. Otherwise keep the key absent or `false`.
-
-## 8. Prove it: build it
+## 7. Prove it: build it
 
 The build turns the Markdown into PDFs **and** is what proves the documents are sound. Call
 `build_documents` with `id`; it returns the PDFs it built and the gate results it ran.
@@ -167,19 +171,18 @@ Then build it with `build_cv` (`name`). The headline comes from the Profile's `G
 the Owner's to change, so ask before you replace it. The PDF lands in `cv/out/<name>/`, and the
 Owner downloads it from the app's Profile screen.
 
-## 9. Writer rules
+## 8. Writer rules
 
 - **Never append to `status_log` from this skill.** `build_documents` appends `Draft` on its own
   when the current Status is `Lead` and the build produced PDFs. That is the only Status change a
   document run makes; any other Status is the Owner's decision. Call `move_application` only when
   the Owner explicitly asks in this session.
 - Never touch `notes.md`, `sent/`, or the Profile fact table (`profile/projects.md`).
-- Never write `meta.yml` by hand; the only key you may set is `resume_only`, after the Owner's
-  explicit choice.
+- Use MCP to set the Cover letter requirement from employer instructions or the Owner’s choice.
 - Never touch `out/` by hand; `build_documents` owns it.
 - Do not skip the build. A document that has not passed the gates is not finished.
 
-## 10. Worked example
+## 9. Worked example
 
 A fictional Application for a six-month backend contract: a resume and a cover letter that pass
 the gates. Take the shape and the standard, not the facts.
@@ -241,9 +244,9 @@ The two things the gates most often catch are visible here: the Key Skills keywo
 the body below the block, and the letter stays well inside the maximum word count with the closing note
 carried once.
 
-## 11. Hand back
+## 10. Hand back
 
 State what you wrote, that the build passed, and anything the ad asked for that had to go to
-`gaps.md`. Say whether `resume_only` was set and that the Owner chose it. Report any Status the
+`gaps.md`. Report the saved Cover letter requirement. Report any Status the
 build appended. Never change a Status beyond that yourself: the pipeline records the Owner's
 decisions, not yours.

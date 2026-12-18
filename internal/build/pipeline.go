@@ -369,7 +369,7 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	headline := r.gates.Profile.Headline(a.Track)
 	values := r.substitutions(headline, omit...)
 
-	if err := CheckLetterPresent(letter, a.ResumeOnly); err != nil {
+	if err := CheckLetterPresent(letter, a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
 		return gateFailed(err)
 	}
 	var documents []document
@@ -377,7 +377,15 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), resume},
 		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), letter},
 	} {
+		if d.letter() && a.ResumeOnly && strip(d.text) != "" {
+			r.note("  skip  cover-letter.md (Resume only)")
+			continue
+		}
 		if strip(d.text) == "" {
+			if d.letter() && a.CoverLetterPDFReady() {
+				r.note("  skip  cover-letter.md (current PDF available)")
+				continue
+			}
 			r.note("  skip  " + d.name + " is empty -- ask the agent to write it first")
 			continue
 		}
@@ -424,6 +432,14 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		}
 	}
 	err = r.publish(ctx, func(s *store.Store) (err error) {
+		now, err := s.Rescan(folder)
+		if err != nil {
+			return err
+		}
+		if now == nil || now.Malformed != nil || now.LetterRequirement() != a.LetterRequirement() ||
+			(!now.ResumeOnly && strip(letter) == "" && !now.CoverLetterPDFReady()) {
+			return &Failure{Kind: Changed, Message: "Cover letter requirements or files changed during the build. Check the Application and build again."}
+		}
 		for i, d := range documents {
 			path, err := s.PublishPDF(folder, d.pdfName, pdfs[i])
 			if err != nil {

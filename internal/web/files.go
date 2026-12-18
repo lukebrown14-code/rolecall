@@ -170,7 +170,14 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	if r.Status == store.StatusDraft && coverage.Have == coverage.Need() {
 		v.Applied = a.dialogHref("/move", id, "to", store.StatusApplied)
 	}
-	if r.ResumeOnly {
+	switch r.LetterRequirement() {
+	case store.LetterUnclear:
+		v.Note = "Cover letter requirement unclear · Check the employer instructions"
+	case store.LetterRequired:
+		v.Note = "Cover letter required by employer"
+	case store.LetterRequested:
+		v.Note = "Cover letter requested"
+	case store.LetterOmitted:
 		v.Note = "Resume only · Cover letter not required"
 		if r.AttachedCoverLetter != nil {
 			v.Slots = append(v.Slots, slot(store.AttachedCoverLetter, documentLabels[store.AttachedCoverLetter]+" · Optional", r.AttachedCoverLetter))
@@ -515,7 +522,11 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 				missing = "Not needed · Resume only"
 			}
 			v.Documents = append(v.Documents, markdown(documentLabels[document], documentFiles[document], "Written", missing))
-			if needed && len(r.BuiltPDFs(document)) == 0 {
+			pdfReady := r.ResumePDFReady()
+			if document == store.AttachedCoverLetter {
+				pdfReady = r.CoverLetterPDFReady()
+			}
+			if needed && !pdfReady && len(r.BuiltPDFs(document)) == 0 {
 				v.PDFs = append(v.PDFs, fileRow{Label: documentLabels[document] + " PDF", State: "Not built yet. Your AI client builds it."})
 			}
 		}

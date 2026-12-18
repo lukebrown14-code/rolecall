@@ -97,15 +97,21 @@ func (e *NotReadyError) Error() string { return "Documents are not Ready (" + e.
 // notReady is the refusal for a.
 func notReady(a store.Application) error {
 	var missing []string
-	if !a.ResumeBuilt {
+	if !a.ResumeBuilt && !a.ResumeAttachedPDF {
 		missing = append(missing, resumePDF)
 	}
-	if !a.CoverLetterBuilt && !a.ResumeOnly {
+	if !a.CoverLetterBuilt && !a.CoverLetterAttachedPDF && !a.ResumeOnly {
 		missing = append(missing, coverLetterPDF)
 	}
 	var why []string
 	if len(missing) > 0 {
 		why = append(why, strings.Join(missing, " and ")+" not built")
+	}
+	if a.ResumeAttachmentOutOfDate && !a.ResumePDFReady() {
+		why = append(why, "attached Resume PDF out of date")
+	}
+	if a.CoverLetterAttachmentOutOfDate && !a.CoverLetterPDFReady() && !a.ResumeOnly {
+		why = append(why, "attached Cover Letter PDF out of date")
 	}
 	if old := OutOfDate(a); old != "" {
 		why = append(why, old)
@@ -124,10 +130,10 @@ const (
 // Applied is refused without Force: sent/ would keep new text beside a PDF of the old.
 func OutOfDate(a store.Application) string {
 	var old []string
-	if a.ResumeOutOfDate {
+	if a.ResumeOutOfDate && !a.ResumePDFReady() {
 		old = append(old, resumePDF)
 	}
-	if a.CoverLetterOutOfDate && !a.ResumeOnly {
+	if a.CoverLetterOutOfDate && !a.CoverLetterPDFReady() && !a.ResumeOnly {
 		old = append(old, coverLetterPDF)
 	}
 	if len(old) == 0 {
