@@ -1,6 +1,6 @@
 # Rolecall
 
-Run your job search from your own machine: a local tracker, and an MCP server your AI client works through.
+Track job applications, deadlines and follow-ups in your browser. Rolecall runs locally, with or without an AI client.
 
 <p align="center">
     <a href="https://github.com/lukebrown14-code/rolecall/releases"><img src="https://img.shields.io/github/release/lukebrown14-code/rolecall.svg" alt="Latest Release"></a>
@@ -122,30 +122,41 @@ no `mcp`. Put `$(go env GOPATH)/bin` on your `PATH`.
 
 ## Getting started
 
+[Build from source](#build-from-source) for the desktop app. Then create your first Workspace
+and open it in your browser.
+
 ```sh
-rolecall init     # creates a rolecall folder here; or pass one: rolecall init ~/jobs
-rolecall serve    # opens the desktop app in your browser
+rolecall init ~/jobs
+rolecall serve
 ```
 
-`rolecall init` asks nothing. It creates the Workspace (a private folder with its own git
-repository) and records it in [`config.toml`](#the-config-file). If another Workspace is already
-the default, init keeps it and prints how to open the new one; `rolecall init --switch DIR` makes
-DIR the default.
+1. Open **More › Profile** and choose Fill in Contact. Enter your name and email.
+2. In **Leads**, choose Add a Lead. Enter the job title and company, or paste a URL and
+   choose Fetch the ad. Review the details and choose Add Lead.
+3. When you start preparing your application, use **Move** to change its Status to Draft.
 
-`rolecall serve` listens on `127.0.0.1` only and prints a link with a secret in it. The link
-works until you press Ctrl+C: do not share it. `--no-open` prints the link without opening a
-browser; `--dir PATH` serves another Workspace.
+You can [keep tracking jobs by hand](#use-rolecall-without-a-harness). For help preparing
+documents, [connect your AI client](#connect-your-ai-client) and run the `create-profile` skill.
 
-1. Open **More › Profile** and choose Fill in Contact (Name and Email required).
-2. [Connect your AI client](#connect-your-ai-client).
-3. In your AI client, run the `create-profile` skill to build your Profile. No AI client? See
-   [Use Rolecall without a Harness](#use-rolecall-without-a-harness).
+`rolecall serve` listens only on `127.0.0.1`. Keep the printed link private. It grants access
+until you press `Ctrl+C` to stop the server. Use `--no-open` to print the link without opening a browser.
+
+### Managing Workspaces
+
+`rolecall init` creates a private Git repository in `./rolecall` unless you specify a path.
+It records your first Workspace in [`config.toml`](#the-config-file). Creating another
+Workspace keeps your existing default.
+
+- Open another Workspace once with `rolecall serve --dir ~/other-jobs`.
+- Create a new default Workspace with `rolecall init --switch ~/other-jobs`.
 
 Until you add a Lead, the app lists the setup steps left. Add Tracks and a Search area later
 under **More › Settings**. `rolecall doctor` checks your setup and `rolecall --help` lists every
 command.
 
-To look around first, open the fictional showcase Workspace (one Owner, Applications at every
+### Try the demo
+
+Open the fictional showcase Workspace (one Owner, Applications at every
 Status, built PDFs) from a source checkout:
 
 ```sh
