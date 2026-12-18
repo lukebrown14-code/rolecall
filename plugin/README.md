@@ -97,7 +97,7 @@ committing them.
 
 Rolecall fetches an ad, not the Plugin: the `fetch_ad` tool of `rolecall mcp`, which
 `capture-job` calls before saving with `capture_lead`, and the Add form's Fetch the ad in the
-desktop app (and in the terminal app). It reads the raw page from a
+desktop app. It reads the raw page from a
 public http or https address (size and time capped), follows a known aggregator listing (Jora,
 Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the listing as
 `aggregator_url`, and saves nothing ([docs/mcp.md](../docs/mcp.md)).
@@ -106,7 +106,7 @@ Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the 
 
 `plugin/scripts/migrate.py` converts an older Workspace (job folders with `jd.md` front matter
 plus `TRACKER.md`, `SHORTLIST.md` and `DISMISSED.md`) to SCHEMA v1. Stop `rolecall serve` and any
-MCP client, close the terminal app, and print the plan first; `--dry-run` writes nothing:
+MCP client, and print the plan first; `--dry-run` writes nothing:
 
 ```sh
 python3 plugin/scripts/migrate.py --data /path/to/workspace --dry-run

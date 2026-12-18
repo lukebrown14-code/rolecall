@@ -17,11 +17,7 @@ type Config struct {
 	FollowUpDays int    `toml:"follow_up_days"`
 	Downloads    string `toml:"downloads"`
 	Plugin       string `toml:"plugin"`
-	Harness      string `toml:"harness"`
-	ASCII        bool   `toml:"ascii"`
-	// InheritTerminal draws with the terminal's own ANSI-16 colours and paints no background.
-	InheritTerminal bool `toml:"inherit_terminal"`
-	// CompactRows draws list rows on one line at wide sizes; z toggles it in the TUI.
+	// CompactRows draws list rows on one line at wide sizes.
 	CompactRows bool `toml:"compact_rows"`
 	// Theme and TextSize are the Desktop app's appearance: which colour scheme to draw
 	// (system, light or dark) and the base type size (100 or 120 percent). Both are kept
@@ -39,7 +35,6 @@ type Config struct {
 	FollowUpDaysSource string `toml:"-"`
 	DownloadsSource    string `toml:"-"`
 	PluginSource       string `toml:"-"`
-	HarnessSource      string `toml:"-"`
 	ThemeSource        string `toml:"-"`
 	TextSizeSource     string `toml:"-"`
 	CompactRowsSource  string `toml:"-"`
@@ -174,7 +169,7 @@ func keyKind(key string) string {
 		return "a whole number of days, like 14"
 	case "text_size":
 		return "100 or 120"
-	case "ascii", "inherit_terminal", "compact_rows":
+	case "compact_rows":
 		return "true or false"
 	}
 	return "a quoted string"
@@ -237,7 +232,6 @@ func Load(home, dir string) (Config, error) {
 		c.TextSize = TextSizeNormal
 	}
 	c.DownloadsSource = set(c.Downloads != "")
-	c.HarnessSource = set(c.Harness != "")
 	c.WorkspaceSource = set(c.Workspace != "")
 	c.ThemeSource = set(present.Theme != nil)
 	c.TextSizeSource = set(present.TextSize != nil)

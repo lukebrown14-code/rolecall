@@ -43,9 +43,6 @@ flowchart LR
 
 Both programs lock the Workspace while they write, so the app and a client can run together.
 
-The terminal app (`rolecall` with no command) remains until the Owner signs off desktop parity,
-and is then dropped. This page covers the desktop app and the MCP server.
-
 ## Installation
 
 macOS and Linux are supported. On Windows, use WSL.
@@ -56,12 +53,10 @@ macOS and Linux are supported. On Windows, use WSL.
 
 ### Build from source
 
-Needs Go 1.21 or newer (Go fetches the toolchain Rolecall needs) and git. `Rewrite/MCP_Desktop`
-is the branch that holds `serve` and `mcp` until it merges to `main`; after that, leave out
-`--branch`.
+Needs Go 1.21 or newer (Go fetches the toolchain Rolecall needs) and git.
 
 ```sh
-git clone --branch Rewrite/MCP_Desktop https://github.com/lukebrown14-code/rolecall.git
+git clone https://github.com/lukebrown14-code/rolecall.git
 cd rolecall
 go build -o rolecall ./cmd/rolecall
 mkdir -p ~/.local/bin && ln -sf "$PWD/rolecall" ~/.local/bin/rolecall
@@ -277,12 +272,6 @@ and `sync-github.py`. See [plugin/README.md](plugin/README.md).
 `rolecall serve` and any AI client using `rolecall mcp` while they run, so nothing else writes to
 the Workspace meanwhile.
 
-## The terminal app
-
-`rolecall` with no command opens the terminal app. It remains until the Owner signs off desktop
-parity, then it is dropped, so new work should use `rolecall serve`. Press `?` in it for its
-keys; they are not documented further here.
-
 ## The config file
 
 `config.toml` lives at `$XDG_CONFIG_HOME/rolecall/config.toml`, otherwise
@@ -300,9 +289,8 @@ compact_rows = false   # one-line list rows
 plugin = ""            # path to rolecall/plugin; falls back to $ROLECALL_PLUGIN
 ```
 
-`plugin` matters only when the executable is not beside its `plugin` folder. The terminal app
-also reads `harness`, `downloads`, `inherit_terminal` and `ascii`; the desktop app and MCP
-server ignore them. `--dir` overrides `workspace` for one run.
+`plugin` matters only when the executable is not beside its `plugin` folder.
+`--dir` overrides `workspace` for one run. Running `rolecall` opens the desktop app.
 
 ## Privacy
 

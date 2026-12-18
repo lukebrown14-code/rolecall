@@ -1,11 +1,16 @@
 package main_test
 
 import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -47,6 +52,50 @@ func TestCLI(t *testing.T) {
 	}
 }
 
+func TestCLIDefaultLaunchesDesktop(t *testing.T) {
+	binary := buildRolecall(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	workspace, err := filepath.Abs("../../../fixtures/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, binary, "--no-open", "--dir", workspace)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		_ = cmd.Wait()
+	}()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	url, ok := strings.CutPrefix(strings.TrimSpace(line), "Rolecall is at ")
+	if err != nil || !ok {
+		t.Fatalf("desktop did not print a launch URL: %v", err)
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal("could not create the desktop request")
+	}
+	res, err := (&http.Client{Jar: jar}).Do(req)
+	if err != nil {
+		t.Fatal("could not reach the desktop server")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("desktop returned HTTP %d", res.StatusCode)
+	}
+}
+
 // Before init there is no config file: doctor still runs its setup checks, then
 // fails with the next step instead of stopping at the missing Workspace.
 func TestCLIDoctorWithoutConfigRunsChecksAndPointsToInit(t *testing.T) {
@@ -58,7 +107,7 @@ func TestCLIDoctorWithoutConfigRunsChecksAndPointsToInit(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), "Run `rolecall init` to create one") {
 		t.Fatalf("doctor output = %q, err = %v; want a failure pointing to rolecall init", out, err)
 	}
-	for _, check := range []string{"typst", "Plugin path", "Harness command", "Template in use"} {
+	for _, check := range []string{"typst", "Plugin path", "Template in use"} {
 		if !strings.Contains(string(out), check) {
 			t.Errorf("doctor output missing %s: %q", check, out)
 		}
@@ -249,7 +298,7 @@ func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), workspace+" (directory)") || !strings.Contains(string(out), "chmod 700 "+workspace) || !strings.Contains(string(out), "Template in use: Header Band (default)") || !strings.Contains(string(out), "#make-your-documents-yours") {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
 	}
-	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "Harness command", "MCP server"} {
+	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "MCP server"} {
 		if !strings.Contains(string(out), "WARNING: "+check) && !strings.Contains(string(out), "OK: "+check) {
 			t.Errorf("doctor output missing %s result: %q", check, out)
 		}

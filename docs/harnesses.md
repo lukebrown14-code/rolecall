@@ -140,17 +140,3 @@ skills, then open it in your Workspace.
 - Skills not listed: check each `~/.agents/skills/<skill>` points to the matching folder under
   the Plugin's `skills/`, then start a new session.
 - A skill stops and says the tools are not connected: add the server as above.
-
-## Terminal app only: the `harness` setting
-
-The terminal app (`rolecall` with no command) hands one Application to a Harness through the
-`harness` command in `config.toml`. It stays until the Owner signs off desktop parity, then it is
-dropped. The desktop app and the MCP server never read this setting, so skip it unless you still
-use the terminal app. These are the commands it accepts, one per client:
-
-```toml
-harness = 'claude "/rolecall:{skill} {dir}"'
-harness = 'codex exec --cd {dir} "Use the {skill} skill for this rolecall Application."'
-harness = 'cd {dir} && gemini -p "Use the {skill} skill for this rolecall Application."'
-harness = 'cd {dir} && opencode run "Use the {skill} skill for this rolecall Application."'
-```

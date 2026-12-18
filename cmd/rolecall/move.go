@@ -96,7 +96,11 @@ func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) 
 	}
 	s, err := store.Open(c.Workspace)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, c, fmt.Errorf("Workspace %s does not exist; check --dir PATH, or run `rolecall init` to create one", c.Workspace)
+		source := "workspace in " + config.Path(home)
+		if dir != "" {
+			source = "--dir PATH"
+		}
+		return nil, c, fmt.Errorf("Workspace %s does not exist; check %s, or run `rolecall init` to create one", c.Workspace, source)
 	}
 	return s, c, err
 }

@@ -1,12 +1,6 @@
 # rolecall: spec
 
-> **This document specifies the terminal app (the TUI) until the Owner signs off desktop parity
-> (Y4); the TUI is dropped after that (ADR-0013).** It is not the spec of the Desktop app or the
-> MCP server. For those, read ADR-0010 to ADR-0013, [`mcp.md`](mcp.md) and the parity files
-> ([`desktop-parity.md`](desktop-parity.md), [`desktop-parity-2.md`](desktop-parity-2.md)). Three
-> things below are out of date: files are no longer the only link to the agent (the agent calls
-> the MCP server, ADR-0011), the Handoff keys go with the TUI, and PDF builds and ad fetches are
-> Go, with no Python.
+> Historical specification for the retired terminal app. See the [README](../README.md), [Workspace schema](../SCHEMA.md), and [MCP contract](mcp.md) for current behaviour.
 
 A terminal job tracker. The Owner moves Applications between Statuses, reads them, and gets
 their documents. A harness agent, following the Rolecall plugin's skills, does the AI work

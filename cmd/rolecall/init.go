@@ -94,7 +94,7 @@ func initCommand(args []string, out, errOut io.Writer) error {
 		if keep {
 			dir = " --dir " + process.QuoteShellArgument(root)
 		}
-		writeInitDone(out, root, before.Harness, dir)
+		writeInitDone(out, root, dir)
 	}
 	switch {
 	case keep:
@@ -113,10 +113,9 @@ func isWorkspace(root string) bool {
 }
 
 // writeInitDone is what init prints once the Workspace exists: the next steps first, as
-// a short list, then the privacy note. The Harness half of that note shows only once a
-// Harness is set. dir is " --dir PATH" when the new Workspace is not the default, and ""
+// a short list, then the privacy note. dir is " --dir PATH" when the new Workspace is not the default, and ""
 // when it is, so the commands below open the right one.
-func writeInitDone(out io.Writer, root, harness, dir string) {
+func writeInitDone(out io.Writer, root, dir string) {
 	lines := []string{
 		"Created your Workspace at " + root,
 		"",
@@ -127,9 +126,6 @@ func writeInitDone(out io.Writer, root, harness, dir string) {
 		"  No AI client? Fill in profile/master-profile.md by hand: " + doctor.WithoutHarnessURL,
 		"",
 		"Keep this Workspace private: it holds your personal data.",
-	}
-	if harness != "" {
-		lines = append(lines, "Your Harness sends the Profile, resume and job text you give it to its AI service.")
 	}
 	for _, l := range lines {
 		_, _ = fmt.Fprintln(out, l)

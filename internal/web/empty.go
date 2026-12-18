@@ -185,10 +185,7 @@ func (a *app) checkSetup() *setupSummary {
 	checks := append(report.Checks, doctor.CheckMCP(a.setup.Workspace))
 	summary := &setupSummary{Connect: mcpConnect, Docs: doctor.MCPDocsURL}
 	for _, check := range checks {
-		// The desktop app starts no Harness: the AI client starts Rolecall over MCP, which
-		// the MCP check covers. A Harness command that is not set or not found is no
-		// problem here.
-		if check.Found || check.Name == doctor.HarnessCheckLabel {
+		if check.Found {
 			continue
 		}
 		line := check.Name

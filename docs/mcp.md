@@ -18,8 +18,7 @@ claude mcp add rolecall -- rolecall mcp
 ```
 
 The server serves one Workspace per process. Every call re-reads the files it needs, so the
-Desktop app, the TUI (until it is dropped, ADR-0013) and the Owner's Editor can change the
-Workspace while it runs. All it remembers between calls is which text it wrote itself (Replaced text, below).
+Desktop app and the Owner's Editor can change the Workspace while it runs. All it remembers between calls is which text it wrote itself (Replaced text, below).
 
 It runs until the client closes its stdin. SIGTERM, Ctrl+C or a closed terminal stops it too:
 the calls under way are cancelled and their temporary files removed, and it exits 0.
@@ -67,7 +66,7 @@ the `claude mcp add` line.
   Workspace's own path may be one.
 - **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
 - **Parallel calls.** Tools that change a file take turns, and each holds the Workspace lock
-  (SCHEMA.md) from its first read to its last write, so another server, the app, the TUI or
+  (SCHEMA.md) from its first read to its last write, so another server, the app or
   `rolecall move` cannot come in between: one ad captured through two servers is saved once. A
   call waits at most 10 seconds for other programs and is then `refused`, with nothing written. No
   call holds the lock while it fetches, or while pandoc or typst runs. A build takes its turn to read its inputs and
@@ -94,7 +93,7 @@ the `claude mcp add` line.
 | `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
 
 **`follow_up`.** Where an Applied or Interviewing Application stands against the follow-up
-period (SCHEMA.md, Follow-up due), worked out on each call by the rules of the TUI's `⚑`
+period (SCHEMA.md, Follow-up due), worked out on each call by the shared follow-up rules
 (`internal/schedule`) with the Owner's `follow_up_days` from `config.toml`. Other
 Applications, and malformed ones, have none.
 
@@ -108,7 +107,7 @@ Applications, and malformed ones, have none.
 
 `follow_up_due: true` lists only those with `due` true, so not one that is held. The server
 reads `config.toml` again on each call, and keeps the value it had while the file does not
-parse, as the TUI does.
+parse.
 
 ### Search (find-jobs, capture-job)
 

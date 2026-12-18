@@ -12,8 +12,6 @@ Help** page is authoritative; for the Owner's own paths, `rolecall doctor` is.
   Sources. The skills call these tools. The app never starts the client, and has no Build button.
 - Both lock the Workspace while they write, so they can run together. The Python scripts do not
   (see Scripts below).
-- The terminal app (`rolecall` with no command) remains until the Owner signs off desktop parity,
-  then it is dropped. Its keys, its Handoff and its `harness` setting are not covered here; point
   the Owner to `rolecall serve`, and to the app's own `?` help if they still use it.
 - A build from source has `serve` and `mcp`. The install script and `go install` give v0.7.4, which
   has neither: if `rolecall mcp --help` fails, that is why (README.md, Installation).
@@ -137,8 +135,7 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
 - the desktop app edits `theme`, `text_size`, `compact_rows`, `follow_up_days` and `editor`
   (Appearance, Tracking and This machine), and shows `workspace` without an edit button;
 - `plugin` names the Plugin folder when the executable is not beside it;
-- `harness`, `downloads`, `ascii` and `inherit_terminal` belong to the terminal app: the desktop
-  app and the MCP server ignore them.
+
 
 A terminal Editor such as `vi` cannot open from a browser; the Editor row says so. A GUI Editor
 needs a wait flag, such as `code --wait`.

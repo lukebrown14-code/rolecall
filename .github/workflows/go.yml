@@ -34,12 +34,6 @@ jobs:
       - name: Test under a hostile environment
         run: go test ./...
         env:
-          NO_COLOR: "1"
-          COLORFGBG: "15;0"
-          ROLECALL_THEME: light
-          ROLECALL_PLAIN: "1"
-          ROLECALL_ASCII: "1"
-          TERM: linux
           LANG: C
           EDITOR: nano
           VISUAL: code

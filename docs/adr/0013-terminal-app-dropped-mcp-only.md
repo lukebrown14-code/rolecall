@@ -6,6 +6,8 @@ supersedes: 0010 (the Lite TUI, the "no lock" consequence, the screens that stay
 
 ADR-0010 kept a Lite TUI beside the Desktop app, and ADR-0011 gave the Owner an `h` key and a button to open the Harness. The Owner has decided against both. The Desktop app (`rolecall serve`, ADR-0012) is the one front end, and the MCP server (`rolecall mcp`, ADR-0011) is the one way an AI client works with a Workspace. We chose one front end over two because every screen built twice is a screen kept in line twice, and we chose MCP only over a Harness handoff because a handoff starts an agent Rolecall does not control, while a tool call is typed, checked and logged by the core.
 
+> The terminal app was subsequently removed. Running `rolecall` opens the Desktop app. The decisions below record the original rollout plan.
+
 ## Decisions
 
 - **The terminal app is dropped after the Owner signs off desktop parity (Y4).** Until then the full TUI stays and `rolecall` opens it. There is no Lite TUI to build, no `h` key and no `terminal` setting. The terminal-only parts (glyph and colour modes, key legends, mouse mode) do not come across.

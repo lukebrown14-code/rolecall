@@ -115,11 +115,6 @@ func TestInitOutputListsNextStepsAndShowsHarnessNoteOnlyWithAHarness(t *testing.
 		t.Errorf("Harness privacy note shown without a Harness:\n%s", got)
 	}
 
-	var withHarness bytes.Buffer
-	writeInitDone(&withHarness, "/ws", "claude", "")
-	if !strings.Contains(withHarness.String(), "AI service") {
-		t.Errorf("with a Harness, want the privacy note:\n%s", withHarness.String())
-	}
 	for _, banned := range []string{"5 Profile screen", "Connect a Harness"} {
 		if strings.Contains(got, banned) {
 			t.Errorf("output names the terminal app's %q:\n%s", banned, got)

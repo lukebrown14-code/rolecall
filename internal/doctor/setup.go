@@ -14,7 +14,6 @@ import (
 type Setup struct {
 	Workspace string
 	Plugin    string
-	Harness   string
 	Editor    string // configured editor; empty falls back to $VISUAL, $EDITOR, vi
 	// EditorIsFallback is true when no Editor is chosen anywhere (config, $VISUAL, $EDITOR)
 	// and rolecall would open vi.
@@ -33,12 +32,6 @@ const (
 	TemplateDocsURL   = docsBase + "#make-your-documents-yours"
 	WithoutHarnessURL = docsBase + "#use-rolecall-without-a-harness"
 )
-
-// harnessDocs names the Harness setup guide, for the hints that follow a missing Harness.
-const harnessDocs = HarnessDocsURL
-
-// harnessExample is a working harness value the hint can show.
-const harnessExample = `harness = "claude \"/{skill} {dir}\""`
 
 // The tools doctor checks, by the command it looks for on PATH.
 const (
@@ -107,12 +100,8 @@ var templateFonts = []string{
 }
 
 const (
-	pluginPathLabel   = "Plugin path"
-	harnessCheckLabel = "Harness command"
-	// HarnessCheckLabel names the Harness check, for a front end that cannot use a Harness
-	// command and so leaves it out.
-	HarnessCheckLabel = harnessCheckLabel
-	editorCheckLabel  = "Editor"
+	pluginPathLabel  = "Plugin path"
+	editorCheckLabel = "Editor"
 )
 
 // CheckSetup inspects configured paths and PATH without launching processes.
@@ -165,20 +154,6 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 			report.Checks = append(report.Checks, CheckResult{Name: "Template fonts", Detail: strings.Join(missingFonts, ", "), Hint: "Reinstall the rolecall Plugin with its templates/fonts files"})
 		} else {
 			report.Checks = append(report.Checks, CheckResult{Name: "Template fonts", Found: true, Detail: fontsDir})
-		}
-	}
-
-	harness := strings.Fields(setup.Harness)
-	if len(harness) == 0 {
-		report.Checks = append(report.Checks, CheckResult{Name: harnessCheckLabel,
-			Hint: "the Harness is the AI coding agent that runs the Plugin's skills; set it in " + configPath + ", e.g. " + harnessExample + "; see " + harnessDocs})
-	} else {
-		command := strings.Trim(harness[0], "\"'")
-		path, err := lookup(command)
-		if err != nil || path == "" {
-			report.Checks = append(report.Checks, CheckResult{Name: harnessCheckLabel, Detail: command, Hint: "Install the Harness or put its command on PATH; see " + harnessDocs})
-		} else {
-			report.Checks = append(report.Checks, CheckResult{Name: harnessCheckLabel, Found: true, Detail: path})
 		}
 	}
 

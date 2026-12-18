@@ -54,7 +54,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		}}),
 		// What the first-run summary checks, when the Workspace holds no Applications.
 		web.WithSetup(doctor.Setup{
-			Workspace: workspace.Root(), Plugin: cfg.Plugin, Harness: cfg.Harness,
+			Workspace: workspace.Root(), Plugin: cfg.Plugin,
 			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
 			ConfigPath: config.Path(home),
 		}, nil))

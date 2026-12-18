@@ -16,11 +16,11 @@ func TestCheckSetupReportsMissingDependenciesAndTemplate(t *testing.T) {
 	}
 	lookup := func(name string) (string, error) { return "", errors.New("not found") }
 
-	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin, Harness: "claude \"/{skill} {dir}\"", GOOS: "darwin"}, lookup)
+	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin, GOOS: "darwin"}, lookup)
 	joined := strings.Join(report.Warnings, "\n")
 	for _, want := range []string{
 		"typst", "brew install typst", "pandoc", "brew install pandoc", "Python 3", "brew install python",
-		"Plugin", "Harness command", "HankenGrotesk-400-normal.ttf",
+		"Plugin", "HankenGrotesk-400-normal.ttf",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
@@ -47,7 +47,7 @@ func TestCheckSetupGivesLinuxInstallHints(t *testing.T) {
 }
 
 // Without a Plugin, the one Plugin warning says it all: no font list repeating it. The
-// hints name the real config path and show a harness example.
+// hints name the real config path and identify the missing Plugin.
 func TestCheckSetupWithoutPluginWarnsOnceAndNamesConfigPath(t *testing.T) {
 	lookup := func(name string) (string, error) { return "/stub/" + name, nil }
 	cfg := "/xdg/rolecall/config.toml"
@@ -56,10 +56,10 @@ func TestCheckSetupWithoutPluginWarnsOnceAndNamesConfigPath(t *testing.T) {
 	if strings.Contains(joined, "fonts") {
 		t.Errorf("fonts reported without a Plugin:\n%s", joined)
 	}
-	if len(report.Warnings) != 2 {
-		t.Errorf("want the Plugin and Harness warnings only, got:\n%s", joined)
+	if len(report.Warnings) != 1 {
+		t.Errorf("want only the Plugin warning, got:\n%s", joined)
 	}
-	for _, want := range []string{"Set plugin in " + cfg, "set it in " + cfg, harnessExample, "docs/harnesses.md"} {
+	for _, want := range []string{"Set plugin in " + cfg} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}
@@ -82,23 +82,12 @@ func TestCheckSetupFindsWorkspaceTemplateAndDependencies(t *testing.T) {
 	}
 	lookup := func(name string) (string, error) { return "/stub/" + name, nil }
 
-	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin, Harness: "claude \"/{skill} {dir}\""}, lookup)
+	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin}, lookup)
 	if len(report.Warnings) != 0 {
 		t.Errorf("warnings = %v, want none", report.Warnings)
 	}
 	if report.Template != "Workspace override (brand.typ)" {
 		t.Errorf("Template = %q, want Workspace override", report.Template)
-	}
-}
-
-func TestCheckSetupEmptyHarnessIsWarning(t *testing.T) {
-	workspace := t.TempDir()
-	plugin := t.TempDir()
-	lookup := func(name string) (string, error) { return "/stub/" + name, nil }
-
-	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin}, lookup)
-	if !strings.Contains(strings.Join(report.Warnings, "\n"), "harness") {
-		t.Fatalf("warnings = %v, want harness hint", report.Warnings)
 	}
 }
 
@@ -115,7 +104,7 @@ func editorWarnings(t *testing.T, editor string, found map[string]bool) []string
 		all[k] = v
 	}
 	plugin := t.TempDir()
-	report := CheckSetup(Setup{Workspace: t.TempDir(), Plugin: plugin, Harness: "claude", Editor: editor}, func(n string) (string, error) {
+	report := CheckSetup(Setup{Workspace: t.TempDir(), Plugin: plugin, Editor: editor}, func(n string) (string, error) {
 		if all[n] {
 			return "/stub/" + n, nil
 		}

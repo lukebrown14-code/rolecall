@@ -29,9 +29,6 @@ _Avoid_: category, stream, career path
 Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX, served first as `rolecall serve` on 127.0.0.1 and opened in the browser, with a native window later via Wails. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and no Harness controls (ADR-0010, ADR-0012, ADR-0013).
 _Avoid_: dashboard, web app (for this)
 
-**TUI**:
-The terminal app that `rolecall` opens. It stays fully featured until the Owner signs off desktop parity, and is then dropped (ADR-0013).
-
 ### Screens
 
 The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Pipeline and Search all, with Stats, Profile and Settings under More.
@@ -62,7 +59,7 @@ Rejected plus Withdrawn: a sent Application that ended. The Pipeline screen's Cl
 _Avoid_: ended, over (for these)
 
 **Active**:
-Every readable Application that is not Closed, Dismissed or Filtered. The tab bar's readiness share counts active Applications only.
+Every readable Application that is not Closed, Dismissed or Filtered. The readiness share counts active Applications only.
 
 **Ever reached / currently at**:
 How a count reads a Status. The Stats funnel counts the Applications that ever reached a Status ("Ever reached each Status"); a tab or view counts the Applications at it now. So a funnel rung is never below its tab.
@@ -183,7 +180,7 @@ A resume written from the Profile for no Application: the Owner's everyday one (
 _Avoid_: general resume, master resume (as names for the file)
 
 **Document**:
-The Resume or the Cover letter of one Application, always called by that name. Each is Written, then Built: the Resume and, unless the Application is Resume only, the Cover letter, so four steps or two. The DOCS meter, the Docs tab and Draft rows all count that one set ("○ 2/4 ready"). Its file name (resume.md) shows only where it is opened, muted.
+The Resume or the Cover letter of one Application, always called by that name. Each is Written, then Built: the Resume and, unless the Application is Resume only, the Cover letter, so four steps or two. Document progress counts that one set ("○ 2/4 ready"). Its file name (resume.md) shows only where it is opened, muted.
 _Avoid_: letter, cover, present, absent, empty (as a Document's state) (for these)
 
 **Input**:
@@ -234,8 +231,6 @@ _Avoid_: provider (for the harness), AI connection
 `rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is the only way an AI client calls Rolecall (ADR 0013), replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/mcp.md` (ADR 0011).
 _Avoid_: API, plugin host (for this)
 
-**Handoff**:
-The Owner passing one Application to the Harness from the TUI to run a Plugin skill. It exists only in the TUI and goes when the TUI is dropped: the Desktop app has none, and an AI client calls the MCP server instead (ADR 0013).
 _Avoid_: AI action, job (for this), task
 
 **Plugin**:

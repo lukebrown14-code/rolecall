@@ -4,8 +4,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	appearance "github.com/lukebrown14-code/rolecall/internal/ui/theme"
 )
 
 // The Desktop app's Help page (W14): the Settings frame's own page, reached from its
@@ -53,21 +51,6 @@ func TestHelpContentComesFromTheServerTable(t *testing.T) {
 		"Harness", "✓", "○", "—", "⚠"} {
 		if strings.Contains(body, literal) {
 			t.Errorf("help.html hardcodes %q; the words and glyphs come from help.go", literal)
-		}
-	}
-}
-
-// Each glyph keeps the one meaning the glyph table gives it (internal/ui/theme/glyphs.go),
-// so the page cannot explain a mark differently from the frame that draws it.
-func TestHelpGlyphsKeepTheGlyphTablesMeanings(t *testing.T) {
-	s := settingsStart(t)
-	page := s.get("/settings/help")
-	for _, g := range appearance.Legend() {
-		if !strings.Contains(page, `<dt class="help-mark">`+g.Mark+"</dt>") {
-			continue // a mark the Desktop app does not draw
-		}
-		if !strings.Contains(page, "<dd>"+g.Meaning+"</dd>") {
-			t.Errorf("the page draws %q with a meaning the glyph table does not give it (%q)", g.Mark, g.Meaning)
 		}
 	}
 }
