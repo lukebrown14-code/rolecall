@@ -264,7 +264,7 @@ func (a *app) listTemplates() *template.Template {
 	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
 		"templates/detail.html", "templates/empty.html", "templates/add.html",
 		"templates/move-dialog.html", "templates/edit.html", "templates/external.html",
-		"templates/bulk.html")
+		"templates/bulk.html", "templates/application-events.html")
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.
@@ -272,6 +272,7 @@ func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
 	t := a.listTemplates()
 	a.detailRoutes(r, t)
+	r.post(applicationEventsPath, a.saveApplicationEvent(t))
 	a.moveRoutes(r, t)
 	a.editRoutes(r, t)
 	a.bulkRoutes(r, t)

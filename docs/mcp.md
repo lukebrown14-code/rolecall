@@ -260,6 +260,23 @@ Imported Applications have empty JDs and date-only Status entries marked approxi
 sent row with a date applied starts with Applied on that date. Otherwise the Status uses the
 import date. A historical Applied entry does not create a sent packet.
 
+### Interviews and assessments
+
+On a SQLite Workspace, `list_application_events` takes the Application `id` and
+returns each event's current revision and earlier revisions, newest first. Each round
+or assessment has its own `event_id`.
+
+Call `save_application_event` with the Application `id` and an `event` containing
+`kind` (`interview`, `assessment` or `other`) and `title`. Optional fields are
+`at`, `place`, `contacts` (one per line), `notes`, `deadline`, `outcome` and
+`next_step`. Use the Owner's local date (`YYYY-MM-DD`) or date and time
+(`YYYY-MM-DDTHH:MM`) for `at` and `deadline`.
+
+To edit or reschedule, include the `event_id`, its current `revision` and the
+complete event details. A stale revision returns `refused`. A successful edit adds
+a revision, and the tool returns the saved details. Application Status is managed
+through the existing move tools.
+
 ### Rank
 
 | Tool | Input | Output | Notes |

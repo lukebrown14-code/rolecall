@@ -42,7 +42,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema
+` + applicationHistorySchema + applicationEventSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -179,7 +179,7 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 	return nil
 }
 
-// OpenApplications only opens a previously committed migration.
+// OpenApplications opens a previously committed migration and ensures the event tables.
 func OpenApplications(root string) (*Store, func() error, error) {
 	s, err := Open(root)
 	if err != nil {
@@ -191,6 +191,10 @@ func OpenApplications(root string) (*Store, func() error, error) {
 	}
 	s.applications = db
 	if err = checkApplicationTables(db); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if err := s.ensureApplicationEventSchema(); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}

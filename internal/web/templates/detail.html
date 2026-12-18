@@ -37,6 +37,7 @@
 {{- template "tabs" .Tabs}}
 {{- if eq .Tabs.Current "overview"}}{{template "record-overview" .}}
 {{- else if eq .Tabs.Current "activity"}}{{template "record-history" .History}}
+{{- else if eq .Tabs.Current "interviews"}}{{template "application-events" .Events}}
 {{- else}}
 {{- if eq .Tabs.Current "fit"}}<h2 class="fit-heading">{{.FitHead}}</h2>{{end}}
 {{- if eq .Tabs.Current "notes"}}

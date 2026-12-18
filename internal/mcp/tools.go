@@ -22,6 +22,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
+	tools = append(tools, applicationEventTools(s, w)...)
 	if s.HasProfileHistory() {
 		tools = append(tools, writeTool(w, "capture_evidence", "Add one sourced professional fact explicitly stated or confirmed by the Owner. Ask about ambiguous or contradictory claims first. Never use generated prose, ad requirements, preferences or private advice.", Additive, (*writer).captureEvidence))
 	}
