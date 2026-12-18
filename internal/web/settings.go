@@ -17,7 +17,7 @@ import (
 
 // settingsGroups are the directory, in the design's order.
 var settingsGroups = []string{groupAppearance, groupSearch, groupRules, groupSources,
-	groupDocuments, groupTracking, groupMachine}
+	groupDocuments, groupTracking, groupMachine, groupExport}
 
 // The group names, as the design's directory reads them.
 const (
@@ -28,13 +28,15 @@ const (
 	groupDocuments  = "Documents"
 	groupTracking   = "Tracking"
 	groupMachine    = "This machine"
+	groupExport     = "Export"
 )
 
 // settingsPage is what the Settings frame draws.
 type settingsPage struct {
-	Group  string
-	Groups []settingsGroup
-	Rows   []settingRow
+	Group     string
+	ExportURL string
+	Groups    []settingsGroup
+	Rows      []settingRow
 	// Empty says what a group with nothing in it holds and how to add the first, or "".
 	Empty string
 	// Add is the "+ add" button under the rows, or nil.
@@ -147,12 +149,16 @@ func (a *app) settingsPageHandler(t *template.Template) http.HandlerFunc {
 // buildSettings reads workspace.json and builds the page for one group. A group the
 // directory does not name falls back to the first.
 func (a *app) buildSettings(group string) (*settingsPage, error) {
+	page := &settingsPage{Group: settingsGroupNamed(group), Groups: a.directory(settingsGroupNamed(group)), Workspace: a.workspace.Root()}
+	page.Rail = settingsRailFor(page.Group)
+	if page.Group == groupExport {
+		page.ExportURL = a.path(portableExportPath)
+		return page, nil
+	}
 	ws, _, err := a.workspace.SettingsRevision()
 	if err != nil {
 		return nil, err
 	}
-	page := &settingsPage{Group: settingsGroupNamed(group), Groups: a.directory(settingsGroupNamed(group)), Workspace: a.workspace.Root()}
-	page.Rail = settingsRailFor(page.Group)
 	if ws.Err != nil {
 		page.Error = &errorState{
 			Heading: "Settings could not reload",
@@ -214,6 +220,8 @@ func settingsRailFor(group string) settingsRail {
 		return settingsRail{File: settingsFileName, Note: "The limits the Build checks a cover letter and Key Skills against."}
 	case groupTracking:
 		return settingsRail{File: settingsFileName, Note: "A Track groups related roles. A Track in use cannot be removed."}
+	case groupExport:
+		return settingsRail{File: "Portable export", Note: "Use a full Workspace backup to restore Rolecall and its version history."}
 	case groupAppearance:
 		return settingsRail{File: configFileName, Note: "Choose how every page draws, for this computer only."}
 	default:
