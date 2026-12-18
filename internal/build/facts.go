@@ -35,7 +35,7 @@ func (g Gates) FactErrors(text string, letter bool) []string {
 // factErrors is every reason the text breaks the fact rules.
 func (g Gates) factErrors(text string, letter bool) []string {
 	profile := universalNewlines(g.Profile.Master)
-	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects), letter)
+	errs := numberErrors(text, profile+"\n"+universalNewlines(g.Profile.Projects)+"\n"+universalNewlines(g.Profile.Evidence), letter)
 	for _, term := range notAvailableTerms(profile) {
 		haystack, starts := findTerm(text, term)
 		disclaimedTo := 0 // the end of the last sentence judged, so each is read once
