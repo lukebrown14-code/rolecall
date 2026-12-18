@@ -108,7 +108,7 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			if err = s.fs().Rename(dir, filepath.Join(folder, sentDir)); err != nil {
 				return out, err
 			}
-			if _, err = s.AppendStatus(folder, StatusApplied, at); err != nil {
+			if _, err = s.changeWithSubmission(folder, in.Attempt, func(lines []string) ([]string, error) { return appendEntry(lines, StatusApplied, at), nil }); err != nil {
 				_ = s.fs().Rename(filepath.Join(folder, sentDir), dir)
 				return out, err
 			}

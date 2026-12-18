@@ -199,6 +199,9 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	id := a.id(r.Folder)
 	d := &detailView{Facts: adLine(r, ws), Ad: a.dialogHref("/record/ad", id), To: map[string]string{},
 		AddNote: a.dialogHref("/record/note", id), People: peopleOf(r), Handoff: a.dialogHref(handoffPath, id)}
+	if r.SubmissionState == "verify" {
+		d.Facts = "Check the submission with your Harness before applying again. " + d.Facts
+	}
 	if day := timingOf(r, env).Day; day != "" {
 		d.Agenda = a.dialogHref("/record/agenda", id, "day", day)
 	}

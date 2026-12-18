@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const browserPDF = "%PDF-1.7\nSynthetic resume\n%%EOF"
@@ -92,5 +93,54 @@ func TestBrowserSubmission(t *testing.T) {
 	data, err = os.ReadFile(filepath.Join(folder, "sent/manifest.yml"))
 	if err != nil || !strings.Contains(string(data), "SIM-42") || strings.Contains(string(data), "extra.pdf") {
 		t.Fatal("wrong manifest", err)
+	}
+}
+
+func TestBrowserSubmissionTimeout(t *testing.T) {
+	s, folder := browserWorkspace(t)
+	packet, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approve := store.SubmissionRequest{Attempt: packet.Attempt, Action: "approve", Approved: true}
+	if _, err = s.BrowserSubmission(folder, approve); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.OpenWorkspace(s.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	session := connect(t, mcp.Tools(reopened, defaultDays))
+	got := callTool(t, session, "get_application", map[string]any{"id": "SWE/fern"}).StructuredContent.(map[string]any)
+	if got["submission_state"] != "verify" {
+		t.Error("timeout not flagged")
+	}
+	if _, err = reopened.Move(folder, store.StatusApplied, time.Now()); err == nil {
+		t.Fatal("manual move bypassed reconciliation")
+	}
+	if _, err = reopened.BrowserSubmission(folder, approve); err == nil {
+		t.Fatal("duplicate approval")
+	}
+	reconcile := store.SubmissionRequest{Action: "not_received", Attempt: packet.Attempt}
+	if _, err = reopened.BrowserSubmission(folder, reconcile); err == nil {
+		t.Fatal("unverified retry")
+	}
+	reconcile.Confirmed = true
+	if _, err = reopened.BrowserSubmission(folder, reconcile); err != nil {
+		t.Fatal(err)
+	}
+	next, err := reopened.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
+	if err != nil || next.Attempt == packet.Attempt {
+		t.Fatal("expected fresh attempt", err)
+	}
+	if _, err = reopened.BrowserSubmission(folder, approve); err == nil {
+		t.Fatal("replayed approval")
+	}
+	if _, err = reopened.BrowserSubmission(folder, store.SubmissionRequest{Action: "cancel", Attempt: next.Attempt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = reopened.Move(folder, store.StatusApplied, time.Now()); err != nil {
+		t.Fatal("manual submission failed", err)
 	}
 }

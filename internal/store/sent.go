@@ -115,6 +115,15 @@ func (s *Store) recordSent(folder string, at time.Time, applicationID string) (b
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
 	}
+	if s.applications != nil {
+		r, err := s.applicationRow(folder)
+		if err != nil {
+			return false, err
+		}
+		if r.app.SubmissionState != "" {
+			return false, ErrSubmission
+		}
+	}
 	sent := filepath.Join(folder, "sent")
 	if exists, err := lexists(sent); err != nil || exists {
 		return false, err

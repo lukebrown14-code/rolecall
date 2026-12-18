@@ -12,6 +12,7 @@ import (
 )
 
 type Application struct {
+	SubmissionState                    string `json:"-"`
 	currentResumePDF, currentLetterPDF string
 	// Revision is the opaque version read with the record.
 	Revision                              string `json:"-"`

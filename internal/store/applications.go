@@ -295,14 +295,16 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	}
 	var assessment RoleAssessment
 	var ownerInterest Rating
+	var submission string
 	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
-		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest)
+		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest, &submission)
 	err := tx.QueryRow("SELECT a.id,a.revision,t.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
 		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
 		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
-		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,'')
+		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,''),COALESCE(bs.state,'')
 		FROM applications a JOIN tracks t ON t.id=a.track_id
-		LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
+		LEFT JOIN browser_submissions bs ON bs.application_id=a.id
+ LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
@@ -331,6 +333,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	r.app.SubmissionState = submission
 	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed
 }
@@ -499,6 +502,10 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 }
 
 func (s *Store) changeApplication(folder string, change func([]string) ([]string, error)) (bool, error) {
+	return s.changeWithSubmission(folder, "", change)
+}
+
+func (s *Store) changeWithSubmission(folder, attempt string, change func([]string) ([]string, error)) (bool, error) {
 	r, err := s.applicationRow(folder)
 	if err != nil {
 		return false, err
@@ -510,6 +517,9 @@ func (s *Store) changeApplication(folder string, change func([]string) ([]string
 	a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
 	if a.Malformed != nil {
 		return false, a.Malformed
+	}
+	if a.Status != r.app.Status && r.app.SubmissionState != "" && attempt == "" {
+		return false, ErrSubmission
 	}
 	if len(a.StatusLog) < len(r.app.StatusLog) || !slices.Equal(a.StatusLog[:len(r.app.StatusLog)], r.app.StatusLog) {
 		return false, errors.New("cannot rewrite Status history")
@@ -538,8 +548,14 @@ func (s *Store) changeApplication(folder string, change func([]string) ([]string
 		return false, err
 	}
 	if a.Status == StatusApplied && r.app.Status != StatusApplied {
-		if _, err = tx.Exec("DELETE FROM browser_submissions WHERE application_id=?", r.id); err != nil {
-			return false, err
+		if attempt != "" {
+			res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND state='verify'", r.id, attempt)
+			if err != nil {
+				return false, err
+			}
+			if n, err := res.RowsAffected(); err != nil || n != 1 {
+				return false, ErrSubmission
+			}
 		}
 		var indexed bool
 		prefix := s.relativePath(filepath.Join(folder, sentDir)) + "/"
