@@ -115,4 +115,23 @@ func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 	response := desktop.post("/record/interviews", form("fern", "kind", "interview", "title", "Phone screen",
 		"date", "2026-12-24", "time", "09:30", "notes", "Prepare examples"))
 	says(t, response, "Event saved.", "Phone screen", "Prepare examples")
+
+	// Reopen an events-only workspace and verify the assessment upgrade preserves events.
+	db, err = sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("DROP TABLE application_assessments")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded := migratedStore(t, root)
+	if err := upgraded.SetOwnerInterest(filepath.Join(root, "SWE", "fern"), "High", ""); err != nil {
+		t.Fatal(err)
+	}
+	reopened := signedInMover(t, startWithStore(t, upgraded), root)
+	says(t, reopened.get("/leads?app=SWE%2Ffern&tab=interviews"), "Phone screen", "Prepare examples")
 }

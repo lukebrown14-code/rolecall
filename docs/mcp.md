@@ -284,6 +284,17 @@ through the existing move tools.
 | `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | `previous` | `destructiveHint`; writes `fit` and `fit.md` together: if a write fails, `fit` is never left beside other reasoning. Refuses an empty `jd.md` |
 | `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit`, `jd_completeness` through `update_jd` |
 
+For migrated Workspaces, `set_role_assessment` saves the Agent's `fit_level`,
+`fit_evidence`, `transferable_skills`, `gaps`, `uncertainty`,
+`predicted_interest` and `interest_reasoning`. The Application must have a
+job ad. `get_application` returns these fields plus `owner_interest` and
+`effective_interest`. Missing ratings are reported as `Unassessed`. The Owner
+can set or clear their rating on the Desktop Fit tab.
+
+Legacy `meta.fit`, the `list_applications` Fit filter, `set_fit` and
+`read_application_file` with `file: "fit"` keep their existing contracts.
+Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
+
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 

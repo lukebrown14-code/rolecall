@@ -24,28 +24,6 @@ CREATE TABLE IF NOT EXISTS application_event_revisions (
 ) STRICT;
 `
 
-// ensureApplicationEventSchema upgrades previously migrated Application stores.
-func (s *Store) ensureApplicationEventSchema() error {
-	var ready bool
-	err := s.applications.QueryRow(`SELECT
- EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')`).Scan(&ready)
-	if err != nil || ready {
-		return err
-	}
-	return s.exclusively(func(s *Store) error {
-		tx, err := s.applications.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.Exec(applicationEventSchema); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
-}
-
 var (
 	ErrArchivedApplicationEvent     = errors.New("events in the archive are read-only")
 	ErrApplicationEventsUnavailable = errors.New("Application events require a SQLite Workspace")

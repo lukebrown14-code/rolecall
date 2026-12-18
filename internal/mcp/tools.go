@@ -23,6 +23,11 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
 	tools = append(tools, applicationEventTools(s, w)...)
+	if s.SupportsAssessments() {
+		tools = append(tools, writeTool(w, "set_role_assessment",
+			"Save evidence-based Fit and independently predicted Interest for a role with a saved job ad. Owner Interest and legacy Fit are preserved.",
+			Destructive, (*writer).setAssessment))
+	}
 	if s.HasProfileHistory() {
 		tools = append(tools, writeTool(w, "capture_evidence", "Add one sourced professional fact explicitly stated or confirmed by the Owner. Ask about ambiguous or contradictory claims first. Never use generated prose, ad requirements, preferences or private advice.", Additive, (*writer).captureEvidence))
 	}

@@ -42,7 +42,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema
+` + applicationHistorySchema + applicationEventSchema + assessmentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -179,7 +179,7 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 	return nil
 }
 
-// OpenApplications opens a previously committed migration and ensures the event tables.
+// OpenApplications opens a previously committed migration and upgrades event and assessment tables.
 func OpenApplications(root string) (*Store, func() error, error) {
 	s, err := Open(root)
 	if err != nil {
@@ -194,11 +194,38 @@ func OpenApplications(root string) (*Store, func() error, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	if err := s.ensureApplicationEventSchema(); err != nil {
+	if err := s.upgradeApplicationTables(); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if _, err = db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
 	return s, db.Close, nil
+}
+
+// upgradeApplicationTables upgrades previously migrated Application stores.
+func (s *Store) upgradeApplicationTables() error {
+	var ready bool
+	err := s.applications.QueryRow(`SELECT
+ EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')`).Scan(&ready)
+	if err != nil || ready {
+		return err
+	}
+	return s.exclusively(func(s *Store) error {
+		tx, err := s.applications.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec(applicationEventSchema + assessmentSchema); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
 
 func checkApplicationTables(db *sql.DB) error {
@@ -236,7 +263,16 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	for i := range values {
 		dst = append(dst, &values[i])
 	}
-	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+" FROM applications a JOIN tracks t ON t.id=a.track_id WHERE folder=?", s.relativePath(folder)).Scan(dst...)
+	var assessment RoleAssessment
+	var ownerInterest Rating
+	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
+		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest)
+	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
+		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
+		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
+		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,'')
+		FROM applications a JOIN tracks t ON t.id=a.track_id
+		LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
@@ -265,6 +301,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed
 }
 
