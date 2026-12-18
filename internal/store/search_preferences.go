@@ -57,6 +57,7 @@ type SearchPreferences struct {
 	SourceNames []string               `json:"source_names"`
 }
 
+// Each entry points to the optional typed value for a persisted category.
 func searchPreferenceCategories(values *SearchPreferenceValues) map[string]any {
 	return map[string]any{
 		PreferenceSalary: &values.Salary, PreferenceLocation: &values.Location,
@@ -108,8 +109,12 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 	}
 	empty := ""
 	arrangements := []string{}
+	remote := ws.Remote
+	if !slices.Contains([]string{RemoteInPlaces, RemoteAnywhere, RemoteNo}, remote) {
+		remote = RemoteInPlaces
+	}
 	result.Effective = SearchPreferenceValues{
-		Salary: &empty, Location: &SearchArea{Places: ws.Places, Remote: ws.Remote},
+		Salary: &empty, Location: &SearchArea{Places: ws.Places, Remote: remote},
 		Arrangement: &arrangements, Sources: &enabled, Search: &SearchCriteria{},
 	}
 	defaultOrigin := "global"
