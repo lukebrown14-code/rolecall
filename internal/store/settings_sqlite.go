@@ -79,7 +79,7 @@ func (s *Store) importSettings() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(settingsSchema + trackDiscoverySchema + trackPositioningSchema); err != nil {
+	if _, err = tx.Exec(settingsSchema + trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema); err != nil {
 		return err
 	}
 	if w.Raw != nil {
@@ -130,7 +130,7 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 		return nil, nil, err
 	}
 	// Older preview copies predate Track discovery state.
-	if _, err = s.settingsDB.Exec(trackDiscoverySchema + trackPositioningSchema); err != nil {
+	if _, err = s.settingsDB.Exec(trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema); err != nil {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}

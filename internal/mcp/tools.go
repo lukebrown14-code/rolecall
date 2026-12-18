@@ -44,6 +44,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, listingTools(w)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
+		tools = append(tools, searchPreferenceTools(s, w)...)
 	}
 	return tools
 }

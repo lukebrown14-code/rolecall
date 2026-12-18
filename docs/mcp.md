@@ -249,6 +249,24 @@ When an option did override a refusal, the new `meta.yml` also gets `filter_over
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
 
+#### Search preferences
+
+Available in a migrated Workspace. Omit `track` to read or edit global defaults.
+Each Track inherits categories it has never edited or has reset.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `get_search_preferences` | `track?` | Effective preferences, origin by category, available Source names and revision |
+| `save_search_preferences` | `track?`, `revision`, `confirmed`, `values?`, `reset?` | Saves selected categories and resets the listed Track categories to inheritance. Requires an explicit Owner request and `confirmed: true` |
+| `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
+
+`values` supports `salary` (text including currency and pay period), `location` (`places` and
+`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
+Supply the full replacement for each category you change. An omitted category keeps its
+previous value. An empty Sources list selects no Sources. The global location also updates
+the Workspace Search area. Global Sources start with the enabled registry entries.
+
 ### Import
 
 `import_applications` takes `rows` (1 to 100), each with `title`, `company`, a configured
