@@ -74,7 +74,7 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 		form.Selects = append(form.Selects, selectBox{ID: "remote", Name: "remote", Label: "Remote roles", Selected: effective.Location.Remote,
 			Options: []choice{{Value: store.RemoteInPlaces, Label: "In these places"}, {Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "Exclude remote roles"}}})
 	case store.PreferenceArrangement:
-		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "One per line: onsite, hybrid or remote", kindTextarea)
+		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "One per line: on-site, hybrid or remote", kindTextarea)
 	case store.PreferenceSources:
 		add("sources", "Sources", strings.Join(*effective.Sources, "\n"), "One name per line. Available: "+strings.Join(prefs.SourceNames, ", "), kindTextarea)
 	case store.PreferenceSearch:
@@ -89,9 +89,9 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 func (a *app) saveSearchPreferences(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		track, category := r.FormValue("track"), r.FormValue("category")
-		revision, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
+		revision := store.Revision(r.FormValue(hiddenRevision))
+		if revision == "" {
+			a.formError(w, t, nil, store.ErrWorkspaceChanged)
 			return
 		}
 		var patch store.SearchPreferenceValues

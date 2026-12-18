@@ -73,8 +73,8 @@
 {{- range .Selects}}{{template "select" .}}{{end}}
 </div>
 {{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-{{if .Reset}}<button type="submit" name="reset" value="true" formnovalidate>Reset to global defaults</button>{{end}}
 {{template "dialog-actions" .Actions}}
+{{if .Reset}}<button type="submit" name="reset" value="true" formnovalidate>Reset to global defaults</button>{{end}}
 </form>
 {{end}}
 

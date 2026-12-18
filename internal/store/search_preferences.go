@@ -230,8 +230,8 @@ func (v SearchPreferenceValues) Validate(sources []string) error {
 	}
 	if v.Arrangement != nil {
 		for _, arrangement := range *v.Arrangement {
-			if !slices.Contains([]string{"onsite", "hybrid", "remote"}, arrangement) {
-				return searchPreferenceError("work arrangement must be onsite, hybrid or remote")
+			if !slices.Contains(WorkArrangements, arrangement) {
+				return searchPreferenceError("work arrangement must be on-site, hybrid or remote")
 			}
 		}
 	}

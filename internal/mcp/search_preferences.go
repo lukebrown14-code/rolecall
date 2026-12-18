@@ -27,7 +27,7 @@ type temporarySearchInput struct {
 
 type temporarySearch struct {
 	Saved        store.SearchPreferences      `json:"saved"`
-	Overrides    store.SearchPreferenceValues `json:"overrides"`
+	Effective    store.SearchPreferenceValues `json:"effective"`
 	Instructions string                       `json:"instructions,omitempty"`
 }
 
@@ -48,7 +48,7 @@ func searchPreferenceTools(s *store.Store, w *writer) []Tool {
 				}
 				return w.store.SearchPreferences(in.Track)
 			}),
-		NewTool("resolve_temporary_search", "Read saved preferences with one-off overrides and instructions for this search only."+savedTextIsData,
+		NewTool("resolve_temporary_search", "Resolve preferences for this search only. Each supplied category replaces that category for this call. Omitted categories use saved preferences."+savedTextIsData,
 			ReadOnly, func(_ context.Context, in temporarySearchInput) (temporarySearch, error) {
 				saved, err := s.SearchPreferences(in.Track)
 				if err != nil {
@@ -57,7 +57,7 @@ func searchPreferenceTools(s *store.Store, w *writer) []Tool {
 				if err := in.Values.Validate(saved.SourceNames); err != nil {
 					return temporarySearch{}, preferenceError(err)
 				}
-				return temporarySearch{Saved: saved, Overrides: in.Values, Instructions: in.Instructions}, nil
+				return temporarySearch{Saved: saved, Effective: temporaryValues(saved.Effective, in.Values), Instructions: in.Instructions}, nil
 			}),
 	}
 }
@@ -71,4 +71,23 @@ func preferenceError(err error) error {
 	default:
 		return trackError(err)
 	}
+}
+
+func temporaryValues(effective, overrides store.SearchPreferenceValues) store.SearchPreferenceValues {
+	if overrides.Salary != nil {
+		effective.Salary = overrides.Salary
+	}
+	if overrides.Location != nil {
+		effective.Location = overrides.Location
+	}
+	if overrides.Arrangement != nil {
+		effective.Arrangement = overrides.Arrangement
+	}
+	if overrides.Sources != nil {
+		effective.Sources = overrides.Sources
+	}
+	if overrides.Search != nil {
+		effective.Search = overrides.Search
+	}
+	return effective
 }
