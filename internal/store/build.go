@@ -225,12 +225,13 @@ func (s *Store) publish(dir, name string, data []byte) (string, error) {
 	return path, nil
 }
 
-// AppendDraft records that an Application's Documents were built: a Lead becomes a
+// AppendDraft records that an Application's Documents were built: a Lead or Shortlisted Application becomes a
 // Draft. Any other Status is left alone, judged when the file is written, so a move made
 // while the Build ran stands. It reports whether it wrote.
 func (s *Store) AppendDraft(folder string, at time.Time) (bool, error) {
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
-		if readApplication(folder, []byte(strings.Join(lines, "\n")+"\n")).Status != StatusLead {
+		status := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n")).Status
+		if status != StatusLead && status != StatusShortlisted {
 			return lines, nil
 		}
 		index, end := statusLogSpan(lines)

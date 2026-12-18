@@ -304,7 +304,7 @@ func unreadableReason(err error) string {
 // a fact of the record. Lead, Draft and Dismissed are unsent.
 func sentStatus(status string) bool {
 	switch status {
-	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer,
+	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer, store.StatusAccepted,
 		store.StatusRejected, store.StatusWithdrawn:
 		return true
 	}

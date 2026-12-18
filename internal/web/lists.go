@@ -436,7 +436,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if spec == pipelineList && state.fields != (core.PipelineFields{}) {
 		apps = nil
 		for _, r := range all {
-			if state.fields.Matches(r) {
+			if state.fields.Matches(r, ws.payFX) {
 				apps = append(apps, r)
 			}
 		}
@@ -510,6 +510,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if chosen != nil {
 		data.Name = name(state.app, *chosen)
 		data.Pane = a.record(*chosen, env)
+		if spec == pipelineList {
+			data.Pane.Status = core.Stage(*chosen)
+		}
 		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state)
 	} else {
 		data.Pane = recordView{Empty: data.Empty}
@@ -660,7 +663,13 @@ func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBo
 		slices.Sort(values)
 		for _, v := range slices.Compact(values) {
 			if v != "" {
-				box.Options = append(box.Options, choice{Value: v, Label: label + " · " + v})
+				text := label + " · " + v
+				if label == "Salary" {
+					if _, err := strconv.Atoi(v); err == nil {
+						text = "A$" + v + "+ / year"
+					}
+				}
+				box.Options = append(box.Options, choice{Value: v, Label: text})
 			}
 		}
 		boxes = append(boxes, box)
@@ -668,7 +677,7 @@ func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBo
 	ratings := []string{"High", "Medium", "Low", "Unassessed"}
 	add("Fit", f.Fit, ratings)
 	add("Interest", f.Interest, ratings)
-	add("Salary", f.Salary, []string{"Known", "Unknown"})
+	add("Salary", f.Salary, []string{"Known", "Unknown", "75000", "100000", "125000", "150000", "175000", "200000"})
 	add("Arrangement", f.Arrangement, arrangements)
 	add("Deadline", f.Deadline, deadlines)
 	add("Source", f.Source, sources)

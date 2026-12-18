@@ -35,6 +35,14 @@ func SkipWhy(a store.Application, status string) string {
 		return "can’t be read"
 	case a.Status == status:
 		return "already " + status
+	}
+	return outcomeRefusal(a, status)
+}
+
+func outcomeRefusal(a store.Application, status string) string {
+	switch {
+	case CarriesCloseReason(status) && (a.Unsent() || a.Status == store.StatusDismissed) && !a.EverSent():
+		return "dismiss an unsent Application instead of closing it"
 	case status == store.StatusDismissed && !a.Unsent():
 		return "only Leads and Drafts can be dismissed"
 	}

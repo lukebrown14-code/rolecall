@@ -57,7 +57,7 @@ type listRow struct {
 }
 
 type listApplicationsInput struct {
-	Status string `json:"status,omitempty" jsonschema:"only Applications at this Status (Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed)"`
+	Status string `json:"status,omitempty" jsonschema:"only Applications at this Status (Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed)"`
 	Track  string `json:"track,omitempty" jsonschema:"only Applications on this Track"`
 	Fit    string `json:"fit,omitempty" jsonschema:"only Applications with this Fit (Strong, Good, Marginal, Poor)"`
 	Query  string `json:"query,omitempty" jsonschema:"only Applications whose title or company contains this text"`

@@ -69,7 +69,7 @@
 <label class="option">
 <span><input type="radio" id="move-to-{{.Status}}" name="to" value="{{.Status}}" required{{if .Checked}} checked{{end}} hx-get="{{.Href}}" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace"
 {{- end}}
-{{- define "move-option-end"}}>{{.Status}}</span>
+{{- define "move-option-end"}}>{{.Label}}</span>
 <span aria-hidden="true">→</span>
 </label>
 {{- end}}

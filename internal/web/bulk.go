@@ -124,7 +124,7 @@ func (a *app) bulkFormFor(sel bulkSelection, target, refusal string) bulkForm {
 	}
 	form := bulkForm{Target: chosen, Picks: sel.Picks, Seen: bulkSeen(sel.Picks), Actions: dialogActions{Commit: "Confirm move", Error: refusal}}
 	for _, t := range targets {
-		form.Targets = append(form.Targets, choice{Value: t, Label: t})
+		form.Targets = append(form.Targets, choice{Value: t, Label: stageTarget(t)})
 	}
 	booked := 0
 	for i := range form.Picks {

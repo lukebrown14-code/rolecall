@@ -1,6 +1,10 @@
 package app
 
-import "github.com/lukebrown14-code/rolecall/internal/store"
+import (
+	"strconv"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
 
 // Stage projects the current packet without changing the recorded Status history.
 func Stage(a store.Application) string {
@@ -45,7 +49,19 @@ func FieldsForPipeline(a store.Application) PipelineFields {
 	return PipelineFields{Fit: a.FitLevel().String(), Interest: a.EffectiveInterest().String(), Salary: pay, Arrangement: a.WorkArrangement, Deadline: a.Closes, Source: a.Source}
 }
 
-func (f PipelineFields) Matches(a store.Application) bool {
+// Matches uses the Workspace exchange rates for annual salary floors.
+func (f PipelineFields) Matches(a store.Application, fx map[string]float64) bool {
 	v := FieldsForPipeline(a)
-	return (f.Fit == "" || f.Fit == v.Fit) && (f.Interest == "" || f.Interest == v.Interest) && (f.Salary == "" || f.Salary == v.Salary) && (f.Arrangement == "" || f.Arrangement == v.Arrangement) && (f.Deadline == "" || f.Deadline == v.Deadline) && (f.Source == "" || f.Source == v.Source)
+	if f.Salary != "" && f.Salary != v.Salary {
+		floor, err := strconv.ParseFloat(f.Salary, 64)
+		pay := store.EstimatePay(a.AdFacts, fx)
+		if err != nil || !pay.OK || !(pay.MinAUD >= floor) {
+			return false
+		}
+	}
+	return (f.Fit == "" || f.Fit == v.Fit) &&
+		(f.Interest == "" || f.Interest == v.Interest) &&
+		(f.Arrangement == "" || f.Arrangement == v.Arrangement) &&
+		(f.Deadline == "" || f.Deadline == v.Deadline) &&
+		(f.Source == "" || f.Source == v.Source)
 }

@@ -163,6 +163,8 @@ type moveOrder struct {
 // groups apart. A Dismissed one leads with the Status it goes back to.
 func MoveTargets(a store.Application) (targets []string, likely int) {
 	order := map[string]moveOrder{
+		store.StatusShortlisted:  {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
+		store.StatusAccepted:     {[]string{store.StatusOffer, store.StatusWithdrawn}, nil},
 		store.StatusLead:         {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
 		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
 		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusOffer}},
@@ -251,6 +253,9 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	now, err := s.current(a)
 	if err != nil {
 		return store.MoveResult{}, undoEntry{}, err
+	}
+	if why := outcomeRefusal(now, status); why != "" {
+		return store.MoveResult{}, undoEntry{}, errors.New(why)
 	}
 	if !o.Force && NeedsForce(now, status) {
 		return store.MoveResult{}, undoEntry{}, notReady(now)

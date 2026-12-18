@@ -453,3 +453,16 @@ func TestPipelineFilteredBulk(t *testing.T) {
 		t.Fatal("wrong selection moved")
 	}
 }
+
+func TestPipelineAcrossTracks(t *testing.T) {
+	root := workspaceWith(t,
+		record{"SWE/one", bulkMeta("Lead", "Acme") + "pay_min: 90000\npay_unit: year\n", nil},
+		record{"Cloud/two", strings.Replace(bulkMeta("Draft", "Bean"), "track: SWE", "track: Cloud", 1) + "pay_min: 150000\npay_unit: year\n", nil})
+	s := startLists(t, root)
+	if got := bulkPicks(s.get("/pipeline?sort=company", "")); !slices.Equal(got, []string{"SWE/one", "Cloud/two"}) {
+		t.Fatalf("tracks %v", got)
+	}
+	if got := bulkPicks(s.get("/pipeline?salary=150000", "")); !slices.Equal(got, []string{"Cloud/two"}) {
+		t.Fatalf("salary %v", got)
+	}
+}
