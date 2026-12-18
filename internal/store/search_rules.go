@@ -199,7 +199,7 @@ func (s *Store) SetSearchRule(key, text string) error {
 		} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
 			return fmt.Errorf("unknown Search rule %q", key)
 		}
-		w, err := readWorkspace(s.root)
+		w, err := s.readWorkspace()
 		if err != nil {
 			return err
 		}
@@ -449,7 +449,7 @@ func (s *Store) RemoveSource(name string) error {
 // absent. It lets a removal be undone with every key an entry had, including the ones this
 // build does not know.
 func (s *Store) SourcesRaw() (json.RawMessage, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +472,7 @@ func (s *Store) SetSourcesRaw(raw json.RawMessage) error {
 // entry as written; the legacy object becomes one api entry per platform.
 func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage, error)) error {
 	return s.exclusively(func(s *Store) error {
-		w, err := readWorkspace(s.root)
+		w, err := s.readWorkspace()
 		if err != nil {
 			return err
 		}

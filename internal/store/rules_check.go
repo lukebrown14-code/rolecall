@@ -159,7 +159,7 @@ func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, 
 // missing file sets no rules; a file or value in the wrong form is refused.
 func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatcher, error) {
 	var rules SearchRules
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return rules, nil, err
 	}
@@ -188,7 +188,7 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 // defaults, as the Plugin's scripts read it; a blocker entry that cannot be read is a
 // *RulesError.
 func (s *Store) AdBlockers(compile BlockerCompiler) (BlockerMatcher, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return nil, err
 	}

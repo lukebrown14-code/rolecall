@@ -62,7 +62,7 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 	if err != nil {
 		return out, err
 	}
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return out, err
 	}
@@ -297,6 +297,15 @@ func (r SearchRules) ApplicantCap(source string) (int, bool) {
 // RoleCatalogue reads jobs/roles.json without following Workspace links.
 func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 	path = filepath.Join(s.root, "jobs", "roles.json")
+	if s.settingsDB != nil {
+		tx, e := s.settingsDB.Begin()
+		if e != nil {
+			return nil, path, e
+		}
+		defer func() { _ = tx.Rollback() }()
+		data, err = storedCatalogue(tx)
+		return data, path, err
+	}
 	if err := s.unlinked(path); err != nil {
 		return nil, path, err
 	}

@@ -149,7 +149,7 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 		return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: path, Err: err}
 	}
 	return writing(s, func(tx *Store) (ProfileFileEdit, error) {
-		if _, err := realDir(tx.root, nil, "profile"); err != nil {
+		if _, err := realDir(tx.root, nil, "profile"); err != nil && tx.settingsDB == nil {
 			if errors.Is(err, os.ErrNotExist) {
 				err = ErrProfileFolder
 			}
@@ -172,6 +172,12 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 		if cur.Exists() && bytes.Equal(data, cur.data) {
 			return ProfileFileEdit{existed: true, wrote: was}, nil
 		}
+		if tx.settingsDB != nil {
+			if err = tx.replaceProfile(name, data, was); err != nil {
+				return ProfileFileEdit{}, err
+			}
+			return ProfileFileEdit{before: cur.data, existed: cur.Exists(), wrote: profileRevision(data), changed: true}, nil
+		}
 		if err := tx.unlinked(path); err != nil {
 			return ProfileFileEdit{}, err
 		}
@@ -193,6 +199,9 @@ func (s *Store) PutProfileFileBack(name string, e ProfileFileEdit) error {
 		return err
 	}
 	return s.exclusively(func(tx *Store) error {
+		if tx.settingsDB != nil {
+			return tx.replaceProfile(name, e.before, e.wrote)
+		}
 		path := filepath.Join(tx.root, "profile", name)
 		if err := tx.unlinked(path); err != nil {
 			return err

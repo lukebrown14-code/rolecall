@@ -57,7 +57,7 @@ var (
 // other Profile files that exist. A missing file or section has no fields, so the
 // required ones are reported missing, not an error.
 func (s *Store) Profile() (Profile, error) {
-	b, err := os.ReadFile(filepath.Join(s.root, "profile", "master-profile.md"))
+	b, err := s.profileBytes(masterProfileName)
 	exists := true
 	if errors.Is(err, os.ErrNotExist) {
 		b, exists = nil, false
@@ -88,7 +88,7 @@ func (s *Store) profileFiles() ([]ProfileFile, error) {
 	var files []ProfileFile
 	for _, name := range profileFileNames {
 		path := filepath.Join("profile", name)
-		b, err := os.ReadFile(filepath.Join(s.root, path))
+		b, err := s.profileBytes(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {

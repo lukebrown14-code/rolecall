@@ -136,6 +136,8 @@ type Store struct {
 	// expect, when set by Expect, is the workspace.json revision a screen read: a
 	// workspace.json write is refused when the file no longer holds it.
 	expect *Revision
+	// settingsDB is set only for an explicitly opened migration copy.
+	settingsDB *sql.DB
 }
 
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }

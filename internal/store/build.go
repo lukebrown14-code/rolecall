@@ -27,6 +27,12 @@ const (
 // one that would be a folder, satisfies os.IsNotExist. The Build's inputs may be written
 // by an AI, so a link that leads outside the Workspace is ErrOutsideWorkspace.
 func (s *Store) ReadBuildFile(path string) ([]byte, error) {
+	if s.settingsDB != nil && filepath.Dir(path) == filepath.Join(s.root, "profile") {
+		name := filepath.Base(path)
+		if name == masterProfileName || name == formAnswersFile || slices.Contains(profileFileNames, name) {
+			return s.profileBytes(name)
+		}
+	}
 	resolved, err := s.inside(path)
 	if err != nil {
 		return nil, err
@@ -124,7 +130,7 @@ func resolve(path string) (string, error) {
 // ContactOmit is the Contact fields workspace.json's contactOmit leaves off the header
 // of a Track's Application documents. A missing or wrongly shaped value omits nothing.
 func (s *Store) ContactOmit(track string) ([]string, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return nil, err
 	}
