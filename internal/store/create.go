@@ -96,7 +96,7 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 		keyURL: fields.URL, keyAddedBy: "agent"}
 	day := Today(now).Format(time.DateOnly)
 	var log string
-	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"}, status) {
+	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Accepted", "Rejected", "Withdrawn"}, status) {
 		day = applied.Format(time.DateOnly)
 		if status != "Applied" {
 			log = "  - {status: Applied, at: " + day + ", approx: true}\n"
