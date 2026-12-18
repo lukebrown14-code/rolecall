@@ -49,6 +49,9 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		c := core.CoverageOf(r)
 		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " attached"}
 		row.Note, row.Detail = missingDocuments(c), closing(r, env)
+		if r.Documents == store.DocsReady {
+			row.Note = "Ready"
+		}
 		if v.view == core.ViewDeadlines {
 			row.Note = r.Status + " · " + row.Note
 			if d, ok := schedule.Deadline(r, env.Rules); ok {

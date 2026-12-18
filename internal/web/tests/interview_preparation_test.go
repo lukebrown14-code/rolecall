@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"database/sql"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +13,18 @@ import (
 func TestDesktopInterviewPreparation(t *testing.T) {
 	root := restartWorkspace(t)
 	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	// Reopen a copy migrated before event preparation was added.
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("DROP TABLE interview_preparation")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	call := restartClient(t, migratedStore(t, root))

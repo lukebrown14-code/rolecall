@@ -1,10 +1,12 @@
 package web_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +216,45 @@ func TestApplicationsRestart(t *testing.T) {
 	}
 	put(t, filepath.Join(root, restartMeta), "invalid legacy data\n")
 	checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return migratedStore(t, root) })
+}
+
+func TestOpenApplicationsUpgradesCoverLetterRequirement(t *testing.T) {
+	root := restartWorkspace(t)
+	meta := filepath.Join(root, restartMeta)
+	original := restartFile(t, root, restartMeta)
+	put(t, meta, original+"resume_only: true\n")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, meta, "retired metadata\n")
+
+	args := map[string]any{"id": restartID}
+	read := func(call func(string, map[string]any) *sdk.CallToolResult, want string) any {
+		t.Helper()
+		got := call("get_application", args).StructuredContent.(map[string]any)
+		if requirement := got["meta"].(map[string]any)["cover_letter_requirement"]; requirement != want {
+			t.Fatalf("Cover letter requirement = %v, want %q", requirement, want)
+		}
+		return got["status_log"]
+	}
+	call := restartClient(t, migratedStore(t, root))
+	history := read(call, "omitted")
+	wantHistory := []any{map[string]any{"status": "Lead", "at": "2026-09-24", "approx": true}}
+	if !reflect.DeepEqual(history, wantHistory) {
+		t.Fatalf("imported Status history = %#v, want %#v", history, wantHistory)
+	}
+	call("update_application", map[string]any{"id": restartID, "fields": map[string]any{"cover_letter_requirement": "requested"}})
+	if got := read(restartClient(t, migratedStore(t, root)), "requested"); !reflect.DeepEqual(got, history) {
+		t.Fatalf("reopened Status history = %#v, want %#v", got, history)
+	}
 }
 
 func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *sdk.CallToolResult {

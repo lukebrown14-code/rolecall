@@ -99,8 +99,8 @@ func CheckLetterPresent(letter string, resumeOnly bool) error {
 	if strip(letter) != "" || resumeOnly {
 		return nil
 	}
-	return errors.New("\nGate: cover-letter.md is empty. Write cover-letter.md or set" +
-		" resume_only: true in meta.yml.")
+	return errors.New("\nGate: cover-letter.md is empty. Write cover-letter.md, attach a current PDF," +
+		" or confirm that the Cover letter can be omitted.")
 }
 
 // --- word limits ----------------------------------------------------------------
