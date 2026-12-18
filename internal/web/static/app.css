@@ -1370,6 +1370,19 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: var(--space);
 }
 
+.recovery {
+  max-width: 44rem;
+}
+
+.recovery-actions {
+  align-items: center;
+  margin-top: 1.25rem;
+}
+
+.recovery-error:empty {
+  margin-top: 0;
+}
+
 /* Compact, through 84rem */
 @media (max-width: 84rem) {
   .masthead {

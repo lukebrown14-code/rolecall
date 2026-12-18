@@ -8,15 +8,22 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
+
+const defaultStarterDir = "rolecall"
+
+var _ web.Host = (*desktop.Window)(nil)
 
 // listenDesktop opens the Workspace and binds the loopback Desktop app server.
 func listenDesktop(dir string) (*web.Server, error) {
@@ -43,13 +50,136 @@ func listenDesktop(dir string) (*web.Server, error) {
 		}, nil))
 }
 
+// resolveDesktopLaunch decides whether the native Desktop app opens a Workspace directly
+// (auto-creating ~/rolecall on first run when config.toml has no workspace) or opens the
+// in-window recovery view instead of failing to start.
+func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.Recovery, error) {
+	cfg, err := config.Load(home, dir)
+	var fe *config.FileError
+	switch {
+	case errors.As(err, &fe):
+		if dir != "" {
+			ws, valErr := web.ValidateWorkspaceFolder(cfg.Workspace)
+			if valErr == nil {
+				return ws, cfg, nil, nil
+			}
+			return nil, cfg, &web.Recovery{
+				Kind:         web.RecoveryMissingWorkspace,
+				Home:         home,
+				Path:         cfg.Workspace,
+				Detail:       valErr.Error(),
+				ConfigBroken: true,
+			}, nil
+		}
+		return nil, cfg, &web.Recovery{
+			Kind:         web.RecoveryBrokenConfig,
+			Home:         home,
+			Path:         fe.Path,
+			Detail:       fe.Reason,
+			Line:         fe.Line,
+			Column:       fe.Column,
+			ConfigBroken: true,
+		}, nil
+	case errors.Is(err, config.ErrNoWorkspace):
+		starter := filepath.Join(home, defaultStarterDir)
+		opts := app.CreateWorkspaceOptions{Switch: app.IsWorkspace(starter)}
+		res, createErr := app.CreateWorkspace(home, starter, opts)
+		if createErr != nil {
+			return nil, cfg, &web.Recovery{
+				Kind:   web.RecoveryDefaultConflict,
+				Home:   home,
+				Path:   starter,
+				Detail: createErr.Error(),
+			}, nil
+		}
+		loaded, loadErr := config.Load(home, "")
+		if loadErr == nil {
+			cfg = loaded
+		} else {
+			cfg.Workspace = res.Root
+		}
+		ws, openErr := store.Open(res.Root)
+		if openErr != nil {
+			return nil, cfg, &web.Recovery{
+				Kind:   web.RecoveryMissingWorkspace,
+				Home:   home,
+				Path:   res.Root,
+				Detail: openErr.Error(),
+			}, nil
+		}
+		return ws, cfg, nil, nil
+	case err != nil:
+		return nil, cfg, &web.Recovery{
+			Kind:         web.RecoveryBrokenConfig,
+			Home:         home,
+			Path:         config.Path(home),
+			Detail:       err.Error(),
+			ConfigBroken: true,
+		}, nil
+	}
+
+	ws, valErr := web.ValidateWorkspaceFolder(cfg.Workspace)
+	if valErr != nil {
+		return nil, cfg, &web.Recovery{
+			Kind:   web.RecoveryMissingWorkspace,
+			Home:   home,
+			Path:   cfg.Workspace,
+			Detail: valErr.Error(),
+		}, nil
+	}
+	return ws, cfg, nil, nil
+}
+
+// startDesktopServer resolves first-run creation or recovery and binds the loopback server.
+func startDesktopServer(home, dir string, options ...web.Option) (*web.Server, error) {
+	ws, cfg, rec, err := resolveDesktopLaunch(home, dir)
+	if err != nil {
+		return nil, err
+	}
+	cfgPath := config.Path(home)
+	baseOpts := []web.Option{
+		web.WithFollowUpDays(cfg.FollowUpDays),
+		web.WithMachine(web.Machine{Path: cfgPath, Read: func() (config.Config, error) {
+			return config.Load(home, "")
+		}}),
+		web.WithSetup(doctor.Setup{
+			Workspace: cfg.Workspace, Plugin: cfg.Plugin,
+			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
+			ConfigPath: cfgPath,
+		}, nil),
+	}
+	allOpts := append(baseOpts, options...)
+	if rec != nil {
+		var retry func() (*store.Store, *web.Recovery, error)
+		retry = func() (*store.Store, *web.Recovery, error) {
+			nextWS, _, nextRec, launchErr := resolveDesktopLaunch(home, dir)
+			if launchErr != nil {
+				return nil, nil, launchErr
+			}
+			if nextRec != nil {
+				nextRec.Retry = retry
+				return nil, nextRec, nil
+			}
+			return nextWS, nil, nil
+		}
+		rec.Retry = retry
+		return web.ListenRecovery(*rec, allOpts...)
+	}
+	return web.Listen(ws, allOpts...)
+}
+
 // desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
 // in-process loopback server, signed in with a single-use in-memory token (ADR-0014).
 func desktopCommand(dir string) error {
 	if !desktop.BuiltWithGUI() {
 		return desktop.ErrNoGUI
 	}
-	server, err := listenDesktop(dir)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	win := desktop.New()
+	server, err := startDesktopServer(home, dir, web.WithHost(win))
 	if err != nil {
 		return err
 	}
@@ -64,7 +194,7 @@ func desktopCommand(dir string) error {
 		cancel()
 	}()
 
-	winErr := desktop.Run(runCtx, desktop.Options{
+	winErr := win.Run(runCtx, desktop.Options{
 		URL:   server.WindowURL(),
 		Title: desktop.DefaultTitle,
 	})

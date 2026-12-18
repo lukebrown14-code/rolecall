@@ -135,3 +135,61 @@ func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
 		t.Errorf("TMPDIR not empty after window mode failure: %v (%v)", left, readErr)
 	}
 }
+
+// Launching default `rolecall` with no config.toml creates ~/rolecall (with its git repo)
+// and config.toml before attempting to open the native window.
+func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
+	binary := buildRolecall(t)
+	home := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, binary)
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected non-zero exit without display; output = %q", out)
+	}
+	starter := filepath.Join(home, "rolecall")
+	if _, statErr := os.Stat(filepath.Join(starter, "workspace.json")); statErr != nil {
+		t.Fatalf("starter workspace.json not created: %v (output: %s)", statErr, out)
+	}
+	if _, statErr := os.Stat(filepath.Join(starter, ".git")); statErr != nil {
+		t.Fatalf("starter .git not created: %v", statErr)
+	}
+	cfgBytes, readErr := os.ReadFile(filepath.Join(home, ".config", "rolecall", "config.toml"))
+	if readErr != nil || !strings.Contains(string(cfgBytes), starter) {
+		t.Fatalf("config.toml = %q (%v), want path %q", string(cfgBytes), readErr, starter)
+	}
+}
+
+// Launching default `rolecall` when ~/rolecall already holds non-Workspace files leaves
+// ~/rolecall untouched and does not write config.toml.
+func TestCLIFirstRunConflictLeavesDefaultFolderUntouched(t *testing.T) {
+	binary := buildRolecall(t)
+	home := t.TempDir()
+	conflict := filepath.Join(home, "rolecall")
+	if err := os.MkdirAll(conflict, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(conflict, "keep.txt")
+	if err := os.WriteFile(sentinel, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary)
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
+	_, _ = cmd.CombinedOutput()
+
+	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "untouched" {
+		t.Fatalf("sentinel file modified: %q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(conflict, "workspace.json")); !os.IsNotExist(err) {
+		t.Fatalf("workspace.json created inside non-Workspace ~/rolecall: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config", "rolecall", "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("config.toml written despite conflict: %v", err)
+	}
+}

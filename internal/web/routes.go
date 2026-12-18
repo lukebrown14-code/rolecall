@@ -52,6 +52,8 @@ type app struct {
 	// reveals tracks opaque tokens for files downloaded into the Downloads folder during
 	// this server run so Reveal never accepts arbitrary paths from HTTP requests.
 	reveals *revealRegistry
+	// server is the owning loopback Server, used to rebind the active Workspace live.
+	server *Server
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.

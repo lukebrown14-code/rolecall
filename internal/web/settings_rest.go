@@ -71,7 +71,14 @@ func (a *app) machineConfig() (configfile.Config, error) {
 	if a.machine == nil || a.machine.Read == nil {
 		return configfile.Config{Theme: configfile.ThemeSystem, TextSize: configfile.TextSizeNormal}, nil
 	}
-	return a.machine.Read()
+	cfg, err := a.machine.Read()
+	if errors.Is(err, configfile.ErrNoWorkspace) && a.workspace != nil {
+		if cfg.Workspace == "" {
+			cfg.Workspace = a.workspace.Root()
+		}
+		return cfg, nil
+	}
+	return cfg, err
 }
 
 // liveFollowUpDays is the Follow-up period config.toml holds now, or 0 when serve was given

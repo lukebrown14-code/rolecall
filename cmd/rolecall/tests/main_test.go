@@ -44,7 +44,7 @@ func TestCLI(t *testing.T) {
 		t.Fatalf("%s %v", out, err)
 	}
 	home := t.TempDir()
-	cmd := exec.Command(binary)
+	cmd := exec.Command(binary, "serve")
 	cmd.Env = append(os.Environ(), "HOME="+home, "GOCACHE="+filepath.Join(t.TempDir(), "cache"))
 	out, err := cmd.CombinedOutput()
 	if err == nil || string(out) != "No Workspace yet. Run `rolecall init` to create one, or set workspace in "+filepath.Join(home, ".config/rolecall/config.toml")+"\n" {
@@ -129,7 +129,7 @@ func TestCLIMissingWorkspaceNamesConfigPath(t *testing.T) {
 	if err := os.WriteFile(config, []byte("workspace = \""+missing+"\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(binary)
+	cmd := exec.Command(binary, "serve")
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	out, err := cmd.CombinedOutput()
 	if err == nil || strings.Count(string(out), "\n") != 1 || !strings.Contains(string(out), config) || !strings.Contains(string(out), missing) {
@@ -147,7 +147,7 @@ func TestCLIMalformedConfigNamesPathWithoutValues(t *testing.T) {
 	if err := os.WriteFile(path, []byte("workspace = \"private-sentinel\"\neditor = [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(binary)
+	cmd := exec.Command(binary, "serve")
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	out, err := cmd.CombinedOutput()
 	message := string(out)

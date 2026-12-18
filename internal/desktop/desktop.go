@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -40,7 +41,20 @@ var (
 
 	// ErrNoGUI reports that this binary was built with the nogui tag and has no desktop window.
 	ErrNoGUI = errors.New("this build has no desktop window; use browser mode (rolecall serve) or install the desktop build")
+
+	// ErrWindowNotRunning reports that a native window action was requested while no window
+	// is active.
+	ErrWindowNotRunning = errors.New("desktop window is not running")
+
+	// ErrExternalURL reports that an external URL is not a valid https:// address.
+	ErrExternalURL = errors.New("external URL must use https://")
 )
+
+// Run opens a native desktop window pointing at opts.URL and blocks until the window is
+// closed or ctx is cancelled.
+func Run(ctx context.Context, opts Options) error {
+	return New().Run(ctx, opts)
+}
 
 // Options configures a native desktop window session.
 type Options struct {
@@ -109,10 +123,26 @@ func ClassifyNavigation(allowedOrigin, targetURL string) NavigationAction {
 		target.User == nil {
 		return NavigationAllow
 	}
-	if strings.EqualFold(target.Scheme, schemeHTTPS) && target.Host != "" && target.User == nil {
+	if isExternalHTTPSURL(target) {
 		return NavigationOpenExternal
 	}
 	return NavigationBlock
+}
+
+// isExternalHTTPS reports whether rawURL is a valid https:// URL with a host and no userinfo.
+func isExternalHTTPS(rawURL string) bool {
+	if rawURL == "" {
+		return false
+	}
+	target, err := url.Parse(rawURL)
+	if err != nil || target.Opaque != "" {
+		return false
+	}
+	return isExternalHTTPSURL(target)
+}
+
+func isExternalHTTPSURL(target *url.URL) bool {
+	return strings.EqualFold(target.Scheme, schemeHTTPS) && target.Host != "" && target.User == nil
 }
 
 func normalizeOptions(opts Options) (Options, string, error) {

@@ -2,10 +2,15 @@ package desktop_test
 
 import (
 	"context"
+	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop"
+	"github.com/lukebrown14-code/rolecall/internal/web"
 )
+
+var _ web.Host = (*desktop.Window)(nil)
 
 func TestOriginOf(t *testing.T) {
 	t.Run("accepts loopback http URLs with a port", func(t *testing.T) {
@@ -79,5 +84,36 @@ func TestClassifyNavigation(t *testing.T) {
 func TestRunRejectsInvalidURL(t *testing.T) {
 	if err := desktop.Run(context.Background(), desktop.Options{URL: "https://example.com"}); err == nil {
 		t.Fatal("Run accepted non-loopback URL, want error")
+	}
+}
+
+func TestWindowIdleHostActions(t *testing.T) {
+	w := desktop.New()
+
+	wantIdleErr := desktop.ErrWindowNotRunning
+	if runtime.GOOS != "linux" {
+		wantIdleErr = desktop.ErrUnsupported
+	}
+
+	if _, ok, err := w.PickFolder(context.Background(), "Choose Workspace", ""); ok || !errors.Is(err, wantIdleErr) {
+		t.Errorf("idle PickFolder = (_, %v, %v), want (false, %v)", ok, err, wantIdleErr)
+	}
+	if err := w.Reload(); !errors.Is(err, wantIdleErr) {
+		t.Errorf("idle Reload = %v, want %v", err, wantIdleErr)
+	}
+	if runtime.GOOS == "linux" {
+		if err := w.Reveal(); !errors.Is(err, desktop.ErrNoRevealPaths) {
+			t.Errorf("Reveal() = %v, want ErrNoRevealPaths", err)
+		}
+		if err := w.SetAppearance("dark"); err != nil {
+			t.Errorf("SetAppearance = %v, want nil", err)
+		}
+	} else if err := w.Reveal("/tmp/file.pdf"); !errors.Is(err, desktop.ErrUnsupported) {
+		t.Errorf("Reveal = %v, want ErrUnsupported", err)
+	}
+	for _, bad := range []string{"", "http://example.test", "file:///etc/passwd", "javascript:alert(1)", "https://alex@example.test"} {
+		if err := w.OpenExternal(bad); !errors.Is(err, desktop.ErrExternalURL) {
+			t.Errorf("OpenExternal(%q) = %v, want ErrExternalURL", bad, err)
+		}
 	}
 }

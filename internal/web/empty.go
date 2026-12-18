@@ -169,7 +169,7 @@ func (a *app) firstRunSummary() *setupSummary {
 		case summary := <-result:
 			a.firstRun = summary
 		case <-time.After(setupTimeout):
-			a.firstRun = &setupSummary{Timeout: true}
+			a.firstRun = &setupSummary{Connect: mcpConnect, Docs: doctor.MCPDocsURL, Timeout: true}
 		}
 	})
 	return a.firstRun

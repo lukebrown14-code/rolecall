@@ -14,6 +14,7 @@ import (
 	"time"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
+	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
@@ -32,14 +33,22 @@ const (
 	shutdownTimeout   = 3 * time.Second
 )
 
-// Server is one run of the Desktop app. Its port, path, token and session last for that run.
+// Server is one run of the Desktop app. Its port, path, token and session last for that run,
+// even when the active Workspace is bound or switched live (recovery, Settings).
 type Server struct {
 	listener net.Listener
 	gate     *gate
 	handler  http.Handler
-	hub      *hub
-	watcher  *watch.Watcher
-	close    sync.Once
+	cfg      config
+
+	mu        sync.RWMutex
+	active    http.Handler
+	hub       *hub
+	watcher   *watch.Watcher
+	workspace *store.Store
+	closed    bool
+
+	close sync.Once
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -85,9 +94,7 @@ func WithSetup(setup doctor.Setup, lookup doctor.LookupPath) Option {
 // restart. serve passes config.Path(home); tests pass their own config dir.
 func WithMachine(m Machine) Option { return func(c *config) { c.machine = &m } }
 
-// Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
-// refresh, and serves it. Serve starts answering.
-func Listen(workspace *store.Store, options ...Option) (*Server, error) {
+func newServer(options ...Option) (*Server, error) {
 	listener, err := net.Listen("tcp4", loopback)
 	if err != nil {
 		return nil, fmt.Errorf("listen on 127.0.0.1: %w", err)
@@ -97,16 +104,138 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 		option(&cfg)
 	}
 	g := newGate(listener.Addr().String())
+	s := &Server{listener: listener, gate: g, cfg: cfg}
+	s.handler = g.protect(http.HandlerFunc(s.serveActive))
+	return s, nil
+}
+
+// Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
+// refresh, and serves it. Serve starts answering.
+func Listen(workspace *store.Store, options ...Option) (*Server, error) {
+	s, err := newServer(options...)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.SwitchWorkspace(workspace); err != nil {
+		_ = s.listener.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// ListenRecovery binds a random port on 127.0.0.1 and serves the in-window recovery view
+// behind the same security gate as Listen. Once the Owner picks or creates a valid
+// Workspace (or SwitchWorkspace is called), the server rebinds live without restarting.
+func ListenRecovery(rec Recovery, options ...Option) (*Server, error) {
+	s, err := newServer(options...)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.active = s.recoveryHandler(rec)
+	s.mu.Unlock()
+	return s, nil
+}
+
+// SwitchWorkspace binds workspace as the active Workspace for this running Server,
+// replacing any previous Workspace (or recovery view) and closing the previous watcher
+// and live-refresh hub without changing the port, path, token or session cookie.
+func (s *Server) SwitchWorkspace(workspace *store.Store) error {
+	if workspace == nil {
+		return errors.New("Workspace is required")
+	}
 	jobs := filepath.Join(workspace.Root(), "jobs")
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
 	// Rescan still reloads them. One watcher feeds every page through the hub.
-	watcher, _ := watch.Start(jobs, cfg.watchWindow)
-	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
-		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external, host: cfg.host}
+	watcher, _ := watch.Start(jobs, s.cfg.watchWindow)
+	h := newHub(watcher, jobs)
+
+	setup := s.cfg.setup
+	setup.Workspace = workspace.Root()
+	followUpDays := s.cfg.followUpDays
+	if s.cfg.machine != nil {
+		if setup.ConfigPath == "" {
+			setup.ConfigPath = s.cfg.machine.Path
+		}
+		if s.cfg.machine.Read != nil {
+			if loaded, err := s.cfg.machine.Read(); err == nil || errors.Is(err, configfile.ErrNoWorkspace) {
+				if followUpDays == 0 {
+					followUpDays = loaded.FollowUpDays
+				}
+				if setup.Plugin == "" {
+					setup.Plugin = loaded.Plugin
+				}
+				if setup.Editor == "" {
+					setup.Editor = loaded.Editor
+					setup.EditorIsFallback = loaded.EditorSource == configfile.SourceDefault
+				}
+			}
+		}
+	}
+
+	a := &app{
+		workspace:    workspace,
+		base:         s.gate.base,
+		postToken:    s.gate.postToken,
+		hub:          h,
+		keepAlive:    s.cfg.keepAlive,
+		followUpDays: followUpDays,
+		now:          s.cfg.now,
+		machine:      s.cfg.machine,
+		setup:        setup,
+		lookup:       s.cfg.lookup,
+		external:     s.cfg.external,
+		host:         s.cfg.host,
+		server:       s,
+	}
 	a.undoLog = newUndoHolder(a.path)
-	a.session = core.NewSession(workspace, cfg.now)
+	a.session = core.NewSession(workspace, s.cfg.now)
 	a.reveals = newRevealRegistry()
-	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
+	nextHandler := a.routes()
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		h.stop()
+		watcher.Close()
+		return errors.New("server is closed")
+	}
+	prevHub := s.hub
+	prevWatcher := s.watcher
+	s.active = nextHandler
+	s.hub = h
+	s.watcher = watcher
+	s.workspace = workspace
+	s.mu.Unlock()
+
+	if prevHub != nil {
+		prevHub.stop()
+	}
+	if prevWatcher != nil {
+		prevWatcher.Close()
+	}
+	return nil
+}
+
+// WorkspaceRoot returns the currently bound Workspace root, or "" while in recovery mode.
+func (s *Server) WorkspaceRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.workspace == nil {
+		return ""
+	}
+	return s.workspace.Root()
+}
+
+func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	h := s.active
+	s.mu.RUnlock()
+	if h == nil {
+		http.Error(w, cannotDraw, http.StatusServiceUnavailable)
+		return
+	}
+	h.ServeHTTP(w, r)
 }
 
 // Close ends live refresh, so the watcher stops and every open /events stream returns,
@@ -115,8 +244,19 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 func (s *Server) Close() {
 	s.close.Do(func() {
 		s.gate.dropLinks()
-		s.hub.stop()
-		s.watcher.Close()
+		s.mu.Lock()
+		s.closed = true
+		h := s.hub
+		w := s.watcher
+		s.hub = nil
+		s.watcher = nil
+		s.mu.Unlock()
+		if h != nil {
+			h.stop()
+		}
+		if w != nil {
+			w.Close()
+		}
 	})
 }
 
