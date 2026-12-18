@@ -64,7 +64,8 @@ rolecall --dir "/absolute/path/to/your/Workspace"
 Each launch uses [Codex exec](https://developers.openai.com/codex/noninteractive/)
 with an ephemeral session, read-only sandbox and shell tool disabled. The adapter
 supplies the `rolecall` MCP server for this run, limited to Application reads and
-either `set_fit` or `write_document`. MCP writes can replace existing drafts.
+the tools for the selected task. Interview handoffs append private event preparation.
+Document handoffs can replace existing drafts.
 Codex still uses your account, model and other configured integrations. Review
 those settings first. Profile and Application content can reach your provider
 and incur charges. The adapter never requests employer submission.
@@ -303,6 +304,15 @@ To edit or reschedule, include the `event_id`, its current `revision` and the
 complete event details. A stale revision returns `refused`. A successful edit adds
 a revision, and the tool returns the saved details. Application Status is managed
 through the existing move tools.
+
+Use `list_interview_preparation` with `id` and `event_id` to read the event's private
+preparation versions, newest first. Use `save_interview_preparation` with the same
+IDs, the current `event_revision` and `preparation` to append a version for an
+upcoming interview or assessment. `preparation.practice` contains a `question`
+and either a sourced `example` with an `evidence` reference or a `gap`. Items
+can include private `rationale`. `questions_for_employer` is optional. Preparation
+has its own history, stays attached after rescheduling and is separate from
+Profile evidence and Documents.
 
 ### Rank
 

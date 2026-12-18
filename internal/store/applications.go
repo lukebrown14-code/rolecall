@@ -45,7 +45,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema + assessmentSchema + documentSchema
+` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -220,6 +220,7 @@ func (s *Store) upgradeApplicationTables() error {
 	err := s.applications.QueryRow(`SELECT
  EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interview_preparation')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='status_history' AND sql LIKE '%Shortlisted%')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')
@@ -260,7 +261,7 @@ DROP TABLE previous_history;`)
 				return err
 			}
 		}
-		if _, err := tx.Exec(applicationEventSchema + assessmentSchema); err != nil {
+		if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema); err != nil {
 			return err
 		}
 		if err := s.upgradeDocuments(tx); err != nil {
