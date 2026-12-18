@@ -410,6 +410,13 @@ func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 	// The Add button draws among the rows, before the Reminders heading, as the design has it.
 	rows = append(rows, settingRow{Add: true, Actions: []rowAction{{Label: labelAddTrack, Href: a.path("/settings/track/new")}}})
 	rows = append(rows, a.followUpRow())
+	if cfg, err := a.machineConfig(); err == nil {
+		for _, set := range configSettings {
+			if set.alert != nil {
+				rows = append(rows, settingRow{Label: set.Label, Value: configDisplay(set, configText(set, cfg)), Actions: []rowAction{a.editAction(a.configHref(set.Key))}})
+			}
+		}
+	}
 	page.Rows = rows
 	if len(ws.Tracks) == 0 && len(offListTracks(ws.Tracks, counts)) == 0 {
 		page.Empty = "No Tracks yet. A Track groups related roles, such as Data or Platform; Leads and Applications each belong to one."
@@ -1007,6 +1014,7 @@ func (a *app) editorRow(cfg configfile.Config) settingRow {
 // configSetting is one editable config.toml row: its key, its label, the Settings group it
 // answers with, and how its dialog edits it.
 type configSetting struct {
+	alert             func(configfile.Config) string
 	Key, Label, Group string
 	Choices           []choice // a select when set, else a text or number field
 	Kind              inputKind
@@ -1017,7 +1025,15 @@ type configSetting struct {
 // after, then This machine's. Harness and Plugin are deliberately absent (no desktop
 // controls), and Downloads is kept but drawn by no row until a native app can offer
 // Download all (docs/desktop-parity.md K17); its edit path stays reachable for then.
+var alertChoices = []choice{
+	{Value: "off", Label: "Off"}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
+}
 var configSettings = []configSetting{
+	{Key: "deadline_alert", Label: "Deadline alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
+	{Key: "follow_up_alert", Label: "Follow-up alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.FollowUpAlert }},
+	{Key: "interview_alert", Label: "Interview alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.InterviewAlert }},
+	{Key: "assessment_alert", Label: "Assessment alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.AssessmentAlert }},
+
 	{Key: cfgKeyTheme, Label: labelTheme, Group: groupAppearance, Choices: []choice{
 		{Value: configfile.ThemeSystem, Label: "System"},
 		{Value: configfile.ThemeLight, Label: "Light"},
@@ -1062,6 +1078,12 @@ func (a *app) configHref(key string) string {
 
 // configText is a config.toml setting's current value as its dialog opens.
 func configText(set configSetting, cfg configfile.Config) string {
+	if set.alert != nil {
+		if v := set.alert(cfg); v != "" {
+			return v
+		}
+		return "off"
+	}
 	switch set.Key {
 	case cfgKeyTheme:
 		return cfg.Theme
@@ -1082,6 +1104,14 @@ func configText(set configSetting, cfg configfile.Config) string {
 // configValue is a typed value as config.toml holds it. A refused value names how to fix it
 // and writes nothing.
 func configValue(set configSetting, text string) (any, error) {
+	if set.alert != nil {
+		for _, c := range alertChoices {
+			if text == c.Value {
+				return text, nil
+			}
+		}
+		return nil, errors.New("Choose a reminder time")
+	}
 	switch set.Key {
 	case cfgKeyFollowUp:
 		n, err := strconv.Atoi(text)
@@ -1115,6 +1145,9 @@ func configValue(set configSetting, text string) (any, error) {
 
 // configRaw is a config.toml setting's value as Load holds it, for an undo.
 func configRaw(set configSetting, cfg configfile.Config) any {
+	if set.alert != nil {
+		return configText(set, cfg)
+	}
 	switch set.Key {
 	case cfgKeyTheme:
 		return cfg.Theme
@@ -1134,6 +1167,14 @@ func configRaw(set configSetting, cfg configfile.Config) any {
 
 // configDisplay is a written config value as a message names it.
 func configDisplay(set configSetting, value any) string {
+	if set.alert != nil {
+		for _, c := range alertChoices {
+			if value == c.Value {
+				return c.Label
+			}
+		}
+		return "Off"
+	}
 	switch set.Key {
 	case cfgKeyTheme:
 		return themeLabel(value.(string))
