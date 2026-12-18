@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,11 +87,18 @@ func readFolder(a *Application) error {
 		}
 		*doc.text = strings.TrimSpace(string(b)) != ""
 	}
-	if err := readAttached(a); err != nil {
+	if err := readAttached(a, changed); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(filepath.Join(a.Folder, "out"))
-	if err != nil && !os.IsNotExist(err) {
+	var entries []os.DirEntry
+	out, err := realDir(a.Folder, nil, "out")
+	switch {
+	case err == nil:
+		entries, err = os.ReadDir(out)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	case !os.IsNotExist(err) && !errors.Is(err, errLinkedFolder):
 		return err
 	}
 	// built is when the newest PDF of each Document was written: an older one of another
@@ -98,7 +106,7 @@ func readFolder(a *Application) error {
 	var resumeAt, letterAt time.Time
 	resume, letter := false, false
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != pdfExt {
+		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != pdfExt {
 			continue
 		}
 		info, err := e.Info()
@@ -120,7 +128,7 @@ func readFolder(a *Application) error {
 	// An emptied document holds no newer text, and no build would replace its PDF.
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
-	if resume && !a.ResumeOutOfDate && (a.ResumeOnly || letter && !a.CoverLetterOutOfDate) {
+	if a.ResumePDFReady() && (a.ResumeOnly || a.CoverLetterPDFReady()) {
 		a.Documents = DocsReady
 		return nil
 	}

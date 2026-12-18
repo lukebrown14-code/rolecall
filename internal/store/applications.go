@@ -17,6 +17,8 @@ import (
 
 const trackSchema = `CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK(trim(name) <> ''), position INTEGER NOT NULL UNIQUE CHECK(position >= 0), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)) STRICT;`
 
+const coverLetterRequirementColumn = `cover_letter_requirement TEXT CHECK(cover_letter_requirement IN ('required','requested','omitted','unclear'))`
+
 const applicationSchema = trackSchema + `
 CREATE TABLE applications (
  id INTEGER PRIMARY KEY, folder TEXT NOT NULL UNIQUE,
@@ -26,7 +28,8 @@ CREATE TABLE applications (
  url TEXT, aggregator_url TEXT, closes TEXT, fit TEXT, posted TEXT, posted_label TEXT,
  applicants INTEGER CHECK(applicants>=0), source TEXT, filter_reason TEXT, filter_note TEXT,
  filter_overruled INTEGER CHECK(filter_overruled IN (0,1)), followed_up TEXT, close_reason TEXT,
- resume_only INTEGER CHECK(resume_only IN (0,1)), location TEXT, work_arrangement TEXT,
+ resume_only INTEGER CHECK(resume_only IN (0,1)),
+ ` + coverLetterRequirementColumn + `, location TEXT, work_arrangement TEXT,
  recruiter TEXT, employment_type TEXT, term_months INTEGER CHECK(term_months>0),
  extension TEXT, sponsorship TEXT, pay_min REAL, pay_max REAL, pay_unit TEXT, currency TEXT,
  closes_unclear INTEGER CHECK(closes_unclear IN (0,1)), jd_completeness TEXT, added_by TEXT,
@@ -47,7 +50,7 @@ CREATE TABLE application_contacts (
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
 var applicationColumns = strings.Fields(`title company url aggregator_url closes fit posted posted_label
- applicants source filter_reason filter_note filter_overruled followed_up close_reason resume_only
+ applicants source filter_reason filter_note filter_overruled followed_up close_reason resume_only cover_letter_requirement
  location work_arrangement recruiter employment_type term_months extension sponsorship pay_min pay_max
  pay_unit currency closes_unclear jd_completeness added_by search_query listing listing_checked
  salary_expected salary_basis salary_stated_as`)
@@ -179,7 +182,7 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 	return nil
 }
 
-// OpenApplications opens a previously committed migration and upgrades event and assessment tables.
+// OpenApplications opens a previously committed migration and upgrades its schema.
 func OpenApplications(root string) (*Store, func() error, error) {
 	s, err := openFolder(root, nil)
 	if err != nil {
@@ -211,7 +214,8 @@ func (s *Store) upgradeApplicationTables() error {
 	err := s.applications.QueryRow(`SELECT
  EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')`).Scan(&ready)
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
+ AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
 	if err != nil || ready {
 		return err
 	}
@@ -221,6 +225,17 @@ func (s *Store) upgradeApplicationTables() error {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
+		// Recheck under the Workspace lock in case another opener upgraded first.
+		var hasRequirement bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name=?)", KeyCoverLetterRequirement).Scan(&hasRequirement); err != nil {
+			return err
+		}
+		if !hasRequirement {
+			// NULL retains the legacy resume_only choice.
+			if _, err := tx.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(applicationEventSchema + assessmentSchema); err != nil {
 			return err
 		}

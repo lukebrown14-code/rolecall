@@ -415,7 +415,7 @@ func TestLetterGates(t *testing.T) {
 }
 
 func TestEmptyLetterNeedsResumeOnly(t *testing.T) {
-	const missing = "\nGate: cover-letter.md is empty. Write cover-letter.md or set resume_only: true in meta.yml."
+	const missing = "\nGate: cover-letter.md is empty. Write cover-letter.md, attach a current PDF, or confirm that the Cover letter can be omitted."
 	for _, c := range []struct {
 		letter     string
 		resumeOnly bool

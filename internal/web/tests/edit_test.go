@@ -128,7 +128,7 @@ func (m *mover) readForm(page string) *editing {
 // set types values into fields, as name, value pairs.
 func (e *editing) set(pairs ...string) *editing {
 	for i := 0; i+1 < len(pairs); i += 2 {
-		if !e.form.Has(pairs[i]) && pairs[i] != "resume_only" {
+		if !e.form.Has(pairs[i]) {
 			e.m.t.Fatalf("the form has no field %q", pairs[i])
 		}
 		e.form.Set(pairs[i], pairs[i+1])
@@ -181,8 +181,8 @@ func TestEditChangesOnlyTheEditedLines(t *testing.T) {
 			[]string{"title: Engineer   # as advertised", `title: "Staff Engineer"   # as advertised`}},
 		"closes and fit": {func(e *editing) *editing { return e.set("closes", "2027-01-05", "fit", "Good") },
 			[]string{"closes: 2026-12-01", `closes: "2027-01-05"`, "status_log:", "fit: \"Good\"\nstatus_log:"}},
-		"resume only": {func(e *editing) *editing { return e.set("resume_only", "true") },
-			[]string{"status_log:", "resume_only: \"true\"\nstatus_log:"}},
+		"cover letter": {func(e *editing) *editing { return e.set("cover_letter_requirement", "requested") },
+			[]string{"status_log:", "cover_letter_requirement: \"requested\"\nstatus_log:"}},
 		"next step what": {func(e *editing) *editing { return e.set("next_step_what", "Onsite") },
 			[]string{`what: "Phone screen"`, `what: "Onsite"`}},
 		"next step date": {func(e *editing) *editing { return e.set("next_step_at", "2026-12-09 14:00") },

@@ -93,7 +93,7 @@
 {{- /* move-force (moveForm): the yes to a move that isn't Ready. Never ticked for the
    Owner. */}}
 {{define "move-force"}}
-<p class="warning">Its Documents are not Ready: not every PDF is built.</p>
+<p class="warning">Its Documents are not Ready: a current PDF is missing.</p>
 <label class="pick"><input type="checkbox" name="force" value="1"{{if eq .Focus "force"}} autofocus{{end}}>Mark as Applied anyway</label>
 {{- end}}
 
