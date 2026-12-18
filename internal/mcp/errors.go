@@ -67,6 +67,8 @@ func toError(err error) *Error {
 		return &Error{Code: Refused, Path: changed.Folder, Reason: "changed since it was read, so nothing was done. Read the Application again and retry"}
 	case errors.Is(err, store.ErrNoNewSent):
 		return &Error{Code: Refused, Reason: "this move saves no new sent/, so there is nowhere to record application_id. Move without it"}
+	case errors.Is(err, app.ErrUnsentClose):
+		return &Error{Code: Refused, Reason: app.ErrUnsentClose.Error()}
 	case errors.Is(err, app.ErrNotDismissable):
 		return &Error{Code: Refused, Reason: "only a Lead or a Draft can be Dismissed"}
 	case errors.As(err, &notReady):

@@ -254,8 +254,8 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	if err != nil {
 		return store.MoveResult{}, undoEntry{}, err
 	}
-	if why := outcomeRefusal(now, status); why != "" {
-		return store.MoveResult{}, undoEntry{}, errors.New(why)
+	if err := outcomeRefusal(now, status); err != nil {
+		return store.MoveResult{}, undoEntry{}, err
 	}
 	if !o.Force && NeedsForce(now, status) {
 		return store.MoveResult{}, undoEntry{}, notReady(now)
