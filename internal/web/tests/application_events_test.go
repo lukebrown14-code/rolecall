@@ -129,7 +129,7 @@ func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	upgraded := migratedStore(t, root)
-	if err := upgraded.SetOwnerInterest(filepath.Join(root, "SWE", "fern"), "High", ""); err != nil {
+	if err := upgraded.SetOwnerInterest(filepath.Join(root, "jobs", "SWE", "fern"), "High", ""); err != nil {
 		t.Fatal(err)
 	}
 	reopened := signedInMover(t, startWithStore(t, upgraded), root)
