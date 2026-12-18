@@ -31,10 +31,42 @@ the Workspace is lost: calls under way end as cancelled ones do.
 
 ## Connecting a client
 
-The server is the only way an AI client works with a Workspace (ADR-0013). Rolecall never starts
-a client: the Owner adds the server to the client they use, as above, and the client starts
-`rolecall mcp` itself. The Desktop app has no handoff to a client. Its first-run summary shows
-the `claude mcp add` line.
+The server is the only way an AI client works with a Workspace (ADR-0013). The Owner adds
+the server to the client they use, as above, and the client starts `rolecall mcp` itself.
+Desktop's first-run summary shows the `claude mcp add` line.
+
+### Opt-in Desktop handoff
+
+Set `ROLECALL_HANDOFF_ADAPTER` to the absolute path of an executable you trust before
+starting Desktop. Select an Application, open **Harness handoff** in its side rail,
+and choose a task. If the adapter is unavailable, the handoff page links back to the
+Application and shows its ID for use with a manually connected Harness.
+
+A compatible adapter implements this launch contract. Existing Harness CLIs need an
+adapter that speaks it. Install the adapter outside the Workspace. It runs as your
+local user and may use your Harness's provider according to that Harness's settings.
+
+- Desktop invokes the executable directly with the single argument
+  `--rolecall-handoff-v1`, from the executable's directory. It writes a JSON line to
+  stdin and closes stdin. The fields are `workspace` (absolute root for configuring
+  `rolecall mcp --dir`), `application` (Application ID), and `task` (one of
+  `assess-fit`, `draft-documents`, `prepare-interview`, `draft-follow-up`).
+- The adapter connects its Harness to the corresponding MCP server and uses the
+  Rolecall skill or equivalent instructions for the selected task. The Harness
+  reads and writes Workspace data through MCP. The handoff carries no Document
+  contents, session credentials or approval for an employer submission.
+- The adapter writes JSON lines of up to 4 KiB to stdout. Each has an `event`
+  field with one of `running`, `answer`, `login`, `approval`, or `completed`.
+  Flush each event as it happens. Keep the Owner's interaction in the Harness and
+  emit `running` when work resumes. Output `completed` last and exit zero when
+  work ends successfully. Desktop handles a protocol failure, missing completion
+  or failed exit as an interruption. It discards stderr.
+- Desktop allows one active handoff per running session and never restarts one
+  automatically. It refreshes Workspace views after exit, including interrupted
+  runs with committed results. Closing Desktop stops its adapter process and
+  clears session status. An adapter that starts separate work is responsible for
+  that work's lifecycle. Check both the Application and the Harness before
+  beginning a new task after an interruption.
 
 ## Conventions
 
