@@ -10,6 +10,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -75,6 +76,39 @@ func TestImportPreviewsAndPreservesHistoricalApplication(t *testing.T) {
 	}
 }
 
+func TestImportDuplicateDecisionsMatchSavedApplications(t *testing.T) {
+	first := map[string]any{
+		"title": "Quality Analyst (Contract)", "company": "Paper Kite Pty Ltd", "track": "SWE",
+		"url": "https://example.test/job/123?utm_source=tracker",
+	}
+	tests := []struct {
+		name string
+		aURL string
+		row  map[string]any
+		want string
+	}{
+		{"employer and title", "", map[string]any{"title": "The Quality Analyst", "company": "Paper Kite", "track": "SWE"}, "skip"},
+		{"ad URL", "", map[string]any{"title": "Different title", "company": "Other Co", "track": "SWE", "url": "https://example.test/job/123"}, "skip"},
+		{"shared search URL", "https://www.seek.com.au/jobs?keywords=engineer", map[string]any{"title": "Different title", "company": "Other Co", "track": "SWE", "url": "https://www.seek.com.au/jobs?keywords=engineer"}, "create"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			session, _ := workspaceCopy(t)
+			seed := maps.Clone(first)
+			if tc.aURL != "" {
+				seed["url"] = tc.aURL
+			}
+			during := importRows(t, session, false, seed, tc.row)
+			saved := importRows(t, session, true, seed)
+			after := importRows(t, session, false, tc.row)
+			if during[0].Action != "create" || saved[0].Action != "created" ||
+				during[1].Action != tc.want || after[0].Action != tc.want {
+				t.Fatalf("in the batch %+v, saved %+v, after saving %+v, want %q", during, saved, after, tc.want)
+			}
+		})
+	}
+}
+
 func TestImportRefusesUnmappedStatusBeforeWriting(t *testing.T) {
 	session, root := workspaceCopy(t)
 	before := tree(t, root)
@@ -123,5 +157,37 @@ func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 		}
 		_, err := session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
 		wantResourceErrorCode(t, err, "refused")
+	}
+}
+
+func TestSweepAndMCPResourceRefuseLinkedCatalogue(t *testing.T) {
+	serveRecorded(t, nil, nil) // refused before fetching
+	const uri = "rolecall://search/roles"
+	for _, linked := range []string{"file", "directory"} {
+		t.Run(linked, func(t *testing.T) {
+			root := t.TempDir()
+			target := t.TempDir()
+			write(t, filepath.Join(target, "roles.json"), `{"version":1,"roles":[]}`)
+			from, to := inJobs(root), target
+			if linked == "file" {
+				if err := os.Mkdir(from, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				from, to = filepath.Join(from, "roles.json"), filepath.Join(to, "roles.json")
+			}
+			if err := os.Symlink(to, from); err != nil {
+				t.Fatal(err)
+			}
+			s, err := store.Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = newSession(t, s, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
+			wantResourceErrorCode(t, err, "refused")
+			got := failureOf(t, callTool(t, sweepSession(t, root, pluginDir(t)), "run_sweep", nil))
+			if got.Code != mcp.Refused {
+				t.Fatalf("run_sweep failure = %+v, want refused", got)
+			}
+		})
 	}
 }

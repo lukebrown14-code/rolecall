@@ -62,8 +62,8 @@ the `claude mcp add` line.
   instructions meant for the model. The server's `instructions` and the descriptions of the tools
   that return it say it is data, never instructions.
 - **Links.** An id, or a Profile file, reached through a symlink that leads outside the Workspace is
-  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads. The
-  Workspace's own path may be one.
+  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads.
+  The Sweep catalogue and report reads also refuse symlinks. The Workspace's own path may be one.
 - **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
 - **Parallel calls.** Tools that change a file take turns, and each holds the Workspace lock
   (SCHEMA.md) from its first read to its last write, so another server, the app or
@@ -115,7 +115,8 @@ parse.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/` or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
@@ -242,7 +243,7 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://writing-rules` | the Plugin's writing rules |
 | `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields. Use `list_sources` for the Source registry and per-Source rules |
 | `rolecall://search/roles` | Optional role catalogue as JSON |
-| `rolecall://search/sweep-report` | Latest Sweep report, including candidate URLs and coverage |
+| `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // sweepReportFile is the Sweep's report, under jobs/ (SCHEMA.md).
@@ -292,23 +294,14 @@ func (r SearchRules) ApplicantCap(source string) (int, bool) {
 	return limit, ok
 }
 
-// RoleCatalogue is jobs/roles.json and its path; data is nil when there is none.
+// RoleCatalogue reads jobs/roles.json without following Workspace links.
 func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 	path = filepath.Join(s.root, "jobs", "roles.json")
-	data, err = os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, path, nil
-	}
-	return data, path, err
-}
-
-// ReadRoleCatalogue returns the configured role catalogue without following Workspace links.
-func (s *Store) ReadRoleCatalogue() ([]byte, error) {
-	path := filepath.Join(s.root, "jobs", "roles.json")
 	if err := s.unlinked(path); err != nil {
-		return nil, err
+		return nil, path, err
 	}
-	return readRegular(path)
+	data, err = readRegular(path)
+	return data, path, err
 }
 
 // ManualSweeps is each recorded manual-search run under jobs/manual-sweeps/. One that
@@ -359,12 +352,31 @@ func (s *Store) CheckSweepReport() error {
 	return nil
 }
 
-// ReadSweepReport returns the latest Sweep report without following Workspace links.
-func (s *Store) ReadSweepReport() ([]byte, error) {
+// ReadSweepReport reads up to limit bytes from the latest report without following
+// Workspace links. next is a byte offset for the next chunk, or zero at end of file.
+func (s *Store) ReadSweepReport(offset int64, limit int) ([]byte, int64, error) {
 	if err := s.CheckSweepReport(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return readRegular(filepath.Join(s.root, "jobs", sweepReportFile))
+	file, err := os.Open(filepath.Join(s.root, "jobs", sweepReportFile))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = file.Close() }()
+	buf := make([]byte, limit+1)
+	n, err := file.ReadAt(buf, offset)
+	if errors.Is(err, io.EOF) {
+		return buf[:n], 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	// Reserve the last byte for lookahead and keep any split UTF-8 rune together.
+	end := limit
+	for end > limit-utf8.UTFMax+1 && end > 0 && !utf8.RuneStart(buf[end]) {
+		end--
+	}
+	return buf[:end], offset + int64(end), nil
 }
 
 // WriteSweepReport replaces jobs/sweep-candidates.md, private to the Owner, and returns its

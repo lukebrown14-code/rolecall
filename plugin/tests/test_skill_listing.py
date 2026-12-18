@@ -28,6 +28,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     assert list((ROOT / "plugin" / "skills").rglob("SKILL.md")) == [SKILL]
     assert "/rolecall:rolecall" in SKILL.read_text()
     assert "$rolecall" in SKILL.read_text()
+    assert front_matter(SKILL).get("disable-model-invocation", "false") == "false"
 
 
 @pytest.mark.parametrize("request_text, guide, operation", [
@@ -36,6 +37,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
     ("Find platform engineering jobs around Melbourne", "find-jobs", "run_sweep"),
     ("Show me the Leads I’ve already saved", "lookup", "list_applications"),
+    ("Which applications should I chase this week?", "lookup", "list_applications"),
     ("How well do I meet the requirements for the Acme role", "assess-fit", "set_fit"),
     ("Tailor my Resume for Acme and build a PDF", "prepare-documents", "build_documents"),
     ("Help me answer these application form questions", "answer-questions", "write_document"),
@@ -125,7 +127,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("get_application", "read_application_file", "write_document")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
-    ("find-jobs", ("list_sources", "run_sweep", "check_listings", "check_rules", "apply_rules", "check_workspace")),
+    ("find-jobs", ("list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):
     text = (REFERENCES / f"{name}.md").read_text()

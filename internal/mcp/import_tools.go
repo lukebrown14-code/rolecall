@@ -53,24 +53,24 @@ func (w *writer) importApplications(in importInput) (importOutput, error) {
 		}
 	}
 	results := make([]importResult, 0, len(in.Rows))
-	var accepted []map[string]string
+	var accepted []store.CreateFields
 	now := time.Now()
 	for i, row := range in.Rows {
-		result, keys := w.importRow(row, accepted, in.Confirm, now)
+		result, fields := w.importRow(row, accepted, in.Confirm, now)
 		result.Row = i + 1
 		results = append(results, result)
-		if keys != nil {
-			accepted = append(accepted, keys)
+		if fields != nil {
+			accepted = append(accepted, *fields)
 		}
 	}
 	return importOutput{Results: results}, nil
 }
 
-func (w *writer) importRow(row importRow, accepted []map[string]string, confirm bool, now time.Time) (importResult, map[string]string) {
-	skip := func(reason string) (importResult, map[string]string) {
+func (w *writer) importRow(row importRow, accepted []store.CreateFields, confirm bool, now time.Time) (importResult, *store.CreateFields) {
+	skip := func(reason string) (importResult, *store.CreateFields) {
 		return importResult{Action: "skip", Reason: reason}, nil
 	}
-	fail := func() (importResult, map[string]string) {
+	fail := func() (importResult, *store.CreateFields) {
 		return importResult{Action: "failed", Reason: "could not read or save the Application"}, nil
 	}
 	keys, err := w.values(captureRules, map[string]any{
@@ -99,6 +99,7 @@ func (w *writer) importRow(row importRow, accepted []map[string]string, confirm 
 			status = "Applied"
 		}
 	}
+	fields := store.CreateFields{Title: keys[keyTitle], Company: keys[keyCompany], Track: keys[keyTrack], URL: keys[keyURL]}
 	if !row.AllowDuplicate {
 		if same, _, err := w.savedAlready(keys, ""); err != nil {
 			return fail()
@@ -106,28 +107,18 @@ func (w *writer) importRow(row importRow, accepted []map[string]string, confirm 
 			return skip("likely duplicate of " + applicationID(w.store.Root(), same))
 		}
 		for _, earlier := range accepted {
-			if matchingImportRow(keys, earlier) {
+			if store.SameImportedAd(fields, earlier) {
 				return skip("likely duplicate of an earlier row")
 			}
 		}
 	}
 	result := importResult{Action: "create", Status: status}
 	if confirm {
-		fields := store.CreateFields{Title: keys[keyTitle], Company: keys[keyCompany], Track: keys[keyTrack], URL: keys[keyURL]}
 		folder, err := w.store.ImportApplication(fields, status, applied, row.Notes, now)
 		if err != nil {
 			return fail()
 		}
 		result.Action, result.ID = "created", applicationID(w.store.Root(), folder)
 	}
-	return result, keys
-}
-
-func matchingImportRow(a, b map[string]string) bool {
-	url := store.URLKey(a[keyURL])
-	if url != "" && !store.IsSearchURL(a[keyURL]) && url == store.URLKey(b[keyURL]) {
-		return true
-	}
-	company, title := store.CompanyKey(a[keyCompany]), store.TitleKey(a[keyTitle])
-	return company != "" && title != "" && company == store.CompanyKey(b[keyCompany]) && title == store.TitleKey(b[keyTitle])
+	return result, &fields
 }

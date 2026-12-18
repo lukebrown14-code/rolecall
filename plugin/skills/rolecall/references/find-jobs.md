@@ -28,8 +28,11 @@ nothing about the role: never report it as gone.
 `run_sweep` defaults to all Workspace tracks. Pass `track` to narrow scope to one configured
 track. It runs for at most five minutes and returns when it is done, so call it once and wait;
 read `rolecall://search/sweep-report` before the next run replaces the latest report.
-If the resource is unavailable, report partial coverage when the result contains fewer than
-`total` candidates.
+If the resource cannot return the report, call `read_sweep_report` with no offset, then
+pass each `next_offset` as `offset` until the response has no `next_offset`. Read across
+chunk boundaries to recover complete entries, including candidates beyond the first 100.
+If neither MCP read can return the full report, say which candidates or coverage details
+you could read.
 `source` (`greenhouse`, `lever` and so on) fetches one Platform only.
 
 `run_sweep` filters by the Workspace's `search_area` (`places` and `remote` in `workspace.json`,

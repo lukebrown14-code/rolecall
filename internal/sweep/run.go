@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"slices"
 	"strings"
@@ -113,7 +114,10 @@ func viewOf(s *store.Store) (workspaceView, error) {
 		view.tracks = builtInTracks()
 	}
 	data, path, err := s.RoleCatalogue()
-	if err != nil || data == nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return view, nil
+	}
+	if err != nil {
 		return view, err
 	}
 	if view.roles, err = parseCatalogue(data, view.tracks); err != nil {
