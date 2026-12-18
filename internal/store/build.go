@@ -152,7 +152,7 @@ func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 		if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
 			return "", err
 		}
-		return s.publish(filepath.Join(folder, outDir), name, data)
+		return s.publish(filepath.Join(folder, outDir), name, data, folder)
 	})
 }
 
@@ -167,7 +167,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		return "", fmt.Errorf("invalid CV name %q", cv)
 	}
 	dir := filepath.Join(s.root, cvDir, outDir, cv)
-	path, err := s.publish(dir, name, data)
+	path, err := s.publish(dir, name, data, "")
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +197,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 
 // publish writes a PDF into dir, which it makes private if it is new. dir must lie in
 // the Workspace and be reached through no symlink.
-func (s *Store) publish(dir, name string, data []byte) (string, error) {
+func (s *Store) publish(dir, name string, data []byte, folder string) (string, error) {
 	if name != filepath.Base(name) || !strings.HasSuffix(name, pdfExt) {
 		return "", fmt.Errorf("invalid PDF name %q", name)
 	}
@@ -219,6 +219,23 @@ func (s *Store) publish(dir, name string, data []byte) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
+	if folder != "" && s.HasDocumentHistory() {
+		d, err := s.document(folder, outDir+"/"+name)
+		if err != nil {
+			return "", err
+		}
+		if draft := exportDraft(name); draft != "" {
+			source, err := readIfPresent(filepath.Join(folder, draft))
+			if err != nil {
+				return "", err
+			}
+			d.source = sumDocument(source)
+		}
+		if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
 	if err := s.atomicWrite(path, data, privateFileMode); err != nil {
 		return "", err
 	}

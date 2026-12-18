@@ -113,7 +113,12 @@ local user and may use your Harness's provider according to that Harness's setti
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
   holds exactly what this server process last wrote to it, the copy already there stays, so a
-  client's drafts do not push out the Owner's version. No tool reads or restores a copy: the Owner does.
+  client's drafts do not push out the Owner's version. Only the Owner restores a copy.
+- **Document history.** With migrated Applications, `document_history` accepts `id` and
+  `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
+  first with the version ID, actor, reason, recording time, SHA-256 digest and current
+  flag. Supply a numeric `version` to also receive its `text`. The operation can append
+  an external edit. Use Desktop to compare and restore versions.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005). The one exception is a

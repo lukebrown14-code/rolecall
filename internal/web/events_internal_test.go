@@ -45,7 +45,7 @@ func TestChangedEventCarriesApplicationIDs(t *testing.T) {
 // A page that never reads must not block the others, and must be told to refresh
 // everything rather than silently missing the changes it fell behind on.
 func TestBroadcastCollapsesASlowPage(t *testing.T) {
-	h := newHub(nil, "")
+	h := newHub(nil, nil)
 	defer h.stop()
 	slow, unsubSlow := h.subscribe()
 	defer unsubSlow()
@@ -69,7 +69,7 @@ func TestBroadcastCollapsesASlowPage(t *testing.T) {
 
 // A hub with no watcher (the watcher could not start) still serves reconnects and Rescan.
 func TestRescanRefreshesWithoutAWatcher(t *testing.T) {
-	a := &app{hub: newHub(nil, "")}
+	a := &app{hub: newHub(nil, nil)}
 	page, unsubscribe := a.hub.subscribe()
 	defer unsubscribe()
 	<-page // the connect refresh
@@ -153,7 +153,7 @@ func waitEnded(t *testing.T, ended chan struct{}, why string) {
 // Each write has its own deadline: without one the server's WriteTimeout would cut every
 // stream off, and a page that stopped reading would hold its connection for good.
 func TestStreamWritesEachHaveADeadline(t *testing.T) {
-	a := &app{hub: newHub(nil, ""), keepAlive: time.Millisecond}
+	a := &app{hub: newHub(nil, nil), keepAlive: time.Millisecond}
 	w, disconnect, ended := openStream(t, a)
 	const writes = 4 // connected, the first refresh, then keep-alives
 	for range writes {
@@ -174,7 +174,7 @@ func TestStreamWritesEachHaveADeadline(t *testing.T) {
 // A page that goes must leave nothing behind, or each reload would cost a goroutine and a
 // backlog until the run ends.
 func TestStreamEndsWhenItsPageGoes(t *testing.T) {
-	a := &app{hub: newHub(nil, ""), keepAlive: time.Hour}
+	a := &app{hub: newHub(nil, nil), keepAlive: time.Hour}
 	w, disconnect, ended := openStream(t, a)
 	<-w.wrote // connected
 	<-w.wrote // the first refresh, so the page is subscribed
@@ -189,7 +189,7 @@ func TestStreamEndsWhenItsPageGoes(t *testing.T) {
 }
 
 func TestStreamEndsWhenTheHubStops(t *testing.T) {
-	a := &app{hub: newHub(nil, ""), keepAlive: time.Hour}
+	a := &app{hub: newHub(nil, nil), keepAlive: time.Hour}
 	w, _, ended := openStream(t, a)
 	<-w.wrote
 	a.hub.stop()

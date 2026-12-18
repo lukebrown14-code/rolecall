@@ -499,6 +499,7 @@ func attachedFiles(dir string) ([]*Attached, error) { return listAttached(dir, f
 func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached, error) {
 	const attempts, atOnce, pause = 50, 5, time.Millisecond
 	var held []*Attached
+	empty := false
 	for attempt := range attempts {
 		if attempt >= atOnce {
 			time.Sleep(pause)
@@ -525,9 +526,12 @@ func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached
 				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: info})
 			}
 		}
-		if whole {
+		// A listing spanning a rename can miss both names. Confirm an empty
+		// Slot with a fresh directory handle before reporting it to a reader.
+		if whole && (len(held) > 0 || empty) {
 			break
 		}
+		empty = whole && len(held) == 0
 	}
 	slices.SortStableFunc(held, func(a, b *Attached) int { return b.At.Compare(a.At) })
 	return held, nil

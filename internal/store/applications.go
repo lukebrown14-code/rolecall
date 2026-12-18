@@ -45,7 +45,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema + assessmentSchema
+` + applicationHistorySchema + applicationEventSchema + assessmentSchema + documentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -205,6 +205,10 @@ func OpenApplications(root string) (*Store, func() error, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
+	if err = s.exclusively((*Store).recoverDocuments); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
 	return s, db.Close, nil
 }
 
@@ -215,6 +219,7 @@ func (s *Store) upgradeApplicationTables() error {
  EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')
  AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
 	if err != nil || ready {
 		return err
@@ -237,6 +242,9 @@ func (s *Store) upgradeApplicationTables() error {
 			}
 		}
 		if _, err := tx.Exec(applicationEventSchema + assessmentSchema); err != nil {
+			return err
+		}
+		if err := s.upgradeDocuments(tx); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -459,6 +467,9 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	if !reflect.DeepEqual(got.app, a) {
 		return errors.New("Application verification failed")
 	}
+	if err = s.importDocuments(tx, folder, id); err != nil {
+		return err
+	}
 	return s.indexSent(tx, folder, id)
 }
 
@@ -579,11 +590,15 @@ func (s *Store) applicationFolders() ([]string, error) {
 		if err = rows.Scan(&path); err != nil {
 			return nil, err
 		}
-		if !filepath.IsLocal(path) || !strings.HasPrefix(path, "jobs/") || strings.Count(path, "/") != applicationIDParts || filepath.ToSlash(filepath.Clean(path)) != path {
+		if invalidApplicationPath(path) {
 			return nil, fmt.Errorf("invalid Application path %q", path)
 		}
 		folder := filepath.Join(s.root, path)
 		folders = append(folders, folder)
 	}
 	return folders, rows.Err()
+}
+
+func invalidApplicationPath(path string) bool {
+	return !filepath.IsLocal(path) || !strings.HasPrefix(path, "jobs/") || strings.Count(path, "/") != applicationIDParts || filepath.ToSlash(filepath.Clean(path)) != path
 }

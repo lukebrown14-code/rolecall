@@ -285,7 +285,7 @@ func (s *Store) Rescan(dir string) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = readFolder(&a); err != nil {
+	if err = s.readFolder(&a); err != nil {
 		return nil, err
 	}
 	return &a, nil
