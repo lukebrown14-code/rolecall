@@ -335,13 +335,17 @@ func TestBulkDoubleSubmitWritesOnce(t *testing.T) {
 // A ready Draft's files carry an "I've applied" button that opens the Move dialog at
 // Applied; a Draft with a Document still missing has none, and neither has a Lead.
 func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
-	covered := map[string]string{"attached/resume/Sam.pdf": "x", "attached/cover-letter/Let.pdf": "y"}
+	pdf := "%PDF-1.4\n%%EOF\n"
+	covered := map[string]string{"attached/resume/Sam.pdf": pdf, "attached/cover-letter/Let.pdf": pdf}
 	root := workspaceWith(t,
 		record{"SWE/ready", bulkMeta("Draft", "Acme"), covered},
 		record{"SWE/partial", bulkMeta("Draft", "Globex"), map[string]string{"attached/resume/Sam.pdf": "x"}},
 		record{"SWE/lead", bulkMeta("Lead", "Initech"), covered})
 	s := startLists(t, root)
 
+	if got := bulkPicks(s.get("/pipeline?view=ready", "")); len(got) != 2 || !slices.Contains(got, "SWE/ready") || !slices.Contains(got, "SWE/lead") {
+		t.Fatalf("derived Ready rows %v", got)
+	}
 	page := pane(t, s.get("/drafts?app=SWE%2Fready", ""))
 	says(t, page, `id="record-applied"`, "I’ve applied", `to=Applied`)
 	says(t, s.get("/move?app=SWE%2Fready&to=Applied", ""), "Move Acme", "Mark as applied")
@@ -431,7 +435,7 @@ func TestPipelineFilteredBulk(t *testing.T) {
 	root := workspaceWith(t,
 		record{"SWE/a", bulkMeta("Draft", "Fern") + "fit: Strong\nsource: board\nwork_arrangement: remote\ncloses: 2027-01-15\npay_min: 90000\n", nil},
 		record{"SWE/b", bulkMeta("Lead", "Orbit"), nil},
-		record{"SWE/c", bulkMeta("Rejected", "Closed Co") + "close_reason: Other\n", nil},
+		record{"SWE/c", bulkMeta("Rejected", "Closed Co") + "close_reason: after-screen\n", nil},
 		record{"SWE/d", bulkMeta("Dismissed", "Pass"), nil})
 	s := startLists(t, root)
 	page := s.get("/pipeline", "")
@@ -439,6 +443,7 @@ func TestPipelineFilteredBulk(t *testing.T) {
 		t.Fatalf("active %v", got)
 	}
 	says(t, page, "<table", "Preparing", "Interest", "Salary", "Arrangement", "Deadline", "Source")
+	says(t, s.get("/pipeline?view=closed", ""), "Rejected · After screen")
 	if got := bulkPicks(s.get("/pipeline?view=inactive", "")); len(got) != 4 {
 		t.Fatalf("including inactive %v", got)
 	}
@@ -465,4 +470,15 @@ func TestPipelineAcrossTracks(t *testing.T) {
 	if got := bulkPicks(s.get("/pipeline?salary=150000", "")); !slices.Equal(got, []string{"Cloud/two"}) {
 		t.Fatalf("salary %v", got)
 	}
+}
+
+func TestPipelineBulkRechecksFilterBeforeWriting(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/a", bulkMeta("Lead", "Fern") + "source: board\n", nil}, record{"SWE/b", bulkMeta("Lead", "Orbit") + "source: other\n", nil})
+	s := startLists(t, root)
+	dialog := s.get("/bulk/move?pick=SWE%2Fa&pick=SWE%2Fb&to=Shortlisted", "")
+	answer := s.movedTo("/pipeline?source=board", "Shortlisted", seenIn(t, dialog), "SWE/a", "SWE/b")
+	if lastStatus(t, root, "SWE/b") != "Lead" {
+		t.Fatal("hidden row moved")
+	}
+	says(t, answer, "no longer matches")
 }

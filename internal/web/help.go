@@ -53,7 +53,7 @@ var helpWhere = []string{
 // (internal/ui/help.go, coreWords) plus the two words that name the thing itself.
 var helpWords = []helpTerm{
 	{"Application", "a role saved with its own job folder, whatever its Status"},
-	{"Status", "where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed"},
+	{"Status", "where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed"},
 	{"Lead", "worth a look, not committed to"},
 	{"Draft", "committed to, not yet sent"},
 	{wordTrack, "a kind of role, such as SWE"},

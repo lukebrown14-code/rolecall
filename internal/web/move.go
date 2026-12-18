@@ -82,7 +82,6 @@ type moveTargets struct {
 	OtherOpen     bool
 }
 
-// targetsOf marks chosen among likely and other; href is the dialog's own address.
 func stageTarget(status string) string {
 	if core.CarriesCloseReason(status) {
 		return "Closed · " + status
@@ -90,6 +89,7 @@ func stageTarget(status string) string {
 	return core.Stage(store.Application{Status: status})
 }
 
+// targetsOf marks chosen among likely and other; href is the dialog's own address.
 func targetsOf(likely, other []string, chosen, href string) moveTargets {
 	mark := func(statuses []string) (out []moveOption) {
 		for _, s := range statuses {

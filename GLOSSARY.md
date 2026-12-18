@@ -43,7 +43,7 @@ The screen of Leads, with views for Dismissed and Filtered Applications.
 The screen of Drafts, with a Deadlines view.
 
 **Pipeline**:
-The screen of sent Applications: views All, Applied, Interviewing, Offer, Closed and Follow-up due. The screen is Pipeline so that Applied names only the Status: "Pipeline › Applied" is the Applied view.
+One table across Tracks. Active Applications appear by default. Include inactive adds Closed, Dismissed and Filtered records. The stages are Lead, Shortlisted, Preparing, Ready, Applied, Interview, Offer, Accepted and Closed. Preparing and Interview display the recorded Draft and Interviewing statuses. Ready reflects current Documents on an unsent Application and never replaces a sent Status.
 _Avoid_: Applied (for the screen)
 
 **Search all**:
@@ -107,7 +107,7 @@ A role saved with its own job folder, from the moment it is added, whatever its 
 _Avoid_: job, draft (as a noun for the whole thing)
 
 **Status**:
-The single value saying where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed. The Owner's to set; the only automatic change is Lead → Draft when documents are built. The disposable SQLite preview derives Status from the last entry in the same append-only history (ADR-0015).
+The single value saying where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed. The Owner sets it. Building Documents advances a Lead or Shortlisted Application to Draft. The disposable SQLite preview derives Status from the last entry in the same append-only history (ADR-0015).
 _Avoid_: stage, lane, section (for these)
 
 **Lead**:

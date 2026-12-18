@@ -67,7 +67,7 @@
 <tr>
 <td><input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
 <a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></td>
-<td>{{.Tag}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
+<td>{{.Tag}}{{if and .Detail (ne .Detail "–")}}<small>{{.Detail}}</small>{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
 <td>{{.Track}}</td><td>{{.Fit}}</td><td>{{.Interest}}</td><td>{{or .Salary "–"}}</td><td>{{or .Arrangement "–"}}</td><td>{{or .Deadline "–"}}</td><td>{{or .Source "–"}}</td>
 </tr>
 {{end}}

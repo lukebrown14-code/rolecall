@@ -301,8 +301,9 @@ Each entry is a flow map on one line:
   - {status: <Status>, at: <date or timestamp>, approx: true}   # migration only
 ```
 
-- Status values: `Lead` · `Draft` · `Applied` · `Interviewing` · `Offer` · `Rejected` ·
+- Status values: `Lead` · `Shortlisted` · `Draft` · `Applied` · `Interviewing` · `Offer` · `Accepted` · `Rejected` ·
   `Withdrawn` · `Dismissed`. Case-sensitive.
+- Pipeline displays `Draft` as Preparing and `Interviewing` as Interview. Ready is derived from current PDFs before submission. Rejected and Withdrawn appear as Closed.
 - The log is append only: entries are never edited or removed. Undo appends the earlier Status again.
 - An entry is never appended if it repeats the current Status.
 - An exact repeat (same Status and `at`) is never written: a write that replaces the whole

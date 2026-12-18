@@ -660,7 +660,6 @@ func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBo
 		if selected != "" && !slices.Contains(values, selected) {
 			values = append(values, selected)
 		}
-		slices.Sort(values)
 		for _, v := range slices.Compact(values) {
 			if v != "" {
 				text := label + " · " + v
@@ -678,6 +677,9 @@ func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBo
 	add("Fit", f.Fit, ratings)
 	add("Interest", f.Interest, ratings)
 	add("Salary", f.Salary, []string{"Known", "Unknown", "75000", "100000", "125000", "150000", "175000", "200000"})
+	slices.Sort(arrangements)
+	slices.Sort(deadlines)
+	slices.Sort(sources)
 	add("Arrangement", f.Arrangement, arrangements)
 	add("Deadline", f.Deadline, deadlines)
 	add("Source", f.Source, sources)

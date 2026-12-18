@@ -39,8 +39,11 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		row.Fit, row.Interest = fields.Fit, fields.Interest
 		row.Salary, _ = core.PayText(r.AdFacts, ws.payFX)
 		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, fields.Deadline, fields.Source
-		if row.Tag == "Closed" {
-			row.Note = join([]string{r.Status, r.CloseReason})
+		if sentStatus(r.Status) {
+			row.Detail = pipelineDetail(r, env)
+		}
+		if core.CarriesCloseReason(r.Status) {
+			row.Note = join([]string{r.Status, core.CloseReasonLabel(r.CloseReason)})
 		}
 		return row
 	}
@@ -73,8 +76,6 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 				}
 			}
 		}
-	case screen == core.Pipeline:
-		row.Note, row.Detail = pipelineNote(r, env), pipelineDetail(r, env)
 	default:
 		row.Tag = fit(r.Fit)
 		row.Note, row.Detail = a.leadNote(r, view, env, ws), closing(r, env)
@@ -170,26 +171,6 @@ func people(a store.Application) string {
 		}
 	}
 	return join(names)
-}
-
-// pipelineNote is who to write to and the latest Status change.
-func pipelineNote(a store.Application, env core.Env) string {
-	var parts []string
-	if len(a.Contacts) > 0 {
-		first, _, _ := strings.Cut(people(a), " · ")
-		parts = append(parts, first)
-	}
-	if e := schedule.LastChange(a); e != nil {
-		at := day(e.At, env.Now)
-		if e.Approx {
-			at = "about " + at
-		}
-		parts = append(parts, at, e.Status)
-	}
-	if a.Status == store.StatusRejected || a.Status == store.StatusWithdrawn {
-		parts = append(parts, core.CloseReasonLabel(a.CloseReason))
-	}
-	return join(parts)
 }
 
 // pipelineDetail is a sent row's date column: that a follow-up is due, else the next step

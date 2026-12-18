@@ -89,7 +89,7 @@ func (a Application) RepeatedStatusEntries() []StatusEntry {
 	return repeated
 }
 
-// Unsent reports that the Application is still the Owner's to send: a Lead or a Draft.
+// Unsent reports that the Application is still the Owner's to send: Lead, Shortlisted or Draft.
 // Documents are prepared, built and dismissed only while it is.
 func (a Application) Unsent() bool {
 	return a.Status == StatusLead || a.Status == StatusShortlisted || a.Status == StatusDraft
