@@ -96,7 +96,7 @@ func (s *Store) SetVisa(key, text string) error {
 		default:
 			return fmt.Errorf("unknown visa key %q", key)
 		}
-		w, err := readWorkspace(s.root)
+		w, err := s.readWorkspace()
 		if err != nil {
 			return err
 		}

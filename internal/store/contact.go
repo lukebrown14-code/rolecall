@@ -20,7 +20,18 @@ var contactFields = []string{"Name", "Email", "Phone", "Location", "LinkedIn", "
 // gets one after its title.
 func (s *Store) SetContact(fields map[string]string) error {
 	return s.exclusively(func(s *Store) error {
-		path := filepath.Join(s.root, "profile", "master-profile.md")
+		if s.settingsDB != nil {
+			doc, err := s.ReadMasterProfile()
+			if err != nil {
+				return err
+			}
+			if !doc.Exists() {
+				return s.StartMasterProfile(fields)
+			}
+			_, _, err = s.SetProfileContact(fields, doc.Revision())
+			return err
+		}
+		path := filepath.Join(s.root, "profile", masterProfileName)
 		b, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

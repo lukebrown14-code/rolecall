@@ -98,6 +98,9 @@ func (s *Store) renameTrack(old, name string) (RenameResult, error) {
 	if err := ValidTrackName(name, slices.Delete(slices.Clone(tracks), i, i+1)); err != nil {
 		return res, err
 	}
+	if s.settingsDB != nil {
+		return s.renameStoredTrack(old, name)
+	}
 	roles, hasRoles, err := s.rolesWithTrack(old)
 	if err != nil {
 		return res, err
@@ -313,8 +316,8 @@ func rawTrack(b []byte) string {
 // rolesWithTrack reads jobs/roles.json (absent is fine, invalid is an error) and reports
 // whether any role is on the Track.
 func (s *Store) rolesWithTrack(track string) (raw []byte, found bool, err error) {
-	path := filepath.Join(s.root, "jobs", "roles.json")
-	raw, err = os.ReadFile(path)
+	var path string
+	raw, path, err = s.RoleCatalogue()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}
