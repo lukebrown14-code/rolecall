@@ -170,6 +170,22 @@ func TestTokenIsSwappedForASessionCookie(t *testing.T) {
 	}
 }
 
+// The sign-in page names its own icon, so a browser asks for nothing that 404s and logs
+// a console error before the page moves on.
+func TestSignInPageNamesAnIconThatIsServed(t *testing.T) {
+	r := start(t)
+	b := body(t, r.send(http.MethodGet, "/?t="+r.token, nil))
+	match := regexp.MustCompile(`<link rel="icon" href="([^"]+)">`).FindStringSubmatch(b)
+	if match == nil {
+		t.Fatalf("the sign-in page names no icon:\n%s", b)
+	}
+	cookie := r.signIn()
+	icon := r.send(http.MethodGet, "/"+match[1], func(q *http.Request) { q.AddCookie(cookie) })
+	if icon.StatusCode != http.StatusOK {
+		t.Errorf("icon %s: status %d, want 200", match[1], icon.StatusCode)
+	}
+}
+
 // movesTo is the address a page moves on to by itself.
 func movesTo(page string) string {
 	if match := regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=([^"]*)">`).FindStringSubmatch(page); match != nil {
