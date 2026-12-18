@@ -1747,3 +1747,14 @@ input:is([type="radio"], [type="checkbox"]) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 14rem);
   }
 }
+
+[data-rolecall-reminders]:empty {
+  display: none;
+}
+
+#reminder-panel {
+  max-height: 70vh;
+  overflow-y: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
