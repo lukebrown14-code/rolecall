@@ -191,6 +191,7 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, s.cfg.now)
 	a.reveals = newRevealRegistry()
+	a.batches = newDownloadBatchRegistry()
 	nextHandler := a.routes()
 
 	s.mu.Lock()

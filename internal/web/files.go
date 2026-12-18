@@ -61,6 +61,9 @@ type filesView struct {
 	MaxBytes  int
 	Pages     []fileLink // the Markdown files with text
 	All       string     // opens the list of every file
+	// DownloadAll copies every built PDF into Downloads (K17); set only when a native
+	// Host is present and the Application has built PDFs.
+	DownloadAll string
 	// Applied opens the Move dialog at Applied, under a Draft whose files are all there
 	// (the design's "I've applied"). Empty for any other Application.
 	Applied string
@@ -145,6 +148,9 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 		All: a.dialogHref("/files/all", id),
 		Meter: meter{Done: coverage.Have, Total: coverage.Need(),
 			Label: plural(coverage.Have, "file", "files") + " of " + plural(coverage.Need(), "Document", "Documents") + " to send"}}
+	if a.hasHost() && len(r.PDFs) > 0 {
+		v.DownloadAll = a.dialogHref(downloadAllPath, id)
+	}
 	slot := func(document, label string, held *store.Attached) slotView {
 		s := slotView{Document: document, Label: label,
 			Upload: a.dialogHref(attachPath, id, "document", document, "was", held.Version())}
@@ -492,6 +498,7 @@ type fileRow struct {
 
 type allFilesView struct {
 	Title                        string
+	DownloadAll                  string
 	Inputs, Documents, PDFs, Old []fileRow
 }
 
@@ -505,6 +512,9 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		}
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
+		if a.hasHost() && len(r.PDFs) > 0 {
+			v.DownloadAll = a.dialogHref(downloadAllPath, id)
+		}
 		markdown := func(label, name, state, missing string) fileRow {
 			// A file that is not written yet still opens in the Editor: writing it is the
 			// normal next step.

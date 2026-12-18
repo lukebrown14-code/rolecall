@@ -7,7 +7,7 @@
 <p>{{.Text}}</p>
 {{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
 <div class="dialog-end">
-<button type="submit" form="dialog-close">Cancel</button>
+{{- if not .NoCancel}}<button type="submit" form="dialog-close">Cancel</button>{{end}}
 {{- range .Choices}}
 <button type="submit" name="action" value="{{.Value}}" class="{{if .Primary}}button-primary{{else}}button-outline{{end}}">{{.Label}}</button>
 {{- end}}

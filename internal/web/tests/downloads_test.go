@@ -475,3 +475,432 @@ func assertNoInlineMarkup(t *testing.T, label, markup string) {
 		t.Errorf("%s contains CSP-forbidden inline script or style: %s", label, found)
 	}
 }
+
+func hiddenInputValue(t *testing.T, markup, name string) string {
+	t.Helper()
+	re := regexp.MustCompile(`<input[^>]*name="` + regexp.QuoteMeta(name) + `"[^>]*value="([^"]*)"`)
+	m := re.FindStringSubmatch(markup)
+	if len(m) < 2 {
+		t.Fatalf("no hidden input %q in:\n%s", name, markup)
+	}
+	return html.UnescapeString(m[1])
+}
+
+func TestDownloadAllPDFsActionVisibility(t *testing.T) {
+	root := workspaceWith(t,
+		record{"SWE/with-pdfs", draftMeta, map[string]string{
+			"out/Sam Cover Letter.pdf": "%PDF-letter",
+			"out/Sam Resume.pdf":       "%PDF-resume",
+		}},
+		record{"SWE/no-pdfs", `title: Systems Engineer
+company: Cedar Labs
+track: SWE
+status_log:
+  - {status: Draft, at: 2026-10-03T01:00:00Z}
+`, map[string]string{
+			"resume.md": "# Sam\n",
+		}},
+	)
+	dlDir := t.TempDir()
+
+	// With a host: shown on a record with built PDFs, hidden on a record with no built PDFs.
+	native := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", &fakeHost{})
+	withPDFs := pane(t, native.get("/drafts?app=SWE%2Fwith-pdfs", ""))
+	if !strings.Contains(withPDFs, "Download all PDFs") {
+		t.Errorf("native record with PDFs missing Download all PDFs:\n%s", withPDFs)
+	}
+	dlAllURL := address(t, withPDFs, "hx-post", "/files/download-all")
+	if !strings.Contains(dlAllURL, "app=SWE%2Fwith-pdfs") {
+		t.Errorf("Download all PDFs URL = %q, want app=SWE%%2Fwith-pdfs", dlAllURL)
+	}
+	assertNoInlineMarkup(t, "record with Download all PDFs", withPDFs)
+	_, withAll := native.fetch(address(t, withPDFs, "hx-get", "/files/all"))
+	if !strings.Contains(withAll, "Download all PDFs") {
+		t.Errorf("Files and inputs dialog with PDFs missing Download all PDFs:\n%s", withAll)
+	}
+
+	noPDFs := pane(t, native.get("/drafts?app=SWE%2Fno-pdfs", ""))
+	if strings.Contains(noPDFs, "Download all PDFs") || strings.Contains(noPDFs, "/files/download-all") {
+		t.Errorf("record with no built PDFs showed Download all PDFs:\n%s", noPDFs)
+	}
+	_, noAll := native.fetch(address(t, noPDFs, "hx-get", "/files/all"))
+	if strings.Contains(noAll, "Download all PDFs") || strings.Contains(noAll, "/files/download-all") {
+		t.Errorf("Files and inputs dialog with no PDFs showed Download all PDFs:\n%s", noAll)
+	}
+
+	// Without a host (browser mode): hidden even when built PDFs exist, and POST routes return 404.
+	browser := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", nil)
+	browserPane := pane(t, browser.get("/drafts?app=SWE%2Fwith-pdfs", ""))
+	if strings.Contains(browserPane, "Download all PDFs") || strings.Contains(browserPane, "/files/download-all") {
+		t.Errorf("browser mode record showed Download all PDFs:\n%s", browserPane)
+	}
+	_, browserAll := browser.fetch(address(t, browserPane, "hx-get", "/files/all"))
+	if strings.Contains(browserAll, "Download all PDFs") || strings.Contains(browserAll, "/files/download-all") {
+		t.Errorf("browser mode Files and inputs showed Download all PDFs:\n%s", browserAll)
+	}
+	if res, _ := browser.postStatus("/files/download-all?app=SWE%2Fwith-pdfs", nil); res.StatusCode != http.StatusNotFound {
+		t.Errorf("browser POST /files/download-all status = %d, want 404", res.StatusCode)
+	}
+	if res, _ := browser.postStatus("/files/download-all/step", url.Values{"batch": {"tok"}, "action": {"skip"}}); res.StatusCode != http.StatusNotFound {
+		t.Errorf("browser POST /files/download-all/step status = %d, want 404", res.StatusCode)
+	}
+}
+
+func TestDownloadAllPDFsNoClashesAndReveal(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
+		"out/Sam Cover Letter.pdf": "%PDF-letter-bytes",
+		"out/Sam Resume.pdf":       "%PDF-resume-bytes",
+	}})
+	dlDir := t.TempDir()
+	h := &fakeHost{}
+	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
+
+	recordPage := pane(t, env.get("/drafts?app=SWE%2Ffern", ""))
+	dlAllURL := address(t, recordPage, "hx-post", "/files/download-all")
+
+	res, out := env.postStatus(dlAllURL, nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("download all status %d: %s", res.StatusCode, out)
+	}
+	assertNoInlineMarkup(t, "download all toast", out)
+	plain := html.UnescapeString(out)
+	if !strings.Contains(plain, "Saved Sam Cover Letter.pdf, Sam Resume.pdf") {
+		t.Errorf("toast = %q, want both PDF names", plain)
+	}
+
+	wantFiles := map[string]string{
+		"Sam Cover Letter.pdf": "%PDF-letter-bytes",
+		"Sam Resume.pdf":       "%PDF-resume-bytes",
+	}
+	for name, want := range wantFiles {
+		got, err := os.ReadFile(filepath.Join(dlDir, name))
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q (%v), want %q", name, got, err, want)
+		}
+	}
+
+	revealURL := address(t, out, "hx-post", "/files/reveal")
+	revRes, _ := env.postStatus(revealURL, nil)
+	if revRes.StatusCode != http.StatusNoContent {
+		t.Fatalf("reveal status = %d, want 204", revRes.StatusCode)
+	}
+	wantPaths := []string{
+		filepath.Join(dlDir, "Sam Cover Letter.pdf"),
+		filepath.Join(dlDir, "Sam Resume.pdf"),
+	}
+	if len(h.reveals) != 1 || !slices.Equal(h.reveals[0], wantPaths) {
+		t.Errorf("reveals = %#v, want [%v]", h.reveals, wantPaths)
+	}
+}
+
+func TestDownloadAllPDFsClashSkipAndReplace(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
+		"out/A-Letter.pdf":    "%PDF-new-A",
+		"out/B-Portfolio.pdf": "%PDF-new-B",
+		"out/C-Resume.pdf":    "%PDF-new-C",
+	}})
+	dlDir := t.TempDir()
+	writeFile(t, filepath.Join(dlDir, "A-Letter.pdf"), "EXISTING-A")
+	writeFile(t, filepath.Join(dlDir, "C-Resume.pdf"), "EXISTING-C")
+
+	h := &fakeHost{}
+	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
+
+	// Starts and clashes on A-Letter.pdf (file 1 of 3).
+	res, clash1 := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("clash 1 status %d: %s", res.StatusCode, clash1)
+	}
+	assertNoInlineMarkup(t, "batch clash 1", clash1)
+	for _, want := range []string{
+		"File already exists", "A-Letter.pdf", "file 1 of 3",
+		`value="stop"`, "Stop",
+		`value="skip"`, "Skip",
+		`value="replace_all"`, "Replace all",
+		`value="replace"`, "Replace",
+	} {
+		if !strings.Contains(clash1, want) {
+			t.Errorf("clash 1 missing %q:\n%s", want, clash1)
+		}
+	}
+	if strings.Contains(clash1, ">Cancel<") {
+		t.Errorf("batch clash dialog should use Stop instead of Cancel:\n%s", clash1)
+	}
+	stepURL1 := address(t, clash1, "hx-post", "/files/download-all/step")
+	tok1 := hiddenInputValue(t, clash1, "batch")
+
+	// Choose Skip: leaves A-Letter.pdf untouched, copies B-Portfolio.pdf, then clashes on C-Resume.pdf.
+	res, clash2 := env.postStatus(stepURL1, url.Values{"batch": {tok1}, "action": {"skip"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("skip step status %d: %s", res.StatusCode, clash2)
+	}
+	if !strings.Contains(clash2, "C-Resume.pdf") || !strings.Contains(clash2, "file 3 of 3") {
+		t.Fatalf("expected clash on C-Resume.pdf (3 of 3), got:\n%s", clash2)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dlDir, "A-Letter.pdf")); string(b) != "EXISTING-A" {
+		t.Fatalf("skip modified A-Letter.pdf: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dlDir, "B-Portfolio.pdf")); string(b) != "%PDF-new-B" {
+		t.Fatalf("B-Portfolio.pdf = %q, want %%PDF-new-B", b)
+	}
+
+	// Consumed token from step 1 cannot be replayed.
+	if replay, _ := env.postStatus(stepURL1, url.Values{"batch": {tok1}, "action": {"replace"}}); replay.StatusCode != http.StatusNotFound {
+		t.Errorf("replayed batch token status = %d, want 404", replay.StatusCode)
+	}
+
+	// Choose Replace on C-Resume.pdf: overwrites C-Resume.pdf and shows summary toast with Reveal.
+	stepURL2 := address(t, clash2, "hx-post", "/files/download-all/step")
+	tok2 := hiddenInputValue(t, clash2, "batch")
+	res, done := env.postStatus(stepURL2, url.Values{"batch": {tok2}, "action": {"replace"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("replace step status %d: %s", res.StatusCode, done)
+	}
+	assertNoInlineMarkup(t, "batch done toast", done)
+	if b, _ := os.ReadFile(filepath.Join(dlDir, "C-Resume.pdf")); string(b) != "%PDF-new-C" {
+		t.Fatalf("replace C-Resume.pdf = %q, want %%PDF-new-C", b)
+	}
+	plain := html.UnescapeString(done)
+	for _, want := range []string{"Saved B-Portfolio.pdf", "Replaced C-Resume.pdf", "Skipped A-Letter.pdf"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("toast = %q, missing %q", plain, want)
+		}
+	}
+
+	// Reveal receives only saved and replaced files (not skipped).
+	revealURL := address(t, done, "hx-post", "/files/reveal")
+	if revRes, _ := env.postStatus(revealURL, nil); revRes.StatusCode != http.StatusNoContent {
+		t.Fatalf("reveal status = %d, want 204", revRes.StatusCode)
+	}
+	wantPaths := []string{
+		filepath.Join(dlDir, "B-Portfolio.pdf"),
+		filepath.Join(dlDir, "C-Resume.pdf"),
+	}
+	if len(h.reveals) != 1 || !slices.Equal(h.reveals[0], wantPaths) {
+		t.Errorf("reveals = %#v, want [%v]", h.reveals, wantPaths)
+	}
+}
+
+func TestDownloadAllPDFsClashReplaceAllIsBatchOnly(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
+		"out/A.pdf": "%PDF-v2-A",
+		"out/B.pdf": "%PDF-v2-B",
+		"out/C.pdf": "%PDF-v2-C",
+	}})
+	dlDir := t.TempDir()
+	writeFile(t, filepath.Join(dlDir, "A.pdf"), "OLD-A")
+	writeFile(t, filepath.Join(dlDir, "B.pdf"), "OLD-B")
+	writeFile(t, filepath.Join(dlDir, "C.pdf"), "OLD-C")
+
+	h := &fakeHost{}
+	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
+
+	// First batch clashes on A.pdf.
+	res, clash := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(clash, "A.pdf") {
+		t.Fatalf("first batch clash: status %d body %s", res.StatusCode, clash)
+	}
+	stepURL := address(t, clash, "hx-post", "/files/download-all/step")
+	tok := hiddenInputValue(t, clash, "batch")
+
+	// Replace all overwrites A.pdf, B.pdf and C.pdf in one step without prompting again.
+	res, done := env.postStatus(stepURL, url.Values{"batch": {tok}, "action": {"replace_all"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("replace_all status %d: %s", res.StatusCode, done)
+	}
+	plain := html.UnescapeString(done)
+	if !strings.Contains(plain, "Replaced A.pdf, B.pdf, C.pdf") {
+		t.Errorf("replace_all toast = %q, want Replaced A.pdf, B.pdf, C.pdf", plain)
+	}
+	for name, want := range map[string]string{"A.pdf": "%PDF-v2-A", "B.pdf": "%PDF-v2-B", "C.pdf": "%PDF-v2-C"} {
+		if b, err := os.ReadFile(filepath.Join(dlDir, name)); err != nil || string(b) != want {
+			t.Errorf("%s = %q (%v), want %q", name, b, err, want)
+		}
+	}
+	env.postStatus(address(t, done, "hx-post", "/files/reveal"), nil)
+	wantAll := []string{
+		filepath.Join(dlDir, "A.pdf"),
+		filepath.Join(dlDir, "B.pdf"),
+		filepath.Join(dlDir, "C.pdf"),
+	}
+	if len(h.reveals) != 1 || !slices.Equal(h.reveals[0], wantAll) {
+		t.Errorf("reveal after replace_all = %#v, want [%v]", h.reveals, wantAll)
+	}
+
+	// A second Download all run afterwards MUST ask again on clash (batch-only scope).
+	writeFile(t, filepath.Join(dlDir, "A.pdf"), "CUSTOM-AFTER")
+	res, secondClash := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(secondClash, "File already exists") || !strings.Contains(secondClash, "A.pdf") {
+		t.Fatalf("second Download all did not ask again after replace_all: status %d body %s", res.StatusCode, secondClash)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dlDir, "A.pdf")); string(b) != "CUSTOM-AFTER" {
+		t.Fatalf("second Download all silently overwrote A.pdf: %q", b)
+	}
+}
+
+func TestDownloadAllPDFsClashStopKeepsEarlierCopies(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
+		"out/A.pdf": "%PDF-A",
+		"out/B.pdf": "%PDF-B",
+		"out/C.pdf": "%PDF-C",
+	}})
+	dlDir := t.TempDir()
+	writeFile(t, filepath.Join(dlDir, "B.pdf"), "EXISTING-B")
+
+	h := &fakeHost{}
+	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
+
+	// Copies A.pdf, then clashes on B.pdf.
+	res, clash := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(clash, "B.pdf") {
+		t.Fatalf("clash on B.pdf: status %d body %s", res.StatusCode, clash)
+	}
+	stepURL := address(t, clash, "hx-post", "/files/download-all/step")
+	tok := hiddenInputValue(t, clash, "batch")
+
+	// Stop keeps A.pdf, leaves B.pdf untouched, and does not copy C.pdf.
+	res, stopped := env.postStatus(stepURL, url.Values{"batch": {tok}, "action": {"stop"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("stop status %d: %s", res.StatusCode, stopped)
+	}
+	if b, err := os.ReadFile(filepath.Join(dlDir, "A.pdf")); err != nil || string(b) != "%PDF-A" {
+		t.Errorf("A.pdf after stop = %q (%v), want %%PDF-A", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dlDir, "B.pdf")); err != nil || string(b) != "EXISTING-B" {
+		t.Errorf("B.pdf after stop = %q (%v), want EXISTING-B", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dlDir, "C.pdf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("C.pdf should not exist after stop, stat err = %v", err)
+	}
+	plain := html.UnescapeString(stopped)
+	if !strings.Contains(plain, "Saved A.pdf") || !strings.Contains(plain, "Stopped") {
+		t.Errorf("stop toast = %q, want Saved A.pdf and Stopped", plain)
+	}
+	env.postStatus(address(t, stopped, "hx-post", "/files/reveal"), nil)
+	if len(h.reveals) != 1 || !slices.Equal(h.reveals[0], []string{filepath.Join(dlDir, "A.pdf")}) {
+		t.Errorf("reveal after stop = %#v, want [A.pdf]", h.reveals)
+	}
+
+	// Stopping on the very first file (nothing copied yet) offers no Reveal button.
+	res, clashFirst := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(clashFirst, "A.pdf") {
+		t.Fatalf("first-file clash: status %d body %s", res.StatusCode, clashFirst)
+	}
+	tokFirst := hiddenInputValue(t, clashFirst, "batch")
+	res, stoppedFirst := env.postStatus(address(t, clashFirst, "hx-post", "/files/download-all/step"), url.Values{"batch": {tokFirst}, "action": {"stop"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("first-file stop status %d: %s", res.StatusCode, stoppedFirst)
+	}
+	if !strings.Contains(html.UnescapeString(stoppedFirst), "Stopped") || strings.Contains(stoppedFirst, "/files/reveal") {
+		t.Errorf("first-file stop toast = %s, want Stopped with no Reveal", stoppedFirst)
+	}
+}
+
+func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{
+		"out/A.pdf": "%PDF-A",
+		"out/B.pdf": "%PDF-B",
+		"out/C.pdf": "%PDF-C",
+	}})
+
+	// Missing Downloads folder reports error dialog and creates nothing.
+	missingDir := filepath.Join(t.TempDir(), "missing")
+	envMissing := startDownloads(t, root, "downloads = "+strconv.Quote(missingDir)+"\n", &fakeHost{})
+	res, errDialog := envMissing.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(errDialog, "Can’t save to Downloads") || !strings.Contains(errDialog, "Choose folder…") {
+		t.Fatalf("missing folder dialog: status %d body %s", res.StatusCode, errDialog)
+	}
+	assertNoInlineMarkup(t, "batch missing folder dialog", errDialog)
+	if _, err := os.Stat(missingDir); !errors.Is(err, os.ErrNotExist) {
+		t.Error("missing Downloads folder was created")
+	}
+
+	// Unwritable Downloads folder reports error dialog and leaves zero partial files.
+	if os.Geteuid() != 0 {
+		roDir := t.TempDir()
+		if err := os.Chmod(roDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0o700) })
+
+		envRO := startDownloads(t, root, "downloads = "+strconv.Quote(roDir)+"\n", &fakeHost{})
+		res, roDialog := envRO.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+		if res.StatusCode != http.StatusOK || !strings.Contains(roDialog, "not writable") {
+			t.Fatalf("unwritable folder dialog: status %d body %s", res.StatusCode, roDialog)
+		}
+		if names := files(t, roDir); len(names) != 0 {
+			t.Errorf("unwritable folder left files: %v", names)
+		}
+	}
+
+	// Mid-batch copy failure (source PDF replaced with a symlink after clash pause) leaves no partial file,
+	// reports the error cleanly, keeps earlier copies with Reveal, and clears batch state.
+	dlDir := t.TempDir()
+	writeFile(t, filepath.Join(dlDir, "A.pdf"), "OLD-A")
+	h := &fakeHost{}
+	env := startDownloads(t, root, "downloads = "+strconv.Quote(dlDir)+"\n", h)
+
+	res, clash := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK || !strings.Contains(clash, "A.pdf") {
+		t.Fatalf("mid-batch setup clash: status %d body %s", res.StatusCode, clash)
+	}
+	stepURL := address(t, clash, "hx-post", "/files/download-all/step")
+	tok := hiddenInputValue(t, clash, "batch")
+
+	// Sabotage out/C.pdf by turning it into a symlink (OpenKept refuses links).
+	cSrc := filepath.Join(root, "jobs", "SWE", "fern", "out", "C.pdf")
+	if err := os.Remove(cSrc); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "jobs", "SWE", "fern", "meta.yml"), cSrc); err != nil {
+		t.Fatal(err)
+	}
+
+	res, errToast := env.postStatus(stepURL, url.Values{"batch": {tok}, "action": {"replace"}})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("mid-batch error status %d: %s", res.StatusCode, errToast)
+	}
+	plain := html.UnescapeString(errToast)
+	if !strings.Contains(plain, "Could not save C.pdf") || !strings.Contains(plain, "Replaced A.pdf") || !strings.Contains(plain, "Saved B.pdf") {
+		t.Errorf("mid-batch error toast = %q, want error for C.pdf plus saved/replaced summary", plain)
+	}
+	if _, err := os.Stat(filepath.Join(dlDir, "C.pdf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("failed C.pdf left a file behind: %v", err)
+	}
+	if gotFiles := files(t, dlDir); !slices.Equal(gotFiles, []string{"A.pdf", "B.pdf"}) {
+		t.Errorf("Downloads files after mid-batch error = %v, want [A.pdf B.pdf]", gotFiles)
+	}
+	// Earlier saved files can still be revealed.
+	env.postStatus(address(t, errToast, "hx-post", "/files/reveal"), nil)
+	wantSaved := []string{filepath.Join(dlDir, "A.pdf"), filepath.Join(dlDir, "B.pdf")}
+	if len(h.reveals) != 1 || !slices.Equal(h.reveals[0], wantSaved) {
+		t.Errorf("reveal after mid-batch error = %#v, want [%v]", h.reveals, wantSaved)
+	}
+
+	// Forged/unknown batch tokens and invalid app IDs are rejected with 404.
+	for _, forged := range []string{"", "forged-token", "../etc/passwd", tok} {
+		res, _ := env.postStatus("/files/download-all/step", url.Values{"batch": {forged}, "action": {"skip"}})
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("POST /files/download-all/step batch=%q: status %d, want 404", forged, res.StatusCode)
+		}
+	}
+	for _, badApp := range []string{"", "SWE/does-not-exist", "../outside"} {
+		res, _ := env.postStatus("/files/download-all?app="+url.QueryEscape(badApp), nil)
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("POST /files/download-all?app=%q: status %d, want 404", badApp, res.StatusCode)
+		}
+	}
+
+	// Invalid clash action on a live batch returns 400 and cleans up the batch.
+	res, clashBadAction := env.postStatus("/files/download-all?app=SWE%2Ffern", nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("bad-action setup clash: status %d", res.StatusCode)
+	}
+	badTok := hiddenInputValue(t, clashBadAction, "batch")
+	if res, _ := env.postStatus("/files/download-all/step", url.Values{"batch": {badTok}, "action": {"bogus"}}); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("invalid action status = %d, want 400", res.StatusCode)
+	}
+	if res, _ := env.postStatus("/files/download-all/step", url.Values{"batch": {badTok}, "action": {"skip"}}); res.StatusCode != http.StatusNotFound {
+		t.Errorf("reusing token after invalid action status = %d, want 404", res.StatusCode)
+	}
+}

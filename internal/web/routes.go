@@ -54,6 +54,9 @@ type app struct {
 	reveals *revealRegistry
 	// server is the owning loopback Server, used to rebind the active Workspace live.
 	server *Server
+	// batches tracks in-progress "Download all PDFs" clash state machines keyed by opaque
+	// random tokens so HTTP requests never supply paths or file lists.
+	batches *downloadBatchRegistry
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.

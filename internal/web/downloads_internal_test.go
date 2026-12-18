@@ -125,3 +125,53 @@ func TestRevealRegistryIsBoundedAndDefensive(t *testing.T) {
 	}
 	var _ io.Reader = &failingReader{}
 }
+
+func TestDownloadBatchRegistryIsBoundedAndSingleUse(t *testing.T) {
+	reg := newDownloadBatchRegistry()
+	if tok := reg.put(nil); tok != "" {
+		t.Fatalf("nil batch put returned %q", tok)
+	}
+	if _, ok := reg.take(""); ok {
+		t.Fatal("empty token resolved")
+	}
+	if _, ok := reg.take("unknown"); ok {
+		t.Fatal("unknown token resolved")
+	}
+	tokens := make([]string, 0, batchMaxEntries+4)
+	for i := range batchMaxEntries + 4 {
+		tokens = append(tokens, reg.put(&downloadBatch{index: i}))
+	}
+	for i := range 4 {
+		if _, ok := reg.take(tokens[i]); ok {
+			t.Errorf("evicted batch token %d still resolved", i)
+		}
+	}
+	latest := tokens[len(tokens)-1]
+	b, ok := reg.take(latest)
+	if !ok || b.index != batchMaxEntries+3 {
+		t.Fatalf("latest take = (%+v, %v)", b, ok)
+	}
+	if _, again := reg.take(latest); again {
+		t.Error("batch token resolved twice after take")
+	}
+}
+
+func TestBatchSummaryMessage(t *testing.T) {
+	cases := []struct {
+		saved, replaced, skipped []string
+		stopped                  bool
+		want                     string
+	}{
+		{saved: []string{"A.pdf", "B.pdf"}, want: "Saved A.pdf, B.pdf"},
+		{saved: []string{"A.pdf"}, skipped: []string{"B.pdf"}, want: "Saved A.pdf · Skipped B.pdf"},
+		{saved: []string{"B.pdf"}, replaced: []string{"A.pdf"}, skipped: []string{"C.pdf"}, want: "Saved B.pdf · Replaced A.pdf · Skipped C.pdf"},
+		{saved: []string{"A.pdf"}, stopped: true, want: "Saved A.pdf · Stopped"},
+		{stopped: true, want: "Stopped · No files copied"},
+		{skipped: []string{"A.pdf", "B.pdf"}, want: "Skipped A.pdf, B.pdf"},
+	}
+	for _, tc := range cases {
+		if got := batchSummaryMessage(tc.saved, tc.replaced, tc.skipped, tc.stopped); got != tc.want {
+			t.Errorf("batchSummaryMessage(%v, %v, %v, %v) = %q, want %q", tc.saved, tc.replaced, tc.skipped, tc.stopped, got, tc.want)
+		}
+	}
+}
