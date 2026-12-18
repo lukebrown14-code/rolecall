@@ -29,6 +29,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 			Destructive, (*writer).setAssessment))
 	}
 	if s.HasProfileHistory() {
+		tools = append(tools, writeTool(w, "profile_onboarding", "Read status to resume the Profile interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
 		tools = append(tools, writeTool(w, "capture_evidence", "Add one sourced professional fact explicitly stated or confirmed by the Owner. Ask about ambiguous or contradictory claims first. Never use generated prose, ad requirements, preferences or private advice.", Additive, (*writer).captureEvidence))
 	}
 	tools = append(tools, importTool(w))

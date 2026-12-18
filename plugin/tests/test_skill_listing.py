@@ -34,6 +34,7 @@ def test_rolecall_is_the_only_discoverable_skill():
 @pytest.mark.parametrize("request_text, guide, operation", [
     ("Bring over the jobs from my old tracker spreadsheet", "import-applications", "import_applications"),
     ("Help me build my Profile from my CV", "create-profile", "rolecall://profile"),
+    ("Resume my Profile interview", "create-profile", "profile_onboarding"),
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
     ("Find platform engineering jobs around Melbourne", "find-jobs", "run_sweep"),
     ("Show me the Leads I’ve already saved", "lookup", "list_applications"),
