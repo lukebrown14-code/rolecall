@@ -329,6 +329,7 @@
 <pre class="prose plain" hx-disable>{{.Text}}</pre>
 <div class="cluster">
 <a class="link small" href="{{.Download}}" download>Download</a>
+{{with .Word}}<a class="link small" href="{{.}}" download>Download Word</a>{{end}}
 <button type="button" class="link small" hx-post="{{.Open}}" hx-target="#dialog-body">Open copy</button>
 <button type="button" class="link small" hx-post="{{.Reveal}}" hx-target="#dialog-body">Reveal copy</button>
 {{with .Restore}}<button type="button" hx-post="{{.}}" hx-target="#dialog-body">Restore as new version</button>{{end}}

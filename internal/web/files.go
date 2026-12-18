@@ -225,6 +225,7 @@ func (a *app) pdfLink(id, name string) fileLink {
 func (a *app) fileRoutes(r router, t *template.Template) {
 	r.get("/files/history", a.history(t))
 	r.get("/files/version", a.versionDownload)
+	r.get(wordExportPath, a.wordDownload)
 	r.post("/files/restore", a.versionAction(t))
 	r.post("/files/open-version", a.versionAction(t))
 	r.get("/files/all", a.allFiles(t))
