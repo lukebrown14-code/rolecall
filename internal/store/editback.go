@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -49,7 +50,7 @@ func (s *Store) ReadEditFiles(folder string, jd bool) (EditFiles, error) {
 	if err := s.application(folder); err != nil {
 		return EditFiles{}, err
 	}
-	meta, err := readRegular(filepath.Join(folder, metaFile))
+	meta, err := s.editMetadata(folder)
 	if err != nil {
 		return EditFiles{}, err
 	}
@@ -119,6 +120,18 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 	if to.same(was) {
 		return nil
 	}
+	if s.applications != nil && name == metaFile {
+		if s.ArchivedApplication(folder) {
+			return os.ErrPermission
+		}
+		_, err := s.changeApplication(folder, func(lines []string) ([]string, error) {
+			if strings.Join(lines, "\n")+"\n" != string(was.data) {
+				return nil, &EditChangedError{File: name}
+			}
+			return strings.Split(strings.TrimSuffix(string(to.data), "\n"), "\n"), nil
+		})
+		return err
+	}
 	path := filepath.Join(folder, name)
 	unchanged := func(string) error {
 		data, err := readIfPresent(path)
@@ -153,4 +166,15 @@ func withoutKey(meta []byte, key string) []byte {
 		}
 	}
 	return []byte(b.String())
+}
+
+func (s *Store) editMetadata(folder string) ([]byte, error) {
+	if s.applications == nil {
+		return readRegular(filepath.Join(folder, metaFile))
+	}
+	r, err := s.applicationRow(folder)
+	if err != nil {
+		return nil, err
+	}
+	return r.metadata(), nil
 }

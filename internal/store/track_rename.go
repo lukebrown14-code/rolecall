@@ -260,6 +260,22 @@ func ValidTrackName(name string, existing []string) error {
 
 // eachMeta calls fn for every readable meta.yml one level below jobs/, archive included.
 func (s *Store) eachMeta(fn func(dir string, b []byte) error) error {
+	if s.applications != nil {
+		folders, err := s.applicationFolders()
+		if err != nil {
+			return err
+		}
+		for _, folder := range folders {
+			data, err := s.editMetadata(folder)
+			if err != nil {
+				return err
+			}
+			if err = fn(folder, data); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	jobs := filepath.Join(s.root, "jobs")
 	groups, err := os.ReadDir(jobs)
 	if errors.Is(err, os.ErrNotExist) {

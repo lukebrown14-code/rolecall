@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -154,27 +155,7 @@ func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
 		says(t, desktop(t).dismiss("", "fern"), "Fern Systems · Dismissed")
 	})
 	t.Run("Harness reads and restores", func(t *testing.T) {
-		clientSide, serverSide := sdk.NewInMemoryTransports()
-		server, err := mcp.NewServer("test", mcp.Tools(open(t), func() int { return 14 })).Connect(t.Context(), serverSide, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer server.Close()
-		client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), clientSide, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer client.Close()
-		call := func(name string, args map[string]any) *sdk.CallToolResult {
-			result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result.IsError {
-				t.Fatalf("%s failed: %v", name, result.Content)
-			}
-			return result
-		}
+		call := restartClient(t, open(t))
 		history := func() []store.StatusEntry {
 			result := call("get_application", map[string]any{"id": restartID})
 			var got struct {
@@ -210,4 +191,284 @@ func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
 		says(t, m.post("/move", stale), "Not moved · changed to Lead elsewhere")
 		says(t, m.get("/leads"), "Fern Systems")
 	})
+}
+
+func migratedStore(t *testing.T, root string) *store.Store {
+	t.Helper()
+	s, closeDB, err := store.OpenApplications(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := closeDB(); err != nil {
+			t.Error(err)
+		}
+	})
+	return s
+}
+
+func TestApplicationsRestart(t *testing.T) {
+	root := restartWorkspace(t)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(root, restartMeta), "invalid legacy data\n")
+	checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return migratedStore(t, root) })
+}
+
+func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *sdk.CallToolResult {
+	clientSide, serverSide := sdk.NewInMemoryTransports()
+	server, err := mcp.NewServer("test", mcp.Tools(ws, func() int { return 14 })).Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Close() })
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	call := func(name string, args map[string]any) *sdk.CallToolResult {
+		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.IsError {
+			t.Fatalf("%s failed: %v", name, result.Content)
+		}
+		return result
+	}
+	return call
+}
+
+func TestApplicationsArchive(t *testing.T) {
+	root := restartWorkspace(t)
+	dir := filepath.Join(root, "jobs/_archive/old")
+	writeFile(t, filepath.Join(dir, "meta.yml"), strings.Replace(draftMeta, "Fern Systems", "Old Systems", 1)+"contact: archived@example.test\n")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, "meta.yml"), "invalid\n")
+	ws := migratedStore(t, root)
+	desktop := signedInMover(t, startWithStore(t, ws), root)
+	says(t, desktop.get("/record/ad?app=_archive%2Fold"), "Old Systems")
+	result := restartClient(t, migratedStore(t, root))("get_application", map[string]any{"id": "_archive/old"})
+	says(t, result.Content[0].(*sdk.TextContent).Text, "archived@example.test")
+	if err := ws.Patch(dir, map[string]string{"title": "Changed"}); err == nil {
+		t.Fatal("edited archive")
+	}
+	apps, err := ws.Scan()
+	if err != nil || len(apps) != 1 || apps[0].Company != "Fern Systems" {
+		t.Fatalf("active list: %v %v", apps, err)
+	}
+}
+
+func TestApplicationsEdit(t *testing.T) {
+	root := restartWorkspace(t)
+	dir := filepath.Join(root, "jobs", restartID)
+	meta := restartFile(t, root, restartMeta) + `pay_min: 110.25
+contacts:
+  - {name: Sam, role: Recruiter}
+  - {name: Kim, email: kim@example.test}
+next_step: {at: 2026-12-03, what: Chat}
+jd_completeness: full
+`
+	put(t, filepath.Join(dir, "meta.yml"), meta)
+	put(t, filepath.Join(dir, "jd.md"), "Old ad\n")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	m := signedInMover(t, startWithStore(t, migratedStore(t, root)), root)
+	ad := strings.Repeat("Different job description. ", 12)
+	out := m.edit("fern").set("title", "Staff Engineer", "jd", ad).person(1, "name", "Alex").save()
+	check := func(title, name, jd string) {
+		t.Helper()
+		ws := migratedStore(t, root)
+		a, err := ws.Rescan(dir)
+		if err != nil || a == nil || a.Title != title || len(a.Contacts) != 2 || a.Contacts[0].Name != "Sam" || a.Contacts[1].Name != name || a.NextStep == nil || a.NextStep.What != "Chat" || a.PayMin == nil || *a.PayMin != 110.25 {
+			t.Fatalf("record %+v %v", a, err)
+		}
+		if got := restartFile(t, dir, "jd.md"); strings.TrimSpace(got) != strings.TrimSpace(jd) {
+			t.Fatal("wrong ad")
+		}
+		if restartFile(t, root, restartMeta) != meta {
+			t.Fatal("changed original metadata")
+		}
+	}
+	check("Staff Engineer", "Alex", ad)
+	matches, err := migratedStore(t, root).LikelyDuplicates("Other", "", "Other", ad, "")
+	if err != nil || len(matches) != 1 || matches[0].Folder != dir {
+		t.Fatalf("duplicate matches: %v %v", matches, err)
+	}
+	says(t, m.undo(out), "Undone · Fern Systems · Edited")
+	check("Engineer", "Kim", "Old ad")
+}
+
+func TestApplicationsSent(t *testing.T) {
+	root := restartWorkspace(t)
+	dir := filepath.Join(root, "jobs", restartID)
+	put(t, filepath.Join(dir, "meta.yml"), restartFile(t, root, restartMeta)+"  - {status: Applied, at: 2026-10-01}\n")
+	const original = "submitted copy\n"
+	writeFile(t, filepath.Join(dir, "sent/resume.md"), original)
+	writeFile(t, filepath.Join(dir, "sent/out/Resume.pdf"), "%PDF-1.7\x00\xff")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	ws := migratedStore(t, root)
+	if err := ws.Patch(dir, map[string]string{"title": "New title"}); err != nil {
+		t.Fatal(err)
+	}
+	reopened := migratedStore(t, root)
+	packet, err := reopened.SentCopy(dir)
+	if err != nil || packet == nil || len(packet.Files) != 2 {
+		t.Fatalf("packet: %+v %v", packet, err)
+	}
+	if restartFile(t, dir, "sent/out/Resume.pdf") != "%PDF-1.7\x00\xff" || restartFile(t, dir, "sent/resume.md") != original {
+		t.Fatal("sent bytes changed")
+	}
+	put(t, filepath.Join(dir, "sent/resume.md"), "different copy\n")
+	if _, err := reopened.ReadText(dir, "sent/resume.md"); err == nil {
+		t.Fatal("served a replaced sent file")
+	}
+}
+
+func TestApplicationsIncomplete(t *testing.T) {
+	for name, extra := range map[string]string{
+		"invalid":      "  - {status: Invalid, at: 2026-10-01}\n",
+		"unknown":      "custom: kept\n",
+		"nested":       "contacts:\n  - {name: Sam, nickname: S}\n",
+		"bad date":     "followed_up: never\n",
+		"missing sent": "", "track": "", "missing history": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := restartWorkspace(t)
+			dir := filepath.Join(root, "jobs/_archive/broken")
+			meta := restartFile(t, root, restartMeta) + extra
+			switch name {
+			case "missing sent":
+				writeFile(t, filepath.Join(dir, "sent/manifest.yml"), "schema: 1\nat: 2026-10-01\nfiles:\n  - {path: resume.md, bytes: 10}\n")
+			case "track":
+				meta = strings.Replace(meta, "SWE", "Other", 1)
+			case "missing history":
+				meta, _, _ = strings.Cut(meta, "status_log:")
+			}
+			writeFile(t, filepath.Join(dir, "meta.yml"), meta)
+			if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "broken") {
+				t.Fatalf("import: %v", err)
+			}
+			if _, closeDB, err := store.OpenApplications(root); err == nil {
+				closeDB()
+				t.Fatal("opened incomplete import")
+			}
+			if restartFile(t, dir, "meta.yml") != meta {
+				t.Fatal("changed original")
+			}
+		})
+	}
+}
+
+func TestApplicationsCapture(t *testing.T) {
+	root := restartWorkspace(t)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	ws := migratedStore(t, root)
+	now := time.Now()
+	folder, err := ws.Create(store.CreateFields{Title: "Developer", Company: "Next", Track: "SWE"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.ReplaceJD(folder, "Ad text", "full"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ws.Move(folder, "Applied", now); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		got, err := migratedStore(t, root).ReadText(folder, "sent/jd.md")
+		if err != nil || strings.TrimSpace(string(got)) != "Ad text" {
+			t.Fatalf("sent ad: %s %v", got, err)
+		}
+	}
+	check()
+	if _, err = ws.SetAsideSent(folder, now); err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.RecordSent(folder); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err = os.Stat(filepath.Join(folder, "meta.yml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("new legacy file: %v", err)
+	}
+}
+
+func TestApplicationsDismissed(t *testing.T) {
+	root := restartWorkspace(t)
+	dir := filepath.Join(root, "jobs", restartID)
+	put(t, filepath.Join(dir, "meta.yml"), restartFile(t, root, restartMeta)+"  - {status: Dismissed, at: 2026-10-01}\nfilter_reason: expired\n")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	ws := migratedStore(t, root)
+	matches, err := ws.LikelyDuplicates("Fern Systems Ltd", "", "Engineer", "", "")
+	if err != nil || len(matches) != 1 || !matches[0].Filtered() {
+		t.Fatalf("matches: %v %v", matches, err)
+	}
+	if _, err = ws.AppendStatus(dir, "Lead", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(dir, filepath.Join(root, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	apps, err := migratedStore(t, root).Scan()
+	if err != nil || len(apps) != 1 || !apps[0].FilterOverruled || len(apps[0].StatusLog) != 3 {
+		t.Fatalf("lost record: %v %v", apps, err)
+	}
+}
+
+func TestApplicationsRelocated(t *testing.T) {
+	root := restartWorkspace(t)
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Platform","SWE"]}`)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
+	if err != nil || info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("database must be private: %v %v", info, err)
+	}
+	ws, closeDB, err := store.OpenApplications(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"track": "Platform"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = closeDB(); err != nil {
+		t.Fatal(err)
+	}
+	moved := t.TempDir()
+	if err = os.CopyFS(moved, os.DirFS(root)); err != nil {
+		t.Fatal(err)
+	}
+	ws = migratedStore(t, moved)
+	dir, err := ws.ResolveApplicationID(restartID)
+	if err != nil || dir != filepath.Join(moved, "jobs", restartID) {
+		t.Fatalf("identity: %q %v", dir, err)
+	}
+	count, err := ws.TrackUse("Platform")
+	if err != nil || count != 1 {
+		t.Fatalf("Track count: %d %v", count, err)
+	}
+}
+
+func TestApplicationsBadIdentity(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("backslash is a path separator")
+	}
+	root := restartWorkspace(t)
+	writeFile(t, filepath.Join(root, "jobs/SWE/bad\\name/meta.yml"), draftMeta)
+	if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("unaddressable identity: %v", err)
+	}
 }
