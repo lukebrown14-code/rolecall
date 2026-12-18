@@ -74,7 +74,7 @@ sys.exit(int(os.environ["EXIT"]))
 
     def test_document_tasks_limit_writes_to_documents(self):
         for task, kind in (("draft-documents", "cover-letter"),
-                           ("prepare-interview", "prep"), ("draft-follow-up", "follow-up")):
+                           ("draft-follow-up", "follow-up")):
             with self.subTest(task=task):
                 self.request["task"] = task
                 run = self.launch('{"event":"answer"}')
@@ -83,6 +83,19 @@ sys.exit(int(os.environ["EXIT"]))
                 self.assertIn(kind, args[-1])
                 self.assertIn("write_document", args[-1])
                 self.assertNotIn("set_fit", args[args.index("-c")+1])
+
+    def test_interview_preparation_is_limited_to_event_history(self):
+        self.request["task"] = "prepare-interview"
+        self.assertEqual(self.launch().returncode, 0)
+        args = json.loads(self.trace.read_text())
+        server = tomllib.loads(args[args.index("-c") + 1])["mcp_servers"]["rolecall"]
+        self.assertEqual(set(server["enabled_tools"]), {
+            "get_application", "read_application_file", "list_application_events",
+            "list_interview_preparation", "save_interview_preparation",
+        })
+        self.assertIn("event_revision", args[-1])
+        self.assertIn("earlier round feedback", args[-1])
+        self.assertIn("evidence gap", args[-1])
 
     def test_draft_documents_respects_the_cover_letter_requirement(self):
         self.request["task"] = "draft-documents"

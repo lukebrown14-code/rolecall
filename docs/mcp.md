@@ -60,7 +60,8 @@ rolecall --dir "/absolute/path/to/your/Workspace"
 Each launch uses [Codex exec](https://developers.openai.com/codex/noninteractive/)
 with an ephemeral session, read-only sandbox and shell tool disabled. The adapter
 supplies the `rolecall` MCP server for this run, limited to Application reads and
-either `set_fit` or `write_document`. MCP writes can replace existing drafts.
+the tools for the selected task. Interview handoffs append private event preparation.
+Document handoffs can replace existing drafts.
 Codex still uses your account, model and other configured integrations. Review
 those settings first. Profile and Application content can reach your provider
 and incur charges. The adapter never requests employer submission.
