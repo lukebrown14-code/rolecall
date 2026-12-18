@@ -1,5 +1,6 @@
 ---
 status: accepted
+superseded-in-part-by: 0015 (disposable SQLite preview only)
 ---
 # Status lives in each Application's folder, not in shared tables
 

@@ -21,7 +21,7 @@ func (s *Store) Patch(folder string, keys map[string]string) error {
 		}
 		sort.Strings(names)
 		for _, k := range names {
-			if !keyPattern.MatchString(k) || k == "status_log" || k == keyContacts || k == keyNextStep {
+			if !keyPattern.MatchString(k) || k == keyStatusLog || k == keyContacts || k == keyNextStep {
 				return nil, fmt.Errorf("invalid scalar key %q", k)
 			}
 			lines = setScalar(lines, k, keys[k])
@@ -141,6 +141,14 @@ func statusLogSpan(lines []string) (start, end int) {
 func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) {
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
+	}
+	if s.preview != nil {
+		return writing(s, func(s *Store) (bool, error) {
+			if err := s.application(folder); err != nil {
+				return false, err
+			}
+			return s.preview.appendStatus(status, at)
+		})
 	}
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))

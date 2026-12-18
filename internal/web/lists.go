@@ -507,7 +507,7 @@ func (a *app) folderOf(id string) string {
 	if id == "" {
 		return ""
 	}
-	folder, err := store.ResolveApplicationID(a.workspace.Root(), id)
+	folder, err := a.workspace.ResolveApplicationID(id)
 	if err != nil {
 		return ""
 	}

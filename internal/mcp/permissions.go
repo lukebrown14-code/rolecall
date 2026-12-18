@@ -285,8 +285,9 @@ func inArchive(root, folder string) bool {
 
 // writableApplication is resolveApplicationID for a tool that writes: the folder must also
 // be one a Scan lists, so not reached through a symlink, and its meta.yml a real file.
-func writableApplication(root, id string) (string, *Error) {
-	folder, e := resolveApplicationID(root, id)
+func writableApplication(s *store.Store, id string) (string, *Error) {
+	root := s.Root()
+	folder, e := resolveApplicationID(s, id)
 	if e != nil {
 		return "", e
 	}

@@ -1,5 +1,7 @@
 # Workspace schema
 
+The [one-Lead SQLite preview](docs/adr/0015-sqlite-lead-preview.md) runs only in tests. This file contract still governs every ordinary Workspace.
+
 The contract between every writer of a Rolecall workspace: the desktop app (`rolecall serve`, Go),
 the MCP server (`rolecall mcp`, Go) that the Owner's AI client works through, the plugin scripts
 (Python) and the agent following

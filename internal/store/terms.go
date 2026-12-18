@@ -31,9 +31,10 @@ const (
 
 // Required meta.yml keys (SCHEMA.md).
 const (
-	keyTitle   = "title"
-	keyCompany = "company"
-	keyTrack   = "track"
+	keyStatusLog = "status_log"
+	keyTitle     = "title"
+	keyCompany   = "company"
+	keyTrack     = "track"
 )
 
 // Optional meta.yml keys about the ad and the verdict on it (SCHEMA.md).

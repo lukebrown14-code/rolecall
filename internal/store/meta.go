@@ -134,7 +134,7 @@ func readApplication(dir string, b []byte) Application {
 			return fail(n+1, fmt.Errorf("invalid or duplicate key"))
 		}
 		seen[k] = true
-		inLog = k == "status_log"
+		inLog = k == keyStatusLog
 		inContacts = k == keyContacts
 		if inContacts {
 			if t := strings.Trim(raw, " \t"); t != "" && t != "[]" {
