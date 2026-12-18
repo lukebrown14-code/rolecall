@@ -1210,7 +1210,16 @@ func (a *app) writeConfig(key string, value any) error {
 	if a.machine != nil && a.machine.Path != "" {
 		path = a.machine.Path
 	}
-	return configfile.Patch(path, key, value)
+	if err := configfile.Patch(path, key, value); err != nil {
+		return err
+	}
+	// The native window follows the Appearance setting at once. The setting is already
+	// saved, so a host that cannot restyle the window must not fail the write; the page
+	// still draws the new theme.
+	if theme, ok := value.(string); ok && key == cfgKeyTheme && a.host != nil {
+		_ = a.host.SetAppearance(theme)
+	}
+	return nil
 }
 
 // configForm is one config.toml row's dialog.

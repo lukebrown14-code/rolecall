@@ -40,5 +40,8 @@ func (w *Window) OpenExternal(rawURL string) error {
 // SetAppearance returns ErrNoGUI in nogui builds.
 func (w *Window) SetAppearance(_ string) error { return ErrNoGUI }
 
+// Appearance returns the default appearance mode in nogui builds.
+func (w *Window) Appearance() string { return AppearanceSystem }
+
 // Reload returns ErrNoGUI in nogui builds.
 func (w *Window) Reload() error { return ErrNoGUI }

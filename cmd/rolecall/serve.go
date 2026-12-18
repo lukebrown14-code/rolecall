@@ -178,6 +178,11 @@ func desktopCommand(dir string) error {
 		return err
 	}
 	win := desktop.New()
+	// The window opens in the configured appearance. A config.toml that cannot be read
+	// leaves it following the system, as Load's defaults do.
+	if cfg, _ := config.Load(home, ""); cfg.Theme != "" {
+		_ = win.SetAppearance(cfg.Theme)
+	}
 	server, err := startDesktopServer(home, dir, web.WithHost(win))
 	if err != nil {
 		return err

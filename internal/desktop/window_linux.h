@@ -9,6 +9,12 @@ enum {
     ROLECALL_NAV_OPEN_EXTERNAL = 2
 };
 
+enum {
+    ROLECALL_APPEARANCE_SYSTEM = 0,
+    ROLECALL_APPEARANCE_DARK = 1,
+    ROLECALL_APPEARANCE_LIGHT = 2
+};
+
 typedef struct rolecall_app_state rolecall_app_state;
 
 typedef struct {
@@ -19,6 +25,7 @@ typedef struct {
     int height;
     int min_width;
     int min_height;
+    int appearance;
     uintptr_t handle;
 } rolecall_window_config;
 
@@ -27,6 +34,7 @@ rolecall_app_state *rolecall_state_new(const rolecall_window_config *cfg);
 int rolecall_run(rolecall_app_state *state);
 void rolecall_request_quit(rolecall_app_state *state);
 void rolecall_state_free(rolecall_app_state *state);
+int rolecall_set_appearance(rolecall_app_state *state, int mode);
 int rolecall_reload(rolecall_app_state *state);
 int rolecall_open_external(rolecall_app_state *state, const char *uri);
 void *rolecall_pick_folder(rolecall_app_state *state, const char *title, const char *initial, uint64_t req_id);

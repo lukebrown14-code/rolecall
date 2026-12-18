@@ -3,8 +3,21 @@
 #include "window_linux.h"
 #include "_cgo_export.h"
 
+#include <gio/gio.h>
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>
+
+#define ROLECALL_PORTAL_BUS_NAME "org.freedesktop.portal.Desktop"
+#define ROLECALL_PORTAL_OBJ_PATH "/org/freedesktop/portal/desktop"
+#define ROLECALL_PORTAL_SETTINGS_IFACE "org.freedesktop.portal.Settings"
+#define ROLECALL_PORTAL_APPEARANCE_NS "org.freedesktop.appearance"
+#define ROLECALL_PORTAL_COLOR_SCHEME_KEY "color-scheme"
+
+enum {
+    ROLECALL_PORTAL_SCHEME_NO_PREFERENCE = 0,
+    ROLECALL_PORTAL_SCHEME_PREFER_DARK = 1,
+    ROLECALL_PORTAL_SCHEME_PREFER_LIGHT = 2
+};
 
 struct rolecall_app_state {
     gint refcount;
@@ -21,8 +34,16 @@ struct rolecall_app_state {
     GtkApplication *app;
     GtkWindow *window;
     WebKitWebView *web_view;
+    int appearance;
     gboolean running;
     gboolean quit_requested;
+
+    /* Main-thread only: XDG Desktop Portal color-scheme tracking for "system" mode. */
+    guint portal_color_scheme;
+    gboolean portal_known;
+    GDBusProxy *portal_proxy;
+    gulong portal_signal_id;
+    GCancellable *portal_cancel;
 };
 
 static void rolecall_state_ref(rolecall_app_state *state) {
@@ -62,9 +83,249 @@ rolecall_app_state *rolecall_state_new(const rolecall_window_config *cfg) {
     state->height = cfg->height;
     state->min_width = cfg->min_width;
     state->min_height = cfg->min_height;
+    state->appearance = cfg->appearance;
     state->handle = cfg->handle;
     g_mutex_init(&state->mu);
     return state;
+}
+
+static gboolean extract_portal_uint32(GVariant *variant, guint *out) {
+    if (variant == NULL || out == NULL) {
+        return FALSE;
+    }
+    GVariant *cur = g_variant_ref(variant);
+    for (int depth = 0; depth < 4 && g_variant_is_of_type(cur, G_VARIANT_TYPE_VARIANT); depth++) {
+        GVariant *inner = g_variant_get_variant(cur);
+        g_variant_unref(cur);
+        cur = inner;
+    }
+    gboolean ok = g_variant_is_of_type(cur, G_VARIANT_TYPE_UINT32);
+    if (ok) {
+        *out = (guint)g_variant_get_uint32(cur);
+    }
+    g_variant_unref(cur);
+    return ok;
+}
+
+static void set_gtk_color_scheme(GtkSettings *settings, gboolean force, gboolean dark) {
+    if (settings == NULL) {
+        return;
+    }
+    if (!force) {
+        gtk_settings_reset_property(settings, "gtk-application-prefer-dark-theme");
+#if GTK_CHECK_VERSION(4, 20, 0)
+        if (g_object_class_find_property(G_OBJECT_GET_CLASS(settings), "gtk-interface-color-scheme") != NULL) {
+            gtk_settings_reset_property(settings, "gtk-interface-color-scheme");
+        }
+#endif
+        return;
+    }
+    g_object_set(settings, "gtk-application-prefer-dark-theme", dark, NULL);
+#if GTK_CHECK_VERSION(4, 20, 0)
+    if (g_object_class_find_property(G_OBJECT_GET_CLASS(settings), "gtk-interface-color-scheme") != NULL) {
+        GtkInterfaceColorScheme scheme = dark
+            ? GTK_INTERFACE_COLOR_SCHEME_DARK
+            : GTK_INTERFACE_COLOR_SCHEME_LIGHT;
+        g_object_set(settings, "gtk-interface-color-scheme", scheme, NULL);
+    }
+#endif
+}
+
+static void apply_appearance_main(rolecall_app_state *state) {
+    if (state == NULL) {
+        return;
+    }
+    g_mutex_lock(&state->mu);
+    int mode = state->appearance;
+    g_mutex_unlock(&state->mu);
+
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings == NULL) {
+        return;
+    }
+    switch (mode) {
+    case ROLECALL_APPEARANCE_DARK:
+        set_gtk_color_scheme(settings, TRUE, TRUE);
+        break;
+    case ROLECALL_APPEARANCE_LIGHT:
+        set_gtk_color_scheme(settings, TRUE, FALSE);
+        break;
+    default:
+        if (state->portal_known && state->portal_color_scheme == ROLECALL_PORTAL_SCHEME_PREFER_DARK) {
+            set_gtk_color_scheme(settings, TRUE, TRUE);
+        } else if (state->portal_known && state->portal_color_scheme == ROLECALL_PORTAL_SCHEME_PREFER_LIGHT) {
+            set_gtk_color_scheme(settings, TRUE, FALSE);
+        } else {
+            set_gtk_color_scheme(settings, FALSE, FALSE);
+        }
+        break;
+    }
+}
+
+static void on_portal_signal(
+    GDBusProxy *proxy,
+    const gchar *sender_name,
+    const gchar *signal_name,
+    GVariant *parameters,
+    gpointer user_data)
+{
+    (void)proxy;
+    (void)sender_name;
+    rolecall_app_state *state = (rolecall_app_state *)user_data;
+    if (signal_name == NULL || g_strcmp0(signal_name, "SettingChanged") != 0) {
+        return;
+    }
+    if (parameters == NULL || !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(ssv)"))) {
+        return;
+    }
+    const gchar *ns = NULL;
+    const gchar *key = NULL;
+    GVariant *val = NULL;
+    g_variant_get(parameters, "(&s&sv)", &ns, &key, &val);
+    if (g_strcmp0(ns, ROLECALL_PORTAL_APPEARANCE_NS) == 0 &&
+        g_strcmp0(key, ROLECALL_PORTAL_COLOR_SCHEME_KEY) == 0) {
+        guint scheme = ROLECALL_PORTAL_SCHEME_NO_PREFERENCE;
+        if (extract_portal_uint32(val, &scheme)) {
+            state->portal_known = TRUE;
+            state->portal_color_scheme = scheme;
+            apply_appearance_main(state);
+        }
+    }
+    if (val != NULL) {
+        g_variant_unref(val);
+    }
+}
+
+static void on_portal_read_done(GObject *source, GAsyncResult *res, gpointer user_data) {
+    rolecall_app_state *state = (rolecall_app_state *)user_data;
+    GError *err = NULL;
+    GVariant *result = g_dbus_proxy_call_finish(G_DBUS_PROXY(source), res, &err);
+    if (result == NULL) {
+        if (err != NULL) {
+            g_error_free(err);
+        }
+        rolecall_state_unref(state);
+        return;
+    }
+
+    g_mutex_lock(&state->mu);
+    gboolean running = state->running;
+    g_mutex_unlock(&state->mu);
+    if (running && g_variant_is_of_type(result, G_VARIANT_TYPE_TUPLE) && g_variant_n_children(result) >= 1) {
+        GVariant *child = g_variant_get_child_value(result, 0);
+        guint scheme = ROLECALL_PORTAL_SCHEME_NO_PREFERENCE;
+        if (extract_portal_uint32(child, &scheme)) {
+            state->portal_known = TRUE;
+            state->portal_color_scheme = scheme;
+            apply_appearance_main(state);
+        }
+        g_variant_unref(child);
+    }
+    g_variant_unref(result);
+    rolecall_state_unref(state);
+}
+
+static void on_portal_proxy_ready(GObject *source, GAsyncResult *res, gpointer user_data) {
+    (void)source;
+    rolecall_app_state *state = (rolecall_app_state *)user_data;
+    GError *err = NULL;
+    GDBusProxy *proxy = g_dbus_proxy_new_for_bus_finish(res, &err);
+    if (proxy == NULL) {
+        if (err != NULL) {
+            g_error_free(err);
+        }
+        rolecall_state_unref(state);
+        return;
+    }
+
+    g_mutex_lock(&state->mu);
+    gboolean running = state->running;
+    g_mutex_unlock(&state->mu);
+    if (!running || state->portal_cancel == NULL || g_cancellable_is_cancelled(state->portal_cancel)) {
+        g_object_unref(proxy);
+        rolecall_state_unref(state);
+        return;
+    }
+
+    state->portal_proxy = proxy;
+    state->portal_signal_id = g_signal_connect(
+        proxy, "g-signal", G_CALLBACK(on_portal_signal), state);
+
+    rolecall_state_ref(state);
+    g_dbus_proxy_call(
+        proxy,
+        "Read",
+        g_variant_new("(ss)", ROLECALL_PORTAL_APPEARANCE_NS, ROLECALL_PORTAL_COLOR_SCHEME_KEY),
+        G_DBUS_CALL_FLAGS_NONE,
+        -1,
+        state->portal_cancel,
+        on_portal_read_done,
+        state);
+
+    rolecall_state_unref(state);
+}
+
+static void start_portal_watch(rolecall_app_state *state) {
+    if (state == NULL || state->portal_cancel != NULL) {
+        return;
+    }
+    state->portal_cancel = g_cancellable_new();
+    rolecall_state_ref(state);
+    g_dbus_proxy_new_for_bus(
+        G_BUS_TYPE_SESSION,
+        G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
+        NULL,
+        ROLECALL_PORTAL_BUS_NAME,
+        ROLECALL_PORTAL_OBJ_PATH,
+        ROLECALL_PORTAL_SETTINGS_IFACE,
+        state->portal_cancel,
+        on_portal_proxy_ready,
+        state);
+}
+
+static void stop_portal_watch(rolecall_app_state *state) {
+    if (state == NULL) {
+        return;
+    }
+    if (state->portal_cancel != NULL) {
+        g_cancellable_cancel(state->portal_cancel);
+        g_object_unref(state->portal_cancel);
+        state->portal_cancel = NULL;
+    }
+    if (state->portal_proxy != NULL) {
+        if (state->portal_signal_id != 0) {
+            g_signal_handler_disconnect(state->portal_proxy, state->portal_signal_id);
+            state->portal_signal_id = 0;
+        }
+        g_object_unref(state->portal_proxy);
+        state->portal_proxy = NULL;
+    }
+}
+
+static gboolean apply_appearance_idle(gpointer data) {
+    rolecall_app_state *state = (rolecall_app_state *)data;
+    g_mutex_lock(&state->mu);
+    gboolean running = state->running;
+    g_mutex_unlock(&state->mu);
+    if (running) {
+        apply_appearance_main(state);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+int rolecall_set_appearance(rolecall_app_state *state, int mode) {
+    if (state == NULL) {
+        return 0;
+    }
+    g_mutex_lock(&state->mu);
+    state->appearance = mode;
+    gboolean ok = state->running;
+    if (ok) {
+        rolecall_state_ref(state);
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, apply_appearance_idle, state, rolecall_state_unref_cb);
+    }
+    g_mutex_unlock(&state->mu);
+    return ok ? 1 : 0;
 }
 
 void rolecall_state_free(rolecall_app_state *state) {
@@ -179,6 +440,7 @@ static GtkWidget *on_create_web_view(
 static void on_window_destroy(GtkWidget *widget, gpointer user_data) {
     (void)widget;
     rolecall_app_state *state = (rolecall_app_state *)user_data;
+    stop_portal_watch(state);
     g_mutex_lock(&state->mu);
     state->window = NULL;
     state->web_view = NULL;
@@ -195,6 +457,9 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
         return;
     }
     g_mutex_unlock(&state->mu);
+
+    apply_appearance_main(state);
+    start_portal_watch(state);
 
     GtkWidget *window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window), state->title);
@@ -477,6 +742,8 @@ int rolecall_run(rolecall_app_state *state) {
     g_mutex_unlock(&state->mu);
 
     int status = g_application_run(G_APPLICATION(app), 0, NULL);
+
+    stop_portal_watch(state);
 
     g_mutex_lock(&state->mu);
     state->running = FALSE;

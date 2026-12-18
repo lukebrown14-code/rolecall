@@ -38,5 +38,8 @@ func (w *Window) OpenExternal(rawURL string) error {
 // SetAppearance returns ErrUnsupported on platforms without a native shell yet.
 func (w *Window) SetAppearance(_ string) error { return ErrUnsupported }
 
+// Appearance returns the default appearance mode on unsupported platforms.
+func (w *Window) Appearance() string { return AppearanceSystem }
+
 // Reload returns ErrUnsupported on platforms without a native shell yet.
 func (w *Window) Reload() error { return ErrUnsupported }

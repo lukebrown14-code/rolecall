@@ -27,6 +27,11 @@ const (
 	MinWidth  = 420
 	MinHeight = 480
 
+	// Appearance modes accepted by Window.SetAppearance, matching config.Theme*.
+	AppearanceSystem = "system"
+	AppearanceDark   = "dark"
+	AppearanceLight  = "light"
+
 	loopbackIP  = "127.0.0.1"
 	schemeHTTP  = "http"
 	schemeHTTPS = "https"
@@ -143,6 +148,19 @@ func isExternalHTTPS(rawURL string) bool {
 
 func isExternalHTTPSURL(target *url.URL) bool {
 	return strings.EqualFold(target.Scheme, schemeHTTPS) && target.Host != "" && target.User == nil
+}
+
+// NormalizeAppearance maps an appearance setting string to AppearanceDark, AppearanceLight,
+// or AppearanceSystem. Empty, whitespace-only, or unknown values default to AppearanceSystem.
+func NormalizeAppearance(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case AppearanceDark:
+		return AppearanceDark
+	case AppearanceLight:
+		return AppearanceLight
+	default:
+		return AppearanceSystem
+	}
 }
 
 func normalizeOptions(opts Options) (Options, string, error) {

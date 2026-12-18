@@ -39,6 +39,7 @@ type Window struct {
 	mu           sync.RWMutex
 	state        *C.rolecall_app_state
 	openExternal func(string) error
+	appearance   string
 	runDone      chan struct{}
 	nextPick     uint64
 	picks        map[uint64]chan pickResult
@@ -46,7 +47,10 @@ type Window struct {
 
 // New creates an idle native Linux window handle ready to pass to web.WithHost and Run.
 func New() *Window {
-	return &Window{picks: map[uint64]chan pickResult{}}
+	return &Window{
+		appearance: AppearanceSystem,
+		picks:      map[uint64]chan pickResult{},
+	}
 }
 
 // Run opens a native GTK4 + WebKitGTK 6.0 window pointing at opts.URL and blocks until
@@ -86,6 +90,7 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 		height:     C.int(opts.Height),
 		min_width:  C.int(MinWidth),
 		min_height: C.int(MinHeight),
+		appearance: appearanceCode(w.appearanceNow()),
 		handle:     C.uintptr_t(handle),
 	}
 	state := C.rolecall_state_new(&cfg)
@@ -234,8 +239,43 @@ func (w *Window) OpenExternal(rawURL string) error {
 	return openExternalURL(rawURL)
 }
 
-// SetAppearance updates the native window appearance (implemented in #382).
-func (w *Window) SetAppearance(mode string) error { return nil }
+// SetAppearance records the requested appearance mode ("system", "dark", or "light") and,
+// when the native GTK4 window is running, applies it live on the GTK main thread. Calling
+// SetAppearance before Run sets the initial appearance applied as soon as the window opens.
+func (w *Window) SetAppearance(mode string) error {
+	normalized := NormalizeAppearance(mode)
+	w.mu.Lock()
+	w.appearance = normalized
+	if w.state != nil {
+		C.rolecall_set_appearance(w.state, appearanceCode(normalized))
+	}
+	w.mu.Unlock()
+	return nil
+}
+
+func (w *Window) appearanceNow() string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.appearance
+}
+
+// Appearance returns the normalized appearance mode currently configured on the window.
+func (w *Window) Appearance() string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return NormalizeAppearance(w.appearance)
+}
+
+func appearanceCode(mode string) C.int {
+	switch NormalizeAppearance(mode) {
+	case AppearanceDark:
+		return C.ROLECALL_APPEARANCE_DARK
+	case AppearanceLight:
+		return C.ROLECALL_APPEARANCE_LIGHT
+	default:
+		return C.ROLECALL_APPEARANCE_SYSTEM
+	}
+}
 
 // Reload reloads the active WebKitGTK WebView on the GTK main thread.
 func (w *Window) Reload() error {
