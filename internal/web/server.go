@@ -35,6 +35,7 @@ const (
 
 // Server is one run of the Desktop app. Its port, path, token and session last for that run.
 type Server struct {
+	app      *app
 	listener net.Listener
 	gate     *gate
 	handler  http.Handler
@@ -107,7 +108,7 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, cfg.now)
-	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher, handoffs: a.handoffs}, nil
+	return &Server{app: a, listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher, handoffs: a.handoffs}, nil
 }
 
 // Close ends live refresh, so the watcher stops and every open /events stream returns, and

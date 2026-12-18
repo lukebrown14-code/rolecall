@@ -1,9 +1,15 @@
 package web_test
 
 import (
+	"errors"
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/web"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReminderSettings(t *testing.T) {
@@ -19,5 +25,61 @@ func TestReminderSettings(t *testing.T) {
 		if !strings.Contains(s.configText(), key+` = "15"`) {
 			t.Fatal(s.configText())
 		}
+	}
+}
+
+func TestReminderChanges(t *testing.T) {
+	root := restartWorkspace(t)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	ws := migratedStore(t, root)
+	now := time.Date(2026, 12, 22, 9, 40, 0, 0, time.FixedZone("local", 11*3600))
+	cfg := config.Config{InterviewAlert: "15", AssessmentAlert: "0", FollowUpDays: 14}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	start := func() *run {
+		return startWithStore(t, ws, web.WithClock(func() time.Time { return now }), web.WithMachine(web.Machine{Path: path, Read: func() (config.Config, error) { return cfg, nil }}))
+	}
+	r := start()
+	var calls []string
+	notify := func(text string) error { calls = append(calls, text); return errors.New("denied") }
+	check := func(minutes, want int) {
+		t.Helper()
+		now = now.Add(time.Duration(minutes) * time.Minute)
+		r.server.CheckReminders(notify)
+		if len(calls) != want {
+			t.Fatalf("%v: got %v, want %d alerts", now, calls, want)
+		}
+	}
+	save := func(e store.ApplicationEvent, details store.EventDetails) store.ApplicationEvent {
+		next, err := ws.SaveApplicationEvent(restartID, e.ID, e.Revision, details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	d := store.EventDetails{Kind: "interview", Title: "Private round", At: "2026-12-22T10:00"}
+	e := save(store.ApplicationEvent{}, d)
+	check(1, 0)
+	d.At = "2026-12-22T10:05"
+	e = save(e, d)
+	check(4, 0)
+	check(5, 1)
+	check(0, 1)
+	says(t, signedInMover(t, r, root).get("/leads?app=SWE%2Ffern&tab=interviews"), "Private round", "10:05")
+	cfg.InterviewAlert = "0"
+	check(15, 1)
+	d.At = "2026-12-22T10:10"
+	e = save(e, d)
+	check(5, 2)
+	d.At = ""
+	save(e, d)
+	assessment := store.EventDetails{Kind: "assessment", Title: "Take home", Deadline: "2026-12-22T10:15"}
+	save(store.ApplicationEvent{}, assessment)
+	check(5, 3)
+	r = start()
+	check(1, 3)
+	if strings.Contains(strings.Join(calls, " "), "Private") {
+		t.Fatal("private title in alert")
 	}
 }
