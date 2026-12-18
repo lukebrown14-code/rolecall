@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/process"
@@ -58,58 +59,36 @@ func initCommand(args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	cfgPath := config.Path(home)
-	before, loadErr := config.Load(home, "")
-	var broken *config.FileError
-	if errors.As(loadErr, &broken) {
-		// Patching a file that does not parse could make it worse; say so instead.
-		return fmt.Errorf("%v\n  init created nothing", brokenConfigError(broken))
-	}
-	exists := isWorkspace(root)
-	if exists && !switchDefault {
-		return fmt.Errorf("%s is already a Workspace; open it with: rolecall --dir %s\n  To open it by default: rolecall init --switch %s",
-			root, process.QuoteShellArgument(root), process.QuoteShellArgument(root))
-	}
-	if !exists {
-		if err := initWorkspaceFiles(root); err != nil {
-			return err
+	res, err := app.CreateWorkspace(home, root, app.CreateWorkspaceOptions{Switch: switchDefault})
+	if err != nil {
+		var broken *config.FileError
+		if errors.As(err, &broken) {
+			// Patching a file that does not parse could make it worse; say so instead.
+			return fmt.Errorf("%v\n  init created nothing", brokenConfigError(broken))
 		}
-	}
-	// config.toml already opens another Workspace that is still there: switching it silently
-	// would make the Owner's Applications seem gone, so the default stays unless --switch.
-	previous := before.Workspace
-	keep := !switchDefault && previous != "" && filepath.Clean(previous) != root && isWorkspace(previous)
-	if !keep {
-		// One Settings writer: the same config.Patch the Settings screen uses, so the
-		// workspace key lands in the right place and no other setting is disturbed.
-		if err := config.Patch(cfgPath, "workspace", root); err != nil {
-			return err
+		if errors.Is(err, app.ErrAlreadyWorkspace) {
+			return fmt.Errorf("%s is already a Workspace; open it with: rolecall --dir %s\n  To open it by default: rolecall init --switch %s",
+				res.Root, process.QuoteShellArgument(res.Root), process.QuoteShellArgument(res.Root))
 		}
+		return err
 	}
-	switch {
-	case exists:
-		_, _ = fmt.Fprintf(out, "rolecall now opens %s by default.\n", root)
-	default:
+	if !res.Created {
+		_, _ = fmt.Fprintf(out, "rolecall now opens %s by default.\n", res.Root)
+	} else {
 		dir := ""
-		if keep {
-			dir = " --dir " + process.QuoteShellArgument(root)
+		if !res.WroteConfig {
+			dir = " --dir " + process.QuoteShellArgument(res.Root)
 		}
-		writeInitDone(out, root, dir)
+		writeInitDone(out, res.Root, dir)
 	}
 	switch {
-	case keep:
+	case !res.WroteConfig:
 		_, _ = fmt.Fprintf(out, "\n%s still opens your existing Workspace, %s.\n  Open the new one with: rolecall --dir %s\n  Make it the default:   rolecall init --switch %s\n",
-			cfgPath, previous, process.QuoteShellArgument(root), process.QuoteShellArgument(root))
-	case previous != "" && filepath.Clean(previous) != root && isWorkspace(previous):
-		_, _ = fmt.Fprintf(out, "Your previous Workspace is still at %s (rolecall --dir %s).\n", previous, process.QuoteShellArgument(previous))
+			res.ConfigPath, res.Previous, process.QuoteShellArgument(res.Root), process.QuoteShellArgument(res.Root))
+	case res.PreviousExists:
+		_, _ = fmt.Fprintf(out, "Your previous Workspace is still at %s (rolecall --dir %s).\n", res.Previous, process.QuoteShellArgument(res.Previous))
 	}
 	return nil
-}
-
-// isWorkspace reports a folder that holds a workspace.json.
-func isWorkspace(root string) bool {
-	info, err := os.Stat(filepath.Join(root, "workspace.json"))
-	return err == nil && info.Mode().IsRegular()
 }
 
 // writeInitDone is what init prints once the Workspace exists: the next steps first, as
