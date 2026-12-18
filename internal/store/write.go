@@ -75,6 +75,9 @@ func (s *Store) rewriteMeta(folder string, change func([]string) ([]string, erro
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
 	}
+	if s.applications != nil {
+		return s.changeApplication(folder, change)
+	}
 	path := filepath.Join(folder, "meta.yml")
 	for range updateAttempts {
 		b, err := os.ReadFile(path)

@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// Only the integration test registers the SQLite driver. Open never discovers
-// a preview, even if a database happens to be present in a Workspace.
+// Open never discovers a preview, even beside a preview database.
 type leadPreview struct {
 	db     *sql.DB
 	folder string
@@ -30,7 +29,9 @@ CREATE TABLE applications (
  applicants INTEGER CHECK(applicants>=0),
  revision INTEGER NOT NULL CHECK(revision>=1)
 ) STRICT;
-CREATE TABLE status_history (
+` + applicationHistorySchema
+
+const applicationHistorySchema = `CREATE TABLE status_history (
  application_id INTEGER NOT NULL REFERENCES applications(id),
  seq INTEGER NOT NULL CHECK(seq>=1),
  status TEXT NOT NULL CHECK(status IN ('Lead','Draft','Applied','Interviewing','Offer','Rejected','Withdrawn','Dismissed')),

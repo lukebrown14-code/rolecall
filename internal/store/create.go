@@ -148,6 +148,12 @@ func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string) (f
 			return "", err
 		}
 	}
+	if s.applications != nil {
+		if err = s.createApplication(folder, meta); err != nil {
+			return "", err
+		}
+		return folder, nil
+	}
 	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(meta), privateFileMode); err != nil {
 		return "", err
 	}

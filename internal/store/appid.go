@@ -86,6 +86,16 @@ func (s *Store) ResolveApplicationID(id string) (string, error) {
 	if !info.IsDir() {
 		return "", &PathError{Problem: PathInvalid, Path: folder, Reason: "is not a folder"}
 	}
+	if s.applications != nil {
+		if err := s.application(folder); err != nil {
+			problem := PathUnreadable
+			if errors.Is(err, os.ErrNotExist) {
+				problem = PathMissing
+			}
+			return "", &PathError{Problem: problem, Path: folder, Reason: "cannot read Application"}
+		}
+		return folder, nil
+	}
 	if s.preview != nil {
 		if folder != s.preview.folder {
 			return "", &PathError{Problem: PathMissing, Path: folder, Reason: "is not the preview Application"}

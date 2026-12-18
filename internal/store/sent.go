@@ -97,7 +97,12 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 // listing them all. An existing sent/ is never touched, so repeat calls are no-ops.
 func (s *Store) RecordSent(folder string) error {
 	return s.exclusively(func(s *Store) error {
-		_, err := s.recordSent(folder, time.Now(), "")
+		made, err := s.recordSent(folder, time.Now(), "")
+		if made && s.applications != nil {
+			if err = s.registerSent(folder); err != nil {
+				_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
+			}
+		}
 		return err
 	})
 }
@@ -262,6 +267,13 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 		}
 		if err := s.fs().Rename(filepath.Join(folder, "sent"), filepath.Join(folder, name)); err != nil {
 			return "", err
+		}
+		if s.applications != nil {
+			old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
+			next := s.relativePath(filepath.Join(folder, name)) + "/"
+			if _, err := s.applications.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
+				return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
+			}
 		}
 		return name, nil
 	})
