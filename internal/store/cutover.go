@@ -25,6 +25,12 @@ const (
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
 // normal write and recheck the destination after any competing startup finishes.
 func OpenWorkspace(root string) (*Store, error) {
+	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("restore this backup to a new Workspace before opening it")
+	}
 	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, err
@@ -117,24 +123,31 @@ func importDatabase(root string) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	if err := checkIntegrity(db); err != nil {
+		return err
+	}
+	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+		return err
+	}
+	return checkDatabase(db)
+}
+
+func checkIntegrity(db *sql.DB) error {
 	var result string
-	if err = db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
 		return err
 	}
 	if result != "ok" {
 		return errors.New("database integrity check failed")
 	}
 	var invalid bool
-	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
 		return err
 	}
 	if invalid {
 		return errors.New("unmatched database references")
 	}
-	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
-		return err
-	}
-	return checkDatabase(db)
+	return nil
 }
 
 func (s *Store) cutover() error {

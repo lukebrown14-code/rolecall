@@ -1,11 +1,26 @@
 package store
 
 import (
+	"crypto/sha256"
+	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 )
+
+const backupSeal = "rolecall-backup.sha256"
+
+// Hash both names and contents, including empty directories, in portable order.
+func backupDigest(files map[string][sha256.Size]byte) string {
+	h := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		_, _ = fmt.Fprintf(h, "%q %x\n", filepath.ToSlash(name), files[name])
+	}
+	return fmt.Sprintf("Rolecall backup v1 %x\n", h.Sum(nil))
+}
 
 // Backup takes a SQLite snapshot and copies managed files under one writer lock.
 func (s *Store) Backup(dest string) error {
@@ -33,7 +48,11 @@ func (s *Store) Backup(dest string) error {
 			if !maps.Equal(files, current) {
 				return errors.New("Workspace files changed during backup. Retry after saving edits")
 			}
-			return nil
+			snapshot, err := workspaceFiles(stage, "", ".versions", databaseName)
+			if err != nil {
+				return err
+			}
+			return atomicWrite(nil, filepath.Join(stage, backupSeal), []byte(backupDigest(snapshot)), privateFileMode)
 		})
 	})
 }
@@ -41,8 +60,18 @@ func (s *Store) Backup(dest string) error {
 // RestoreBackup publishes a separate Workspace without opening the active one.
 func RestoreBackup(source, dest string) error {
 	return publishCopy(source, dest, func(stage string) error {
-		_, err := workspaceFiles(source, stage, ".versions", databaseName)
-		return err
+		seal, err := readRegular(filepath.Join(source, backupSeal))
+		if err != nil {
+			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
+		}
+		files, err := workspaceFiles(source, stage, ".versions", databaseName)
+		if err != nil {
+			return err
+		}
+		if string(seal) != backupDigest(files) {
+			return errors.New("backup is damaged or incomplete")
+		}
+		return nil
 	})
 }
 
@@ -84,11 +113,40 @@ func publishCopy(source, dest string, copyFiles func(string) error) error {
 	if err != nil {
 		return err
 	}
-	if err = errors.Join(checkDatabase(db), db.Close()); err != nil {
+	if err = errors.Join(validateSnapshot(db, stage), db.Close()); err != nil {
 		return err
 	}
 	if err = os.Rename(stage, dest); err != nil {
 		return err
 	}
 	return osFiles{}.SyncDir(parent)
+}
+
+func validateSnapshot(db *sql.DB, root string) error {
+	if err := checkDatabase(db); err != nil {
+		return err
+	}
+	if err := checkIntegrity(db); err != nil {
+		return err
+	}
+	rows, err := db.Query("SELECT DISTINCT application_id, lower(hex(digest)) FROM document_versions WHERE pending=0")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		var digest string
+		if err := rows.Scan(&id, &digest); err != nil {
+			return err
+		}
+		data, err := readRegular(filepath.Join(root, ".versions", fmt.Sprint(id), digest))
+		if err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
+			return errors.New("damaged Document history")
+		}
+	}
+	return rows.Err()
 }
