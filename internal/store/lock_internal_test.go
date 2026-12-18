@@ -262,9 +262,42 @@ func TestEveryWriterIsInTheTable(t *testing.T) {
 	p := parseStore(t)
 	for name := range p.funcs {
 		f := p.funcs[name]
-		if f.method && ast.IsExported(name) && !unlocked[name] && p.writes(name, false, nil) != "" && writers[name] == nil {
+		if f.method && ast.IsExported(name) && !unlocked[name] && p.writes(name, false, nil) != "" && writers[name] == nil && documentWriters[name] == nil {
 			t.Errorf("Store.%s writes to the Workspace: add a call of it to writers", name)
 		}
+	}
+}
+
+var documentWriters = map[string]func(*Store, string, int64, int64) error{
+	"VersionCopy": func(s *Store, folder string, old, _ int64) error { return only(s.VersionCopy(folder, resumeFile, old)) },
+	"RestoreDocument": func(s *Store, folder string, old, current int64) error {
+		return s.RestoreDocument(folder, resumeFile, old, current)
+	},
+}
+
+func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
+	for name, op := range documentWriters {
+		t.Run(name, func(t *testing.T) {
+			s, folder := lockBench(t)
+			if err := MigrateApplications(s.root); err != nil {
+				t.Fatal(err)
+			}
+			migrated, closeDB, err := OpenApplications(s.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = closeDB() })
+			s = migrated
+
+			if err = s.WriteDocument(folder, resumeFile, []byte("# Revised\n")); err != nil {
+				t.Fatal(err)
+			}
+			versions, err := s.DocumentHistory(folder, resumeFile)
+			if err != nil || len(versions) < 2 {
+				t.Fatalf("versions %v: %v", versions, err)
+			}
+			checkWriterLock(t, s, folder, func(s *Store, folder string) error { return op(s, folder, versions[1].ID, versions[0].ID) })
+		})
 	}
 }
 
@@ -273,30 +306,34 @@ func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
 			prepare(t, name, folder)
-			s.lock.wait = 30 * time.Millisecond
-			before := workspaceTree(t, s.root)
-			release := hold(t, s.root)
-			err := write(s, folder)
-			var path *os.PathError
-			if !errors.Is(err, ErrLocked) || !errors.As(err, &path) || path.Path != filepath.Join(s.root, lockFile) {
-				t.Errorf("with the lock held: %v, want ErrLocked naming the lock file", err)
-			}
-			if after := workspaceTree(t, s.root); !maps.Equal(before, after) {
-				t.Errorf("it wrote without the lock: %v", after)
-			}
-
-			// Once it is free the same call is carried out, and leaves it free.
-			release()
-			s.lock.wait = lockWait
-			if err := write(s, folder); err != nil {
-				t.Fatal(err)
-			}
-			if after := workspaceTree(t, s.root); maps.Equal(before, after) {
-				t.Error("the call changes nothing, so this test shows nothing")
-			}
-			hold(t, s.root)()
+			checkWriterLock(t, s, folder, write)
 		})
 	}
+}
+func checkWriterLock(t *testing.T, s *Store, folder string, write func(*Store, string) error) {
+	t.Helper()
+	s.lock.wait = 30 * time.Millisecond
+	before := workspaceTree(t, s.root)
+	release := hold(t, s.root)
+	err := write(s, folder)
+	var path *os.PathError
+	if !errors.Is(err, ErrLocked) || !errors.As(err, &path) || path.Path != filepath.Join(s.root, lockFile) {
+		t.Errorf("with the lock held: %v, want ErrLocked naming the lock file", err)
+	}
+	if after := workspaceTree(t, s.root); !maps.Equal(before, after) {
+		t.Errorf("it wrote without the lock: %v", after)
+	}
+
+	// Once it is free the same call is carried out, and leaves it free.
+	release()
+	s.lock.wait = lockWait
+	if err := write(s, folder); err != nil {
+		t.Fatal(err)
+	}
+	if after := workspaceTree(t, s.root); maps.Equal(before, after) {
+		t.Error("the call changes nothing, so this test shows nothing")
+	}
+	hold(t, s.root)()
 }
 
 func TestReadersNeitherWaitForTheLockNorMakeIt(t *testing.T) {

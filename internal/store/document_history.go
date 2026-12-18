@@ -384,23 +384,29 @@ func (s *Store) recoverDocuments() error {
 // VersionCopy gives an external program a separate file. Even a program that
 // saves in place cannot modify the snapshot or the current Document.
 func (s *Store) VersionCopy(folder, name string, id int64) (string, error) {
-	data, err := s.ReadDocumentVersion(folder, name, id)
-	if err != nil {
-		return "", err
-	}
-	base, err := realDir(s.root, s.fs(), ".versions")
-	if err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(base, "open-")
-	if err != nil {
-		return "", err
-	}
-	file, err := filepath.Abs(filepath.Join(dir, path.Base(name)))
-	if err != nil {
-		return "", err
-	}
-	return file, s.atomicWrite(file, data, privateFileMode)
+	return writing(s, func(s *Store) (string, error) {
+		d, err := s.document(folder, name)
+		if err != nil {
+			return "", err
+		}
+		data, err := d.read(id)
+		if err != nil {
+			return "", err
+		}
+		base, err := realDir(s.root, s.fs(), ".versions")
+		if err != nil {
+			return "", err
+		}
+		dir, err := os.MkdirTemp(base, "open-")
+		if err != nil {
+			return "", err
+		}
+		file, err := filepath.Abs(filepath.Join(dir, path.Base(name)))
+		if err != nil {
+			return "", err
+		}
+		return file, s.atomicWrite(file, data, privateFileMode)
+	})
 }
 
 // CaptureDocuments records changed drafts and Inputs once per Desktop watcher batch.
