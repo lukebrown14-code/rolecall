@@ -16,6 +16,7 @@ var staticFiles embed.FS
 
 // app is what every page needs.
 type app struct {
+	reminders reminderList
 	workspace *store.Store
 	base      string // this run's random path; only path reads it
 	postToken string
@@ -122,6 +123,7 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
+	a.reminderRoutes(r)
 	a.handoffRoutes(r)
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
 	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
@@ -159,6 +161,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/track/state", a.setTrackState(settingsT))
 	r.get(trackRolePath, a.trackRoleHandler(settingsT))
 	r.post(trackRolePath, a.saveTrackRole(settingsT))
+	r.get(trackPositioningPath, a.trackPositioningHandler(settingsT))
+	r.post(trackPositioningPath, a.saveTrackPositioning(settingsT))
 	r.get("/settings/track/rename", a.trackRenameHandler(settingsT))
 	r.post("/settings/track/rename", a.renameTrack(settingsT))
 	r.post("/settings/track/adopt", a.adoptTrack(settingsT))

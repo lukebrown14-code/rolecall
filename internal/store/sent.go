@@ -170,7 +170,7 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 	var pdfs []string
 	for _, e := range entries {
 		// The entry's type is the link's own, so a symlinked PDF is not followed.
-		if e.Type().IsRegular() && filepath.Ext(e.Name()) == ".pdf" {
+		if e.Type().IsRegular() && filepath.Ext(e.Name()) == pdfExt {
 			pdfs = append(pdfs, e.Name())
 		}
 	}

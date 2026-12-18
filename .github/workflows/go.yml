@@ -52,6 +52,10 @@ jobs:
           cache: false
       - run: scripts/check-go.sh
       - run: go test ./...
+      - name: Smoke test the native reminder command
+        run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
+        env:
+          ROLECALL_SMOKE_REMINDER: "1"
 
   python:
     runs-on: ubuntu-latest

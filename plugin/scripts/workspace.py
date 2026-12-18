@@ -135,6 +135,9 @@ def resolve_workspace(data=None):
     workspace = Path(value).expanduser().resolve()
     if not workspace.is_dir():
         raise WorkspaceError(f"Workspace is not a directory: {workspace}")
+    for marker in ("rolecall.sqlite", ".rolecall-original"):
+        if os.path.lexists(workspace / marker):
+            raise WorkspaceError("SQLite Workspace detected. Use rolecall mcp or Desktop.")
     return workspace
 
 

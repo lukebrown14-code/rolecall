@@ -56,10 +56,11 @@ func exportCommand(args []string, stdout, stderr io.Writer, clock func() time.Ti
 	if err != nil {
 		return err
 	}
-	s, err := openWorkspace(home, *dir)
+	s, _, err := loadWorkspace(home, *dir, store.Open)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = s.Close() }()
 	apps, err := s.Scan()
 	if err != nil {
 		return err

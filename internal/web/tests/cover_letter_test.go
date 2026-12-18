@@ -22,17 +22,15 @@ func TestCoverLetterReadinessAcrossDesktopAndMCP(t *testing.T) {
 			put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
 			put(t, filepath.Join(folder, "meta.yml"), "schema: 1\nresume_only: true\n"+draftMeta)
 			pdf := "%PDF-1.4\n%%EOF\n"
+			var ws *store.Store
 			if sqlite {
-				if err := store.MigrateApplications(root); err != nil {
+				ws = openProduction(t, root)
+			} else {
+				var err error
+				ws, err = store.Open(root)
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			ws, err := store.Open(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if sqlite {
-				ws = migratedStore(t, root)
 			}
 			m := signedInMover(t, startWithStore(t, ws), root)
 			browser := signed{m.run, m.cookie}

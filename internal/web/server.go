@@ -35,6 +35,7 @@ const (
 
 // Server is one run of the Desktop app. Its port, path, token and session last for that run.
 type Server struct {
+	app      *app
 	listener net.Listener
 	gate     *gate
 	handler  http.Handler
@@ -102,12 +103,18 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, cfg.watchWindow)
-	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, jobs), keepAlive: cfg.keepAlive,
+	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, workspace), keepAlive: cfg.keepAlive,
 		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external}
+	if err := workspace.WatchCommits(a.hub.done, cfg.watchWindow, func() { a.hub.broadcast(fullRefresh) }); err != nil {
+		a.hub.stop()
+		watcher.Close()
+		_ = listener.Close()
+		return nil, fmt.Errorf("watch Workspace commits: %w", err)
+	}
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, cfg.now)
-	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher, handoffs: a.handoffs}, nil
+	return &Server{app: a, listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher, handoffs: a.handoffs}, nil
 }
 
 // Close ends live refresh, so the watcher stops and every open /events stream returns, and

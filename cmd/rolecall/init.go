@@ -106,10 +106,14 @@ func initCommand(args []string, out, errOut io.Writer) error {
 	return nil
 }
 
-// isWorkspace reports a folder that holds a workspace.json.
+// isWorkspace reports a current or legacy Workspace.
 func isWorkspace(root string) bool {
-	info, err := os.Stat(filepath.Join(root, "workspace.json"))
-	return err == nil && info.Mode().IsRegular()
+	for _, name := range []string{"rolecall.sqlite", "workspace.json"} {
+		if info, err := os.Stat(filepath.Join(root, name)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // writeInitDone is what init prints once the Workspace exists: the next steps first, as
@@ -123,7 +127,7 @@ func writeInitDone(out io.Writer, root, dir string) {
 		"  1. Run `rolecall serve" + dir + "` to open the desktop app in your browser and add your Contact.",
 		"  2. Connect your AI client to the MCP server, e.g. `claude mcp add rolecall -- rolecall mcp" + dir + "`: see " + doctor.MCPDocsURL + ".",
 		"  3. In your AI client, run the create-profile skill to build your Profile.",
-		"  No AI client? Fill in profile/master-profile.md by hand: " + doctor.WithoutHarnessURL,
+		"  No AI client? Fill in your Profile in the Desktop app: " + doctor.WithoutHarnessURL,
 		"",
 		"Keep this Workspace private: it holds your personal data.",
 	}

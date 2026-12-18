@@ -12,11 +12,15 @@ import (
 )
 
 type Config struct {
-	Workspace    string `toml:"workspace"`
-	Editor       string `toml:"editor"`
-	FollowUpDays int    `toml:"follow_up_days"`
-	Downloads    string `toml:"downloads"`
-	Plugin       string `toml:"plugin"`
+	DeadlineAlert   string `toml:"deadline_alert"`
+	FollowUpAlert   string `toml:"follow_up_alert"`
+	InterviewAlert  string `toml:"interview_alert"`
+	AssessmentAlert string `toml:"assessment_alert"`
+	Workspace       string `toml:"workspace"`
+	Editor          string `toml:"editor"`
+	FollowUpDays    int    `toml:"follow_up_days"`
+	Downloads       string `toml:"downloads"`
+	Plugin          string `toml:"plugin"`
 	// CompactRows draws list rows on one line at wide sizes.
 	CompactRows bool `toml:"compact_rows"`
 	// Theme and TextSize are the Desktop app's appearance: which colour scheme to draw

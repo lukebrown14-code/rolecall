@@ -64,9 +64,9 @@ func (a *app) trackRoleForm(role store.TargetRole, problem string) settingsForm 
 	}
 	form.Fields = append(form.Fields,
 		field{ID: roleCategoryField, Name: roleCategoryField, Label: "Category", Value: role.Category, Required: true},
-		field{ID: roleTitlesField, Name: roleTitlesField, Label: "Title and aliases", Value: strings.Join(role.Titles, "\n"), Kind: "textarea", Required: true,
+		field{ID: roleTitlesField, Name: roleTitlesField, Label: "Title and aliases", Value: strings.Join(role.Titles, "\n"), Kind: kindTextarea, Required: true,
 			Hint: "One per line, with the primary title first"},
-		field{ID: roleTermsField, Name: roleTermsField, Label: "Search terms", Value: strings.Join(role.SearchTerms, "\n"), Kind: "textarea", Required: true,
+		field{ID: roleTermsField, Name: roleTermsField, Label: "Search terms", Value: strings.Join(role.SearchTerms, "\n"), Kind: kindTextarea, Required: true,
 			Hint: "One per line. The Sweep matches these phrases in job titles."},
 		field{ID: roleEvidenceField, Name: roleEvidenceField, Label: "Evidence", Value: role.Evidence, Required: true},
 		field{ID: roleGapsField, Name: roleGapsField, Label: "Gaps", Value: role.Gaps, Required: true},

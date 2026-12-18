@@ -41,10 +41,11 @@ func nowCommand(args []string, stdout, stderr io.Writer, clock func() time.Time)
 	if err != nil {
 		return err
 	}
-	s, cfg, err := openWorkspaceConfig(home, *dir)
+	s, cfg, err := loadWorkspace(home, *dir, store.Open)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = s.Close() }()
 	apps, err := s.Scan()
 	if err != nil {
 		return err

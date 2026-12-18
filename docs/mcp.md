@@ -1,6 +1,10 @@
 # MCP server contract
 
-The [SQLite preview](adr/0015-sqlite-lead-preview.md) exercises the existing `get_application` and `move_application` tools with a disposable Store. Tool versions and normal startup are unchanged.
+Desktop and headless MCP open the same [SQLite Workspace](adr/0016-sqlite-workspace.md).
+Legacy file names below identify fields and validation rules. Read structured
+records through tools. Pass the opaque `revision` from `get_application` as
+`expected_revision` on edits that accept it, including `update_application`
+and `move_application`. After a refusal, read again and reconcile the edit.
 
 Status: accepted (ADR-0011, changed in part by ADR-0013). This is the contract of `rolecall mcp`.
 Tool names, inputs and outputs are versioned with the app. Once a release ships the server, a
@@ -113,7 +117,12 @@ local user and may use your Harness's provider according to that Harness's setti
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
   holds exactly what this server process last wrote to it, the copy already there stays, so a
-  client's drafts do not push out the Owner's version. No tool reads or restores a copy: the Owner does.
+  client's drafts do not push out the Owner's version. Only the Owner restores a copy.
+- **Document history.** With migrated Applications, `document_history` accepts `id` and
+  `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
+  first with the version ID, actor, reason, recording time, SHA-256 digest and current
+  flag. Supply a numeric `version` to also receive its `text`. The operation can append
+  an external edit. Use Desktop to compare and restore versions.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005). The one exception is a
@@ -364,6 +373,14 @@ changes its `track` field.
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
 | `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
 | `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
+| `get_track_positioning` | `name` | Reads emphasis, tone, restrictions and revision for one Track |
+| `save_track_positioning` | `name`, `emphasis`, `tone`, `restrictions`, `revision` | Replaces the three fields at the supplied revision |
+| `apply_track_suggestion` | `approved`, `create_track`, `role`, `positioning` | Saves a new role and its positioning together, optionally creating the Track |
+
+For an approved suggestion, use the `save_target_role` fields in `role` with no
+revision. Supply all three text fields and the current revision in `positioning`.
+Use revision zero for unset positioning. Review the proposal again if a revision
+changes. Existing role edits go through `save_target_role`.
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:

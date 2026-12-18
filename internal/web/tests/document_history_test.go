@@ -1,0 +1,293 @@
+package web_test
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/web"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func managedWorkspace(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	root := restartWorkspace(t)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	s, closeDB, err := store.OpenApplications(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeDB() })
+	return s, filepath.Join(root, "jobs", restartID)
+}
+
+func TestManagedDraft(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	writer := s.KeepingPrevious(nil)
+	for _, text := range []string{"first", "second", "third"} {
+		if err := writer.WriteDocument(folder, "resume.md", []byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	versions, err := s.DocumentHistory(folder, "resume.md")
+	if err != nil || len(versions) != 3 || versions[0].Actor != "Harness" {
+		t.Fatal(versions, err)
+	}
+	if err = s.RestoreDocument(folder, "resume.md", versions[2].ID, versions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := restartFile(t, folder, "resume.md"); got != "first" {
+		t.Fatal(got)
+	}
+	versions, err = s.DocumentHistory(folder, "resume.md")
+	if err != nil || len(versions) != 4 || versions[0].Actor != "Owner" {
+		t.Fatal(versions, err)
+	}
+	if err = os.WriteFile(filepath.Join(folder, "resume.md"), []byte("editor"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RestoreDocument(folder, "resume.md", versions[1].ID, versions[0].ID); err == nil {
+		t.Fatal("overwrote editor")
+	}
+}
+
+func TestManagedRegeneration(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	restartClient(t, s)("update_application", map[string]any{"id": restartID, "fields": map[string]any{"cover_letter_requirement": "omitted"}})
+	const pdf = "Ada Resume.pdf"
+	for _, v := range []string{"old", "new"} {
+		if err := s.WriteDocument(folder, "resume.md", []byte(v)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PublishPDF(folder, pdf, []byte("PDF "+v)); err != nil {
+			t.Fatal(err)
+		}
+		if v == "old" {
+			if err := s.RecordSent(folder); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	s = migratedStore(t, s.Root())
+	versions, err := s.DocumentHistory(folder, "out/"+pdf)
+	if err != nil || len(versions) != 2 {
+		t.Fatal(versions, err)
+	}
+	if err = s.RestoreDocument(folder, "out/"+pdf, versions[1].ID, versions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Rescan(folder)
+	if err != nil || !a.ResumeOutOfDate || a.Documents == store.DocsReady {
+		t.Fatal("restored old export counted as fresh", err)
+	}
+	writeFile(t, filepath.Join(folder, "attached/resume/manual.pdf"), "%PDF-1.4\n%%EOF\n")
+	a, err = s.Rescan(folder)
+	if err != nil || !a.ResumeOutOfDate || !a.ResumeAttachedPDF || a.Documents != store.DocsReady {
+		t.Fatal("valid manual Resume should satisfy readiness despite stale export", err)
+	}
+	if _, err = s.DocumentHistory(folder, "sent/out/"+pdf); err == nil {
+		t.Fatal("accepted sent path")
+	}
+	for name, want := range map[string]string{"sent/out/" + pdf: "PDF old", "sent/resume.md": "old", "out/" + pdf: "PDF old", "resume.md": "new"} {
+		if got := restartFile(t, folder, name); got != want {
+			t.Fatal(name, got)
+		}
+	}
+}
+
+func TestManagedInterrupt(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Interrupt after the atomic rename and before the SQLite acknowledgement.
+	if _, err = db.Exec("CREATE TRIGGER interrupt BEFORE UPDATE ON document_versions BEGIN SELECT RAISE(ABORT,'interrupted'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.WriteDocument(folder, "resume.md", []byte("complete")); err == nil {
+		t.Fatal("expected interruption")
+	}
+	if _, err = db.Exec("DROP TRIGGER interrupt"); err != nil {
+		t.Fatal(err)
+	}
+	s = migratedStore(t, s.Root())
+	history, err := s.DocumentHistory(folder, "resume.md")
+	if err != nil || len(history) != 1 || history[0].Actor != "Owner" {
+		t.Fatal(history, err)
+	}
+	// Refuse a write before the rename, leaving no phantom version.
+	put(t, filepath.Join(folder, ".previous"), "blocked")
+	if err = s.KeepingPrevious(nil).WriteDocument(folder, "resume.md", []byte("partial")); err == nil {
+		t.Fatal("expected refusal")
+	}
+	history, err = migratedStore(t, s.Root()).DocumentHistory(folder, "resume.md")
+	if err != nil || len(history) != 1 || restartFile(t, folder, "resume.md") != "complete" {
+		t.Fatal(history, err)
+	}
+}
+
+func TestManagedImport(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "earliest")
+	put(t, filepath.Join(folder, "gaps.md"), "original")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(folder, "gaps.md"), "editor")
+	s := migratedStore(t, root)
+	h, err := s.DocumentHistory(folder, "gaps.md")
+	if err != nil || len(h) != 3 {
+		t.Fatal(h, err)
+	}
+	for i, want := range []string{"editor", "original", "earliest"} {
+		b, err := s.ReadDocumentVersion(folder, "gaps.md", h[i].ID)
+		if err != nil || string(b) != want {
+			t.Fatal(string(b), err)
+		}
+	}
+}
+
+func TestManagedDesktopMCP(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	call := restartClient(t, s)
+	for _, text := range []string{"first", "latest"} {
+		call("write_document", map[string]any{"id": restartID, "kind": "resume", "markdown": text})
+	}
+	result := call("document_history", map[string]any{"id": restartID, "file": "resume", "version": 1})
+	if got := result.Content[0].(*sdk.TextContent).Text; !strings.Contains(got, "first") || !strings.Contains(got, "Harness") {
+		t.Fatal(got)
+	}
+	editor := new(recordingEditor)
+	m := signedInMover(t, startWithStore(t, migratedStore(t, s.Root()), web.WithExternal(editor.external())), s.Root())
+	all := m.get("/files/all?app=SWE%2Ffern")
+	history := m.get(strings.TrimPrefix(address(t, all, "hx-get", "history?app=SWE%2Ffern&name=resume.md"), m.base))
+	says(t, history, "Harness", "Compare")
+	compare := m.get(strings.TrimPrefix(address(t, history, "hx-get", "version=1"), m.base))
+	says(t, compare, "first", "latest", "Restore", "Download", "First difference on line 1")
+	downloads := addresses(compare, "href", "/files/version")
+	if len(downloads) != 2 || m.get(strings.TrimPrefix(downloads[1], m.base)) != "first\n" {
+		t.Fatal(downloads)
+	}
+	actions := addresses(compare, "hx-post", "/files/open-version")
+	if len(actions) != 4 {
+		t.Fatal(actions)
+	}
+	for _, action := range actions[2:] {
+		says(t, m.post(strings.TrimPrefix(action, m.base), nil), "Opened a copy")
+	}
+	if len(editor.started) != 2 {
+		t.Fatal(editor.started)
+	}
+	args := editor.started[0].Args
+	copyPath := args[len(args)-1]
+	if filepath.Base(copyPath) != "resume.md" || restartFile(t, filepath.Dir(copyPath), "resume.md") != "first\n" {
+		t.Fatal(copyPath)
+	}
+	put(t, copyPath, "external change")
+
+	says(t, m.post(strings.TrimPrefix(address(t, compare, "hx-post", "/files/restore"), m.base), nil), "Restored")
+	if got := restartFile(t, folder, "resume.md"); got != "first\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestManagedEditorSaves(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	events := startLiveWithStore(t, s).stream()
+	events.next("refresh")
+	for _, text := range []string{"editor one", "editor two"} {
+		put(t, filepath.Join(folder, "gaps.md"), text)
+		events.next("changed")
+	}
+	versions, err := s.DocumentHistory(folder, "gaps.md")
+	if err != nil || len(versions) != 2 {
+		t.Fatal(versions, err)
+	}
+}
+
+func TestManagedMissingDraft(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	if err := s.WriteDocument(folder, "resume.md", []byte("original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(folder, "resume.md"), filepath.Join(folder, "moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	m := signedInMover(t, startWithStore(t, s), s.Root())
+	history := m.get("/files/history?app=SWE%2Ffern&name=resume.md")
+	says(t, history, "Restore as new version")
+	says(t, m.post(strings.TrimPrefix(address(t, history, "hx-post", "/files/restore"), m.base), nil), "Restored")
+	if got := restartFile(t, folder, "resume.md"); got != "original" {
+		t.Fatal(got)
+	}
+}
+
+func TestManagedInventory(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	if err := s.WriteDocument(folder, "answers.md", []byte("answer")); err != nil {
+		t.Fatal(err)
+	}
+	pdf, err := s.PublishPDF(folder, "Ada Resume.pdf", []byte("export"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(pdf, filepath.Join(folder, "moved.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	m := signedInMover(t, startWithStore(t, s), s.Root())
+	all := m.get("/files/all?app=SWE%2Ffern")
+	says(t, all, "answers.md", "Ada Resume.pdf")
+	history := m.get(strings.TrimPrefix(address(t, all, "hx-get", "out%2FAda+Resume.pdf"), m.base))
+	says(t, m.post(strings.TrimPrefix(address(t, history, "hx-post", "/files/restore"), m.base), nil), "Restored")
+	if got := restartFile(t, folder, "out/Ada Resume.pdf"); got != "export" {
+		t.Fatal(got)
+	}
+}
+
+func TestManagedRenamedExport(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	for _, name := range []string{"First Resume.pdf", "Second Resume.pdf"} {
+		if err := s.WriteDocument(folder, "resume.md", []byte(name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PublishPDF(folder, name, []byte(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := s.Rescan(folder)
+	if err != nil || a.ResumeOutOfDate {
+		t.Fatal("old filename hides fresh build", err)
+	}
+}
+
+func TestManagedUpgrade(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "previous")
+	put(t, filepath.Join(folder, "gaps.md"), "current")
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("DROP TABLE document_versions"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		h, err := migratedStore(t, root).DocumentHistory(folder, "gaps.md")
+		if err != nil || len(h) != 2 {
+			t.Fatal(h, err)
+		}
+	}
+}

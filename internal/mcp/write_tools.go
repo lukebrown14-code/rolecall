@@ -86,12 +86,12 @@ func writerFor(s *store.Store) *writer {
 
 func writeTools(w *writer) []Tool {
 	return []Tool{
-		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
+		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its record, folder and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
 			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
 			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
 			textLimits+" jd_markdown takes at most "+markdownLimit+".",
 			Additive, (*writer).captureLead),
-		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
+		writeTool(w, "update_application", "Change fields of one Application. Pass expected_revision from get_application to refuse stale edits. "+
 			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+textLimits+" "+
 			"Write the salary_* keys only with what the Owner says they gave this employer.",
 			Idempotent, (*writer).updateApplication),
@@ -145,6 +145,16 @@ func (w *writer) application(id string) (store.Application, error) {
 		return store.Application{}, about(folder, a.Malformed)
 	}
 	return *a, nil
+}
+
+// applicationAt runs under the write tool's Workspace lock, so a
+// successful comparison stays valid until the change is committed.
+func (w *writer) applicationAt(id, expected string) (store.Application, error) {
+	a, err := w.application(id)
+	if err == nil && expected != "" && a.Revision != expected {
+		return store.Application{}, &Error{Code: Refused, Path: a.Folder, Reason: "Application changed since you read it. Read get_application again before editing"}
+	}
+	return a, err
 }
 
 // values are the meta.yml values of the keys in fields, when rules allow them all.
@@ -353,8 +363,9 @@ func writableTrack(root, track string) *Error {
 }
 
 type updateApplicationInput struct {
-	ID     string         `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Fields map[string]any `json:"fields" jsonschema:"meta.yml keys and their new values"`
+	ExpectedRevision string         `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string         `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Fields           map[string]any `json:"fields" jsonschema:"Application fields and their new values"`
 }
 
 type updateApplicationOutput struct {
@@ -372,7 +383,7 @@ func (w *writer) updateApplication(in updateApplicationInput) (updateApplication
 	if err != nil {
 		return out, err
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -383,9 +394,10 @@ func (w *writer) updateApplication(in updateApplicationInput) (updateApplication
 }
 
 type updateJDInput struct {
-	ID             string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	JDMarkdown     string `json:"jd_markdown" jsonschema:"the ad's whole text, word for word, as Markdown"`
-	JDCompleteness string `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	JDMarkdown       string `json:"jd_markdown" jsonschema:"the ad's whole text, word for word, as Markdown"`
+	JDCompleteness   string `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
 }
 
 type updateJDOutput struct {
@@ -406,7 +418,7 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
 		return out, e
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -425,9 +437,10 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 }
 
 type setFitInput struct {
-	ID        string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Fit       string `json:"fit" jsonschema:"Strong, Good, Marginal or Poor"`
-	Reasoning string `json:"reasoning_markdown" jsonschema:"why, saved as fit.md; a ## Gaps section lists one gap per bullet"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Fit              string `json:"fit" jsonschema:"Strong, Good, Marginal or Poor"`
+	Reasoning        string `json:"reasoning_markdown" jsonschema:"why, saved as fit.md; a ## Gaps section lists one gap per bullet"`
 }
 
 type setFitOutput struct {
@@ -443,7 +456,7 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if _, ok := fit.read(in.Fit); !ok {
 		return out, &Error{Code: Invalid, Reason: "fit must be " + fit.want}
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -461,9 +474,10 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 }
 
 type writeDocumentInput struct {
-	ID       string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Kind     string `json:"kind" jsonschema:"one of: resume, cover-letter, gaps, follow-up, prep, answers"`
-	Markdown string `json:"markdown" jsonschema:"the whole file"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Kind             string `json:"kind" jsonschema:"one of: resume, cover-letter, gaps, follow-up, prep, answers"`
+	Markdown         string `json:"markdown" jsonschema:"the whole file"`
 }
 
 type writeDocumentOutput struct {
@@ -483,7 +497,7 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 		}
 		return out, &Error{Code: code, Reason: fmt.Sprintf("kind %q is not one of: %s", in.Kind, strings.Join(agentDocuments, ", "))}
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -537,10 +551,11 @@ func (w *writer) documentPath(a store.Application, file, argument, text string) 
 func markdownBytes(text string) []byte { return []byte(strings.TrimRight(text, "\n") + "\n") }
 
 type moveApplicationInput struct {
-	ID            string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Status        string `json:"status" jsonschema:"Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn or Dismissed"`
-	ApplicationID string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
-	Force         bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Status           string `json:"status" jsonschema:"Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn or Dismissed"`
+	ApplicationID    string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
+	Force            bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
 }
 
 // reasonEverSent refuses to dismiss a Lead or Draft whose status_log says otherwise.
@@ -570,7 +585,7 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	if reference != "" && in.Status != store.StatusApplied {
 		return out, &Error{Code: Invalid, Reason: "application_id is recorded only on a move to Applied"}
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}

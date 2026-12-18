@@ -78,7 +78,7 @@ var profileContactFields = []struct {
 	key, name, id, label string
 	kind                 inputKind
 }{
-	{profileContactName, "name", "profile-name", profileContactName, ""},
+	{profileContactName, fieldName, "profile-name", profileContactName, ""},
 	{"Email", "email", "profile-email", "Email", kindEmail},
 	{"Phone", "phone", "profile-phone", "Phone", ""},
 	{"Location", "location", "profile-location", "Location", ""},
@@ -89,9 +89,10 @@ var profileContactFields = []struct {
 
 // profilePage is what the Profile frame draws.
 type profilePage struct {
-	History bool
-	View    string
-	Records []profileRecord
+	History    bool
+	Onboarding store.Onboarding
+	View       string
+	Records    []profileRecord
 	// Error is a Profile that could not be read: the page says so alone.
 	Error *errorState
 	// Missing is a Workspace with no master-profile.md: the empty state.
@@ -162,6 +163,9 @@ type profileAnswer struct {
 // profileRoutes registers the Profile screen: its page, the Contact and section edit forms,
 // the file editor, and the general CV's attachment controls.
 func (a *app) profileRoutes(r router, t *template.Template) {
+	r.post(onboardingImportPath, a.onboard(t))
+	r.post("/profile/onboarding", a.onboard(t))
+	r.get("/profile/onboarding/source", a.resumeSource)
 	r.post("/profile/history", a.changeProfileRecord(t))
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.get(profileSectionFormPath, a.profileSectionForm(t))
@@ -222,7 +226,14 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	}
 	page := &profilePage{Rail: a.profileRail()}
 	page.History = a.workspace.HasProfileHistory()
-	if view := v.Get("view"); page.History && (view == "evidence" || view == "private" || view == "document") {
+	if page.History && v.Get(paramView) == onboardingView {
+		page.View = onboardingView
+		page.Onboarding, err = a.workspace.Onboarding()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if view := v.Get(paramView); page.History && (view == "evidence" || view == "private" || view == "document" || view == "answers") {
 		page.View = view
 		versions, err := a.workspace.ProfileHistory(view)
 		for _, version := range versions {
@@ -681,7 +692,7 @@ func (a *app) startProfile(w http.ResponseWriter, t *template.Template, typed ma
 // both are there.
 func profileContactRequired(contact map[string]string) string {
 	if strings.TrimSpace(contact[profileContactName]) == "" {
-		return "name"
+		return fieldName
 	}
 	if strings.TrimSpace(contact["Email"]) == "" {
 		return "email"
@@ -923,6 +934,6 @@ func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: message})
 			return
 		}
-		a.answerProfile(w, t, url.Values{"view": {c.Kind}}, feedback{Message: "Profile updated"})
+		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated"})
 	}
 }

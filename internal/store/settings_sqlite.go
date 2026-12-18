@@ -34,7 +34,7 @@ CREATE TABLE setting_items (
 // MigrateSettingsSQLite imports a disposable Workspace copy. Schema creation
 // and verification share the transaction, so failed imports can be retried.
 func MigrateSettingsSQLite(root string) error {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func (s *Store) importSettings() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(settingsSchema + trackDiscoverySchema); err != nil {
+	if _, err = tx.Exec(settingsSchema + trackDiscoverySchema + trackPositioningSchema); err != nil {
 		return err
 	}
 	if w.Raw != nil {
@@ -115,10 +115,9 @@ func (s *Store) importSettings() error {
 	return tx.Commit()
 }
 
-// OpenSettingsSQLite explicitly opens migrated settings and also uses migrated
-// Applications when both slices have committed. Open remains file-backed.
+// OpenSettingsSQLite explicitly opens a migrated copy. Production opens both domains together.
 func OpenSettingsSQLite(root string) (*Store, func() error, error) {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -131,17 +130,24 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 		return nil, nil, err
 	}
 	// Older preview copies predate Track discovery state.
-	if _, err = s.settingsDB.Exec(trackDiscoverySchema); err != nil {
+	if _, err = s.settingsDB.Exec(trackDiscoverySchema + trackPositioningSchema); err != nil {
+		_ = s.settingsDB.Close()
+		return nil, nil, err
+	}
+	if err = s.ensureProfileHistory(); err != nil {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}
 	var migratedApplications bool
 	err = s.settingsDB.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='applications')").Scan(&migratedApplications)
 	if err == nil && migratedApplications {
-		err = checkApplicationTables(s.settingsDB)
-		s.applications = s.settingsDB
+		err = s.attachApplications(s.settingsDB)
 	}
 	if err != nil {
+		_ = s.settingsDB.Close()
+		return nil, nil, err
+	}
+	if err := s.ensureOnboarding(); err != nil {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}

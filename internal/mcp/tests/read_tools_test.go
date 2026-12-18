@@ -803,10 +803,7 @@ func equalSnapshots(a, b map[string]string) bool {
 // resource once, checking stdout carries only protocol messages.
 func TestReadToolsOverStdio(t *testing.T) {
 	bin := binary(t)
-	workspace, err := filepath.Abs(fixtures)
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := commandWorkspace(t)
 	session, closeSession := stdioSession(t, bin, workspace)
 	defer closeSession()
 
@@ -815,10 +812,10 @@ func TestReadToolsOverStdio(t *testing.T) {
 			t.Errorf("%s over stdio: %s", name, errorText(t, result))
 		}
 	}
-	if result := callTool(t, session, "get_application", map[string]any{"id": "SWE/docs-written"}); result.IsError {
+	if result := callTool(t, session, "get_application", map[string]any{"id": "SWE/lead-contract"}); result.IsError {
 		t.Errorf("get_application over stdio: %s", errorText(t, result))
 	}
-	if result := callTool(t, session, "read_application_file", map[string]any{"id": "SWE/docs-written", "file": "jd"}); result.IsError {
+	if result := callTool(t, session, "read_application_file", map[string]any{"id": "SWE/lead-contract", "file": "jd"}); result.IsError {
 		t.Errorf("read_application_file over stdio: %s", errorText(t, result))
 	}
 	if result := callTool(t, session, "find_duplicates", map[string]any{"url": "https://example.test/shared"}); result.IsError {

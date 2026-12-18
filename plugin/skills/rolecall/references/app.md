@@ -114,6 +114,9 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
 
 - the desktop app edits `theme`, `text_size`, `compact_rows`, `follow_up_days` and `editor`
   (Appearance, Tracking and This machine), and shows `workspace` without an edit button;
+- Tracking also edits `deadline_alert`, `follow_up_alert`, `interview_alert` and
+  `assessment_alert`. Each can be Off, at the time, 15 minutes before, 1 hour before or
+  1 day before. Desktop must be running to send the reminder.
 - `plugin` names the Plugin folder when the executable is not beside it;
 - `downloads` is the saved destination for Download all in the Desktop app.
 

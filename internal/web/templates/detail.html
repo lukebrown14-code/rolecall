@@ -274,6 +274,7 @@
 <div class="inventory-row">
 <strong>{{.Label}}</strong><span>{{.State}}</span>
 <span class="cluster">
+{{- with .History}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">History</button>{{end}}
 {{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
 {{- with .File.Download}}<a class="link small" href="{{.}}" download>Download</a>{{end}}
 {{- template "edit-file" .File}}
@@ -312,3 +313,26 @@
 {{- with .Problem}}<p role="alert">{{.}}</p>{{end}}
 </section>
 {{- end}}
+{{define "document-history"}}
+<div class="inventory">
+{{template "dialog-head" .Title}}
+{{range .Rows}}
+<div class="inventory-row">
+<strong>{{.Actor}} · {{.Reason}}</strong>
+<time>{{.Recorded}}</time>
+<button class="link small" type="button" hx-get="{{.Compare}}" hx-target="#dialog-body">Compare with latest</button>
+</div>
+{{else}}<p>No versions yet.</p>{{end}}
+{{with .Comparison}}<p>{{.}}</p>{{end}}
+{{range $i,$row := .Selected}}
+<h2>{{if $i}}Selected{{else}}Latest{{end}} · Version {{.ID}}</h2>
+<pre class="prose plain" hx-disable>{{.Text}}</pre>
+<div class="cluster">
+<a class="link small" href="{{.Download}}" download>Download</a>
+<button type="button" class="link small" hx-post="{{.Open}}" hx-target="#dialog-body">Open copy</button>
+<button type="button" class="link small" hx-post="{{.Reveal}}" hx-target="#dialog-body">Reveal copy</button>
+{{with .Restore}}<button type="button" hx-post="{{.}}" hx-target="#dialog-body">Restore as new version</button>{{end}}
+</div>
+{{end}}
+</div>
+{{end}}

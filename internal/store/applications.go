@@ -45,7 +45,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema + assessmentSchema
+` + applicationHistorySchema + applicationEventSchema + assessmentSchema + documentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -67,14 +67,14 @@ func workspaceDB(root string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)"}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"}
 	return sql.Open("sqlite", u.String())
 }
 
 // MigrateApplications imports the caller's disposable Workspace copy once.
 // All tables, Tracks and verified records commit together.
 func MigrateApplications(root string) error {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return err
 	}
@@ -172,10 +172,10 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 			}
 			data, err := readRegular(filepath.Join(dir, metaFile))
 			if err != nil {
-				return fmt.Errorf("%s: %w", dir, err)
+				return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
 			}
 			if err = s.insertApplication(tx, dir, data); err != nil {
-				return fmt.Errorf("%s: %w", dir, err)
+				return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
 			}
 		}
 	}
@@ -184,7 +184,7 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 
 // OpenApplications opens a previously committed migration and upgrades its schema.
 func OpenApplications(root string) (*Store, func() error, error) {
-	s, err := Open(root)
+	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -192,20 +192,26 @@ func OpenApplications(root string) (*Store, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s.applications = db
-	if err = checkApplicationTables(db); err != nil {
-		_ = db.Close()
-		return nil, nil, err
-	}
-	if err := s.upgradeApplicationTables(); err != nil {
-		_ = db.Close()
-		return nil, nil, err
-	}
-	if _, err = db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
+	if err = s.attachApplications(db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
 	return s, db.Close, nil
+}
+
+// Both Application-only and combined Workspaces need identical upgrades and recovery.
+func (s *Store) attachApplications(db *sql.DB) error {
+	if err := checkApplicationTables(db); err != nil {
+		return err
+	}
+	s.applications = db
+	if err := s.upgradeApplicationTables(); err != nil {
+		return err
+	}
+	if _, err := db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
+		return err
+	}
+	return s.exclusively((*Store).recoverDocuments)
 }
 
 // upgradeApplicationTables upgrades previously migrated Application stores.
@@ -216,6 +222,7 @@ func (s *Store) upgradeApplicationTables() error {
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='status_history' AND sql LIKE '%Shortlisted%')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')
  AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
 	if err != nil || ready {
 		return err
@@ -256,6 +263,9 @@ DROP TABLE previous_history;`)
 		if _, err := tx.Exec(applicationEventSchema + assessmentSchema); err != nil {
 			return err
 		}
+		if err := s.upgradeDocuments(tx); err != nil {
+			return err
+		}
 		return tx.Commit()
 	})
 }
@@ -269,9 +279,9 @@ func checkApplicationTables(db *sql.DB) error {
 }
 
 type applicationRecordRow struct {
-	id, revision int64
-	app          Application
-	lines        []string
+	id, revision, trackRevision int64
+	app                         Application
+	lines                       []string
 }
 
 func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
@@ -283,7 +293,11 @@ func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
 		return applicationRecordRow{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.loadApplication(tx, folder)
+	row, err := s.loadApplication(tx, folder)
+	if err == nil {
+		row.app.Revision = fmt.Sprintf("%d.%d.%d", row.id, row.revision, row.trackRevision)
+	}
+	return row, err
 }
 
 func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow, error) {
@@ -291,7 +305,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	var track string
 	var at, what sql.NullString
 	values := make([]any, len(applicationColumns))
-	dst := []any{&r.id, &r.revision, &track, &at, &what}
+	dst := []any{&r.id, &r.revision, &r.trackRevision, &track, &at, &what}
 	for i := range values {
 		dst = append(dst, &values[i])
 	}
@@ -299,7 +313,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	var ownerInterest Rating
 	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
 		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest)
-	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
+	err := tx.QueryRow("SELECT a.id,a.revision,t.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
 		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
 		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
 		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,'')
@@ -476,6 +490,9 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	if !reflect.DeepEqual(got.app, a) {
 		return errors.New("Application verification failed")
 	}
+	if err = s.importDocuments(tx, folder, id); err != nil {
+		return err
+	}
 	return s.indexSent(tx, folder, id)
 }
 
@@ -596,11 +613,15 @@ func (s *Store) applicationFolders() ([]string, error) {
 		if err = rows.Scan(&path); err != nil {
 			return nil, err
 		}
-		if !filepath.IsLocal(path) || !strings.HasPrefix(path, "jobs/") || strings.Count(path, "/") != applicationIDParts || filepath.ToSlash(filepath.Clean(path)) != path {
+		if invalidApplicationPath(path) {
 			return nil, fmt.Errorf("invalid Application path %q", path)
 		}
 		folder := filepath.Join(s.root, path)
 		folders = append(folders, folder)
 	}
 	return folders, rows.Err()
+}
+
+func invalidApplicationPath(path string) bool {
+	return !filepath.IsLocal(path) || !strings.HasPrefix(path, "jobs/") || strings.Count(path, "/") != applicationIDParts || filepath.ToSlash(filepath.Clean(path)) != path
 }

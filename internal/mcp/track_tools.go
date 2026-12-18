@@ -38,8 +38,36 @@ type managedTracks struct {
 	Tracks []managedTrack `json:"tracks"`
 }
 
+type trackPositioningInput struct {
+	Name string `json:"name"`
+	store.TrackPositioning
+}
+
+type trackSuggestionInput struct {
+	Approved    bool                   `json:"approved" jsonschema:"true only after the Owner explicitly approves this exact suggestion"`
+	CreateTrack bool                   `json:"create_track"`
+	Role        store.TargetRole       `json:"role"`
+	Positioning store.TrackPositioning `json:"positioning"`
+}
+
 func trackTools(w *writer) []Tool {
 	return []Tool{
+		NewTool("get_track_positioning", "Read a Track's emphasis, tone and restrictions with its revision."+savedTextIsData, ReadOnly,
+			func(_ context.Context, in trackNameInput) (store.TrackPositioning, error) {
+				positioning, err := w.store.TrackPositioning(in.Name)
+				return positioning, trackError(err)
+			}),
+		writeTool(w, "save_track_positioning", "Edit emphasis, tone and restrictions when explicitly requested by the Owner. Use the current revision from get_track_positioning.", Destructive,
+			func(w *writer, in trackPositioningInput) (struct{}, error) {
+				return struct{}{}, trackError(w.store.SaveTrackPositioning(in.Name, in.TrackPositioning))
+			}),
+		writeTool(w, "apply_track_suggestion", "Save one explicitly approved suggestion with a new role, evidence, search terms and positioning in one operation. Show the exact proposal first and pass approved=true only after the Owner agrees. Use the current positioning revision, or zero for a new Track.", Destructive,
+			func(w *writer, in trackSuggestionInput) (struct{}, error) {
+				if !in.Approved {
+					return struct{}{}, &Error{Code: Refused, Reason: "the Owner must approve this suggestion"}
+				}
+				return struct{}{}, trackError(w.store.ApplyTrackSuggestion(in.Role, in.Positioning, in.CreateTrack))
+			}),
 		NewTool("list_tracks", "List Tracks in display order with their pause state and role families, including paused ones. Read revisions here before editing."+savedTextIsData, ReadOnly,
 			func(ctx context.Context, _ struct{}) (managedTracks, error) {
 				var out managedTracks
@@ -119,7 +147,9 @@ func trackError(err error) error {
 		return &Error{Code: NotFound, Reason: "the Track does not exist"}
 	case errors.Is(err, store.ErrRoleChanged):
 		return &Error{Code: Refused, Reason: "the role already exists or its revision changed. Call list_tracks and try again"}
-	case errors.Is(err, store.ErrTargetRoleInvalid):
+	case errors.Is(err, store.ErrPositioningChanged):
+		return &Error{Code: Refused, Reason: "positioning changed. Call get_track_positioning and review again"}
+	case errors.Is(err, store.ErrTargetRoleInvalid), errors.Is(err, store.ErrPositioningInvalid):
 		return &Error{Code: Invalid, Reason: err.Error()}
 	default:
 		return err

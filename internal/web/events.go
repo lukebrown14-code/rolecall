@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
@@ -130,17 +131,18 @@ type hub struct {
 
 // newHub starts the fan-out over w, which may be nil when the Watcher could not start: a
 // hub with no watcher still serves reconnects and Rescan.
-func newHub(w *watch.Watcher, jobs string) *hub {
+func newHub(w *watch.Watcher, workspace *store.Store) *hub {
 	h := &hub{pages: map[chan event]struct{}{}, done: make(chan struct{}), watching: w != nil}
 	if w != nil {
-		go h.fanOut(w.Batches(), jobs)
+		go h.fanOut(w.Batches(), workspace)
 	}
 	return h
 }
 
 // fanOut is the Watcher channel's single reader for the whole server: no page reads the
 // watcher itself, so no page can steal another's batch.
-func (h *hub) fanOut(batches <-chan watch.Changed, jobs string) {
+func (h *hub) fanOut(batches <-chan watch.Changed, workspace *store.Store) {
+	jobs := filepath.Join(workspace.Root(), "jobs")
 	for {
 		select {
 		case <-h.done:
@@ -148,6 +150,12 @@ func (h *hub) fanOut(batches <-chan watch.Changed, jobs string) {
 		case batch, ok := <-batches:
 			if !ok {
 				return // the Watcher stopped; reconnects and Rescan still refresh pages
+			}
+			if workspace.HasDocumentHistory() {
+				for _, folder := range batch.Folders {
+					// Best effort. A later history request or write also captures external edits.
+					_ = workspace.CaptureDocuments(folder)
+				}
 			}
 			if ids, full := applicationIDs(jobs, batch.Folders); full {
 				h.broadcast(fullRefresh)

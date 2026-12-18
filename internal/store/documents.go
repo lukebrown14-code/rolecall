@@ -35,6 +35,17 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		if err != nil {
 			return err
 		}
+		if s.HasDocumentHistory() {
+			d, err := s.document(folder, name)
+			if err != nil {
+				return err
+			}
+			actor := "Owner"
+			if s.keepsPrevious {
+				actor = "Harness"
+			}
+			return d.publish(data, actor, "Edited", mode)
+		}
 		return s.replace(path, data, mode, nil)
 	})
 }

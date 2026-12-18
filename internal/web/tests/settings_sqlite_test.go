@@ -364,3 +364,50 @@ func TestPausedTrackKeepsApplicationHistoryAcrossDesktopAndMCP(t *testing.T) {
 		t.Fatal("updated legacy metadata after migration")
 	}
 }
+
+func TestCombinedWorkspaceUpgradesHistory(t *testing.T) {
+	root := restartWorkspace(t)
+	master := filepath.Join(root, "profile", "master-profile.md")
+	put(t, master, "## Experience\nBuilt bridges\n")
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	put(t, master, "retired file")
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DROP TABLE profile_versions; DROP TABLE profile_records;
+ DROP TABLE document_versions; DROP TABLE application_assessments;
+ DROP TABLE application_event_revisions; DROP TABLE application_events;
+ ALTER TABLE applications DROP COLUMN cover_letter_requirement`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s := migratedSettings(t, root)
+		h, err := s.ProfileHistory("document")
+		if err != nil {
+			t.Error(err)
+		}
+		count := 0
+		for _, v := range h {
+			if v.Document == "master-profile.md" && v.Text == "## Experience\nBuilt bridges\n" {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("got %d imported master versions, want one", count)
+		}
+		folder := filepath.Join(root, "jobs", restartID)
+		if _, err := s.Rescan(folder); err != nil {
+			t.Error(err)
+		}
+		if _, err := s.DocumentHistory(folder, "resume.md"); err != nil {
+			t.Error(err)
+		}
+	}
+}
