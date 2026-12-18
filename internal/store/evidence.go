@@ -42,15 +42,6 @@ type ProfileVersion struct {
 
 func (s *Store) HasProfileHistory() bool { return s.settingsDB != nil }
 
-func (s *Store) CaptureEvidence(text, source, application, basis string) (int64, error) {
-	if basis != "explicit" && basis != "confirmed" {
-		return 0, errors.New("requires an explicit or confirmed statement")
-	}
-	return writing(s, func(locked *Store) (int64, error) {
-		return locked.addRecord(ProfileVersion{Kind: evidenceKind, Text: text, Source: source, Application: application, Actor: "Harness", Reason: basis})
-	})
-}
-
 func (s *Store) addRecord(v ProfileVersion) (int64, error) {
 	if err := s.validateFact(v); err != nil {
 		return 0, err
@@ -94,7 +85,25 @@ func (s *Store) ProfileHistory(kind string) ([]ProfileVersion, error) {
 	if !s.HasProfileHistory() {
 		return nil, errInvalidFact
 	}
-	rows, err := s.settingsDB.Query(versionSelect+"WHERE r.kind=? ORDER BY r.id DESC,v.id DESC", kind)
+	filter := "r.kind=?"
+	if kind == "answers" {
+		filter = "r.kind='document' AND r.document=?"
+		kind = formAnswersFile
+	} else if kind == profileDocument {
+		filter += " AND r.document<>'" + formAnswersFile + "'"
+	}
+	return s.profileVersions(filter, kind)
+}
+
+func (s *Store) CurrentEvidence() ([]ProfileVersion, error) {
+	if !s.HasProfileHistory() {
+		return nil, errInvalidFact
+	}
+	return s.profileVersions("r.kind=? AND v.content IS NOT NULL AND v.id=(SELECT max(id) FROM profile_versions WHERE record=r.id)", "evidence")
+}
+
+func (s *Store) profileVersions(filter, kind string) ([]ProfileVersion, error) {
+	rows, err := s.settingsDB.Query(versionSelect+"WHERE "+filter+" ORDER BY r.id DESC,v.id DESC", kind)
 	if err != nil {
 		return nil, err
 	}
@@ -161,11 +170,15 @@ func (s *Store) changeRecord(c ProfileChange) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var current ProfileVersion
+	kind, answers := c.Kind, c.Kind == "answers"
+	if answers {
+		kind = profileDocument
+	}
 	err = tx.QueryRow(`SELECT r.id,r.kind,coalesce(r.document,''),v.content IS NULL,v.source,v.application
  FROM profile_records r JOIN profile_versions v ON r.id=v.record
- WHERE v.id=? AND r.kind=? AND v.id=(SELECT max(id) FROM profile_versions WHERE record=r.id)`, c.Was, c.Kind).
+ WHERE v.id=? AND r.kind=? AND v.id=(SELECT max(id) FROM profile_versions WHERE record=r.id)`, c.Was, kind).
 		Scan(&current.Record, &current.Kind, &current.Document, &current.Removed, &current.Source, &current.Application)
-	if err != nil {
+	if err != nil || (current.Document == formAnswersFile) != answers {
 		return ErrProfileChanged
 	}
 	v.Record = current.Record
@@ -183,12 +196,18 @@ func (s *Store) changeRecord(c ProfileChange) error {
 		}
 		v.Source, v.Application, v.Removed, v.Reason = current.Source, current.Application, true, "Removed"
 	case "restore":
-		err = tx.QueryRow("SELECT content,source,application FROM profile_versions WHERE record=? AND id=? AND id<? AND content IS NOT NULL", current.Record, c.Restore, c.Was).Scan(&v.Text, &v.Source, &v.Application)
-		if err != nil {
+		var previous sql.NullString
+		err = tx.QueryRow("SELECT content,source,application FROM profile_versions WHERE record=? AND id=? AND id<?", current.Record, c.Restore, c.Was).Scan(&previous, &v.Source, &v.Application)
+		if err != nil || (!previous.Valid && !answers) {
 			return ErrProfileChanged
 		}
+		v.Text, v.Removed = previous.String, !previous.Valid
 		if current.Kind == profileDocument {
-			if err = writeDocumentSections(tx, current.Document, []byte(v.Text)); err != nil {
+			var data []byte
+			if previous.Valid {
+				data = []byte(v.Text)
+			}
+			if err = writeDocumentSections(tx, current.Document, data); err != nil {
 				return err
 			}
 		}
