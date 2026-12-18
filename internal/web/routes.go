@@ -37,7 +37,8 @@ type app struct {
 	setupOnce sync.Once
 	firstRun  *setupSummary
 	// undoLog is the last undoable change, shared across every tab of this run.
-	undoLog *undoHolder
+	undoLog  *undoHolder
+	handoffs *handoffs
 	// session makes the changes to Applications that can be undone, for every tab.
 	session *core.Session
 	// machine is this computer's settings (config.toml), read afresh so a change in
@@ -121,6 +122,7 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
+	a.handoffRoutes(r)
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
 	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html")

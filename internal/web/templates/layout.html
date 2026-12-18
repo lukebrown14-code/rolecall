@@ -31,6 +31,7 @@
 {{- end}}
 <button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
 </header>
+{{template "handoff-status" .Handoff}}
 {{- /* A native popover: Enter or Space opens it, Escape closes it and gives focus back. */}}
 <div id="more-panel" class="more-panel" popover>
 <nav aria-label="More screens">

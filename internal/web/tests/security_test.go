@@ -27,7 +27,15 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
-func TestMain(m *testing.M) { testenv.Main(m) }
+func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "--rolecall-handoff-v1" && os.Getenv("ROLECALL_TEST_HANDOFF") != "" {
+		if err := simulateHandoff(); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	testenv.Main(m)
+}
 
 const (
 	fixture     = "../../../fixtures/workspace"

@@ -106,6 +106,7 @@ type detailView struct {
 	// Status it is in; nil where the Status has none that needs no AI client.
 	Primary *railPrimary
 
+	Handoff   string
 	Submitted *submittedView
 	Files     filesView
 	People    []personView
@@ -192,7 +193,7 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	}
 	id := a.id(r.Folder)
 	d := &detailView{Facts: adLine(r, ws), Ad: a.dialogHref("/record/ad", id), To: map[string]string{},
-		AddNote: a.dialogHref("/record/note", id), People: peopleOf(r)}
+		AddNote: a.dialogHref("/record/note", id), People: peopleOf(r), Handoff: a.dialogHref(handoffPath, id)}
 	if day := timingOf(r, env).Day; day != "" {
 		d.Agenda = a.dialogHref("/record/agenda", id, "day", day)
 	}
