@@ -204,3 +204,21 @@ func TestCutoverOldFormAfterRevert(t *testing.T) {
 	}
 	says(t, old.save(), "Application changed since you opened this", "Save anyway")
 }
+
+func TestCutoverDoesNotReplaceLostStarterDatabase(t *testing.T) {
+	root := t.TempDir()
+	if err := store.InitializeStarterWorkspace(root); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "rolecall.sqlite")
+	if err := os.Rename(path, path+".missing"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := store.OpenWorkspace(root); err == nil {
+		_ = s.Close()
+		t.Fatal("replaced a lost database with an empty import")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("database after open: %v", err)
+	}
+}

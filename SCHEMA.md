@@ -1,12 +1,21 @@
 # Workspace schema
 
-The [one-Lead SQLite preview](docs/adr/0015-sqlite-lead-preview.md) runs only in tests. This file contract still governs every ordinary Workspace.
+Desktop, MCP and move share `rolecall.sqlite` (SQLite user version 1).
+It owns Applications, append-only Status history, sent-file references,
+Tracks, settings, Profile records and reusable answers. Managed Documents,
+attachments, exports, submitted files and Templates stay in the Workspace
+at relative paths. Use Desktop or [MCP](docs/mcp.md) for structured writes.
 
-The contract between every writer of a Rolecall workspace: the desktop app (`rolecall serve`, Go),
-the MCP server (`rolecall mcp`, Go) that the Owner's AI client works through, the plugin scripts
-(Python) and the agent following
-the plugin skills. If a writer disagrees with this file, the writer is wrong. Both codebases test
-against the shared fixtures in `fixtures/`.
+[ADR 0016](docs/adr/0016-sqlite-workspace.md) describes verification and
+recovery. Imported Workspaces retain `.rolecall-original/` and legacy files.
+Rolecall never synchronises subsequent edits back to those records.
+
+## Legacy import and field names
+
+Below, `workspace.json`, `meta.yml` and structured Profile files describe
+the legacy input and logical fields. File-writing rules for those records
+apply only to legacy tools and fixtures. New Workspaces omit those files.
+Managed file layout and Owner permissions still apply after migration.
 
 Schema version: 1. A missing `schema` in `workspace.json` or `meta.yml` means 1 for
 pre-schema files. Readers refuse a newer schema and tell the Owner to upgrade Rolecall;
@@ -14,7 +23,7 @@ they must not interpret files written for a format they do not know. A `meta.yml
 newer schema is shown as a warning row with the upgrade detail. Terms (Application, Status, Lead, Fit…) are
 defined in `GLOSSARY.md`.
 
-## Workspace layout
+## Legacy Workspace layout
 
 ```
 <workspace>/

@@ -8,7 +8,7 @@ Rolecall: a local, single-Owner job tracker with a Desktop app over one core, an
 The individual job seeker whose Profile and Applications live in a Workspace. An Owner can pursue multiple career tracks using one Profile.
 
 **Workspace**:
-The Owner's private folder holding their Profile, settings and Applications. Never part of Rolecall's code.
+The Owner's private folder holding rolecall.sqlite for structured records and portable files for Documents, attachments and exports. Never part of Rolecall's code.
 _Avoid_: data dir, project
 
 **Settings**:
@@ -85,11 +85,11 @@ A board vendor with a public API or scrapeable structure the Sweep knows how to 
 _Avoid_: board type, provider
 
 **Source**:
-One place the Owner looks for roles, as an entry in the Source registry (workspace.json `sources`): an api Source the Sweep fetches (a Platform and its target boards, e.g. greenhouse with cultureamp), or a browser or manual Source (LinkedIn, Jora) the Harness searches by hand. Each has an access status (works, 403, login wall, cloudflare) and may carry its own Search rules.
+One place the Owner looks for roles, as an entry in the Source registry: an api Source the Sweep fetches (a Platform and its target boards, e.g. greenhouse with cultureamp), or a browser or manual Source (LinkedIn, Jora) the Harness searches by hand. Each has an access status (works, 403, login wall, cloudflare) and may carry its own Search rules.
 _Avoid_: board (alone), feed
 
 **Search rule**:
-A setting in workspace.json `search_rules` that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
+A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
 _Avoid_: filter (for the setting), preference
 
 **Sweep**:
@@ -107,7 +107,7 @@ A role saved with its own job folder, from the moment it is added, whatever its 
 _Avoid_: job, draft (as a noun for the whole thing)
 
 **Status**:
-The single value saying where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed. The Owner's to set; the only automatic change is Lead → Draft when documents are built. The disposable SQLite preview derives Status from the last entry in the same append-only history (ADR-0015).
+The single value saying where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed. The Owner's to set; the only automatic change is Lead → Draft when documents are built. The latest entry in the append-only SQLite history determines Status (ADR-0016).
 _Avoid_: stage, lane, section (for these)
 
 **Lead**:
@@ -134,7 +134,7 @@ The agency that posted an ad for a client. The client is the Application's compa
 _Avoid_: agency (as a field), employer (for the recruiter)
 
 **Person**:
-Someone the Owner writes to about one Application, such as a recruiter, the hiring manager or a referrer: a name, their role, and an email or link (`contacts` in `meta.yml`). The Desktop app lists them as People, and its Edit form edits every Person. Never the Owner's Contact.
+Someone the Owner writes to about one Application, such as a recruiter, the hiring manager or a referrer: a name, their role, and an email or link. The Desktop app lists them as People, and its Edit form edits every Person. Never the Owner's Contact.
 _Avoid_: contact (for these)
 
 **Likely duplicate**:
@@ -150,7 +150,7 @@ The Stats panel that counts the gaps recorded across every Fit write-up, to show
 _Avoid_: analytics
 
 **Follow-up due**:
-A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up (kept as `followed_up` in `meta.yml`), and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
+A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up, and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
 _Avoid_: stale, reminder
 
 **Next step**:

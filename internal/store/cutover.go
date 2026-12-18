@@ -161,8 +161,21 @@ func (s *Store) prepareOriginal(original string) (err error) {
 		}
 		_ = os.RemoveAll(stage)
 	}()
-	if _, err = workspaceFiles(s.root, stage); err != nil {
+	files, err := workspaceFiles(s.root, stage)
+	if err != nil {
 		return err
+	}
+	// A new Workspace has no legacy records. Losing its database must
+	// never look like an invitation to publish an empty replacement.
+	_, legacy := files["workspace.json"]
+	for path := range files {
+		if filepath.Base(path) == metaFile || path == filepath.Join("profile", masterProfileName) {
+			legacy = true
+			break
+		}
+	}
+	if !legacy {
+		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or run rolecall init in an empty directory")
 	}
 	if err = importDatabase(stage); err != nil {
 		return err
