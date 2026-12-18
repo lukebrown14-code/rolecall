@@ -79,7 +79,7 @@ func (s *Store) importSettings() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.Exec(settingsSchema); err != nil {
+	if _, err = tx.Exec(settingsSchema + trackDiscoverySchema); err != nil {
 		return err
 	}
 	if w.Raw != nil {
@@ -115,7 +115,8 @@ func (s *Store) importSettings() error {
 	return tx.Commit()
 }
 
-// OpenSettingsSQLite explicitly opens a migrated copy. Open remains file-backed.
+// OpenSettingsSQLite explicitly opens migrated settings and also uses migrated
+// Applications when both slices have committed. Open remains file-backed.
 func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 	s, err := Open(root)
 	if err != nil {
@@ -126,6 +127,21 @@ func OpenSettingsSQLite(root string) (*Store, func() error, error) {
 		return nil, nil, err
 	}
 	if _, err = s.readWorkspace(); err != nil {
+		_ = s.settingsDB.Close()
+		return nil, nil, err
+	}
+	// Older preview copies predate Track discovery state.
+	if _, err = s.settingsDB.Exec(trackDiscoverySchema); err != nil {
+		_ = s.settingsDB.Close()
+		return nil, nil, err
+	}
+	var migratedApplications bool
+	err = s.settingsDB.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='applications')").Scan(&migratedApplications)
+	if err == nil && migratedApplications {
+		err = checkApplicationTables(s.settingsDB)
+		s.applications = s.settingsDB
+	}
+	if err != nil {
 		_ = s.settingsDB.Close()
 		return nil, nil, err
 	}

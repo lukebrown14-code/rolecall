@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	evidenceKind       = "evidence"
 	maxEvidenceBytes   = 16000
 	maxProvenanceBytes = 1000
 	profileDocument    = "document"
@@ -46,7 +47,7 @@ func (s *Store) CaptureEvidence(text, source, application, basis string) (int64,
 		return 0, errors.New("requires an explicit or confirmed statement")
 	}
 	return writing(s, func(locked *Store) (int64, error) {
-		return locked.addRecord(ProfileVersion{Kind: "evidence", Text: text, Source: source, Application: application, Actor: "Harness", Reason: basis})
+		return locked.addRecord(ProfileVersion{Kind: evidenceKind, Text: text, Source: source, Application: application, Actor: "Harness", Reason: basis})
 	})
 }
 
@@ -115,7 +116,7 @@ func (s *Store) DocumentEvidence() (string, error) {
 var errInvalidFact = errors.New("invalid Profile record")
 
 func (s *Store) validateFact(v ProfileVersion) error {
-	if !s.HasProfileHistory() || (v.Kind != "evidence" && v.Kind != "private") || strings.TrimSpace(v.Text) == "" || strings.TrimSpace(v.Source) == "" || len(v.Text) > maxEvidenceBytes || len(v.Source) > maxProvenanceBytes || len(v.Reason) > maxProvenanceBytes || strings.ContainsRune(v.Text+v.Source+v.Reason, 0) {
+	if !s.HasProfileHistory() || (v.Kind != evidenceKind && v.Kind != "private") || strings.TrimSpace(v.Text) == "" || strings.TrimSpace(v.Source) == "" || len(v.Text) > maxEvidenceBytes || len(v.Source) > maxProvenanceBytes || len(v.Reason) > maxProvenanceBytes || strings.ContainsRune(v.Text+v.Source+v.Reason, 0) {
 		return errInvalidFact
 	}
 	if v.Application != "" {

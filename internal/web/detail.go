@@ -25,17 +25,18 @@ const paramTab = "tab"
 
 // The reading tabs, in the design's order.
 const (
-	tabOverview = "overview"
-	tabJD       = "jd"
-	tabFit      = "fit"
-	tabGaps     = "gaps"
-	tabNotes    = "notes"
-	tabActivity = "activity"
+	tabOverview   = "overview"
+	tabJD         = "jd"
+	tabFit        = "fit"
+	tabGaps       = "gaps"
+	tabNotes      = "notes"
+	tabActivity   = "activity"
+	tabInterviews = "interviews"
 )
 
 var readingTabs = []struct{ id, label string }{
 	{tabOverview, "Overview"}, {tabJD, "JD"}, {tabFit, "Fit"},
-	{tabGaps, "Gaps"}, {tabNotes, "Notes"}, {tabActivity, "Activity"},
+	{tabGaps, "Gaps"}, {tabNotes, "Notes"}, {tabActivity, "Activity"}, {tabInterviews, "Interviews"},
 }
 
 // The Markdown files of an Application a screen reads, as the side rail lists them.
@@ -85,18 +86,22 @@ type detailView struct {
 
 	// Overview: a role not yet sent shows what it is and how it fits; a sent one what to
 	// do and what happened.
-	Sent    bool
-	Summary string
-	Excerpt document
-	FitHead string
-	Fit     document
-	Gap     document
-	Recent  []string
-	Latest  *noteView
+	Sent       bool
+	Summary    string
+	Excerpt    document
+	Assessment store.RoleAssessment
+	Interest   interestView
+	LegacyFit  string
+	FitHead    string
+	Fit        document
+	Gap        document
+	Recent     []string
+	Latest     *noteView
 
 	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
 	Doc     document
 	History []string
+	Events  applicationEventsView
 	AddNote string // opens the Add note dialog
 	// Open is the "Open in editor" button for the open tab's file, nil for a tab that
 	// shows no Markdown file (Overview, Activity).
@@ -203,6 +208,9 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	shown := tabOverview
 	d.Tabs = tabStrip{Label: "Application sections", Target: "#record-body"}
 	for _, t := range readingTabs {
+		if t.id == tabInterviews && (!a.workspace.SupportsApplicationEvents() || a.workspace.ArchivedApplication(r.Folder)) {
+			continue
+		}
 		// Gaps appears only once it is written, but an address that asks for it is still
 		// answered below, by name, rather than falling back to Overview without a word (D21).
 		if t.id == tabGaps && !r.GapsHasText && state.tab != tabGaps {
@@ -236,8 +244,13 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	case tabJD:
 		d.Doc = a.tabFile(r.Folder, fileJD)
 	case tabFit:
-		d.FitHead = fitHeading(r.Fit)
-		d.Doc = a.tabFile(r.Folder, fileFit)
+		d.FitHead = "Fit · " + r.FitLevel().String()
+		d.LegacyFit = r.Fit
+		d.Assessment = r.Assessment
+		d.Interest = a.interest(r)
+		if r.HasFit || r.Assessment.Fit == "" {
+			d.Doc = a.tabFile(r.Folder, fileFit)
+		}
 		d.Gap = a.gap(r)
 	case tabGaps:
 		d.Doc = a.tabFile(r.Folder, fileGaps)
@@ -250,6 +263,8 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 		}
 	case tabActivity:
 		d.History = history
+	case tabInterviews:
+		d.Events = a.applicationEvents(id)
 	}
 
 	d.Primary = a.primaryOf(r, d, id, timingOf(r, env).Heading == followUpDue)
@@ -272,8 +287,12 @@ func (a *app) overview(d *detailView, r store.Application, env core.Env, history
 	if d.Excerpt.HTML == "" && d.Excerpt.Empty == "" {
 		d.Excerpt.Empty = noJD
 	}
-	d.FitHead = fitHeading(r.Fit)
-	d.Fit = excerpt(a.readingText(r.Folder, fileFit))
+	d.FitHead = "Fit · " + r.FitLevel().String()
+	if r.Assessment.Fit != "" {
+		d.Fit = excerpt([]byte(r.Assessment.FitEvidence), "")
+	} else {
+		d.Fit = excerpt(a.readingText(r.Folder, fileFit))
+	}
 	if d.Fit.HTML == "" && d.Fit.Empty == "" {
 		d.Fit.Empty = noReasoning
 	}
@@ -349,13 +368,6 @@ func excerpt(text []byte, problem string) document {
 		return document{}
 	}
 	return document{HTML: prose(block)}
-}
-
-func fitHeading(f string) string {
-	if f == "" {
-		return "Awaiting assessment"
-	}
-	return f + " fit"
 }
 
 // adLine is what the header says of the ad beside its link.
@@ -481,6 +493,7 @@ func (a *app) detailRoutes(r router, t *template.Template) {
 	r.get("/record/agenda", a.agendaDialog(t))
 	r.get("/record/note", a.noteDialog(t))
 	r.post("/record/note", a.addNote(t))
+	r.post(interestPath, a.saveInterest(t))
 	a.fileRoutes(r, t)
 }
 

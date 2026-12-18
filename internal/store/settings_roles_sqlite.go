@@ -96,13 +96,22 @@ func insertRole(tx *sql.Tx, i int, role map[string]json.RawMessage) error {
 	return nil
 }
 
+const storedRoleJSON = `json_set(r.attributes,'$.track',t.name,'$.titles',
+ json((SELECT json_group_array(title ORDER BY position) FROM role_aliases WHERE role_id=r.id)))`
+
 func storedCatalogue(tx *sql.Tx) ([]byte, error) {
+	return readStoredCatalogue(tx, false)
+}
+
+func readStoredCatalogue(tx *sql.Tx, activeOnly bool) ([]byte, error) {
 	var data []byte
-	err := tx.QueryRow(`SELECT json_set(metadata,'$.roles',json((
- SELECT json_group_array(json_set(r.attributes,'$.track',t.name,'$.titles',
- json((SELECT json_group_array(title ORDER BY position) FROM role_aliases WHERE role_id=r.id)))
- ORDER BY r.position) FROM target_roles r JOIN tracks t ON r.track_id=t.id)))
- FROM role_catalogue`).Scan(&data)
+	query := `SELECT json_set(metadata,'$.roles',json((
+ SELECT json_group_array(` + storedRoleJSON + ` ORDER BY r.position)
+ FROM target_roles r JOIN tracks t ON r.track_id=t.id`
+	if activeOnly {
+		query += ` WHERE NOT EXISTS(SELECT 1 FROM paused_tracks WHERE track_id=t.id)`
+	}
+	err := tx.QueryRow(query + `))) FROM role_catalogue`).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = os.ErrNotExist
 	}
@@ -126,8 +135,12 @@ func (s *Store) renameStoredTrack(old, name string) (RenameResult, error) {
 	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM target_roles r JOIN tracks t ON t.id=r.track_id WHERE t.name=?)", old).Scan(&res.Roles); err != nil {
 		return res, err
 	}
-	var id int64
-	if err = tx.QueryRow("UPDATE tracks SET name=?,revision=revision+1 WHERE name=? RETURNING id", name, old).Scan(&id); err != nil {
+	if s.applications != nil {
+		if err := tx.QueryRow("SELECT count(*) FROM applications a JOIN tracks t ON a.track_id=t.id WHERE t.name=?", old).Scan(&res.Applications); err != nil {
+			return res, err
+		}
+	}
+	if _, err = tx.Exec("UPDATE tracks SET name=?,revision=revision+1 WHERE name=?", name, old); err != nil {
 		return res, err
 	}
 	return res, tx.Commit()

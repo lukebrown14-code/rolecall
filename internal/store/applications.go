@@ -45,7 +45,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema
+` + applicationHistorySchema + applicationEventSchema + assessmentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -192,39 +192,63 @@ func OpenApplications(root string) (*Store, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err = db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
- JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
- LEFT JOIN application_contacts c ON c.application_id=a.id
- LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`); err != nil {
+	s.applications = db
+	if err = checkApplicationTables(db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	if err = s.upgradeCoverLetterRequirement(db); err != nil {
+	if err := s.upgradeApplicationTables(); err != nil {
 		_ = db.Close()
-		return nil, nil, fmt.Errorf("upgrade Application Cover letter requirement: %w", err)
+		return nil, nil, err
 	}
-	s.applications = db
+	if _, err = db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
 	return s, db.Close, nil
 }
 
-func (s *Store) upgradeCoverLetterRequirement(db *sql.DB) error {
-	hasColumn := func() (bool, error) {
-		var exists bool
-		err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name = ?)", KeyCoverLetterRequirement).Scan(&exists)
-		return exists, err
-	}
-	if exists, err := hasColumn(); exists || err != nil {
+// upgradeApplicationTables upgrades previously migrated Application stores.
+func (s *Store) upgradeApplicationTables() error {
+	var ready bool
+	err := s.applications.QueryRow(`SELECT
+ EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
+ AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
+	if err != nil || ready {
 		return err
 	}
-	return s.exclusively(func(_ *Store) error {
-		// Another opener may have upgraded while we waited for the Workspace lock.
-		if exists, err := hasColumn(); exists || err != nil {
+	return s.exclusively(func(s *Store) error {
+		tx, err := s.applications.Begin()
+		if err != nil {
 			return err
 		}
-		// A nullable column keeps the legacy resume_only fallback for existing rows.
-		_, err := db.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn)
-		return err
+		defer func() { _ = tx.Rollback() }()
+		// Recheck under the Workspace lock in case another opener upgraded first.
+		var hasRequirement bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name=?)", KeyCoverLetterRequirement).Scan(&hasRequirement); err != nil {
+			return err
+		}
+		if !hasRequirement {
+			// NULL retains the legacy resume_only choice.
+			if _, err := tx.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(applicationEventSchema + assessmentSchema); err != nil {
+			return err
+		}
+		return tx.Commit()
 	})
+}
+
+func checkApplicationTables(db *sql.DB) error {
+	_, err := db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
+ JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
+ LEFT JOIN application_contacts c ON c.application_id=a.id
+ LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`)
+	return err
 }
 
 type applicationRecordRow struct {
@@ -254,7 +278,16 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	for i := range values {
 		dst = append(dst, &values[i])
 	}
-	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+" FROM applications a JOIN tracks t ON t.id=a.track_id WHERE folder=?", s.relativePath(folder)).Scan(dst...)
+	var assessment RoleAssessment
+	var ownerInterest Rating
+	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
+		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest)
+	err := tx.QueryRow("SELECT a.id,a.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
+		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
+		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
+		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,'')
+		FROM applications a JOIN tracks t ON t.id=a.track_id
+		LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
@@ -283,6 +316,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed
 }
 
