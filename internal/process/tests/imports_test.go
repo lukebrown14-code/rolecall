@@ -17,8 +17,7 @@ import (
 	_ "github.com/lukebrown14-code/rolecall/internal/web"
 )
 
-// What the front ends share must not pull a terminal UI library into the Desktop app or
-// the MCP server. internal/process/terminal holds what needs one.
+// Shared packages must not pull a terminal UI library into the Desktop app or the MCP server.
 func TestSharedPackagesDoNotImportBubbleTea(t *testing.T) {
 	const internal = "github.com/lukebrown14-code/rolecall/internal/"
 	for _, pkg := range []string{"process", "app", "build", "doctor", "store", "sweep", "mcp", "web", "watch"} {
@@ -29,7 +28,7 @@ func TestSharedPackagesDoNotImportBubbleTea(t *testing.T) {
 			}
 			for _, dep := range strings.Fields(string(out)) {
 				if strings.HasPrefix(dep, "charm.land/bubbletea") || strings.HasPrefix(dep, "github.com/charmbracelet/bubbletea") {
-					t.Errorf("internal/%s depends on %s; keep it in internal/process/terminal or a front end", pkg, dep)
+					t.Errorf("internal/%s depends on %s; shared packages must not import Bubble Tea", pkg, dep)
 				}
 			}
 		})

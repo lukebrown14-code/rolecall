@@ -155,7 +155,7 @@ type statsInsight struct {
 	Unlocks string // "1 Application" or "3 Applications"
 }
 
-// statsTopGaps is how many gaps the Insights panel lists, as the TUI's panel does.
+// statsTopGaps is how many gaps the Insights panel lists.
 const statsTopGaps = 8
 
 // statsWeekLevels is how many bar heights the weekly chart draws. The count is printed
@@ -445,9 +445,9 @@ func statsApplicationID(root, folder string) string {
 // for the same dialog rather than keeping a second one.
 func (a *app) statsAddHref() string { return a.path("/leads/add") }
 
-// statsFollowUpDays is the Owner's Follow-up period, or reporting's default when serve was
-// given none. reporting.Build and schedule.NowFor must read the same number, so the TUI,
-// `rolecall now` and this page never count differently.
+// statsFollowUpDays is the Owner's Follow-up period, or reporting's default when none was
+// set. reporting.Build and schedule.NowFor must read the same number, so the Desktop app,
+// MCP server and `rolecall now` never count differently.
 func (a *app) statsFollowUpDays() int {
 	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
 	// at once; the value serve read at start is the fallback when there is no machine.
@@ -461,8 +461,7 @@ func (a *app) statsFollowUpDays() int {
 }
 
 // statsInsights is the gaps fit.md names most, with how many Applications name each and
-// how many not Dismissed it would unlock. It reads store's own rule (CommonGaps), as the
-// TUI's Insights panel does.
+// how many not Dismissed it would unlock, read via store's CommonGaps rule.
 func (a *app) statsInsights(apps []store.Application) []statsInsight {
 	gaps := a.workspace.CommonGaps(apps)
 	if len(gaps) > statsTopGaps {

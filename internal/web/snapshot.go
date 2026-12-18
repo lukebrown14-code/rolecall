@@ -59,8 +59,7 @@ type workspaceFacts struct {
 }
 
 // env is what internal/app's list rules read besides the Applications, and what else
-// workspace.json says. One that cannot be read gives no rules and no Tracks, as in the
-// TUI.
+// workspace.json says. One that cannot be read gives no rules and no Tracks.
 func (a *app) env() (core.Env, workspaceFacts) {
 	settings, err := a.workspace.Settings()
 	if err != nil {

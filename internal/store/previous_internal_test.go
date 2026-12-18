@@ -37,8 +37,8 @@ func TestAnEditAfterTheCopyIsNotReplaced(t *testing.T) {
 	}
 }
 
-// Only a Store that KeepingPrevious returned keeps copies: the Owner's own edits in the app
-// and the TUI make none.
+// Only a Store that KeepingPrevious returned keeps copies: ordinary writes through the
+// store make none.
 func TestAnOrdinaryWriteKeepsNoCopy(t *testing.T) {
 	s, folder := lockBench(t)
 	if err := s.WriteDocument(folder, "resume.md", []byte("New.\n")); err != nil {

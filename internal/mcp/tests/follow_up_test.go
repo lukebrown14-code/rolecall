@@ -144,8 +144,8 @@ func show(f *followUp) string {
 	return fmt.Sprintf("%+v", *f)
 }
 
-// `rolecall mcp` reads follow_up_days from config.toml as the TUI does: again on each
-// call, and keeping what it had while the file does not parse.
+// `rolecall mcp` reads follow_up_days from config.toml as the Desktop app does: again on
+// each call, and keeping what it had while the file does not parse.
 func TestMCPCommandReadsFollowUpDaysFromConfig(t *testing.T) {
 	bin := binary(t)
 	root := followUpWorkspace(t)

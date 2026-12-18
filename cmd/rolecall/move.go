@@ -19,9 +19,9 @@ import (
 // moveArgs is the folder and the Status move takes.
 const moveArgs = 2
 
-// moveCommand is `rolecall move [--dir PATH] [--force] <folder> <status>`: the TUI's move
-// without the TUI, so an agent or script can mark an Application Applied (or any other
-// Status) and get the same sent/ copy. Where the TUI asks before a not-Ready Application
+// moveCommand is `rolecall move [--dir PATH] [--force] <folder> <status>`: the core move
+// from the CLI, so an agent or script can mark an Application Applied (or any other
+// Status) and get the same sent/ copy. Where the Desktop app asks before a not-Ready Application
 // goes to Applied (ADR-0004), this refuses unless --force says yes. It prints one line
 // saying what moved.
 func moveCommand(args []string, stdout, stderr io.Writer) error {
@@ -139,8 +139,8 @@ func resolveFolder(workspace, value string) (string, error) {
 	return "", fmt.Errorf("%q matches more than one folder (%s); give a path", value, strings.Join(found, ", "))
 }
 
-// moveApplication is the TUI's move, through app.Session: append the Status, and on Applied
-// freeze sent/. A not-Ready Application is refused Applied unless force, as the TUI asks.
+// moveApplication is the core move, through app.Session: append the Status, and on Applied
+// freeze sent/. A not-Ready Application is refused Applied unless force, as the Desktop app asks.
 func moveApplication(s *store.Store, folder, status string, at time.Time, force bool, applicationID string, out io.Writer) error {
 	a, err := s.Rescan(folder)
 	if err != nil {

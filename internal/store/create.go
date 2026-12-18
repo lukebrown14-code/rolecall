@@ -20,7 +20,7 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 		keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
 		keyURL: fields.URL, keyCloses: fields.Closes, keyFit: fields.Fit,
 		keyLocation: fields.Location, keyWorkArrangement: fields.WorkArrangement,
-		// The TUI's Add is the Owner's own: the Sweep and the agent write their own added_by.
+		// The Desktop app's Add is the Owner's own: the Sweep and the agent write their own added_by.
 		keyAddedBy: AddedByOwner,
 	}, nil, now)
 }

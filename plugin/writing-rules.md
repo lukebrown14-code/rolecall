@@ -33,7 +33,7 @@ pass the Workspace explicitly when it is not the current directory.
 brew install pandoc typst poppler
 
 # 1. Capture a job description: the capture-job skill does this with `rolecall mcp`, and the
-#    TUI's Add form does it by hand. Without either, from a saved ad:
+#    Desktop app's Add form does it by hand. Without either, from a saved ad:
 python3 plugin/scripts/meta.py create --data "$ROLECALL_WORKSPACE" --track <track> \
   --title <title> --company <company> --url https://... --jd-file ~/Desktop/jd.txt
 
@@ -126,7 +126,7 @@ Capture already reports visa and clearance signals. Start from those.
 Weigh **must-haves met**, not total requirements. Count only what the ad frames as essential.
 
 The verdict is one of exactly four Fit values, the same word everywhere: in `fit.md`, in
-`meta.yml`, in the TUI and in conversation. No other labels ("worth applying", "don't apply").
+`meta.yml`, in the Desktop app and in conversation. No other labels ("worth applying", "don't apply").
 
 | Fit | Meaning |
 | :-- | :-- |

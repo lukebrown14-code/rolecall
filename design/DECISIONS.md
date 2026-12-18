@@ -27,11 +27,11 @@ The owner requested full coverage after the first consolidation. Production cont
 
 | Area | Source and approach | Rationale and trade-off | Status |
 |---|---|---|---|
-| Scope | [Desktop ADR](../docs/adr/0010-desktop-app-and-lite-tui.md) and [capability register](COVERAGE.md). Full desktop workflows coexist with the current TUI. | Prevents a desktop screenshot from being treated as parity evidence. Existing workflows remain available until verified. | Approved |
+| Scope | [Desktop ADRs](../docs/adr/) (ADR-0010, ADR-0013) and [capability register](COVERAGE.md). Full desktop workflows cover the Workspace contract. | Prevents a desktop screenshot from being treated as parity evidence. Capabilities are verified against the real core. | Approved |
 | Reports | Existing Stats and [reporting rules](../internal/reporting/). Funnel and cohort beside weekly activity and Track comparison. | A common frame reduces scrolling. Counts must use effective histories, including skipped steps. | Approved |
-| Secondary navigation | Profile and Settings share a left directory inside their own pages. [Settings source](../internal/ui/settings/settings.go) supplies six groups, plus Appearance. | Retains the four primary tabs. Secondary views spend width on local navigation. | Approved |
-| Selection | [Bulk behaviour](../internal/ui/bulk.go). Explicit Select mode, checkboxes, one review and scoped Undo. | Adds one click but separates reading a row from selecting it for a batch. | Approved |
+| Secondary navigation | Profile and Settings share a left directory inside their own pages. Settings supplies six groups, plus Appearance. | Retains the four primary tabs. Secondary views spend width on local navigation. | Approved |
+| Selection | Bulk behaviour. Explicit Select mode, checkboxes, one review and scoped Undo. | Adds one click but separates reading a row from selecting it for a batch. | Approved |
 | Narrow windows | 800 × 640 inspection showed only a fragment of a queue row. Use a pane switch through 57rem. | A second click buys usable filters and records at small heights. | Approved |
-| Recovery | [First run](../internal/ui/setup.go), [file monitoring](../internal/watch/) and [workspace model](../SCHEMA.md). Named errors, explicit discard and per-file decisions. | Prioritise retaining drafts. Host recovery paths remain simulations. | Approved |
+| Recovery | First run, [file monitoring](../internal/watch/) and [workspace model](../SCHEMA.md). Named errors, explicit discard and per-file decisions. | Prioritise retaining drafts. Host recovery paths remain simulations. | Approved |
 | Native hosting | [Browser-first ADR](../docs/adr/0012-go-only-desktop-with-htmx.md). Use system chrome, conditional geometry restore and native dialogs. | No second visual identity. Requires separate approval and OS testing. | Approved |
 | Accessibility | Keyboard, forced-colour and narrow-viewport checks. Add selection underlines, forced system borders and accessible control names. | Preserve cues when decorative colour disappears. Assistive technology review is still required. | Approved |

@@ -68,7 +68,7 @@ func TestCLIMoveToAppliedAppendsStatusAndSavesSent(t *testing.T) {
 	}
 }
 
-// A not-Ready Application goes to Applied only with --force, as the TUI asks first
+// A not-Ready Application goes to Applied only with --force, as the Desktop app asks first
 // (ADR-0004): without it nothing is written and the message says what is missing.
 func TestCLIMoveNotReadyToAppliedNeedsForce(t *testing.T) {
 	ws := moveWorkspace(t)

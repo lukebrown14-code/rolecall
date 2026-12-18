@@ -14,7 +14,7 @@ const (
 )
 
 // followUpOut is where a sent Application stands against the follow-up period, worked out
-// by internal/schedule as the TUI's ⚑ is. It is never stored.
+// by internal/schedule as the Desktop app does. It is never stored.
 type followUpOut struct {
 	Due    bool   `json:"due" jsonschema:"Follow-up due today"`
 	DueOn  string `json:"due_on,omitempty" jsonschema:"the day it falls, or fell, due; absent while a next step holds it"`

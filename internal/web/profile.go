@@ -65,8 +65,8 @@ const profileEditNote = "Documents already built may no longer match the Profile
 // profileGone is a selection or a file that has gone since the page was drawn.
 const profileGone = "That part of the Profile is no longer there. Refresh the page and choose it again."
 
-// profileShortHeadings are the directory names of the template's long headings, as the TUI
-// lists them (internal/ui/profile.go); the content pane keeps the heading as written.
+// profileShortHeadings are the directory names of the template's long headings; the
+// content pane keeps the heading as written.
 var profileShortHeadings = map[string]string{
 	"Key Skills keyword pool":      "Key Skills",
 	"Facts that are NOT available": "Never claim",
@@ -396,7 +396,7 @@ func (a *app) profileCVChosen(cv store.CV) profileChosen {
 const profileEmptyHint = "Nothing here yet. Use Edit to write it."
 
 // profileContactWarning names the required Contact fields that are missing, so the Owner
-// can fix them before a build fails (internal/ui/profile.go words it the same way).
+// can fix them before a build fails.
 func profileContactWarning(missing []string) string {
 	switch len(missing) {
 	case 0:
@@ -877,7 +877,7 @@ func (a *app) profileCVRead(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// profilePath is the file the Profile screen names, as the TUI names it, and profileDir the
+// profilePath is the master profile file the Profile screen names, and profileDir the
 // folder the other Profile files are in.
 const (
 	profilePath = "profile/master-profile.md"

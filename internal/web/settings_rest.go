@@ -242,7 +242,7 @@ func densityLabel(compact bool) string {
 // Documents
 
 // gateSetting is one Documents row: its workspace.json key, its label and the unit it
-// counts, worded as the TUI's Settings words them.
+// counts.
 type gateSetting struct{ Key, Label, Unit string }
 
 // gateSettings are the four Build gates, in the design's order.
@@ -1174,7 +1174,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 			draw(w, t, "settings-form", a.configForm(set, text, err.Error(), ""))
 			return
 		}
-		// A config.toml that does not parse is fixed by hand first, as the TUI refuses too.
+		// A config.toml that does not parse must be fixed by hand before Settings writes to it.
 		if _, err := a.machineConfig(); err != nil {
 			draw(w, t, "feedback", feedback{Message: configProblemText(err)})
 			return

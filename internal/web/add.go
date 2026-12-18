@@ -316,7 +316,7 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: map[core.FieldKey]string{core.KeyURL: err.Error()}}, nonce, from))
 		return
 	}
-	// A saved URL warns before any request is made, as internal/ui does; ticking "This is
+	// A saved URL warns before any request is made; ticking "This is
 	// a different role" fetches it anyway.
 	if r.FormValue(addOverride) == "" {
 		saved, err := a.workspace.FindByURL(strings.TrimSpace(typed[core.KeyURL]))
@@ -414,7 +414,7 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 
 // createLead makes the folder through the store, as the Owner. With no Tracks yet the
 // first Track is added to workspace.json first, so the new Lead is never on a Track the
-// list does not know (as internal/ui does).
+// list does not know.
 func (a *app) createLead(create store.CreateFields) (string, error) {
 	tracks, err := a.workspace.Tracks()
 	if err != nil {
@@ -498,7 +498,7 @@ func (a *app) answerAdd(w http.ResponseWriter, t *template.Template, answer addA
 }
 
 // addSelection is the Leads screen as a page with the new Lead chosen, keeping the filters
-// the Owner had and widening them only when they would hide it, as internal/ui does.
+// the Owner had and widening them only when they would hide it.
 func (a *app) addSelection(folder, from string) *page {
 	apps, err := a.applications(true)
 	if err != nil {

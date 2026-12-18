@@ -6,8 +6,7 @@ import (
 )
 
 // SplitPlaces turns a comma-separated answer into its list, dropping blanks. It is how the
-// Settings screen reads Places, a Source's Targets and any other comma list, in the TUI
-// and the Desktop app alike.
+// Settings screen reads Places, a Source's Targets and any other comma list.
 func SplitPlaces(s string) []string {
 	var places []string
 	for _, p := range strings.Split(s, ",") {

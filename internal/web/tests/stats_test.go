@@ -80,7 +80,7 @@ func statsInt(t *testing.T, s string) int {
 }
 
 // Stats draws internal/reporting's and internal/schedule's figures, for All Tracks and for
-// each Track, so the page and the TUI can never count differently.
+// each Track, so the page and the core can never count differently.
 func TestStatsNumbersAreTheReports(t *testing.T) {
 	r := startStats(t)
 	s, err := store.Open(fixture)
@@ -148,7 +148,7 @@ func statsCheckFunnel(t *testing.T, page string, want reporting.StatsReport) {
 		if m[1] != step.Status || statsInt(t, m[2]) != step.Count || statsInt(t, m[3]) != step.Current {
 			t.Errorf("rung %d is %s %s ever, %s now; reporting says %s %d ever, %d now", i, m[1], m[2], m[3], step.Status, step.Count, step.Current)
 		}
-		// The note beside a rung is the one the terminal app draws (reporting.FunnelNote).
+		// The note beside a rung is the one reporting.FunnelNote produces.
 		wantNote := ""
 		if i > 0 {
 			wantNote = reporting.FunnelNote(step, want.Funnel[i-1].Status, i == 1)

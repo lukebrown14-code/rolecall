@@ -497,7 +497,7 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
 		markdown := func(label, name, state, missing string) fileRow {
 			// A file that is not written yet still opens in the Editor: writing it is the
-			// normal next step, as the TUI's o does.
+			// normal next step.
 			open := a.openHref(id, editKindPage, name, "", 0)
 			text, problem := a.readingText(r.Folder, name)
 			if problem == "" && strings.TrimSpace(string(text)) == "" {

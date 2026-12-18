@@ -1,4 +1,4 @@
-"""Follow-up due, as the TUI's flag reckons it (SCHEMA status_log; Go's reporting).
+"""Follow-up due, mirroring Go's internal/schedule and internal/reporting (SCHEMA status_log).
 
 The undo rule (``effective_log``), the day a follow-up counts from, and whether an
 Application is due, held by a next step, or not yet due.
@@ -8,8 +8,8 @@ from datetime import date, datetime, timedelta
 
 from metayaml import RFC3339, parse_moment, valid_date
 
-# The TUI's default follow_up_days. The setting lives in the TUI's config.toml, which the
-# plugin does not read, so a caller passes the Owner's value when they changed it.
+# Default follow_up_days (same as Go's reporting.DefaultFollowUpDays). The setting lives
+# in config.toml, which the plugin does not read, so a caller passes the Owner's value when they changed it.
 DEFAULT_FOLLOW_UP_DAYS = 14
 FOLLOW_UP_STATUSES = ("Applied", "Interviewing")
 
@@ -79,10 +79,10 @@ def _last_change(app):
 
 
 def follow_up_from(app):
-    """The day Follow-up due counts from, and what it is, mirroring the Go TUI.
+    """The day Follow-up due counts from, and what it is, mirroring Go's internal/schedule.
 
     It is the later of the last Status change, ignoring undone moves, and ``followed_up``
-    (a follow-up the Owner recorded with ``l``); on the same day the Status change wins.
+    (a follow-up the Owner recorded in the Desktop app); on the same day the Status change wins.
     Returns ``(day, "followed_up" | "last change")``, or ``(None, "")`` when neither reads.
     """
     last = _last_change(app)
@@ -96,7 +96,7 @@ def follow_up_from(app):
 
 
 def follow_up_status(app, today=None, days=DEFAULT_FOLLOW_UP_DAYS):
-    """Follow-up due for one Application, as the TUI's ⚑ flag reckons it.
+    """Follow-up due for one Application, mirroring Go's internal/schedule.
 
     Only Applied and Interviewing can be due. The Application is due ``days`` after
     ``follow_up_from``; ``DaysPast`` is whole days past that (0 on the day, negative

@@ -1,4 +1,4 @@
-// Package reporting calculates application statistics independently of terminal rendering.
+// Package reporting calculates application statistics independently of any UI.
 package reporting
 
 import (
@@ -21,7 +21,7 @@ const (
 )
 
 // UndoWindow is how soon after a move an entry restoring the Status before it reads as
-// the TUI's undo of that move. Undo appends the earlier Status again (the log is append
+// an undo of that move. Undo appends the earlier Status again (the log is append
 // only), so the log alone cannot tell an undo from a deliberate move back; an undo is
 // pressed seconds after the move, and a move back is days later.
 const UndoWindow = 15 * time.Minute

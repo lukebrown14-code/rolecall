@@ -492,7 +492,7 @@ def test_duplicate_status_entries_names_each_repeat_once(tmp_path):
                                         (14, "acme-engineer-2026-11-11")])
 def test_create_names_the_folder_with_the_owners_local_date(tmp_path, owner_offset, hours, want):
     # 04:28Z on 11 Nov is still 10 Nov at UTC-12: the folder carries the date the Owner
-    # sees, as the TUI's store.Create names it, while the status_log stamp stays UTC.
+    # sees, as Go's store.Create names it, while the status_log stamp stays UTC.
     owner_offset(hours)
     workspace = tmp_path / "workspace"
     workspace.mkdir()

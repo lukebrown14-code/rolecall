@@ -179,7 +179,7 @@ func resumeOnlyField(on bool) Field {
 }
 
 // DesktopAddFields are the Desktop app's Add fields: AddFields, then the location and work
-// arrangement of the design, then Resume only. The TUI's Add keeps AddFields.
+// arrangement of the design, then Resume only.
 func DesktopAddFields(tracks []string, now func() time.Time) []Field {
 	return append(AddFields(tracks, now), locationField(""), workArrangementField(""), resumeOnlyField(false))
 }

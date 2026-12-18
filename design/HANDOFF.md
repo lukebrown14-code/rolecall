@@ -29,7 +29,7 @@ Additional 1280 captures show [empty results](approved/screenshots/1280-empty.pn
 
 ## Implementation sequence and invariants
 
-Use the product [glossary](../GLOSSARY.md), [file contract](../SCHEMA.md) and [current UI responsibilities](../internal/ui/README.md) for behaviour. These mappings identify existing product capabilities, not an architecture prescription.
+Use the product [glossary](../GLOSSARY.md), [file contract](../SCHEMA.md) and [specification](../docs/spec.md) for behaviour. These mappings identify existing product capabilities, not an architecture prescription.
 
 | Order | Reference family | Current responsibility | Acceptance scenario |
 |---|---|---|---|
@@ -80,4 +80,4 @@ Start with the [state browser](states.html) for recovery and alternate windows, 
 
 ### Implementation boundaries
 
-The approved design includes the narrow list/detail switch, secondary workspace layout and bulk review model. Before retiring any TUI path, resolve every simulated or specified row in the capability register, including real scheduling and history, external editor invocation, safe writes, historical file ownership, first-run configuration and recovery. Validate native window geometry, mobile exclusions, keyboard-only and screen-reader use on the target operating systems. The desktop ADRs remain proposed. No host, configuration, schema, dependency or product-code changes are included.
+The approved design includes the narrow list/detail switch, secondary workspace layout and bulk review model. Resolve every simulated or specified row in the capability register, including real scheduling and history, external editor invocation, safe writes, historical file ownership, first-run configuration and recovery. Validate native window geometry, mobile exclusions, keyboard-only and screen-reader use on the target operating systems. No host, configuration, schema, dependency or product-code changes are included.
