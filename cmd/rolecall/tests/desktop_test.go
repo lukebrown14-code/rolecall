@@ -1,0 +1,137 @@
+package main_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func withoutDisplay(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "DISPLAY=") ||
+			strings.HasPrefix(entry, "WAYLAND_DISPLAY=") ||
+			strings.HasPrefix(entry, "GDK_BACKEND=") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// `rolecall mcp` returns before any GUI toolkit code runs, so it answers an MCP
+// initialize handshake cleanly when both DISPLAY and WAYLAND_DISPLAY are unset.
+func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
+	binary := buildRolecall(t)
+	workspace, err := filepath.Abs("../../../fixtures/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, binary, "mcp", "--dir", workspace)
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}` + "\n"
+	if _, err := io.WriteString(stdin, req); err != nil {
+		t.Fatalf("write initialize: %v; stderr: %s", err, stderr.String())
+	}
+
+	lines := bufio.NewScanner(stdout)
+	if !lines.Scan() {
+		t.Fatalf("no initialize response: %v; stderr: %s", lines.Err(), stderr.String())
+	}
+	var resp struct {
+		Version string `json:"jsonrpc"`
+		ID      int    `json:"id"`
+		Result  struct {
+			ServerInfo struct {
+				Name string `json:"name"`
+			} `json:"serverInfo"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(lines.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid JSON-RPC response %q: %v", lines.Text(), err)
+	}
+	if resp.Version != "2.0" || resp.ID != 1 || resp.Result.ServerInfo.Name != "rolecall" {
+		t.Fatalf("unexpected initialize response: %s", lines.Text())
+	}
+
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("mcp exit error: %v; stderr: %s", err, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("mcp wrote to stderr without a display: %q", stderr.String())
+	}
+}
+
+// `rolecall --version` returns before any GUI toolkit code runs.
+func TestCLIVersionWithoutDisplay(t *testing.T) {
+	binary := buildRolecall(t)
+	cmd := exec.Command(binary, "--version")
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != "rolecall dev\n" {
+		t.Fatalf("--version without display = %q, %v; want \"rolecall dev\\n\"", out, err)
+	}
+}
+
+// With no display available, default `rolecall` exits cleanly with status 1 and a clear
+// error message (never crashing with SIGABRT/SIGSEGV), and writes no handoff file.
+func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
+	binary := buildRolecall(t)
+	workspace, err := filepath.Abs("../../../fixtures/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, binary, "--dir", workspace)
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "TMPDIR="+temp)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected non-zero exit without a display; output = %q", out)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("exit err = %v (code %d), want clean exit code 1; output:\n%s", err, exitErr.ExitCode(), out)
+	}
+	want := "no display is available"
+	if runtime.GOOS != "linux" {
+		want = "not available on this platform"
+	}
+	if !strings.Contains(string(out), want) {
+		t.Errorf("output = %q, want %q", out, want)
+	}
+	if left, readErr := os.ReadDir(temp); readErr != nil || len(left) != 0 {
+		t.Errorf("TMPDIR not empty after window mode failure: %v (%v)", left, readErr)
+	}
+}

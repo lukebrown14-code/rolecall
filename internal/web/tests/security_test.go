@@ -357,6 +357,58 @@ func TestBrowserFileFailure(t *testing.T) {
 	}
 }
 
+// The native desktop window signs in with a single-use token passed in memory, with no
+// handoff file written to disk. A second use is refused with 401.
+func TestWindowURLWorksOnceWithoutHandoffFile(t *testing.T) {
+	r := start(t)
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+
+	raw := r.server.WindowURL()
+	if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
+		t.Fatalf("WindowURL wrote files to TMPDIR: %v (%v)", entries, err)
+	}
+	link := parse(t, raw)
+	token := link.Query().Get("t")
+	if link.Scheme != "http" || link.Host != r.host || link.Path != r.base+"/" || len(token) < 26 || token == r.token {
+		t.Fatalf("WindowURL = %q; want a distinct single-use link to this server", raw)
+	}
+
+	// Signing in with the printed link does not burn the window token.
+	r.signIn()
+
+	first := r.sendTo(http.MethodGet, link.RequestURI(), nil)
+	if first.StatusCode != http.StatusOK || len(first.Cookies()) != 1 {
+		t.Fatalf("first use: status %d, cookies %v; want 200 and one session cookie", first.StatusCode, first.Cookies())
+	}
+	if got := movesTo(body(t, first)); got != r.base+"/" {
+		t.Errorf("first use moves to %q, want %q", got, r.base+"/")
+	}
+	page := r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(first.Cookies()[0]) })
+	if page.StatusCode != http.StatusOK {
+		t.Errorf("signed in via WindowURL: status %d, want 200", page.StatusCode)
+	}
+
+	second := r.sendTo(http.MethodGet, link.RequestURI(), nil)
+	if second.StatusCode != http.StatusUnauthorized || len(second.Cookies()) != 0 {
+		t.Errorf("second use: status %d, cookies %v; want 401 and none", second.StatusCode, second.Cookies())
+	}
+
+	// Minting another window link replaces an unused previous one, and Close invalidates it.
+	replaced := parse(t, r.server.WindowURL())
+	current := parse(t, r.server.WindowURL())
+	if replaced.Query().Get("t") == current.Query().Get("t") {
+		t.Fatal("two window links share a token")
+	}
+	if res := r.sendTo(http.MethodGet, replaced.RequestURI(), nil); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("replaced window token: status %d, want 401", res.StatusCode)
+	}
+	r.server.Close()
+	if res := r.sendTo(http.MethodGet, current.RequestURI(), nil); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("window token after Close: status %d, want 401", res.StatusCode)
+	}
+}
+
 // A server on another port of 127.0.0.1 can set a cookie this one receives; it must not
 // sign the Owner out.
 func TestAnotherServersCookieDoesNotSignOut(t *testing.T) {

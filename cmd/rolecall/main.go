@@ -66,14 +66,22 @@ func main() {
 	}
 	flag.Usage = usage
 	showVersion := flag.Bool("version", false, "Print the version and exit")
-	flag.String("dir", "", "Workspace path (default: workspace in config.toml)")
-	flag.Bool("no-open", false, "Print the browser link without opening it")
+	dir := flag.String("dir", "", "Workspace path (default: workspace in config.toml)")
+	noOpen := flag.Bool("no-open", false, "Print the browser link without opening it")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("rolecall %s\n", version)
 		return
 	}
-	exitOn(serveCommand(os.Args[1:], os.Stdout, os.Stderr))
+	if *noOpen {
+		exitOn(serveCommand(os.Args[1:], os.Stdout, os.Stderr))
+		return
+	}
+	if flag.NArg() != 0 {
+		usage()
+		os.Exit(usageErrorExitCode)
+	}
+	exitOn(desktopCommand(*dir))
 }
 
 // exitOn ends a subcommand: quietly for --help, with the message and status 1 for an error.
@@ -89,7 +97,7 @@ func exitOn(err error) {
 // script can find init, doctor and move from the binary, then the desktop launch flags.
 func usage() {
 	out := flag.CommandLine.Output()
-	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in your browser
+	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the Desktop app
        rolecall init [--switch] [DIR]
                                  create a Workspace (default: ./rolecall); --switch
                                  makes DIR the default when config.toml names another

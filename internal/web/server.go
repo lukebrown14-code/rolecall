@@ -108,12 +108,12 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	return &Server{listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher}, nil
 }
 
-// Close ends live refresh, so the watcher stops and every open /events stream returns, and
-// removes the page BrowserFile wrote. Serve
+// Close ends live refresh, so the watcher stops and every open /events stream returns,
+// invalidates single-use sign-in tokens, and removes the page BrowserFile wrote. Serve
 // calls it when the run ends. It is safe to call more than once.
 func (s *Server) Close() {
 	s.close.Do(func() {
-		s.gate.dropBrowserLink()
+		s.gate.dropLinks()
 		s.hub.stop()
 		s.watcher.Close()
 	})
@@ -131,6 +131,11 @@ func (s *Server) URL() string { return s.gate.link(s.gate.token) }
 // arguments but not this file, and its link works once. The file is removed when the link
 // is used, when Close is called, and when asking for another one replaces it.
 func (s *Server) BrowserFile() (string, error) { return s.gate.browserFile() }
+
+// WindowURL mints a single-use sign-in link in memory for the native desktop window,
+// without writing a handoff file to disk. Calling WindowURL again replaces any previous
+// unused token, and Close invalidates it.
+func (s *Server) WindowURL() string { return s.gate.windowLink() }
 
 // httpServer sets the limits. MaxHeaderBytes keeps Go's default of 1 MB: any server on
 // 127.0.0.1 can give the browser cookies that it then sends here, and a limit below all

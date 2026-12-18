@@ -12,10 +12,66 @@ import (
 	"syscall"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/desktop"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
+
+// listenDesktop opens the Workspace and binds the loopback Desktop app server.
+func listenDesktop(dir string) (*web.Server, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	workspace, cfg, err := openWorkspaceConfig(home, dir)
+	if err != nil {
+		return nil, err
+	}
+	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
+	// follow a change in Settings at once; the value read here is only the first one.
+	return web.Listen(workspace,
+		web.WithFollowUpDays(cfg.FollowUpDays),
+		web.WithMachine(web.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+			return config.Load(home, workspace.Root())
+		}}),
+		// What the first-run summary checks, when the Workspace holds no Applications.
+		web.WithSetup(doctor.Setup{
+			Workspace: workspace.Root(), Plugin: cfg.Plugin,
+			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
+			ConfigPath: config.Path(home),
+		}, nil))
+}
+
+// desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
+// in-process loopback server, signed in with a single-use in-memory token (ADR-0014).
+func desktopCommand(dir string) error {
+	server, err := listenDesktop(dir)
+	if err != nil {
+		return err
+	}
+	ctx, stop := untilStopped()
+	defer stop()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- server.Serve(runCtx)
+		cancel()
+	}()
+
+	winErr := desktop.Run(runCtx, desktop.Options{
+		URL:   server.WindowURL(),
+		Title: desktop.DefaultTitle,
+	})
+	cancel()
+	err = <-serveErr
+	if winErr != nil {
+		return winErr
+	}
+	return err
+}
 
 // serveCommand is `rolecall serve [--dir PATH] [--no-open]`: the Desktop app, in the
 // browser (ADR-0012). It runs until Ctrl+C.
@@ -37,27 +93,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 		flags.Usage()
 		return errors.New("serve takes no arguments")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	workspace, cfg, err := openWorkspaceConfig(home, *dir)
-	if err != nil {
-		return err
-	}
-	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
-	// follow a change in Settings at once; the value read here is only the first one.
-	server, err := web.Listen(workspace,
-		web.WithFollowUpDays(cfg.FollowUpDays),
-		web.WithMachine(web.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
-			return config.Load(home, workspace.Root())
-		}}),
-		// What the first-run summary checks, when the Workspace holds no Applications.
-		web.WithSetup(doctor.Setup{
-			Workspace: workspace.Root(), Plugin: cfg.Plugin,
-			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
-			ConfigPath: config.Path(home),
-		}, nil))
+	server, err := listenDesktop(*dir)
 	if err != nil {
 		return err
 	}

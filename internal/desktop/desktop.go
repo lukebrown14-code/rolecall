@@ -1,0 +1,130 @@
+// Package desktop hosts the Desktop app inside a thin native OS window over the
+// in-process loopback server (ADR-0014). Each platform provides Run behind build tags.
+package desktop
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+)
+
+const (
+	// AppID is the reverse-DNS application identifier used for the Wayland application_id
+	// and Linux desktop entry (dev.rolecall.Rolecall.desktop).
+	AppID = "dev.rolecall.Rolecall"
+
+	// DefaultTitle is the native window title when Options.Title is empty.
+	DefaultTitle = "Rolecall"
+
+	// DefaultWidth and DefaultHeight are the initial logical window dimensions.
+	DefaultWidth  = 1280
+	DefaultHeight = 840
+
+	// MinWidth and MinHeight are the minimum logical window dimensions.
+	MinWidth  = 420
+	MinHeight = 480
+
+	loopbackIP  = "127.0.0.1"
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+var (
+	// ErrNoDisplay reports that no graphical display server (Wayland or X11) is reachable.
+	ErrNoDisplay = errors.New("cannot open the Desktop app window: no display is available (set WAYLAND_DISPLAY or DISPLAY, or run `rolecall serve`)")
+
+	// ErrUnsupported reports that the native window shell is not implemented on this platform.
+	ErrUnsupported = errors.New("the native Desktop app window is not available on this platform yet; run `rolecall serve`")
+)
+
+// Options configures a native desktop window session.
+type Options struct {
+	// URL is the loopback sign-in link to load (from web.Server.WindowURL).
+	URL string
+	// Title is the native window title. Defaults to DefaultTitle.
+	Title string
+	// Width and Height are the initial logical window size. Non-positive values use
+	// DefaultWidth and DefaultHeight.
+	Width  int
+	Height int
+	// OpenExternal opens an external https:// URL in the system default browser.
+	// When nil, the platform shell launches the system default browser itself.
+	OpenExternal func(url string) error
+}
+
+// NavigationAction is the policy verdict for a navigation or new-window request in the WebView.
+type NavigationAction int
+
+const (
+	// NavigationBlock ignores and drops the navigation.
+	NavigationBlock NavigationAction = iota
+	// NavigationAllow permits loading the URL inside the native WebView.
+	NavigationAllow
+	// NavigationOpenExternal ignores the navigation in the WebView and opens it in the
+	// system default browser.
+	NavigationOpenExternal
+)
+
+// OriginOf validates that rawURL targets the loopback HTTP server on 127.0.0.1 with an
+// explicit port and returns its origin ("http://127.0.0.1:<port>").
+func OriginOf(rawURL string) (string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid desktop window URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, schemeHTTP) || u.User != nil || u.Opaque != "" {
+		return "", errors.New("desktop window URL must use http on 127.0.0.1")
+	}
+	host, port, err := net.SplitHostPort(u.Host)
+	if err != nil || host != loopbackIP || port == "" {
+		return "", errors.New("desktop window URL must target 127.0.0.1 with a port")
+	}
+	return schemeHTTP + "://" + net.JoinHostPort(host, port), nil
+}
+
+// ClassifyNavigation decides how the native WebView should handle targetURL given the
+// loopback server's allowedOrigin ("http://127.0.0.1:<port>"):
+//   - Same origin as allowedOrigin -> NavigationAllow
+//   - External https:// URL with a host -> NavigationOpenExternal
+//   - Every other scheme or host -> NavigationBlock
+func ClassifyNavigation(allowedOrigin, targetURL string) NavigationAction {
+	if targetURL == "" {
+		return NavigationBlock
+	}
+	allowed, err := url.Parse(allowedOrigin)
+	if err != nil || !strings.EqualFold(allowed.Scheme, schemeHTTP) || allowed.Host == "" {
+		return NavigationBlock
+	}
+	target, err := url.Parse(targetURL)
+	if err != nil || target.Opaque != "" {
+		return NavigationBlock
+	}
+	if strings.EqualFold(target.Scheme, allowed.Scheme) &&
+		strings.EqualFold(target.Host, allowed.Host) &&
+		target.User == nil {
+		return NavigationAllow
+	}
+	if strings.EqualFold(target.Scheme, schemeHTTPS) && target.Host != "" && target.User == nil {
+		return NavigationOpenExternal
+	}
+	return NavigationBlock
+}
+
+func normalizeOptions(opts Options) (Options, string, error) {
+	origin, err := OriginOf(opts.URL)
+	if err != nil {
+		return Options{}, "", err
+	}
+	if opts.Title == "" {
+		opts.Title = DefaultTitle
+	}
+	if opts.Width <= 0 {
+		opts.Width = DefaultWidth
+	}
+	if opts.Height <= 0 {
+		opts.Height = DefaultHeight
+	}
+	return opts, origin, nil
+}
