@@ -14,19 +14,117 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestWorkspaceRestart(t *testing.T) {
+const (
+	restartID   = "SWE/fern"
+	restartMeta = "jobs/SWE/fern/meta.yml"
+)
+
+func restartWorkspace(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
-	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
-	put(t, filepath.Join(root, "jobs", "SWE", "fern", "meta.yml"), "schema: 1\ntitle: Engineer\ncompany: Fern Systems\ntrack: SWE\nurl: https://example.org/fern\nsource: greenhouse\nposted: 2026-09-04\nposted_label: 20d ago\napplicants: 0\nstatus_log:\n  - {status: Lead, at: 2026-09-24, approx: true}\n")
-	meta := filepath.Join(root, "jobs", "SWE", "fern", "meta.yml")
-	original, err := os.ReadFile(meta)
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func restartFile(t *testing.T, root, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.PreviewLead(root, "SWE/fern", root); err == nil {
+	return string(data)
+}
+
+func TestWorkspaceRestart(t *testing.T) {
+	root := restartWorkspace(t)
+	original := restartFile(t, root, restartMeta)
+	if _, err := store.PreviewLead(root, restartID, root); err == nil {
 		t.Fatal("created preview in source")
 	}
-	dest, err := store.PreviewLead(root, "SWE/fern", t.TempDir())
+	checkPreviewRestart(t, root, t.TempDir())
+	if got := restartFile(t, root, restartMeta); got != original {
+		t.Fatal("original Lead changed")
+	}
+}
+
+func TestFailedLeadPreview(t *testing.T) {
+	root, parent := restartWorkspace(t), t.TempDir()
+	meta := filepath.Join(root, restartMeta)
+	original := restartFile(t, root, restartMeta)
+	settings := restartFile(t, root, "workspace.json")
+	unsupported := "custom: retained\n" + original
+	put(t, meta, unsupported)
+	if _, err := store.PreviewLead(root, restartID, parent); err == nil || !strings.Contains(err.Error(), "custom") {
+		t.Fatalf("unsupported field: %v", err)
+	}
+	if got := restartFile(t, root, restartMeta); got != unsupported {
+		t.Fatal("unsupported Lead changed")
+	}
+	invalid := strings.Replace(original, "Fern Systems", "", 1)
+	put(t, meta, invalid)
+	if dest, err := store.PreviewLead(root, restartID, parent); err == nil || dest != "" {
+		t.Fatalf("invalid import returned %q, %v", dest, err)
+	}
+	if got := restartFile(t, root, restartMeta); got != invalid {
+		t.Fatal("invalid Lead changed")
+	}
+	dirs, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) != 1 || !dirs[0].IsDir() {
+		t.Fatalf("expected one incomplete preview, got %v", dirs)
+	}
+	if _, closeDB, err := store.OpenLeadPreview(filepath.Join(parent, dirs[0].Name())); err == nil {
+		closeDB()
+		t.Fatal("opened incomplete preview")
+	}
+	put(t, meta, original)
+	checkPreviewRestart(t, root, parent)
+	if restartFile(t, root, restartMeta) != original || restartFile(t, root, "workspace.json") != settings {
+		t.Fatal("original Workspace files changed")
+	}
+}
+
+func TestLeadPreviewHistoryProjection(t *testing.T) {
+	root := restartWorkspace(t)
+	original := restartFile(t, root, restartMeta)
+	put(t, filepath.Join(root, restartMeta), original+
+		"  - {status: Applied, at: 2026-09-25, approx: true}\n"+
+		"  - {status: Applied, at: 2026-09-26T10:00:00Z}\n"+
+		"  - {status: Lead, at: 2026-09-27T10:00:00Z}\n")
+	dest, err := store.PreviewLead(root, restartID, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlite, closeDB, err := store.OpenLeadPreview(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	firstApplied := store.StatusEntry{Status: store.StatusApplied, At: "2026-09-25", Approx: true}
+	lastChange := store.StatusEntry{Status: store.StatusLead, At: "2026-09-27T10:00:00Z"}
+	for _, ws := range []*store.Store{yaml, sqlite} {
+		a, err := ws.Rescan(filepath.Join(ws.Root(), "jobs", restartID))
+		if err != nil || a == nil || a.Malformed != nil {
+			t.Fatalf("read %s: %v, %v", ws.Root(), a, err)
+		}
+		if a.Status != store.StatusLead || a.LastChange == nil || *a.LastChange != lastChange ||
+			a.AppliedDate == nil || *a.AppliedDate != firstApplied {
+			t.Errorf("%s history projection: status %s, last change %+v, applied date %+v", ws.Root(), a.Status, a.LastChange, a.AppliedDate)
+		}
+	}
+}
+
+func checkPreviewRestart(t *testing.T, root, parent string) {
+	t.Helper()
+	dest, err := store.PreviewLead(root, restartID, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,45 +140,12 @@ func TestWorkspaceRestart(t *testing.T) {
 		})
 		return s
 	})
-	if _, err := os.Lstat(filepath.Join(dest, "jobs", "SWE", "fern", "meta.yml")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(dest, restartMeta)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("preview metadata file: %v", err)
-	}
-	if got, err := os.ReadFile(meta); err != nil || string(got) != string(original) {
-		t.Fatalf("original Lead changed: %v", err)
-	}
-}
-
-func TestFailedLeadPreview(t *testing.T) {
-	root, parent := t.TempDir(), t.TempDir()
-	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
-	meta := filepath.Join(root, "jobs", "SWE", "fern", "meta.yml")
-	const record = "schema: 1\ntitle: Engineer\ncompany: Fern Systems\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-09-24}\n"
-	put(t, meta, "custom: retained\n"+record)
-	if _, err := store.PreviewLead(root, "SWE/fern", parent); err == nil || !strings.Contains(err.Error(), "custom") {
-		t.Fatalf("unsupported field: %v", err)
-	}
-	put(t, meta, strings.Replace(record, "Fern Systems", "", 1))
-	if dest, err := store.PreviewLead(root, "SWE/fern", parent); err == nil || dest != "" {
-		t.Fatalf("invalid import returned %q, %v", dest, err)
-	}
-	dirs, err := os.ReadDir(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range dirs {
-		if _, closeDB, err := store.OpenLeadPreview(filepath.Join(parent, dir.Name())); err == nil {
-			closeDB()
-			t.Fatal("opened incomplete preview")
-		}
-	}
-	put(t, meta, record)
-	if _, err := store.PreviewLead(root, "SWE/fern", parent); err != nil {
-		t.Fatal(err)
 	}
 }
 
 func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
-	const id = "SWE/fern"
 	desktop := func(t *testing.T) *mover {
 		s := open(t)
 		return signedInMover(t, startWithStore(t, s), s.Root())
@@ -111,7 +176,7 @@ func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
 			return result
 		}
 		history := func() []store.StatusEntry {
-			result := call("get_application", map[string]any{"id": id})
+			result := call("get_application", map[string]any{"id": restartID})
 			var got struct {
 				Meta struct {
 					Title, Company, Track, URL, Source, Posted string
@@ -133,7 +198,7 @@ func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
 		if len(before) != 2 || before[0] != (store.StatusEntry{Status: "Lead", At: "2026-09-24", Approx: true}) || before[1].Status != "Dismissed" {
 			t.Fatalf("after dismissal: %+v", before)
 		}
-		call("move_application", map[string]any{"id": id, "status": "Lead"})
+		call("move_application", map[string]any{"id": restartID, "status": "Lead"})
 		if after := history(); len(after) != 3 || after[0] != before[0] || after[1] != before[1] || after[2].Status != "Lead" {
 			t.Fatalf("after restore: %+v", after)
 		}

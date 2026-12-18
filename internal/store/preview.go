@@ -207,12 +207,7 @@ func (p *leadPreview) read() (Application, int64, error) {
 		if seq != len(a.StatusLog)+1 || !validTimestamp(e.At) {
 			return a, 0, errors.New("invalid preview history")
 		}
-		a.StatusLog = append(a.StatusLog, e)
-		a.Status = e.Status
-		a.LastChange = &e
-		if e.Status == StatusApplied && a.AppliedDate == nil {
-			a.AppliedDate = &e
-		}
+		a.appendHistory(e)
 	}
 	if err = rows.Err(); err != nil {
 		return a, 0, err

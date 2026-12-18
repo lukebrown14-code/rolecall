@@ -1,0 +1,11 @@
+schema: 1
+title: Engineer
+company: Fern Systems
+track: SWE
+url: https://example.org/fern
+source: greenhouse
+posted: 2026-09-04
+posted_label: 20d ago
+applicants: 0
+status_log:
+  - {status: Lead, at: 2026-09-24, approx: true}

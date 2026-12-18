@@ -102,6 +102,17 @@ type StatusEntry struct {
 	At     string
 	Approx bool
 }
+
+// appendHistory projects an already validated Status entry in history order.
+func (a *Application) appendHistory(e StatusEntry) {
+	a.StatusLog = append(a.StatusLog, e)
+	a.Status = e.Status
+	a.LastChange = &e
+	if e.Status == StatusApplied && a.AppliedDate == nil {
+		a.AppliedDate = &e
+	}
+}
+
 type Store struct {
 	preview *leadPreview
 	root    string
