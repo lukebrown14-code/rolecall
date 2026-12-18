@@ -17,6 +17,8 @@ import (
 
 const trackSchema = `CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE CHECK(trim(name) <> ''), position INTEGER NOT NULL UNIQUE CHECK(position >= 0), revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)) STRICT;`
 
+const coverLetterRequirementColumn = `cover_letter_requirement TEXT CHECK(cover_letter_requirement IN ('required','requested','omitted','unclear'))`
+
 const applicationSchema = trackSchema + `
 CREATE TABLE applications (
  id INTEGER PRIMARY KEY, folder TEXT NOT NULL UNIQUE,
@@ -27,7 +29,7 @@ CREATE TABLE applications (
  applicants INTEGER CHECK(applicants>=0), source TEXT, filter_reason TEXT, filter_note TEXT,
  filter_overruled INTEGER CHECK(filter_overruled IN (0,1)), followed_up TEXT, close_reason TEXT,
  resume_only INTEGER CHECK(resume_only IN (0,1)),
- cover_letter_requirement TEXT CHECK(cover_letter_requirement IN ('required','requested','omitted','unclear')), location TEXT, work_arrangement TEXT,
+ ` + coverLetterRequirementColumn + `, location TEXT, work_arrangement TEXT,
  recruiter TEXT, employment_type TEXT, term_months INTEGER CHECK(term_months>0),
  extension TEXT, sponsorship TEXT, pay_min REAL, pay_max REAL, pay_unit TEXT, currency TEXT,
  closes_unclear INTEGER CHECK(closes_unclear IN (0,1)), jd_completeness TEXT, added_by TEXT,
@@ -180,7 +182,7 @@ func (s *Store) importFolders(tx *sql.Tx) error {
 	return nil
 }
 
-// OpenApplications only opens a previously committed migration.
+// OpenApplications opens a previously committed migration and upgrades its schema.
 func OpenApplications(root string) (*Store, func() error, error) {
 	s, err := Open(root)
 	if err != nil {
@@ -190,7 +192,6 @@ func OpenApplications(root string) (*Store, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s.applications = db
 	if _, err = db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
  JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
  LEFT JOIN application_contacts c ON c.application_id=a.id
@@ -198,7 +199,32 @@ func OpenApplications(root string) (*Store, func() error, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
+	if err = s.upgradeCoverLetterRequirement(db); err != nil {
+		_ = db.Close()
+		return nil, nil, fmt.Errorf("upgrade Application Cover letter requirement: %w", err)
+	}
+	s.applications = db
 	return s, db.Close, nil
+}
+
+func (s *Store) upgradeCoverLetterRequirement(db *sql.DB) error {
+	hasColumn := func() (bool, error) {
+		var exists bool
+		err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name = ?)", KeyCoverLetterRequirement).Scan(&exists)
+		return exists, err
+	}
+	if exists, err := hasColumn(); exists || err != nil {
+		return err
+	}
+	return s.exclusively(func(_ *Store) error {
+		// Another opener may have upgraded while we waited for the Workspace lock.
+		if exists, err := hasColumn(); exists || err != nil {
+			return err
+		}
+		// A nullable column keeps the legacy resume_only fallback for existing rows.
+		_, err := db.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn)
+		return err
+	})
 }
 
 type applicationRecordRow struct {
