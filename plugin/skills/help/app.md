@@ -135,7 +135,7 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
 - the desktop app edits `theme`, `text_size`, `compact_rows`, `follow_up_days` and `editor`
   (Appearance, Tracking and This machine), and shows `workspace` without an edit button;
 - `plugin` names the Plugin folder when the executable is not beside it;
-
+- `downloads` is the saved destination for Download all, which is hidden in the browser app.
 
 A terminal Editor such as `vi` cannot open from a browser; the Editor row says so. A GUI Editor
 needs a wait flag, such as `code --wait`.
