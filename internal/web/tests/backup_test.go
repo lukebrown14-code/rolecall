@@ -3,6 +3,7 @@ package web_test
 import (
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -82,6 +83,22 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 	}
 	says(t, restore(filepath.Join(root, "nested")), "outside")
 	says(t, restore(dest), "Restored")
+	if apps, err := openProduction(t, dest).Scan(); err != nil || len(apps) != 1 {
+		t.Fatal(apps, err)
+	}
+}
+
+func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
+	s := openProduction(t, restartWorkspace(t))
+	backup := filepath.Join(t.TempDir(), "backup")
+	if err := s.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "new workspace")
+	cmd := exec.CommandContext(t.Context(), build(t), "restore", backup, dest)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 	if apps, err := openProduction(t, dest).Scan(); err != nil || len(apps) != 1 {
 		t.Fatal(apps, err)
 	}
