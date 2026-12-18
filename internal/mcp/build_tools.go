@@ -55,7 +55,12 @@ func AddTools(server *sdk.Server, tools []Tool) {
 	}
 }
 
+type buildSettingsInput struct {
+	ResumePageTarget *int `json:"resume_page_target,omitempty" jsonschema:"Resume page warning target for this build only, between 1 and 10"`
+}
+
 type buildDocumentsInput struct {
+	buildSettingsInput
 	ID           string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
 	SkipURLCheck bool   `json:"skip_url_check,omitempty" jsonschema:"do not fetch the links the Documents share with the Profile to see that they resolve"`
 }
@@ -111,7 +116,7 @@ func buildDocuments(b builds) Tool {
 			if e := ownPath(b.Store.Root(), filepath.Join(folder, "out"), fs.ModeDir); e != nil {
 				return out, e
 			}
-			result, err := b.Application(ctx, folder, build.Options{SkipURLCheck: in.SkipURLCheck})
+			result, err := b.Application(ctx, folder, build.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget})
 			if err != nil {
 				return out, buildError(folder, err)
 			}
@@ -120,6 +125,7 @@ func buildDocuments(b builds) Tool {
 }
 
 type buildCVInput struct {
+	buildSettingsInput
 	Name     string  `json:"name" jsonschema:"the CV cv/<name>.md, such as general"`
 	Headline *string `json:"headline,omitempty" jsonschema:"the headline to print, only in the Owner's own words: one the Owner gave or approved, as no gate checks it (default: the Profile's General headline)"`
 }
@@ -142,7 +148,7 @@ func buildCV(b builds) Tool {
 				return out, err
 			}
 			defer release()
-			result, err := b.CV(ctx, in.Name, in.Headline)
+			result, err := b.CVWithOptions(ctx, in.Name, in.Headline, build.Options{ResumePageTarget: in.ResumePageTarget})
 			if err != nil {
 				return out, buildError("", err)
 			}

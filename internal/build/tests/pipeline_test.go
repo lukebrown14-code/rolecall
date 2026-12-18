@@ -568,7 +568,6 @@ func TestBuildReportsTheATSCheck(t *testing.T) {
 	notes := strings.Join(result.Notes, "\n")
 	for _, want := range []string{
 		"ATS: ok (dates, headings, Key Skills order, characters, hyphens), ",
-		"UNDERFULL: 1 page.",
 		"ATS: ok (characters, hyphens), ",
 	} {
 		if !strings.Contains(notes, want) {

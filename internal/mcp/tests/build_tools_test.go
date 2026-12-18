@@ -202,3 +202,24 @@ func TestBuildToolAnnotations(t *testing.T) {
 		t.Errorf("destructiveHint = %v", destructive)
 	}
 }
+
+func TestBuildResumePageTargetOverride(t *testing.T) {
+	session, root, tools := buildSession(t)
+	tools.PDFText("Alex Quinn\nalex.quinn@example.test\nKEY SKILLS\nPython, Docker, SQL, Git, REST, CI/CD, Testing, Linux\f\f\f")
+	writeFile(t, filepath.Join(root, "workspace.json"), `{"resumePageTarget":3}`)
+	for _, run := range []struct {
+		tool string
+		args map[string]any
+		warn bool
+	}{
+		{"build_documents", map[string]any{"id": "SWE/acme"}, false},
+		{"build_documents", map[string]any{"id": "SWE/acme", "resume_page_target": 2}, true},
+		{"build_cv", map[string]any{"name": "general", "resume_page_target": 2}, true},
+		{"build_documents", map[string]any{"id": "SWE/acme"}, false},
+	} {
+		result := decode[built](t, callTool(t, session, run.tool, run.args))
+		if len(result.PDFs) != 1 || slices.Contains(result.GateResults, "OVERFLOW: 3 pages, Resume target is 2.") != run.warn {
+			t.Fatalf("%s %v: %+v", run.tool, run.args, result)
+		}
+	}
+}
