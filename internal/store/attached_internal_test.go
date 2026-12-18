@@ -84,3 +84,22 @@ func TestOpeningAFileThatIsReplacedOpensTheNewOne(t *testing.T) {
 		t.Errorf("read %q, %v", b, err)
 	}
 }
+
+// Directory enumeration can straddle a rename and miss both names.
+func TestConfirmEmptyAttachmentListing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Resume.pdf"), []byte("whole"), privateFileMode); err != nil {
+		t.Fatal(err)
+	}
+	first := true
+	held, err := listAttached(dir, func(dir string) ([]string, error) {
+		if first {
+			first = false
+			return nil, nil
+		}
+		return fileNames(dir)
+	})
+	if err != nil || len(held) != 1 {
+		t.Fatal(held, err)
+	}
+}
