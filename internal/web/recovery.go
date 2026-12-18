@@ -53,14 +53,17 @@ type Recovery struct {
 }
 
 const (
-	cfgKeyWorkspace    = "workspace"
-	hxRedirectHeader   = "HX-Redirect"
-	recoveryChoosePath = "/recovery/choose"
-	recoveryCreatePath = "/recovery/create"
-	recoveryRetryPath  = "/recovery/retry"
-	recoveryEditPath   = "/files/edit"
-	recoveryPageTpl    = "recovery.html"
-	recoveryErrorTpl   = "recovery-error"
+	cfgKeyWorkspace     = "workspace"
+	hxRedirectHeader    = "HX-Redirect"
+	recoveryChoosePath  = "/recovery/choose"
+	recoveryCreatePath  = "/recovery/create"
+	recoveryRetryPath   = "/recovery/retry"
+	recoveryEditPath    = "/files/edit"
+	recoveryPageTpl     = "recovery.html"
+	recoveryErrorTpl    = "recovery-error"
+	errOpenFolderPicker = "Could not open folder picker: "
+	errUpdateConfig     = "Could not update "
+	errOpenWorkspace    = "Could not open that Workspace: "
 )
 
 type recoveryView struct {
@@ -187,7 +190,7 @@ func (rc *recoveryController) showError(w http.ResponseWriter, message string) {
 
 func (rc *recoveryController) finishRecovery(w http.ResponseWriter, ws *store.Store) {
 	if err := rc.server.SwitchWorkspace(ws); err != nil {
-		rc.showError(w, "Could not open that Workspace: "+err.Error())
+		rc.showError(w, errOpenWorkspace+err.Error())
 		return
 	}
 	if rc.helper.host != nil {
@@ -240,7 +243,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 	rec := rc.current()
 	picked, ok, err := rc.helper.host.PickFolder(r.Context(), "Choose Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
-		rc.showError(w, "Could not open folder picker: "+err.Error())
+		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
 	}
 	if !ok {
@@ -255,7 +258,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 	if !rc.configBroken(rec) {
 		if cfgPath := rc.configPath(rec); cfgPath != "" {
 			if err := configfile.Patch(cfgPath, cfgKeyWorkspace, ws.Root()); err != nil {
-				rc.showError(w, "Could not update "+configFileName+": "+err.Error())
+				rc.showError(w, errUpdateConfig+configFileName+": "+err.Error())
 				return
 			}
 		}
@@ -277,7 +280,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 	}
 	picked, ok, err := rc.helper.host.PickFolder(r.Context(), "Create new Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
-		rc.showError(w, "Could not open folder picker: "+err.Error())
+		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
 	}
 	if !ok {
@@ -297,7 +300,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var fe *configfile.FileError
 		if errors.As(err, &fe) {
-			rc.showError(w, "Could not update "+configFileName+" while "+fe.Path+" has a syntax error. Fix it in your editor and try again, or use Choose folder… to open an existing Workspace.")
+			rc.showError(w, errUpdateConfig+configFileName+" while "+fe.Path+" has a syntax error. Fix it in your editor and try again, or use Choose folder… to open an existing Workspace.")
 			return
 		}
 		rc.showError(w, err.Error())

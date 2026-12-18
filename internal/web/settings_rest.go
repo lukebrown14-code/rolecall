@@ -44,14 +44,18 @@ const (
 
 // The row labels the design shows.
 const (
-	labelTheme     = "Theme"
-	labelTextSize  = "Text size"
-	labelDensity   = "List density"
-	labelFollowUp  = "Follow-up due after"
-	labelWorkspace = "Workspace"
-	labelEditor    = "Editor"
-	labelDownloads = "Downloads"
-	labelAddTrack  = "+ add a Track"
+	labelTheme           = "Theme"
+	labelTextSize        = "Text size"
+	labelDensity         = "List density"
+	labelFollowUp        = "Follow-up due after"
+	labelWorkspace       = "Workspace"
+	labelEditor          = "Editor"
+	labelDownloads       = "Downloads"
+	labelAddTrack        = "+ add a Track"
+	labelSwitchWorkspace = "Switch Workspace…"
+
+	settingsWorkspaceSwitchPath = "/settings/workspace/switch"
+	pickSwitchWorkspaceTitle    = "Switch Workspace"
 )
 
 // configCouldNotReload is the heading for a config.toml this build cannot read, as
@@ -926,10 +930,12 @@ func (a *app) undoTracks(was []string) func() error {
 
 // This machine
 
-// machineSettings lists the Workspace path read-only, then the Editor, and — when running
+// machineSettings lists the Workspace path (read-only in browser mode, switchable via the
+// native folder picker when a Desktop host is present), then the Editor, and — when running
 // inside a native Desktop host — the Downloads folder with a native folder picker. In
-// browser mode (no host) Downloads stays hidden, and Harness and Plugin stay absent in
-// both modes. Existing values in config.toml are left untouched by every other row's save.
+// browser mode (no host) Switch Workspace… and Downloads stay hidden, and Harness and Plugin
+// stay absent in both modes. Existing values in config.toml are left untouched by every
+// other row's save.
 func (a *app) machineSettings(page *settingsPage) {
 	cfg, err := a.machineConfig()
 	if err != nil {
@@ -937,13 +943,89 @@ func (a *app) machineSettings(page *settingsPage) {
 		return
 	}
 	rows := []settingRow{
-		{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"},
+		a.workspaceRow(cfg),
 		a.editorRow(cfg),
 	}
 	if a.hasHost() {
 		rows = append(rows, a.downloadsRow(cfg))
 	}
 	page.Rows = rows
+}
+
+// workspaceRow is the Workspace row in Settings › This machine. In browser mode it stays
+// read-only ("fixed this session"); when a native Desktop host is present it offers
+// Switch Workspace… to rebind the running Server live without restarting.
+func (a *app) workspaceRow(cfg configfile.Config) settingRow {
+	if !a.hasHost() {
+		return settingRow{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"}
+	}
+	origin := configFileName
+	if cfg.WorkspaceSource == configfile.SourceFlag {
+		origin = configfile.SourceFlag
+	} else if cfg.WorkspaceSource != "" {
+		origin = sourceLabel(cfg.WorkspaceSource)
+	}
+	return settingRow{
+		Label:   labelWorkspace,
+		Value:   a.workspace.Root(),
+		Origin:  origin,
+		Actions: []rowAction{{Label: labelSwitchWorkspace, Href: a.path(settingsWorkspaceSwitchPath), Post: true}},
+	}
+}
+
+// switchWorkspace is POST /settings/workspace/switch: opens the native folder picker,
+// validates the chosen folder is a usable Workspace, writes workspace in config.toml
+// (without ever overwriting a broken config.toml), rebinds the running Server live (stopping
+// the previous Workspace's file watcher and live-refresh hub), and triggers a window reload.
+func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.hasHost() {
+			http.Error(w, hostOnlyError, http.StatusNotFound)
+			return
+		}
+		say := func(msg string) { draw(w, t, "feedback", feedback{Message: msg}) }
+		if a.server == nil {
+			say("Cannot switch Workspace in this session.")
+			return
+		}
+		// A config.toml that does not parse must be fixed by hand before Settings writes to it.
+		if _, err := a.machineConfig(); err != nil {
+			say(configProblemText(err))
+			return
+		}
+		picked, ok, err := a.host.PickFolder(r.Context(), pickSwitchWorkspaceTitle, a.workspace.Root())
+		if err != nil {
+			say(errOpenFolderPicker + store.DisplayText(err.Error()))
+			return
+		}
+		if !ok {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		nextWS, err := ValidateWorkspaceFolder(picked)
+		if err != nil {
+			say(store.DisplayText(err.Error()))
+			return
+		}
+		// Re-check config.toml right before patching in case it broke while the picker was open.
+		if _, err := a.machineConfig(); err != nil {
+			say(configProblemText(err))
+			return
+		}
+		if a.machine != nil && a.machine.Path != "" {
+			if err := configfile.Patch(a.machine.Path, cfgKeyWorkspace, nextWS.Root()); err != nil {
+				say(errUpdateConfig + configFileName + ": " + store.DisplayText(err.Error()))
+				return
+			}
+		}
+		if err := a.server.SwitchWorkspace(nextWS); err != nil {
+			say(errOpenWorkspace + store.DisplayText(err.Error()))
+			return
+		}
+		_ = a.host.Reload()
+		w.Header().Set(hxRedirectHeader, a.path("/"))
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // editorNotOnPath is the warning for an Editor whose program cannot be found. It never
