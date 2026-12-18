@@ -46,6 +46,9 @@ type app struct {
 	// external is the process boundary the Editor is opened through (external.go). nil
 	// uses internal/process; a test passes its own and starts no program.
 	external *External
+	// host is the native Desktop shell (host.go). nil in browser mode, which hides
+	// host-only actions.
+	host Host
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
