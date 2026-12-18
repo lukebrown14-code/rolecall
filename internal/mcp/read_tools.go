@@ -254,7 +254,7 @@ func getApplication(s *store.Store, followUpDays func() int) Tool {
 	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in getApplicationInput) (getApplicationOutput, error) {
 			var out getApplicationOutput
-			folder, e := resolveApplicationID(s, in.ID)
+			folder, e := readableApplicationID(s, in.ID)
 			if e != nil {
 				return out, e
 			}
@@ -362,7 +362,7 @@ func readApplicationFile(s *store.Store) Tool {
 			if !ok {
 				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("file %q is not one of: %s", in.File, strings.Join(fileNames(), ", "))}
 			}
-			folder, e := resolveApplicationID(s, in.ID)
+			folder, e := readableApplicationID(s, in.ID)
 			if e != nil {
 				return out, e
 			}
@@ -454,6 +454,19 @@ func checkWorkspace(s *store.Store) Tool {
 			}
 			return out, nil
 		})
+}
+
+func readableApplicationID(s *store.Store, id string) (string, *Error) {
+	if strings.HasPrefix(id, archiveTrack+"/") {
+		folder, err := s.ResolveApplicationID(id)
+		if err != nil {
+			return "", pathFailure(err)
+		}
+		if s.ArchivedApplication(folder) {
+			return folder, nil
+		}
+	}
+	return resolveApplicationID(s, id)
 }
 
 // resolveApplicationID turns a client-supplied id into an Application folder under jobs/,

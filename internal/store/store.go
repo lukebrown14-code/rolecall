@@ -115,9 +115,10 @@ func (a *Application) appendHistory(e StatusEntry) {
 }
 
 type Store struct {
-	preview *leadPreview
-	root    string
-	files   FileSystem
+	applications *sql.DB
+	preview      *leadPreview
+	root         string
+	files        FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
 	// Exclusively handed out, which has it. The locks are pointers so that Exclusively and
 	// Expect can hand out a Store that shares them rather than copying a lock.
@@ -159,6 +160,21 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 // read comes back Malformed with the I/O error, so the rest still show.
 func (s *Store) Scan() ([]Application, error) {
 	apps := []Application{}
+	if s.applications != nil {
+		folders, err := s.applicationFolders()
+		if err != nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			if s.ArchivedApplication(folder) {
+				continue
+			}
+			if a := s.ScanFolder(folder); a != nil {
+				apps = append(apps, *a)
+			}
+		}
+		return apps, nil
+	}
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
 		return apps, nil
@@ -202,6 +218,10 @@ func (s *Store) ScanFolder(dir string) *Application {
 // only when it holds a meta.yml. A missing meta.yml returns os.ErrNotExist. Callers that
 // need the parsed record use applicationRecord.
 func (s *Store) application(folder string) error {
+	if s.applications != nil {
+		_, err := s.readApplicationFile(folder)
+		return err
+	}
 	if s.preview != nil {
 		if folder != s.preview.folder {
 			return os.ErrNotExist
@@ -217,8 +237,8 @@ func (s *Store) application(folder string) error {
 // applicationRecord is the gate plus the parsed Application: a malformed meta.yml is
 // refused as an error. Every write uses it.
 func (s *Store) applicationRecord(folder string) error {
-	if err := s.application(folder); err != nil {
-		return err
+	if s.ArchivedApplication(folder) {
+		return errors.New("read-only archived Application")
 	}
 	a, err := s.readApplicationFile(folder)
 	if err != nil {
@@ -233,6 +253,10 @@ func (s *Store) applicationRecord(folder string) error {
 // readApplicationFile reads the Application at folder without refusing a malformed
 // meta.yml. A missing meta.yml returns os.ErrNotExist.
 func (s *Store) readApplicationFile(folder string) (Application, error) {
+	if s.applications != nil {
+		r, err := s.applicationRow(folder)
+		return r.app, err
+	}
 	if s.preview != nil {
 		if err := s.application(folder); err != nil {
 			return Application{}, err

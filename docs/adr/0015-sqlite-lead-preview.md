@@ -33,3 +33,26 @@ Run the Desktop handler and in-memory MCP client round trip and failure test
 with `go test ./internal/web/tests -run 'Test(WorkspaceRestart|FailedLeadPreview)' -count=1`.
 Each interface reopens the copy. This exercises Status changes only.
 Production migration and live refresh remain separate work.
+
+## Application migration on disposable copies (#390)
+
+Call `store.MigrateApplications(root)` on a private copy, then
+`store.OpenApplications(root)` to use it. Normal startup still uses the file
+contract. The driver now registers in Store. The one-Lead preview remains a
+separate experiment.
+
+In the copy, SQLite supersedes ADR-0002 for all Applications. Each integer
+identity has a unique Workspace-relative folder. Desktop and MCP keep their
+existing addresses even after Track reassignment. Tracks use the shared
+settings table. Contacts retain their order. Status changes append entries
+in the same transaction as the revision check. Metadata edits and undo use
+a temporary schema 1 representation of those rows. The original metadata
+files stay untouched and no longer supply values.
+
+The archive stays out of scans. A migrated archived Application can be read
+by its original ID through Desktop and MCP. Its files and record are read-only.
+Ads and sent artifacts remain managed files. Sent references include a SHA-256
+digest checked when opening the file. Import stops on an invalid record,
+unsupported field, unresolved Track, missing history or incomplete listed
+sent file. Fix the named entry on a copy and retry. Cutover and combined
+settings operations belong to #392.

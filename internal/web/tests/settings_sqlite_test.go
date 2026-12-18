@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"database/sql"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -217,4 +218,47 @@ func TestPauseTrackFromDesktop(t *testing.T) {
 	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"true"}}), "Resume search")
 	says(t, d.get("/settings?group=Tracking"), "Paused")
 	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"false"}}), "Pause search")
+}
+
+func TestSharedTracksAcrossMigrations(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second func(string) error
+	}{
+		{"applications first", store.MigrateApplications, store.MigrateSettingsSQLite},
+		{"settings first", store.MigrateSettingsSQLite, store.MigrateApplications},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := restartWorkspace(t)
+			put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Cloud","SWE"]}`)
+			if err := tc.first(root); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var id int64
+			if err := db.QueryRow("SELECT id FROM tracks WHERE name='SWE' AND position=1").Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.second(root); err != nil {
+				t.Fatal(err)
+			}
+			settings := migratedSettings(t, root)
+			if err := settings.SetTracks([]string{"SWE", "Cloud"}); err != nil {
+				t.Fatal(err)
+			}
+			var got int64
+			if err := db.QueryRow(`SELECT a.track_id FROM applications a JOIN tracks t ON t.id=a.track_id
+				WHERE t.name='SWE' AND t.position=0 AND a.folder=?`, "jobs/"+restartID).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != id {
+				t.Fatalf("SWE Track ID changed from %d to %d", id, got)
+			}
+			checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return migratedStore(t, root) })
+		})
+	}
 }
