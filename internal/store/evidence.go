@@ -59,6 +59,14 @@ func (s *Store) addRecord(v ProfileVersion) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	id, err := insertProfileRecord(tx, v)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func insertProfileRecord(tx *sql.Tx, v ProfileVersion) (int64, error) {
 	res, err := tx.Exec("INSERT INTO profile_records(kind) VALUES(?)", v.Kind)
 	if err != nil {
 		return 0, err
@@ -70,7 +78,7 @@ func (s *Store) addRecord(v ProfileVersion) (int64, error) {
 	if err = appendVersion(tx, v); err != nil {
 		return 0, err
 	}
-	return v.Record, tx.Commit()
+	return v.Record, nil
 }
 
 func appendVersion(tx *sql.Tx, v ProfileVersion) error {

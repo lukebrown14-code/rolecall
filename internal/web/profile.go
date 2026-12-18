@@ -89,9 +89,10 @@ var profileContactFields = []struct {
 
 // profilePage is what the Profile frame draws.
 type profilePage struct {
-	History bool
-	View    string
-	Records []profileRecord
+	History    bool
+	Onboarding store.Onboarding
+	View       string
+	Records    []profileRecord
 	// Error is a Profile that could not be read: the page says so alone.
 	Error *errorState
 	// Missing is a Workspace with no master-profile.md: the empty state.
@@ -162,6 +163,9 @@ type profileAnswer struct {
 // profileRoutes registers the Profile screen: its page, the Contact and section edit forms,
 // the file editor, and the general CV's attachment controls.
 func (a *app) profileRoutes(r router, t *template.Template) {
+	r.post(onboardingImportPath, a.onboard(t))
+	r.post("/profile/onboarding", a.onboard(t))
+	r.get("/profile/onboarding/source", a.resumeSource)
 	r.post("/profile/history", a.changeProfileRecord(t))
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.get(profileSectionFormPath, a.profileSectionForm(t))
@@ -222,6 +226,13 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	}
 	page := &profilePage{Rail: a.profileRail()}
 	page.History = a.workspace.HasProfileHistory()
+	if page.History && v.Get("view") == "onboarding" {
+		page.View = "onboarding"
+		page.Onboarding, err = a.workspace.Onboarding()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if view := v.Get("view"); page.History && (view == "evidence" || view == "private" || view == "document") {
 		page.View = view
 		versions, err := a.workspace.ProfileHistory(view)
