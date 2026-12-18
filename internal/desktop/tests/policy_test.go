@@ -90,9 +90,15 @@ func TestRunRejectsInvalidURL(t *testing.T) {
 func TestWindowIdleHostActions(t *testing.T) {
 	w := desktop.New()
 
-	wantIdleErr := desktop.ErrWindowNotRunning
-	if runtime.GOOS != "linux" {
-		wantIdleErr = desktop.ErrUnsupported
+	// A native shell (Linux, macOS) reports that no window is open yet; a nogui build
+	// has no window at all; any other platform has no shell yet.
+	nativeShell := desktop.BuiltWithGUI() && (runtime.GOOS == "linux" || runtime.GOOS == "darwin")
+	wantIdleErr := desktop.ErrUnsupported
+	switch {
+	case !desktop.BuiltWithGUI():
+		wantIdleErr = desktop.ErrNoGUI
+	case nativeShell:
+		wantIdleErr = desktop.ErrWindowNotRunning
 	}
 
 	if _, ok, err := w.PickFolder(context.Background(), "Choose Workspace", ""); ok || !errors.Is(err, wantIdleErr) {
@@ -101,15 +107,15 @@ func TestWindowIdleHostActions(t *testing.T) {
 	if err := w.Reload(); !errors.Is(err, wantIdleErr) {
 		t.Errorf("idle Reload = %v, want %v", err, wantIdleErr)
 	}
-	if runtime.GOOS == "linux" {
+	if nativeShell {
 		if err := w.Reveal(); !errors.Is(err, desktop.ErrNoRevealPaths) {
 			t.Errorf("Reveal() = %v, want ErrNoRevealPaths", err)
 		}
 		if err := w.SetAppearance("dark"); err != nil {
 			t.Errorf("SetAppearance = %v, want nil", err)
 		}
-	} else if err := w.Reveal("/tmp/file.pdf"); !errors.Is(err, desktop.ErrUnsupported) {
-		t.Errorf("Reveal = %v, want ErrUnsupported", err)
+	} else if err := w.Reveal("/tmp/file.pdf"); !errors.Is(err, wantIdleErr) {
+		t.Errorf("Reveal = %v, want %v", err, wantIdleErr)
 	}
 	for _, bad := range []string{"", "http://example.test", "file:///etc/passwd", "javascript:alert(1)", "https://alex@example.test"} {
 		if err := w.OpenExternal(bad); !errors.Is(err, desktop.ErrExternalURL) {

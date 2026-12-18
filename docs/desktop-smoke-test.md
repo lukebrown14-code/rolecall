@@ -11,7 +11,8 @@ covers live compositor, WebKit rendering, portal, and interactive flows.
   `pacman -S pkgconf gtk4 webkitgtk-6.0`
 - **Linux (Ubuntu / Debian):**
   `sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev`
-- **macOS (#376):** Xcode Command Line Tools (`AppKit` + `WebKit`, planned in #376).
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`), which bring `clang`
+  and the `AppKit` and `WebKit` frameworks.
 
 Build with a plain `go build`:
 
@@ -95,4 +96,78 @@ rm -rf "$WS" "$TMPDIR_CHECK" /tmp/rolecall
 
 ## macOS (AppKit + WKWebView)
 
-*Reserved for #376 (macOS native window).*
+Run once on Apple Silicon and once on an Intel Mac (or under Rosetta with
+`GOARCH=amd64 go build`). Test against a temporary copy of the fixture Workspace:
+
+```sh
+WS=$(mktemp -d)
+cp -a fixtures/workspace/. "$WS/"
+TMPDIR_CHECK=$(mktemp -d)
+TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
+```
+
+### Checklist
+
+- [ ] **Window opens signed in, with no handoff file**
+  - A native window titled `Rolecall` opens at `1280x840`, centred, resizable down to
+    `420x480`, with the standard macOS title bar and traffic-light buttons and no
+    duplicate title bar drawn by the page.
+  - It lands on the signed-in Today view with no token prompt or error page.
+  - `ls -A "$TMPDIR_CHECK"` is empty: no `rolecall-*` folder or `open-rolecall.html`.
+- [ ] **Dock and menu bar**
+  - A Dock icon appears while the window is open and goes when it closes.
+  - The menu bar shows the app menu (About, Hide, Hide Others, Show All, Quit Rolecall),
+    **Edit** (Undo, Redo, Cut, Copy, Paste, Select All) and **Window** (Minimize, Zoom,
+    Close, Bring All to Front).
+- [ ] **Cmd shortcuts in text fields**
+  - In an Application's Notes editor: type text, then Cmd+A, Cmd+C, Cmd+X, Cmd+V and
+    Cmd+Z (and Shift+Cmd+Z) all work.
+  - Cmd+M minimises the window and Cmd+H hides the app.
+- [ ] **Every screen and navigation**
+  - Switch across Today, Leads, Applications, Profile, Stats, Settings, and Help.
+  - Open an Application detail screen and switch tabs (Overview, JD, Fit, Gaps, Notes,
+    Activity).
+- [ ] **Live refresh (SSE)**
+  - Keep an Application or Leads screen visible, append a line to a `notes.md` under
+    `"$WS/jobs/"` from Terminal, and confirm the view refreshes without a reload.
+- [ ] **External links and navigation policy**
+  - Click **Open ad** / **Job ad** (`target="_blank"`): it opens in the default browser and
+    no second Rolecall window opens.
+  - The Rolecall window stays on the current screen.
+- [ ] **Native open panel and multipart upload**
+  - Click **Attach** / **Replace** on a Document slot: the macOS open panel slides down
+    as a sheet on the window.
+  - Pick a PDF or Markdown file; the upload completes and the file appears.
+  - Cancel the panel once and confirm nothing is uploaded.
+- [ ] **Downloads, Reveal and folder pickers**
+  - The Settings › Downloads row opens a **Choose Downloads folder** sheet; choose a
+    folder and confirm the row shows it.
+  - Download a built PDF, then click **Reveal** in the toast: Finder opens with the file
+    selected.
+  - **Download all PDFs** on a record copies every PDF; Reveal selects them in Finder.
+  - Settings › **Switch Workspace…** opens a folder sheet; pick another Workspace and the
+    window reloads on it.
+- [ ] **Appearance** (once #382 wires the setting to the window)
+  - Set Appearance to Dark, then Light: the title bar and the open panel follow at once.
+  - Set it to System and switch macOS between Light and Dark in System Settings: the
+    window follows.
+- [ ] **Ephemeral session (no WebKit state on disk)**
+  - After closing, confirm nothing new for Rolecall or `rolecall` appeared under
+    `~/Library/WebKit`, `~/Library/Caches`, `~/Library/Cookies` or
+    `~/Library/HTTPStorages`.
+- [ ] **Clean quit and Workspace lock release**
+  - Quit each of these ways, one run at a time, and confirm `/tmp/rolecall` exits with
+    status `0` (`echo $?`): Cmd+Q, Cmd+W, the red close button, and Ctrl+C in Terminal.
+  - After each, `/tmp/rolecall doctor --dir "$WS"` reports no lock held.
+- [ ] **Headless commands show no Dock icon**
+  - `/tmp/rolecall --version` prints the version and no Dock icon appears.
+  - `/tmp/rolecall mcp --dir "$WS"` answers an MCP `initialize` request on stdio, and no
+    Dock icon or menu bar appears while it runs.
+  - Over SSH (no window server session), `/tmp/rolecall --dir "$WS"` prints the
+    no-display error and exits `1`.
+
+Clean up temporary directories:
+
+```sh
+rm -rf "$WS" "$TMPDIR_CHECK" /tmp/rolecall
+```

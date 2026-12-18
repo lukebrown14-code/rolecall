@@ -21,18 +21,6 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
-type pickResult struct {
-	path string
-	ok   bool
-	err  error
-}
-
-type windowSession struct {
-	window        *Window
-	allowedOrigin string
-	openExternal  func(string) error
-}
-
 // Window is a live native GTK4 + WebKitGTK 6.0 window implementing web.Host. Create one
 // with New, pass it to web.WithHost before Run, and call Run on the main goroutine.
 type Window struct {
@@ -194,22 +182,6 @@ func (w *Window) PickFolder(ctx context.Context, title, initial string) (string,
 	}
 }
 
-func (w *Window) dropPick(id uint64) {
-	w.mu.Lock()
-	delete(w.picks, id)
-	w.mu.Unlock()
-}
-
-func (w *Window) completePick(id uint64, res pickResult) {
-	w.mu.Lock()
-	ch, ok := w.picks[id]
-	delete(w.picks, id)
-	w.mu.Unlock()
-	if ok {
-		ch <- res
-	}
-}
-
 // Reveal shows saved files in the system file manager.
 func (w *Window) Reveal(paths ...string) error { return RevealPaths(paths...) }
 
@@ -288,51 +260,6 @@ func (w *Window) Reload() error {
 		return ErrWindowNotRunning
 	}
 	return nil
-}
-
-//export rolecallClassifyNavigation
-func rolecallClassifyNavigation(handle C.uintptr_t, rawURI *C.char) C.int {
-	if rawURI == nil {
-		return C.int(NavigationBlock)
-	}
-	sess := cgo.Handle(handle).Value().(*windowSession)
-	return C.int(ClassifyNavigation(sess.allowedOrigin, C.GoString(rawURI)))
-}
-
-//export rolecallOpenExternal
-func rolecallOpenExternal(handle C.uintptr_t, rawURI *C.char) C.int {
-	if rawURI == nil {
-		return 0
-	}
-	sess := cgo.Handle(handle).Value().(*windowSession)
-	if sess.openExternal == nil {
-		return 0
-	}
-	uri := C.GoString(rawURI)
-	go func() { _ = sess.openExternal(uri) }()
-	return 1
-}
-
-//export rolecallOpenExternalFallback
-func rolecallOpenExternalFallback(rawURI *C.char) {
-	if rawURI == nil {
-		return
-	}
-	uri := C.GoString(rawURI)
-	go func() { _ = openExternalURL(uri) }()
-}
-
-//export rolecallPickFolderDone
-func rolecallPickFolderDone(handle C.uintptr_t, reqID C.uint64_t, rawPath *C.char, okFlag C.int, rawErr *C.char) {
-	sess := cgo.Handle(handle).Value().(*windowSession)
-	var res pickResult
-	switch {
-	case okFlag != 0 && rawPath != nil:
-		res = pickResult{path: C.GoString(rawPath), ok: true}
-	case rawErr != nil:
-		res = pickResult{err: errors.New(C.GoString(rawErr))}
-	}
-	sess.window.completePick(uint64(reqID), res)
 }
 
 func openExternalURL(target string) error {

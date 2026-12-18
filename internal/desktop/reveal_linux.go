@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -27,9 +26,6 @@ const (
 	xdgOpenProgram        = "xdg-open"
 	wslViewProgram        = "wslview"
 )
-
-// ErrNoRevealPaths reports that RevealPaths was called with no file paths.
-var ErrNoRevealPaths = errors.New("desktop: no paths to reveal")
 
 // FileURI converts a local filesystem path into a file:// URI suitable for
 // org.freedesktop.FileManager1.ShowItems. Relative paths are resolved against the

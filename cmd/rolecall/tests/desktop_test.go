@@ -105,6 +105,9 @@ func TestCLIVersionWithoutDisplay(t *testing.T) {
 // With no display available, default `rolecall` exits cleanly with status 1 and a clear
 // error message (never crashing with SIGABRT/SIGSEGV), and writes no handoff file.
 func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS has no display variable to unset: a logged-in session always reaches the window server, so the window would open")
+	}
 	binary := buildRolecall(t)
 	workspace, err := filepath.Abs("../../../fixtures/workspace")
 	if err != nil {

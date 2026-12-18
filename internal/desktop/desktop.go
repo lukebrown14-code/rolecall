@@ -38,8 +38,12 @@ const (
 )
 
 var (
-	// ErrNoDisplay reports that no graphical display server (Wayland or X11) is reachable.
-	ErrNoDisplay = errors.New("cannot open the Desktop app window: no display is available (set WAYLAND_DISPLAY or DISPLAY, or run `rolecall --browser`)")
+	// ErrNoDisplay reports that no graphical display is reachable: no Wayland or X11
+	// server on Linux, or no logged-in window server session on macOS.
+	ErrNoDisplay = errors.New("cannot open the Desktop app window: no display is available (log in to a desktop session, on Linux set WAYLAND_DISPLAY or DISPLAY, or run `rolecall --browser`)")
+
+	// ErrNoRevealPaths reports that RevealPaths was called with no file paths.
+	ErrNoRevealPaths = errors.New("desktop: no paths to reveal")
 
 	// ErrUnsupported reports that the native window shell is not implemented on this platform.
 	ErrUnsupported = errors.New("the native Desktop app window is not available on this platform yet; run `rolecall --browser`")
