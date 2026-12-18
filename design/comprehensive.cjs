@@ -1,8 +1,8 @@
-const {chromium}=require(process.env.PLAYWRIGHT_PATH||'/usr/lib/node_modules/@playwright/cli/node_modules/playwright')
+const engine=require('./engine.cjs')
 const assert=require('node:assert/strict')
 const url=require('node:url').pathToFileURL(__dirname+'/approved/index.html').href
 ;(async()=>{
- const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+ const b=await engine.launch()
  try{
  const p=await b.newPage({offline:true})
  p.setDefaultTimeout(2500)
@@ -13,7 +13,7 @@ const url=require('node:url').pathToFileURL(__dirname+'/approved/index.html').hr
  const save=()=>p.click('dialog .primary')
  const shot=async n=>{
   assert.deepEqual(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('article,.workspace,.split,.desk,dialog[open]')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth-el.clientWidth])),[],n)
-  await p.screenshot({path:__dirname+'/approved/screenshots/'+p.viewportSize().width+'-'+n+'.png'})
+  await p.screenshot({path:engine.shots+'/'+p.viewportSize().width+'-'+n+'.png'})
  }
  for(const [width,height] of [[1280,800],[1440,900]]){
   await p.setViewportSize({width,height})

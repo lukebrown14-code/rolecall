@@ -43,13 +43,25 @@ The owner controls Status. Follow-up due is a time-based reminder. Use the actua
 
 ## Verification record
 
-Run from the repository root with Node, an existing Playwright installation and Chromium. The scripts use this workstation’s existing paths. Set PLAYWRIGHT_PATH to the Playwright package directory and CHROMIUM_PATH to the executable elsewhere. They regenerate reference screenshots only.
+Run from the repository root with Node, an existing Playwright installation and Chromium (or WebKit, below). The scripts use this workstation’s existing paths. Set PLAYWRIGHT_PATH to the Playwright package directory and CHROMIUM_PATH to the executable elsewhere. They regenerate reference screenshots only.
 
 - [Workflow checks](check.cjs) — `node design/check.cjs` at 1440 × 900 and 1280 × 800. Covers navigation, stationary Search, one-step Undo, focus and drafts, dates, Track, attachments, filename collisions, Markdown safety samples, history and Stats.
 - [Presentation checks](verify.cjs) — `node design/verify.cjs` at both sizes plus 1024 × 768. Checks major container overflow, long text, empty and error states, initial keyboard focus, More traversal, dialog dismissal, both component themes and larger text. Samples under reduced motion check transition durations in the showcase.
 - Measured direct colour pairs from computed browser values. Light / dark ratios were 16.22 / 14.39 for body on paper, 5.49 / 8.81 for muted on queue, 7.62 / 8.09 for action against paper and 6.80 / 8.34 for errors on paper. Selection ink on yellow was 13.15 in both. Lowest of sixteen tested combinations was 5.49.
 - Visual inspection retained C1’s proportions and hierarchy. The edit form initially placed the error below the fields and clipped the commit button at compact height. Aligning field pairs, shortening form spacing and linking the error to its date fixed the tested case. Narrow layouts and extreme names still require vertical scrolling.
-- These are local Chromium checks. No screen reader, alternate rendering engine, native host, 200% zoom, full accessibility certification or independent audit was performed. System fonts, native widgets and platform scaling can change the fit.
+- **Engine.** Every script reads `ROLECALL_BROWSER` (`chromium`, the default, or `webkit`) through [engine.cjs](engine.cjs). `PLAYWRIGHT_PATH` and `CHROMIUM_PATH` still apply. WebKit uses Playwright's own build (`npx playwright install webkit`) and writes screenshots to a temp folder, so the committed Chromium captures are never replaced. The native app renders with WebKit on Linux and macOS, so run `ROLECALL_BROWSER=webkit node design/check.cjs` (and the others) before a release.
+- [Running-app check](app.cjs) loads Today, Leads, Drafts, Pipeline, Search all, a record, Stats, Profile and Settings of the real app, in light and dark at 1280 × 800. It fails on console errors, page errors, failed requests, HTTP 400+ responses and sideways page scroll, and saves screenshots to a temp folder (`ROLECALL_SHOTS` overrides it). Run it against a copy of the Test Workspace, because the app can write:
+
+  ```
+  cp -r fixtures/workspace /tmp/rc-ws
+  go run ./cmd/rolecall --browser --no-open --dir /tmp/rc-ws   # prints the sign-in URL
+  ROLECALL_APP_URL='<that URL>' node design/app.cjs                          # Chromium
+  ROLECALL_APP_URL='<that URL>' ROLECALL_BROWSER=webkit node design/app.cjs  # WebKit
+  ```
+
+  It checks the rendering the browser mode serves, not the native window chrome.
+- **WebKit availability.** Playwright's WebKit runs on Ubuntu 24.04 and macOS. It does not launch on Arch Linux ARM (checked on aarch64): its MiniBrowser needs `libicu*.so.74` and `libxml2.so.2`, and Arch ships ICU 78 and `libxml2.so.16`. No WebKit run has been recorded yet, so there is no list of Chromium/WebKit differences. Record each one here, or fix it, after the first run on Ubuntu or macOS. No CI job runs it.
+- These are local Chromium checks by default. No screen reader, alternate rendering engine, native host, 200% zoom, full accessibility certification or independent audit was performed. System fonts, native widgets and platform scaling can change the fit.
 
 ## Decisions before release
 
