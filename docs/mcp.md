@@ -289,6 +289,17 @@ server keeps no ranking of its own beyond Fit.
 
 ### Write
 
+In a SQLite Profile Workspace, `capture_evidence` appends one professional fact.
+Supply `text`, `source`, `basis` and optionally an existing `application` ID.
+Use `explicit` for the Owner’s own statement or `confirmed` after asking about
+an inference or contradiction. Never treat generated prose or job requirements
+as facts. The Harness supplies this classification. Rolecall rejects other values.
+
+Only current fact text appears in the optional `evidence` field of
+`rolecall://profile`. It supports Document fact checks and grants no permission
+to fetch links. The Owner edits, removes and restores records in Desktop.
+Keep private advice in Private context and preferences in Settings.
+
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
