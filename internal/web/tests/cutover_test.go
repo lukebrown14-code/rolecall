@@ -248,7 +248,7 @@ func TestProductionWorkspaceCapabilities(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = db.Exec("DROP TABLE application_event_revisions; DROP TABLE application_events; DROP TABLE application_assessments; DROP TABLE paused_tracks; DROP TABLE IF EXISTS interview_answers; DROP TABLE IF EXISTS onboarding; DROP TABLE IF EXISTS resume_sources")
+				_, err = db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; DROP TABLE application_event_revisions; DROP TABLE application_events; DROP TABLE application_assessments; DROP TABLE paused_tracks; DROP TABLE IF EXISTS interview_answers; DROP TABLE IF EXISTS onboarding; DROP TABLE IF EXISTS resume_sources")
 				if err != nil {
 					t.Fatal(err)
 				}
