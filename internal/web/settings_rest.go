@@ -436,6 +436,7 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 				Href: a.path("/settings/track/state") + "?paused=" + strconv.FormatBool(!paused[t])})
 			roleURL := a.path(trackRolePath) + "?name=" + urlQueryEscape(t)
 			actions = append(actions, rowAction{Label: "Add role", Href: roleURL})
+			actions = append(actions, rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + urlQueryEscape(t)})
 			for _, role := range roles {
 				if role.Track == t && len(role.Titles) > 0 {
 					actions = append(actions, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})

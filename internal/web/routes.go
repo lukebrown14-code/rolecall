@@ -159,6 +159,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/track/state", a.setTrackState(settingsT))
 	r.get(trackRolePath, a.trackRoleHandler(settingsT))
 	r.post(trackRolePath, a.saveTrackRole(settingsT))
+	r.get(trackPositioningPath, a.trackPositioningHandler(settingsT))
+	r.post(trackPositioningPath, a.saveTrackPositioning(settingsT))
 	r.get("/settings/track/rename", a.trackRenameHandler(settingsT))
 	r.post("/settings/track/rename", a.renameTrack(settingsT))
 	r.post("/settings/track/adopt", a.adoptTrack(settingsT))
