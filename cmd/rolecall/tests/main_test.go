@@ -56,10 +56,7 @@ func TestCLIDefaultLaunchesDesktop(t *testing.T) {
 	binary := buildRolecall(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	workspace, err := filepath.Abs("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := moveWorkspace(t)
 	cmd := exec.CommandContext(ctx, binary, "--no-open", "--dir", workspace)
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 	out, err := cmd.StdoutPipe()
@@ -347,7 +344,7 @@ func TestCLIInitCreatesPrivateWorkspaceAndLocalGitRepo(t *testing.T) {
 			t.Errorf("init output %q does not mention %q", out, text)
 		}
 	}
-	for _, path := range []string{"workspace.json", "profile/master-profile.md", "profile/phrasing-bank.md", "profile/projects.md", "profile/writing-preferences.md", "cv", "jobs", ".gitignore"} {
+	for _, path := range []string{"rolecall.sqlite", "cv", "jobs", ".gitignore"} {
 		if _, err := os.Stat(filepath.Join(workspace, path)); err != nil {
 			t.Errorf("missing %s: %v", path, err)
 		}
@@ -361,7 +358,7 @@ func TestCLIInitCreatesPrivateWorkspaceAndLocalGitRepo(t *testing.T) {
 			t.Errorf("%s mode = %04o, want 0700", path, got)
 		}
 	}
-	for _, path := range []string{"workspace.json", "profile/master-profile.md", "profile/phrasing-bank.md", "profile/projects.md", "profile/writing-preferences.md"} {
+	for _, path := range []string{"rolecall.sqlite"} {
 		info, err := os.Stat(filepath.Join(workspace, path))
 		if err != nil {
 			t.Fatal(err)
@@ -377,6 +374,7 @@ func TestCLIInitCreatesPrivateWorkspaceAndLocalGitRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("initialized Workspace cannot be opened: %v", err)
 	}
+	defer s.Close()
 	if apps, err := s.Scan(); err != nil || len(apps) != 0 {
 		t.Errorf("scan initialized Workspace = %v, %v; want no Applications", apps, err)
 	}
@@ -385,7 +383,7 @@ func TestCLIInitCreatesPrivateWorkspaceAndLocalGitRepo(t *testing.T) {
 	if err != nil || len(profile.Missing) != 2 {
 		t.Errorf("initialized Profile = %+v, %v; want Name and Email still missing", profile, err)
 	}
-	if settings, err := os.ReadFile(filepath.Join(workspace, "workspace.json")); err != nil || !strings.Contains(string(settings), `"tracks": []`) {
+	if settings, err := s.Tracks(); err != nil || len(settings) != 0 {
 		t.Errorf("workspace settings = %q, %v; want no Tracks", settings, err)
 	}
 	if config, err := os.ReadFile(filepath.Join(home, ".config/rolecall/config.toml")); err != nil || !strings.Contains(string(config), "workspace = \""+workspace+"\"") {

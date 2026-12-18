@@ -348,10 +348,7 @@ func handshake(t *testing.T, cmd *exec.Cmd) {
 
 func TestMCPCommandOverStdio(t *testing.T) {
 	bin := binary(t)
-	workspace, err := filepath.Abs(fixtures)
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := commandWorkspace(t)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 

@@ -371,6 +371,7 @@ func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Close()
 	p, err := s.Profile()
 	if err != nil {
 		t.Fatal(err)
@@ -387,7 +388,8 @@ func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {
 	if err := s.SetContact(map[string]string{"Name": "Alex Quinn", "Email": "alex@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(root, "profile", "master-profile.md"))
+	doc, err := s.ReadMasterProfile()
+	b := doc.Bytes()
 	if err != nil {
 		t.Fatal(err)
 	}

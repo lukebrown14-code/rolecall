@@ -45,6 +45,7 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = workspace.Close() }()
 	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
 	// follow a change in Settings at once; the value read here is only the first one.
 	server, err := web.Listen(workspace,

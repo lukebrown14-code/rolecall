@@ -149,6 +149,8 @@ func show(f *followUp) string {
 func TestMCPCommandReadsFollowUpDaysFromConfig(t *testing.T) {
 	bin := binary(t)
 	root := followUpWorkspace(t)
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	putApplication(t, root, "broken", "", "Lead")
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cmd := command(ctx, t, bin, "follow_up_days = 30\n", "--dir", root)

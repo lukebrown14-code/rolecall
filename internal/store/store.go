@@ -12,6 +12,8 @@ import (
 )
 
 type Application struct {
+	// Revision is the opaque version read with the record.
+	Revision                              string `json:"-"`
 	Folder, Title, Company, Track, Status string
 	Documents                             string
 	PDFs                                  []string
@@ -142,14 +144,37 @@ type Store struct {
 	// expect, when set by Expect, is the workspace.json revision a screen read: a
 	// workspace.json write is refused when the file no longer holds it.
 	expect *Revision
-	// settingsDB is set only for an explicitly opened migration copy.
+	// Production shares one database for settings and Applications.
 	settingsDB *sql.DB
+	legacy     bool // a folder opened before cutover
 }
 
+// Open inspects a Workspace without migrating it. Production writers use OpenWorkspace.
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }
 
 // OpenWithFileSystem opens a Workspace with an atomic publication filesystem.
 func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
+	s, err := openFolder(root, files)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
+		if _, err = os.Lstat(filepath.Join(s.root, originalDir)); errors.Is(err, os.ErrNotExist) {
+			s.legacy = true
+			return s, nil
+		}
+		return nil, errors.New("missing rolecall.sqlite. Open the Workspace in Rolecall to finish migration or restore a complete copy")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = s.openDatabase(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func openFolder(root string, files FileSystem) (*Store, error) {
 	// Cleaned, so the root is a prefix of every path joined under it: "./ws" joins as "ws/…".
 	root = filepath.Clean(root)
 	info, err := os.Stat(root)
@@ -274,7 +299,9 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 	if err != nil {
 		return Application{}, err
 	}
-	return readApplication(folder, b), nil
+	a := readApplication(folder, b)
+	a.Revision = string(revisionOf(b))
+	return a, nil
 }
 
 func (s *Store) Rescan(dir string) (*Application, error) {

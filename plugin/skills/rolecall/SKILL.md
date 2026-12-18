@@ -1,6 +1,6 @@
 ---
 name: rolecall
-description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
+description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save or correct facts and reusable answers from a conversation, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
 ---
 
 # Rolecall
@@ -21,6 +21,8 @@ Ask a focused question if the intended action or Application is ambiguous.
 |---|---|
 | “Bring over the jobs from my old tracker spreadsheet.” | [Import Applications](references/import-applications.md) |
 | “Help me build my Profile from my CV.” | [Draft a Profile](references/create-profile.md) |
+| “Resume my Profile interview.” | [Continue a Profile](references/create-profile.md) |
+| “Remember that I led 12 projects” or “Correct my saved notice period.” | [Capture from a conversation](references/capture-conversation.md) |
 | “Save this job ad so I can look at it later.” | [Capture a job](references/capture-job.md) |
 | “Find platform engineering jobs around Melbourne.” | [Find jobs](references/find-jobs.md) |
 | “Show me the Leads I’ve already saved” or “Which applications should I chase this week?” | [Look up Applications](references/lookup.md) |

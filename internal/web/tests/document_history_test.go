@@ -201,7 +201,7 @@ func TestManagedDesktopMCP(t *testing.T) {
 
 func TestManagedEditorSaves(t *testing.T) {
 	s, folder := managedWorkspace(t)
-	events := startLiveStore(t, s).stream()
+	events := startLiveWithStore(t, s).stream()
 	events.next("refresh")
 	for _, text := range []string{"editor one", "editor two"} {
 		put(t, filepath.Join(folder, "gaps.md"), text)

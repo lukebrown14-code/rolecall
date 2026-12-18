@@ -78,6 +78,14 @@ func (s *Store) Exclusively(ctx context.Context, change func(*Store) error) erro
 		return err
 	}
 	defer release()
+	if s.legacy {
+		// A Workspace may have switched while this handle waited for the lock.
+		for _, name := range []string{originalDir, databaseName} {
+			if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
+				return errors.New("Workspace storage changed. Reopen it before writing")
+			}
+		}
+	}
 	held := *s
 	held.locked = true
 	return change(&held)

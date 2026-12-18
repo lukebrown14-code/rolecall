@@ -55,7 +55,7 @@ func lockBench(t *testing.T) (s *Store, folder string) {
 // hold takes the Workspace lock as another program would, until the test ends or release is called.
 func hold(t *testing.T, root string) (release func()) {
 	t.Helper()
-	other, err := Open(root)
+	other, err := openFolder(root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +145,9 @@ var writers = map[string]func(s *Store, folder string) error{
 	"Attach":         attachOne,
 	"RemoveAttached": removeOne,
 	"SetContact":     func(s *Store, _ string) error { return s.SetContact(map[string]string{"name": "Alex Quinn"}) },
+	"UpdateOnboarding": func(s *Store, _ string) error {
+		return s.UpdateOnboarding(OnboardingChange{Action: "import", Name: "resume.txt", Original: []byte("Built bridges")}, "Owner")
+	},
 	"SetProfileSection": func(s *Store, _ string) error {
 		p, err := s.ReadMasterProfile()
 		if err != nil {
@@ -306,6 +309,17 @@ func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
 			prepare(t, name, folder)
+			if name == "UpdateOnboarding" {
+				if err := MigrateSettingsSQLite(s.root); err != nil {
+					t.Fatal(err)
+				}
+				migrated, closeDB, err := OpenSettingsSQLite(s.root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeDB()
+				s = migrated
+			}
 			checkWriterLock(t, s, folder, write)
 		})
 	}

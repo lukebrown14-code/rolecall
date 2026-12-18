@@ -398,6 +398,7 @@ func TestAProfileResourceRefusesALinkOutside(t *testing.T) {
 func TestASignalStopsWorkAndLeavesNoTempFiles(t *testing.T) {
 	bin := binary(t)
 	_, root, _ := buildSession(t)
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
 	typst := holdTypst(t)
 	for _, signal := range []os.Signal{syscall.SIGTERM, os.Interrupt} {
 		t.Run(signal.String(), func(t *testing.T) {

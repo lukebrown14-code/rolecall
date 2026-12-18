@@ -50,9 +50,6 @@ const (
 	personWasEmail = "person_was_email"
 	personWasURL   = "person_was_url"
 
-	// metaName is the file the dialog edits, named when it cannot be read.
-	metaName = "meta.yml"
-
 	// editAdMax is the longest ad the dialog edits: a form is sent URL-encoded, and every
 	// POST is limited (security.go).
 	editAdMax = 200 << 10
@@ -167,20 +164,9 @@ func (a *app) editTarget(id string) (now store.Application, broken *errorState, 
 	return *read, nil, ""
 }
 
-// metaRevision names meta.yml as it is now, "" when it cannot be read.
-func (a *app) metaRevision(folder string) string {
-	text, err := a.workspace.ReadText(folder, metaName)
-	if err != nil {
-		return ""
-	}
-	return core.Revision(string(text))
-}
-
 // editDialog is GET /edit?app=, with focus= the field to start on. It writes nothing.
 func (a *app) editDialog(w http.ResponseWriter, r *http.Request, t *template.Template) {
 	id := r.URL.Query().Get(paramApp)
-	// The revision is read before the values, so a write between the two is asked about.
-	rev := a.metaRevision(a.folderOf(id))
 	now, broken, problem := a.editTarget(id)
 	switch {
 	case broken != nil:
@@ -189,7 +175,7 @@ func (a *app) editDialog(w http.ResponseWriter, r *http.Request, t *template.Tem
 	case problem != "":
 		draw(w, t, "feedback", feedback{Message: problem})
 	default:
-		draw(w, t, "edit-dialog", a.editViewOf(now, editState{rev: rev, status: now.Status, focus: r.URL.Query().Get(paramFocus)}))
+		draw(w, t, "edit-dialog", a.editViewOf(now, editState{rev: now.Revision, status: now.Status, focus: r.URL.Query().Get(paramFocus)}))
 	}
 }
 
@@ -517,7 +503,6 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 	form core.EditForm, state editState, before *viewed) editSave {
 	q := r.URL.Query()
 	id := q.Get(paramApp)
-	rev := a.metaRevision(a.folderOf(id))
 	now, broken, problem := a.editTarget(id)
 	switch {
 	case broken != nil:
@@ -537,12 +522,12 @@ func (a *app) saveEditIn(tx *store.Store, w http.ResponseWriter, r *http.Request
 		return editSave{respond: func() { draw(w, t, "edit-dialog", a.editViewOf(now, state)) }}
 	case plan.Empty():
 		return editSave{respond: func() { a.answerChange(w, t, before, feedback{Message: company + " · Nothing changed"}) }}
-	case rev != state.rev && rev != q.Get(paramAnyway):
+	case now.Revision != state.rev && now.Revision != q.Get(paramAnyway):
 		changes := a.editChanges(now, form, state.status, ad)
 		return editSave{respond: func() {
 			v := a.editViewOf(now, state)
 			v.Draft = true
-			v.Conflict = &editConflict{Changes: changes, Anyway: a.dialogHref(editPath, id, paramAnyway, rev)}
+			v.Conflict = &editConflict{Changes: changes, Anyway: a.dialogHref(editPath, id, paramAnyway, now.Revision)}
 			draw(w, t, "edit-dialog", v)
 		}}
 	}

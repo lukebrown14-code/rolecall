@@ -59,7 +59,8 @@
   }
 
   function onRefresh() {
-    triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps], [data-rolecall-handoff]"));
+    // Leave inline Profile editors alone until the Owner closes or saves them.
+    triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps], [data-rolecall-handoff], [data-rolecall-profile]:not(:has(.profile-history details[open]))"));
   }
 
   function followVisibility() {

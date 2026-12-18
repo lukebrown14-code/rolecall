@@ -42,10 +42,10 @@ func startLive(t *testing.T) *live {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return startLiveStore(t, workspace)
+	return startLiveWithStore(t, workspace)
 }
 
-func startLiveStore(t *testing.T, workspace *store.Store) *live {
+func startLiveWithStore(t *testing.T, workspace *store.Store) *live {
 	t.Helper()
 	root := workspace.Root()
 	// Short windows keep the tests quick; production uses the defaults.

@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: 0016
 supersedes: 0002 (Status storage in the disposable preview only)
 ---
 # Preview one Lead in SQLite

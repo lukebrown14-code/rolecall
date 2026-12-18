@@ -20,7 +20,7 @@ CREATE TABLE profile_sections (
 ) STRICT;`
 
 func importProfile(tx *sql.Tx, s *Store) error {
-	if _, err := tx.Exec(profileSchema + historySchema); err != nil {
+	if _, err := tx.Exec(profileSchema + historySchema + onboardingSchema); err != nil {
 		return err
 	}
 	for _, name := range append(EditableProfileFiles(), masterProfileName, formAnswersFile) {

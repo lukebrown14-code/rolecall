@@ -53,10 +53,11 @@ func moveCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	s, err := openWorkspace(home, *dir)
+	s, _, err := openWorkspaceConfig(home, *dir)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = s.Close() }()
 	folder, err := resolveFolder(s.Root(), flags.Arg(0))
 	if err != nil {
 		return err
@@ -73,15 +74,13 @@ func canonicalStatus(name string) (string, bool) {
 	return store.Statuses[i], true
 }
 
-// openWorkspace opens the Workspace --dir or config.toml names, with the same messages as
-// the app.
-func openWorkspace(home, dir string) (*store.Store, error) {
-	s, _, err := openWorkspaceConfig(home, dir)
-	return s, err
+// openWorkspaceConfig is shared by Desktop, MCP and move. Read-only
+// commands use store.Open to avoid migrating a legacy Workspace on inspection.
+func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
+	return loadWorkspace(home, dir, store.OpenWorkspace)
 }
 
-// openWorkspaceConfig is openWorkspace, also returning the settings it read.
-func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
+func loadWorkspace(home, dir string, open func(string) (*store.Store, error)) (*store.Store, config.Config, error) {
 	c, err := config.Load(home, dir)
 	var configErr *config.FileError
 	switch {
@@ -94,8 +93,9 @@ func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) 
 	case err != nil:
 		return nil, c, err
 	}
-	s, err := store.Open(c.Workspace)
-	if errors.Is(err, os.ErrNotExist) {
+	s, err := open(c.Workspace)
+	var path *os.PathError
+	if errors.As(err, &path) && path.Path == filepath.Clean(c.Workspace) && errors.Is(err, os.ErrNotExist) {
 		source := "workspace in " + config.Path(home)
 		if dir != "" {
 			source = "--dir PATH"

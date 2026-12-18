@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // init asks nothing: it reads no input at all, so it can never hang on a pipe or
@@ -22,7 +23,7 @@ func TestInitAsksNothingAndDefaultsToRolecallHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd, _ := os.Getwd()
-	if _, err := os.Stat(filepath.Join(cwd, "rolecall", "workspace.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(cwd, "rolecall", "rolecall.sqlite")); err != nil {
 		t.Fatalf("no Workspace in ./rolecall: %v", err)
 	}
 	if !strings.Contains(out.String(), "Run `rolecall serve`") {
@@ -158,7 +159,7 @@ func TestInitElsewhereKeepsTheConfiguredWorkspace(t *testing.T) {
 	if err := initCommand([]string{second}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(second, "workspace.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(second, "rolecall.sqlite")); err != nil {
 		t.Fatalf("second Workspace not created: %v", err)
 	}
 	if cfg := configText(t, home); !strings.Contains(cfg, first) || strings.Contains(cfg, second) {
@@ -237,7 +238,18 @@ func TestInitWritesProfileSkeleton(t *testing.T) {
 	if err := initWorkspaceFiles(root); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(root, "profile", "master-profile.md"))
+	for _, name := range []string{"workspace.json", "profile/master-profile.md"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Fatalf("new Workspace has legacy %s: %v", name, err)
+		}
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	doc, err := s.ReadMasterProfile()
+	b := doc.Bytes()
 	if err != nil {
 		t.Fatal(err)
 	}

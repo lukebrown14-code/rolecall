@@ -93,3 +93,36 @@ func TestBuildWithWritersGivesTheLockBackOnAFailure(t *testing.T) {
 		t.Errorf("the lock was taken %d times and given back %d", lock.taken, lock.given)
 	}
 }
+
+func TestBuildRejectsSQLiteSettingsChangeBeforePublish(t *testing.T) {
+	w := newWorkspace(t)
+	w.write("workspace.json", `{"tracks":["SWE"]}`)
+	w.doc("meta.yml", "title: Developer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n")
+	open := func() *store.Store {
+		s, err := store.OpenWorkspace(w.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return s
+	}
+	w.builder.Store = open()
+	other := open()
+	w.builder.Writers = &turns{beforePublish: func() {
+		if err := other.AddTrack("Design"); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	result, err := w.builder.Application(t.Context(), w.folder, build.Options{})
+	var failure *build.Failure
+	if !errors.As(err, &failure) || failure.Kind != build.Changed || !strings.Contains(failure.Message, "workspace.json changed") {
+		t.Fatalf("expected changed settings, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(w.folder, "out")); len(result.PDFs) != 0 || !os.IsNotExist(err) {
+		t.Fatalf("published %v, out/: %v", result.PDFs, err)
+	}
+}

@@ -55,6 +55,10 @@ func TestScanFixture(t *testing.T) {
 		}
 		got[i].Malformed = nil
 		got[i].Folder = ""
+		if got[i].Revision == "" {
+			t.Fatalf("missing revision for %s", got[i].Title)
+		}
+		got[i].Revision = "" // Opaque revisions are excluded from JSON.
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)

@@ -1,6 +1,10 @@
 # MCP server contract
 
-The [SQLite preview](adr/0015-sqlite-lead-preview.md) exercises the existing `get_application` and `move_application` tools with a disposable Store. Tool versions and normal startup are unchanged.
+Desktop and headless MCP open the same [SQLite Workspace](adr/0016-sqlite-workspace.md).
+Legacy file names below identify fields and validation rules. Read structured
+records through tools. Pass the opaque `revision` from `get_application` as
+`expected_revision` on edits that accept it, including `update_application`
+and `move_application`. After a refusal, read again and reconcile the edit.
 
 Status: accepted (ADR-0011, changed in part by ADR-0013). This is the contract of `rolecall mcp`.
 Tool names, inputs and outputs are versioned with the app. Once a release ships the server, a

@@ -107,7 +107,7 @@ func (s *Store) readFolder(a *Application) error {
 	var resumePDF, letterPDF string
 	resume, letter := false, false
 	for _, e := range entries {
-		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != ".pdf" {
+		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != pdfExt {
 			continue
 		}
 		info, err := e.Info()

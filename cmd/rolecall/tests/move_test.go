@@ -7,13 +7,31 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // moveWorkspace is a scratch copy of the fixture Workspace, so a move writes nothing real.
 func moveWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := filepath.Join(t.TempDir(), "ws")
-	if err := os.CopyFS(ws, os.DirFS(filepath.Join("..", "..", "..", "fixtures", "workspace"))); err != nil {
+	if err := os.CopyFS(ws, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	// Use complete records. The general scanner fixture deliberately contains
+	// broken records, unrecognised keys and folders without an Application.
+	for _, name := range []string{"orbit", "docs-partial"} {
+		rel := filepath.Join("jobs", "SWE", name)
+		if err := os.CopyFS(filepath.Join(ws, rel), os.DirFS(filepath.Join("../../../fixtures/workspace", rel))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta := filepath.Join(ws, "jobs/SWE/docs-partial/meta.yml")
+	text := strings.Replace(readFile(t, meta), "legacy_key: \"kept\" # unknown\n", "", 1)
+	if err := os.WriteFile(meta, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "jobs/SWE/fern/jd.md"), []byte("Ad"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return ws
@@ -53,13 +71,23 @@ func buildPDFs(t *testing.T, folder string) {
 func TestCLIMoveToAppliedAppendsStatusAndSavesSent(t *testing.T) {
 	ws := moveWorkspace(t)
 	folder := filepath.Join(ws, "jobs", "SWE", "fern")
+	before := readFile(t, filepath.Join(folder, "meta.yml"))
 	buildPDFs(t, folder)
 	out, err := runMove(t, ws, "jobs/SWE/fern", "applied")
 	if err != nil || out != "Applied: jobs/SWE/fern (sent/ saved)\n" {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
-	if !strings.Contains(readFile(t, filepath.Join(folder, "meta.yml")), "{status: Applied, at: ") {
-		t.Error("meta.yml has no Applied entry")
+	s, err := store.Open(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	a, err := s.Rescan(folder)
+	if err != nil || a == nil || a.Status != "Applied" || len(a.StatusLog) != 2 {
+		t.Fatalf("reopened Application: %+v %v", a, err)
+	}
+	if readFile(t, filepath.Join(folder, "meta.yml")) != before {
+		t.Error("move overwrote original metadata")
 	}
 	for _, path := range []string{"jd.md", "out/Owner Resume Role.pdf"} {
 		if _, err := os.Stat(filepath.Join(folder, "sent", path)); err != nil {
