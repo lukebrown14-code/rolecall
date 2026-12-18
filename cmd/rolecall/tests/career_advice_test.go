@@ -24,7 +24,15 @@ func TestCareerAdviceUsesSavedAdAndProfile(t *testing.T) {
 	guide := readAdviceTestFile(t, filepath.Join(skillDir, "references", "career-advice.md"))
 
 	workspace := filepath.Join(t.TempDir(), "ws")
-	if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/workspace")); err != nil {
+	// The full fixture also contains intentionally unsupported legacy metadata.
+	const fixture = "../../../fixtures/workspace"
+	for _, dir := range []string{"profile", "jobs/SWE/lead-contract"} {
+		if err := os.CopyFS(filepath.Join(workspace, dir), os.DirFS(filepath.Join(fixture, dir))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := readAdviceTestFile(t, filepath.Join(fixture, "workspace.json"))
+	if err := os.WriteFile(filepath.Join(workspace, "workspace.json"), []byte(settings), 0600); err != nil {
 		t.Fatal(err)
 	}
 	const adText = "Build Go command-line tools. Production Kubernetes operation is essential.\n"
