@@ -364,6 +364,14 @@ changes its `track` field.
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
 | `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
 | `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
+| `get_track_positioning` | `name` | Reads emphasis, tone, restrictions and revision for one Track |
+| `save_track_positioning` | `name`, `emphasis`, `tone`, `restrictions`, `revision` | Replaces the three fields at the supplied revision |
+| `apply_track_suggestion` | `approved`, `create_track`, `role`, `positioning` | Saves a new role and its positioning together, optionally creating the Track |
+
+For an approved suggestion, use the `save_target_role` fields in `role` with no
+revision. Supply all three text fields and the current revision in `positioning`.
+Use revision zero for unset positioning. Review the proposal again if a revision
+changes. Existing role edits go through `save_target_role`.
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:

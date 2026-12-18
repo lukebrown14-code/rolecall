@@ -1,6 +1,6 @@
 ---
 name: rolecall
-description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save a job ad, search for roles, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
+description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save a job ad, search for roles, explore career directions, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
 ---
 
 # Rolecall
@@ -22,6 +22,7 @@ or a draft. Ask a focused question if the intended action or Application is ambi
 | “Save this job ad so I can look at it later.” | [Capture a job](references/capture-job.md) |
 | “Find platform engineering jobs around Melbourne.” | [Find jobs](references/find-jobs.md) |
 | “Show me the Leads I’ve already saved” or “Which applications should I chase this week?” | [Look up Applications](references/lookup.md) |
+| “What other roles could I target?” or “Change how I present my Platform experience.” | [Explore Tracks and positioning](references/track-positioning.md) |
 | “How well do I meet the requirements for the Acme role?” | [Assess Fit](references/assess-fit.md) |
 | “Tailor my Resume for Acme and build a PDF.” | [Prepare Documents](references/prepare-documents.md) |
 | “Help me answer these application form questions” or “Record the salary I gave Acme.” | [Draft answers](references/answer-questions.md) |

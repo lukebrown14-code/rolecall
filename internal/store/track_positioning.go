@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -86,4 +87,51 @@ func saveTrackPositioning(tx *sql.Tx, id int64, p TrackPositioning) error {
  ON CONFLICT(track_id) DO UPDATE SET emphasis=excluded.emphasis,tone=excluded.tone,restrictions=excluded.restrictions,revision=excluded.revision`,
 		id, p.Emphasis, p.Tone, p.Restrictions, revision+1)
 	return err
+}
+
+// ApplyTrackSuggestion saves one approved role and its positioning together.
+// Creating a Track is explicit so a renamed or mistyped Track is never recreated.
+func (s *Store) ApplyTrackSuggestion(role TargetRole, p TrackPositioning, createTrack bool) error {
+	if !s.ManagesTrackDiscovery() || role.Revision != "" {
+		return ErrPositioningInvalid
+	}
+	if err := cleanTargetRole(&role); err != nil {
+		return fmt.Errorf("%w: %s", ErrTargetRoleInvalid, err)
+	}
+	if err := cleanPositioning(&p); err != nil {
+		return err
+	}
+	return s.exclusively(func(s *Store) error {
+		tx, err := s.settingsDB.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if createTrack {
+			names, err := settingsTracks(tx)
+			if err != nil {
+				return err
+			}
+			if err := ValidTrackName(role.Track, names); err != nil {
+				return fmt.Errorf("%w: %s", ErrPositioningInvalid, err)
+			}
+			if _, err := tx.Exec("INSERT INTO tracks(name,position) VALUES(?,?)", role.Track, len(names)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("INSERT INTO preferences VALUES('tracks','[]') ON CONFLICT DO NOTHING"); err != nil {
+				return err
+			}
+		}
+		var trackID int64
+		if err := tx.QueryRow("SELECT id FROM tracks WHERE name=?", role.Track).Scan(&trackID); err != nil {
+			return err
+		}
+		if err := saveTargetRole(tx, role); err != nil {
+			return err
+		}
+		if err := saveTrackPositioning(tx, trackID, p); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
