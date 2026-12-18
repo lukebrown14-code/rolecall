@@ -23,6 +23,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
 	tools = append(tools, applicationEventTools(s, w)...)
+	tools = append(tools, interviewPreparationTools(s, w)...)
 	if s.SupportsAssessments() {
 		tools = append(tools, writeTool(w, "set_role_assessment",
 			"Save evidence-based Fit and independently predicted Interest for a role with a saved job ad. Owner Interest and legacy Fit are preserved.",

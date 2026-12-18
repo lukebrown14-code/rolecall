@@ -277,6 +277,15 @@ complete event details. A stale revision returns `refused`. A successful edit ad
 a revision, and the tool returns the saved details. Application Status is managed
 through the existing move tools.
 
+Use `list_interview_preparation` with `id` and `event_id` to read the event's private
+preparation versions, newest first. Use `save_interview_preparation` with the same
+IDs, the current `event_revision` and `preparation` to append a version for an
+upcoming interview or assessment. `preparation.practice` contains a `question`
+and either a sourced `example` with an `evidence` reference or a `gap`. Items
+can include private `rationale`. `questions_for_employer` is optional. Preparation
+has its own history, stays attached after rescheduling and is separate from
+Profile evidence and Documents.
+
 ### Rank
 
 | Tool | Input | Output | Notes |

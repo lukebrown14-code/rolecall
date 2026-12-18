@@ -273,6 +273,7 @@ func (a *app) listRoutes(r router) {
 	t := a.listTemplates()
 	a.detailRoutes(r, t)
 	r.post(applicationEventsPath, a.saveApplicationEvent(t))
+	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))
 	a.moveRoutes(r, t)
 	a.editRoutes(r, t)
 	a.bulkRoutes(r, t)

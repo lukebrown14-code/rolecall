@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) {
@@ -15,6 +16,11 @@ func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) 
 	const id = "SWE/status-interviewing"
 	put(t, inJobs(root, id+"/jd.md"), "Design reliable services and lead incident reviews.")
 	put(t, root+"/profile/master-profile.md", "Built a test harness for a release pipeline.")
+	put(t, inJobs(root, id+"/prep.md"), "Legacy screening preparation.")
+	put(t, inJobs(root, id+"/resume.md"), "Resume before interview preparation.")
+	readFile := func(session *sdk.ClientSession, file string) string {
+		return decode[struct{ Text string }](t, callTool(t, session, "read_application_file", map[string]any{"id": id, "file": file})).Text
+	}
 	if err := store.MigrateApplications(root); err != nil {
 		t.Fatal(err)
 	}
@@ -32,12 +38,12 @@ func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) 
 	roundOne := saveEvent("Screening", "2000-01-01", "Feedback: explain the release verification trade-offs.")
 	roundTwo := saveEvent("Technical round", "2099-12-30", "")
 	profile := readResource(t, session, "rolecall://profile")
-	ad := decode[struct{ Text string }](t, callTool(t, session, "read_application_file", map[string]any{"id": id, "file": "jd"}))
+	ad := readFile(session, "jd")
 	listEvents := func() []store.ApplicationEvent {
 		return decode[struct{ Events []store.ApplicationEvent }](t, callTool(t, session, "list_application_events", map[string]any{"id": id})).Events
 	}
 	events := listEvents()
-	if !strings.Contains(profile, "Built a test harness") || !strings.Contains(ad.Text, "incident reviews") ||
+	if !strings.Contains(profile, "Built a test harness") || !strings.Contains(ad, "incident reviews") ||
 		len(events) != 2 || events[0].Notes != roundOne.Notes {
 		t.Fatalf("missing grounding from Profile, ad or earlier round: %s / %+v / %+v", profile, ad, events)
 	}
@@ -69,6 +75,16 @@ func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) 
 	}
 	if got := listEvents(); !reflect.DeepEqual(got, events) {
 		t.Fatalf("preparation changed event records: %+v", got)
+	}
+	if prior := readFile(session, "prep"); prior != "Legacy screening preparation." {
+		t.Fatalf("legacy sheet changed: %q", prior)
+	}
+	if resume := readFile(session, "resume"); resume != "Resume before interview preparation." {
+		t.Fatalf("private preparation changed Resume: %q", resume)
+	}
+	args["event_id"], args["event_revision"] = roundOne.ID, roundOne.Revision
+	if result := callTool(t, session, "save_interview_preparation", args); !result.IsError {
+		t.Fatal("saved preparation for a past event")
 	}
 	if got := readResource(t, session, "rolecall://profile"); got != profile {
 		t.Fatal("preparation changed the Profile")
