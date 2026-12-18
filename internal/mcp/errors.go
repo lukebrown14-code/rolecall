@@ -65,6 +65,8 @@ func toError(err error) *Error {
 		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrReplacedChanged.Error()}
 	case errors.As(err, &changed):
 		return &Error{Code: Refused, Path: changed.Folder, Reason: "changed since it was read, so nothing was done. Read the Application again and retry"}
+	case errors.Is(err, store.ErrSubmission):
+		return &Error{Code: Refused, Reason: store.ErrSubmission.Error()}
 	case errors.Is(err, store.ErrNoNewSent):
 		return &Error{Code: Refused, Reason: "this move saves no new sent/, so there is nowhere to record application_id. Move without it"}
 	case errors.Is(err, app.ErrNotDismissable):

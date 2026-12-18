@@ -1,0 +1,96 @@
+package mcp_test
+
+import (
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const browserPDF = "%PDF-1.7\nSynthetic resume\n%%EOF"
+
+func browserWorkspace(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "jobs/SWE/fern")
+	if err := os.MkdirAll(filepath.Join(folder, "out"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"Resume.pdf": browserPDF, "Cover Letter.pdf": "%PDF-1.4\nLetter\n%%EOF", "extra.pdf": "private"} {
+		if err := os.WriteFile(filepath.Join(folder, "out", name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, folder
+}
+func TestBrowserSubmission(t *testing.T) {
+	s, folder := browserWorkspace(t)
+	session := connect(t, mcp.Tools(s, defaultDays))
+	args := map[string]any{"id": "SWE/fern", "action": "prepare"}
+	run := func(action string, success bool) map[string]any {
+		t.Helper()
+		args["action"] = action
+		result := callTool(t, session, "browser_submission", args)
+		if result.IsError == success {
+			t.Fatalf("%s: %s", action, errorText(t, result))
+		}
+		if !success {
+			return nil
+		}
+		return result.StructuredContent.(map[string]any)
+	}
+	packet := run("prepare", true)
+	args["attempt"] = packet["attempt"]
+	data, err := os.ReadFile(packet["resume"].(string))
+	if err != nil || string(data) != browserPDF {
+		t.Fatal("wrong upload", err)
+	}
+	run("approve", false)
+	run("cancel", true)
+	args["approved"] = true
+	run("approve", false)
+	delete(args, "attempt")
+	delete(args, "approved")
+	packet = run("prepare", true)
+	args["attempt"] = packet["attempt"]
+	args["approved"] = true
+	run("approve", true)
+	delete(args, "approved")
+	run("approve", false)
+	run("prepare", false)
+	run("cancel", false)
+	run("confirm", false)
+	a, err := s.Rescan(folder)
+	if err != nil || !a.Unsent() || a.HasSent {
+		t.Fatal("unconfirmed submission recorded", err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "out/Resume.pdf"), []byte("new draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args["confirmed"] = true
+	args["receipt"] = "SIM-42"
+	run("confirm", true)
+	run("confirm", false)
+	a, err = s.Rescan(folder)
+	if err != nil || a.Status != store.StatusApplied {
+		t.Fatal("missing Applied", err)
+	}
+	data, err = os.ReadFile(filepath.Join(folder, "sent/out/Resume.pdf"))
+	if err != nil || string(data) != browserPDF {
+		t.Fatal("wrong sent bytes", err)
+	}
+	data, err = os.ReadFile(filepath.Join(folder, "sent/manifest.yml"))
+	if err != nil || !strings.Contains(string(data), "SIM-42") || strings.Contains(string(data), "extra.pdf") {
+		t.Fatal("wrong manifest", err)
+	}
+}
