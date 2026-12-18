@@ -25,7 +25,8 @@ import (
 // cv/out/ through the store and never through a link.
 
 // masterProfilePath is the Profile file the Desktop app may write, under the Workspace.
-const masterProfilePath = "profile/master-profile.md"
+const masterProfileName = "master-profile.md"
+const masterProfilePath = "profile/" + masterProfileName
 
 // ErrProfileChanged reports a master-profile.md that is not the one the form read.
 var ErrProfileChanged = errors.New("profile/master-profile.md changed since it was read")
@@ -56,11 +57,14 @@ func (p ProfileDoc) Revision() string {
 
 // ReadMasterProfile reads profile/master-profile.md, never through a link. A missing file
 // is no Profile and no error; a file or folder that is a link is refused.
-func (s *Store) ReadMasterProfile() (ProfileDoc, error) { return s.readProfileDoc("master-profile.md") }
+func (s *Store) ReadMasterProfile() (ProfileDoc, error) { return s.readProfileDoc(masterProfileName) }
 
 // readProfileDoc reads profile/<name>, never through a link. name is a fixed name the
 // caller has already chosen, never a path.
 func (s *Store) readProfileDoc(name string) (ProfileDoc, error) {
+	if s.settingsDB != nil {
+		return s.storedProfile(name)
+	}
 	dir, err := realDir(s.root, nil, "profile")
 	if errors.Is(err, os.ErrNotExist) {
 		return ProfileDoc{}, nil
@@ -189,6 +193,9 @@ func (s *Store) SetProfileContact(fields map[string]string, was string) (before 
 // overwritten. It is one change under the Workspace lock.
 func (s *Store) StartMasterProfile(contact map[string]string) error {
 	return s.exclusively(func(tx *Store) error {
+		if tx.settingsDB != nil {
+			return tx.replaceProfile(masterProfileName, []byte(ProfileSkeleton(contact)), "")
+		}
 		absent := func(string) error {
 			p, err := tx.ReadMasterProfile()
 			if err != nil {
@@ -222,6 +229,9 @@ func (s *Store) StartMasterProfile(contact map[string]string) error {
 // change under the Workspace lock.
 func (s *Store) PutMasterProfileBack(before []byte, wrote string) error {
 	return s.exclusively(func(tx *Store) error {
+		if tx.settingsDB != nil {
+			return tx.replaceProfile(masterProfileName, before, wrote)
+		}
 		path := filepath.Join(tx.root, masterProfilePath)
 		if err := tx.unlinked(path); err != nil {
 			return err
@@ -233,6 +243,9 @@ func (s *Store) PutMasterProfileBack(before []byte, wrote string) error {
 // writeMasterProfile publishes text as master-profile.md, privately and atomically, and
 // only while the file still holds the revision was. A link in the way is refused.
 func (s *Store) writeMasterProfile(text, was string) error {
+	if s.settingsDB != nil {
+		return s.replaceProfile(masterProfileName, []byte(text), was)
+	}
 	path := filepath.Join(s.root, masterProfilePath)
 	if err := s.unlinked(path); err != nil {
 		return err
@@ -294,8 +307,8 @@ func spanIndex(spans []profileSpan, heading string) int {
 // profileSpan is one `## ` heading and the bytes of its section: bodyStart is just after
 // the heading line and bodyEnd the next heading line, or the end of the file.
 type profileSpan struct {
-	heading            string
-	bodyStart, bodyEnd int
+	heading                   string
+	start, bodyStart, bodyEnd int
 }
 
 // profileSpans finds every `## ` heading of text, in file order, ignoring a `##` inside
@@ -318,7 +331,7 @@ func profileSpans(text string) []profileSpan {
 				if n := len(spans); n > 0 {
 					spans[n-1].bodyEnd = at
 				}
-				spans = append(spans, profileSpan{heading: heading, bodyStart: end})
+				spans = append(spans, profileSpan{heading: heading, start: at, bodyStart: end})
 			}
 		}
 		at = end

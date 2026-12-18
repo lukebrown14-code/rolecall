@@ -56,7 +56,7 @@ func (w workspace) schema() (int, error) {
 
 // Tracks returns configured tracks in display order; absent tracks mean no filter.
 func (s *Store) Tracks() ([]string, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", w.Path, err)
 	}

@@ -37,7 +37,7 @@ func (s *Store) Expect(rev Revision) *Store {
 // WorkspaceRevision reads workspace.json's current revision, for a write made later that
 // must not overwrite a change in between.
 func (s *Store) WorkspaceRevision() (Revision, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return "", err
 	}

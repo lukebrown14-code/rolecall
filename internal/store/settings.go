@@ -57,7 +57,7 @@ func (s *Store) Settings() (WorkspaceSettings, error) {
 // page was drawn (Expect). The settings and the revision come from one read, so a form can
 // never carry a revision that does not match the values it shows.
 func (s *Store) SettingsRevision() (WorkspaceSettings, Revision, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return WorkspaceSettings{}, "", err
 	}

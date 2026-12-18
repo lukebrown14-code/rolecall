@@ -36,7 +36,7 @@ func (s *Store) Drift(folder string, check FactCheck) ([]Drifted, error) {
 	} else if a := s.ScanFolder(folder); a != nil {
 		apps = []Application{*a}
 	}
-	master, err := s.profileText("master-profile.md")
+	master, err := s.profileText(masterProfileName)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) Drift(folder string, check FactCheck) ([]Drifted, error) {
 
 // profileText is one Profile file as written, "" when the Owner has none.
 func (s *Store) profileText(name string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(s.root, "profile", name))
+	b, err := s.profileBytes(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
