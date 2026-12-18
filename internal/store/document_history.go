@@ -1,0 +1,456 @@
+package store
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const documentSchema = `
+CREATE TABLE document_versions (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ application_id INTEGER NOT NULL REFERENCES applications(id),
+ name TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32),
+ actor TEXT NOT NULL, reason TEXT NOT NULL, recorded TEXT NOT NULL,
+ source BLOB, pending INTEGER NOT NULL CHECK(pending IN (0,1))
+) STRICT;
+CREATE INDEX document_history ON document_versions(application_id,name,id);`
+
+type DocumentVersion struct {
+	ID       int64  `json:"id"`
+	Actor    string `json:"actor"`
+	Reason   string `json:"reason"`
+	Recorded string `json:"recorded"`
+	Current  bool   `json:"current"`
+	Digest   string `json:"digest"`
+}
+
+func (s *Store) HasDocumentHistory() bool { return s.applications != nil }
+
+func managedName(name string) bool {
+	switch name {
+	case jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", "answers.md":
+		return true
+	}
+	return path.Dir(name) == outDir && path.Clean(name) == name && !strings.Contains(name, "\\") && path.Ext(name) == pdfExt
+}
+
+type managedDocument struct {
+	s              *Store
+	appID          int64
+	name, file     string
+	before, source []byte
+	latest         int64
+}
+
+func sumDocument(data []byte) []byte {
+	if data == nil {
+		return nil
+	}
+	digest := sha256.Sum256(data)
+	return digest[:]
+}
+
+// Reconcile an interrupted rename under the Workspace lock. Only bytes actually
+// published can promote a pending version. Capture edits made outside Rolecall too.
+func (s *Store) document(folder, name string) (*managedDocument, error) {
+	if !s.HasDocumentHistory() || !managedName(name) {
+		return nil, os.ErrNotExist
+	}
+	row, err := s.applicationRow(folder)
+	if err != nil {
+		return nil, err
+	}
+	return s.observeDocument(folder, name, row.id)
+}
+
+func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocument, error) {
+	var err error
+	d := &managedDocument{s: s, appID: appID, name: name, file: filepath.Join(folder, name)}
+	if err = s.unlinked(d.file); err != nil {
+		return nil, err
+	}
+	if d.before, err = readIfPresent(d.file); err != nil {
+		return nil, err
+	}
+	digest := sumDocument(d.before)
+	for {
+		var last []byte
+		var pending bool
+		err = s.applications.QueryRow("SELECT id,digest,pending FROM document_versions WHERE application_id=? AND name=? ORDER BY id DESC LIMIT 1", appID, name).Scan(&d.latest, &last, &pending)
+		if errors.Is(err, sql.ErrNoRows) {
+			d.latest = 0
+			err = nil
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		same := bytes.Equal(last, digest)
+		if pending {
+			if err = d.finish(d.latest, same); err != nil {
+				return nil, err
+			}
+			if !same {
+				continue
+			}
+		}
+		if same {
+			return d, nil
+		}
+		break
+	}
+	if d.before != nil {
+		d.latest, err = d.record(s.applications, d.before, "Unknown", "Existing file or external edit", false)
+	}
+	return d, err
+}
+
+func (d *managedDocument) finish(id int64, published bool) error {
+	query := "UPDATE document_versions SET pending=0 WHERE id=? AND pending=1"
+	if !published {
+		query = "DELETE FROM document_versions WHERE id=? AND pending=1"
+	}
+	_, err := d.s.applications.Exec(query, id)
+	return err
+}
+
+func (d *managedDocument) snapshot(digest []byte, create bool) (string, error) {
+	var fs FileSystem
+	if create {
+		fs = d.s.fs()
+	}
+	dir, err := realDir(d.s.root, fs, ".versions", fmt.Sprint(d.appID))
+	return filepath.Join(dir, fmt.Sprintf("%x", digest)), err
+}
+
+func (d *managedDocument) record(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, data []byte, actor, reason string, pending bool) (int64, error) {
+	digest := sha256.Sum256(data)
+	file, err := d.snapshot(digest[:], true)
+	if err != nil {
+		return 0, err
+	}
+	existing, err := readRegular(file)
+	if errors.Is(err, os.ErrNotExist) {
+		err = d.s.atomicWrite(file, data, privateFileMode)
+	} else if err == nil && !bytes.Equal(existing, data) {
+		err = errors.New("damaged Document snapshot")
+	}
+	if err != nil {
+		return 0, err
+	}
+	res, err := db.Exec("INSERT INTO document_versions(application_id,name,digest,actor,reason,recorded,pending,source) VALUES(?,?,?,?,?,?,?,?)", d.appID, d.name, digest[:], actor, reason, time.Now().UTC().Format(time.RFC3339Nano), pending, d.source)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (d *managedDocument) publish(data []byte, actor, reason string, mode os.FileMode) error {
+	id, err := d.record(d.s.applications, data, actor, reason, true)
+	if err != nil {
+		return err
+	}
+	err = d.s.replace(d.file, data, mode, func() error {
+		now, err := readIfPresent(d.file)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(sumDocument(now), sumDocument(d.before)) {
+			return ErrReplacedChanged
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return d.finish(id, true)
+}
+
+// DocumentHistory returns the newest version first, scoped to one Application file.
+func (s *Store) DocumentHistory(folder, name string) ([]DocumentVersion, error) {
+	return writing(s, func(s *Store) ([]DocumentVersion, error) {
+		d, err := s.document(folder, name)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := s.applications.Query("SELECT id,actor,reason,recorded,hex(digest) FROM document_versions WHERE application_id=? AND name=? AND pending=0 ORDER BY id DESC", d.appID, name)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = rows.Close() }()
+		var result []DocumentVersion
+		for rows.Next() {
+			var v DocumentVersion
+			if err = rows.Scan(&v.ID, &v.Actor, &v.Reason, &v.Recorded, &v.Digest); err != nil {
+				return nil, err
+			}
+			v.Current = d.before != nil && v.ID == d.latest
+			result = append(result, v)
+		}
+		return result, rows.Err()
+	})
+}
+
+func (d *managedDocument) read(id int64) ([]byte, error) {
+	var digest []byte
+	err := d.s.applications.QueryRow("SELECT digest,source FROM document_versions WHERE application_id=? AND name=? AND id=? AND pending=0", d.appID, d.name, id).Scan(&digest, &d.source)
+	if err != nil {
+		return nil, err
+	}
+	file, err := d.snapshot(digest, false)
+	if err != nil {
+		return nil, err
+	}
+	data, err := readRegular(file)
+	if err == nil && !bytes.Equal(sumDocument(data), digest) {
+		return nil, errors.New("damaged Document snapshot")
+	}
+	return data, err
+}
+
+func (s *Store) ReadDocumentVersion(folder, name string, id int64) ([]byte, error) {
+	return writing(s, func(s *Store) ([]byte, error) {
+		d, err := s.document(folder, name)
+		if err != nil {
+			return nil, err
+		}
+		return d.read(id)
+	})
+}
+
+// RestoreDocument appends a version only if the Owner is still looking at the latest one.
+func (s *Store) RestoreDocument(folder, name string, id, expected int64) error {
+	return s.exclusively(func(s *Store) error {
+		if err := s.applicationRecord(folder); err != nil {
+			return err
+		}
+		d, err := s.document(folder, name)
+		if err != nil {
+			return err
+		}
+		if d.before == nil {
+			d.latest = 0
+		}
+		if d.latest != expected {
+			return ErrReplacedChanged
+		}
+		data, err := d.read(id)
+		if err != nil {
+			return err
+		}
+		if path.Dir(name) == outDir {
+			if _, err = realDir(folder, s.fs(), outDir); err != nil {
+				return err
+			}
+		}
+		mode, err := preserveMode(d.file, privateFileMode)
+		if err != nil {
+			return err
+		}
+		if name == jdFile || name == fitFile {
+			key := keyFit
+			if name == jdFile {
+				key = keyJDCompleteness
+			}
+			if err = s.Patch(folder, map[string]string{key: ""}); err != nil {
+				return err
+			}
+		}
+		return d.publish(data, "Owner", fmt.Sprintf("Restored version %d", id), mode)
+	})
+}
+
+func exportDraft(name string) string {
+	if pdfOf(name, AttachedResume) {
+		return resumeFile
+	}
+	if pdfOf(name, AttachedCoverLetter) {
+		return coverLetterFile
+	}
+	return ""
+}
+
+// A restored PDF has a new file time. Check the actual source even for edits
+// within the filesystem clock's two-second tolerance.
+func (s *Store) checkExports(a *Application, newest ...string) error {
+	for _, pdf := range newest {
+		draft := exportDraft(pdf)
+		if draft == "" {
+			continue
+		}
+		var source []byte
+		var pending bool
+		err := s.applications.QueryRow(`SELECT source,pending FROM document_versions
+ WHERE application_id=(SELECT id FROM applications WHERE folder=?) AND name=? ORDER BY id DESC LIMIT 1`, s.relativePath(a.Folder), outDir+"/"+pdf).Scan(&source, &pending)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		current, err := readIfPresent(filepath.Join(a.Folder, draft))
+		if err != nil {
+			return err
+		}
+		if !pending && bytes.Equal(sumDocument(current), source) {
+			continue
+		}
+		if draft == resumeFile {
+			a.ResumeOutOfDate = true
+		} else {
+			a.CoverLetterOutOfDate = true
+		}
+	}
+	return nil
+}
+
+func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {
+	for _, dir := range []string{previousDir, "", outDir} {
+		base := filepath.Join(folder, dir)
+		if err := s.unlinked(base); err != nil {
+			return err
+		}
+		names, err := regularNames(base)
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			file := filepath.Join(base, name)
+			if dir == outDir {
+				name = path.Join(dir, name)
+			}
+			if !managedName(name) {
+				continue
+			}
+			data, err := readRegular(file)
+			if err != nil {
+				return err
+			}
+			d := managedDocument{s: s, appID: id, name: name}
+			reason := "Imported"
+			if dir == previousDir {
+				reason = "Imported previous copy"
+			}
+			if draft := exportDraft(name); dir == outDir && draft != "" {
+				d.source, err = readIfPresent(filepath.Join(folder, draft))
+				if err != nil {
+					return err
+				}
+				d.source = sumDocument(d.source)
+			}
+			if _, err = d.record(tx, data, "Unknown", reason, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) recoverDocuments() error {
+	rows, err := s.applications.Query(`SELECT a.folder,v.name FROM document_versions v JOIN applications a ON v.application_id=a.id WHERE v.pending=1`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var pending [][2]string
+	for rows.Next() {
+		var item [2]string
+		if err = rows.Scan(&item[0], &item[1]); err != nil {
+			return err
+		}
+		pending = append(pending, item)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, item := range pending {
+		if _, err = s.document(filepath.Join(s.root, item[0]), item[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// VersionCopy gives an external program a separate file. Even a program that
+// saves in place cannot modify the snapshot or the current Document.
+func (s *Store) VersionCopy(folder, name string, id int64) (string, error) {
+	data, err := s.ReadDocumentVersion(folder, name, id)
+	if err != nil {
+		return "", err
+	}
+	base, err := realDir(s.root, s.fs(), ".versions")
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(base, "open-")
+	if err != nil {
+		return "", err
+	}
+	file, err := filepath.Abs(filepath.Join(dir, path.Base(name)))
+	if err != nil {
+		return "", err
+	}
+	return file, s.atomicWrite(file, data, privateFileMode)
+}
+
+// CaptureDocuments records changed drafts and Inputs once per Desktop watcher batch.
+func (s *Store) CaptureDocuments(folder string) error {
+	if !s.HasDocumentHistory() {
+		return nil
+	}
+	return s.exclusively(func(s *Store) error {
+		row, err := s.applicationRow(folder)
+		if err != nil {
+			return err
+		}
+		names, err := regularNames(folder)
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			if managedName(name) {
+				if _, err = s.observeDocument(folder, name, row.id); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// VersionedFiles includes files moved or deleted outside Rolecall.
+func (s *Store) VersionedFiles(folder string) ([]string, error) {
+	if !s.HasDocumentHistory() {
+		return nil, nil
+	}
+	row, err := s.applicationRow(folder)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.applications.Query("SELECT DISTINCT name FROM document_versions WHERE application_id=? AND pending=0 ORDER BY name", row.id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		if managedName(name) {
+			names = append(names, name)
+		}
+	}
+	return names, rows.Err()
+}

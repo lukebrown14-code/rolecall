@@ -216,6 +216,10 @@ func (a *app) pdfLink(id, name string) fileLink {
 }
 
 func (a *app) fileRoutes(r router, t *template.Template) {
+	r.get("/files/history", a.history(t))
+	r.get("/files/version", a.versionDownload)
+	r.post("/files/restore", a.versionAction(t))
+	r.post("/files/open-version", a.versionAction(t))
 	r.get("/files/all", a.allFiles(t))
 	r.get("/files/read", a.readFile(t))
 	r.get("/files/download", a.download)
@@ -476,8 +480,8 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 }
 
 type fileRow struct {
-	Label, State string
-	File         fileLink
+	Label, State, History string
+	File                  fileLink
 }
 
 type allFilesView struct {
@@ -495,15 +499,21 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		}
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
+		history := func(name string) string {
+			if !a.workspace.HasDocumentHistory() {
+				return ""
+			}
+			return a.dialogHref("/files/history", id, "name", name)
+		}
 		markdown := func(label, name, state, missing string) fileRow {
 			// A file that is not written yet still opens in the Editor: writing it is the
 			// normal next step, as the TUI's o does.
 			open := a.openHref(id, editKindPage, name, "", 0)
 			text, problem := a.readingText(r.Folder, name)
 			if problem == "" && strings.TrimSpace(string(text)) == "" {
-				return fileRow{Label: label, State: missing, File: fileLink{Open: open}}
+				return fileRow{Label: label, History: history(name), State: missing, File: fileLink{Open: open}}
 			}
-			return fileRow{Label: label, State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name), Open: open}}
+			return fileRow{Label: label, History: history(name), State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name), Open: open}}
 		}
 		for _, name := range []string{fileJD, fileFit, fileGaps} {
 			v.Inputs = append(v.Inputs, markdown(name, name, "Ready", "Missing"))
@@ -520,11 +530,26 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 			}
 		}
 		for _, pdf := range r.PDFs {
-			v.PDFs = append(v.PDFs, fileRow{Label: pdf, File: a.pdfLink(id, pdf)})
+			v.PDFs = append(v.PDFs, fileRow{Label: pdf, History: history("out/" + pdf), File: a.pdfLink(id, pdf)})
 		}
 		if sent := a.sentCopy(r); sent != nil {
 			for _, f := range sent.Files {
 				v.Old = append(v.Old, fileRow{Label: strings.TrimPrefix(f.Path, "sent/"), File: a.sentLink(id, f)})
+			}
+		}
+		names, err := a.workspace.VersionedFiles(r.Folder)
+		if err != nil {
+			http.Error(w, cannotDraw, http.StatusInternalServerError)
+			return
+		}
+		for _, name := range names {
+			switch name {
+			case "prep.md", "follow-up.md", "answers.md":
+				v.Documents = append(v.Documents, markdown(name, name, "Written", "Missing"))
+			default:
+				if pdf, ok := strings.CutPrefix(name, "out/"); ok && !slices.Contains(r.PDFs, pdf) {
+					v.PDFs = append(v.PDFs, fileRow{Label: pdf, State: "Missing", History: history(name)})
+				}
 			}
 		}
 		draw(w, t, "record-inventory", v)

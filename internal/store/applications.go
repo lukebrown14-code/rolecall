@@ -42,7 +42,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema
+` + applicationHistorySchema + documentSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -194,6 +194,10 @@ func OpenApplications(root string) (*Store, func() error, error) {
  JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
  LEFT JOIN application_contacts c ON c.application_id=a.id
  LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if err = s.exclusively((*Store).recoverDocuments); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
@@ -397,6 +401,9 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	}
 	if !reflect.DeepEqual(got.app, a) {
 		return errors.New("Application verification failed")
+	}
+	if err = s.importDocuments(tx, folder, id); err != nil {
+		return err
 	}
 	return s.indexSent(tx, folder, id)
 }
