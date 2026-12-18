@@ -104,7 +104,8 @@ type profileFileResource struct {
 }
 
 type profileResource struct {
-	Files []profileFileResource `json:"files"`
+	Evidence string                `json:"evidence,omitempty"`
+	Files    []profileFileResource `json:"files"`
 }
 
 // profileText is rolecall://profile: the Profile files, read-only.
@@ -113,7 +114,11 @@ func profileText(s *store.Store) (string, error) {
 	if err != nil {
 		return "", toError(err)
 	}
-	out := profileResource{Files: []profileFileResource{}}
+	facts, err := s.DocumentEvidence()
+	if err != nil {
+		return "", toError(err)
+	}
+	out := profileResource{Evidence: store.DocumentText(facts), Files: []profileFileResource{}}
 	for _, f := range files {
 		out.Files = append(out.Files, profileFileResource{Path: filepath.ToSlash(f.Path), Text: f.Body})
 	}
