@@ -42,6 +42,38 @@ starting Desktop. Select an Application, open **Harness handoff** in its side ra
 and choose a task. If the adapter is unavailable, the handoff page links back to the
 Application and shows its ID for use with a manually connected Harness.
 
+#### Use the bundled Codex adapter
+
+On macOS or Linux, put Python 3, a signed-in Codex CLI and the matching Rolecall
+binary on Desktop's PATH. Check `codex login status` first. From the repository
+root, install both files together outside the Workspace and launch Desktop from
+the same shell.
+
+```sh
+mkdir -p "$HOME/.local/lib/rolecall"
+install -m 755 scripts/codex-handoff "$HOME/.local/lib/rolecall/"
+install -m 644 scripts/codex-handoff.json "$HOME/.local/lib/rolecall/"
+export ROLECALL_HANDOFF_ADAPTER="$HOME/.local/lib/rolecall/codex-handoff"
+rolecall --dir "/absolute/path/to/your/Workspace"
+```
+
+Each launch uses [Codex exec](https://developers.openai.com/codex/noninteractive/)
+with an ephemeral session, read-only sandbox and shell tool disabled. The adapter
+supplies the `rolecall` MCP server for this run, limited to Application reads and
+either `set_fit` or `write_document`. MCP writes can replace existing drafts.
+Codex still uses your account, model and other configured integrations. Review
+those settings first. Profile and Application content can reach your provider
+and incur charges. The adapter never requests employer submission.
+
+The flags were checked against Codex CLI 0.177.3. The model reports completion
+in its final JSON line. Desktop refreshes from the Workspace after exit. This
+adapter has no interactive session to resume. A request for input, blocked tool,
+sign-in failure, malformed output or early exit leaves the handoff interrupted.
+Check the Application for partial writes and continue manually in your Harness.
+Unset `ROLECALL_HANDOFF_ADAPTER` and restart Desktop to disable it.
+
+#### Other adapters
+
 A compatible adapter implements this launch contract. Existing Harness CLIs need an
 adapter that speaks it. Install the adapter outside the Workspace. It runs as your
 local user and may use your Harness's provider according to that Harness's settings.
