@@ -44,6 +44,13 @@ func (s *Store) Drift(folder string, check FactCheck) ([]Drifted, error) {
 	if err != nil {
 		return nil, err
 	}
+	facts, err := s.DocumentEvidence()
+	if err != nil {
+		return nil, err
+	}
+	if facts != "" {
+		projects += "\n" + facts
+	}
 	var out []Drifted
 	for _, a := range apps {
 		if a.Malformed != nil || !a.Unsent() {

@@ -20,7 +20,7 @@ CREATE TABLE profile_sections (
 ) STRICT;`
 
 func importProfile(tx *sql.Tx, s *Store) error {
-	if _, err := tx.Exec(profileSchema); err != nil {
+	if _, err := tx.Exec(profileSchema + historySchema); err != nil {
 		return err
 	}
 	for _, name := range append(EditableProfileFiles(), masterProfileName, formAnswersFile) {
@@ -41,6 +41,11 @@ func importProfile(tx *sql.Tx, s *Store) error {
 		}
 		if err = insertProfile(tx, name, string(doc.data)); err != nil {
 			return err
+		}
+		if name != formAnswersFile {
+			if err = recordDocument(tx, name, doc.data, "Import"); err != nil {
+				return err
+			}
 		}
 		got, err := sqlProfile(tx, name)
 		if err != nil {
@@ -116,15 +121,36 @@ func (s *Store) replaceProfile(name string, data []byte, was string) error {
 		}
 		return ErrProfileFileChanged
 	}
-	if _, err = tx.Exec("DELETE FROM profile_sections WHERE document=?", name); err != nil {
+	if err = writeDocumentSections(tx, name, data); err != nil {
+		return err
+	}
+	if err = recordDocument(tx, name, data, "Owner"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func recordDocument(tx *sql.Tx, name string, data []byte, actor string) error {
+	if _, err := tx.Exec("INSERT INTO profile_records(kind,document) VALUES('document',?) ON CONFLICT(document) DO NOTHING", name); err != nil {
+		return err
+	}
+	v := ProfileVersion{Source: "profile/" + name, Actor: actor, Text: string(data), Removed: data == nil}
+	if err := tx.QueryRow("SELECT id FROM profile_records WHERE document=?", name).Scan(&v.Record); err != nil {
+		return err
+	}
+	return appendVersion(tx, v)
+}
+
+func writeDocumentSections(tx *sql.Tx, name string, data []byte) error {
+	if _, err := tx.Exec("DELETE FROM profile_sections WHERE document=?", name); err != nil {
 		return err
 	}
 	if data != nil {
-		if err = insertProfile(tx, name, string(data)); err != nil {
+		if err := insertProfile(tx, name, string(data)); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) profileBytes(name string) ([]byte, error) {

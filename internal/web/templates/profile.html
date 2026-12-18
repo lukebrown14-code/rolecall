@@ -17,6 +17,7 @@
 {{- /* profile-directory (*profilePage): the sections, then the other Profile files, then
    the CVs. */}}
 {{define "profile-directory"}}
+{{if .History}}<a class="profile-entry" href="{{path "/profile"}}?view=evidence">Professional evidence</a><a class="profile-entry" href="{{path "/profile"}}?view=private">Private context</a><a class="profile-entry" href="{{path "/profile"}}?view=document">Profile history</a>{{end}}
 {{- range .Sections}}{{template "profile-entry" .}}{{end}}
 {{- with .Files}}<p class="directory-label">Profile files</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
 {{- with .CVs}}<p class="directory-label">CVs</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
@@ -33,6 +34,7 @@
 {{- /* profile-main (*profilePage): the content pane, swapped out of band after a write. */}}
 {{define "profile-main"}}<div id="profile-main"{{if .OOB}} hx-swap-oob="true"{{end}}>
 {{- if .Error}}{{template "error-state" .Error}}
+{{- else if .View}}{{template "profile-history" .}}
 {{- else if .Missing}}{{template "state" .Missing}}
 {{- else}}{{template "profile-chosen" .Chosen}}{{end}}
 </div>{{end}}
@@ -141,3 +143,56 @@
 {{- /* profile-answer (profileAnswer): a POST's success. Every element is out of band, so
    the dialog closes and the part the write changed is shown. */}}
 {{define "profile-answer"}}{{template "profile-main" .Page}}{{template "profile-rail" .Page}}{{template "feedback" .Feedback}}{{end}}
+
+{{define "profile-fields"}}
+<label>Text<textarea name="text" required maxlength="16000">{{with .}}{{.Text}}{{end}}</textarea></label>
+<label>Source<input name="source" required maxlength="1000" value="{{with .}}{{.Source}}{{end}}"></label>
+<label>Related Application (optional)<input name="application" placeholder="Track/folder" value="{{with .}}{{.Application}}{{end}}"></label>
+<label>Reason (optional)<input name="reason" maxlength="1000"></label>
+{{end}}
+
+{{define "profile-version"}}
+<p class="muted">Version {{.ID}} · {{.Actor}} · {{.Created}} · {{.Source}}{{with .Application}} · {{.}}{{end}}{{with .Reason}} · {{.}}{{end}}</p>
+<div class="version-text">{{if .Removed}}Removed{{else}}{{.Text}}{{end}}</div>
+{{end}}
+
+{{define "profile-history"}}
+<section class="profile-history" hx-swap="none">
+{{if eq .View "private"}}<h2>Private context</h2><p>Only visible here. Excluded from Documents and the AI Profile.</p>
+{{else if eq .View "document"}}<h2>Profile history</h2>
+{{else}}<h2>Professional evidence</h2><p>These facts are available for Documents. Keep private advice and preferences separate.</p>{{end}}
+{{if ne .View "document"}}
+<details><summary>Add {{if eq .View "private"}}private context{{else}}evidence{{end}}</summary>
+<form hx-post="{{path "/profile/history"}}">
+<input type="hidden" name="kind" value="{{.View}}">
+{{template "profile-fields" ""}}
+<button class="button-outline" name="action" value="add">Save</button>
+</form></details>{{end}}
+{{range .Records}}
+{{$current := .Current}}
+<article>
+<h3>{{or .Current.Document "Current version"}}</h3>
+{{template "profile-version" .Current}}
+{{if and (ne $.View "document") (not .Current.Removed)}}
+<details><summary>Edit or remove</summary>
+<form hx-post="{{path "/profile/history"}}">
+<input type="hidden" name="kind" value="{{$.View}}">
+<input type="hidden" name="was" value="{{.Current.ID}}">
+{{template "profile-fields" .Current}}
+<button class="button-outline" name="action" value="edit">Save changes</button>
+<button class="button-outline" name="action" value="remove" formnovalidate>Remove</button>
+</form></details>{{end}}
+{{range .Prior}}
+<details><summary>Compare version {{.ID}} · {{.Created}}</summary>
+<div class="version-pair"><div>{{template "profile-version" .}}</div><div>{{template "profile-version" $current}}</div></div>
+{{if not .Removed}}
+<form hx-post="{{path "/profile/history"}}">
+<input type="hidden" name="kind" value="{{$.View}}">
+<input type="hidden" name="was" value="{{$current.ID}}">
+<input type="hidden" name="restore" value="{{.ID}}">
+<button class="button-outline" name="action" value="restore">Restore version {{.ID}} as new</button>
+</form>{{end}}</details>
+{{end}}</article>
+{{else}}<p class="muted">No records yet.</p>{{end}}
+</section>
+{{end}}
