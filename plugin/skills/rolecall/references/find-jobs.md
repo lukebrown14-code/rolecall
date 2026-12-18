@@ -25,8 +25,9 @@ included, and which ads came back `unchecked`. Call `apply_rules` only after tha
 the rules to saved Leads" describes. An `unchecked` ad (a login wall, a 403, a timeout) says
 nothing about the role: never report it as gone.
 
-`run_sweep` defaults to all Workspace tracks. Pass `track` to narrow scope to one configured
-track. It runs for at most five minutes and returns when it is done, so call it once and wait;
+`run_sweep` defaults to active Tracks. Pass `track` to narrow scope to one active Track.
+For manual discovery, also exclude the `paused_tracks` listed in `rolecall://settings`.
+If every Track is paused, skip discovery. It runs for at most five minutes and returns when it is done, so call it once and wait;
 read `rolecall://search/sweep-report` before the next run replaces the latest report.
 If the resource cannot return the report, call `read_sweep_report` with no offset, then
 pass each `next_offset` as `offset` until the response has no `next_offset`. Read across

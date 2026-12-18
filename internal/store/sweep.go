@@ -296,6 +296,15 @@ func (r SearchRules) ApplicantCap(source string) (int, bool) {
 
 // RoleCatalogue reads jobs/roles.json without following Workspace links.
 func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
+	return s.roleCatalogue(false)
+}
+
+// ActiveRoleCatalogue returns the roles available for discovery.
+func (s *Store) ActiveRoleCatalogue() ([]byte, string, error) {
+	return s.roleCatalogue(true)
+}
+
+func (s *Store) roleCatalogue(activeOnly bool) (data []byte, path string, err error) {
 	path = filepath.Join(s.root, "jobs", "roles.json")
 	if s.settingsDB != nil {
 		tx, e := s.settingsDB.Begin()
@@ -303,7 +312,7 @@ func (s *Store) RoleCatalogue() (data []byte, path string, err error) {
 			return nil, path, e
 		}
 		defer func() { _ = tx.Rollback() }()
-		data, err = storedCatalogue(tx)
+		data, err = readStoredCatalogue(tx, activeOnly)
 		return data, path, err
 	}
 	if err := s.unlinked(path); err != nil {

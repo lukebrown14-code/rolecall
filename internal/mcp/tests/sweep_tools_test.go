@@ -621,3 +621,95 @@ func TestSweepToolFailures(t *testing.T) {
 		t.Errorf("a refused Sweep wrote a report: %v", err)
 	}
 }
+
+func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
+	serveRecorded(t, recordings(t), nil)
+	root := sweepWorkspace(t)
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	s, closeDB, err := store.OpenSettingsSQLite(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.SweepTools(s, pluginDir(t))...))
+	callTool(t, session, "set_track_paused", map[string]any{"name": "SWE", "paused": true})
+	narrow := callTool(t, session, "run_sweep", map[string]any{"track": "SWE"})
+	if !narrow.IsError {
+		t.Fatal("an explicitly paused Track could still run")
+	}
+	out := runSweep(t, session, nil)
+	if !slices.Equal(out.Tracks, []string{"Platform"}) || len(out.Candidates) == 0 {
+		t.Fatalf("pause did not leave Platform discovery active: %+v", out)
+	}
+	for _, c := range out.Candidates {
+		if slices.Contains(c.Tracks, "SWE") {
+			t.Fatalf("found paused track: %+v", c)
+		}
+	}
+	callTool(t, session, "set_track_paused", map[string]any{"name": "Platform", "paused": true})
+	out = runSweep(t, session, nil)
+	if len(out.Tracks) != 0 || out.Fetched != 0 || out.Total != 0 {
+		t.Fatalf("all paused fell back to active discovery: %+v", out)
+	}
+	callTool(t, session, "set_track_paused", map[string]any{"name": "SWE", "paused": false})
+	out = runSweep(t, session, nil)
+	if !slices.Equal(out.Tracks, []string{"SWE"}) || len(out.Candidates) == 0 {
+		t.Fatalf("resume did not restore discovery: %+v", out)
+	}
+}
+
+func TestManageTracksThroughMCP(t *testing.T) {
+	root := sweepWorkspace(t)
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	s, closeDB, err := store.OpenSettingsSQLite(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	session := connect(t, mcp.Tools(s, defaultDays))
+	call := func(name string, args any) {
+		t.Helper()
+		if result := callTool(t, session, name, args); result.IsError {
+			t.Fatalf("%s: %s", name, errorText(t, result))
+		}
+	}
+	type tracksOutput struct {
+		Tracks []struct {
+			Name   string
+			Paused bool
+			Roles  []store.TargetRole
+		}
+	}
+	list := func() tracksOutput {
+		t.Helper()
+		return decode[tracksOutput](t, callTool(t, session, "list_tracks", nil))
+	}
+
+	call("create_track", map[string]any{"name": "Data"})
+	call("reorder_tracks", map[string]any{"names": []string{"Data", "Platform", "SWE"}})
+	call("set_track_paused", map[string]any{"name": "Data", "paused": true})
+	call("rename_track", map[string]any{"name": "Data", "new_name": "Research"})
+	role := store.TargetRole{ID: "science", Track: "Research", Category: "Research",
+		Priority: "primary", Evidence: "Studies", Gaps: "None",
+		Titles: []string{"Scientist", "Researcher"}, SearchTerms: []string{"research scientist"}}
+	call("save_target_role", role)
+	rows := list().Tracks
+	if len(rows) != 3 || rows[0].Name != "Research" || !rows[0].Paused || len(rows[0].Roles) != 1 ||
+		rows[1].Name != "Platform" || rows[2].Name != "SWE" {
+		t.Fatalf("unexpected Track list: %+v", rows)
+	}
+	role.Revision = rows[0].Roles[0].Revision
+	role.Titles = []string{"Scientist", "Investigator"}
+	call("save_target_role", role)
+	role.Titles = []string{"Stale alias"}
+	if got := failureOf(t, callTool(t, session, "save_target_role", role)); got.Code != mcp.Refused {
+		t.Fatalf("stale update: %+v", got)
+	}
+	if got := list().Tracks[0].Roles[0].Titles; !slices.Equal(got, []string{"Scientist", "Investigator"}) {
+		t.Fatalf("aliases: %q", got)
+	}
+}

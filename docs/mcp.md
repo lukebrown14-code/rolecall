@@ -181,7 +181,7 @@ parse.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
@@ -307,9 +307,25 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields. Use `list_sources` for the Source registry and per-Source rules |
-| `rolecall://search/roles` | Optional role catalogue as JSON |
+| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://search/roles` | Optional role catalogue as JSON. Includes roles on active Tracks |
 | `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
+
+### Track management
+
+These tools are available in a migrated Workspace. They leave Documents and Status history
+attached to the same Application when a Track is renamed or when `update_application`
+changes its `track` field.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `list_tracks` | — | Ordered Tracks, pause state and editable roles with their revisions |
+| `create_track` | `name` | Appends a Track |
+| `rename_track` | `name`, `new_name` | Renames the same Track |
+| `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
+| `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
+| `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
+
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:

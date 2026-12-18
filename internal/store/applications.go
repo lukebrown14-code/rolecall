@@ -190,14 +190,19 @@ func OpenApplications(root string) (*Store, func() error, error) {
 		return nil, nil, err
 	}
 	s.applications = db
-	if _, err = db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
- JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
- LEFT JOIN application_contacts c ON c.application_id=a.id
- LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`); err != nil {
+	if err = checkApplicationTables(db); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
 	return s, db.Close, nil
+}
+
+func checkApplicationTables(db *sql.DB) error {
+	_, err := db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
+ JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
+ LEFT JOIN application_contacts c ON c.application_id=a.id
+ LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`)
+	return err
 }
 
 type applicationRecordRow struct {

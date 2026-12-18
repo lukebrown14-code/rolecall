@@ -20,7 +20,7 @@ The program the Owner chooses to open an Application's files. Any program that t
 _Avoid_: text editor, IDE
 
 **Track**:
-A kind of role the Owner is pursuing (e.g. SWE, Platform). Every Application belongs to one, and a Sweep searches each one.
+A group of related target roles the Owner is pursuing (e.g. SWE, Platform). Each Application has one editable primary Track. Active Tracks feed discovery. Paused Tracks keep their roles and Applications available in the Workspace.
 _Avoid_: category, stream, career path
 
 ### Front end

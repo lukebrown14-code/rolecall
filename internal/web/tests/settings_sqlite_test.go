@@ -2,9 +2,12 @@ package web_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +30,7 @@ func migratedSettings(t *testing.T, root string) *store.Store {
 	return s
 }
 
-func migratedResource(t *testing.T, s *store.Store, uri string, wants ...string) {
+func migratedResource(t *testing.T, s *store.Store, uri string, wants ...string) string {
 	t.Helper()
 	a, b := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("test", mcp.SweepTools(s, ""))
@@ -52,11 +55,13 @@ func migratedResource(t *testing.T, s *store.Store, uri string, wants ...string)
 	if err != nil {
 		t.Fatal(err)
 	}
+	text := result.Contents[0].Text
 	for _, want := range wants {
-		if !strings.Contains(result.Contents[0].Text, want) {
+		if !strings.Contains(text, want) {
 			t.Errorf("%s missing %q", uri, want)
 		}
 	}
+	return text
 }
 
 func TestMigratedSettings(t *testing.T) {
@@ -260,5 +265,102 @@ func TestSharedTracksAcrossMigrations(t *testing.T) {
 			}
 			checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return migratedStore(t, root) })
 		})
+	}
+}
+
+func TestEditTrackRolesFromDesktop(t *testing.T) {
+	root := restartWorkspace(t)
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	s := migratedSettings(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, d.post("/settings/track/add", url.Values{"name": {"Data"}}), "Added Track Data")
+	says(t, d.get("/settings/track/role?name=Data"), "Search terms")
+	role := url.Values{"name": {"Data"}, "role_id": {"analytics"}, "category": {"Analytics"},
+		"titles": {"Analyst\nInsights Analyst"}, "terms": {"data analyst\ninsights analyst"}, "priority": {"primary"},
+		"evidence": {"Reporting"}, "gaps": {"None"}}
+	says(t, d.post("/settings/track/role", role), "Saved role analytics")
+	role.Set("role_id", "engineering")
+	role.Set("titles", "Data Engineer")
+	role.Set("terms", "data engineer")
+	says(t, d.post("/settings/track/role", role), "Saved role engineering")
+	reader := migratedSettings(t, root)
+	migratedResource(t, reader, "rolecall://search/roles", "Insights Analyst", "data analyst", "Data Engineer")
+	page := d.get("/settings/track/role?name=Data&role_id=engineering")
+	revision := regexp.MustCompile(`name="revision" value="([a-f0-9]+)"`).FindStringSubmatch(page)
+	if revision == nil {
+		t.Fatal("role editor did not include its revision")
+	}
+	role.Set("revision", revision[1])
+	role.Set("titles", "Data Engineer\nData Platform Engineer")
+	says(t, d.post("/settings/track/role", role), "Saved role engineering")
+	role.Set("titles", "Stale alias")
+	says(t, d.post("/settings/track/role", role), "reopen the editor")
+	migratedResource(t, reader, "rolecall://search/roles", "Data Platform Engineer")
+	d.post("/settings/track/state", url.Values{"name": {"Data"}, "paused": {"true"}})
+	if out := migratedResource(t, reader, "rolecall://search/roles", `"roles":[]`); strings.Contains(out, "Data Platform Engineer") {
+		t.Fatal("paused alias is in the discovery resource")
+	}
+	says(t, d.get("/settings?group=Tracking"), "Edit Data Engineer", "Resume search")
+	d.post("/settings/track/state", url.Values{"name": {"Data"}, "paused": {"false"}})
+	migratedResource(t, reader, "rolecall://search/roles", "Data Platform Engineer")
+}
+
+func TestPausedTrackKeepsApplicationHistoryAcrossDesktopAndMCP(t *testing.T) {
+	root := restartWorkspace(t)
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE","Cloud"],"sources":[]}`)
+	const document = "Resume for Fern Systems"
+	put(t, filepath.Join(root, "jobs", restartID, "resume.md"), document)
+	if err := store.MigrateApplications(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	desktop := signedInMover(t, startWithStore(t, migratedSettings(t, root)), root)
+	mcpCall := restartClient(t, migratedSettings(t, root))
+	history := func(wantTrack string) []store.StatusEntry {
+		t.Helper()
+		var got struct {
+			Meta struct{ Track string }
+			Log  []store.StatusEntry `json:"status_log"`
+		}
+		result := mcpCall("get_application", map[string]any{"id": restartID})
+		if err := json.Unmarshal([]byte(result.Content[0].(*sdk.TextContent).Text), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Meta.Track != wantTrack {
+			t.Fatalf("Track is %q, want %q", got.Meta.Track, wantTrack)
+		}
+		return got.Log
+	}
+	mcpCall("move_application", map[string]any{"id": restartID, "status": "Dismissed"})
+	mcpCall("move_application", map[string]any{"id": restartID, "status": "Lead"})
+	before := history("SWE")
+	if len(before) != 3 || before[1].Status != "Dismissed" {
+		t.Fatalf("missing prior history: %+v", before)
+	}
+	says(t, desktop.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"true"}}), "Paused")
+	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Fern Systems", "SWE", "Lead")
+	says(t, desktop.post("/settings/track/rename", url.Values{"old": {"SWE"}, "name": {"Engineering"}, "confirm": {"1"}}), "Engineering", "Paused")
+	if !slices.Equal(before, history("Engineering")) {
+		t.Fatal("rename changed history")
+	}
+	says(t, desktop.edit("fern").set("track", "Cloud").save(), "Saved")
+	if !slices.Equal(before, history("Cloud")) {
+		t.Fatal("Desktop reassignment changed history")
+	}
+	mcpCall("update_application", map[string]any{"id": restartID, "fields": map[string]any{"track": "Engineering"}})
+	if !slices.Equal(before, history("Engineering")) {
+		t.Fatal("MCP reassignment changed history")
+	}
+	says(t, desktop.get("/leads?app=SWE%2Ffern"), "Fern Systems", "Engineering", "Lead")
+	if got := restartFile(t, root, "jobs/"+restartID+"/resume.md"); got != document {
+		t.Fatalf("reassignment changed the Document: %q", got)
+	}
+	if got := restartFile(t, root, restartMeta); !strings.Contains(got, "track: SWE") {
+		t.Fatal("updated legacy metadata after migration")
 	}
 }

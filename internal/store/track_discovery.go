@@ -1,8 +1,11 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 )
 
 // Paused state belongs to a Track ID, so applications and the catalogue keep
@@ -17,11 +20,17 @@ func (s *Store) ManagesTrackDiscovery() bool { return s.settingsDB != nil }
 
 // PausedTracks returns the configured Tracks excluded from discovery.
 func (s *Store) PausedTracks() (map[string]bool, error) {
-	out := map[string]bool{}
 	if !s.ManagesTrackDiscovery() {
-		return out, nil
+		return nil, nil
 	}
-	rows, err := s.settingsDB.Query("SELECT name FROM tracks JOIN paused_tracks ON track_id=id")
+	return pausedTracks(s.settingsDB)
+}
+
+func pausedTracks(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) (map[string]bool, error) {
+	out := map[string]bool{}
+	rows, err := db.Query("SELECT name FROM tracks JOIN paused_tracks ON track_id=id")
 	if err != nil {
 		return nil, err
 	}
@@ -34,6 +43,43 @@ func (s *Store) PausedTracks() (map[string]bool, error) {
 		out[name] = true
 	}
 	return out, rows.Err()
+}
+
+// SweepCatalogue contains the catalogue and its Track state at the same revision.
+type SweepCatalogue struct {
+	Data   []byte
+	Path   string
+	Tracks []string
+	Paused map[string]bool
+}
+
+// ReadSweepCatalogue reads Track names and the catalogue together when migrated.
+// File-backed discovery continues to use the Track names from SweepSettings.
+func (s *Store) ReadSweepCatalogue() (SweepCatalogue, error) {
+	if !s.ManagesTrackDiscovery() {
+		data, path, err := s.RoleCatalogue()
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+		return SweepCatalogue{Data: data, Path: path}, err
+	}
+	out := SweepCatalogue{Path: filepath.Join(s.root, "jobs", "roles.json")}
+	tx, err := s.settingsDB.Begin()
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if out.Tracks, err = settingsTracks(tx); err != nil {
+		return out, err
+	}
+	if out.Paused, err = pausedTracks(tx); err != nil {
+		return out, err
+	}
+	out.Data, err = storedCatalogue(tx)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return out, err
 }
 
 // SetTrackPaused changes discovery without changing an Application or role.

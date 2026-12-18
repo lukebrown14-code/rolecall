@@ -29,6 +29,9 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, rulesTools(s, w)...)
 	// Listings (docs/mcp.md → Search): check_listings.
 	tools = append(tools, listingTools(w)...)
+	if s.ManagesTrackDiscovery() {
+		tools = append(tools, trackTools(w)...)
+	}
 	return tools
 }
 
