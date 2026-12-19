@@ -14,5 +14,18 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 - Spec and roadmap: `docs/spec.md`. File contract: `SCHEMA.md`. Use `fixtures/restart-workspace` for migration tests. The broader `fixtures/workspace` includes invalid records.
 - Run the desktop app: `demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall --dir "$demo"` (add `--browser` for browser preview).
-- Checks: `scripts/check-go.sh` (also CI and the pre-commit hook; enable hooks with `git config core.hooksPath .githooks`).
+- Checks: `scripts/check-go.sh` (also CI and the pre-commit hook; enable hooks with `git config core.hooksPath .githooks`). The full CI list, including the personal-data guard and Python plugin checks, is in `CONTRIBUTING.md`.
 - Review standards: `CODING_STANDARDS.md`.
+
+## Architecture
+
+- One binary, two front ends over one Workspace. `rolecall` serves an HTMX UI (`internal/web`) on localhost inside a native window (`internal/desktop`); `rolecall mcp` is the stdio MCP server an AI client starts (`internal/mcp`). Both read and write through `internal/store` (SQLite plus managed files) and lock the Workspace while writing.
+- `internal/process/process.go` is the only place that launches a process (ADR-0003). `check-go.sh` and forbidigo fail anywhere else.
+- Linux GUI builds need GTK4 and WebKitGTK 6.0 dev libraries. Without them, build or test with `CGO_ENABLED=0 go build -tags nogui ./cmd/rolecall`.
+
+## Tests
+
+- Run one test: `go test ./internal/store/... -run TestName`. CI also runs `go test -race ./...`.
+- Black-box tests live in each package's `tests/` folder; `*_internal_test.go` sits beside the code.
+- A test package that renders, resolves an Editor or launches Rolecall calls `testenv.Main` from `TestMain`. Use `internal/testenv` fakes (such as `FakeBuildTools`) in place of real pandoc or typst.
+- Fixtures and examples must hold only fictional data; `scripts/check-personal-data.py` enforces it.
