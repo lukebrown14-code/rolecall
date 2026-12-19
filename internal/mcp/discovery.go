@@ -11,6 +11,7 @@ import (
 const (
 	discoveryExcluded = "excluded"
 	discoveryReview   = "review"
+	listingIncomplete = "incomplete"
 )
 
 type discoveryInput struct {
@@ -36,7 +37,7 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 	ad := in.Ad
 	var out discoveryResult
 	switch in.ListingStatus {
-	case "", "live", "expired", "inaccessible", "incomplete", "unverified":
+	case "", "live", "expired", "inaccessible", listingIncomplete, "unverified":
 	default:
 		return out, &Error{Code: Invalid, Reason: "listing_status must be live, expired, inaccessible, incomplete or unverified"}
 	}
@@ -87,7 +88,7 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be accessed"}, nil
 	case "unverified":
 		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be verified as open"}, nil
-	case "incomplete":
+	case listingIncomplete:
 		return discoveryResult{Decision: discoveryReview, Reason: "Incomplete ad"}, nil
 	case "live":
 		if keys[keyURL] == "" || store.IsSearchURL(keys[keyURL]) {
@@ -113,7 +114,7 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 	}
 	if ad.JDCompleteness == "blurb" || strings.TrimSpace(ad.JDMarkdown) == "" ||
 		(in.ListingStatus == "live" && ad.JDCompleteness == "") {
-		return discoveryResult{Decision: discoveryReview, ListingStatus: "incomplete", Reason: "Incomplete ad"}, nil
+		return discoveryResult{Decision: discoveryReview, ListingStatus: listingIncomplete, Reason: "Incomplete ad"}, nil
 	}
 	a := in.Assessment
 	limits := prefs.Effective.Thresholds
