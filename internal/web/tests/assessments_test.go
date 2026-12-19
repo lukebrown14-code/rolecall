@@ -176,3 +176,21 @@ func TestReassessmentRequiresCurrentRevision(t *testing.T) {
 	first("set_role_assessment", args, true)
 	says(t, read(), "Current evidence")
 }
+
+func TestReassessmentRejectsReplacedFullAd(t *testing.T) {
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	folder := root + "/jobs/" + restartID
+	if err := s.ReplaceJD(folder, "Build tools", "full"); err != nil {
+		t.Fatal(err)
+	}
+	client := preferenceClient(t, root)
+	var original struct{ Revision string }
+	if err := json.Unmarshal([]byte(client("get_application", map[string]any{"id": restartID}, false)), &original); err != nil || original.Revision == "" {
+		t.Fatal("missing revision")
+	}
+	if err := s.ReplaceJD(folder, "Manage a team", "full"); err != nil {
+		t.Fatal(err)
+	}
+	says(t, client("set_role_assessment", map[string]any{"id": restartID, "expected_revision": original.Revision, "fit_level": "High", "fit_evidence": "Build tools"}, true), "changed")
+}

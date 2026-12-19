@@ -86,6 +86,10 @@ func (s *Store) readFolder(a *Application) error {
 			return err
 		}
 		*doc.text = strings.TrimSpace(string(b)) != ""
+		if doc.name == jdFile && s.applications != nil {
+			// A replacement ad may leave every metadata field unchanged.
+			a.Revision += ":" + string(revisionOf(b))
+		}
 	}
 	if err := readAttached(a, changed); err != nil {
 		return err
