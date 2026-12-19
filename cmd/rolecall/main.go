@@ -247,10 +247,15 @@ func runDoctor(dir string, fix bool) error {
 			}
 		}
 		printLegacyWarnings(s.LegacyFiles(), c.Workspace, c.Plugin)
-		if apps, err := s.Scan(); err == nil {
+		var scanErr error
+		if apps, err := s.Scan(); err != nil {
+			// The store's reason can quote record contents (ADR-0005); name the failure only.
+			fmt.Println("PROBLEM: Rolecall could not read the Applications in this Workspace. Restore a complete backup if it persists.")
+			scanErr = errors.New("cannot read Applications")
+		} else {
 			printRepeatedStatusWarnings(apps, c.Workspace)
 		}
-		workspaceErr = checkWorkspaceFile(s)
+		workspaceErr = errors.Join(scanErr, checkWorkspaceFile(s))
 	}
 
 	report := doctor.CheckSetup(doctor.Setup{Workspace: c.Workspace, Plugin: c.Plugin, Editor: c.Editor, EditorIsFallback: c.EditorSource == config.SourceDefault, ConfigPath: config.Path(home)}, nil)

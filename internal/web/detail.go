@@ -184,8 +184,8 @@ func (a *app) chosen(id string) (store.Application, bool) {
 	if folder == "" || !store.MetaInJobs(a.workspace.Root(), folder) {
 		return store.Application{}, false
 	}
-	r := a.workspace.ScanFolder(folder)
-	if r == nil || r.Malformed != nil {
+	r, err := a.workspace.ScanFolder(folder)
+	if err != nil || r == nil || r.Malformed != nil {
 		return store.Application{}, false
 	}
 	return *r, true

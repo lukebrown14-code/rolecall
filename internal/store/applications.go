@@ -347,7 +347,12 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	if at.Valid {
 		r.lines = append(r.lines, "next_step: "+flowEntry("at", at.String, "what", what.String))
 	}
-	if err = r.loadChildren(tx); err != nil {
+	if err = r.loadChildren(tx); errors.Is(err, errBrokenHistory) {
+		// A history the record cannot be read from is one bad record, not a store failure.
+		r.app = Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: err}}
+		return r, r.app.Malformed
+	}
+	if err != nil {
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
@@ -357,6 +362,9 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 }
 
 func (r applicationRecordRow) metadata() []byte { return []byte(strings.Join(r.lines, "\n") + "\n") }
+
+// errBrokenHistory marks a record whose status_history rows do not form a log.
+var errBrokenHistory = errors.New("Status history")
 
 func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
 	rows, err := tx.Query("SELECT name,role,email,url FROM application_contacts WHERE application_id=? ORDER BY position", r.id)
@@ -394,7 +402,7 @@ func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
 		}
 		count++
 		if seq != count {
-			return errors.New("incomplete Status history")
+			return fmt.Errorf("incomplete %w", errBrokenHistory)
 		}
 		line := "  - {status: " + e.Status + ", at: " + e.At
 		if e.Approx {
@@ -406,7 +414,7 @@ func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
 		return err
 	}
 	if count == 0 {
-		return errors.New("missing Status history")
+		return fmt.Errorf("missing %w", errBrokenHistory)
 	}
 	return nil
 }
@@ -471,7 +479,7 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 		return a.Malformed
 	}
 	if len(a.StatusLog) == 0 {
-		return errors.New("missing Status history")
+		return fmt.Errorf("missing %w", errBrokenHistory)
 	}
 	args, err := applicationValues(a, strings.Split(string(data), "\n"))
 	if err != nil {
