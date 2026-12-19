@@ -388,16 +388,17 @@ that an older release can read. Installing the older binary does not do that.
 
 ### What an older release does with a newer Workspace
 
-- **A v1 build and a database it does not recognise:** Rolecall opens `rolecall.sqlite` only when its
-  SQLite user version is 1 and the expected tables are there. Otherwise it stops with `cannot open
-  rolecall.sqlite` and `incomplete or unsupported Workspace version`. It does not guess. Today that
-  message is the same whether the version is older or newer than the build expects, so it does not
-  say which release to install.
-  <!-- TODO(AUD-008): when the PRAGMA user_version schema ladder lands, replace this with the
-  newer-version refusal message and say which release reads which version. -->
-- **A v1 build opening a database a newer v1 build used:** on start, a writer adds the tables and
-  columns the release needs, and nothing reverses that. Rolecall does not promise that an older
-  build opens a database a newer one has upgraded. Restore a backup instead of trying.
+- **Workspace versions:** `rolecall.sqlite` records a Workspace version. v1 releases before the
+  schema ladder (ADR-0018) wrote version 1. Releases with the ladder write version 2, and a writer
+  (the Desktop app or `rolecall mcp`) upgrades a version 1 database the first time it opens it.
+  Upgrades only move forward.
+- **An older release opening a newer database** is refused before anything is written:
+  `rolecall.sqlite was written by a newer Rolecall (Workspace version N; this Rolecall reads up to
+  version M). Install that Rolecall again, or restore a backup made with this one`. A v1 release from
+  before the ladder reports `incomplete or unsupported Workspace version` instead.
+- **`doctor` and `export` on a database that still needs upgrading** never upgrade it. They stop with
+  `rolecall.sqlite is from an older Rolecall (Workspace version N; this Rolecall uses version M). Open
+  the Workspace once in Rolecall to upgrade it, then retry`.
 - **v0.7.4 and earlier (before the SQLite Workspace):** these releases have no code that reads
   `rolecall.sqlite`. Pointed at a migrated Workspace, they read only the old files, which Rolecall
   stops updating at the import (see [SCHEMA.md](SCHEMA.md)). Status changes, new Applications and
