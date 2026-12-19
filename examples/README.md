@@ -5,11 +5,11 @@ GIF and reproducing bugs. Everyone and every company in it is made up, and every
 is at `example.test`.
 
 ```sh
-go run ./cmd/rolecall --dir ./examples/workspace
+demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall serve --dir "$demo"
 ```
 
-The app writes to the Workspace it opens. To move or edit Applications without changing the
-checked-in copy, copy it first: `cp -R examples/workspace /tmp/showcase`.
+The command makes a temporary copy so migration and edits leave the checked-in files intact.
+The legacy reader tests add `examples/malformed-application` separately to exercise error reporting.
 
 ## What is in it
 
@@ -34,7 +34,6 @@ checked-in copy, copy it first: `cp -R examples/workspace /tmp/showcase`.
 | Withdrawn | Quandong Travel, Platform Engineer | close reason `salary` |
 | Dismissed | Numbat Security, SOC Analyst | Fit Poor, dismissed by the Owner |
 | Dismissed | Glasswing Insurance, Senior Backend Engineer | Filtered by the citizenship blocker |
-| (malformed) | `jobs/SWE/hand-edited-example-2026-11-12` | the warning row for a broken `meta.yml` |
 
 Every Application that was sent has its PDFs in `out/` and a frozen `sent/`. Dates are fixed
 around November 2026, so relative labels ("applied 3w ago", Follow-up due, posting age) drift
@@ -52,7 +51,7 @@ Four tests keep it honest, all on a temporary copy:
 ## Rebuild the PDFs
 
 After changing a `resume.md`, `cover-letter.md` or the Profile, rebuild in the app: open the
-Workspace (`go run ./cmd/rolecall --dir ./examples/workspace`), select the Application and press
+Workspace (`demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall serve --dir "$demo"`), select the Application and press
 `b`. For the CV, select it on the Profile screen and press `b`. The build needs pandoc, typst and
 poppler; a Harness connected to `rolecall mcp` can build the same way with `build_documents` or
 `build_cv`.

@@ -160,7 +160,7 @@ Open the fictional showcase Workspace (one Owner, Applications at every
 Status, built PDFs) from a source checkout:
 
 ```sh
-go run ./cmd/rolecall serve --dir ./examples/workspace
+demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall serve --dir "$demo"
 ```
 
 ## The desktop app
