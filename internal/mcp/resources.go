@@ -228,7 +228,7 @@ func settingsText(s *store.Store) (string, error) {
 		return "", toError(err)
 	}
 	if ws.Err != nil {
-		return "", &Error{Code: Malformed, Path: ws.Path, Reason: "cannot be read"}
+		return "", &Error{Code: Malformed, Path: ws.Path, Reason: reasonCannotRead}
 	}
 	tracks := ws.Tracks
 	if tracks == nil {
