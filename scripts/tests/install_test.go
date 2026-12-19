@@ -43,13 +43,17 @@ func (e *installEnv) publish(name string, content []byte) {
 	if err := os.WriteFile(filepath.Join(e.release, name), content, 0o644); err != nil {
 		e.t.Fatal(err)
 	}
-	line := fmt.Sprintf("%x  %s\n", sha256.Sum256(content), name)
-	f, err := os.OpenFile(filepath.Join(e.release, "checksums.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		e.t.Fatal(err)
+	sums := filepath.Join(e.release, "checksums.txt")
+	var kept []string
+	if old, err := os.ReadFile(sums); err == nil {
+		for _, l := range strings.Split(strings.TrimSpace(string(old)), "\n") {
+			if l != "" && !strings.HasSuffix(l, "  "+name) {
+				kept = append(kept, l)
+			}
+		}
 	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(line); err != nil {
+	kept = append(kept, fmt.Sprintf("%x  %s", sha256.Sum256(content), name))
+	if err := os.WriteFile(sums, []byte(strings.Join(kept, "\n")+"\n"), 0o644); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -169,15 +173,32 @@ func TestInstallMacRejectsChecksumMismatch(t *testing.T) {
 // tarball builds a release archive holding a fake rolecall and plugin/.
 func (e *installEnv) tarball(name string) {
 	e.t.Helper()
+	e.tarballWith(name, "echo rolecall fake", nil)
+}
+
+// tarballWith builds a release archive whose rolecall runs body and whose extra files
+// (name to content) sit beside it. It replaces any earlier archive and checksum for name.
+func (e *installEnv) tarballWith(name, body string, extra map[string]string) {
+	e.t.Helper()
 	src := e.t.TempDir()
 	if err := os.MkdirAll(filepath.Join(src, "plugin"), 0o755); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "rolecall"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "plugin", "README.md"), []byte(body), 0o644); err != nil {
 		e.t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(src, "rolecall"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	files := []string{"rolecall", "plugin"}
+	for file, content := range extra {
+		if err := os.WriteFile(filepath.Join(src, file), []byte(content), 0o644); err != nil {
+			e.t.Fatal(err)
+		}
+		files = append(files, file)
+	}
 	archive := filepath.Join(e.t.TempDir(), name)
-	if out, err := exec.Command("tar", "-czf", archive, "-C", src, "rolecall", "plugin").CombinedOutput(); err != nil {
+	if out, err := exec.Command("tar", append([]string{"-czf", archive, "-C", src}, files...)...).CombinedOutput(); err != nil {
 		e.t.Fatalf("tar: %v\n%s", err, out)
 	}
 	content, err := os.ReadFile(archive)
@@ -212,5 +233,343 @@ func TestInstallLinuxStillUsesTarball(t *testing.T) {
 	link, err := os.Readlink(filepath.Join(e.home, ".local", "bin", "rolecall"))
 	if err != nil || !strings.HasSuffix(link, "share/rolecall/rolecall") {
 		t.Fatalf("link = %q, %v", link, err)
+	}
+}
+
+// runInstalled runs the installed rolecall link and returns what it prints.
+func (e *installEnv) runInstalled() (string, error) {
+	e.t.Helper()
+	out, err := exec.Command(filepath.Join(e.home, ".local", "bin", "rolecall"), "--version").CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// assertNoStagingLeftovers fails if an install left a staged or previous copy behind.
+func (e *installEnv) assertNoStagingLeftovers() {
+	e.t.Helper()
+	for _, name := range []string{"rolecall.new", "rolecall.previous"} {
+		if _, err := os.Stat(filepath.Join(e.home, ".local", "share", name)); err == nil {
+			e.t.Errorf("%s left behind", name)
+		}
+	}
+}
+
+func TestInstallUpgradeReplacesBinaryAndPluginTogether(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v1", nil)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("first install failed: %v\n%s", err, out)
+	}
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("upgrade failed: %v\n%s", err, out)
+	}
+	if got, err := e.runInstalled(); err != nil || got != "v2" {
+		t.Fatalf("installed rolecall = %q, %v; want v2", got, err)
+	}
+	plugin, _ := os.ReadFile(filepath.Join(e.home, ".local", "share", "rolecall", "plugin", "README.md"))
+	if string(plugin) != "echo v2" {
+		t.Fatalf("plugin is %q, want the v2 plugin", plugin)
+	}
+	e.assertNoStagingLeftovers()
+}
+
+func TestInstallKeepsOldInstallWhenNewBinaryDoesNotRun(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v1", nil)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("first install failed: %v\n%s", err, out)
+	}
+	// The v2 binary checksums fine but cannot start, as with a missing GTK library.
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo 'error while loading shared libraries: libgtk-4.so.1' >&2; exit 127", nil)
+	out, err := e.run()
+	if err == nil || !strings.Contains(out, "does not run on this machine") {
+		t.Fatalf("want a refusal, got err=%v\n%s", err, out)
+	}
+	if got, err := e.runInstalled(); err != nil || got != "v1" {
+		t.Fatalf("old install = %q, %v; want it still running as v1", got, err)
+	}
+	plugin, _ := os.ReadFile(filepath.Join(e.home, ".local", "share", "rolecall", "plugin", "README.md"))
+	if string(plugin) != "echo v1" {
+		t.Fatalf("plugin is %q, want the v1 plugin", plugin)
+	}
+	e.assertNoStagingLeftovers()
+}
+
+func TestInstallRecoversAfterBeingKilledBetweenTheTwoRenames(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v1", nil)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("first install failed: %v\n%s", err, out)
+	}
+
+	// Kill the installer (SIGKILL, so no trap runs) the moment it moves the new copy into
+	// place: the old install has been renamed aside and the new one is not there yet.
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
+	e.stub("mv", `case "$1" in *share/rolecall.new) kill -9 $PPID; exit 1 ;; esac
+exec `+realTool(t, "mv")+` "$@"`)
+	if _, err := e.run(); err == nil {
+		t.Fatal("the killed install reported success")
+	}
+	if _, err := e.runInstalled(); err == nil {
+		t.Fatal("expected the killed install to leave no rolecall in place before recovery")
+	}
+
+	// Retrying with a bad release must not strand the user either: the old install comes back.
+	if err := os.Remove(filepath.Join(e.stubs, "mv")); err != nil {
+		t.Fatal(err)
+	}
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "exit 127", nil)
+	if out, err := e.run(); err == nil {
+		t.Fatalf("a bad release installed: %s", out)
+	}
+	if got, err := e.runInstalled(); err != nil || got != "v1" {
+		t.Fatalf("after recovery rolecall = %q, %v; want v1", got, err)
+	}
+	e.assertNoStagingLeftovers()
+
+	// And a good release then installs normally.
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v3", nil)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("install after recovery failed: %v\n%s", err, out)
+	}
+	if got, _ := e.runInstalled(); got != "v3" {
+		t.Fatalf("rolecall = %q, want v3", got)
+	}
+	e.assertNoStagingLeftovers()
+}
+
+func TestInstallRestoresOldInstallWhenTheFinalRenameFails(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v1", nil)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("first install failed: %v\n%s", err, out)
+	}
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo v2", nil)
+	e.stub("mv", `case "$1" in *share/rolecall.new) exit 1 ;; esac
+exec `+realTool(t, "mv")+` "$@"`)
+	out, err := e.run()
+	if err == nil || !strings.Contains(out, "previous install was restored") {
+		t.Fatalf("want a restore message, got err=%v\n%s", err, out)
+	}
+	if got, err := e.runInstalled(); err != nil || got != "v1" {
+		t.Fatalf("old install = %q, %v; want v1", got, err)
+	}
+	e.assertNoStagingLeftovers()
+}
+
+func TestInstallMacKeepsOldAppWhenNewAppDoesNotRun(t *testing.T) {
+	e := newInstallEnv(t, "Darwin", "arm64")
+	e.fakeMacApp()
+	e.publish("rolecall_macos_universal.dmg", []byte("dmg"))
+	appDir := filepath.Join(e.home, "Apps")
+	if out, err := e.run("ROLECALL_APP_DIR=" + appDir); err != nil {
+		t.Fatalf("first install failed: %v\n%s", err, out)
+	}
+	bin := filepath.Join(appDir, "Rolecall.app", "Contents", "MacOS", "rolecall")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho old app\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next release's app cannot start.
+	bad := t.TempDir()
+	badApp := filepath.Join(bad, "Rolecall.app")
+	if err := os.MkdirAll(filepath.Join(badApp, "Contents", "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(badApp, "Contents", "Resources", "plugin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badApp, "Contents", "MacOS", "rolecall"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.stub("hdiutil", `
+case "$1" in
+  attach)
+    while [ "$#" -gt 0 ]; do
+      [ "$1" = -mountpoint ] && mount="$2"
+      shift
+    done
+    cp -R "`+badApp+`" "$mount/Rolecall.app"
+    ;;
+  detach) ;;
+  *) exit 1 ;;
+esac`)
+	out, err := e.run("ROLECALL_APP_DIR=" + appDir)
+	if err == nil || !strings.Contains(out, "does not run on this machine") {
+		t.Fatalf("want a refusal, got err=%v\n%s", err, out)
+	}
+	got, err := exec.Command(bin).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(got)) != "old app" {
+		t.Fatalf("old app = %q, %v; want it intact", got, err)
+	}
+	for _, name := range []string{"Rolecall.app.new", "Rolecall.app.previous"} {
+		if _, err := os.Stat(filepath.Join(appDir, name)); err == nil {
+			t.Errorf("%s left behind", name)
+		}
+	}
+}
+
+// realTool returns the absolute path of a system command, for stubs that wrap it.
+func realTool(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s is required", name)
+	}
+	return path
+}
+
+const launcherEntry = "[Desktop Entry]\nName=Rolecall\nExec=rolecall\nIcon=dev.rolecall.Rolecall\n"
+
+// desktopFiles are the launcher assets the desktop tarball carries beside rolecall.
+var desktopFiles = map[string]string{
+	"dev.rolecall.Rolecall.desktop": launcherEntry,
+	"dev.rolecall.Rolecall.svg":     "<svg/>",
+}
+
+func (e *installEnv) launcher() (entry, icon string) {
+	share := filepath.Join(e.home, ".local", "share")
+	return filepath.Join(share, "applications", "dev.rolecall.Rolecall.desktop"),
+		filepath.Join(share, "icons", "hicolor", "scalable", "apps", "dev.rolecall.Rolecall.svg")
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestInstallSwitchingLinuxToNoguiRetiresTheLauncherAndSwitchingBackRestoresIt(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	entry, icon := e.launcher()
+
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo desktop", desktopFiles)
+	out, err := e.run()
+	if err != nil {
+		t.Fatalf("desktop install failed: %v\n%s", err, out)
+	}
+	if !exists(entry) || !exists(icon) || !strings.Contains(out, "Installed desktop entry") {
+		t.Fatalf("desktop install should add the launcher\n%s", out)
+	}
+
+	e.tarballWith("rolecall_nogui_linux_amd64.tar.gz", "echo nogui", nil)
+	out, err = e.run("ROLECALL_VARIANT=nogui")
+	if err != nil {
+		t.Fatalf("nogui install failed: %v\n%s", err, out)
+	}
+	if exists(entry) || exists(icon) {
+		t.Fatalf("a nogui install left the desktop launcher behind\n%s", out)
+	}
+	if strings.Contains(out, "Installed desktop entry") {
+		t.Fatalf("a nogui install claimed to install a desktop entry\n%s", out)
+	}
+	if !strings.Contains(out, "Removed the desktop entry") {
+		t.Fatalf("the summary should say the entry was removed\n%s", out)
+	}
+
+	out, err = e.run()
+	if err != nil {
+		t.Fatalf("switch back failed: %v\n%s", err, out)
+	}
+	if !exists(entry) || !exists(icon) || !strings.Contains(out, "Installed desktop entry") {
+		t.Fatalf("switching back should restore the launcher\n%s", out)
+	}
+	if got, _ := os.ReadFile(entry); !strings.Contains(string(got), "Exec="+filepath.Join(e.home, ".local", "bin", "rolecall")) {
+		t.Fatalf("restored entry should launch the installed binary:\n%s", got)
+	}
+}
+
+func TestInstallNoguiKeepsALauncherTheOwnerEdited(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	entry, _ := e.launcher()
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo desktop", desktopFiles)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("desktop install failed: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(entry, []byte(launcherEntry+"Categories=Mine;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.tarballWith("rolecall_nogui_linux_amd64.tar.gz", "echo nogui", nil)
+	out, err := e.run("ROLECALL_VARIANT=nogui")
+	if err != nil {
+		t.Fatalf("nogui install failed: %v\n%s", err, out)
+	}
+	if !exists(entry) || !strings.Contains(out, "because it was edited") {
+		t.Fatalf("an edited entry must stay, with a note\n%s", out)
+	}
+	if strings.Contains(out, "Installed desktop entry") || strings.Contains(out, "Removed the desktop entry") {
+		t.Fatalf("summary reports work this run did not do\n%s", out)
+	}
+}
+
+func TestInstallNoguiFirstInstallReportsNoDesktopEntry(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarballWith("rolecall_nogui_linux_amd64.tar.gz", "echo nogui", nil)
+	out, err := e.run("ROLECALL_VARIANT=nogui")
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "desktop entry") {
+		t.Fatalf("nothing to say about a launcher\n%s", out)
+	}
+}
+
+func TestInstallVerifiesTheSignatureWhenCosignIsPresent(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	// The stub records its arguments and succeeds.
+	log := filepath.Join(e.home, "cosign.args")
+	e.stub("cosign", `echo "$@" > `+log+`; exit 0`)
+	out, err := e.run()
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Verified the release signature") {
+		t.Fatalf("output should say the signature was verified\n%s", out)
+	}
+	args, _ := os.ReadFile(log)
+	for _, want := range []string{"verify-blob", "--bundle", "release\\.yml@refs/tags/v", "https://token.actions.githubusercontent.com"} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("cosign was not called with %q: %s", want, args)
+		}
+	}
+}
+
+func TestInstallRefusesWhenTheSignatureDoesNotVerify(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	e.stub("cosign", `echo "Error: none of the expected identities matched" >&2; exit 1`)
+	out, err := e.run()
+	if err == nil || !strings.Contains(out, "did not verify") {
+		t.Fatalf("want a refusal, got err=%v\n%s", err, out)
+	}
+	if exists(filepath.Join(e.home, ".local", "share", "rolecall")) {
+		t.Fatal("an unverified release was installed")
+	}
+}
+
+func TestInstallSaysWhenOnlyTheChecksumWasChecked(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+
+	if _, err := exec.LookPath("cosign"); err != nil {
+		out, err := e.run()
+		if err != nil {
+			t.Fatalf("install failed: %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "cosign is not installed") || !strings.Contains(out, "only the SHA-256 checksum") {
+			t.Fatalf("output should say what was and was not checked\n%s", out)
+		}
+	}
+
+	// cosign present but the release publishes no signature.
+	e.stub("cosign", "exit 0")
+	out, err := e.run()
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "signature was NOT verified") {
+		t.Fatalf("output should say the signature was not verified\n%s", out)
 	}
 }

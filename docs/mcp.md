@@ -494,8 +494,9 @@ from a script to a tool in the same change that added the tool.
 Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
 `workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
 `sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). These legacy scripts
-remain available for manual use. They take no Workspace lock, so stop the Desktop app and MCP
-clients before using one to write to the Workspace.
+work only on a folder from before v1: each refuses a Workspace that has `rolecall.sqlite` or
+`.rolecall-original/`. They take no Workspace lock, so stop the Desktop app and MCP clients before
+using one. Nothing replaces `sync-github.py` yet.
 
 ## Open questions
 
