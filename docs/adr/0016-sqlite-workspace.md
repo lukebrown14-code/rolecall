@@ -31,4 +31,6 @@ coordinates managed files. Editors compare revisions under that lock, so
 changing a value back cannot revive an old form. Desktop observes SQLite
 commits on a dedicated connection and refreshes live views. Builds recheck
 structured inputs and files before publishing. Back up the whole Workspace
-with writers stopped so records and portable files stay together.
+in one run: Backup snapshots SQLite under the writer lock, then copies
+managed files and fails if any changed meanwhile, so records and portable
+files stay together (see ADR-0018 for the Workspace version).

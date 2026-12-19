@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // newSession serves the read tools and resources to a client over an in-memory transport.
@@ -43,7 +44,21 @@ func fixtureSession(t *testing.T) *sdk.ClientSession {
 	return newSession(t, fixtureStore(t), pluginDir(t))
 }
 
+// fixtureStore opens a copy of the fixture as a SQLite Workspace, as `rolecall mcp` opens
+// one. legacyFixtureStore reads the legacy files in place.
 func fixtureStore(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixtures))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// legacyFixtureStore opens the fixture in place, before import: for the records only a
+// legacy Workspace can hold, such as a malformed meta.yml.
+func legacyFixtureStore(t *testing.T) *store.Store {
 	t.Helper()
 	s, err := store.Open(fixtures)
 	if err != nil {
@@ -222,13 +237,14 @@ func TestReadToolsAreListedReadOnly(t *testing.T) {
 	}
 }
 
+// Legacy: the fixture's malformed records exist only before import.
 func TestListApplicationsReportsEveryApplication(t *testing.T) {
-	s := fixtureStore(t)
+	s := legacyFixtureStore(t)
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := decode[listOut](t, callTool(t, fixtureSession(t), "list_applications", map[string]any{}))
+	out := decode[listOut](t, callTool(t, newSession(t, s, pluginDir(t)), "list_applications", map[string]any{}))
 	if len(out.Applications) != len(apps) {
 		t.Fatalf("list_applications = %d rows, store has %d Applications", len(out.Applications), len(apps))
 	}
@@ -414,8 +430,9 @@ var checkJobsFindings = []finding{
 	{"jobs/SWE/status-withdrawn", "jd.md is empty but fit is Good: the verdict never saw the ad"},
 }
 
+// Legacy: check-jobs ran on the fixture's files, broken folders included.
 func TestCheckWorkspaceMatchesCheckJobs(t *testing.T) {
-	out := decode[checkOut](t, callTool(t, fixtureSession(t), "check_workspace", map[string]any{}))
+	out := decode[checkOut](t, callTool(t, newSession(t, legacyFixtureStore(t), pluginDir(t)), "check_workspace", map[string]any{}))
 	if !slices.Equal(out.Findings, checkJobsFindings) {
 		t.Errorf("findings = %+v\nwant %+v", out.Findings, checkJobsFindings)
 	}

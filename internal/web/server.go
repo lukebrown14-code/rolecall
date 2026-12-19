@@ -18,6 +18,7 @@ import (
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
@@ -56,7 +57,9 @@ type Server struct {
 type Option func(*config)
 
 type config struct {
-	watchWindow  time.Duration
+	watchWindow time.Duration
+	// startWatch starts live refresh's watcher: watch.Start, unless a test fails it.
+	startWatch   func(jobs string, window time.Duration) (*watch.Watcher, error)
 	keepAlive    time.Duration
 	followUpDays int
 	now          func() time.Time
@@ -65,6 +68,7 @@ type config struct {
 	machine      *Machine
 	external     *External
 	host         Host
+	fetcher      sweep.Fetcher
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -73,6 +77,10 @@ func WithWatchWindow(d time.Duration) Option { return func(c *config) { c.watchW
 
 // WithKeepAlive sets how often an idle /events stream is kept open with a comment.
 func WithKeepAlive(d time.Duration) Option { return func(c *config) { c.keepAlive = d } }
+
+// WithFetcher sets how adding a Lead from its link and checking a Source reach the web.
+// Production leaves the zero sweep.Fetcher; a test serves recorded pages through it.
+func WithFetcher(f sweep.Fetcher) Option { return func(c *config) { c.fetcher = f } }
 
 // WithFollowUpDays sets the Owner's Follow-up period, which Stats counts Responses
 // against (config.toml's follow_up_days). Zero keeps reporting's own default.
@@ -99,7 +107,7 @@ func newServer(options ...Option) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on 127.0.0.1: %w", err)
 	}
-	cfg := config{watchWindow: watchWindow, keepAlive: keepAliveInterval}
+	cfg := config{watchWindow: watchWindow, keepAlive: keepAliveInterval, startWatch: watch.Start}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -146,8 +154,13 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	}
 	jobs := filepath.Join(workspace.Root(), "jobs")
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
-	// Rescan still reloads them. One watcher feeds every page through the hub.
-	watcher, _ := watch.Start(jobs, s.cfg.watchWindow)
+	// Rescan still reloads them, and the activity log says why. One watcher feeds every
+	// page through the hub.
+	watcher, err := s.cfg.startWatch(jobs, s.cfg.watchWindow)
+	if err != nil {
+		workspace.RecordActivity(store.Activity{Event: "background", Source: "live_refresh", Outcome: "failed", Error: err.Error()})
+		watcher = nil
+	}
 	h := newHub(watcher, workspace)
 	if err := workspace.WatchCommits(h.done, s.cfg.watchWindow, func() { h.broadcast(fullRefresh) }); err != nil {
 		h.stop()
@@ -191,6 +204,7 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 		lookup:       s.cfg.lookup,
 		external:     s.cfg.external,
 		host:         s.cfg.host,
+		fetcher:      s.cfg.fetcher,
 		server:       s,
 	}
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
@@ -270,9 +284,10 @@ func (s *Server) Close() {
 // Handler is the whole Desktop app, with every check in security.go in front of it.
 func (s *Server) Handler() http.Handler { return s.handler }
 
-// URL is the link to print. It works until the server stops, so it is a secret: anyone
-// on this machine who has it can open the Workspace.
-func (s *Server) URL() string { return s.gate.link(s.gate.token) }
+// URL mints a sign-in link to print. It works once, because the terminal's scrollback or
+// a captured log may keep it: until then it is a secret that opens the Workspace. Calling
+// URL again replaces any previous unused one, and Close invalidates it.
+func (s *Server) URL() string { return s.gate.printedLink() }
 
 // BrowserFile writes a page that signs the browser in, and returns its path to pass to the
 // program that opens the browser. Other users of the machine can read a program's

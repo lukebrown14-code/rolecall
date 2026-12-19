@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,7 +127,6 @@ func (a *Application) appendHistory(e StatusEntry) {
 
 type Store struct {
 	applications *sql.DB
-	preview      *leadPreview
 	root         string
 	files        FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
@@ -149,6 +149,8 @@ type Store struct {
 	// Production shares one database for settings and Applications.
 	settingsDB *sql.DB
 	legacy     bool // a folder opened before cutover
+	// activity is the Workspace's activity log, shared by every Store handed out.
+	activity *activityLog
 }
 
 // Open inspects a Workspace without migrating it. Production writers use OpenWorkspace.
@@ -170,7 +172,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = s.openDatabase(); err != nil {
+	if err = s.openDatabase(false); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -186,28 +188,18 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}}}, nil
+	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
+		activity: &activityLog{path: filepath.Join(root, ActivityFile)}}, nil
 }
 
-// Scan reads every Application under jobs/ (the archive aside). A folder that fails to
-// read comes back Malformed with the I/O error, so the rest still show.
+// Scan reads every Application under jobs/ (the archive aside). A record that fails to
+// parse comes back Malformed, so the rest still show. Any other failure (the database,
+// a lock timeout, I/O) is returned: it is not one bad record.
 func (s *Store) Scan() ([]Application, error) {
-	apps := []Application{}
 	if s.applications != nil {
-		folders, err := s.applicationFolders()
-		if err != nil {
-			return nil, err
-		}
-		for _, folder := range folders {
-			if s.ArchivedApplication(folder) {
-				continue
-			}
-			if a := s.ScanFolder(folder); a != nil {
-				apps = append(apps, *a)
-			}
-		}
-		return apps, nil
+		return s.scanDatabase()
 	}
+	apps := []Application{}
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
 		return apps, nil
@@ -227,7 +219,11 @@ func (s *Store) Scan() ([]Application, error) {
 			if !folder.IsDir() {
 				continue
 			}
-			if a := s.ScanFolder(filepath.Join(s.root, "jobs", track.Name(), folder.Name())); a != nil {
+			a, err := s.ScanFolder(filepath.Join(s.root, "jobs", track.Name(), folder.Name()))
+			if err != nil {
+				return nil, err
+			}
+			if a != nil {
 				apps = append(apps, *a)
 			}
 		}
@@ -235,16 +231,86 @@ func (s *Store) Scan() ([]Application, error) {
 	return apps, nil
 }
 
-// ScanFolder reads one Application folder as Scan does: nil when it holds no meta.yml, and
-// a folder that fails to read comes back Malformed with the I/O error. A rescan after a
-// write uses it, so the rows it gives match a full Scan's.
-func (s *Store) ScanFolder(dir string) *Application {
-	a, err := s.Rescan(dir)
+// scanDatabase is Scan for a SQLite Workspace. It reads every record in one transaction
+// with a fixed number of queries, then each folder's files, and gives what ScanFolder
+// would for each folder in turn.
+func (s *Store) scanDatabase() ([]Application, error) {
+	records, sources, err := s.allApplicationRows()
 	if err != nil {
-		// One unreadable folder is one Malformed Application, not an empty Workspace.
-		return &Application{Folder: dir, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: dir, Reason: err}}
+		return nil, err
 	}
-	return a
+	apps := []Application{}
+	for _, r := range records {
+		if invalidApplicationPath(r.folder) {
+			return nil, fmt.Errorf("invalid Application path %q", r.folder)
+		}
+		folder := filepath.Join(s.root, r.folder)
+		if s.ArchivedApplication(folder) {
+			continue
+		}
+		if err := s.unlinked(folder); err != nil {
+			return nil, err
+		}
+		a := r.application(folder)
+		if a.Malformed != nil {
+			apps = append(apps, Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: a.Malformed})
+			continue
+		}
+		a.Revision = applicationRecordRow{id: r.id, revision: r.revision, trackRevision: r.trackRevision}.revisionText()
+		folderSources := sources[r.id]
+		if folderSources == nil {
+			folderSources = documentSources{}
+		}
+		if err := s.readFolderFrom(&a, folderSources); err != nil {
+			return nil, err
+		}
+		apps = append(apps, a)
+	}
+	return apps, nil
+}
+
+// allApplicationRows reads every record, in folder order, and the documentSources of each.
+func (s *Store) allApplicationRows() ([]*applicationColumnsRow, map[int64]documentSources, error) {
+	tx, err := s.applications.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(applicationSelect + " ORDER BY a.folder")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var records []*applicationColumnsRow
+	byID := map[int64]*applicationColumnsRow{}
+	for rows.Next() {
+		r, err := scanApplicationColumns(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		records = append(records, &r)
+		byID[r.id] = &r
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err = loadChildren(tx, "", nil, func(id int64) *applicationColumnsRow { return byID[id] }); err != nil {
+		return nil, nil, err
+	}
+	sources, err := allDocumentSources(tx)
+	return records, sources, err
+}
+
+// ScanFolder reads one Application folder as Scan does: nil when it holds no record, and
+// a record that fails to parse (a *ParseError) comes back Malformed. Any other error is
+// returned. A rescan after a write uses it, so the rows it gives match a full Scan's.
+func (s *Store) ScanFolder(dir string) (*Application, error) {
+	a, err := s.Rescan(dir)
+	if parse, ok := errors.AsType[*ParseError](err); ok {
+		// One unreadable record is one Malformed Application, not an empty Workspace.
+		return &Application{Folder: dir, Schema: 1, Status: StatusLead, Malformed: parse}, nil
+	}
+	return a, err
 }
 
 // application is the one gate for folder-scoped methods: a folder is an Application
@@ -254,12 +320,6 @@ func (s *Store) application(folder string) error {
 	if s.applications != nil {
 		_, err := s.readApplicationFile(folder)
 		return err
-	}
-	if s.preview != nil {
-		if folder != s.preview.folder {
-			return os.ErrNotExist
-		}
-		return nil
 	}
 	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
 		return err
@@ -290,16 +350,14 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 		r, err := s.applicationRow(folder)
 		return r.app, err
 	}
-	if s.preview != nil {
-		if err := s.application(folder); err != nil {
-			return Application{}, err
-		}
-		a, _, err := s.preview.read()
-		return a, err
-	}
-	b, err := os.ReadFile(filepath.Join(folder, "meta.yml"))
-	if err != nil {
+	path := filepath.Join(folder, "meta.yml")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return Application{}, err
+	}
+	if err != nil {
+		// Before import the file is the record, so an unreadable one is one bad record.
+		return Application{}, &ParseError{Path: path, Reason: err}
 	}
 	a := readApplication(folder, b)
 	a.Revision = string(revisionOf(b))

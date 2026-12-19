@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -20,7 +21,7 @@ func regularFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() || d.Name() == lockFile {
+		if err != nil || !d.Type().IsRegular() || bookkeeping(d.Name()) {
 			return err
 		}
 		files[path] = read(t, path)
@@ -220,5 +221,26 @@ func TestBuildToolsSayWhatTheyReach(t *testing.T) {
 	headline := schema["properties"].(map[string]any)["headline"].(map[string]any)["description"].(string)
 	if !strings.Contains(headline, "only in the Owner's own words") {
 		t.Errorf("headline: %q", headline)
+	}
+}
+
+// A Cover letter requirement changed while pandoc and typst run is refused, and leaves
+// nothing published and the Application a Lead.
+func TestBuildDocumentsRefusesWhenTheLetterRequirementChanges(t *testing.T) {
+	session, root, _ := buildSession(t)
+	typst := holdTypst(t)
+	build := start(t, session, typst.release, "build_documents", map[string]any{"id": "SWE/acme"})
+	typst.reached()
+	meta := filepath.Join(root, "jobs", "SWE", "acme", "meta.yml")
+	writeFile(t, meta, strings.Replace(read(t, meta), "resume_only: true", "resume_only: false", 1))
+	typst.release()
+	if got := failureOf(t, build.wait(t)); got.Code != mcp.Refused || !strings.Contains(got.Message, "changed while this was being built") {
+		t.Errorf("build_documents = %+v, want the change reported", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "jobs", "SWE", "acme", "out")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a PDF was published: %v", err)
+	}
+	if status := currentStatus(t, session, "SWE/acme"); status != "Lead" {
+		t.Errorf("Status = %s, want Lead", status)
 	}
 }

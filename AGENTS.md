@@ -28,4 +28,5 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 - Run one test: `go test ./internal/store/... -run TestName`. CI also runs `go test -race ./...`.
 - Black-box tests live in each package's `tests/` folder; `*_internal_test.go` sits beside the code.
 - A test package that renders, resolves an Editor or launches Rolecall calls `testenv.Main` from `TestMain`. Use `internal/testenv` fakes (such as `FakeBuildTools`) in place of real pandoc or typst.
+- The default web `start` and MCP `fixtureStore`/`fixtureSession` helpers open a SQLite copy of `fixtures/workspace` (`testenv.SQLiteFixture`, then `store.OpenWorkspace`), as production does. `startIn(t, fixture)` and `legacyFixtureStore` read the legacy files in place; use them only for pre-import behaviour such as a malformed `meta.yml`, doctor or export.
 - Fixtures and examples must hold only fictional data; `scripts/check-personal-data.py` enforces it.

@@ -31,8 +31,8 @@ func TestFetchReadsAnHTTPPage(t *testing.T) {
 		fmt.Fprint(w, "<h1>Data Engineer</h1>")
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL+"/ok", sweep.FetchOptions{})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL+"/ok", sweep.FetchOptions{})
 	if err != nil || got != "<h1>Data Engineer</h1>" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -44,8 +44,8 @@ func TestFetchCapsTheBody(t *testing.T) {
 		fmt.Fprint(w, strings.Repeat("x", 5000))
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL+"/big", sweep.FetchOptions{MaxBytes: 1000})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL+"/big", sweep.FetchOptions{MaxBytes: 1000})
 	if err != nil || len(got) != 1000 {
 		t.Fatalf("len = %d, err = %v", len(got), err)
 	}
@@ -57,8 +57,8 @@ func TestFetchReportsHTTPStatusAndBody(t *testing.T) {
 		fmt.Fprint(w, "no such job")
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	_, err := sweep.Fetch(t.Context(), server.URL+"/gone", sweep.FetchOptions{})
+	web := openTestServer(server)
+	_, err := web.Fetch(t.Context(), server.URL+"/gone", sweep.FetchOptions{})
 	fe := fetchErrorOf(t, err)
 	if fe.Status != http.StatusNotFound || !strings.Contains(fe.Body, "no such job") {
 		t.Fatalf("fetch error = %+v", fe)
@@ -90,7 +90,7 @@ func TestFetchBlockedKinds(t *testing.T) {
 
 func TestFetchRejectsNonWebURLsBeforeReading(t *testing.T) {
 	for _, raw := range []string{"example.com", "file:///etc/hostname", "ftp://x.test/a", ""} {
-		_, err := sweep.Fetch(t.Context(), raw, sweep.FetchOptions{Timeout: time.Second})
+		_, err := guarded.Fetch(t.Context(), raw, sweep.FetchOptions{Timeout: time.Second})
 		fe := fetchErrorOf(t, err)
 		if fe.Kind != "bad_url" || fe.Status != 0 || strings.Contains(fe.Message, "\n") {
 			t.Errorf("%q: fetch error = %+v", raw, fe)
@@ -112,8 +112,8 @@ func TestFetchFallsBackToUTF8ForAnUnknownCharset(t *testing.T) {
 		fmt.Fprint(w, "<h1>Café data role</h1>")
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "<h1>Café data role</h1>" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -125,8 +125,8 @@ func TestFetchHonoursLatin1(t *testing.T) {
 		_, _ = w.Write([]byte("Caf\xe9"))
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "Café" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -138,8 +138,8 @@ func TestFetchHonoursWindows1252(t *testing.T) {
 		_, _ = w.Write([]byte("it\x92s"))
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "it’s" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -151,8 +151,8 @@ func TestFetchReplacesEachBadUTF8Byte(t *testing.T) {
 		_, _ = w.Write([]byte("a\xff\xfeb"))
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL, sweep.FetchOptions{})
 	if err != nil || got != "a\uFFFD\uFFFDb" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -166,8 +166,8 @@ func TestFetchTimeout(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	_, err := sweep.Fetch(t.Context(), server.URL+"/slow", sweep.FetchOptions{Timeout: 50 * time.Millisecond})
+	web := openTestServer(server)
+	_, err := web.Fetch(t.Context(), server.URL+"/slow", sweep.FetchOptions{Timeout: 50 * time.Millisecond})
 	if got := fetchErrorOf(t, err).Kind; got != "timeout" {
 		t.Fatalf("kind = %q", got)
 	}
@@ -175,10 +175,10 @@ func TestFetchTimeout(t *testing.T) {
 
 func TestFetchRefusedConnectionIsUnreachable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	openTestServer(t, server)
+	web := openTestServer(server)
 	url := server.URL
 	server.Close() // nothing listens here any more
-	_, err := sweep.Fetch(t.Context(), url+"/", sweep.FetchOptions{Timeout: time.Second})
+	_, err := web.Fetch(t.Context(), url+"/", sweep.FetchOptions{Timeout: time.Second})
 	if got := fetchErrorOf(t, err).Kind; got != "unreachable" {
 		t.Fatalf("kind = %q", got)
 	}
@@ -193,8 +193,8 @@ func TestFetchFollowsRedirect(t *testing.T) {
 		fmt.Fprint(w, "landed here")
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	got, err := sweep.Fetch(t.Context(), server.URL+"/start", sweep.FetchOptions{})
+	web := openTestServer(server)
+	got, err := web.Fetch(t.Context(), server.URL+"/start", sweep.FetchOptions{})
 	if err != nil || got != "landed here" {
 		t.Fatalf("got %q, err = %v", got, err)
 	}
@@ -205,8 +205,8 @@ func TestFetchGivesUpOnARedirectLoop(t *testing.T) {
 		http.Redirect(w, r, "/again", http.StatusFound)
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	_, err := sweep.Fetch(t.Context(), server.URL+"/again", sweep.FetchOptions{Timeout: 5 * time.Second})
+	web := openTestServer(server)
+	_, err := web.Fetch(t.Context(), server.URL+"/again", sweep.FetchOptions{Timeout: 5 * time.Second})
 	if err == nil {
 		t.Fatal("want an error after too many redirects")
 	}
@@ -218,12 +218,12 @@ func TestFetchRefusesANonWebPageWithHTMLOnly(t *testing.T) {
 		fmt.Fprint(w, "%PDF-1.4 not a page")
 	}))
 	defer server.Close()
-	openTestServer(t, server)
+	web := openTestServer(server)
 	// Without HTMLOnly the same body is read.
-	if _, err := sweep.Fetch(t.Context(), server.URL+"/doc.pdf", sweep.FetchOptions{}); err != nil {
+	if _, err := web.Fetch(t.Context(), server.URL+"/doc.pdf", sweep.FetchOptions{}); err != nil {
 		t.Fatalf("plain fetch: %v", err)
 	}
-	_, err := sweep.Fetch(t.Context(), server.URL+"/doc.pdf", sweep.FetchOptions{HTMLOnly: true})
+	_, err := web.Fetch(t.Context(), server.URL+"/doc.pdf", sweep.FetchOptions{HTMLOnly: true})
 	fe := fetchErrorOf(t, err)
 	if fe.Kind != "non_html" || !strings.Contains(fe.Message, "not a web page") {
 		t.Fatalf("fetch error = %+v", fe)
@@ -237,8 +237,8 @@ func TestFetchSendsTheUserAgentAndNoGzip(t *testing.T) {
 		fmt.Fprint(w, "ok")
 	}))
 	defer server.Close()
-	openTestServer(t, server)
-	if _, err := sweep.Fetch(t.Context(), server.URL, sweep.FetchOptions{UserAgent: "Mozilla/5.0 rolecall"}); err != nil {
+	web := openTestServer(server)
+	if _, err := web.Fetch(t.Context(), server.URL, sweep.FetchOptions{UserAgent: "Mozilla/5.0 rolecall"}); err != nil {
 		t.Fatal(err)
 	}
 	if ua != "Mozilla/5.0 rolecall" {

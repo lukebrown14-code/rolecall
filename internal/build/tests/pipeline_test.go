@@ -500,7 +500,7 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 			w.doc("cover-letter.md", "")
 		}, build.GateFailed, []string{"is not a file name"}},
 		{"malformed meta.yml", func(w *workspace) { w.doc("meta.yml", "schema: 1\ntitle: Developer\nstatus_log:\n  nonsense\n") },
-			build.Malformed, []string{"meta.yml is malformed and was not touched"}},
+			build.Malformed, []string{"the Application record is malformed and was not touched"}},
 		{"no jd.md", func(w *workspace) {
 			if err := os.Remove(filepath.Join(w.folder, "jd.md")); err != nil {
 				w.t.Fatal(err)

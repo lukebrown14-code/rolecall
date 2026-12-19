@@ -14,7 +14,15 @@ scripts/check-go.sh              # gofmt, architecture rules, go vet, golangci-l
 go test -race ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...    # known vulnerabilities in dependencies
 ruff check plugin                # Python plugin lint (needs: python3 -m pip install ruff==0.15.0 pytest==9.2.0)
-python3 -m pytest plugin/tests scripts/test_check_personal_data.py
+python3 -m pytest plugin/tests scripts/test_check_personal_data.py scripts/test_test_report.py
+```
+
+To see what a run skipped and how much it covers, write `go test -json` to a file and read it with
+`scripts/test-report.py` (CI does this and prints the skipped tests and statement coverage in the job summary):
+
+```sh
+go test -json -coverpkg=./... -coverprofile=cover.out ./... > test.json; python3 scripts/test-report.py test.json
+go tool cover -func=cover.out | tail -1
 ```
 
 CI (`.github/workflows/go.yml`) runs these on every branch push and pull request, with
@@ -22,6 +30,32 @@ golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more wi
 (`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
+
+### Benchmarks
+
+The benchmarks run on demand, never in CI: shared runners are too noisy for timings. Each one
+generates a fictional Workspace of 500 Applications (`testenv.GenerateWorkspace`) and imports it.
+Run them before and after a store or screen change, and compare with `benchstat`:
+
+```sh
+go test -run '^$' -bench . -count 6 ./internal/store/tests ./internal/web/tests > new.txt
+```
+
+Baseline on an Apple M2 (Linux, btrfs), 500 Applications:
+
+| Benchmark | Time |
+| --- | --- |
+| `BenchmarkScan` | 26–37 ms |
+| `BenchmarkPage/leads` (page load) | 53 ms |
+| `BenchmarkPage/leads-htmx` | 9 ms |
+| `BenchmarkPage/today` (page load) | 52 ms |
+| `BenchmarkPage/today-htmx` | 10 ms |
+| `BenchmarkPage/stats-htmx` | 6 ms |
+| `BenchmarkBackup` | 5.2 s |
+| `BenchmarkImport` (one-time import) | 3.9 s |
+
+CI guards the cost without timing it: `TestScanQueryCountDoesNotGrowWithApplications` fails if a
+Scan's statement count grows with the number of Applications.
 
 ### MCP-only build (`nogui`)
 
@@ -113,6 +147,13 @@ collects all build artifacts, generates an SPDX SBOM per archive with syft (pinn
 the GitHub Release. Only the `release` job holds a write token and the identity token it signs
 with. Check it in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
+
+### Workflow Actions
+
+Every `uses:` in `.github/workflows/` names a full commit SHA with the tag in a comment, so a moved
+tag cannot change what the release job runs. To add or change one, resolve the tag
+(`gh api repos/OWNER/REPO/git/ref/tags/TAG`; for an annotated tag, read the commit from
+`git/tags/<sha>`). Dependabot keeps the SHAs and the Go modules current.
 
 ## Licence
 

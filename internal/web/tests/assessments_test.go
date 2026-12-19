@@ -21,20 +21,17 @@ func assessmentWorkspace(t *testing.T) (signed, *sdk.ClientSession) {
 		record{"SWE/poor", draftMeta + "fit: Poor\n", nil},
 	)
 	writeFile(t, root+"/workspace.json", `{"tracks":["SWE"]}`)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenApplications(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = closeDB() })
+	t.Cleanup(func() { _ = s.Close() })
 	run := startWithStore(t, s)
-	mcpStore, closeMCP, err := store.OpenApplications(root)
+	mcpStore, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = closeMCP() })
+	t.Cleanup(func() { _ = mcpStore.Close() })
 	clientSide, serverSide := sdk.NewInMemoryTransports()
 	server, err := mcp.NewServer("test", mcp.Tools(mcpStore, func() int { return 14 })).Connect(t.Context(), serverSide, nil)
 	if err != nil {

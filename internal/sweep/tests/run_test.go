@@ -25,9 +25,9 @@ type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func serve(t *testing.T, answer roundTripper) {
-	t.Helper()
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return answer }))
+// serve answers every fetch of the Fetcher it returns with answer.
+func serve(answer roundTripper) sweep.Fetcher {
+	return sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return answer }}
 }
 
 func ok(r *http.Request, body string) *http.Response {
@@ -56,7 +56,7 @@ func openWorkspace(t *testing.T, settings string) (*store.Store, string) {
 }
 
 func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
-	serve(t, func(r *http.Request) (*http.Response, error) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "first") {
 			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1"}]`), nil
 		}
@@ -64,7 +64,7 @@ func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
 	})
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first","slow","never"]}]}`)
 	started := time.Now()
-	result, err := sweep.Run(t.Context(), s, sweep.Request{TimeLimit: 200 * time.Millisecond})
+	result, err := web.Run(t.Context(), s, sweep.Request{TimeLimit: 200 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,13 +84,13 @@ func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
 func TestRunCancelledWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	asked := 0
-	serve(t, func(r *http.Request) (*http.Response, error) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
 		asked++
 		cancel()
 		return hang(r)
 	})
 	s, root := openWorkspace(t, twoBoards)
-	if _, err := sweep.Run(ctx, s, sweep.Request{}); !errors.Is(err, context.Canceled) {
+	if _, err := web.Run(ctx, s, sweep.Request{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 	if asked != 1 {
@@ -131,10 +131,10 @@ func TestRunAppliesTheSearchArea(t *testing.T) {
 	for _, c := range cases {
 		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":["Australia"],"remote":"`+c.remote+`"},`+
 			`"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
-		serve(t, func(r *http.Request) (*http.Response, error) {
+		web := serve(func(r *http.Request) (*http.Response, error) {
 			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1","categories":{"location":"`+c.location+`"}}]`), nil
 		})
-		result, err := sweep.Run(t.Context(), s, sweep.Request{Plugin: plugin})
+		result, err := web.Run(t.Context(), s, sweep.Request{Plugin: plugin})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,14 +158,14 @@ func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
 		"status_log:\n  - {status: Dismissed, at: 2026-01-10}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	serve(t, func(r *http.Request) (*http.Response, error) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
 		var jobs []string
 		for i, query := range []string{"gh_jid=1", "gh_jid=2", "gh_jid=3", "gh_jid=3&utm_source=feed"} {
 			jobs = append(jobs, fmt.Sprintf(`{"text":"Software Engineer %d","hostedUrl":"https://jobs.example.test/careers?%s"}`, i, query))
 		}
 		return ok(r, "["+strings.Join(jobs, ",")+"]"), nil
 	})
-	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,10 +192,10 @@ func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
 		"status_log:\n  - {status: Lead, at: 2026-01-10}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	serve(t, func(r *http.Request) (*http.Response, error) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
 		return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/first/1"}]`), nil
 	})
-	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,14 +208,14 @@ func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
 // addresses, is one role in the run.
 func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
 	s, _ := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["acme","acme-pty-ltd"]}]}`)
-	serve(t, func(r *http.Request) (*http.Response, error) {
+	web := serve(func(r *http.Request) (*http.Response, error) {
 		board := "acme"
 		if strings.Contains(r.URL.Path, "acme-pty-ltd") {
 			board = "acme-pty-ltd"
 		}
 		return ok(r, fmt.Sprintf(`[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/%s/1"}]`, board)), nil
 	})
-	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}

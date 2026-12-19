@@ -1,7 +1,11 @@
 version: 2
 updates:
-  # Keeps the workflow actions current; switching them to commit-SHA pins is a follow-up.
+  # Every `uses:` is pinned to a commit SHA with its tag in a comment; Dependabot keeps both current.
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly

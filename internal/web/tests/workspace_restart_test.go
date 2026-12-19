@@ -40,77 +40,21 @@ func restartFile(t *testing.T, root, path string) string {
 	return string(data)
 }
 
-func TestWorkspaceRestart(t *testing.T) {
-	root := restartWorkspace(t)
-	original := restartFile(t, root, restartMeta)
-	if _, err := store.PreviewLead(root, restartID, root); err == nil {
-		t.Fatal("created preview in source")
+// The imported record projects its Status history as the legacy file does: the first
+// Applied entry is the applied date and the last entry the last change.
+func TestImportedHistoryProjection(t *testing.T) {
+	history := "  - {status: Applied, at: 2026-09-25, approx: true}\n" +
+		"  - {status: Applied, at: 2026-09-26T10:00:00Z}\n" +
+		"  - {status: Lead, at: 2026-09-27T10:00:00Z}\n"
+	legacy, imported := restartWorkspace(t), restartWorkspace(t)
+	for _, root := range []string{legacy, imported} {
+		put(t, filepath.Join(root, restartMeta), restartFile(t, root, restartMeta)+history)
 	}
-	checkPreviewRestart(t, root, t.TempDir())
-	if got := restartFile(t, root, restartMeta); got != original {
-		t.Fatal("original Lead changed")
-	}
-}
-
-func TestFailedLeadPreview(t *testing.T) {
-	root, parent := restartWorkspace(t), t.TempDir()
-	meta := filepath.Join(root, restartMeta)
-	original := restartFile(t, root, restartMeta)
-	settings := restartFile(t, root, "workspace.json")
-	unsupported := "custom: retained\n" + original
-	put(t, meta, unsupported)
-	if _, err := store.PreviewLead(root, restartID, parent); err == nil || !strings.Contains(err.Error(), "custom") {
-		t.Fatalf("unsupported field: %v", err)
-	}
-	if got := restartFile(t, root, restartMeta); got != unsupported {
-		t.Fatal("unsupported Lead changed")
-	}
-	invalid := strings.Replace(original, "Fern Systems", "", 1)
-	put(t, meta, invalid)
-	if dest, err := store.PreviewLead(root, restartID, parent); err == nil || dest != "" {
-		t.Fatalf("invalid import returned %q, %v", dest, err)
-	}
-	if got := restartFile(t, root, restartMeta); got != invalid {
-		t.Fatal("invalid Lead changed")
-	}
-	dirs, err := os.ReadDir(parent)
+	yaml, err := store.Open(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(dirs) != 1 || !dirs[0].IsDir() {
-		t.Fatalf("expected one incomplete preview, got %v", dirs)
-	}
-	if _, closeDB, err := store.OpenLeadPreview(filepath.Join(parent, dirs[0].Name())); err == nil {
-		closeDB()
-		t.Fatal("opened incomplete preview")
-	}
-	put(t, meta, original)
-	checkPreviewRestart(t, root, parent)
-	if restartFile(t, root, restartMeta) != original || restartFile(t, root, "workspace.json") != settings {
-		t.Fatal("original Workspace files changed")
-	}
-}
-
-func TestLeadPreviewHistoryProjection(t *testing.T) {
-	root := restartWorkspace(t)
-	original := restartFile(t, root, restartMeta)
-	put(t, filepath.Join(root, restartMeta), original+
-		"  - {status: Applied, at: 2026-09-25, approx: true}\n"+
-		"  - {status: Applied, at: 2026-09-26T10:00:00Z}\n"+
-		"  - {status: Lead, at: 2026-09-27T10:00:00Z}\n")
-	dest, err := store.PreviewLead(root, restartID, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	yaml, err := store.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlite, closeDB, err := store.OpenLeadPreview(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeDB()
+	sqlite := openProduction(t, imported)
 	firstApplied := store.StatusEntry{Status: store.StatusApplied, At: "2026-09-25", Approx: true}
 	lastChange := store.StatusEntry{Status: store.StatusLead, At: "2026-09-27T10:00:00Z"}
 	for _, ws := range []*store.Store{yaml, sqlite} {
@@ -122,29 +66,6 @@ func TestLeadPreviewHistoryProjection(t *testing.T) {
 			a.AppliedDate == nil || *a.AppliedDate != firstApplied {
 			t.Errorf("%s history projection: status %s, last change %+v, applied date %+v", ws.Root(), a.Status, a.LastChange, a.AppliedDate)
 		}
-	}
-}
-
-func checkPreviewRestart(t *testing.T, root, parent string) {
-	t.Helper()
-	dest, err := store.PreviewLead(root, restartID, parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkWorkspaceRestart(t, func(t *testing.T) *store.Store {
-		s, closeDB, err := store.OpenLeadPreview(dest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := closeDB(); err != nil {
-				t.Error(err)
-			}
-		})
-		return s
-	})
-	if _, err := os.Lstat(filepath.Join(dest, restartMeta)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("preview metadata file: %v", err)
 	}
 }
 
@@ -195,43 +116,54 @@ func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
 	})
 }
 
+// migratedStore opens root as a production writer does, importing it on the first open.
 func migratedStore(t *testing.T, root string) *store.Store {
 	t.Helper()
-	s, closeDB, err := store.OpenApplications(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := closeDB(); err != nil {
+		if err := s.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	return s
 }
 
-func TestApplicationsRestart(t *testing.T) {
-	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
+// importWorkspace imports root's legacy files as a production writer's first open does.
+func importWorkspace(t *testing.T, root string) {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplicationsRestart(t *testing.T) {
+	root := restartWorkspace(t)
+	importWorkspace(t, root)
 	put(t, filepath.Join(root, restartMeta), "invalid legacy data\n")
 	checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return migratedStore(t, root) })
 }
 
-func TestOpenApplicationsUpgradesCoverLetterRequirement(t *testing.T) {
+// A Workspace from before the Cover letter requirement (version 1, no column) gains it on
+// the first open, with the stored resume_only choice carried over.
+func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
 	root := restartWorkspace(t)
 	meta := filepath.Join(root, restartMeta)
 	original := restartFile(t, root, restartMeta)
 	put(t, meta, original+"resume_only: true\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement"); err != nil {
+	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, meta, "retired metadata\n")
@@ -287,9 +219,7 @@ func TestApplicationsArchive(t *testing.T) {
 	dir := filepath.Join(root, "jobs/_archive/old")
 	contact := strings.TrimSpace(restartFile(t, "../../../fixtures/application-edits", "archived-contact.txt"))
 	writeFile(t, filepath.Join(dir, "meta.yml"), strings.Replace(draftMeta, "Fern Systems", "Old Systems", 1)+"contact: "+contact+"\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	put(t, filepath.Join(dir, "meta.yml"), "invalid\n")
 	ws := migratedStore(t, root)
 	desktop := signedInMover(t, startWithStore(t, ws), root)
@@ -311,9 +241,7 @@ func TestApplicationsEdit(t *testing.T) {
 	meta := restartFile(t, root, restartMeta) + restartFile(t, "../../../fixtures/application-edits", "contact-update.yml")
 	put(t, filepath.Join(dir, "meta.yml"), meta)
 	put(t, filepath.Join(dir, "jd.md"), "Old ad\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	m := signedInMover(t, startWithStore(t, migratedStore(t, root)), root)
 	ad := strings.Repeat("Different job description. ", 12)
 	out := m.edit("fern").set("title", "Staff Engineer", "jd", ad).person(1, "name", "Alex").save()
@@ -347,9 +275,7 @@ func TestApplicationsSent(t *testing.T) {
 	const original = "submitted copy\n"
 	writeFile(t, filepath.Join(dir, "sent/resume.md"), original)
 	writeFile(t, filepath.Join(dir, "sent/out/Resume.pdf"), "%PDF-1.7\x00\xff")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	if err := ws.Patch(dir, map[string]string{"title": "New title"}); err != nil {
 		t.Fatal(err)
@@ -395,8 +321,8 @@ func TestApplicationsIncomplete(t *testing.T) {
 			} else if strings.Contains(err.Error(), "custom") || strings.Contains(err.Error(), "nickname") || strings.Contains(err.Error(), "Other") {
 				t.Fatal("migration exposed a private field or Track")
 			}
-			if _, closeDB, err := store.OpenApplications(root); err == nil {
-				closeDB()
+			if s, err := store.OpenWorkspace(root); err == nil {
+				_ = s.Close()
 				t.Fatal("opened incomplete import")
 			}
 			if restartFile(t, dir, "meta.yml") != meta {
@@ -408,9 +334,7 @@ func TestApplicationsIncomplete(t *testing.T) {
 
 func TestApplicationsCapture(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	now := time.Now()
 	folder, err := ws.Create(store.CreateFields{Title: "Developer", Company: "Next", Track: "SWE"}, now)
@@ -446,9 +370,7 @@ func TestApplicationsDismissed(t *testing.T) {
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(dir, "meta.yml"), restartFile(t, root, restartMeta)+"  - {status: Dismissed, at: 2026-10-01}\nfilter_reason: expired\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	matches, err := ws.LikelyDuplicates("Fern Systems Ltd", "", "Engineer", "", "")
 	if err != nil || len(matches) != 1 || !matches[0].Filtered() {
@@ -469,21 +391,19 @@ func TestApplicationsDismissed(t *testing.T) {
 func TestApplicationsRelocated(t *testing.T) {
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Platform","SWE"]}`)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("database must be private: %v %v", info, err)
 	}
-	ws, closeDB, err := store.OpenApplications(root)
+	ws, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = ws.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"track": "Platform"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = closeDB(); err != nil {
+	if err = ws.Close(); err != nil {
 		t.Fatal(err)
 	}
 	moved := t.TempDir()

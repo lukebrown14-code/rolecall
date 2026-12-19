@@ -15,8 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync/atomic"
-	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -108,6 +106,15 @@ func CheckURL(raw string) error {
 	return nil
 }
 
+// Fetcher is how the Sweep, FetchAd and the listing and Source checks reach the web. The
+// zero value is what Rolecall runs: every connection goes through the guarded transport,
+// which dials only public addresses.
+type Fetcher struct {
+	// Wrap, when set, is given each fetch's guarded transport and returns the one to use, so
+	// a test can serve recorded pages or open one local test server. Only tests set it.
+	Wrap func(guarded *http.Transport) http.RoundTripper
+}
+
 // FetchOptions guard a Fetch. The zero value applies httpfetch.fetch's own defaults.
 type FetchOptions struct {
 	// Timeout is the whole read's deadline. <= 0 uses 20s.
@@ -142,15 +149,15 @@ func (o FetchOptions) withDefaults() FetchOptions {
 // address is checked as each connection is dialled, after the name is resolved, so a
 // loopback, private or link-local one is refused however it was reached, a redirect or a
 // DNS name included. No proxy is used, which would resolve names out of the check's sight.
-func Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
-	page, err := fetchPage(ctx, raw, opts)
+func (f Fetcher) Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
+	page, err := f.fetchPage(ctx, raw, opts)
 	return page.body, err
 }
 
 // fetched is a page and the address it came from, after redirects.
 type fetched struct{ body, url string }
 
-func fetchPage(ctx context.Context, raw string, opts FetchOptions) (fetched, error) {
+func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (fetched, error) {
 	opts = opts.withDefaults()
 	var none fetched
 	if err := CheckURL(raw); err != nil {
@@ -162,7 +169,7 @@ func fetchPage(ctx context.Context, raw string, opts FetchOptions) (fetched, err
 	}
 	client := &http.Client{
 		Timeout:   opts.Timeout,
-		Transport: transport(),
+		Transport: f.transport(),
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects || next.URL.User != nil ||
 				next.URL.Scheme != schemeHTTP && next.URL.Scheme != schemeHTTPS {
@@ -226,29 +233,15 @@ func IsWebPage(contentType string) bool {
 	}
 }
 
-// testTransport, set only by a test binary, stands in for the guarded transport.
-var testTransport atomic.Pointer[func(*http.Transport) http.RoundTripper]
-
-// WrapTransportForTests passes every fetch's guarded transport through wrap until restore
-// is called, so a test can serve recorded responses or open one local test server. It
-// panics outside a test binary (testing.Testing), so nothing a release build runs can
-// switch the address guard off.
-func WrapTransportForTests(wrap func(guarded *http.Transport) http.RoundTripper) (restore func()) {
-	if !testing.Testing() {
-		panic("sweep: WrapTransportForTests called outside a test")
-	}
-	previous := testTransport.Swap(&wrap)
-	return func() { testTransport.Store(previous) }
-}
-
 // transport is a fresh guarded transport that does not request gzip, since urllib does not.
-func transport() http.RoundTripper {
+// It tells each host to the record in the request's context (build.WithHostRecord).
+func (f Fetcher) transport() http.RoundTripper {
 	guarded := build.PublicTransport()
 	guarded.DisableCompression = true
-	if wrap := testTransport.Load(); wrap != nil {
-		return (*wrap)(guarded)
+	if f.Wrap != nil {
+		return build.RecordHosts(f.Wrap(guarded))
 	}
-	return guarded
+	return build.RecordHosts(guarded)
 }
 
 // transportError turns a client error into the same one-word kind httpfetch uses.

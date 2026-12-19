@@ -29,7 +29,7 @@ var addNow = time.Date(2026, 12, 14, 9, 0, 0, 0, time.Local)
 const addWS = `{"tracks":["SWE","Platform"]}`
 
 // addServer is one run over a temp Workspace with its own workspace.json and jobs/.
-func addServer(t *testing.T, wsJSON string) (*run, *http.Cookie, string) {
+func addServer(t *testing.T, wsJSON string, options ...web.Option) (*run, *http.Cookie, string) {
 	t.Helper()
 	root := t.TempDir()
 	if wsJSON != "" {
@@ -38,7 +38,8 @@ func addServer(t *testing.T, wsJSON string) (*run, *http.Cookie, string) {
 	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := startIn(t, root, web.WithClock(func() time.Time { return addNow }), web.WithWatchWindow(10*time.Millisecond))
+	options = append([]web.Option{web.WithClock(func() time.Time { return addNow }), web.WithWatchWindow(10 * time.Millisecond)}, options...)
+	r := startIn(t, root, options...)
 	return r, r.signIn(), root
 }
 
@@ -260,10 +261,9 @@ type addTransport func(*http.Request) (*http.Response, error)
 
 func (f addTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func addStubFetch(t *testing.T, fn addTransport) {
-	t.Helper()
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return fn })
-	t.Cleanup(restore)
+// addStubFetch has the server's fetches answered by fn.
+func addStubFetch(fn addTransport) web.Option {
+	return web.WithFetcher(sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return fn }})
 }
 
 func stubPage(req *http.Request, status int, contentType, text string) *http.Response {
@@ -292,10 +292,10 @@ const longAd = "We are looking for an engineer to join a fictional team building
 	"This paragraph is long enough that the page is read as an ad rather than a blurb."
 
 func TestAddFetchFillsOnlyEmptyFields(t *testing.T) {
-	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "2026-12-20T00:00:00Z")), nil
 	})
-	r, cookie, _ := addServer(t, addWS)
+	r, cookie, _ := addServer(t, addWS, fetch)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
 	// The Owner typed a title and an ad; the rest are empty.
@@ -331,7 +331,7 @@ func TestAddFetchFailuresSayWhy(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+			fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 				switch req.URL.Host {
 				case "example.test":
 					return stubPage(req, http.StatusNotFound, "text/html", "gone"), nil
@@ -344,7 +344,7 @@ func TestAddFetchFailuresSayWhy(t *testing.T) {
 				}
 				return nil, fmt.Errorf("unexpected fetch of %s", req.URL)
 			})
-			r, cookie, _ := addServer(t, addWS)
+			r, cookie, _ := addServer(t, addWS, fetch)
 			token := addToken(t, r, cookie)
 			nonce, _ := addDialog(t, r, cookie)
 			form := url.Values{"url": {tc.url}, "title": {"A title"}, "company": {"A company"}, "track": {"SWE"},
@@ -363,10 +363,10 @@ func TestAddFetchFailuresSayWhy(t *testing.T) {
 
 func TestAddEscapesAHostileAd(t *testing.T) {
 	hostile := "&lt;script&gt;alert(1)&lt;/script&gt; " + longAd
-	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		return stubPage(req, http.StatusOK, "text/html", adPage("Role", "Co", hostile, "")), nil
 	})
-	r, cookie, _ := addServer(t, addWS)
+	r, cookie, _ := addServer(t, addWS, fetch)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
 	form := url.Values{"url": {"https://example.test/ad"}, "title": {"R"}, "company": {"C"}, "track": {"SWE"},
@@ -496,13 +496,13 @@ func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
 // Escape and Cancel ask "Discard changes?" when the dialog holds a draft (shell.js). A
 // redraw returns the typed values as the form's defaults, so the page marks them.
 func TestAddRedrawMarksTheTypedValuesAsADraft(t *testing.T) {
-	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "bad.test" {
 			return stubPage(req, http.StatusNotFound, "text/html", "gone"), nil
 		}
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
 	})
-	r, cookie, root := addServer(t, addWS)
+	r, cookie, root := addServer(t, addWS, fetch)
 	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
 		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
 	token := addToken(t, r, cookie)
@@ -572,11 +572,11 @@ func TestAddFetchShowsProgressAndDisablesBothButtons(t *testing.T) {
 
 func TestAddWarnsOfASavedURLBeforeAnyRequest(t *testing.T) {
 	var requests int
-	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		requests++
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
 	})
-	r, cookie, root := addServer(t, addWS)
+	r, cookie, root := addServer(t, addWS, fetch)
 	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
 		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
 	token := addToken(t, r, cookie)

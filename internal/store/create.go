@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,14 +44,22 @@ func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folde
 	return s.create(keys, jdBytes(jd), now, nil)
 }
 
-// newMeta is the meta.yml of a new Application with keys and one Lead entry, and what it
-// reads back as. Keys a new one cannot start with, and values no reader takes, are refused.
-func newMeta(keys map[string]string, now time.Time) (string, Application, error) {
-	return newMetaWithLog(keys, "  - {status: Lead, at: "+now.UTC().Format(time.RFC3339)+"}\n")
+// newApplication is a new Application's record: the SQLite row, and the meta.yml text a
+// legacy folder holds.
+type newApplication struct {
+	row  *applicationColumnsRow
+	text string
 }
 
-func newMetaWithLog(keys map[string]string, log string) (string, Application, error) {
-	refuse := func(err error) (string, Application, error) { return "", Application{}, err }
+// newMeta is a new Application with keys and one Lead entry, and what it reads as. Keys a
+// new one cannot start with, and values no reader takes, are refused.
+func newMeta(keys map[string]string, now time.Time) (newApplication, Application, error) {
+	return newRecord(keys, []StatusEntry{{Status: StatusLead, At: now.UTC().Format(time.RFC3339)}})
+}
+
+// newRecord is newMeta with the Status history given.
+func newRecord(keys map[string]string, history []StatusEntry) (newApplication, Application, error) {
+	refuse := func(err error) (newApplication, Application, error) { return newApplication{}, Application{}, err }
 	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
 		return refuse(fmt.Errorf("Title and Company are required"))
 	}
@@ -62,28 +71,43 @@ func newMetaWithLog(keys map[string]string, log string) (string, Application, er
 			return refuse(fmt.Errorf("a new Application cannot start with the key %q", k))
 		}
 	}
+	row := &applicationColumnsRow{values: make([]any, len(applicationColumns)), history: history}
 	text := "schema: 1\n"
 	for _, k := range captureKeys {
 		if v := keys[k]; v != "" {
+			if err := row.set(k, v); err != nil {
+				return refuse(&ParseError{Path: metaFile, Reason: err})
+			}
 			text += k + ": " + quoteScalar(v) + "\n"
 		}
 	}
-	text += "status_log:\n" + log
-	a := readApplication("", []byte(text))
-	if a.Malformed != nil {
-		return refuse(a.Malformed)
+	text += "status_log:\n"
+	for _, e := range history {
+		approx := ""
+		if e.Approx {
+			approx = ", approx: true"
+		}
+		text += "  - {status: " + e.Status + ", at: " + e.At + approx + "}\n"
 	}
-	return text, a, nil
+	a, err := row.written("")
+	if err != nil {
+		var parse *ParseError
+		if errors.As(err, &parse) {
+			parse.Path = metaFile
+		}
+		return refuse(err)
+	}
+	return newApplication{row: row, text: text}, a, nil
 }
 
-// create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
+// create writes a new Application folder: its record with keys and one Lead entry, and jd.md.
 func (s *Store) create(keys map[string]string, jd []byte, now time.Time, assessment *RoleAssessment) (string, error) {
-	meta, _, err := newMeta(keys, now)
+	record, _, err := newMeta(keys, now)
 	if err != nil {
 		return "", err
 	}
 	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
-	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd, "", assessment) })
+	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, record, jd, "", assessment) })
 }
 
 // ImportApplication creates an Application from the Owner's historical export.
@@ -95,27 +119,27 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 	keys := map[string]string{keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
 		keyURL: fields.URL, keyAddedBy: "agent"}
 	day := Today(now).Format(time.DateOnly)
-	var log string
+	var history []StatusEntry
 	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Accepted", "Rejected", "Withdrawn"}, status) {
 		day = applied.Format(time.DateOnly)
 		if status != "Applied" {
-			log = "  - {status: Applied, at: " + day + ", approx: true}\n"
+			history = append(history, StatusEntry{Status: StatusApplied, At: day, Approx: true})
 		}
 	}
-	log += "  - {status: " + status + ", at: " + day + ", approx: true}\n"
-	meta, _, err := newMetaWithLog(keys, log)
+	history = append(history, StatusEntry{Status: status, At: day, Approx: true})
+	record, _, err := newRecord(keys, history)
 	if err != nil {
 		return "", err
 	}
 	slug := folderSlug(fields.Company, fields.Title, now)
 	return writing(s, func(s *Store) (string, error) {
-		return s.makeFolder(fields.Track, slug, meta, nil, notes, nil)
+		return s.makeFolder(fields.Track, slug, record, nil, notes, nil)
 	})
 }
 
-// makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with meta
-// and jd in it. A failure leaves no folder.
-func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
+// makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with
+// record and jd in it. A failure leaves no folder.
+func (s *Store) makeFolder(track, slug string, record newApplication, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
 	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
@@ -150,12 +174,12 @@ func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string, as
 		}
 	}
 	if s.applications != nil {
-		if err = s.createApplication(folder, meta, assessment); err != nil {
+		if err = s.createApplication(folder, record.row, assessment); err != nil {
 			return "", err
 		}
 		return folder, nil
 	}
-	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(meta), privateFileMode); err != nil {
+	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(record.text), privateFileMode); err != nil {
 		return "", err
 	}
 	return folder, nil

@@ -344,14 +344,11 @@ func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
 	for name, op := range documentWriters {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
-			if err := MigrateApplications(s.root); err != nil {
-				t.Fatal(err)
-			}
-			migrated, closeDB, err := OpenApplications(s.root)
+			migrated, err := OpenWorkspace(s.root)
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = closeDB() })
+			t.Cleanup(func() { _ = migrated.Close() })
 			s = migrated
 
 			if err = s.WriteDocument(folder, resumeFile, []byte("# Revised\n")); err != nil {
@@ -371,26 +368,12 @@ func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
 			prepare(t, name, folder)
-			if name == "CaptureAssessed" || name == "BrowserSubmission" {
-				if err := MigrateApplications(s.root); err != nil {
-					t.Fatal(err)
-				}
-				migrated, closeDB, err := OpenApplications(s.root)
+			if name == "CaptureAssessed" || name == "BrowserSubmission" || name == "UpdateOnboarding" {
+				migrated, err := OpenWorkspace(s.root)
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer closeDB()
-				s = migrated
-			}
-			if name == "UpdateOnboarding" {
-				if err := MigrateSettingsSQLite(s.root); err != nil {
-					t.Fatal(err)
-				}
-				migrated, closeDB, err := OpenSettingsSQLite(s.root)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer closeDB()
+				defer func() { _ = migrated.Close() }()
 				s = migrated
 			}
 			checkWriterLock(t, s, folder, write)

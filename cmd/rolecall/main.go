@@ -74,7 +74,7 @@ func main() {
 		os.Exit(usageErrorExitCode)
 	}
 	if *browser {
-		exitOn(browserCommand(*dir, *noOpen, os.Stdout, os.Stderr))
+		exitOn(browserCommand(*dir, *noOpen, os.Stdin, os.Stdout, os.Stderr))
 		return
 	}
 	if *noOpen {
@@ -131,9 +131,10 @@ Flags:
 `)
 }
 
-// Desktop and MCP migrate legacy Workspaces before writing. Export only inspects them.
+// Desktop and MCP migrate legacy Workspaces before writing, reporting the one-time import
+// on stderr. Export only inspects them.
 func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
-	return loadWorkspace(home, dir, store.OpenWorkspace)
+	return loadWorkspace(home, dir, openWorkspaceReporting(os.Stderr))
 }
 
 func loadWorkspace(home, dir string, open func(string) (*store.Store, error)) (*store.Store, config.Config, error) {
@@ -247,10 +248,17 @@ func runDoctor(dir string, fix bool) error {
 			}
 		}
 		printLegacyWarnings(s.LegacyFiles(), c.Workspace, c.Plugin)
-		if apps, err := s.Scan(); err == nil {
-			printRepeatedStatusWarnings(apps, c.Workspace)
+		var scanErr error
+		if apps, err := s.Scan(); err != nil {
+			// The store's reason can quote record contents (ADR-0005); name the failure only.
+			fmt.Println("PROBLEM: Rolecall could not read the Applications in this Workspace. Restore a complete backup if it persists.")
+			scanErr = errors.New("cannot read Applications")
+		} else {
+			for _, warning := range repeatedStatusWarnings(apps, c.Workspace, s.HasDocumentHistory()) {
+				fmt.Println(warning)
+			}
 		}
-		workspaceErr = checkWorkspaceFile(s)
+		workspaceErr = errors.Join(scanErr, checkWorkspaceFile(s))
 	}
 
 	report := doctor.CheckSetup(doctor.Setup{Workspace: c.Workspace, Plugin: c.Plugin, Editor: c.Editor, EditorIsFallback: c.EditorSource == config.SourceDefault, ConfigPath: config.Path(home)}, nil)
@@ -333,19 +341,30 @@ func printLegacyWarnings(files []string, workspace, plugin string) {
 	fmt.Println("  Then update your Harness to the current Plugin, which saves each Lead as a folder.")
 }
 
-// printRepeatedStatusWarnings names each meta.yml whose status_log holds the same entry
+// repeatedStatusWarnings names each Application whose status_log holds the same entry
 // (Status and time) more than once. The app reads the last one; the repeat is noise
-// from a hand edit or an older migration, safe to delete.
-func printRepeatedStatusWarnings(apps []store.Application, workspace string) {
+// from a hand edit or an older migration. Before import it is safe to delete from
+// meta.yml; in a SQLite Workspace (sqlite) the history cannot be edited, so it is named
+// by folder only.
+func repeatedStatusWarnings(apps []store.Application, workspace string, sqlite bool) []string {
+	var warnings []string
 	for _, a := range apps {
 		for _, e := range a.RepeatedStatusEntries() {
-			rel, err := filepath.Rel(workspace, filepath.Join(a.Folder, "meta.yml"))
-			if err != nil {
-				rel = filepath.Join(a.Folder, "meta.yml")
+			path := a.Folder
+			if !sqlite {
+				path = filepath.Join(a.Folder, "meta.yml")
 			}
-			fmt.Printf("WARNING: %s lists {status: %s, at: %s} more than once; delete the earlier copy (the app reads the last)\n", filepath.ToSlash(rel), e.Status, e.At)
+			if rel, err := filepath.Rel(workspace, path); err == nil {
+				path = rel
+			}
+			if sqlite {
+				warnings = append(warnings, fmt.Sprintf("WARNING: %s lists {status: %s, at: %s} more than once in its Status history (the app reads the last)", filepath.ToSlash(path), e.Status, e.At))
+				continue
+			}
+			warnings = append(warnings, fmt.Sprintf("WARNING: %s lists {status: %s, at: %s} more than once; delete the earlier copy (the app reads the last)", filepath.ToSlash(path), e.Status, e.At))
 		}
 	}
+	return warnings
 }
 
 // Restore works even when the configured Workspace cannot be opened.

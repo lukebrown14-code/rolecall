@@ -18,12 +18,12 @@ import (
 
 func migratedSettings(t *testing.T, root string) *store.Store {
 	t.Helper()
-	s, closeDB, err := store.OpenSettingsSQLite(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := closeDB(); err != nil {
+		if err := s.Close(); err != nil {
 			t.Error(err)
 		}
 	})
@@ -68,9 +68,7 @@ func TestMigratedSettings(t *testing.T) {
 	root := restartWorkspace(t)
 	const original = `{"tracks":["SWE","Cloud"],"search_area":{"places":["Melbourne"]},"sources":[{"name":"jobs","type":"manual","enabled":false,"notes":"by hand"}],"search_rules":{"max_applicants":{"custom":33},"expiry_warning_days":0},"visa":{"needs_sponsorship":false}}`
 	put(t, filepath.Join(root, "workspace.json"), original)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	s := migratedSettings(t, root)
 	rev, err := s.WorkspaceRevision()
 	if err != nil {
@@ -100,9 +98,7 @@ func TestMigratedProfile(t *testing.T) {
 	put(t, filepath.Join(path, "master-profile.md"), original)
 	put(t, filepath.Join(path, "writing-preferences.md"), "Use plain language")
 	put(t, filepath.Join(path, "form-answers.yml"), "work_rights:\n  needs_sponsorship: false\n")
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	s := migratedSettings(t, root)
 	doc, err := s.ReadMasterProfile()
 	if err != nil || string(doc.Bytes()) != original {
@@ -139,17 +135,12 @@ func TestMigratedRoleAliases(t *testing.T) {
 	const roles = `{"version":1,"roles":[{"id":"eng","category":"Software","priority":"primary","evidence":"work","gaps":"none","track":"SWE","titles":["Engineer","Developer"],"search_terms":["code"]}],"manual_search_sources":["local"]}`
 	path := filepath.Join(root, "jobs", "roles.json")
 	put(t, path, strings.Replace(roles, "SWE", "Missing", 1))
-	if err := store.MigrateSettingsSQLite(root); err == nil {
-		t.Fatal("accepted unmatched role")
-	}
-	if _, closeDB, err := store.OpenSettingsSQLite(root); err == nil {
-		closeDB()
-		t.Fatal("opened incomplete import")
+	if s, err := store.OpenWorkspace(root); err == nil {
+		_ = s.Close()
+		t.Fatal("imported an unmatched role")
 	}
 	put(t, path, roles)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	s := migratedSettings(t, root)
 	if err := s.SetTracks([]string{"Cloud", "SWE"}); err != nil {
 		t.Fatal(err)
@@ -168,9 +159,8 @@ func TestMigratedRoleAliases(t *testing.T) {
 
 func TestMigratedOptionalSettings(t *testing.T) {
 	root := t.TempDir()
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":[]}`)
+	importWorkspace(t, root)
 	s := migratedSettings(t, root)
 	if err := s.AddTrack("First"); err != nil {
 		t.Fatal(err)
@@ -197,9 +187,7 @@ func TestMigratedProfileIndependentOfLegacyFiles(t *testing.T) {
 	put(t, path, "## Experience\n"+strings.Repeat("Built bridges.\n", 20000))
 	answers := filepath.Join(root, "profile", "form-answers.yml")
 	put(t, answers, "identity: {legal_first: Jo, legal_last: Smith}\n")
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	put(t, path, "legacy")
 	put(t, answers, "identity: {legal_first: Other}\n")
 	put(t, filepath.Join(root, "profile", "projects.md"), "later")
@@ -213,9 +201,7 @@ func TestMigratedProfileIndependentOfLegacyFiles(t *testing.T) {
 
 func TestPauseTrackFromDesktop(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	s := migratedSettings(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
 	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
@@ -251,6 +237,10 @@ func TestSharedTracksAcrossMigrations(t *testing.T) {
 			if err := tc.second(root); err != nil {
 				t.Fatal(err)
 			}
+			// Stamp it as the import does, so a writer opens it.
+			if _, err := db.Exec("PRAGMA user_version=2"); err != nil {
+				t.Fatal(err)
+			}
 			settings := migratedSettings(t, root)
 			if err := settings.SetTracks([]string{"SWE", "Cloud"}); err != nil {
 				t.Fatal(err)
@@ -270,9 +260,7 @@ func TestSharedTracksAcrossMigrations(t *testing.T) {
 
 func TestEditTrackRolesFromDesktop(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	s := migratedSettings(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
 	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
@@ -313,12 +301,7 @@ func TestPausedTrackKeepsApplicationHistoryAcrossDesktopAndMCP(t *testing.T) {
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE","Cloud"],"sources":[]}`)
 	const document = "Resume for Fern Systems"
 	put(t, filepath.Join(root, "jobs", restartID, "resume.md"), document)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	desktop := signedInMover(t, startWithStore(t, migratedSettings(t, root)), root)
 	mcpCall := restartClient(t, migratedSettings(t, root))
 	history := func(wantTrack string) []store.StatusEntry {
@@ -369,22 +352,17 @@ func TestCombinedWorkspaceUpgradesHistory(t *testing.T) {
 	root := restartWorkspace(t)
 	master := filepath.Join(root, "profile", "master-profile.md")
 	put(t, master, "## Experience\nBuilt bridges\n")
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	put(t, master, "retired file")
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`DROP TABLE profile_versions; DROP TABLE profile_records;
- DROP TABLE document_versions; DROP TABLE application_assessments;
+	// A version-1 database from before the ladder may lack any of these (ADR-0018).
+	if _, err := db.Exec(`DROP TABLE document_versions; DROP TABLE application_assessments;
  DROP TABLE application_event_revisions; DROP TABLE application_events;
- ALTER TABLE applications DROP COLUMN cover_letter_requirement`); err != nil {
+ ALTER TABLE applications DROP COLUMN cover_letter_requirement; PRAGMA user_version=1`); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

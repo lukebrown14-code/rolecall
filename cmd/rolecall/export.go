@@ -87,7 +87,7 @@ func exportCommand(args []string, stdout, stderr io.Writer, clock func() time.Ti
 		return err
 	}
 	if skipped > 0 {
-		_, _ = fmt.Fprintf(stderr, "Skipped %d Application(s) whose meta.yml is malformed (run rolecall doctor)\n", skipped)
+		_, _ = fmt.Fprintf(stderr, "Skipped %d Application(s) whose record cannot be read (run rolecall doctor)\n", skipped)
 	}
 	if *out == "" {
 		_, err = stdout.Write(data)

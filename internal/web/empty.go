@@ -127,10 +127,19 @@ func emptyViewHeading(spec *listSpec, v viewChoice) string {
 	return "No Applications"
 }
 
-// unreadable is the state for an Application whose meta.yml cannot be read. It names the
-// file and the line only: the store's reason can quote the file (ADR-0005).
+// unreadable is the state for an Application whose record cannot be read. It names the
+// file and the line only: the store's reason can quote the file (ADR-0005). In a SQLite
+// Workspace the record is a row, so it names the folder and offers no file to edit.
 func (a *app) unreadable(r store.Application) *errorState {
 	file, line := a.unreadableAt(r)
+	if a.workspace.HasDocumentHistory() {
+		return &errorState{
+			Heading: "Can’t read " + a.id(r.Folder),
+			Problem: "Rolecall can’t read this Application’s record, so it is left out of counts. Run rolecall doctor, or restore a complete backup if it persists.",
+			File:    file,
+			Rescan:  true,
+		}
+	}
 	return &errorState{
 		Heading: "Can’t read " + a.id(r.Folder),
 		Problem: "Open this file in an editor, fix it, then reload. This record is left out of counts until then.",

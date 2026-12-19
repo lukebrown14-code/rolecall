@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -42,6 +43,14 @@ const (
 var FilterReasons = []string{FilterExpired, FilterBlocker, FilterApplicantCap, FilterLocation, FilterContractLength,
 	FilterClosed, FilterPulled, FilterDuplicate}
 
+// The reasons a record is refused that the text reader and the SQLite row mapping share.
+var (
+	errUnknownStatus   = errors.New("unknown Status")
+	errStatusTimestamp = errors.New("invalid status timestamp")
+	errNextStepAt      = errors.New("invalid next_step at (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
+	errEmptyContact    = errors.New("empty contacts entry")
+)
+
 func validStatus(s string) bool { return slices.Contains(Statuses, s) }
 
 // blank is SCHEMA's blank line or value: empty or only spaces and tabs. strings.TrimSpace
@@ -72,8 +81,9 @@ func validTimestamp(s string) bool {
 	return offset[:2] <= "23" && offset[3:] <= "59"
 }
 
-// ParseError is a meta.yml the store cannot read: the file, the first line it failed
-// on, and why. Its text is "path:line: reason".
+// ParseError is a record the store cannot read: the meta.yml and the first line it failed
+// on, or for a SQLite record its Application folder and no line, and why. Its text is
+// "path:line: reason", or "path: reason" without a line.
 type ParseError struct {
 	Path   string
 	Line   int
@@ -81,201 +91,247 @@ type ParseError struct {
 }
 
 func (e *ParseError) Error() string {
+	if e.Line == 0 {
+		return DisplayText(fmt.Sprintf("%s: %v", e.Path, e.Reason))
+	}
 	return DisplayText(fmt.Sprintf("%s:%d: %v", e.Path, e.Line, e.Reason))
 }
 
 func (e *ParseError) Unwrap() error { return e.Reason }
+
+// readApplication reads meta.yml text b of the folder dir. A record it cannot read comes
+// back with Malformed set, naming the first line at fault.
 func readApplication(dir string, b []byte) Application {
-	a := Application{Folder: dir, Schema: 1, Status: StatusLead}
+	r := metaReader{a: Application{Folder: dir, Schema: 1, Status: StatusLead}, seen: map[string]bool{}}
 	fail := func(n int, err error) Application {
-		a.Malformed = &ParseError{Path: filepath.Join(dir, "meta.yml"), Line: n, Reason: err}
-		return a
+		r.a.Malformed = &ParseError{Path: filepath.Join(dir, "meta.yml"), Line: n, Reason: err}
+		return r.a
 	}
 	if !utf8.Valid(b) || strings.Contains(string(b), "\r") || !strings.HasSuffix(string(b), "\n") {
 		return fail(1, fmt.Errorf("expected UTF-8, LF and trailing newline"))
 	}
-	seen := map[string]bool{}
-	inLog, inContacts := false, false
-	legacy := ""
 	for n, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
-		if blank(line) || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-			if inContacts {
-				c, err := readContactEntry(line)
-				if err != nil {
-					return fail(n+1, err)
-				}
-				a.Contacts = append(a.Contacts, c)
-				continue
-			}
-			m := entryPattern.FindStringSubmatch(line)
-			if !inLog || m == nil {
-				return fail(n+1, fmt.Errorf("invalid status_log entry or unexpected nesting"))
-			}
-			if !validStatus(m[1]) {
-				return fail(n+1, fmt.Errorf("unknown Status"))
-			}
-			if !validTimestamp(m[2]) {
-				return fail(n+1, fmt.Errorf("invalid status timestamp"))
-			}
-			a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
-			continue
-		}
-		k, raw, ok := strings.Cut(line, ":")
-		if !ok || !keyPattern.MatchString(k) || seen[k] {
-			return fail(n+1, fmt.Errorf("invalid or duplicate key"))
-		}
-		seen[k] = true
-		inLog = k == keyStatusLog
-		inContacts = k == keyContacts
-		if inContacts {
-			if t := strings.Trim(raw, " \t"); t != "" && t != "[]" {
-				return fail(n+1, fmt.Errorf("invalid contacts"))
-			}
-			inContacts = blank(raw)
-			continue
-		}
-		if k == keyNextStep {
-			ns, err := readNextStep(raw)
-			if err != nil {
-				return fail(n+1, err)
-			}
-			a.NextStep = ns
-			continue
-		}
-		if inLog {
-			if t := strings.Trim(raw, " \t"); t != "" && t != "[]" {
-				return fail(n+1, fmt.Errorf("invalid status_log"))
-			}
-			if strings.Trim(raw, " \t") == "[]" {
-				inLog = false
-			}
-			continue
-		}
-		v, err := scalar(raw)
-		if err != nil {
+		if err := r.line(line); err != nil {
 			return fail(n+1, err)
 		}
-		if handled, err := a.readAdFact(k, v); handled {
-			if err != nil {
-				return fail(n+1, err)
-			}
-			continue
-		}
-		if handled, err := a.readSalary(k, v); handled {
-			if err != nil {
-				return fail(n+1, err)
-			}
-			continue
-		}
-		switch k {
-		case "schema":
-			version, ok := wholeNumber(v)
-			if ok && version > 1 {
-				return fail(n+1, fmt.Errorf("schema %d is newer than this version; upgrade rolecall", version))
-			}
-			if !ok || version != 1 {
-				return fail(n+1, fmt.Errorf("unsupported schema"))
-			}
-		// The strings the UI draws are cleaned once here, so no escape a scraped ad
-		// carried reaches the terminal (DisplayText).
-		case keyTitle:
-			a.Title = DisplayText(v)
-		case keyCompany:
-			a.Company = DisplayText(v)
-		case keyTrack:
-			// Spaces around a Track are noise from a hand edit: " SWE " is SWE, not a
-			// second Track that workspace.json could never list.
-			a.Track = strings.TrimSpace(DisplayText(v))
-		case keyURL:
-			a.URL = DisplayText(v)
-		case keyAggregatorURL:
-			a.AggregatorURL = DisplayText(v)
-		case keyCloses:
-			if v != "" {
-				if _, err := time.Parse("2006-01-02", v); err != nil {
-					return fail(n+1, fmt.Errorf("invalid closes date"))
-				}
-			}
-			a.Closes = v
-		case keyFit:
-			switch v {
-			case "", FitStrong, FitGood, FitMarginal, FitPoor:
-				a.Fit = v
-			default:
-				return fail(n+1, fmt.Errorf("invalid Fit"))
-			}
-		case keyPosted:
-			if v != "" {
-				if _, err := time.Parse("2006-01-02", v); err != nil {
-					return fail(n+1, fmt.Errorf("invalid posted date"))
-				}
-			}
-			a.Posted = v
-		case keyPostedLabel:
-			a.PostedLabel = DisplayText(v)
-		case keyApplicants:
-			if v != "" {
-				count, ok := wholeNumber(v)
-				if !ok {
-					return fail(n+1, fmt.Errorf("invalid applicants"))
-				}
-				a.Applicants = &count
-			}
-		case keySource:
-			a.Source = strings.TrimSpace(DisplayText(v))
-		case keyFilterReason:
-			if v != "" && !slices.Contains(FilterReasons, v) {
-				return fail(n+1, fmt.Errorf("invalid filter_reason"))
-			}
-			a.FilterReason = v
-		case keyFilterNote:
-			a.FilterNote = DisplayText(v)
-		case keyLegacyContact:
-			legacy = v
-		case keyCloseReason:
-			a.CloseReason = strings.TrimSpace(DisplayText(v))
-		case keyFollowedUp:
-			a.FollowedUp = readFollowedUp(v)
-		case keyFilterOverruled:
-			if v != "true" && v != "false" {
-				return fail(n+1, fmt.Errorf("invalid filter_overruled"))
-			}
-			a.FilterOverruled = v == "true"
-		case keyClosesUnclear:
-			if v != "true" && v != "false" {
-				return fail(n+1, fmt.Errorf("invalid closes_unclear"))
-			}
-			a.ClosesUnclear = v == "true"
-		case "resume_only":
-			if v != "true" && v != "false" {
-				return fail(n+1, fmt.Errorf("invalid resume_only"))
-			}
-			a.ResumeOnly = v == "true"
-			if v == "false" && a.CoverLetterRequirement == "" {
-				a.CoverLetterRequirement = LetterRequested
-			}
-		case KeyCoverLetterRequirement:
-			if !slices.Contains(CoverLetterRequirements, v) {
-				return fail(n+1, fmt.Errorf("invalid %s", KeyCoverLetterRequirement))
-			}
-			a.CoverLetterRequirement = v
-		}
 	}
-	if seen[KeyCoverLetterRequirement] {
-		a.ResumeOnly = a.CoverLetterRequirement == LetterOmitted
+	if err := r.finish(); err != nil {
+		return fail(1, err)
+	}
+	return r.a
+}
+
+// metaReader reads meta.yml one line at a time into a.
+type metaReader struct {
+	a    Application
+	seen map[string]bool
+	// inLog and inContacts say which list the indented lines that follow belong to.
+	inLog, inContacts bool
+	// legacy is the dashboard era's single contact, if the text has one.
+	legacy string
+}
+
+// line reads one line: a comment or blank, an entry of the open list, or a key.
+func (r *metaReader) line(line string) error {
+	switch {
+	case blank(line) || strings.HasPrefix(line, "#"):
+		return nil
+	case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
+		return r.entry(line)
+	default:
+		return r.key(line)
+	}
+}
+
+// entry reads an indented line: a Contact under contacts or a status_log change.
+func (r *metaReader) entry(line string) error {
+	if r.inContacts {
+		c, err := readContactEntry(line)
+		if err != nil {
+			return err
+		}
+		r.a.Contacts = append(r.a.Contacts, c)
+		return nil
+	}
+	m := entryPattern.FindStringSubmatch(line)
+	if !r.inLog || m == nil {
+		return fmt.Errorf("invalid status_log entry or unexpected nesting")
+	}
+	if !validStatus(m[1]) {
+		return errUnknownStatus
+	}
+	if !validTimestamp(m[2]) {
+		return errStatusTimestamp
+	}
+	r.a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
+	return nil
+}
+
+// key reads a top-level `key: value` line, opening a list when the key starts one.
+func (r *metaReader) key(line string) error {
+	k, raw, ok := strings.Cut(line, ":")
+	if !ok || !keyPattern.MatchString(k) || r.seen[k] {
+		return fmt.Errorf("invalid or duplicate key")
+	}
+	r.seen[k] = true
+	r.inLog, r.inContacts = k == keyStatusLog, k == keyContacts
+	switch k {
+	case keyContacts:
+		if !emptyList(raw) {
+			return fmt.Errorf("invalid contacts")
+		}
+		r.inContacts = blank(raw)
+		return nil
+	case keyNextStep:
+		ns, err := readNextStep(raw)
+		if err != nil {
+			return err
+		}
+		r.a.NextStep = ns
+		return nil
+	case keyStatusLog:
+		if !emptyList(raw) {
+			return fmt.Errorf("invalid status_log")
+		}
+		r.inLog = strings.Trim(raw, " \t") != "[]"
+		return nil
+	}
+	v, err := scalar(raw)
+	if err != nil {
+		return err
+	}
+	if k == keyLegacyContact {
+		r.legacy = v
+		return nil
+	}
+	return r.a.readField(k, v)
+}
+
+// emptyList reports whether raw, the text after a list's key, is nothing or `[]`.
+func emptyList(raw string) bool {
+	t := strings.Trim(raw, " \t")
+	return t == "" || t == "[]"
+}
+
+// finish applies what only the whole record settles: the required keys, resume_only from
+// the Cover letter requirement, and the legacy contact.
+func (r *metaReader) finish() error {
+	if r.seen[KeyCoverLetterRequirement] {
+		r.a.ResumeOnly = r.a.CoverLetterRequirement == LetterOmitted
 	}
 	for _, k := range []string{keyTitle, keyCompany, keyTrack} {
-		if !seen[k] {
-			return fail(1, fmt.Errorf("missing %s", k))
+		if !r.seen[k] {
+			return fmt.Errorf("missing %s", k)
 		}
 	}
 	// The dashboard era's single `contact` still reads, as the one Contact, until the
 	// Owner saves a contacts list.
-	if c, ok := legacyContact(legacy); ok && !seen[keyContacts] {
-		a.Contacts = []Contact{c}
+	if c, ok := legacyContact(r.legacy); ok && !r.seen[keyContacts] {
+		r.a.Contacts = []Contact{c}
 	}
-	return a
+	return nil
+}
+
+// readField reads one scalar meta.yml key: every key but schema's nested lists, next_step
+// and the legacy contact. The SQLite store reads its columns through it too, so a row and
+// its text projection pass the same checks.
+func (a *Application) readField(k, v string) error {
+	if handled, err := a.readAdFact(k, v); handled {
+		return err
+	}
+	if handled, err := a.readSalary(k, v); handled {
+		return err
+	}
+	switch k {
+	case "schema":
+		version, ok := wholeNumber(v)
+		if ok && version > 1 {
+			return fmt.Errorf("schema %d is newer than this version; upgrade rolecall", version)
+		}
+		if !ok || version != 1 {
+			return fmt.Errorf("unsupported schema")
+		}
+	// The strings the UI draws are cleaned once here, so no escape a scraped ad
+	// carried reaches the terminal (DisplayText).
+	case keyTitle:
+		a.Title = DisplayText(v)
+	case keyCompany:
+		a.Company = DisplayText(v)
+	case keyTrack:
+		// Spaces around a Track are noise from a hand edit: " SWE " is SWE, not a
+		// second Track that workspace.json could never list.
+		a.Track = strings.TrimSpace(DisplayText(v))
+	case keyURL:
+		a.URL = DisplayText(v)
+	case keyAggregatorURL:
+		a.AggregatorURL = DisplayText(v)
+	case keyCloses:
+		if v != "" {
+			if _, err := time.Parse("2006-01-02", v); err != nil {
+				return fmt.Errorf("invalid closes date")
+			}
+		}
+		a.Closes = v
+	case keyFit:
+		switch v {
+		case "", FitStrong, FitGood, FitMarginal, FitPoor:
+			a.Fit = v
+		default:
+			return fmt.Errorf("invalid Fit")
+		}
+	case keyPosted:
+		if v != "" {
+			if _, err := time.Parse("2006-01-02", v); err != nil {
+				return fmt.Errorf("invalid posted date")
+			}
+		}
+		a.Posted = v
+	case keyPostedLabel:
+		a.PostedLabel = DisplayText(v)
+	case keyApplicants:
+		if v != "" {
+			count, ok := wholeNumber(v)
+			if !ok {
+				return fmt.Errorf("invalid applicants")
+			}
+			a.Applicants = &count
+		}
+	case keySource:
+		a.Source = strings.TrimSpace(DisplayText(v))
+	case keyFilterReason:
+		if v != "" && !slices.Contains(FilterReasons, v) {
+			return fmt.Errorf("invalid filter_reason")
+		}
+		a.FilterReason = v
+	case keyFilterNote:
+		a.FilterNote = DisplayText(v)
+	case keyCloseReason:
+		a.CloseReason = strings.TrimSpace(DisplayText(v))
+	case keyFollowedUp:
+		a.FollowedUp = readFollowedUp(v)
+	case keyFilterOverruled:
+		if v != "true" && v != "false" {
+			return fmt.Errorf("invalid filter_overruled")
+		}
+		a.FilterOverruled = v == "true"
+	case keyClosesUnclear:
+		if v != "true" && v != "false" {
+			return fmt.Errorf("invalid closes_unclear")
+		}
+		a.ClosesUnclear = v == "true"
+	case "resume_only":
+		if v != "true" && v != "false" {
+			return fmt.Errorf("invalid resume_only")
+		}
+		a.ResumeOnly = v == "true"
+		if v == "false" && a.CoverLetterRequirement == "" {
+			a.CoverLetterRequirement = LetterRequested
+		}
+	case KeyCoverLetterRequirement:
+		if !slices.Contains(CoverLetterRequirements, v) {
+			return fmt.Errorf("invalid %s", KeyCoverLetterRequirement)
+		}
+		a.CoverLetterRequirement = v
+	}
+	return nil
 }

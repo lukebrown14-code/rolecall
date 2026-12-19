@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 func readTrackOf(t *testing.T, root, rel string) string {
@@ -185,5 +187,62 @@ func TestRenameTrackAllowsChangingCaseOnly(t *testing.T) {
 	tracks, _ := s.Tracks()
 	if !reflect.DeepEqual(tracks, []string{"SWE", "PLATFORM"}) {
 		t.Fatalf("tracks = %v", tracks)
+	}
+}
+
+// After import, Track counts come from SQLite and must agree with what the same Workspace's
+// files gave before it: every Application on each Track, the archive included.
+func TestTrackCountsSurviveTheImport(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
+		t.Fatal(err)
+	}
+	writeArchived(t, root)
+	legacy, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := legacy.Tracks()
+	if err != nil || len(tracks) < 2 {
+		t.Fatalf("tracks = %v, %v; want several", tracks, err)
+	}
+	before, err := legacy.TrackUseAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	impact := map[string]store.RenameImpact{}
+	for _, track := range tracks {
+		if impact[track], err = legacy.TrackRenameImpact(track); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = legacy.Close()
+
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	after, err := s.TrackUseAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("TrackUseAll = %v after import, %v before", after, before)
+	}
+	total := 0
+	for _, track := range tracks {
+		n, err := s.TrackUse(track)
+		if err != nil || n != before[track] {
+			t.Errorf("TrackUse(%s) = %d, %v; want %d", track, n, err, before[track])
+		}
+		total += n
+		got, err := s.TrackRenameImpact(track)
+		if err != nil || got.Applications != impact[track].Applications {
+			t.Errorf("TrackRenameImpact(%s) = %+v, %v; want %+v", track, got, err, impact[track])
+		}
+	}
+	if total == 0 {
+		t.Fatal("the example Workspace has no Applications on its Tracks")
 	}
 }

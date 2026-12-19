@@ -16,10 +16,20 @@ import (
 var unlocked = map[string]bool{
 	"CopyPDF":   true, // writes where the Owner says, not in the Workspace
 	"CopyCVPDF": true,
+	// Takes its database snapshot under the lock, then copies to a new folder outside the
+	// Workspace without it.
+	"Backup":        true,
+	"RestoreBackup": true, // publishes a new folder, never writes to a live Workspace
 	// These make a Workspace in an empty folder, so no one else has it open yet.
-	"RestoreBackup":       true, // publishes a new folder, never writes to a live Workspace
 	"InitializeWorkspace": true, "InitializeStarterWorkspace": true,
+	// Appends to the activity log, which has a lock of its own so a record never waits for
+	// a write (ADR-0019). A call to it is not a write of the Workspace's records either.
+	"RecordActivity": true,
 }
+
+// ownLock are the functions in unlocked a locked or unlocked caller may call freely: they
+// take a lock of their own.
+var ownLock = map[string]bool{"RecordActivity": true}
 
 // A write that skips the lock can lose another program's, and no test of that write alone
 // would show it. So this follows the calls in this package's source from each exported
@@ -108,7 +118,7 @@ func (p storeSource) add(file *ast.File) {
 		found := storeFunc{body: f.Body, files: -1}
 		if f.Recv != nil {
 			switch recv := receiver(f); recv {
-			case "osFiles":
+			case "osFiles", "deferredFiles":
 				continue // the disk itself: diskCalls names these
 			default:
 				found.method = recv == "Store"
@@ -181,7 +191,7 @@ func (p storeSource) writes(name string, outside bool, seen map[string]bool) (wa
 		case pkg == "os":
 		default:
 			f, ours := p.funcs[called]
-			if !ours || f.files >= 0 && f.files < len(call.Args) && isNil(call.Args[f.files]) {
+			if !ours || ownLock[called] || f.files >= 0 && f.files < len(call.Args) && isNil(call.Args[f.files]) {
 				return true
 			}
 			if next := p.writes(called, outside, seen); next != "" {

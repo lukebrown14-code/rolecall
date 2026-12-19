@@ -1,6 +1,8 @@
 # Workspace schema
 
-Desktop and MCP share `rolecall.sqlite` (SQLite user version 1).
+Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
+`user_version`, currently 2; [ADR 0018](docs/adr/0018-schema-version-ladder.md)
+describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
 attachments, exports, submitted files and Templates stay in the Workspace
@@ -9,6 +11,15 @@ at relative paths. Use Desktop or [MCP](docs/mcp.md) for structured writes.
 [ADR 0016](docs/adr/0016-sqlite-workspace.md) describes verification and
 recovery. Imported Workspaces retain `.rolecall-original/` and legacy files.
 Rolecall never synchronises subsequent edits back to those records.
+
+`.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
+the activity log ([ADR 0019](docs/adr/0019-local-activity-log.md)): one JSON
+line per MCP write or fetch, Desktop server error and background failure,
+with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`.
+It holds no contents, nothing a client sent and no address beyond its host.
+Rolecall writes it private (`0600`), only appends to it and renames it to
+`.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
+export serves it.
 
 ## Legacy import and field names
 

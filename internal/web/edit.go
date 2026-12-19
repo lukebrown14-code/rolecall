@@ -154,8 +154,10 @@ func (a *app) editTarget(id string) (now store.Application, broken *errorState, 
 	if folder == "" || !store.MetaInJobs(a.workspace.Root(), folder) {
 		return store.Application{}, nil, notInWorkspace
 	}
-	read := a.workspace.ScanFolder(folder)
+	read, err := a.workspace.ScanFolder(folder)
 	switch {
+	case err != nil:
+		return store.Application{}, nil, "Nothing was changed · the Workspace could not be read. Try again, or run rolecall doctor."
 	case read == nil:
 		return store.Application{}, nil, "Nothing was changed · its folder is gone."
 	case read.Malformed != nil:

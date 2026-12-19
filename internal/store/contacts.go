@@ -50,7 +50,7 @@ func readContactEntry(line string) (Contact, error) {
 	}
 	c := Contact{Name: DisplayText(m["name"]), Role: DisplayText(m["role"]), Email: DisplayText(m["email"]), URL: DisplayText(m["url"])}
 	if c.empty() {
-		return Contact{}, fmt.Errorf("empty contacts entry")
+		return Contact{}, errEmptyContact
 	}
 	return c, nil
 }
@@ -80,7 +80,10 @@ func (s *Store) SetContacts(folder string, contacts []Contact) error {
 			return fmt.Errorf("a contact needs a name, an email or a URL")
 		}
 	}
-	return s.update(folder, func(lines []string) ([]string, error) {
+	return s.update(folder, recordEdit{typed: func(r *applicationColumnsRow, _ Application) error {
+		r.contacts = slices.Clone(contacts)
+		return nil
+	}, lines: func(lines []string) ([]string, error) {
 		lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyLegacyContact+":") })
 		at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyContacts+":") })
 		header := keyContacts + ":"
@@ -117,5 +120,5 @@ func (s *Store) SetContacts(folder string, contacts []Contact) error {
 			return slices.Insert(lines, at, block...), nil
 		}
 		return insertBeforeLog(lines, block), nil
-	})
+	}})
 }

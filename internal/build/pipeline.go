@@ -357,42 +357,12 @@ func (b Builder) Application(ctx context.Context, folder string, opts Options) (
 }
 
 func (r *run) application(ctx context.Context, folder string, opts Options) error {
-	folder, err := store.Absolute(folder)
-	if err != nil {
-		return unusable(err)
-	}
-	jd, ok, err := r.lookup(filepath.Join(folder, "jd.md"))
+	in, err := r.readApplication(folder)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return &Failure{Kind: NotFound, Message: folder + " does not look like an Application folder (no jd.md)."}
-	}
-	if _, ok, err = r.lookup(filepath.Join(folder, "meta.yml")); err != nil {
-		return err
-	} else if !ok {
-		return &Failure{Kind: NotFound, Message: folder + " is not an Application (no meta.yml)."}
-	}
-	resume, err := r.read(filepath.Join(folder, resumeName))
-	if err != nil {
-		return err
-	}
-	letter, err := r.read(filepath.Join(folder, letterName))
-	if err != nil {
-		return err
-	}
-	a, err := r.Store.Rescan(folder)
-	if err != nil {
-		return unusable(err)
-	}
-	if a == nil {
-		return &Failure{Kind: NotFound, Message: folder + " is not an Application (no meta.yml)."}
-	}
-	if a.Malformed != nil {
-		return &Failure{Kind: Malformed, Message: "\n  meta.yml is malformed and was not touched:\n  " + a.Malformed.Error()}
-	}
+	folder, a := in.folder, in.app
 	company := titlecase(a.Company)
-	label := company + " " + titlecase(a.Title)
 	omit, err := r.Store.ContactOmit(a.Track)
 	if err != nil {
 		return unusable(err)
@@ -403,41 +373,127 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	headline := r.gates.Profile.Headline(a.Track)
 	values := r.substitutions(headline, omit...)
 
+	documents, err := r.chooseDocuments(in, company+" "+titlecase(a.Title))
+	if err != nil {
+		return err
+	}
+	if err := r.gateDocuments(ctx, documents, company, headline, in.jd, opts); err != nil {
+		return err
+	}
+	// Every PDF is made and checked before the first is published.
+	pdfs := make([][]byte, len(documents))
+	for i, d := range documents {
+		if pdfs[i], err = r.compile(ctx, d, values); err != nil {
+			return err
+		}
+	}
+	if err := r.publishApplication(ctx, in, documents, pdfs); err != nil {
+		return err
+	}
+	if r.result.MovedToDraft {
+		r.note("\n  status: Lead -> Draft")
+	}
+	r.note("\nDone. " + strconv.Itoa(len(pdfs)) + " PDF(s) in " + filepath.Join(folder, "out") + "/")
+	return nil
+}
+
+// applicationInputs is what a build of one Application reads before it yields its turn.
+type applicationInputs struct {
+	folder             string
+	jd, resume, letter string
+	app                *store.Application
+}
+
+// readApplication reads the Application in folder and its Documents, refusing a folder
+// that is not a readable Application.
+func (r *run) readApplication(folder string) (applicationInputs, error) {
+	var in applicationInputs
+	folder, err := store.Absolute(folder)
+	if err != nil {
+		return in, unusable(err)
+	}
+	in.folder = folder
+	jd, ok, err := r.lookup(filepath.Join(folder, "jd.md"))
+	if err != nil {
+		return in, err
+	}
+	if !ok {
+		return in, &Failure{Kind: NotFound, Message: folder + " does not look like an Application folder (no jd.md)."}
+	}
+	in.jd = jd
+	notApplication := &Failure{Kind: NotFound, Message: folder + " is not an Application (no meta.yml)."}
+	if _, ok, err = r.lookup(filepath.Join(folder, "meta.yml")); err != nil {
+		return in, err
+	} else if !ok {
+		return in, notApplication
+	}
+	if in.resume, err = r.read(filepath.Join(folder, resumeName)); err != nil {
+		return in, err
+	}
+	if in.letter, err = r.read(filepath.Join(folder, letterName)); err != nil {
+		return in, err
+	}
+	a, err := r.Store.Rescan(folder)
+	if err != nil {
+		return in, unusable(err)
+	}
+	if a == nil {
+		return in, notApplication
+	}
+	if a.Malformed != nil {
+		return in, &Failure{Kind: Malformed, Message: "\n  the Application record is malformed and was not touched:\n  " + a.Malformed.Error()}
+	}
+	in.app = a
+	return in, nil
+}
+
+// chooseDocuments is the Documents to build, noting each one skipped and why. label names
+// the role in the PDFs' names.
+func (r *run) chooseDocuments(in applicationInputs, label string) ([]document, error) {
+	a := in.app
 	unclear := a.CoverLetterRequirement == store.LetterUnclear
-	if err := CheckLetterPresent(letter, unclear || a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
-		return gateFailed(err)
+	if err := CheckLetterPresent(in.letter, unclear || a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
+		return nil, gateFailed(err)
 	}
 	var documents []document
 	for _, d := range []document{
-		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), resume},
-		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), letter},
+		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), in.resume},
+		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), in.letter},
 	} {
-		if d.letter() && unclear {
-			r.note("  skip  cover-letter.md (confirm the Cover letter requirement)")
-			continue
-		}
-		if d.letter() && a.ResumeOnly && strip(d.text) != "" {
-			r.note("  skip  cover-letter.md (Resume only)")
-			continue
-		}
-		if strip(d.text) == "" {
-			if d.letter() && a.CoverLetterPDFReady() {
-				r.note("  skip  cover-letter.md (current PDF available)")
-				continue
-			}
-			r.note("  skip  " + d.name + " is empty -- ask the agent to write it first")
+		if skip := skipReason(d, a); skip != "" {
+			r.note(skip)
 			continue
 		}
 		documents = append(documents, d)
 	}
 	if len(documents) == 0 {
-		return &Failure{Kind: GateFailed, Message: "\nNothing built. Write resume.md and cover-letter.md first."}
+		return nil, &Failure{Kind: GateFailed, Message: "\nNothing built. Write resume.md and cover-letter.md first."}
 	}
+	return documents, nil
+}
 
-	// Every Document is gated before any is compiled: a later gate failure must leave no
-	// PDF of an earlier one behind.
+// skipReason is the note for a Document a build leaves out, or "" to build it.
+func skipReason(d document, a *store.Application) string {
+	switch {
+	case d.letter() && a.CoverLetterRequirement == store.LetterUnclear:
+		return "  skip  cover-letter.md (confirm the Cover letter requirement)"
+	case d.letter() && a.ResumeOnly && strip(d.text) != "":
+		return "  skip  cover-letter.md (Resume only)"
+	case strip(d.text) != "":
+		return ""
+	case d.letter() && a.CoverLetterPDFReady():
+		return "  skip  cover-letter.md (current PDF available)"
+	default:
+		return "  skip  " + d.name + " is empty -- ask the agent to write it first"
+	}
+}
+
+// gateDocuments runs every gate on every Document, then checks their links, before any is
+// compiled: a later gate failure must leave no PDF of an earlier one behind.
+func (r *run) gateDocuments(ctx context.Context, documents []document, company, headline, jd string, opts Options) error {
 	for _, d := range documents {
 		var notes []string
+		var err error
 		if d.letter() {
 			notes, err = r.gates.CheckLetter(d.text, company)
 		} else {
@@ -462,21 +518,21 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	if len(overrides) > 0 {
 		r.note("  templates: Workspace " + strings.Join(overrides, ", "))
 	}
+	return nil
+}
 
-	// Every PDF is made and checked before the first is published.
-	pdfs := make([][]byte, len(documents))
-	for i, d := range documents {
-		if pdfs[i], err = r.compile(ctx, d, values); err != nil {
-			return err
-		}
-	}
-	err = r.publish(ctx, func(s *store.Store) (err error) {
+// publishApplication publishes pdfs, unless the Cover letter requirement or files changed
+// while they were made, and moves a Lead to Draft.
+func (r *run) publishApplication(ctx context.Context, in applicationInputs, documents []document, pdfs [][]byte) error {
+	a, folder := in.app, in.folder
+	unclear := a.CoverLetterRequirement == store.LetterUnclear
+	return r.publish(ctx, func(s *store.Store) (err error) {
 		now, err := s.Rescan(folder)
 		if err != nil {
 			return err
 		}
 		if now == nil || now.Malformed != nil || now.CoverLetterRequirement != a.CoverLetterRequirement || now.ResumeOnly != a.ResumeOnly ||
-			(!unclear && !now.ResumeOnly && strip(letter) == "" && !now.CoverLetterPDFReady()) {
+			(!unclear && !now.ResumeOnly && strip(in.letter) == "" && !now.CoverLetterPDFReady()) {
 			return &Failure{Kind: Changed, Message: "Cover letter requirements or files changed during the build. Check the Application and build again."}
 		}
 		for i, d := range documents {
@@ -491,14 +547,6 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if r.result.MovedToDraft {
-		r.note("\n  status: Lead -> Draft")
-	}
-	r.note("\nDone. " + strconv.Itoa(len(pdfs)) + " PDF(s) in " + filepath.Join(folder, "out") + "/")
-	return nil
 }
 
 // CV builds cv/<name>.md into cv/out/<name>/, replacing what that folder held. It runs

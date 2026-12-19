@@ -99,11 +99,11 @@ type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// serveRecorded answers every fetch of the Sweep from replies. A URL that was not recorded
-// fails the test, unless anyOther answers it.
-func serveRecorded(t *testing.T, replies map[string]reply, anyOther *reply) {
+// serveRecorded has every fetch of the Sweep answered from replies. A URL that was not
+// recorded fails the test, unless anyOther answers it.
+func serveRecorded(t *testing.T, replies map[string]reply, anyOther *reply) mcp.Option {
 	t.Helper()
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	return mcp.WithFetcher(sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			got, ok := replies[r.URL.String()]
 			if !ok && anyOther != nil {
@@ -122,8 +122,7 @@ func serveRecorded(t *testing.T, replies map[string]reply, anyOther *reply) {
 				Body: io.NopCloser(strings.NewReader(body)), Request: r,
 			}, nil
 		})
-	})
-	t.Cleanup(restore)
+	}})
 }
 
 func recordings(t *testing.T) map[string]reply {
@@ -149,13 +148,13 @@ func sweepWorkspace(t *testing.T) string {
 	return root
 }
 
-func sweepSession(t *testing.T, root, plugin string) *sdk.ClientSession {
+func sweepSession(t *testing.T, root, plugin string, options ...mcp.Option) *sdk.ClientSession {
 	t.Helper()
 	s, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return connect(t, mcp.SweepTools(s, plugin))
+	return connect(t, mcp.SweepTools(s, plugin, options...))
 }
 
 func runSweep(t *testing.T, session *sdk.ClientSession, args map[string]any) sweepOut {
@@ -211,9 +210,9 @@ func TestSweepToolsAreListed(t *testing.T) {
 }
 
 func TestRunSweepWritesTheReportSweepPyWrites(t *testing.T) {
-	serveRecorded(t, recordings(t), nil)
+	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
-	out := runSweep(t, sweepSession(t, root, pluginDir(t)), nil)
+	out := runSweep(t, sweepSession(t, root, pluginDir(t), web), nil)
 
 	want, err := os.ReadFile(filepath.Join(sweepFixtures, "report.md"))
 	if err != nil {
@@ -292,9 +291,9 @@ func firstDifference(want, got string) string {
 }
 
 func TestRunSweepNarrows(t *testing.T) {
-	serveRecorded(t, recordings(t), nil)
+	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
-	session := sweepSession(t, root, pluginDir(t))
+	session := sweepSession(t, root, pluginDir(t), web)
 
 	platform := runSweep(t, session, map[string]any{"track": "Platform"})
 	for _, c := range platform.Candidates {
@@ -330,10 +329,10 @@ func greenhouseOnly(t *testing.T, jobs []map[string]any) (string, *sdk.ClientSes
 	if err != nil {
 		t.Fatal(err)
 	}
-	serveRecorded(t, map[string]reply{
+	web := serveRecorded(t, map[string]reply{
 		"https://boards-api.greenhouse.io/v1/boards/exampleco/jobs?content=true": {Status: 200, JSON: body},
 	}, nil)
-	return root, sweepSession(t, root, "")
+	return root, sweepSession(t, root, "", web)
 }
 
 func TestRunSweepKeepsHostileAdsFromBreakingTheReport(t *testing.T) {
@@ -495,9 +494,9 @@ func TestRunSweepRefusesLocalAddresses(t *testing.T) {
 }
 
 func TestRunSweepWithoutSourcesReadsTheDefaultBoards(t *testing.T) {
-	serveRecorded(t, nil, &reply{Status: 404})
+	web := serveRecorded(t, nil, &reply{Status: 404})
 	root := t.TempDir()
-	out := runSweep(t, sweepSession(t, root, ""), nil)
+	out := runSweep(t, sweepSession(t, root, "", web), nil)
 	var got []string
 	for _, s := range out.Sources {
 		got = append(got, s.Source+":"+filepath.Base(s.Target))
@@ -585,7 +584,7 @@ func TestListSourcesWithoutARegistry(t *testing.T) {
 }
 
 func TestSweepToolFailures(t *testing.T) {
-	serveRecorded(t, nil, nil) // no case may fetch
+	web := serveRecorded(t, nil, nil) // no case may fetch
 	root := sweepWorkspace(t)
 	settings := filepath.Join(root, "workspace.json")
 	original, err := os.ReadFile(settings)
@@ -594,7 +593,7 @@ func TestSweepToolFailures(t *testing.T) {
 	}
 	check := func(name, plugin string, args map[string]any, code mcp.Code, mentions string) {
 		t.Helper()
-		got := failureOf(t, callTool(t, sweepSession(t, root, plugin), "run_sweep", args))
+		got := failureOf(t, callTool(t, sweepSession(t, root, plugin, web), "run_sweep", args))
 		if got.Code != code || !strings.Contains(got.Message, mentions) || strings.Contains(got.Message, secret) {
 			t.Errorf("%s: failure = %+v, want %s naming %q", name, got, code, mentions)
 		}
@@ -623,17 +622,14 @@ func TestSweepToolFailures(t *testing.T) {
 }
 
 func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
-	serveRecorded(t, recordings(t), nil)
+	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenSettingsSQLite(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeDB()
-	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.SweepTools(s, pluginDir(t))...))
+	defer func() { _ = s.Close() }()
+	session := connect(t, append(mcp.Tools(s, defaultDays, web), mcp.SweepTools(s, pluginDir(t), web)...))
 	callTool(t, session, "set_track_paused", map[string]any{"name": "SWE", "paused": true})
 	narrow := callTool(t, session, "run_sweep", map[string]any{"track": "SWE"})
 	if !narrow.IsError {
@@ -662,14 +658,11 @@ func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
 
 func TestManageTracksThroughMCP(t *testing.T) {
 	root := sweepWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenSettingsSQLite(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeDB()
+	defer func() { _ = s.Close() }()
 	session := connect(t, mcp.Tools(s, defaultDays))
 	call := func(name string, args any) {
 		t.Helper()

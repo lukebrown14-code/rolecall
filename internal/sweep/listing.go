@@ -76,7 +76,7 @@ func (l ListingLimits) withDefaults() ListingLimits {
 //
 // Each check is one request through Fetch's guard, with its redirects. A site that serves
 // ads only behind a login is not asked at all.
-func CheckListings(ctx context.Context, links []string, limits ListingLimits, done func(int, ListingCheck)) {
+func (f Fetcher) CheckListings(ctx context.Context, links []string, limits ListingLimits, done func(int, ListingCheck)) {
 	limits = limits.withDefaults()
 	run, cancel := context.WithTimeout(ctx, limits.Total)
 	defer cancel()
@@ -120,7 +120,7 @@ func CheckListings(ctx context.Context, links []string, limits ListingLimits, do
 				}
 				check, over := stopped()
 				if !over {
-					check = checkListing(run, links[i], limits.PerFetch)
+					check = f.checkListing(run, links[i], limits.PerFetch)
 					// A fetch the run's end cut off was not the site's doing.
 					if check.Reason == kindTimeout || check.Reason == kindUnreachable {
 						if why, over := stopped(); over {
@@ -143,10 +143,10 @@ func unchecked(reason string) ListingCheck {
 // checkListing fetches one ad's page and says whether the ad is still up. Only a 404, a
 // 410 or the page's own words make it gone or closed; anything that leaves doubt is
 // unchecked.
-func checkListing(ctx context.Context, link string, timeout time.Duration) ListingCheck {
+func (f Fetcher) checkListing(ctx context.Context, link string, timeout time.Duration) ListingCheck {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	page, err := fetchAdPage(ctx, link)
+	page, err := f.fetchAdPage(ctx, link)
 	if err != nil {
 		var failed *FetchError
 		switch {

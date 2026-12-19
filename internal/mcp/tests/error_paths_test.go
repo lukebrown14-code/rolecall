@@ -1,0 +1,97 @@
+package mcp_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+// The client passes every error on to its model provider, and an absolute path names the
+// Owner's account and folders. Errors name files relative to the Workspace, as results do,
+// and anything else under $HOME from ~.
+func TestErrorsNameNoAbsolutePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, "Documents", "job-search")
+	if err := os.CopyFS(root, os.DirFS(fixtures)); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(home, "elsewhere.md"), "# CV\n")
+	if err := os.MkdirAll(filepath.Join(root, "cv"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "cv", "linked.md"))
+	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "jobs", "sweep-candidates.md"))
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.SweepTools(s, "")...))
+	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil)))
+
+	for _, c := range []struct {
+		tool  string
+		args  map[string]any
+		names string // the Workspace-relative path the message gives, or ""
+	}{
+		{"read_cv", map[string]any{"name": "linked"}, "cv/linked.md"},
+		{"read_application_file", map[string]any{"id": "SWE/no-such-role", "file": "jd"}, "jobs/SWE/no-such-role"},
+		{"get_application", map[string]any{"id": "SWE/no-such-role"}, "jobs/SWE/no-such-role"},
+		{"capture_lead", newLead(nil), "jobs/" + first.ID},
+		{"read_sweep_report", map[string]any{}, "jobs/sweep-candidates.md"},
+	} {
+		got := failureOf(t, callTool(t, session, c.tool, c.args))
+		for _, private := range []string{home, root} {
+			if strings.Contains(got.Message, private) {
+				t.Errorf("%s: %q names an absolute path", c.tool, got.Message)
+			}
+		}
+		if c.names != "" && !strings.HasPrefix(got.Message, c.names) && !strings.Contains(got.Message, " "+c.names) {
+			t.Errorf("%s: %q does not name %s", c.tool, got.Message, c.names)
+		}
+	}
+}
+
+// Resources fail the same way: a broken workspace.json is named from the Workspace, and a
+// Plugin under $HOME without its writing rules from ~.
+func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, "Documents", "job-search")
+	if err := os.CopyFS(root, os.DirFS(fixtures)); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(root, "workspace.json"), "{not json")
+	plugin := filepath.Join(home, "plugin")
+	if err := os.MkdirAll(plugin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := newSession(t, s, plugin)
+	for uri, names := range map[string]string{
+		"rolecall://settings":      "workspace.json",
+		"rolecall://writing-rules": "~/plugin/writing-rules.md",
+	} {
+		_, err := session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
+		if err == nil {
+			t.Fatalf("%s: no error", uri)
+		}
+		for _, private := range []string{home, root} {
+			if strings.Contains(err.Error(), private) {
+				t.Errorf("%s: %q names an absolute path", uri, err)
+			}
+		}
+		if !strings.Contains(err.Error(), ": "+names+":") {
+			t.Errorf("%s: %q does not name %s", uri, err, names)
+		}
+	}
+}

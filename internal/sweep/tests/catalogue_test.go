@@ -41,13 +41,12 @@ func catalogueWorkspace(t *testing.T, settings, catalogue string) (*store.Store,
 }
 
 // serveLever answers every fetch with one lever posting per title.
-func serveLever(t *testing.T, titles ...string) {
-	t.Helper()
+func serveLever(titles ...string) sweep.Fetcher {
 	var jobs []string
 	for i, title := range titles {
 		jobs = append(jobs, fmt.Sprintf(`{"text":%q,"hostedUrl":"https://jobs.example.test/%d"}`, title, i))
 	}
-	serve(t, func(r *http.Request) (*http.Response, error) {
+	return serve(func(r *http.Request) (*http.Response, error) {
 		return ok(r, "["+strings.Join(jobs, ",")+"]"), nil
 	})
 }
@@ -74,9 +73,9 @@ func TestRunMatchesTitlesThroughTheCatalogue(t *testing.T) {
 		{"id":"implementation","category":"Consulting","track":"Analyst","priority":"primary",
 		 "titles":["Implementation Consultant"],"search_terms":["implementation consultant","sdet"],
 		 "evidence":"e","gaps":"g"}]}`)
-	serveLever(t, "Senior Implementation-Consultant", "SDET", "SDETastic", "Software Engineer")
+	web := serveLever("Senior Implementation-Consultant", "SDET", "SDETastic", "Software Engineer")
 
-	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +93,9 @@ func TestRunMatchesTitlesThroughTheCatalogue(t *testing.T) {
 
 func TestRunWithoutACatalogueUsesBuiltInTitles(t *testing.T) {
 	s, _ := catalogueWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`, "")
-	serveLever(t, "Senior Software Engineer", "Chef")
+	web := serveLever("Senior Software Engineer", "Chef")
 
-	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +111,9 @@ func TestRunMatchesAWorkspaceDefinedTrack(t *testing.T) {
 		{"id":"implementation","category":"Consulting","track":"Consulting","priority":"primary",
 		 "titles":["Implementation Consultant"],"search_terms":["implementation consultant"],
 		 "evidence":"e","gaps":"g"}]}`)
-	serveLever(t, "Implementation Consultant")
+	web := serveLever("Implementation Consultant")
 
-	result, err := sweep.Run(t.Context(), s, sweep.Request{})
+	result, err := web.Run(t.Context(), s, sweep.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,8 +136,8 @@ func TestRunRefusesABadCatalogue(t *testing.T) {
 		"additional_sources": `{"version":1,"roles":[` + role + `],"additional_sources":{"unsupported":["board"]}}`,
 	} {
 		s, _ := catalogueWorkspace(t, leverBoard, catalogue)
-		serveLever(t) // nothing may be fetched
-		if _, err := sweep.Run(t.Context(), s, sweep.Request{}); err == nil || !strings.Contains(err.Error(), "roles.json") {
+		web := serveLever() // nothing may be fetched
+		if _, err := web.Run(t.Context(), s, sweep.Request{}); err == nil || !strings.Contains(err.Error(), "roles.json") {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}

@@ -22,9 +22,30 @@ const (
 	originalDir         = ".rolecall-original"
 )
 
+// ImportProgress is how far the one-time import of a legacy Workspace has got: Step is
+// one of ImportCopying, ImportApplications and ImportChecking, and during
+// ImportApplications Done of Total Applications are imported. ImportDone comes last,
+// whether the import succeeded or not.
+type ImportProgress struct {
+	Step        string
+	Done, Total int
+}
+
+// The steps of the one-time import, in order.
+const (
+	ImportCopying      = "copying"
+	ImportApplications = "importing"
+	ImportChecking     = "checking"
+	ImportDone         = "done"
+)
+
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
 // normal write and recheck the destination after any competing startup finishes.
-func OpenWorkspace(root string) (*Store, error) {
+func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(root, nil) }
+
+// OpenWorkspaceReporting is OpenWorkspace telling report, when it is not nil, how a
+// one-time import of a legacy Workspace is going. It is not called when nothing is imported.
+func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, error) {
 	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return nil, err
@@ -35,20 +56,33 @@ func OpenWorkspace(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	if report == nil {
+		report = func(ImportProgress) {}
+	}
 	err = s.exclusively(func(locked *Store) error {
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
-			if err := locked.cutover(); err != nil {
+			err := locked.cutover(report)
+			report(ImportProgress{Step: ImportDone})
+			if err != nil {
 				return fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
 			}
 		} else if err != nil {
 			return err
 		}
-		if err := locked.openDatabase(); err != nil {
+		if err := locked.openDatabase(true); err != nil {
+			return err
+		}
+		if err := locked.markImported(); err != nil {
+			_ = locked.Close()
 			return err
 		}
 		if err := locked.upgradeWorkspace(); err != nil {
 			_ = locked.Close()
 			return fmt.Errorf("upgrade Workspace: %w", err)
+		}
+		if err := locked.tightenModes(); err != nil {
+			_ = locked.Close()
+			return err
 		}
 		s.applications, s.settingsDB = locked.applications, locked.settingsDB
 		return nil
@@ -59,15 +93,35 @@ func OpenWorkspace(root string) (*Store, error) {
 	return s, nil
 }
 
-// Upgrade only on writer startup. Inspection must leave older databases intact.
+// tightenModes makes the Workspace private (ADR-0005) when a writer opens one copied or
+// restored with looser modes: the root, which closes everything below it to other users,
+// and the files Rolecall keeps whole Workspace state in. Only group and other bits are
+// cleared, so a stricter mode stays. A path owned by another user is left for doctor.
+func (s *Store) tightenModes() error {
+	for _, name := range []string{".", databaseName, databaseName + "-wal", databaseName + "-shm", lockFile, originalDir} {
+		path := filepath.Join(s.root, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		mode := info.Mode()
+		if mode&os.ModeSymlink != 0 || mode.Perm()&othersBits == 0 {
+			continue
+		}
+		if err = os.Chmod(path, mode.Perm()&^othersBits); err != nil && !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Upgrade only on writer startup, which holds the Workspace lock. Inspection must leave
+// older databases intact.
 func (s *Store) upgradeWorkspace() error {
-	if err := s.upgradeApplicationTables(); err != nil {
-		return err
-	}
-	if _, err := s.settingsDB.Exec(trackSettingsSchema); err != nil {
-		return err
-	}
-	if err := s.ensureOnboarding(); err != nil {
+	if err := s.migrate(); err != nil {
 		return err
 	}
 	return s.recoverDocuments()
@@ -83,39 +137,35 @@ func (s *Store) Close() error {
 	return nil
 }
 
-func (s *Store) openDatabase() error {
+// openDatabase opens rolecall.sqlite for a writer, which upgrades an older version next,
+// or for inspection (writer false), which needs the current one.
+func (s *Store) openDatabase(writer bool) error {
 	db, err := workspaceDB(s.root)
 	if err != nil {
 		return err
 	}
-	if err = checkDatabase(db); err != nil {
+	if err = checkDatabase(db, writer); err != nil {
 		_ = db.Close()
+		if errors.Is(err, ErrNewerWorkspace) || errors.Is(err, ErrOlderWorkspace) {
+			return err
+		}
 		return fmt.Errorf("cannot open rolecall.sqlite. Check the Workspace or restore a complete copy: %w", err)
 	}
 	s.applications, s.settingsDB = db, db
 	return nil
 }
 
-// A domain-only import is never a live Workspace. The version is stamped
-// only after both importers have verified their records on the private copy.
-func checkDatabase(db *sql.DB) error {
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version != 1 {
-		return fmt.Errorf("incomplete or unsupported Workspace version %d", version)
-	}
-	_, err := db.Exec(`SELECT 1 FROM applications, tracks, status_history, application_contacts,
- application_sent_files, preferences, setting_items, profile_sections, profile_records, profile_versions, role_catalogue, target_roles, role_aliases LIMIT 0`)
-	return err
-}
-
-func importDatabase(root string) error {
+func importDatabase(root string, report func(ImportProgress)) error {
 	if err := MigrateSettingsSQLite(root); err != nil {
 		return err
 	}
-	if err := MigrateApplications(root); err != nil {
+	// The import writes into a staging folder nothing reads until it is published, so its
+	// Document versions are made durable together once it finishes.
+	batch := &durableBatch{}
+	if err := migrateApplications(root, deferredFiles{batch: batch}, report); err != nil {
+		return err
+	}
+	if err := batch.sync(); err != nil {
 		return err
 	}
 	db, err := workspaceDB(root)
@@ -126,10 +176,11 @@ func importDatabase(root string) error {
 	if err := checkIntegrity(db); err != nil {
 		return err
 	}
-	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+	// The importers write the current shape, so a new import needs no ladder step.
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
 		return err
 	}
-	return checkDatabase(db)
+	return checkDatabase(db, true)
 }
 
 func checkIntegrity(db *sql.DB) error {
@@ -150,13 +201,13 @@ func checkIntegrity(db *sql.DB) error {
 	return nil
 }
 
-func (s *Store) cutover() error {
+func (s *Store) cutover(report func(ImportProgress)) error {
 	original := filepath.Join(s.root, originalDir)
 	if err := s.unlinked(original); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(original); errors.Is(err, os.ErrNotExist) {
-		if err = s.prepareOriginal(original); err != nil {
+		if err = s.prepareOriginal(original, report); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -173,10 +224,11 @@ func (s *Store) cutover() error {
 	if err != nil {
 		return err
 	}
-	err = checkDatabase(db)
+	err = checkDatabase(db, true)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
 	}
+	report(ImportProgress{Step: ImportChecking})
 	if err = verifyOriginal(s.root, original); err != nil {
 		return err
 	}
@@ -228,7 +280,7 @@ func (s *Store) publishImportedVersions(original string) error {
 	return s.fs().SyncDir(s.root)
 }
 
-func (s *Store) prepareOriginal(original string) (err error) {
+func (s *Store) prepareOriginal(original string, report func(ImportProgress)) (err error) {
 	stage, err := os.MkdirTemp(s.root, ".rolecall-import-")
 	if err != nil {
 		return err
@@ -240,15 +292,16 @@ func (s *Store) prepareOriginal(original string) (err error) {
 		}
 		_ = os.RemoveAll(stage)
 	}()
+	report(ImportProgress{Step: ImportCopying})
 	files, err := workspaceFiles(s.root, stage)
 	if err != nil {
 		return err
 	}
 	// A new Workspace has no legacy records. Losing its database must
 	// never look like an invitation to publish an empty replacement.
-	_, legacy := files[legacyWorkspaceFile]
+	legacy := false
 	for path := range files {
-		if filepath.Base(path) == metaFile || path == filepath.Join(profileDir, masterProfileName) {
+		if legacyRecord(path) {
 			legacy = true
 			break
 		}
@@ -256,13 +309,62 @@ func (s *Store) prepareOriginal(original string) (err error) {
 	if !legacy {
 		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
 	}
-	if err = importDatabase(stage); err != nil {
+	if err = importDatabase(stage, report); err != nil {
 		return err
 	}
+	report(ImportProgress{Step: ImportChecking})
 	if err = verifyOriginal(s.root, stage); err != nil {
 		return err
 	}
 	if err = os.Rename(stage, original); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+func legacyRecord(rel string) bool {
+	return rel == legacyWorkspaceFile || filepath.Base(rel) == metaFile || rel == filepath.Join(profileDir, masterProfileName)
+}
+
+// A restore made before backups carried the recovery directory has a database
+// beside legacy records but no recovery directory, so losing the database
+// would re-import stale records. Mark it as imported. The original records are
+// not recoverable from it; the marker only makes a later loss require a restore.
+func (s *Store) markImported() error {
+	original := filepath.Join(s.root, originalDir)
+	if _, err := os.Lstat(original); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	legacy := false
+	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment} {
+		err := filepath.WalkDir(filepath.Join(s.root, name), func(path string, _ fs.DirEntry, err error) error {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(s.root, path)
+			if err != nil {
+				return err
+			}
+			if legacyRecord(rel) {
+				legacy = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if legacy {
+			break
+		}
+	}
+	if !legacy {
+		return nil
+	}
+	if err := os.Mkdir(original, privateDirMode); err != nil {
 		return err
 	}
 	return s.fs().SyncDir(s.root)
@@ -286,12 +388,20 @@ func verifyOriginal(root, original string) error {
 // Copy the Workspace contract, including managed and submitted files. Never
 // follow links or copy unrelated directories alongside a Workspace.
 func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
-	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
-	return selectedWorkspaceFiles(root, dest, append(names, extra...)...)
+	return selectedWorkspaceFiles(root, dest, append(workspaceNames(), extra...)...)
 }
 
+// workspaceNames are the parts of the Workspace contract at its root.
+func workspaceNames() []string {
+	return []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
+}
+
+// selectedWorkspaceFiles hashes the named parts of the Workspace at root, and copies them
+// under dest unless dest is "". Every copy is durable when it returns: the copies are
+// written first and synced together, which costs far less than a sync after each.
 func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
 	files := make(map[string][sha256.Size]byte)
+	batch := &durableBatch{}
 	for _, name := range names {
 		path := filepath.Join(root, name)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -309,6 +419,8 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 			if entry.IsDir() {
 				files[rel+string(filepath.Separator)] = [sha256.Size]byte{}
 				if dest != "" {
+					batch.dir(filepath.Dir(target))
+					batch.dir(target)
 					return os.Mkdir(target, privateDirMode)
 				}
 				return nil
@@ -332,9 +444,10 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 					return err
 				}
 				_, err = io.Copy(io.MultiWriter(out, h), input)
-				if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
+				if err = errors.Join(err, out.Close()); err != nil {
 					return err
 				}
+				batch.file(target)
 				if err = os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
 					return err
 				}
@@ -348,7 +461,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 			return nil, err
 		}
 	}
-	return files, nil
+	return files, batch.sync()
 }
 
 // WatchCommits observes commits from every writer, including other processes.
@@ -378,19 +491,36 @@ func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refre
 	}
 	go func() {
 		defer func() { _ = conn.Close() }()
-		tick := time.NewTicker(interval)
-		defer tick.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-tick.C:
-				if v, err := version(); err == nil && v != last {
-					last = v
-					refresh()
-				}
-			}
-		}
+		s.pollCommits(done, interval, last, version, refresh)
 	}()
 	return nil
+}
+
+// pollCommits calls refresh each time version, asked every interval until done, moves on
+// from last. A failing poll is recorded in the activity log once, until it succeeds or
+// fails another way, so a lasting fault does not fill the log.
+func (s *Store) pollCommits(done <-chan struct{}, interval time.Duration, last int64, version func() (int64, error), refresh func()) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	failed := ""
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			v, err := version()
+			if err != nil {
+				if err.Error() != failed {
+					failed = err.Error()
+					s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
+				}
+				continue
+			}
+			failed = ""
+			if v != last {
+				last = v
+				refresh()
+			}
+		}
+	}
 }

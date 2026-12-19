@@ -12,14 +12,14 @@ import (
 
 func TestTrackSuggestionAppliesOnlyWithApproval(t *testing.T) {
 	root := t.TempDir()
-	if err := store.MigrateSettingsSQLite(root); err != nil {
+	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
 	}
-	s, closeDB, err := store.OpenSettingsSQLite(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = closeDB() })
+	t.Cleanup(func() { _ = s.Close() })
 	session := connect(t, mcp.Tools(s, defaultDays))
 	list := func() any {
 		return callTool(t, session, "list_tracks", map[string]any{}).StructuredContent

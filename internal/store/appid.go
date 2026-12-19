@@ -96,12 +96,6 @@ func (s *Store) ResolveApplicationID(id string) (string, error) {
 		}
 		return folder, nil
 	}
-	if s.preview != nil {
-		if folder != s.preview.folder {
-			return "", &PathError{Problem: PathMissing, Path: folder, Reason: "is not the preview Application"}
-		}
-		return folder, nil
-	}
 	meta := filepath.Join(folder, "meta.yml")
 	if _, err := os.Lstat(meta); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

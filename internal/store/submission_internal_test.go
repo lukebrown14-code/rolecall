@@ -65,3 +65,100 @@ func TestBrowserSubmissionInterruptedConfirmation(t *testing.T) {
 		t.Fatal("confirmation not recovered", err)
 	}
 }
+
+// submissionBench is the restart fixture's fern with built PDFs, opened as Desktop opens it.
+func submissionBench(t *testing.T) (*Store, string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "jobs/SWE/fern")
+	if err := os.Mkdir(filepath.Join(folder, outDir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Resume.pdf", "Cover Letter.pdf"} {
+		if err := os.WriteFile(filepath.Join(folder, outDir, name), []byte("%PDF-1.7\n"+name+"\n%%EOF"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, folder
+}
+
+// status reports each step of a submission, and refuses nothing.
+func TestBrowserSubmissionStatusFollowsEachStep(t *testing.T) {
+	s, folder := submissionBench(t)
+	state := func(want string) {
+		t.Helper()
+		got, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "status"})
+		if err != nil || got.State != want {
+			t.Fatalf("status = %+v, %v; want %s", got, err, want)
+		}
+	}
+	state(submissionIdle)
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state(SubmissionPrepared)
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+		t.Fatal(err)
+	}
+	state(SubmissionVerify)
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	state("applied")
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"}); !errors.Is(err, ErrSubmission) {
+		t.Errorf("prepare after applying = %v, want ErrSubmission", err)
+	}
+}
+
+// Each step is refused out of turn, for another attempt, or without the Owner's word.
+func TestBrowserSubmissionRefusesOutOfTurn(t *testing.T) {
+	s, folder := submissionBench(t)
+	refused := func(why string, in SubmissionRequest) {
+		t.Helper()
+		if _, err := s.BrowserSubmission(folder, in); !errors.Is(err, ErrSubmission) {
+			t.Errorf("%s: %v, want ErrSubmission", why, err)
+		}
+	}
+	refused("approve before prepare", SubmissionRequest{Action: "approve", Approved: true})
+	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("prepare twice", SubmissionRequest{Action: "prepare"})
+	refused("another attempt", SubmissionRequest{Action: "cancel", Attempt: packet.Attempt + "x"})
+	refused("unknown action", SubmissionRequest{Action: "send", Attempt: packet.Attempt})
+	refused("approve without approval", SubmissionRequest{Action: "approve", Attempt: packet.Attempt})
+	refused("confirm before approve", SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true})
+	refused("not_received before approve", SubmissionRequest{Action: "not_received", Attempt: packet.Attempt, Confirmed: true})
+
+	if err := os.Mkdir(filepath.Join(folder, sentDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused("a sent folder no confirmation made", SubmissionRequest{Action: "cancel", Attempt: packet.Attempt})
+	if err := os.Remove(filepath.Join(folder, sentDir)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = s.BrowserSubmission(folder, SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+		t.Fatal(err)
+	}
+	refused("cancel after approve", SubmissionRequest{Action: "cancel", Attempt: packet.Attempt})
+	refused("confirm unverified", SubmissionRequest{Action: "confirm", Attempt: packet.Attempt})
+	refused("receipt on two lines", SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true, Receipt: "a\nb"})
+	got, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "not_received", Attempt: packet.Attempt, Confirmed: true})
+	if err != nil || got.State != submissionIdle {
+		t.Fatalf("not_received = %+v, %v; want idle", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, submissionPrefix+packet.Attempt)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the attempt's copies remain: %v", err)
+	}
+}

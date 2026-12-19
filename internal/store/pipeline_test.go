@@ -26,7 +26,14 @@ func TestPipelineUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.applications = db
-	if err = s.upgradeApplicationTables(); err != nil {
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.upgradeApplicationTx(tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO status_history VALUES(1,2,'Shortlisted','2026-01-01',0)"); err != nil {

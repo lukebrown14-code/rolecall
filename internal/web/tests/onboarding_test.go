@@ -105,16 +105,14 @@ func TestOnboardingAnswerCoversMultipleTopics(t *testing.T) {
 
 func TestOnboardingEarlierProfileDatabase(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// Simulate the previous Profile schema on this disposable copy.
-	if _, err = db.Exec("ALTER TABLE onboarding RENAME TO unused_onboarding; ALTER TABLE resume_sources RENAME TO unused_sources; ALTER TABLE interview_answers RENAME TO unused_answers"); err != nil {
+	// Simulate a Workspace from before onboarding (version 1) on this disposable copy.
+	if _, err = db.Exec("ALTER TABLE onboarding RENAME TO unused_onboarding; ALTER TABLE resume_sources RENAME TO unused_sources; ALTER TABLE interview_answers RENAME TO unused_answers; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	s := migratedSettings(t, root)

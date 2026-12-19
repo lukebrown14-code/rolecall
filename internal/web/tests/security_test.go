@@ -54,9 +54,16 @@ type run struct {
 	handler http.Handler
 }
 
+// start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
+// one. startIn(t, fixture) serves the legacy files in place.
 func start(t *testing.T) *run {
 	t.Helper()
-	return startIn(t, fixture)
+	workspace, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = workspace.Close() })
+	return startWithStore(t, workspace)
 }
 
 func startIn(t *testing.T, root string, options ...web.Option) *run {
@@ -113,9 +120,10 @@ func (r *run) sendTo(method, target string, edit func(*http.Request)) *http.Resp
 	return w.Result()
 }
 
+// signIn uses a fresh printed link, since each one works once.
 func (r *run) signIn() *http.Cookie {
 	r.t.Helper()
-	res := r.send(http.MethodGet, "/?t="+r.token, nil)
+	res := r.sendTo(http.MethodGet, parse(r.t, r.server.URL()).RequestURI(), nil)
 	if res.StatusCode != http.StatusOK || len(res.Cookies()) != 1 {
 		r.t.Fatalf("sign in: status %d, cookies %v", res.StatusCode, res.Cookies())
 	}
@@ -352,7 +360,7 @@ func TestBrowserFileIsPrivateAndItsLinkWorksOnce(t *testing.T) {
 			t.Errorf("use %d: the file or its folder is still there", i+1)
 		}
 	}
-	r.signIn() // the printed link still works
+	r.signIn() // a printed link still works
 }
 
 func TestBrowserFileIsReplacedAndRemovedOnClose(t *testing.T) {
@@ -435,6 +443,41 @@ func TestWindowURLWorksOnceWithoutHandoffFile(t *testing.T) {
 	r.server.Close()
 	if res := r.sendTo(http.MethodGet, current.RequestURI(), nil); res.StatusCode != http.StatusUnauthorized {
 		t.Errorf("window token after Close: status %d, want 401", res.StatusCode)
+	}
+}
+
+// The printed link sits in the terminal, its scrollback and any captured log, so it works
+// once. A second use is refused with a page that says how to get another, and asking for
+// another replaces any the Owner has not used.
+func TestPrintedLinkWorksOnce(t *testing.T) {
+	r := start(t)
+	first := r.send(http.MethodGet, "/?t="+r.token, nil)
+	if first.StatusCode != http.StatusOK || len(first.Cookies()) != 1 {
+		t.Fatalf("first use: status %d, cookies %v; want 200 and one session cookie", first.StatusCode, first.Cookies())
+	}
+	again := r.send(http.MethodGet, "/?t="+r.token, nil)
+	if again.StatusCode != http.StatusUnauthorized || len(again.Cookies()) != 0 {
+		t.Fatalf("second use: status %d, cookies %v; want 401 and none", again.StatusCode, again.Cookies())
+	}
+	if said := body(t, again); !strings.Contains(said, "already used") || !strings.Contains(said, "Press Enter") {
+		t.Errorf("second use says %q; want it to say the link was used and how to get a new one", said)
+	}
+
+	unused := parse(t, r.server.URL()).Query().Get("t")
+	fresh := parse(t, r.server.URL()).Query().Get("t")
+	if unused == fresh || fresh == r.token {
+		t.Fatal("a new printed link repeats a token")
+	}
+	if res := r.send(http.MethodGet, "/?t="+unused, nil); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("replaced link: status %d, want 401", res.StatusCode)
+	}
+	res := r.send(http.MethodGet, "/?t="+fresh, nil)
+	if res.StatusCode != http.StatusOK || len(res.Cookies()) != 1 || res.Cookies()[0].Value != first.Cookies()[0].Value {
+		t.Errorf("new link: status %d, cookies %v; want 200 and the run's session cookie", res.StatusCode, res.Cookies())
+	}
+	r.server.Close()
+	if res := r.send(http.MethodGet, "/?t="+parse(t, r.server.URL()).Query().Get("t"), nil); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a link minted after Close: status %d, want 401", res.StatusCode)
 	}
 }
 
@@ -537,7 +580,7 @@ func TestSecurityHeaders(t *testing.T) {
 	for name, res := range map[string]*http.Response{
 		"page":     r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }),
 		"static":   r.send(http.MethodGet, "/static/app.css", func(q *http.Request) { q.AddCookie(cookie) }),
-		"sign in":  r.send(http.MethodGet, "/?t="+r.token, nil),
+		"sign in":  r.sendTo(http.MethodGet, parse(t, r.server.URL()).RequestURI(), nil),
 		"refusal":  r.send(http.MethodGet, "/leads", nil),
 		"outside":  r.sendTo(http.MethodGet, "/", nil),
 		"bad host": r.send(http.MethodGet, "/", func(q *http.Request) { q.Host = "evil.example" }),

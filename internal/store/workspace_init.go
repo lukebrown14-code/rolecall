@@ -60,7 +60,7 @@ func InitializeStarterWorkspace(root string) error {
 	if err = initializeWorkspace(stage, nil, nil, nil, SearchArea{}, true); err != nil {
 		return err
 	}
-	if err = importDatabase(stage); err != nil {
+	if err = importDatabase(stage, nil); err != nil {
 		return err
 	}
 	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {

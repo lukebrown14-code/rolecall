@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"regexp"
 	"slices"
@@ -57,7 +58,7 @@ func readNextStep(raw string) (*NextStep, error) {
 	}
 	at := m["at"]
 	if !ValidNextStepAt(at) {
-		return nil, fmt.Errorf("invalid next_step at (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
+		return nil, errNextStepAt
 	}
 	return &NextStep{At: at, What: DisplayText(m["what"])}, nil
 }
@@ -67,7 +68,14 @@ func (s *Store) SetNextStep(folder string, ns *NextStep) error {
 	if ns != nil && !ValidNextStepAt(ns.At) {
 		return fmt.Errorf("invalid next_step at %q", ns.At)
 	}
-	return s.update(folder, func(lines []string) ([]string, error) {
+	return s.update(folder, recordEdit{typed: func(r *applicationColumnsRow, _ Application) error {
+		r.at, r.what = sql.NullString{}, sql.NullString{}
+		if ns != nil {
+			r.at = sql.NullString{String: ns.At, Valid: true}
+			r.what = sql.NullString{String: strings.TrimSpace(ns.What), Valid: true}
+		}
+		return nil
+	}, lines: func(lines []string) ([]string, error) {
 		i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyNextStep+":") })
 		if ns == nil {
 			if i >= 0 {
@@ -85,7 +93,16 @@ func (s *Store) SetNextStep(folder string, ns *NextStep) error {
 			return lines, nil
 		}
 		return insertBeforeLog(lines, []string{line}), nil
-	})
+	}})
+}
+
+// clearKey is the edit that removes one scalar key.
+func clearKey(key string) recordEdit {
+	return recordEdit{lines: func(lines []string) ([]string, error) {
+		return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, key+":") }), nil
+	}, typed: func(r *applicationColumnsRow, _ Application) error {
+		return r.set(key, "")
+	}}
 }
 
 // insertBeforeLog puts new lines just above status_log:, or at the end without one.
@@ -108,9 +125,7 @@ func closedWithReason(status string) bool {
 func (s *Store) SetCloseReason(folder, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
-		return s.update(folder, func(lines []string) ([]string, error) {
-			return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyCloseReason+":") }), nil
-		})
+		return s.update(folder, clearKey(keyCloseReason))
 	}
 	return s.Patch(folder, map[string]string{keyCloseReason: reason})
 }

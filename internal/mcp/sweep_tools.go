@@ -14,14 +14,18 @@ const maxCandidates = 100
 
 // SweepTools is the job search part of the table (docs/mcp.md → Search): list_sources,
 // run_sweep, read_sweep_report, fetch_ad and record_manual_search. plugin is the Plugin's folder, for its gazetteer.
-func SweepTools(s *store.Store, plugin string) []Tool {
-	return []Tool{
-		listSources(s),
-		runSweep(s, plugin),
-		readSweepReport(s),
-		fetchAd(s),
-		recordManualSearch(writerFor(s)),
+func SweepTools(s *store.Store, plugin string, opts ...Option) []Tool {
+	o := optionsOf(opts)
+	if o.record == nil {
+		o.record = activityRecord(s)
 	}
+	return inWorkspace(s, []Tool{
+		listSources(s),
+		runSweep(s, plugin, o.fetcher),
+		readSweepReport(s),
+		fetchAd(s, o.fetcher, o.record),
+		recordManualSearch(writerFor(s)),
+	})
 }
 
 type searchLink struct {
@@ -133,7 +137,7 @@ type runSweepOutput struct {
 }
 
 // runSweep is docs/mcp.md's run_sweep.
-func runSweep(s *store.Store, plugin string) Tool {
+func runSweep(s *store.Store, plugin string, web sweep.Fetcher) Tool {
 	// One Sweep at a time: parallel calls would hurry the boards and overwrite each
 	// other's report.
 	running := make(chan struct{}, 1)
@@ -146,7 +150,7 @@ func runSweep(s *store.Store, plugin string) Tool {
 			case <-ctx.Done():
 				return out, ctx.Err()
 			}
-			result, err := sweep.Run(ctx, s, sweep.Request{Track: in.Track, Source: in.Source, AllLocations: in.AllLocations, Plugin: plugin})
+			result, err := web.Run(ctx, s, sweep.Request{Track: in.Track, Source: in.Source, AllLocations: in.AllLocations, Plugin: plugin})
 			if err != nil {
 				return out, sweepError(err)
 			}

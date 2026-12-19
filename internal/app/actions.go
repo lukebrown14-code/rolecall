@@ -58,10 +58,11 @@ type FetchResult struct {
 	Failed  string
 }
 
-// FetchAd reads the ad at link without saving anything (internal/sweep). It waits on the
-// network, up to two requests of 20s each, so a front end calls it off its own loop.
-func FetchAd(ctx context.Context, s *store.Store, link string) FetchResult {
-	ad, err := sweep.FetchAd(ctx, s, link)
+// FetchAd reads the ad at link through web without saving anything (internal/sweep). It
+// waits on the network, up to two requests of 20s each, so a front end calls it off its own
+// loop. Production passes the zero sweep.Fetcher.
+func FetchAd(ctx context.Context, web sweep.Fetcher, s *store.Store, link string) FetchResult {
+	ad, err := web.FetchAd(ctx, s, link)
 	if err != nil {
 		return FetchResult{URL: link, Failed: fetchReason(err)}
 	}
@@ -108,9 +109,9 @@ func fetchReason(err error) string {
 
 // CheckSource checks one Source of the Workspace's registry through the Sweep's guarded
 // transport (internal/sweep). It waits on the network, so a front end calls it off its own
-// loop.
-func CheckSource(ctx context.Context, s *store.Store, name string) (SourceCheck, error) {
-	return sweep.CheckSource(ctx, s, name)
+// loop. Production passes the zero sweep.Fetcher.
+func CheckSource(ctx context.Context, web sweep.Fetcher, s *store.Store, name string) (SourceCheck, error) {
+	return web.CheckSource(ctx, s, name)
 }
 
 // SourceCheck is what checking one Source found.

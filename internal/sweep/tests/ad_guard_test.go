@@ -9,10 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
@@ -34,22 +38,21 @@ func localServer(t *testing.T) string {
 }
 
 // firstFromMemory serves one address from memory and passes every other to the real guard.
-func firstFromMemory(t *testing.T, address string, status int, header http.Header, body string) {
-	t.Helper()
-	t.Cleanup(sweep.WrapTransportForTests(func(guarded *http.Transport) http.RoundTripper {
+func firstFromMemory(address string, status int, header http.Header, body string) sweep.Fetcher {
+	return sweep.Fetcher{Wrap: func(guarded *http.Transport) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
 			if r.URL.String() == address {
 				return answer(r, status, header, body), nil
 			}
 			return guarded.RoundTrip(r)
 		})
-	}))
+	}}
 }
 
 func TestFetchAdGuardsARedirectToThisMachine(t *testing.T) {
 	const link = "https://example.test/moved"
-	firstFromMemory(t, link, http.StatusFound, http.Header{"Location": {localServer(t) + "/admin"}}, "")
-	_, err := sweep.FetchAd(t.Context(), adStore(t, ""), link)
+	web := firstFromMemory(link, http.StatusFound, http.Header{"Location": {localServer(t) + "/admin"}}, "")
+	_, err := web.FetchAd(t.Context(), adStore(t, ""), link)
 	if failed := fetchErrorOf(t, err); failed.Kind != "local_address" {
 		t.Errorf("err = %v (%s), want local_address", err, failed.Kind)
 	}
@@ -59,9 +62,9 @@ func TestFetchAdGuardsALinkTakenFromAPage(t *testing.T) {
 	listingHosts(t)
 	const link = "https://listing.example.test/1"
 	original := localServer(t) + "/careers/job/1"
-	firstFromMemory(t, link, http.StatusOK, http.Header{"Content-Type": {"text/html"}},
+	web := firstFromMemory(link, http.StatusOK, http.Header{"Content-Type": {"text/html"}},
 		"<p>"+prose+`</p><a href="`+original+`">Apply on company site</a>`)
-	ad, err := sweep.FetchAd(t.Context(), adStore(t, ""), link)
+	ad, err := web.FetchAd(t.Context(), adStore(t, ""), link)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +81,13 @@ func TestFetchAdRefusesRedirectsItShouldNotFollow(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			hops := 0
-			t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+			web := sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 				return roundTrip(func(r *http.Request) (*http.Response, error) {
 					hops++
 					return answer(r, http.StatusFound, http.Header{"Location": {location}}, ""), nil
 				})
-			}))
-			_, err := sweep.FetchAd(t.Context(), adStore(t, ""), "https://example.test/start?token=hidden")
+			}}
+			_, err := web.FetchAd(t.Context(), adStore(t, ""), "https://example.test/start?token=hidden")
 			if err == nil || strings.Contains(err.Error(), "hidden") {
 				t.Errorf("err = %v, want a refusal that shows no password or query", err)
 			}
@@ -96,7 +99,7 @@ func TestFetchAdRefusesRedirectsItShouldNotFollow(t *testing.T) {
 }
 
 func TestFetchAdSendsNoRefererOn(t *testing.T) {
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Path == "/start" {
 				return answer(r, http.StatusFound, http.Header{"Location": {"https://ads.example.test/1"}}, ""), nil
@@ -106,8 +109,8 @@ func TestFetchAdSendsNoRefererOn(t *testing.T) {
 			}
 			return answer(r, http.StatusOK, http.Header{"Content-Type": {"text/html"}}, "<p>"+prose+"</p>"), nil
 		})
-	}))
-	ad, err := sweep.FetchAd(t.Context(), adStore(t, ""), "https://example.test/start?token=hidden")
+	}}
+	ad, err := web.FetchAd(t.Context(), adStore(t, ""), "https://example.test/start?token=hidden")
 	if err != nil || ad.URL != "https://ads.example.test/1" {
 		t.Errorf("url = %q, %v", ad.URL, err)
 	}
@@ -116,12 +119,12 @@ func TestFetchAdSendsNoRefererOn(t *testing.T) {
 // fetchPageOf is FetchAd of a page served from memory.
 func fetchPageOf(t *testing.T, header http.Header, body string) (sweep.Ad, error) {
 	t.Helper()
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
 			return answer(r, http.StatusOK, header, body), nil
 		})
-	}))
-	return sweep.FetchAd(context.Background(), adStore(t, ""), "https://example.test/a")
+	}}
+	return web.FetchAd(context.Background(), adStore(t, ""), "https://example.test/a")
 }
 
 func TestFetchAdRefusesACompressedReply(t *testing.T) {
@@ -189,4 +192,32 @@ func TestOriginalLinkOnAPageOfNonASCIILetters(t *testing.T) {
 	if got := sweep.OriginalLink(html, "https://www.adzuna.com/1"); got != want {
 		t.Errorf("OriginalLink = %q, want %q", got, want)
 	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// listingHosts makes example.test hosts an aggregator and an ATS, as the parity run did.
+func listingHosts(t *testing.T) {
+	t.Helper()
+	aggregators, ats := sweep.Aggregators, sweep.ATSHosts
+	sweep.Aggregators = append(slices.Clone(aggregators), "listing.example.test")
+	sweep.ATSHosts = append(slices.Clone(ats), "ats.example.test")
+	t.Cleanup(func() { sweep.Aggregators, sweep.ATSHosts = aggregators, ats })
+}
+
+func adStore(t *testing.T, workspaceJSON string) *store.Store {
+	t.Helper()
+	root := t.TempDir()
+	if workspaceJSON != "" {
+		if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(workspaceJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

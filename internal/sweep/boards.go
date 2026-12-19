@@ -239,8 +239,8 @@ func StripHTML(page string) string {
 
 // Get fetches a URL for the Sweep, raising a SourceError so a dead source is never
 // mistaken for an empty one (sweep.py get).
-func Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
-	body, err := Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
+func (f Fetcher) Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
+	body, err := f.Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
 	if err == nil {
 		return body, nil
 	}
@@ -260,8 +260,8 @@ func Get(ctx context.Context, url string, timeout time.Duration) (string, error)
 }
 
 // GetQuiet is Get for an optional per-ad fetch: "" on failure, never an error.
-func GetQuiet(ctx context.Context, url string, timeout time.Duration) string {
-	body, err := Get(ctx, url, timeout)
+func (f Fetcher) GetQuiet(ctx context.Context, url string, timeout time.Duration) string {
+	body, err := f.Get(ctx, url, timeout)
 	if err != nil {
 		return ""
 	}

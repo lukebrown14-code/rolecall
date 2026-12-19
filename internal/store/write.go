@@ -4,26 +4,23 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
 
 // Patch re-reads and validates metadata before changing scalar keys.
 func (s *Store) Patch(folder string, keys map[string]string) error {
-	return s.update(folder, func(lines []string) ([]string, error) {
-		names := make([]string, 0, len(keys))
-		for k := range keys {
-			names = append(names, k)
+	for k := range keys {
+		if !keyPattern.MatchString(k) || k == keyStatusLog || k == keyContacts || k == keyNextStep {
+			return fmt.Errorf("invalid scalar key %q", k)
 		}
-		sort.Strings(names)
-		for _, k := range names {
-			if !keyPattern.MatchString(k) || k == keyStatusLog || k == keyContacts || k == keyNextStep {
-				return nil, fmt.Errorf("invalid scalar key %q", k)
-			}
+	}
+	return s.update(folder, recordEdit{lines: func(lines []string) ([]string, error) {
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
 			lines = setScalar(lines, k, keys[k])
 		}
 		// Legacy clients still write resume_only. If a newer choice is already
@@ -46,7 +43,24 @@ func (s *Store) Patch(folder string, keys map[string]string) error {
 			}
 		}
 		return lines, nil
-	})
+	}, typed: func(r *applicationColumnsRow, was Application) error {
+		if err := setKeys(keys)(r, was); err != nil {
+			return err
+		}
+		// As above: a legacy resume_only moves a stored Cover letter choice with it.
+		legacy, explicit := keys["resume_only"], keys[KeyCoverLetterRequirement]
+		current := r.get(KeyCoverLetterRequirement)
+		if explicit != "" || (legacy != "true" && legacy != "false") || current == "" {
+			return nil
+		}
+		switch {
+		case legacy == "true":
+			return r.set(KeyCoverLetterRequirement, LetterOmitted)
+		case current == LetterOmitted || current == LetterUnclear:
+			return r.set(KeyCoverLetterRequirement, LetterRequested)
+		}
+		return nil
+	}})
 }
 
 // setScalar sets one scalar key in meta.yml's lines, keeping the exact whitespace and
@@ -67,9 +81,9 @@ func setScalar(lines []string, k, v string) []string {
 	return slices.Insert(lines, i, k+": "+value)
 }
 
-// ErrConflict reports that meta.yml kept changing under a write, so the write gave up
-// rather than overwrite another writer's change.
-var ErrConflict = errors.New("meta.yml changed during the write; try again")
+// ErrConflict reports that the Application record kept changing under a write, so the
+// write gave up rather than overwrite another writer's change.
+var ErrConflict = errors.New("the Application changed during the write; try again")
 
 // updateAttempts bounds how often update re-applies its change to fresh bytes.
 const updateAttempts = 3
@@ -77,26 +91,28 @@ const updateAttempts = 3
 // update applies change to meta.yml and publishes it only if the file still holds the
 // bytes change was applied to. When another writer got in first, change is re-applied
 // to the fresh bytes; after updateAttempts it returns ErrConflict.
-func (s *Store) update(folder string, change func([]string) ([]string, error)) error {
-	_, err := s.updateReport(folder, change)
+func (s *Store) update(folder string, edit recordEdit) error {
+	_, err := s.updateReport(folder, edit)
 	return err
 }
 
 // updateReport is update, also reporting whether it wrote.
-func (s *Store) updateReport(folder string, change func([]string) ([]string, error)) (bool, error) {
-	return writing(s, func(s *Store) (bool, error) { return s.rewriteMeta(folder, change) })
+func (s *Store) updateReport(folder string, edit recordEdit) (bool, error) {
+	return writing(s, func(s *Store) (bool, error) {
+		if err := s.applicationRecord(folder); err != nil {
+			return false, err
+		}
+		if s.applications != nil {
+			return s.editRecord(folder, "", edit.typed)
+		}
+		return s.rewriteMeta(folder, edit.lines)
+	})
 }
 
-// rewriteMeta is updateReport with the Workspace lock held. Its look at the bytes just
-// before the rename is for writers that do not take the lock: the Owner's Editor and the
-// Plugin's scripts.
+// rewriteMeta changes a legacy folder's meta.yml with the Workspace lock held. Its look at
+// the bytes just before the rename is for writers that do not take the lock: the Owner's
+// Editor and the Plugin's scripts.
 func (s *Store) rewriteMeta(folder string, change func([]string) ([]string, error)) (bool, error) {
-	if err := s.applicationRecord(folder); err != nil {
-		return false, err
-	}
-	if s.applications != nil {
-		return s.changeApplication(folder, change)
-	}
 	path := filepath.Join(folder, "meta.yml")
 	for range updateAttempts {
 		b, err := os.ReadFile(path)
@@ -164,15 +180,7 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
 	}
-	if s.preview != nil {
-		return writing(s, func(s *Store) (bool, error) {
-			if err := s.application(folder); err != nil {
-				return false, err
-			}
-			return s.preview.appendStatus(status, at)
-		})
-	}
-	return s.updateReport(folder, func(lines []string) ([]string, error) {
+	return s.updateReport(folder, recordEdit{lines: func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
 		if a.Status == status {
 			return lines, nil
@@ -188,7 +196,20 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 			lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyCloseReason+":") })
 		}
 		return appendEntry(lines, status, at), nil
-	})
+	}, typed: func(r *applicationColumnsRow, was Application) error {
+		if was.Status == status {
+			return nil
+		}
+		if was.Status == StatusDismissed && was.FilterReason != "" {
+			r.values[column(keyFilterReason)], r.values[column(keyFilterNote)] = nil, nil
+			r.values[column(keyFilterOverruled)] = int64(1)
+		}
+		if !closedWithReason(status) {
+			r.values[column(keyCloseReason)] = nil
+		}
+		r.appendStatus(status, at)
+		return nil
+	}})
 }
 
 // appendEntry adds a status_log entry at the end of the log, its time normalised to UTC.
@@ -230,9 +251,7 @@ func (s *Store) SetFilter(folder, reason, note string) error {
 		if !slices.Contains(FilterReasons, reason) {
 			return fmt.Errorf("invalid filter_reason %q", reason)
 		}
-		err := s.update(folder, func(lines []string) ([]string, error) {
-			return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyFilterOverruled+":") }), nil
-		})
+		err := s.update(folder, clearKey(keyFilterOverruled))
 		if err != nil {
 			return err
 		}

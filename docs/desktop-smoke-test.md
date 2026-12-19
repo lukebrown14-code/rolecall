@@ -14,6 +14,19 @@ covers live compositor, WebKit rendering, portal, and interactive flows.
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`), which bring `clang`
   and the `AppKit` and `WebKit` frameworks.
 
+## Automated smoke test
+
+On a machine with a display and the libraries above, one test opens the native window
+against a copy of `fixtures/restart-workspace` and checks it signs in, loads Today with its
+styles and runs its scripts. It opens a real window, so it needs its own build tag:
+
+```sh
+go test -tags desktopsmoke -run TestNativeWindowLoadsTheSignedInPage ./internal/desktop/tests
+```
+
+It skips without a display. The checklist below covers what it does not: the compositor,
+portals, file pickers, downloads and interactive flows.
+
 Build with a plain `go build`:
 
 ```sh

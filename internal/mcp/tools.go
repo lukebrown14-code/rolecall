@@ -2,17 +2,23 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"sync"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukebrown14-code/rolecall/internal/build"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // Tools is the table of tools `rolecall mcp` serves, one row per tool, each built with
 // NewTool and calling s. A task appends its own rows and never edits another's.
 // followUpDays gives the Owner's follow_up_days, asked on each call that needs it.
-func Tools(s *store.Store, followUpDays func() int) []Tool {
+func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
+	o := optionsOf(opts)
 	tools := []Tool{}
 	// Every tool that writes takes its turn on this one writer, the builds too.
 	w := writerFor(s)
@@ -43,7 +49,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
 	// Listings (docs/mcp.md → Search): check_listings.
-	tools = append(tools, listingTools(w)...)
+	tools = append(tools, listingTools(w, o.fetcher)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
@@ -53,12 +59,29 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
 		}
 	}
-	return tools
+	return inWorkspace(s, tools)
 }
 
 // Tool is one row of the table.
 type Tool struct {
-	add func(*sdk.Server)
+	// add serves the tool on server. Its errors name paths under root relative to it, and
+	// a call that writes or reaches the web is reported to record, when it is not nil.
+	add    func(server *sdk.Server, root string, record func(store.Activity))
+	root   string
+	record func(store.Activity)
+}
+
+// serve adds t to server.
+func (t Tool) serve(server *sdk.Server) { t.add(server, t.root, t.record) }
+
+// inWorkspace has the errors of tools, each calling s, name paths relative to its root,
+// and their calls that write or reach the web recorded in its activity log.
+func inWorkspace(s *store.Store, tools []Tool) []Tool {
+	for i := range tools {
+		tools[i].root = s.Root()
+		tools[i].record = s.RecordActivity
+	}
+	return tools
 }
 
 // NewTool builds a row. The input and output schemas come from In and Out (a field's
@@ -67,16 +90,71 @@ type Tool struct {
 // in errors.go; return an *Error to choose the code and words.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
 	annotations := effect.annotations()
-	return Tool{add: func(server *sdk.Server) {
+	return Tool{add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
+			var contacted hostSet
+			if effect == RecordsWeb || effect == DestructiveWeb {
+				ctx = build.WithHostRecord(ctx, contacted.add)
+			}
 			out, err := run(ctx, in)
+			var shown *Error
 			if err != nil {
-				return nil, out, toError(err)
+				shown = toError(err).shownFrom(root)
+			}
+			// fetch_ad records its own call, with the host it was asked for.
+			if record != nil && effect != ReadOnly && effect != SendsWeb {
+				a := store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Outcome: outcomeOf(err), Hosts: contacted.list()}
+				if shown != nil {
+					a.Error = shown.Error()
+				}
+				record(a)
+			}
+			if shown != nil {
+				return nil, out, shown
 			}
 			return nil, out, nil
 		})
 	}}
+}
+
+// hostSet is the hosts a call reached. Its fetches can run in parallel.
+type hostSet struct {
+	mu    sync.Mutex
+	hosts map[string]bool
+}
+
+func (h *hostSet) add(host string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.hosts == nil {
+		h.hosts = map[string]bool{}
+	}
+	h.hosts[host] = true
+}
+
+func (h *hostSet) list() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Collect(maps.Keys(h.hosts))
+}
+
+// applicationOf is the Application id a call named, in its input or, for one that made
+// the Application, its output; or "".
+func applicationOf(in, out any) string {
+	for _, v := range []any{in, out} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		var named struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &named) == nil && named.ID != "" {
+			return named.ID
+		}
+	}
+	return ""
 }
 
 // Effect is what calling a tool does to the Workspace. A client reads it from the tool's
@@ -95,21 +173,22 @@ const (
 	Destructive
 	// DestructiveWeb is Destructive, and reaches addresses outside the Workspace.
 	DestructiveWeb
-	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
-	ReadsWeb
 	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
 	RecordsWeb
+	// SendsWeb changes nothing, but sends an address the model wrote to a host it chose,
+	// which can carry data out. It is not read-only, so a client asks the Owner first.
+	SendsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
 	// MCP reads an absent destructiveHint as true, and an absent openWorldHint as true too,
 	// so a safe write and a tool that makes no request each have to say false.
 	destructive := e == Destructive || e == DestructiveWeb
-	web := e == DestructiveWeb || e == ReadsWeb || e == RecordsWeb
+	web := e == DestructiveWeb || e == RecordsWeb || e == SendsWeb
 	switch e {
-	case ReadOnly, ReadsWeb:
+	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &web}
-	case Additive, Idempotent, Destructive:
+	case Additive, Idempotent, Destructive, SendsWeb:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive, OpenWorldHint: &web}
 	case DestructiveWeb:
 		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &web}

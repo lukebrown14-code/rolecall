@@ -53,6 +53,8 @@ with a custom URI scheme because of WebKit quirks with POST bodies, SSE and cook
 - **Browser mode stays as a hidden fallback.** A hidden `--browser` flag runs the former
   `rolecall serve` behaviour, including the handoff file and `--no-open`, for development, visual
   verification and fallback use. Only the native window uses the single-use in-memory token path.
+  The link browser mode prints also works once (it may stay in scrollback or a captured log);
+  pressing Enter in the terminal prints a new one.
 - **CLI surface.** `serve`, `init`, `move` and `now` are removed (printing a short message naming
   their replacement and exiting non-zero). `export` and `doctor` (including `--fix`) stay until the
   Desktop app replaces them, alongside `mcp`, `--dir` and `--version`.

@@ -61,7 +61,14 @@ func write(t *testing.T, path, text string) {
 // there with nothing in it, so it is no change to the Workspace.
 const lockFile = ".rolecall-lock"
 
-// tree is every file and folder under dir but the lock, with what it holds, to show that nothing changed.
+// bookkeeping reports a file the Workspace keeps for itself rather than for the Owner's
+// records: the lock and the activity log, which every write, even a refused one, may touch.
+func bookkeeping(name string) bool {
+	return name == lockFile || strings.HasPrefix(name, activityFile)
+}
+
+// tree is every file and folder under dir but the lock and the activity log, with what it
+// holds, to show that nothing changed. A refused call is recorded in the log.
 func tree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -69,7 +76,7 @@ func tree(t *testing.T, dir string) map[string]string {
 		if err != nil {
 			return err
 		}
-		if d.Name() == lockFile {
+		if bookkeeping(d.Name()) {
 			return nil
 		}
 		out[path] = d.Type().String()
@@ -637,10 +644,9 @@ func TestWritesNeverFollowASymlink(t *testing.T) {
 
 func TestWriteErrorsNamePathsNotContents(t *testing.T) {
 	session, root := workspaceCopy(t)
-	meta := inJobs(root, "SWE/fern/meta.yml")
-	write(t, meta, "title: x\nfit: "+secret+"\n")
+	write(t, inJobs(root, "SWE/fern/meta.yml"), "title: x\nfit: "+secret+"\n")
 	for tool, args := range writeCalls("SWE/fern") {
-		if got := refuses(t, session, root, tool, args, mcp.Malformed); got.Message != meta+": line 2 cannot be read" {
+		if got := refuses(t, session, root, tool, args, mcp.Malformed); got.Message != "jobs/SWE/fern/meta.yml: line 2 cannot be read" {
 			t.Errorf("%s: %q", tool, got.Message)
 		}
 	}

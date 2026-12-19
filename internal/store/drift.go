@@ -33,7 +33,9 @@ func (s *Store) Drift(folder string, check FactCheck) ([]Drifted, error) {
 			return nil, err
 		}
 		apps = all
-	} else if a := s.ScanFolder(folder); a != nil {
+	} else if a, err := s.ScanFolder(folder); err != nil {
+		return nil, err
+	} else if a != nil {
 		apps = []Application{*a}
 	}
 	master, err := s.profileText(masterProfileName)

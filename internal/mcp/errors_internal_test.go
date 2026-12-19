@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // An Application another program moved between a tool's read and its write is refused as a
@@ -14,5 +15,34 @@ func TestAChangedApplicationIsRefused(t *testing.T) {
 	e := toError(fmt.Errorf("move: %w", &app.ChangedError{Folder: "/workspace/jobs/SWE/role", Status: "Applied"}))
 	if e.Code != Refused || e.Path != "/workspace/jobs/SWE/role" || !strings.Contains(e.Reason, "Read the Application again") {
 		t.Fatalf("%+v", e)
+	}
+}
+
+// A revision conflict names the Application, not meta.yml: in a SQLite Workspace the record
+// lives in rolecall.sqlite, so pointing the client at a file would send it the wrong way.
+func TestAConflictDoesNotNameMetaYML(t *testing.T) {
+	e := toError(fmt.Errorf("patch: %w", store.ErrConflict))
+	if e.Code != Refused || strings.Contains(e.Reason, "meta.yml") || !strings.Contains(e.Reason, "Read the Application again") {
+		t.Fatalf("%+v", e)
+	}
+}
+
+// A path under the Workspace is named relative to it, one elsewhere under home from ~, and
+// a folder that only starts with the same name is left as it is.
+func TestShownFromHidesPrivatePaths(t *testing.T) {
+	t.Setenv("HOME", "/home/owner")
+	for _, c := range []struct{ path, reason, wantPath, wantReason string }{
+		{"/home/owner/ws/jobs/SWE/role", "is likely the same role", "jobs/SWE/role", "is likely the same role"},
+		{"/home/owner/ws", "does not exist", ".", "does not exist"},
+		{"/home/owner/plugin/templates", "cannot be read", "~/plugin/templates", "cannot be read"},
+		{"", "copy /home/owner/ws/cv/general.md to /home/owner/Downloads/cv.pdf", "", "copy cv/general.md to ~/Downloads/cv.pdf"},
+		{"/home/owner/ws-old/jobs", "", "~/ws-old/jobs", ""},
+		{"/home/owneress/x", "", "/home/owneress/x", ""},
+		{"/srv/shared/file", "", "/srv/shared/file", ""},
+	} {
+		got := (&Error{Code: Invalid, Path: c.path, Reason: c.reason}).shownFrom("/home/owner/ws")
+		if got.Path != c.wantPath || got.Reason != c.wantReason || got.Code != Invalid {
+			t.Errorf("%q %q shown as %q %q, want %q %q", c.path, c.reason, got.Path, got.Reason, c.wantPath, c.wantReason)
+		}
 	}
 }

@@ -104,6 +104,66 @@ func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	}
 }
 
+// The printed link signs in once; Enter in the terminal prints a new one without a restart.
+func TestCLIBrowserLinkWorksOnceAndEnterPrintsANewOne(t *testing.T) {
+	binary := buildRolecall(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", legacyWorkspace(t))
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		_ = cmd.Wait()
+	}()
+	lines := bufio.NewScanner(stdout)
+	link := func(prefix string) string {
+		t.Helper()
+		for lines.Scan() {
+			if found, ok := strings.CutPrefix(strings.TrimSpace(lines.Text()), prefix); ok {
+				return found
+			}
+		}
+		t.Fatalf("no line starting %q: %v", prefix, lines.Err())
+		return ""
+	}
+	status := func(url string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("could not reach the desktop server: %v", err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+
+	printed := link("Rolecall is at ")
+	if got := []int{status(printed), status(printed)}; got[0] != http.StatusOK || got[1] != http.StatusUnauthorized {
+		t.Errorf("printed link: statuses %v, want 200 then 401", got)
+	}
+	if _, err := stdin.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+	fresh := link("New sign-in link: ")
+	if fresh == printed || status(fresh) != http.StatusOK {
+		t.Errorf("Enter printed %q; want a new link that signs in", fresh)
+	}
+}
+
 // Before first run there is no config file: doctor still runs its setup checks, then
 // fails with the next step instead of stopping at the missing Workspace.
 func TestCLIDoctorWithoutConfigRunsChecksAndPointsToDesktopLaunch(t *testing.T) {

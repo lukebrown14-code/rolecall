@@ -9,6 +9,11 @@
 #   ROLECALL_VARIANT  release variant: desktop (default) or nogui (MCP-only, no GUI libraries)
 #   ROLECALL_BASE_URL release download URL to use instead of GitHub (mirrors and tests)
 #
+# Verification: the archive's SHA-256 is checked against the release's checksums.txt. If cosign
+# is installed, the keyless signature on checksums.txt (checksums.txt.sigstore.json) is verified
+# too and a bad signature stops the install; without cosign the script says it checked the
+# checksum only.
+#
 # macOS desktop installs Rolecall.app from the Universal .dmg instead (see below), and:
 #   ROLECALL_APP_DIR  where to put Rolecall.app (default: /Applications if writable, else ~/Applications)
 #
@@ -19,6 +24,11 @@
 # On macOS, the desktop variant copies Rolecall.app into the app directory and links
 # $PREFIX/bin/rolecall to Rolecall.app/Contents/MacOS/rolecall, which finds the Plugin in
 # Contents/Resources/plugin. The nogui variant uses the tarball layout on every OS.
+#
+# Upgrades never leave you without a working install. The new release is unpacked beside the
+# old one, its binary must run (`rolecall --version`) and its Plugin must be present, and only
+# then are the two renamed into place; the old one is deleted last. If the script is killed
+# mid-swap, running it again restores the previous install first. Workspace data is never touched.
 set -eu
 
 repo="lukebrown14-code/rolecall"
@@ -44,6 +54,61 @@ sha256() {
   else
     fail "sha256sum or shasum is required to verify the download"
   fi
+}
+
+# Run the staged binary once. A download that checksums correctly can still not run here
+# (wrong architecture, missing GTK/WebKit libraries), and finding that out before the swap
+# keeps the working install. $1 is the executable, $2 the label for the message.
+verify_runs() {
+  if ! out=$("$1" --version 2>&1); then
+    echo "$out" >&2
+    fail "the new $2 does not run on this machine, so the existing install was left alone.
+On Linux the desktop build needs GTK4 and WebKitGTK 6.0; see the README, or install the
+MCP-only build with ROLECALL_VARIANT=nogui."
+  fi
+}
+
+# Put $1 (a verified, staged directory) at $2 and keep the old $2 as $2.previous until the
+# new one is in place. Both paths must be on one filesystem, so each step is a rename.
+# A leftover $2.previous means an earlier run died mid-swap; recover_swap puts it back.
+swap_into_place() {
+  new="$1"
+  dest="$2"
+  rm -rf "$dest.previous"
+  if [ -e "$dest" ]; then
+    mv "$dest" "$dest.previous" || fail "could not move the existing install aside; it was left in place"
+  fi
+  swapping="$dest"
+  if ! mv "$new" "$dest"; then
+    [ ! -e "$dest.previous" ] || mv "$dest.previous" "$dest"
+    swapping=
+    fail "could not move the new install into place; the previous install was restored"
+  fi
+  swapping=
+}
+
+# If a previous run was killed between the two renames, $1 is missing and $1.previous is the
+# last working install. Restore it so this run (or a failed one) starts from a working state.
+recover_swap() {
+  if [ ! -e "$1" ] && [ -e "$1.previous" ]; then
+    mv "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
+  fi
+  rm -rf "$1.new"
+}
+
+# Point link $2 at $1 without a moment when $2 is missing (ln -sf unlinks, then creates).
+link_atomically() {
+  ln -s "$1" "$2.new.$$" && mv -f "$2.new.$$" "$2"
+}
+
+# Exit and signal handler: remove the temp dir and any half-staged copy, and if we are between
+# the two renames put the previous install back.
+cleanup() {
+  if [ -n "${swapping:-}" ] && [ ! -e "$swapping" ] && [ -e "$swapping.previous" ]; then
+    mv "$swapping.previous" "$swapping" 2>/dev/null || true
+  fi
+  [ -z "${staged:-}" ] || rm -rf "$staged"
+  [ -z "${tmp:-}" ] || rm -rf "$tmp"
 }
 
 install_linux_desktop_assets() {
@@ -74,6 +139,7 @@ install_linux_desktop_assets() {
     awk -v val="$exec_value" '/^Exec=/ { print "Exec=" val; next } { print }' \
       "$desktop_src" > "$apps_dir/${app_id}.desktop"
     chmod 644 "$apps_dir/${app_id}.desktop"
+    installed_entry=1
     if command -v update-desktop-database >/dev/null 2>&1; then
       update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
     fi
@@ -85,6 +151,41 @@ install_linux_desktop_assets() {
     chmod 644 "$icons_dir/${app_id}.svg"
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
       gtk-update-icon-cache -q -t -f "$icons_root" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+# The desktop launcher assets are installer-owned files that live outside the install
+# directory. A nogui release carries none, so after a desktop-to-nogui switch the old entry
+# would still be in the menu and fail, because nogui has no window. Remove the entry and icon
+# the previous desktop release installed, but only if they are still what it installed; a
+# file the Owner edited stays, with a note. $1 is the prefix, $2 the previous install
+# directory (still on disk), which holds the entry and icon that release shipped.
+retire_linux_desktop_assets() {
+  prefix="$1"
+  old_home="$2"
+
+  entry="$prefix/share/applications/${app_id}.desktop"
+  old_entry="$old_home/${app_id}.desktop"
+  if [ -f "$entry" ] && [ -f "$old_entry" ]; then
+    # The installer rewrites the Exec line, so compare everything else.
+    if [ "$(grep -v '^Exec=' "$entry")" = "$(grep -v '^Exec=' "$old_entry")" ]; then
+      rm -f "$entry"
+      retired_entry=1
+      if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$prefix/share/applications" >/dev/null 2>&1 || true
+      fi
+    else
+      echo "Left $entry in place because it was edited. This variant has no desktop window, so it will not launch; delete it or point it at 'rolecall --browser'."
+    fi
+  fi
+
+  icon="$prefix/share/icons/hicolor/scalable/apps/${app_id}.svg"
+  old_icon="$old_home/${app_id}.svg"
+  if [ -f "$icon" ] && [ -f "$old_icon" ] && cmp -s "$icon" "$old_icon"; then
+    rm -f "$icon"
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f "$prefix/share/icons/hicolor" >/dev/null 2>&1 || true
     fi
   fi
 }
@@ -110,6 +211,32 @@ finish_install() {
   fi
 }
 
+# checksums.txt comes from the same release as the archive, so matching it proves the download
+# is intact but not who built it. The release also publishes a keyless cosign signature for
+# checksums.txt, made by this repository's release workflow. Check it when cosign is installed,
+# refuse the install if it does not verify, and say plainly which level of check happened.
+verify_signature() {
+  if ! command -v cosign >/dev/null 2>&1; then
+    echo "cosign is not installed, so only the SHA-256 checksum from the release was checked."
+    echo "  That shows the download is intact, not that this project's release workflow built it."
+    echo "  Install cosign to verify the signature, or check an archive with: gh attestation verify FILE --repo $repo"
+    return
+  fi
+  if ! download "$base/checksums.txt.sigstore.json" "$tmp/checksums.txt.sigstore.json" 2>/dev/null; then
+    echo "This release has no checksums.txt.sigstore.json (releases before v0.8.0 are unsigned, and a mirror may omit it)."
+    echo "  Only the SHA-256 checksum from the release was checked, so the signature was NOT verified."
+    return
+  fi
+  if ! sigout=$(cosign verify-blob "$tmp/checksums.txt" \
+    --bundle "$tmp/checksums.txt.sigstore.json" \
+    --certificate-identity-regexp '^https://github\.com/'"$repo"'/\.github/workflows/release\.yml@refs/tags/v' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1); then
+    echo "$sigout" >&2
+    fail "the signature on checksums.txt did not verify; nothing was installed"
+  fi
+  echo "Verified the release signature on checksums.txt with cosign."
+}
+
 # Install Rolecall.app from the Universal .dmg and link rolecall onto the PATH.
 # Sets app_path (the installed bundle) for the caller's summary.
 install_macos_app() {
@@ -131,8 +258,8 @@ install_macos_app() {
   mkdir "$mount"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$dmg" ||
     fail "could not open $dmg"
-  # Detach on every exit path after this point; the main trap still removes $tmp.
-  trap 'hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT INT TERM
+  # Detach on every exit path after this point; cleanup still removes $tmp and any staged copy.
+  trap 'hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true; cleanup' EXIT
   [ -x "$mount/Rolecall.app/Contents/MacOS/rolecall" ] || fail "the .dmg does not contain Rolecall.app"
 
   # Replace a previous install, but never delete a directory that is not a Rolecall app.
@@ -140,18 +267,26 @@ install_macos_app() {
     fail "$app_path exists and is not a Rolecall app; remove it or set ROLECALL_APP_DIR"
   fi
   mkdir -p "$app_dir" "$bin_dir"
-  rm -rf "$app_path"
-  cp -R "$mount/Rolecall.app" "$app_path"
+  # Stage beside the destination so the final step is a rename, and prove the new app runs
+  # before the old one is touched.
+  recover_swap "$app_path"
+  staged="$app_path.new"
+  cp -R "$mount/Rolecall.app" "$staged"
   hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true
+  [ -d "$staged/Contents/Resources/plugin" ] || fail "the .dmg's Rolecall.app has no bundled Plugin; the existing install was left alone"
+  verify_runs "$staged/Contents/MacOS/rolecall" "Rolecall.app"
+  swap_into_place "$staged" "$app_path"
+  staged=
   # Installed from a download the script verified, so skip the first-launch Gatekeeper prompt.
   if command -v xattr >/dev/null 2>&1; then
     xattr -dr com.apple.quarantine "$app_path" >/dev/null 2>&1 || true
   fi
+  rm -rf "$app_path.previous"
 
   app_abs=$(CDPATH= cd -- "$app_path" && pwd)
   app_path="$app_abs"
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
-  ln -sf "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall"
+  link_atomically "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall"
 }
 
 main() {
@@ -184,7 +319,12 @@ main() {
   esac
 
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT INT TERM
+  staged=
+  swapping=
+  # A signal exits through the EXIT trap, so cleanup runs once and the script stops.
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   version="${ROLECALL_VERSION:-latest}"
   if [ -n "${ROLECALL_BASE_URL:-}" ]; then
@@ -209,6 +349,8 @@ main() {
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
 
+  verify_signature
+
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || fail "$archive is not listed in checksums.txt"
   [ "$(sha256 "$tmp/$archive")" = "$expected" ] || fail "checksum mismatch for $archive"
@@ -224,31 +366,45 @@ main() {
   mkdir "$tmp/extract"
   tar -xzf "$tmp/$archive" -C "$tmp/extract"
   [ -f "$tmp/extract/rolecall" ] || fail "archive does not contain the rolecall executable"
+  [ -d "$tmp/extract/plugin" ] || fail "archive does not contain the bundled plugin"
 
   # Replace a previous install, but never delete a directory rolecall did not create.
+  mkdir -p "$prefix/share" "$bin_dir"
+  recover_swap "$home_dir"
   if [ -e "$home_dir" ] && [ ! -f "$home_dir/rolecall" ]; then
     fail "$home_dir exists and is not a rolecall install; remove it or set ROLECALL_PREFIX"
   fi
-  mkdir -p "$prefix/share" "$bin_dir"
-  rm -rf "$home_dir"
-  mv "$tmp/extract" "$home_dir"
-  chmod 755 "$home_dir/rolecall"
+  # Stage on the destination filesystem so the swap is a rename, and prove the new binary
+  # runs before the old install is touched.
+  staged="$home_dir.new"
+  mv "$tmp/extract" "$staged" || fail "could not stage the new install under $prefix/share"
+  chmod 755 "$staged/rolecall"
+  verify_runs "$staged/rolecall" "rolecall"
+  swap_into_place "$staged" "$home_dir"
+  staged=
 
   home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
-  ln -sf "$home_abs/rolecall" "$bin_abs/rolecall"
+  link_atomically "$home_abs/rolecall" "$bin_abs/rolecall"
 
-  installed_desktop=0
+  # Report only what this run did: an entry left by an earlier install does not count.
+  installed_entry=0
+  retired_entry=0
   if [ "$os" = "linux" ]; then
-    install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
-    if [ -f "$prefix/share/applications/${app_id}.desktop" ]; then
-      installed_desktop=1
+    if [ -f "$home_abs/${app_id}.desktop" ] || [ -f "$home_abs/${app_id}.svg" ]; then
+      install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
+    else
+      retire_linux_desktop_assets "$prefix" "$home_dir.previous"
     fi
   fi
+  rm -rf "$home_dir.previous"
 
   echo "Installed rolecall to $bin_abs/rolecall (Plugin: $home_abs/plugin)"
-  if [ "$installed_desktop" -eq 1 ]; then
+  if [ "$installed_entry" -eq 1 ]; then
     echo "Installed desktop entry to $prefix/share/applications/${app_id}.desktop"
+  fi
+  if [ "$retired_entry" -eq 1 ]; then
+    echo "Removed the desktop entry the previous desktop install added: this variant has no desktop window. Install without ROLECALL_VARIANT to get it back."
   fi
   finish_install "$bin_abs" "$bin_dir"
 }

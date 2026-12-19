@@ -114,6 +114,13 @@ local user and may use your Harness's provider according to that Harness's setti
   `idempotentHint` where repeat calls give the same result. Tools that append a Status or
   dismiss are `destructiveHint`, so the client asks the Owner first, as are the four that can
   replace text the Owner wrote: `write_document`, `update_jd`, `set_fit` and `write_cv`.
+  `fetch_ad` changes nothing but is not `readOnlyHint` either, so a client that asks before
+  other tools asks before it (see below).
+- **Activity log.** Each call of a tool that writes or reaches the web adds one line to
+  `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
+  Application id, the outcome code and the error message the client saw. `check_listings`,
+  `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
+  path). Read tools add nothing. No tool or resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
@@ -126,7 +133,10 @@ local user and may use your Harness's provider according to that Harness's setti
   an external edit. Use Desktop to compare and restore versions.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
-  message that names paths, never file contents (ADR-0005). The one exception is a
+  message that names paths, never file contents (ADR-0005). A path in the Workspace is
+  named relative to it (`jobs/swe/acme-backend-engineer-2026-12-12/meta.yml`), and any other
+  path under the Owner's home folder from `~`, because the client passes errors on to its
+  model provider. Resource errors follow the same rule. The one exception is a
   `gate_failed` message and the gate results, which quote the Document's own words
   (`number '99'`, a link) and the Profile fact they should match: the client can already read
   both, and needs the words to fix the Document. What pandoc or typst printed, and what a
@@ -191,7 +201,7 @@ parse.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
-| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
+| `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
@@ -202,6 +212,16 @@ parse.
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
+
+**Fetching an ad.** The same server gives the client's model the Profile, and `fetch_ad` sends
+an address that model wrote to a host it chose. A hostile ad that talks the model round could
+have it put the Owner's data in that address. The server keeps the address short (2,000
+characters, 1,024 in the query string: a job ad's address is a path, an id and a few tracking
+keys, a few hundred characters) and refuses this machine and local networks, but it cannot
+tell a job ad's address from any other. So `fetch_ad` is not marked read-only: set the client
+to ask before each call, and check the host. Each call is recorded in the Workspace's activity
+log (`.rolecall-activity.log`, SCHEMA.md): the host, the time and the outcome, never the path,
+query string or page. Review it to see which hosts a client contacted.
 
 Harness searches should supply the observed `listing_status`. Use `live` only for
 an open posting you verified. It needs an individual ad URL and full or summarised ad
@@ -494,8 +514,9 @@ from a script to a tool in the same change that added the tool.
 Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
 `workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
 `sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). These legacy scripts
-remain available for manual use. They take no Workspace lock, so stop the Desktop app and MCP
-clients before using one to write to the Workspace.
+work only on a folder from before v1: each refuses a Workspace that has `rolecall.sqlite` or
+`.rolecall-original/`. They take no Workspace lock, so stop the Desktop app and MCP clients before
+using one. Nothing replaces `sync-github.py` yet.
 
 ## Open questions
 

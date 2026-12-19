@@ -2,8 +2,6 @@ package store
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 )
 
@@ -26,9 +24,7 @@ func readFollowedUp(v string) string {
 // when day is empty, as an undo does. Only that line changes, by the Format rules' patch.
 func (s *Store) SetFollowedUp(folder, day string) error {
 	if day == "" {
-		return s.update(folder, func(lines []string) ([]string, error) {
-			return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyFollowedUp+":") }), nil
-		})
+		return s.update(folder, clearKey(keyFollowedUp))
 	}
 	if _, err := time.Parse(time.DateOnly, day); err != nil {
 		return fmt.Errorf("invalid followed_up date %q", day)

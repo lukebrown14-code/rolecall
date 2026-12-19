@@ -377,6 +377,12 @@ func OpenWorkspaceFolder(rawPath string) (*store.Store, error) {
 	return workspaceFolder(rawPath, store.OpenWorkspace)
 }
 
+// OpenWorkspaceFolderReporting is OpenWorkspaceFolder telling report how a one-time import
+// of a legacy Workspace is going.
+func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgress)) (*store.Store, error) {
+	return workspaceFolder(rawPath, func(root string) (*store.Store, error) { return store.OpenWorkspaceReporting(root, report) })
+}
+
 func workspaceFolder(rawPath string, open func(string) (*store.Store, error)) (*store.Store, error) {
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" {

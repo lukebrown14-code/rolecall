@@ -76,7 +76,10 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 				continue
 			}
 			name := s.relativePath(dir)
-			a := s.ScanFolder(dir) // nil when the folder holds no meta.yml
+			a, err := s.ScanFolder(dir) // nil when the folder holds no meta.yml
+			if err != nil {
+				return nil, err
+			}
 			if a == nil {
 				found = append(found, BrokenFolder{name, "no meta.yml, so it is not an Application"})
 				continue

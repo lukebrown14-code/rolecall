@@ -8,13 +8,17 @@ interview preparation, follow-ups and help. Ask for what you want in ordinary la
 [Connect the MCP server](../docs/harnesses.md#connect-the-mcp-server) to let the skill work with
 the Workspace. Open the Desktop app with `rolecall` to review the results.
 
-## Scripts take no Workspace lock
+## The Python scripts work only before the SQLite import
 
-`import_csv.py`, `meta.py create` and `migrate.py` take no Workspace lock (the Desktop app and
-`rolecall mcp` do). **Stop the Desktop app and every MCP client using `rolecall mcp` before
-running one, and start them again afterwards.** Otherwise a write from one can collide with a
-write from the other. The rest of `meta.py`'s writing commands (`patch`, `append-status`) and
-`sync-github.py` take no lock either.
+`import_csv.py`, `meta.py`, `migrate.py` and `sync-github.py` are legacy tools for a Workspace
+from before v1. Each refuses a folder that has `rolecall.sqlite` or `.rolecall-original/` (both
+appear the first time Rolecall v1 opens a Workspace) with `SQLite Workspace detected. Use rolecall
+mcp or Desktop.` They cannot read or change a v1 Workspace. Nothing replaces `sync-github.py` yet.
+
+On a pre-v1 folder they take no Workspace lock (the Desktop app and `rolecall mcp` do).
+**Stop the Desktop app and every MCP client using `rolecall mcp` before running one, and start
+them again afterwards.** Otherwise a write from one can collide with a write from the other.
+This covers all of `meta.py`'s writing commands (`create`, `patch`, `append-status`).
 
 ## Registering the local marketplace (Claude Code)
 
@@ -41,13 +45,14 @@ Ask Rolecall to import your CSV or TSV export. Review column, Track and Status m
 approve the preview. The skill calls `import_applications` with typed rows. The server uses
 the Workspace lock and preserves approximate Status dates and notes.
 
-For manual legacy import, `scripts/import_csv.py` is still available. See its `--help` and
-the lock guidance above.
+For a pre-v1 folder only, `scripts/import_csv.py` is still available. See its `--help` and
+the notes above. It refuses a v1 Workspace.
 
 ## Search rules
 
 `search_rules` and the Source registry (SCHEMA.md) rule a role out without judgement. The
-Sweep (`run_sweep`), `meta.py create` and `capture_lead` apply them to a new role; `check_rules` and
+Sweep (`run_sweep`) and `capture_lead` apply them to a new role (`meta.py create` does the same
+in a pre-v1 folder); `check_rules` and
 `apply_rules` apply them to saved Applications, through `rolecall mcp`.
 
 - `check_rules`: dry run listing the Leads a rule would dismiss, the borderline ones it keeps
@@ -57,7 +62,8 @@ Sweep (`run_sweep`), `meta.py create` and `capture_lead` apply them to a new rol
 
 ## GitHub sync
 
-`sync-github.py` needs the GitHub account and its in-scope repositories. They are personal
+`sync-github.py` works only on a pre-v1 folder; no v1 tool refreshes the GitHub fact table yet.
+It needs the GitHub account and its in-scope repositories. They are personal
 data, so set `ROLECALL_GITHUB_OWNER` and `ROLECALL_GITHUB_REPOS` (comma-separated) instead of
 committing them.
 
@@ -72,7 +78,7 @@ Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the 
 
 ## One-time migration from the dashboard era
 
-`plugin/scripts/migrate.py` converts an older Workspace (job folders with `jd.md` front matter
+`plugin/scripts/migrate.py` (pre-v1 only; it refuses a Workspace that has `rolecall.sqlite`) converts an older Workspace (job folders with `jd.md` front matter
 plus `TRACKER.md`, `SHORTLIST.md` and `DISMISSED.md`) to SCHEMA v1. Stop the Desktop app and any
 MCP client, and print the plan first; `--dry-run` writes nothing:
 

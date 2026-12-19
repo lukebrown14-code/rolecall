@@ -17,7 +17,7 @@ import (
 // Builds share the Workspace writers' turn while they read and publish.
 func BuildTools(s *store.Store, plugin string) []Tool {
 	b := builds{Builder: build.Builder{Store: s, Plugin: plugin, Writers: writerFor(s).turn}, slots: make(buildSlots, maxBuilds)}
-	return []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)}
+	return inWorkspace(s, []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)})
 }
 
 // builds is the Builder both tools share, and the turns their builds take on it.
@@ -50,7 +50,7 @@ var errBuildCancelled = &Error{Code: ExternalFailed, Reason: "the build was canc
 // than the Workspace.
 func AddTools(server *sdk.Server, tools []Tool) {
 	for _, t := range tools {
-		t.add(server)
+		t.serve(server)
 	}
 }
 

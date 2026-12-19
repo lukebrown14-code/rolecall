@@ -103,7 +103,7 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 }
 
 // An attachment can be the only source. A nil source records an absent draft.
-func (s *Store) checkAttachments(a *Application) error {
+func (s *Store) checkAttachments(a *Application, sources documentSources) error {
 	for _, slot := range []struct {
 		doc   string
 		valid bool
@@ -115,7 +115,7 @@ func (s *Store) checkAttachments(a *Application) error {
 		if !slot.valid {
 			continue
 		}
-		stale, err := s.staleSource(a.Folder, attachmentHistoryName(slot.doc), slot.doc+".md")
+		stale, err := s.staleSource(sources, a.Folder, attachmentHistoryName(slot.doc), slot.doc+".md")
 		if err != nil {
 			return err
 		}

@@ -57,3 +57,7 @@ linters:
         linters: [dupl, errcheck, forbidigo, goconst, mnd]
       - path: ^internal/process/
         linters: [forbidigo]
+      # internal/testenv is test support compiled only into test binaries: generated fixture
+      # data and file modes there read better as literals, as they do in _test.go files.
+      - path: ^internal/testenv/
+        linters: [goconst, mnd]

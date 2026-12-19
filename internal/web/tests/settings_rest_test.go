@@ -221,7 +221,7 @@ func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
 	}
 	before := s.file()
 	review := s.post("/settings/track/rename", url.Values{"old": {"SWE"}, "name": {"Engineering"}})
-	if !strings.Contains(review, "Applications change their Track in meta.yml") || !strings.Contains(review, "cannot be undone") {
+	if !strings.Contains(review, "Applications change their Track, archived") || !strings.Contains(review, "cannot be undone") {
 		t.Errorf("the rename review does not name the affected count: %s", review)
 	}
 	if s.file() != before {

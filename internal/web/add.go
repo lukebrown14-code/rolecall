@@ -323,7 +323,7 @@ func (a *app) fetchAdd(w http.ResponseWriter, r *http.Request, t *template.Templ
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), addFetchLimit)
 	defer cancel()
-	done := core.FetchAd(ctx, a.workspace, strings.TrimSpace(typed[core.KeyURL]))
+	done := core.FetchAd(ctx, a.fetcher, a.workspace, strings.TrimSpace(typed[core.KeyURL]))
 	if done.Failed != "" {
 		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, fetchErr: done.Failed}, nonce, from))
 		return
