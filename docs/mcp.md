@@ -162,6 +162,7 @@ local user and may use your Harness's provider according to that Harness's setti
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -340,6 +341,14 @@ Template for subsequent builds and preserves existing Workspace Template files.
 An empty saved preset means the existing override files can still apply. Passing
 a preset to a build uses it once. Saving or resetting a preset leaves built PDFs
 intact.
+
+**Preparing and revising Documents.** Read `get_document_preparation` and
+`rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
+the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
+before building. Omitted letters are skipped even if a draft still exists. Read current drafts before
+replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
+Document history. Read preparation again after changes to report remaining steps.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
 the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can

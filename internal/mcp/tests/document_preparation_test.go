@@ -1,15 +1,21 @@
 package mcp_test
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
+	tools := testenv.FakeBuildTools(t)
+	tools.PDFText("Alex Quinn\nalex.quinn@example.test\nKEY SKILLS\nPython, Docker, SQL, Git, REST, CI/CD, Testing, Linux\f\f\f")
 	root := t.TempDir()
 	for path, body := range map[string]string{
 		"workspace.json":               `{"tracks":["Platform","Delivery"],"resumePageTarget":3,"letterWordCap":240}`,
@@ -26,13 +32,13 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	session := connect(t, mcp.Tools(s, defaultDays))
+	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, pluginDir(t))...))
 	for _, tc := range []struct {
 		id, track, emphasis, tone, restriction, requirement string
 		steps                                               []any
 	}{
-		{"Platform/acme", "Delivery", "Service delivery", "Plain", "Do not mention Docker", "omitted", []any{"write_resume", "build_or_attach_resume"}},
-		{"Delivery/other", "Platform", "Python services", "Technical", "Do not mention CI/CD", "unclear", []any{"confirm_cover_letter_requirement", "write_resume", "build_or_attach_resume"}},
+		{"Platform/acme", "Delivery", "Service delivery", "Plain", "Do not mention Kubernetes", "omitted", []any{"write_resume", "build_or_attach_resume"}},
+		{"Delivery/other", "Platform", "Python services", "Technical", "Do not mention on-call work", "unclear", []any{"confirm_cover_letter_requirement", "write_resume", "build_or_attach_resume"}},
 	} {
 		t.Run(tc.track, func(t *testing.T) {
 			id := map[string]any{"id": tc.id}
@@ -64,6 +70,116 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 			if !reflect.DeepEqual(got["remaining_steps"], tc.steps) {
 				t.Fatalf("remaining steps = %v", got["remaining_steps"])
 			}
+			revision := got["revision"]
+			if tc.requirement == "unclear" {
+				update := callTool(t, session, "update_application", map[string]any{
+					"id": tc.id, "expected_revision": revision, "fields": map[string]any{"cover_letter_requirement": "required"},
+				})
+				if update.IsError {
+					t.Fatal(errorText(t, update))
+				}
+				revision = callTool(t, session, "get_document_preparation", id).StructuredContent.(map[string]any)["revision"]
+			}
+			write := func(kind, markdown string) {
+				t.Helper()
+				result := callTool(t, session, "write_document", map[string]any{
+					"id": tc.id, "expected_revision": revision, "kind": kind, "markdown": markdown,
+				})
+				if result.IsError {
+					t.Fatal(errorText(t, result))
+				}
+			}
+			// The synthetic Harness selects a different lead story from the same
+			// facts and leaves a requirement without evidence in Gaps.
+			resume := buildResume + "\n## Professional Summary\n\n" + tc.emphasis + " with Python.\n"
+			if tc.requirement == "omitted" {
+				write("resume", strings.Replace(buildResume, "Testing", "Kubernetes", 1))
+				rejected := failureOf(t, callTool(t, session, "build_documents", id))
+				if rejected.Code != mcp.GateFailed || !strings.Contains(rejected.Message, "Kubernetes") {
+					t.Fatalf("unsupported skill = %+v", rejected)
+				}
+			}
+			write("resume", resume)
+			write("gaps", "- Kubernetes experience has no Profile evidence.")
+			wantPDFs := 1
+			if tc.requirement == "unclear" {
+				write("cover-letter", preparationLetter+"\n"+strings.Repeat("Python ", 241))
+				rejected := failureOf(t, callTool(t, session, "build_documents", id))
+				if rejected.Code != mcp.GateFailed || !strings.Contains(rejected.Message, "240") {
+					t.Fatalf("letter over cap = %+v", rejected)
+				}
+				write("cover-letter", preparationLetter)
+				wantPDFs = 2
+			}
+			builtPacket := decode[built](t, callTool(t, session, "build_documents", id))
+			if len(builtPacket.PDFs) != wantPDFs {
+				t.Fatalf("packet = %+v", builtPacket)
+			}
+			type preparationState struct {
+				Revision string   `json:"revision"`
+				Steps    []string `json:"remaining_steps"`
+			}
+			readiness := decode[preparationState](t, callTool(t, session, "get_document_preparation", id))
+			if len(readiness.Steps) != 0 {
+				t.Fatalf("steps after build = %v", readiness.Steps)
+			}
+			if tc.requirement != "omitted" {
+				return
+			}
+
+			pdfPath := builtPacket.PDFs[0]
+			originalPDF, err := os.ReadFile(filepath.Join(root, pdfPath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			revision = readiness.Revision
+			write("resume", resume+"\nMaintain Python services.\n")
+			readiness = decode[preparationState](t, callTool(t, session, "get_document_preparation", id))
+			if !reflect.DeepEqual(readiness.Steps, []string{"build_or_attach_resume"}) {
+				t.Fatalf("steps after revision = %v", readiness.Steps)
+			}
+			decode[built](t, callTool(t, session, "build_documents", id))
+			folder := filepath.Join(root, "jobs", tc.id)
+			for name, original := range map[string][]byte{"resume.md": []byte(resume), "out/" + filepath.Base(pdfPath): originalPDF} {
+				history, err := s.DocumentHistory(folder, name)
+				if err != nil || len(history) < 2 {
+					t.Fatalf("history %s: %v, %v", name, history, err)
+				}
+				prior, err := s.ReadDocumentVersion(folder, name, history[1].ID)
+				if err != nil || !bytes.Equal(prior, original) {
+					t.Fatalf("previous %s was not retained: %v", name, err)
+				}
+			}
+
 		})
 	}
 }
+
+func TestBuildRefusesAnExplicitlyUnclearCoverLetter(t *testing.T) {
+	session, root, _ := buildSession(t)
+	writeFile(t, filepath.Join(root, "jobs/SWE/acme/cover-letter.md"), preparationLetter)
+	args := map[string]any{"id": "SWE/acme"}
+	updated := callTool(t, session, "update_application", map[string]any{
+		"id": "SWE/acme", "fields": map[string]any{"cover_letter_requirement": "unclear"},
+	})
+	if updated.IsError {
+		t.Fatal(errorText(t, updated))
+	}
+	result := callTool(t, session, "build_documents", args)
+	if !result.IsError {
+		t.Fatal("built an existing letter despite an explicitly unclear requirement")
+	}
+	if got := failureOf(t, result); got.Code != mcp.GateFailed || !strings.Contains(got.Message, "confirm the Cover letter requirement") {
+		t.Fatalf("build error = %+v", got)
+	}
+}
+
+const preparationLetter = `Acme — Engineer
+
+Dear Acme team,
+
+I can help maintain your Python services.
+
+Kind regards,
+Alex Quinn
+`

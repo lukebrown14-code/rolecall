@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -41,6 +42,9 @@ func getDocumentPreparation(s *store.Store) Tool {
 			positioning, err := s.TrackPositioning(a.Track)
 			if err != nil {
 				return out, trackError(err)
+			}
+			if _, pathErr := resolveWithin(s.Root(), filepath.Join(folder, "jd.md")); pathErr != nil {
+				return out, pathErr
 			}
 			jd, err := s.ReadDocument(folder, "jd.md")
 			if err != nil {

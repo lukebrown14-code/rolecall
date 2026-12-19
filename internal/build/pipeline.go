@@ -391,6 +391,9 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	if a.Malformed != nil {
 		return &Failure{Kind: Malformed, Message: "\n  meta.yml is malformed and was not touched:\n  " + a.Malformed.Error()}
 	}
+	if a.CoverLetterRequirement == store.LetterUnclear {
+		return gateFailed(errors.New("Gate: confirm the Cover letter requirement before building. Record required, requested or omitted."))
+	}
 	company := titlecase(a.Company)
 	label := company + " " + titlecase(a.Title)
 	omit, err := r.Store.ContactOmit(a.Track)
