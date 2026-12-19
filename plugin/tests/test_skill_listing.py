@@ -130,7 +130,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("list_application_events", "read_application_file", "list_interview_preparation", "save_interview_preparation")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
-    ("find-jobs", ("list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
+    ("find-jobs", ("discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):
     text = (REFERENCES / f"{name}.md").read_text()
