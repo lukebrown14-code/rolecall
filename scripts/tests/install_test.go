@@ -418,3 +418,97 @@ func realTool(t *testing.T, name string) string {
 	}
 	return path
 }
+
+const launcherEntry = "[Desktop Entry]\nName=Rolecall\nExec=rolecall\nIcon=dev.rolecall.Rolecall\n"
+
+// desktopFiles are the launcher assets the desktop tarball carries beside rolecall.
+var desktopFiles = map[string]string{
+	"dev.rolecall.Rolecall.desktop": launcherEntry,
+	"dev.rolecall.Rolecall.svg":     "<svg/>",
+}
+
+func (e *installEnv) launcher() (entry, icon string) {
+	share := filepath.Join(e.home, ".local", "share")
+	return filepath.Join(share, "applications", "dev.rolecall.Rolecall.desktop"),
+		filepath.Join(share, "icons", "hicolor", "scalable", "apps", "dev.rolecall.Rolecall.svg")
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestInstallSwitchingLinuxToNoguiRetiresTheLauncherAndSwitchingBackRestoresIt(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	entry, icon := e.launcher()
+
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo desktop", desktopFiles)
+	out, err := e.run()
+	if err != nil {
+		t.Fatalf("desktop install failed: %v\n%s", err, out)
+	}
+	if !exists(entry) || !exists(icon) || !strings.Contains(out, "Installed desktop entry") {
+		t.Fatalf("desktop install should add the launcher\n%s", out)
+	}
+
+	e.tarballWith("rolecall_nogui_linux_amd64.tar.gz", "echo nogui", nil)
+	out, err = e.run("ROLECALL_VARIANT=nogui")
+	if err != nil {
+		t.Fatalf("nogui install failed: %v\n%s", err, out)
+	}
+	if exists(entry) || exists(icon) {
+		t.Fatalf("a nogui install left the desktop launcher behind\n%s", out)
+	}
+	if strings.Contains(out, "Installed desktop entry") {
+		t.Fatalf("a nogui install claimed to install a desktop entry\n%s", out)
+	}
+	if !strings.Contains(out, "Removed the desktop entry") {
+		t.Fatalf("the summary should say the entry was removed\n%s", out)
+	}
+
+	out, err = e.run()
+	if err != nil {
+		t.Fatalf("switch back failed: %v\n%s", err, out)
+	}
+	if !exists(entry) || !exists(icon) || !strings.Contains(out, "Installed desktop entry") {
+		t.Fatalf("switching back should restore the launcher\n%s", out)
+	}
+	if got, _ := os.ReadFile(entry); !strings.Contains(string(got), "Exec="+filepath.Join(e.home, ".local", "bin", "rolecall")) {
+		t.Fatalf("restored entry should launch the installed binary:\n%s", got)
+	}
+}
+
+func TestInstallNoguiKeepsALauncherTheOwnerEdited(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	entry, _ := e.launcher()
+	e.tarballWith("rolecall_linux_amd64.tar.gz", "echo desktop", desktopFiles)
+	if out, err := e.run(); err != nil {
+		t.Fatalf("desktop install failed: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(entry, []byte(launcherEntry+"Categories=Mine;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.tarballWith("rolecall_nogui_linux_amd64.tar.gz", "echo nogui", nil)
+	out, err := e.run("ROLECALL_VARIANT=nogui")
+	if err != nil {
+		t.Fatalf("nogui install failed: %v\n%s", err, out)
+	}
+	if !exists(entry) || !strings.Contains(out, "because it was edited") {
+		t.Fatalf("an edited entry must stay, with a note\n%s", out)
+	}
+	if strings.Contains(out, "Installed desktop entry") || strings.Contains(out, "Removed the desktop entry") {
+		t.Fatalf("summary reports work this run did not do\n%s", out)
+	}
+}
+
+func TestInstallNoguiFirstInstallReportsNoDesktopEntry(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarballWith("rolecall_nogui_linux_amd64.tar.gz", "echo nogui", nil)
+	out, err := e.run("ROLECALL_VARIANT=nogui")
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "desktop entry") {
+		t.Fatalf("nothing to say about a launcher\n%s", out)
+	}
+}

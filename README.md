@@ -63,7 +63,8 @@ The script downloads `rolecall_macos_universal.dmg`, verifies its SHA-256 checks
 `Rolecall.app` to `/Applications` (or `~/Applications` when `/Applications` is not writable) and
 links `~/.local/bin/rolecall` to the executable inside the app, so `rolecall mcp` works from a
 terminal and finds the bundled Plugin (make sure `~/.local/bin` is on your `PATH`). Run it again to
-update. `ROLECALL_VERSION`, `ROLECALL_PREFIX` (where the `rolecall` link goes) and
+update: the new app is copied beside the old one, must run (`rolecall --version`), and only then
+replaces it, so a failed or interrupted update keeps the old app. `ROLECALL_VERSION`, `ROLECALL_PREFIX` (where the `rolecall` link goes) and
 `ROLECALL_APP_DIR` (where the app goes) change the defaults; `ROLECALL_VARIANT=nogui` installs the
 MCP-only tarball instead, with no app.
 
@@ -116,6 +117,14 @@ launcher entry (`~/.local/share/applications/dev.rolecall.Rolecall.desktop`) and
 (`~/.local/share/icons/hicolor/scalable/apps/dev.rolecall.Rolecall.svg`). Afterwards Rolecall
 appears in your application launcher and `rolecall mcp` finds the Plugin automatically. Run it
 again to update (your Workspace and settings are kept).
+
+An update unpacks the new release next to the old one, checks that its binary runs
+(`rolecall --version`) and that the Plugin is present, and only then swaps it in. If the check fails
+or the script is interrupted, the previous install stays, or comes back the next time you run the
+script. The desktop build needs the GTK and WebKit libraries above to pass the check; without them
+the script stops and leaves your install alone. Installing the `nogui` variant over a desktop
+install removes the launcher entry and icon the desktop install added (an entry you edited is kept,
+with a note); installing the desktop build again restores them.
 
 Environment options:
 

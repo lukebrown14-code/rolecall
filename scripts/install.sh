@@ -134,6 +134,7 @@ install_linux_desktop_assets() {
     awk -v val="$exec_value" '/^Exec=/ { print "Exec=" val; next } { print }' \
       "$desktop_src" > "$apps_dir/${app_id}.desktop"
     chmod 644 "$apps_dir/${app_id}.desktop"
+    installed_entry=1
     if command -v update-desktop-database >/dev/null 2>&1; then
       update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
     fi
@@ -145,6 +146,41 @@ install_linux_desktop_assets() {
     chmod 644 "$icons_dir/${app_id}.svg"
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
       gtk-update-icon-cache -q -t -f "$icons_root" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+# The desktop launcher assets are installer-owned files that live outside the install
+# directory. A nogui release carries none, so after a desktop-to-nogui switch the old entry
+# would still be in the menu and fail, because nogui has no window. Remove the entry and icon
+# the previous desktop release installed, but only if they are still what it installed; a
+# file the Owner edited stays, with a note. $1 is the prefix, $2 the previous install
+# directory (still on disk), which holds the entry and icon that release shipped.
+retire_linux_desktop_assets() {
+  prefix="$1"
+  old_home="$2"
+
+  entry="$prefix/share/applications/${app_id}.desktop"
+  old_entry="$old_home/${app_id}.desktop"
+  if [ -f "$entry" ] && [ -f "$old_entry" ]; then
+    # The installer rewrites the Exec line, so compare everything else.
+    if [ "$(grep -v '^Exec=' "$entry")" = "$(grep -v '^Exec=' "$old_entry")" ]; then
+      rm -f "$entry"
+      retired_entry=1
+      if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$prefix/share/applications" >/dev/null 2>&1 || true
+      fi
+    else
+      echo "Left $entry in place because it was edited. This variant has no desktop window, so it will not launch; delete it or point it at 'rolecall --browser'."
+    fi
+  fi
+
+  icon="$prefix/share/icons/hicolor/scalable/apps/${app_id}.svg"
+  old_icon="$old_home/${app_id}.svg"
+  if [ -f "$icon" ] && [ -f "$old_icon" ] && cmp -s "$icon" "$old_icon"; then
+    rm -f "$icon"
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t -f "$prefix/share/icons/hicolor" >/dev/null 2>&1 || true
     fi
   fi
 }
@@ -317,19 +353,25 @@ main() {
   home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
   link_atomically "$home_abs/rolecall" "$bin_abs/rolecall"
-  rm -rf "$home_dir.previous"
 
-  installed_desktop=0
+  # Report only what this run did: an entry left by an earlier install does not count.
+  installed_entry=0
+  retired_entry=0
   if [ "$os" = "linux" ]; then
-    install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
-    if [ -f "$prefix/share/applications/${app_id}.desktop" ]; then
-      installed_desktop=1
+    if [ -f "$home_abs/${app_id}.desktop" ] || [ -f "$home_abs/${app_id}.svg" ]; then
+      install_linux_desktop_assets "$prefix" "$home_abs" "$bin_abs/rolecall"
+    else
+      retire_linux_desktop_assets "$prefix" "$home_dir.previous"
     fi
   fi
+  rm -rf "$home_dir.previous"
 
   echo "Installed rolecall to $bin_abs/rolecall (Plugin: $home_abs/plugin)"
-  if [ "$installed_desktop" -eq 1 ]; then
+  if [ "$installed_entry" -eq 1 ]; then
     echo "Installed desktop entry to $prefix/share/applications/${app_id}.desktop"
+  fi
+  if [ "$retired_entry" -eq 1 ]; then
+    echo "Removed the desktop entry the previous desktop install added: this variant has no desktop window. Install without ROLECALL_VARIANT to get it back."
   fi
   finish_install "$bin_abs" "$bin_dir"
 }
