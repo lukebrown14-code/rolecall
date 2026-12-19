@@ -35,6 +35,13 @@ func TestPortableExportBeforeAndAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ws.Close() })
+	if err := ws.UpdateOnboarding(store.OnboardingChange{Action: "import", Name: "original.pdf", Original: []byte("original\x00PDF"), Text: "Draft"}, "Owner"); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := os.ReadDir(filepath.Join(root, "resume-sources"))
+	if err != nil || len(sources) != 1 {
+		t.Fatal(sources, err)
+	}
 	call := restartClient(t, ws)
 	call("update_application", map[string]any{"id": restartID, "fields": map[string]any{"title": title}})
 	call("save_application_event", map[string]any{"id": restartID, "event": map[string]any{"kind": "interview", "title": event}})
@@ -57,6 +64,9 @@ func TestPortableExportBeforeAndAfterRestore(t *testing.T) {
 		says(t, page, "contact details", "Download ZIP", "For recovery, use a Workspace backup")
 		says(t, browser.get("/settings?group=This%20machine", ""), "Save backup", "Restore a copy", "unencrypted")
 		entries := readPortableDownload(t, browser, page)
+		if entries["documents/resume-sources/"+sources[0].Name()] != "original\x00PDF" {
+			t.Fatal("missing onboarding original")
+		}
 		var records []struct {
 			Title    string
 			Archived bool

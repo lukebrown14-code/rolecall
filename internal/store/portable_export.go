@@ -74,6 +74,9 @@ func (s *Store) writePortableExport(ctx context.Context, z *zip.Writer, root *os
 	if err := s.writePortableProfile(z); err != nil {
 		return err
 	}
+	if err := exportFiles(ctx, z, root, resumeSourcesDir, "resume-*"); err != nil {
+		return err
+	}
 	for _, a := range apps {
 		for _, pattern := range []string{"*.md", "out/*.pdf", "out/*.docx", "attached/*/*",
 			"sent/*.md", "sent/manifest.yml", "sent/out/*", "sent/attached/*/*"} {
