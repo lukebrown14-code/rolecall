@@ -164,14 +164,6 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
 	}
-	if s.preview != nil {
-		return writing(s, func(s *Store) (bool, error) {
-			if err := s.application(folder); err != nil {
-				return false, err
-			}
-			return s.preview.appendStatus(status, at)
-		})
-	}
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
 		if a.Status == status {

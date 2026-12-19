@@ -126,7 +126,6 @@ func (a *Application) appendHistory(e StatusEntry) {
 
 type Store struct {
 	applications *sql.DB
-	preview      *leadPreview
 	root         string
 	files        FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
@@ -264,12 +263,6 @@ func (s *Store) application(folder string) error {
 		_, err := s.readApplicationFile(folder)
 		return err
 	}
-	if s.preview != nil {
-		if folder != s.preview.folder {
-			return os.ErrNotExist
-		}
-		return nil
-	}
 	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
 		return err
 	}
@@ -298,13 +291,6 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 	if s.applications != nil {
 		r, err := s.applicationRow(folder)
 		return r.app, err
-	}
-	if s.preview != nil {
-		if err := s.application(folder); err != nil {
-			return Application{}, err
-		}
-		a, _, err := s.preview.read()
-		return a, err
 	}
 	path := filepath.Join(folder, "meta.yml")
 	b, err := os.ReadFile(path)

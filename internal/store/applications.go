@@ -55,6 +55,20 @@ var applicationColumns = strings.Fields(`title company url aggregator_url closes
  pay_unit currency closes_unclear jd_completeness added_by search_query listing listing_checked
  salary_expected salary_basis salary_stated_as`)
 
+// applicationHistorySchema is the append-only Status history: triggers refuse an update or
+// delete of an entry.
+const applicationHistorySchema = `CREATE TABLE status_history (
+ application_id INTEGER NOT NULL REFERENCES applications(id),
+ seq INTEGER NOT NULL CHECK(seq>=1),
+ status TEXT NOT NULL CHECK(status IN ('Lead','Shortlisted','Draft','Applied','Interviewing','Offer','Accepted','Rejected','Withdrawn','Dismissed')),
+ at TEXT NOT NULL CHECK(length(at)>=10),
+ approx INTEGER NOT NULL CHECK(approx IN (0,1)),
+ PRIMARY KEY(application_id,seq)
+) STRICT;
+CREATE TRIGGER immutable_update BEFORE UPDATE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
+CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
+`
+
 func workspaceDB(root string) (*sql.DB, error) {
 	path, err := filepath.Abs(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
