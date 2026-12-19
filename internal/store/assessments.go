@@ -41,8 +41,17 @@ func (a Application) FitLevel() Rating {
 
 // RoleAssessment records the evidence for Fit and the independently predicted Interest.
 type RoleAssessment struct {
-	Fit, PredictedInterest                                                Rating
-	FitEvidence, TransferableSkills, Gaps, Uncertainty, InterestReasoning string
+	Fit                Rating `json:"fit_level,omitempty"`
+	PredictedInterest  Rating `json:"predicted_interest,omitempty"`
+	FitEvidence        string `json:"fit_evidence,omitempty"`
+	TransferableSkills string `json:"transferable_skills,omitempty"`
+	Gaps               string `json:"gaps,omitempty"`
+	Uncertainty        string `json:"uncertainty,omitempty"`
+	InterestReasoning  string `json:"interest_reasoning,omitempty"`
+}
+
+func (a RoleAssessment) valid() bool {
+	return a.Fit.valid() && a.PredictedInterest.valid() && (a.Fit == "" || strings.TrimSpace(a.FitEvidence) != "")
 }
 
 func (r Rating) valid() bool {
@@ -83,8 +92,7 @@ func (s *Store) SupportsAssessments() bool { return s.applications != nil }
 
 // SetRoleAssessment replaces the Agent's assessment while preserving Owner Interest.
 func (s *Store) SetRoleAssessment(folder string, assessment RoleAssessment) error {
-	if !assessment.Fit.valid() || !assessment.PredictedInterest.valid() ||
-		(assessment.Fit != "" && strings.TrimSpace(assessment.FitEvidence) == "") {
+	if !assessment.valid() {
 		return ErrInvalidAssessment
 	}
 	return s.exclusively(func(s *Store) error {

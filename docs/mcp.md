@@ -194,6 +194,7 @@ parse.
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
+| `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
@@ -237,7 +238,19 @@ one line, without control or hidden characters. The file is new each time and pr
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 
 **Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
-`capture_lead` takes two options, both `false` by default. They are options of the call, never
+Automatic discovery reads the Track’s `get_search_preferences` revision. For free-text
+hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or
+unknown and `deal_breaker` as present, absent or unknown. Missing or stale checks need
+review. Automatic capture ignores both manual overrides. Hard rules always apply.
+
+The `thresholds` category in `save_search_preferences` and `resolve_temporary_search`
+takes `minimum_fit` (default Medium) and optional `minimum_interest` (default unrestricted).
+Each rating is High, Medium or Low. A Track replaces the entire category until reset.
+A requested `one_off` uses the same shape for one call. With Owner opt-in,
+`remember_skip` stores a Track-scoped identity digest and reason for excluded or skipped
+ads. A previous skip is informational and never prevents a fresh decision.
+
+Manual `capture_lead` takes two options, both `false` by default. They are options of the call, never
 `meta.yml` keys, and each overrides only its own refusal. Validation still applies.
 
 | Option | Overrides |
@@ -476,3 +489,34 @@ clients before using one to write to the Workspace.
 ## Open questions
 
 - Should skills also be served as MCP prompts, so clients without Agent Skills get them?
+
+### Browser submission
+
+`browser_submission` is a destructive local tool on SQLite Workspaces. The Harness
+owns the browser and attests to approval and employer confirmation. Rolecall never
+clicks Submit. See the [Harness procedure](../plugin/skills/rolecall/references/submit.md).
+
+Pass the Application `id` and `action`. Use `status` to recover an attempt.
+`prepare` returns private local PDF paths for browser upload only and an `attempt`.
+Every subsequent change requires that attempt. `cancel` discards a prepared review.
+`approve` requires `approved: true` and durably marks the attempt `verify` before
+returning `submit_once`. While unresolved, `get_application.submission_state` shows
+`verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
+with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
+receipt in the sent packet and records Applied. Manual submissions retain their
+existing Desktop route when no attempt is outstanding.
+
+For an interactive smoke test, run these commands from the repository root.
+
+```sh
+cd internal/mcp/tests
+sandbox=$(mktemp -d)
+go test -c -o "$sandbox/simulator"
+ROLECALL_SIMULATOR=1 "$sandbox/simulator" -test.run '^TestSimulatedEmployer$' -test.v
+```
+
+Use the Harness browser with only the printed loopback URL and synthetic PDFs for
+each case. Simulate login and pause on the empty notice period. Use the test answer
+`2 weeks`, upload both files, then review. Enter `refuse` at the first terminal prompt
+and close the form without submitting. In each remaining case enter `approve`, wait
+for permission, click once and report the displayed timeout or receipt to the terminal.

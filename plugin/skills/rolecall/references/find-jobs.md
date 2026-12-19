@@ -58,7 +58,7 @@ report lists under **Not reachable by the Sweep** (the registry's enabled `brows
 rules: skip a role over that Source's applicant cap, or at or past the age limit. A `posted`
 date is exact; a label that can fall either side of the limit (`"1mo ago"` is 28 to 61 days)
 is borderline — `ambiguous_age_labels` decides it when the Owner has ruled (`discard` means
-leave it out), and otherwise save it only if it is otherwise strong and tell the Owner. For
+leave it out). Otherwise flag it for Owner review. For
 the manual searches (Seek, LinkedIn), read `search_area` from `rolecall://settings` and search
 each of its `places` (add remote roles only when `remote` is not `no`); without a Search area,
 ask the Owner where to search rather than assuming. Cover at least one title per role family in the requested tracks,
@@ -81,7 +81,7 @@ Some large boards block automated fetching. Use WebSearch to surface these as le
 prefer employer career pages for the full ad. A zero-result board Sweep does not establish
 that a role family has no vacancies.
 
-Anything found this way arrived without a readable ad — say so when you save it.
+Report inaccessible ads separately. Do not invent missing facts.
 
 ## 4. Judge each candidate
 
@@ -97,19 +97,31 @@ Apply the Fit rubric in the shared writing rules and the Owner's preferences. In
 - Weigh **must-haves met**, counting only what the ad frames as essential.
 - Judge against the Owner's own stated preferences, not a generic idea of seniority.
 
-**Save a Lead only for a role you would actually recommend.** If the reason reads like faint
-praise, leave it out of the Workspace entirely and say why in the hand-back. A padded set of
-Leads wastes a day per entry.
+Call `get_search_preferences` for the Track. Check Required and Deal-breaker criteria
+against the ad first. Rate Fit from Profile evidence and predict Interest independently
+using Prefer and Avoid. Use High, Medium or Low. Leave an unknown rating unassessed.
 
-## 5. Save each Lead
+## 5. Decide before saving
 
-For every role worth a look, call `capture_lead` once, as the [capture guide](capture-job.md) describes. What a sweep must not lose:
+Call `discover_lead` with the [capture guide](capture-job.md) fields under `ad` and
+`assessment` containing `fit_level`, `fit_evidence`, `predicted_interest` and
+`interest_reasoning`. Include gaps, transferable skills and uncertainty when relevant.
+Send the Track's `preferences_revision` from the returned revision. Report `required`
+as met, unmet or unknown and `deal_breaker` as present, absent or unknown.
+
+Medium or High Fit qualifies by default even at Low Interest. Only on Owner request,
+pass `one_off` with `minimum_fit` and optional `minimum_interest` for each candidate
+in this search, or set `remember_skip` to retain skip reasons. Reassess previous skips.
+Return review cases to the Owner. Report exclusions, skips and duplicates separately.
+Use `capture_lead` only when the Owner explicitly requests manual capture.
+
+Include these ad facts when available.
 
 - `source` with the registry `name` you found it on (`linkedin`, `greenhouse`), and
   `search_query` with the search that surfaced it.
 - `track` is the Workspace track the role belongs to.
 - `posted`, `posted_label` and `applicants` whenever the ad or the site gives them: the Search
-  rules read them, so a Lead saved without them is judged on its close date alone. Give the
+  rules need them to verify configured limits. Flag missing required facts for review. Give the
   label exactly as the site shows it (`"14d ago"`, `"Posted 30+ Days Ago"`), even when you work
   the date out from it.
 - **The real employer is `company`.** When a recruiter posted the ad for a client (Chandler
@@ -126,25 +138,12 @@ For every role worth a look, call `capture_lead` once, as the [capture guide](ca
 the Application. Never work the folder name out yourself: when the name is taken the new folder
 ends `-2`, and the one you guessed belongs to another capture.
 
-When there is no readable ad text — a search-snippet Lead, or a board that would not render —
-pass a short stub as `jd_markdown` with `jd_completeness: "blurb"`, so the ad can still be
-opened:
-
-```markdown
-# Senior Backend Engineer — Acme
-
-Ad: https://boards.example.com/acme/senior-backend
-
-Saved as a Lead from a search snippet. The ad itself was not read: must-haves and work rights
-are unconfirmed until it is opened.
-```
-
-The URL and the triage reason are enough. Do not invent ad text.
+When only a snippet is available, report it for review. Never invent an ad.
 
 ### Writer rules
 
 - Never append a Status from this skill except through `apply_rules` below. The only other
-  entry it writes is the new folder's first `Lead`, made by `capture_lead`.
+  entry it writes is the new folder's first `Lead`, made by `discover_lead`.
 - Never move a folder to discard it (no `_discarded/`, no `_archive/`), and never edit a file in
   `jobs/_archive/`: it is a read-only record the app does not read.
 - Never rewrite `meta.yml` by hand, and never edit any Workspace file with `sed`, `awk` or an
@@ -154,7 +153,7 @@ The URL and the triage reason are enough. Do not invent ad text.
 - Never touch `notes.md`, `sent/` or the Profile fact table (`profile/projects.md`).
 - Never create a duplicate. If the Sweep kept a URL that is already an Application, report the
   existing folder instead of making a second one.
-- Find jobs never decides the final Fit verdict. Save the Lead; assessment comes next.
+- Never retry a skipped role through manual capture without an explicit Owner request.
 
 ### Apply the rules to saved Leads
 
@@ -195,5 +194,4 @@ The Owner picks which Lead to pursue; then the next steps run in order:
 [Capture missing ad text](capture-job.md), then [assess Fit](assess-fit.md) and
 [prepare Documents](prepare-documents.md) as requested.
 
-Never start building an application from this skill. The note you wrote when saving the Lead is
-triage; `fit.md` is the verdict, and it can still come back weak once the ad is read properly.
+Never start building an application from this skill.

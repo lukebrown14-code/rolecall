@@ -26,31 +26,7 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 	m := signedInMover(t, startWithStore(t, s), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
 
-	a, b := sdk.NewInMemoryTransports()
-	server := mcp.NewServer("test", mcp.Tools(openProduction(t, root), func() int { return 14 }))
-	session, err := server.Connect(t.Context(), b, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), a, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	invoke := func(name string, args map[string]any, wantError bool) string {
-		t.Helper()
-		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
-		if err != nil {
-			t.Fatal(err)
-		}
-		body := result.Content[0].(*sdk.TextContent).Text
-		if result.IsError != wantError {
-			t.Fatalf("%s: unexpected result (is error = %v): %s", name, result.IsError, body)
-		}
-		return body
-	}
-
+	invoke := preferenceClient(t, root)
 	call := func(name string, args map[string]any) string { return invoke(name, args, false) }
 	get := func(track string) store.SearchPreferences {
 		t.Helper()
@@ -157,4 +133,32 @@ func preferenceRevision(t *testing.T, form string) string {
 		t.Fatalf("search preference form has no revision: %.400s", strings.TrimSpace(form))
 	}
 	return match[1]
+}
+
+func preferenceClient(t *testing.T, root string) func(string, map[string]any, bool) string {
+	a, b := sdk.NewInMemoryTransports()
+	server := mcp.NewServer("test", mcp.Tools(openProduction(t, root), func() int { return 14 }))
+	session, err := server.Connect(t.Context(), b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return func(name string, args map[string]any, wantError bool) string {
+		t.Helper()
+		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := result.Content[0].(*sdk.TextContent).Text
+		if result.IsError != wantError {
+			t.Fatalf("%s: unexpected result (is error = %v): %s", name, result.IsError, body)
+		}
+		return body
+	}
+
 }

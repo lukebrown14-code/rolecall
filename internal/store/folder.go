@@ -136,6 +136,7 @@ func (s *Store) readFolder(a *Application) error {
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
 	if s.HasDocumentHistory() {
+		a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
 		if err := s.checkExports(a, resumePDF, letterPDF); err != nil {
 			return err
 		}

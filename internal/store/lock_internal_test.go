@@ -99,6 +99,12 @@ var writers = map[string]func(s *Store, folder string) error{
 	"ImportApplication": func(s *Store, _ string) error {
 		return only(s.ImportApplication(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, "Applied", lockDay, "Owner's note", lockDay))
 	},
+	"CaptureAssessed": func(s *Store, _ string) error {
+		return only(s.CaptureAssessed(map[string]string{"title": "Tester", "company": "Birch", "track": "SWE"}, "# Tester", lockDay, RoleAssessment{Fit: RatingMedium, FitEvidence: "Testing experience"}))
+	},
+	"BrowserSubmission": func(s *Store, folder string) error {
+		return only(s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"}))
+	},
 	"Capture": func(s *Store, _ string) error {
 		return only(s.Capture(map[string]string{"title": "Tester", "company": "Birch", "track": "SWE"}, "# Tester\n", lockDay))
 	},
@@ -234,6 +240,16 @@ func resumeSlot(folder string) Slot { return Slot{folder: folder, document: Atta
 // prepare makes what one writer needs beyond the bench.
 func prepare(t *testing.T, name, folder string) {
 	t.Helper()
+	if name == "BrowserSubmission" {
+		if err := os.MkdirAll(filepath.Join(folder, outDir), privateDirMode); err != nil {
+			t.Fatal(err)
+		}
+		for _, pdf := range []string{"Resume.pdf", "Cover Letter.pdf"} {
+			if err := os.WriteFile(filepath.Join(folder, outDir, pdf), []byte("%PDF-1.7\nSynthetic\n%%EOF"), privateFileMode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if name == "StartMasterProfile" {
 		// It starts a Profile, so there must be none.
 		if err := os.Remove(filepath.Join(folder, "..", "..", "..", "profile", "master-profile.md")); err != nil {
@@ -310,6 +326,17 @@ func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
 			prepare(t, name, folder)
+			if name == "CaptureAssessed" || name == "BrowserSubmission" {
+				if err := MigrateApplications(s.root); err != nil {
+					t.Fatal(err)
+				}
+				migrated, closeDB, err := OpenApplications(s.root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeDB()
+				s = migrated
+			}
 			if name == "UpdateOnboarding" {
 				if err := MigrateSettingsSQLite(s.root); err != nil {
 					t.Fatal(err)

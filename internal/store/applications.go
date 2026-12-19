@@ -45,7 +45,7 @@ CREATE TABLE application_contacts (
  position INTEGER NOT NULL CHECK(position>=0), name TEXT NOT NULL, role TEXT NOT NULL,
  email TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(application_id,position)
 ) STRICT;
-` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema
+` + applicationHistorySchema + applicationEventSchema + interviewPreparationSchema + assessmentSchema + documentSchema + submissionSchema
 
 // Only these fixed identifiers enter SQL. The existing edit operations work on
 // a transient schema 1 projection, never on the retired metadata file.
@@ -222,6 +222,7 @@ func (s *Store) upgradeApplicationTables() error {
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interview_preparation')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
+ AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='browser_submissions')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='status_history' AND sql LIKE '%Shortlisted%')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')
  AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
@@ -261,7 +262,7 @@ DROP TABLE previous_history;`)
 				return err
 			}
 		}
-		if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema); err != nil {
+		if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema + submissionSchema); err != nil {
 			return err
 		}
 		if err := s.upgradeDocuments(tx); err != nil {
@@ -312,14 +313,16 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	}
 	var assessment RoleAssessment
 	var ownerInterest Rating
+	var submission string
 	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
-		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest)
+		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest, &submission)
 	err := tx.QueryRow("SELECT a.id,a.revision,t.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
 		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
 		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
-		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,'')
+		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,''),COALESCE(bs.state,'')
 		FROM applications a JOIN tracks t ON t.id=a.track_id
-		LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
+		LEFT JOIN browser_submissions bs ON bs.application_id=a.id
+ LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
@@ -348,6 +351,7 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	r.app.SubmissionState = submission
 	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed
 }
@@ -516,6 +520,10 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 }
 
 func (s *Store) changeApplication(folder string, change func([]string) ([]string, error)) (bool, error) {
+	return s.changeWithSubmission(folder, "", change)
+}
+
+func (s *Store) changeWithSubmission(folder, attempt string, change func([]string) ([]string, error)) (bool, error) {
 	r, err := s.applicationRow(folder)
 	if err != nil {
 		return false, err
@@ -527,6 +535,9 @@ func (s *Store) changeApplication(folder string, change func([]string) ([]string
 	a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
 	if a.Malformed != nil {
 		return false, a.Malformed
+	}
+	if a.Status != r.app.Status && r.app.SubmissionState != "" && attempt == "" {
+		return false, ErrSubmission
 	}
 	if len(a.StatusLog) < len(r.app.StatusLog) || !slices.Equal(a.StatusLog[:len(r.app.StatusLog)], r.app.StatusLog) {
 		return false, errors.New("cannot rewrite Status history")
@@ -555,6 +566,15 @@ func (s *Store) changeApplication(folder string, change func([]string) ([]string
 		return false, err
 	}
 	if a.Status == StatusApplied && r.app.Status != StatusApplied {
+		if attempt != "" {
+			res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND state='verify'", r.id, attempt)
+			if err != nil {
+				return false, err
+			}
+			if n, err := res.RowsAffected(); err != nil || n != 1 {
+				return false, ErrSubmission
+			}
+		}
 		var indexed bool
 		prefix := s.relativePath(filepath.Join(folder, sentDir)) + "/"
 		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM application_sent_files WHERE application_id=? AND instr(path,?)=1)", r.id, prefix).Scan(&indexed); err != nil {
@@ -589,7 +609,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 	return nil
 }
 
-func (s *Store) createApplication(folder, meta string) error {
+func (s *Store) createApplication(folder, meta string, a *RoleAssessment) error {
 	tx, err := s.applications.Begin()
 	if err != nil {
 		return err
@@ -597,6 +617,12 @@ func (s *Store) createApplication(folder, meta string) error {
 	defer func() { _ = tx.Rollback() }()
 	if err = s.insertApplication(tx, folder, []byte(meta)); err != nil {
 		return err
+	}
+	if a != nil {
+		if _, err = tx.Exec(`INSERT INTO application_assessments(application_id,fit_level,fit_evidence,transferable_skills,gaps,uncertainty,predicted_interest,interest_reasoning)
+SELECT id,?,?,?,?,?,?,? FROM applications WHERE folder=?`, a.Fit, a.FitEvidence, a.TransferableSkills, a.Gaps, a.Uncertainty, a.PredictedInterest, a.InterestReasoning, s.relativePath(folder)); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

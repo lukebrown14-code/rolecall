@@ -21,6 +21,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, readTools(s, followUpDays)...)
 	if s.HasDocumentHistory() {
 		tools = append(tools, documentHistory(s))
+		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
 	}
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
@@ -47,6 +48,9 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 		tools = append(tools, trackTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
 		tools = append(tools, searchPreferenceTools(s, w)...)
+		if s.SupportsAssessments() {
+			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
+		}
 	}
 	return tools
 }

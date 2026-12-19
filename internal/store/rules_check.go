@@ -94,6 +94,15 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 // Capture would save: CheckRules' findings, apart from the duplicate one, which
 // LikelyDuplicates and SavedFromListing answer. It writes nothing.
 func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
+	return s.captureFindings(compile, keys, jd, now, false)
+}
+
+// CheckDiscovery also surfaces missing facts that prevent verifying a configured limit.
+func (s *Store) CheckDiscovery(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
+	return s.captureFindings(compile, keys, jd, now, true)
+}
+
+func (s *Store) captureFindings(compile BlockerCompiler, keys map[string]string, jd string, now time.Time, automatic bool) ([]RuleFinding, error) {
 	_, a, err := newMeta(keys, now)
 	if err != nil {
 		return nil, err
@@ -102,7 +111,17 @@ func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd
 	if err != nil {
 		return nil, err
 	}
-	return rules.findings(a, jd, blockers, Today(now)), nil
+	today := Today(now)
+	findings := rules.findings(a, jd, blockers, today)
+	if automatic {
+		if _, known := ageOf(a.Posted, a.PostedLabel, today); rules.AgeLimit(a.Source) > 0 && !known {
+			findings = append(findings, RuleFinding{Reason: FilterExpired, Note: "Unknown posting age"})
+		}
+		if _, limited := rules.ApplicantCap(a.Source); limited && a.Applicants == nil {
+			findings = append(findings, RuleFinding{Reason: FilterApplicantCap, Note: "Unknown applicant count"})
+		}
+	}
+	return findings, nil
 }
 
 // duplicateOfOlder is the finding for apps[i] when an Application saved before it, and not
