@@ -42,6 +42,20 @@ func TestDiscovery(t *testing.T) {
 		says(t, discover(), "saved")
 		delete(args, "one_off")
 		next("Again")
+		before, err := s.Scan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		args["remember_skip"] = true
+		says(t, discover(), "skipped")
+		delete(args, "remember_skip")
+		ad["url"] = "https://example.test/Again?utm_source=test"
+		invoke = preferenceClient(t, root)
+		says(t, discover(), "previous_skip", "Minimum Fit")
+		after, err := s.Scan()
+		if err != nil || len(after) != len(before) {
+			t.Fatalf("skip created an Application: %v", err)
+		}
 		says(t, discover(), "skipped")
 		m := signedInMover(t, startWithStore(t, s), root)
 		desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}

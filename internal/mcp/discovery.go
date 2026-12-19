@@ -9,6 +9,7 @@ import (
 )
 
 type discoveryInput struct {
+	RememberSkip        bool           `json:"remember_skip,omitempty" jsonschema:"Remember skipped and excluded ads only at the Owner’s request"`
 	PreferencesRevision store.Revision `json:"preferences_revision,omitempty" jsonschema:"Current Track preference revision when checking hard criteria"`
 	Required            string         `json:"required,omitempty" jsonschema:"met, unmet or unknown for all Required criteria"`
 	DealBreaker         string         `json:"deal_breaker,omitempty" jsonschema:"present, absent or unknown for any Deal-breaker"`
@@ -18,9 +19,10 @@ type discoveryInput struct {
 	Assessment store.RoleAssessment       `json:"assessment"`
 }
 type discoveryResult struct {
-	Decision string `json:"decision"`
-	ID       string `json:"id,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	PreviousSkip string `json:"previous_skip,omitempty"`
+	Decision     string `json:"decision"`
+	ID           string `json:"id,omitempty"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
@@ -37,6 +39,21 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 	if same != "" {
 		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why}, nil
 	}
+	out, err = w.decideDiscovery(in, keys)
+	if err != nil || out.Decision == "saved" {
+		return out, err
+	}
+	reason := ""
+	if in.RememberSkip && (out.Decision == "excluded" || out.Decision == "skipped") {
+		reason = out.Reason
+	}
+	out.PreviousSkip, err = w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, reason)
+	return out, err
+}
+
+func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (discoveryResult, error) {
+	var out discoveryResult
+	ad := in.Ad
 	now := time.Now()
 	findings, err := w.store.CheckDiscovery(sweep.CompileBlockers, keys, ad.JDMarkdown, now)
 	if err != nil {

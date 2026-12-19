@@ -1,8 +1,21 @@
 package store
 
-import "slices"
+import (
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
 
 const discoverySchema = `
+CREATE TABLE IF NOT EXISTS skipped_ads (
+ track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+ ad_key TEXT NOT NULL,
+ reason TEXT NOT NULL CHECK(length(reason)>0),
+ PRIMARY KEY(track_id,ad_key)
+) STRICT;
 CREATE TABLE IF NOT EXISTS discovery_thresholds (
  track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
  minimum_fit TEXT CHECK(minimum_fit IN ('High','Medium','Low')),
@@ -34,4 +47,28 @@ func (d DiscoveryThresholds) BelowMinimum(a RoleAssessment) (string, error) {
 		return "Minimum Interest is " + d.MinimumInterest.String(), nil
 	}
 	return "", nil
+}
+
+// DiscoverySkip returns the prior reason and optionally remembers a new one.
+// Keep only an identity digest and the decision, never a synthetic Application.
+func (s *Store) DiscoverySkip(track, address, company, title, jd, reason string) (string, error) {
+	identity := URLKey(address)
+	if identity == "" || IsSearchURL(address) {
+		identity = company + "\x00" + title + "\x00" + strings.Join(strings.Fields(jd), " ")
+	}
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
+	var previous string
+	err := s.settingsDB.QueryRow(`SELECT reason FROM skipped_ads JOIN tracks ON tracks.id=track_id WHERE name=? AND ad_key=?`, track, key).Scan(&previous)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if reason == "" || reason == previous {
+		return previous, nil
+	}
+	err = s.exclusively(func(s *Store) error {
+		_, err := s.settingsDB.Exec(`INSERT INTO skipped_ads(track_id,ad_key,reason)
+ VALUES((SELECT id FROM tracks WHERE name=?),?,?) ON CONFLICT(track_id,ad_key) DO UPDATE SET reason=excluded.reason`, track, key, reason)
+		return err
+	})
+	return previous, err
 }
