@@ -391,9 +391,6 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	if a.Malformed != nil {
 		return &Failure{Kind: Malformed, Message: "\n  meta.yml is malformed and was not touched:\n  " + a.Malformed.Error()}
 	}
-	if a.CoverLetterRequirement == store.LetterUnclear {
-		return gateFailed(errors.New("Gate: confirm the Cover letter requirement before building. Record required, requested or omitted."))
-	}
 	company := titlecase(a.Company)
 	label := company + " " + titlecase(a.Title)
 	omit, err := r.Store.ContactOmit(a.Track)
@@ -406,7 +403,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	headline := r.gates.Profile.Headline(a.Track)
 	values := r.substitutions(headline, omit...)
 
-	if err := CheckLetterPresent(letter, a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
+	unclear := a.CoverLetterRequirement == store.LetterUnclear
+	if err := CheckLetterPresent(letter, unclear || a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
 		return gateFailed(err)
 	}
 	var documents []document
@@ -414,6 +412,10 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), resume},
 		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), letter},
 	} {
+		if d.letter() && unclear {
+			r.note("  skip  cover-letter.md (confirm the Cover letter requirement)")
+			continue
+		}
 		if d.letter() && a.ResumeOnly && strip(d.text) != "" {
 			r.note("  skip  cover-letter.md (Resume only)")
 			continue
@@ -473,8 +475,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		if err != nil {
 			return err
 		}
-		if now == nil || now.Malformed != nil || now.LetterRequirement() != a.LetterRequirement() ||
-			(!now.ResumeOnly && strip(letter) == "" && !now.CoverLetterPDFReady()) {
+		if now == nil || now.Malformed != nil || now.CoverLetterRequirement != a.CoverLetterRequirement || now.ResumeOnly != a.ResumeOnly ||
+			(!unclear && !now.ResumeOnly && strip(letter) == "" && !now.CoverLetterPDFReady()) {
 			return &Failure{Kind: Changed, Message: "Cover letter requirements or files changed during the build. Check the Application and build again."}
 		}
 		for i, d := range documents {

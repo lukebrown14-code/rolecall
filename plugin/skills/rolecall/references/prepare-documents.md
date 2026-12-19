@@ -75,7 +75,8 @@ Use `cover_letter_requirement` from `get_document_preparation` before drafting.
 - `required` means the employer requires a Cover letter.
 - `requested` means the Owner wants a Cover letter.
 - `omitted` means Resume only. Skip the Cover letter and leave any old draft intact.
-- `unclear` means confirm the requirement before drafting. Check employer instructions
+- `unclear` means you can draft and build the Resume. Confirm the requirement before
+  drafting or building a Cover letter. Check employer instructions
   and ask the Owner if those instructions leave the requirement unresolved.
 
 Use `update_application` with `fields: {cover_letter_requirement: "…"}` when the

@@ -15,7 +15,7 @@ import (
 
 func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 	tools := testenv.FakeBuildTools(t)
-	tools.PDFText("Alex Quinn\nalex.quinn@example.test\nKEY SKILLS\nPython, Docker, SQL, Git, REST, CI/CD, Testing, Linux\f\f\f")
+	tools.PDFText("Alex Quinn\nalex.quinn@example.test\nPROFESSIONAL SUMMARY\nKEY SKILLS\nPython, Docker, SQL, Git, REST, CI/CD, Testing, Linux\f\f\f")
 	root := t.TempDir()
 	for path, body := range map[string]string{
 		"workspace.json":               `{"tracks":["Platform","Delivery"],"resumePageTarget":3,"letterWordCap":240}`,
@@ -72,6 +72,28 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 			}
 			revision := got["revision"]
 			if tc.requirement == "unclear" {
+				draft := callTool(t, session, "write_document", map[string]any{
+					"id": tc.id, "kind": "resume", "markdown": buildResume, "expected_revision": revision,
+				})
+				if draft.IsError {
+					t.Fatal(errorText(t, draft))
+				}
+				checkResumeBuild := func() {
+					t.Helper()
+					packet := decode[built](t, callTool(t, session, "build_documents", id))
+					if len(packet.PDFs) != 1 || !strings.Contains(strings.ToLower(packet.PDFs[0]), "resume") {
+						t.Fatalf("unclear requirement: %+v", packet)
+					}
+					state := callTool(t, session, "get_document_preparation", id).StructuredContent.(map[string]any)
+					if !reflect.DeepEqual(state["remaining_steps"], []any{"confirm_cover_letter_requirement"}) {
+						t.Fatalf("after Resume build: %v", state)
+					}
+					revision = state["revision"]
+				}
+				checkResumeBuild()
+				// An old letter must stay out of the packet until confirmed.
+				writeFile(t, filepath.Join(root, "jobs", tc.id, "cover-letter.md"), preparationLetter)
+				checkResumeBuild()
 				update := callTool(t, session, "update_application", map[string]any{
 					"id": tc.id, "expected_revision": revision, "fields": map[string]any{"cover_letter_requirement": "required"},
 				})
@@ -152,25 +174,6 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 			}
 
 		})
-	}
-}
-
-func TestBuildRefusesAnExplicitlyUnclearCoverLetter(t *testing.T) {
-	session, root, _ := buildSession(t)
-	writeFile(t, filepath.Join(root, "jobs/SWE/acme/cover-letter.md"), preparationLetter)
-	args := map[string]any{"id": "SWE/acme"}
-	updated := callTool(t, session, "update_application", map[string]any{
-		"id": "SWE/acme", "fields": map[string]any{"cover_letter_requirement": "unclear"},
-	})
-	if updated.IsError {
-		t.Fatal(errorText(t, updated))
-	}
-	result := callTool(t, session, "build_documents", args)
-	if !result.IsError {
-		t.Fatal("built an existing letter despite an explicitly unclear requirement")
-	}
-	if got := failureOf(t, result); got.Code != mcp.GateFailed || !strings.Contains(got.Message, "confirm the Cover letter requirement") {
-		t.Fatalf("build error = %+v", got)
 	}
 }
 

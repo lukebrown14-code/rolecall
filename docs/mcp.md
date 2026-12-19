@@ -374,7 +374,7 @@ intact.
 `rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
 the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
 as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
-before building. Omitted letters are skipped even if a draft still exists. Read current drafts before
+before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
 replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
 Document history. Read preparation again after changes to report remaining steps.
 
