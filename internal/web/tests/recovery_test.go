@@ -199,3 +199,56 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 		t.Fatal("portable contents changed after restore")
 	}
 }
+
+// A crash can leave sent/ published while the attempt still needs confirmation.
+func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	const resume = "%PDF-1.7\nchosen\n%%EOF"
+	put(t, filepath.Join(folder, "out/Resume.pdf"), resume)
+	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), "%PDF-1.7\nletter\n%%EOF")
+	ws := openProduction(t, root)
+	packet, err := ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ws.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("CREATE TRIGGER interrupt BEFORE INSERT ON status_history BEGIN SELECT RAISE(ABORT,'interrupted'); END"); err != nil {
+		t.Fatal(err)
+	}
+	confirm := store.SubmissionRequest{Action: "confirm", Attempt: packet.Attempt, Confirmed: true, Receipt: "Synthetic receipt"}
+	if _, err = ws.BrowserSubmission(folder, confirm); err == nil {
+		t.Fatal("expected interrupted confirmation")
+	}
+	manifest := restartFile(t, folder, "sent/manifest.yml")
+	if _, err = db.Exec("DROP TRIGGER interrupt"); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), "backup")
+	if err = ws.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if err = store.RestoreBackup(backup, dest); err != nil {
+		t.Fatal(err)
+	}
+	recovered := openProduction(t, dest)
+	folder = filepath.Join(dest, "jobs", restartID)
+	if _, err = recovered.BrowserSubmission(folder, confirm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = recovered.BrowserSubmission(folder, confirm); !errors.Is(err, store.ErrSubmission) {
+		t.Fatal("replayed confirmation", err)
+	}
+	a, err := recovered.Rescan(folder)
+	if err != nil || a.Status != store.StatusApplied || len(a.StatusLog) != 2 || restartFile(t, folder, "sent/out/Resume.pdf") != resume || restartFile(t, folder, "sent/manifest.yml") != manifest {
+		t.Fatal("expected one Applied entry and unchanged submitted files", err)
+	}
+}
