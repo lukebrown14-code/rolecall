@@ -251,7 +251,7 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 			v.Role = append(v.Role, out)
 		case "Next step":
 			v.Step = append(v.Step, out)
-		case "Closed":
+		case labelClosed:
 			v.Closed = append(v.Closed, out)
 		case "Listing":
 			v.MoreOpen = v.MoreOpen || inMore

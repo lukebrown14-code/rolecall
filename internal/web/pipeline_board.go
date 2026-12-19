@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -14,8 +15,8 @@ const (
 	layoutBoard = "board"
 	layoutTable = "table"
 
-	pipelineLayoutCookie = "rolecall_pipeline_layout"
-	pipelineLayoutMaxAge = 365 * 24 * 60 * 60 // one year in seconds
+	pipelineLayoutCookie   = "rolecall_pipeline_layout"
+	pipelineLayoutLifetime = 365 * 24 * time.Hour
 )
 
 func pipelineLayout(value string) string {
@@ -47,7 +48,7 @@ func rememberPipelineLayout(w http.ResponseWriter, r *http.Request, requested st
 	// Row, tab and refresh requests may come from an older page.
 	if requested != saved && (r.Header.Get("HX-Request") == "" || r.Header.Get("HX-Trigger") == "list-form") {
 		http.SetCookie(w, &http.Cookie{
-			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: pipelineLayoutMaxAge,
+			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: int(pipelineLayoutLifetime / time.Second),
 			HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		})
 	}

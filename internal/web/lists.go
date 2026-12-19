@@ -72,7 +72,7 @@ var (
 	leadsList = &listSpec{screen: leadsScreen, key: "leads", list: core.Leads, views: []viewChoice{
 		{label: leadsScreen.Name, view: core.ViewLeads},
 		{value: "dismissed", label: "Dismissed", view: core.ViewDismissed},
-		{value: "filtered", label: "Filtered", view: core.ViewFiltered},
+		{value: "filtered", label: labelFiltered, view: core.ViewFiltered},
 	}}
 	draftsList = &listSpec{screen: draftsScreen, key: "drafts", list: core.Drafts, views: []viewChoice{
 		{label: draftsScreen.Name, view: core.ViewDrafts},
@@ -89,7 +89,7 @@ var (
 		{value: "interviewing", label: labelInterview, view: core.ViewInterviewing},
 		{value: "offer", label: "Offer", view: core.ViewOffer},
 		{value: "accepted", label: "Accepted", view: core.ViewAccepted},
-		{value: "closed", label: "Closed", view: core.ViewClosed},
+		{value: "closed", label: labelClosed, view: core.ViewClosed},
 		{value: "follow-ups", label: followUpDue, view: core.ViewFollowUps},
 	}}
 	searchList = &listSpec{screen: searchScreen, key: "search", views: searchViews()}

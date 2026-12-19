@@ -58,7 +58,7 @@ var helpWords = []helpTerm{
 	{"Draft", "committed to, not yet sent"},
 	{wordTrack, "a kind of role, such as SWE"},
 	{labelReady, "its Documents built to send"},
-	{"Filtered", "dismissed by a Search rule"},
+	{labelFiltered, "dismissed by a Search rule"},
 	{"Harness", "the AI coding tool you use"},
 }
 
