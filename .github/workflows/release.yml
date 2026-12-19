@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   # The release gate is the CI workflow itself (lint, check-go, race, govulncheck,
-  # personal-data scan, macOS and Python), so the two cannot drift apart.
+  # personal-data scan, the real typst/pandoc PDF tests, macOS and Python), so the two
+  # cannot drift apart.
   ci:
     uses: ./.github/workflows/go.yml
 
