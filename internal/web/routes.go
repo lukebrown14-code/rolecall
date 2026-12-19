@@ -140,6 +140,7 @@ func (a *app) routes() http.Handler {
 	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
+	r.get(portableExportPath, a.portableExport)
 	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
 	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
@@ -173,6 +174,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/track/remove", a.removeTrack(settingsT))
 	r.get("/settings/config", a.configHandler(settingsT))
 	r.post("/settings/config", a.saveConfig(settingsT))
+	r.post("/settings/backup", a.saveBackup)
+	r.post("/settings/restore", a.restoreBackup)
 	r.post("/undo", a.undo(partsT))
 
 	// Help (W14): the Settings frame's own page, reached from its directory.

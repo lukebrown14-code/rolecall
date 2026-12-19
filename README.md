@@ -245,6 +245,28 @@ Copy `plugin/templates/brand.typ`, `resume.typ` or `cover-letter.typ` into your 
 Plugin fixes. `rolecall doctor` lists the overrides in use. See
 [SCHEMA.md](SCHEMA.md#templates-optional-document-template-overrides).
 
+## Back up or restore a Workspace
+
+In **Settings → This machine**, enter the full path of a new folder outside
+the Workspace and choose **Save backup**. Finish external editor changes first.
+Keep the entire folder private. It contains unencrypted records, private Profile
+content, managed files, submitted copies and version history. Transfer hidden
+files too, and preserve modification times for PDF freshness checks. Machine
+settings, Git history and the original migration recovery folder stay behind.
+CSV, JSON and calendar exports cannot restore a Workspace.
+
+Choose **Restore a copy** with the backup folder and a new destination.
+If Desktop cannot open, use the same recovery operation from a terminal.
+
+```sh
+rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
+rolecall --dir ~/rolecall-recovered
+```
+
+Restore checks file contents and database integrity before publishing the new
+folder. It leaves the current Workspace and default location unchanged.
+Only restore trusted backups. Checksums detect damage but do not prove origin.
+
 ## The CLI
 
 These commands read the Workspace without changing it; each takes `--dir PATH`.

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -282,9 +283,53 @@ func TestEveryWriterIsInTheTable(t *testing.T) {
 	p := parseStore(t)
 	for name := range p.funcs {
 		f := p.funcs[name]
-		if f.method && ast.IsExported(name) && !unlocked[name] && p.writes(name, false, nil) != "" && writers[name] == nil && documentWriters[name] == nil {
+		if f.method && ast.IsExported(name) && !unlocked[name] && p.writes(name, false, nil) != "" && writers[name] == nil && documentWriters[name] == nil && snapshotWriters[name] == nil {
 			t.Errorf("Store.%s writes to the Workspace: add a call of it to writers", name)
 		}
+	}
+}
+
+var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
+	"Backup": func(s *Store, dest string, _ *bytes.Buffer) error {
+		return s.Backup(dest)
+	},
+	"WritePortableExport": func(s *Store, _ string, out *bytes.Buffer) error {
+		return s.WritePortableExport(context.Background(), out)
+	},
+}
+
+func TestSnapshotsWaitForTheWorkspaceLock(t *testing.T) {
+	for name, write := range snapshotWriters {
+		t.Run(name, func(t *testing.T) {
+			legacy, _ := lockBench(t)
+			s, err := OpenWorkspace(legacy.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+
+			dest := filepath.Join(t.TempDir(), "backup")
+			var out bytes.Buffer
+			s.lock.wait = 30 * time.Millisecond
+			release := hold(t, s.root)
+			err = write(s, dest, &out)
+			release()
+			if !errors.Is(err, ErrLocked) {
+				t.Fatalf("with the lock held: %v, want ErrLocked", err)
+			}
+			if _, err := os.Stat(dest); !errors.Is(err, os.ErrNotExist) || out.Len() != 0 {
+				t.Fatalf("published output while locked: backup stat %v, export bytes %d", err, out.Len())
+			}
+
+			s.lock.wait = lockWait
+			if err := write(s, dest, &out); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(dest); err != nil && out.Len() == 0 {
+				t.Fatalf("no output after releasing the lock: backup stat %v", err)
+			}
+			hold(t, s.root)()
+		})
 	}
 }
 
