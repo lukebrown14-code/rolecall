@@ -11,6 +11,9 @@ import (
 const (
 	discoveryExcluded = "excluded"
 	discoveryReview   = "review"
+	listingIncomplete = "incomplete"
+	listingLive       = "live"
+	listingUnverified = "unverified"
 )
 
 type discoveryInput struct {
@@ -36,7 +39,7 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 	ad := in.Ad
 	var out discoveryResult
 	switch in.ListingStatus {
-	case "", "live", "expired", "inaccessible", "incomplete", "unverified":
+	case "", listingLive, "expired", "inaccessible", listingIncomplete, listingUnverified:
 	default:
 		return out, &Error{Code: Invalid, Reason: "listing_status must be live, expired, inaccessible, incomplete or unverified"}
 	}
@@ -85,13 +88,13 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 	switch in.ListingStatus {
 	case "inaccessible":
 		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be accessed"}, nil
-	case "unverified":
+	case listingUnverified:
 		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be verified as open"}, nil
-	case "incomplete":
+	case listingIncomplete:
 		return discoveryResult{Decision: discoveryReview, Reason: "Incomplete ad"}, nil
-	case "live":
+	case listingLive:
 		if keys[keyURL] == "" || store.IsSearchURL(keys[keyURL]) {
-			return discoveryResult{Decision: discoveryReview, ListingStatus: "unverified", Reason: "A verified posting needs its own ad URL"}, nil
+			return discoveryResult{Decision: discoveryReview, ListingStatus: listingUnverified, Reason: "A verified posting needs its own ad URL"}, nil
 		}
 	}
 	prefs, err := w.store.SearchPreferences(ad.Track)
@@ -112,8 +115,8 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 		return discoveryResult{Decision: discoveryReview, Reason: findings[0].Note}, nil
 	}
 	if ad.JDCompleteness == "blurb" || strings.TrimSpace(ad.JDMarkdown) == "" ||
-		(in.ListingStatus == "live" && ad.JDCompleteness == "") {
-		return discoveryResult{Decision: discoveryReview, ListingStatus: "incomplete", Reason: "Incomplete ad"}, nil
+		(in.ListingStatus == listingLive && ad.JDCompleteness == "") {
+		return discoveryResult{Decision: discoveryReview, ListingStatus: listingIncomplete, Reason: "Incomplete ad"}, nil
 	}
 	a := in.Assessment
 	limits := prefs.Effective.Thresholds
