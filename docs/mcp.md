@@ -126,7 +126,10 @@ local user and may use your Harness's provider according to that Harness's setti
   an external edit. Use Desktop to compare and restore versions.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
-  message that names paths, never file contents (ADR-0005). The one exception is a
+  message that names paths, never file contents (ADR-0005). A path in the Workspace is
+  named relative to it (`jobs/swe/acme-backend-engineer-2026-12-12/meta.yml`), and any other
+  path under the Owner's home folder from `~`, because the client passes errors on to its
+  model provider. Resource errors follow the same rule. The one exception is a
   `gate_failed` message and the gate results, which quote the Document's own words
   (`number '99'`, a link) and the Profile fact they should match: the client can already read
   both, and needs the words to fix the Document. What pandoc or typst printed, and what a

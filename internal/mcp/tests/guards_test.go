@@ -130,7 +130,7 @@ func TestRunSweepRefusesALinkedReportBeforeItFetches(t *testing.T) {
 			lay(t, root, outside)
 			before := tree(t, outside)
 			got := refuses(t, connect(t, mcp.SweepTools(s, "")), root, "run_sweep", nil, mcp.Refused)
-			if !strings.Contains(got.Message, filepath.Join(root, "jobs")) || !strings.Contains(got.Message, "symlink") {
+			if !strings.HasPrefix(got.Message, "jobs") || strings.Contains(got.Message, root) || !strings.Contains(got.Message, "symlink") {
 				t.Errorf("message = %q, want the path and the reason", got.Message)
 			}
 			if !maps.Equal(before, tree(t, outside)) {

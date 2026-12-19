@@ -53,12 +53,22 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
 		}
 	}
-	return tools
+	return inWorkspace(s, tools)
 }
 
 // Tool is one row of the table.
 type Tool struct {
-	add func(*sdk.Server)
+	// add serves the tool on server. Its errors name paths under root relative to it.
+	add  func(server *sdk.Server, root string)
+	root string
+}
+
+// inWorkspace has the errors of tools, each calling s, name paths relative to its root.
+func inWorkspace(s *store.Store, tools []Tool) []Tool {
+	for i := range tools {
+		tools[i].root = s.Root()
+	}
+	return tools
 }
 
 // NewTool builds a row. The input and output schemas come from In and Out (a field's
@@ -67,12 +77,12 @@ type Tool struct {
 // in errors.go; return an *Error to choose the code and words.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
 	annotations := effect.annotations()
-	return Tool{add: func(server *sdk.Server) {
+	return Tool{add: func(server *sdk.Server, root string) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			out, err := run(ctx, in)
 			if err != nil {
-				return nil, out, toError(err)
+				return nil, out, toError(err).shownFrom(root)
 			}
 			return nil, out, nil
 		})

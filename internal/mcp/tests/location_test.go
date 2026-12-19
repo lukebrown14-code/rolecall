@@ -64,7 +64,7 @@ func TestABadWorkArrangementOnDiskIsReportedAsMalformedWithPathAndKey(t *testing
 	text := read(t, path)
 	line := 1 + strings.Count(text[:strings.Index(text, "work_arrangement:")], "\n")
 	got := failureOf(t, callTool(t, session, "update_application", map[string]any{"id": id, "fields": map[string]any{"title": "Other"}}))
-	if got.Code != mcp.Malformed || !strings.Contains(got.Message, path) || !strings.Contains(got.Message, fmt.Sprintf("line %d cannot be read", line)) || strings.Contains(got.Message, "onsite") {
+	if got.Code != mcp.Malformed || !strings.HasPrefix(got.Message, "jobs/"+id+"/meta.yml:") || !strings.Contains(got.Message, fmt.Sprintf("line %d cannot be read", line)) || strings.Contains(got.Message, "onsite") {
 		t.Errorf("failure = %+v, want %s line %d", got, path, line)
 	}
 }

@@ -17,7 +17,7 @@ func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
 	t.Run("rules and capture", func(t *testing.T) {
 		session, root := workspaceCopy(t)
 		write(t, filepath.Join(root, "workspace.json"), broken)
-		want := filepath.Join(root, "workspace.json") + ": blockers " + reason
+		want := "workspace.json: blockers " + reason
 		for tool, args := range map[string]map[string]any{
 			"check_rules":  {},
 			"apply_rules":  {"ids": []string{"SWE/orbit"}},
@@ -33,7 +33,7 @@ func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
 		root := sweepWorkspace(t)
 		write(t, filepath.Join(root, "workspace.json"), broken)
 		session := sweepSession(t, root, pluginDir(t))
-		want := filepath.Join(root, "workspace.json") + ": blockers " + reason
+		want := "workspace.json: blockers " + reason
 		for tool, args := range map[string]map[string]any{
 			"run_sweep":    {},
 			"fetch_ad":     {"url": "https://jobs.example.test/1"},
