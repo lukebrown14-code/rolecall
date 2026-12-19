@@ -14,7 +14,15 @@ scripts/check-go.sh              # gofmt, architecture rules, go vet, golangci-l
 go test -race ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...    # known vulnerabilities in dependencies
 ruff check plugin                # Python plugin lint (needs: python3 -m pip install ruff==0.15.0 pytest==9.2.0)
-python3 -m pytest plugin/tests scripts/test_check_personal_data.py
+python3 -m pytest plugin/tests scripts/test_check_personal_data.py scripts/test_test_report.py
+```
+
+To see what a run skipped and how much it covers, write `go test -json` to a file and read it with
+`scripts/test-report.py` (CI does this and prints the skipped tests and statement coverage in the job summary):
+
+```sh
+go test -json -coverpkg=./... -coverprofile=cover.out ./... > test.json; python3 scripts/test-report.py test.json
+go tool cover -func=cover.out | tail -1
 ```
 
 CI (`.github/workflows/go.yml`) runs these on every branch push and pull request, with

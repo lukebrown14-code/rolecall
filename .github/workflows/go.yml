@@ -32,9 +32,17 @@ jobs:
       - run: scripts/check-go.sh
       - run: go test -race ./...
       # Tests pin their own environment (internal/testenv); a developer shell with these
-      # set must not change a result.
-      - name: Test under a hostile environment
-        run: go test ./...
+      # set must not change a result. This is also the one pass that reports statement
+      # coverage and lists every skipped test (see the job summary); skips do not fail it.
+      - name: Test under a hostile environment, with coverage and a skipped-test list
+        run: |
+          status=0
+          go test -json -coverpkg=./... -coverprofile=cover.out ./... > test.json || status=$?
+          python3 scripts/test-report.py test.json
+          total=$(go tool cover -func=cover.out | awk 'END { print $NF }')
+          echo "Statement coverage across all packages: $total"
+          echo "Statement coverage across all packages: $total" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
         env:
           LANG: C
           EDITOR: nano
@@ -129,4 +137,4 @@ jobs:
       # Pin these so a newer release cannot change the rules mid-branch.
       - run: python3 -m pip install pytest==9.2.0 ruff==0.15.0
       - run: ruff check plugin
-      - run: python3 -m pytest plugin/tests scripts/test_check_personal_data.py
+      - run: python3 -m pytest plugin/tests scripts/test_check_personal_data.py scripts/test_test_report.py
