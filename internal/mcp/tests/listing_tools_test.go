@@ -19,7 +19,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
-	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 type listingResult struct {
@@ -109,7 +109,7 @@ func TestCheckListingsIsAnIdempotentOpenWorldWrite(t *testing.T) {
 // pulled ads for dismissal and leave the live one.
 func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 	ad := "<p>" + longAd + "</p>"
-	serveWeb(t, map[string]webPage{
+	web := serveWeb(map[string]webPage{
 		adOf("filled"): htmlPage("<p>This position has been filled.</p>"),
 		adOf("open"):   htmlPage(ad + "<p>Apply now</p>"),
 		adOf("sorry"):  htmlPage(ad + "<p>Sorry, this job is no longer available.</p>"),
@@ -121,7 +121,7 @@ func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 		"mood: hopeful\nurl: "+adOf("open")+"\nlisting: closed # last week\nlisting_checked: 2026-01-02\n"+
 		"status_log:\n  - {status: Lead, at: 2026-11-01}\n")
 	before := readAll(t, root)
-	session := rulesSession(t, root)
+	session := listingSession(t, root, web)
 
 	out := checkListings(t, session, nil)
 	expect(t, out, map[string]string{"SWE/filled": "closed", "SWE/open": "live", "SWE/sorry": "closed",
@@ -168,7 +168,7 @@ func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 
 // What the old recheck could not tell, a login page it called live included, writes nothing.
 func TestCheckListingsWritesNothingWhenItCannotTell(t *testing.T) {
-	serveWeb(t, map[string]webPage{
+	web := serveWeb(map[string]webPage{
 		adOf("forbidden"): {status: http.StatusForbidden, body: secret},
 		adOf("login"):     htmlPage("<title>Sign in</title><p>" + longAd + secret + "</p>"),
 		adOf("thin"):      htmlPage("<p>" + secret + "</p>"),
@@ -178,7 +178,7 @@ func TestCheckListingsWritesNothingWhenItCannotTell(t *testing.T) {
 	root := listingWorkspace(t, "forbidden", "login", "thin", "broken", "pdf")
 	putApplication(t, root, "walled", address("https://www.seek.com.au/job/1"), "Lead")
 	before := tree(t, root)
-	session := rulesSession(t, root)
+	session := listingSession(t, root, web)
 
 	result := callTool(t, session, "check_listings", nil)
 	out := decode[checkListingsOut](t, result)
@@ -199,7 +199,7 @@ func TestCheckListingsWritesNothingWhenItCannotTell(t *testing.T) {
 
 func TestCheckListingsChecksOnlyLeadsWithAnAdAddress(t *testing.T) {
 	var asked atomic.Int32
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != "lead.example.test" {
 				t.Errorf("fetched %s", r.URL)
@@ -208,14 +208,13 @@ func TestCheckListingsChecksOnlyLeadsWithAnAdAddress(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		})
 	})
-	t.Cleanup(restore)
 	root := listingWorkspace(t, "lead")
 	putApplication(t, root, "draft", address(adOf("draft")), "Draft")
 	putApplication(t, root, "sent", address(adOf("sent")), "Applied")
 	putApplication(t, root, "nourl", "", "Lead")
 	putApplication(t, root, "mail", "url: mailto:jobs@example.test\n", "Lead")
 	put(t, metaOf(root, "broken"), secret+"\n")
-	session := rulesSession(t, root)
+	session := listingSession(t, root, web)
 
 	expect(t, checkListings(t, session, nil), map[string]string{"SWE/lead": "gone"})
 
@@ -238,10 +237,9 @@ func TestCheckListingsChecksOnlyLeadsWithAnAdAddress(t *testing.T) {
 
 // holdAds serves every ad as gone, but each only once release is closed. arrived gets the
 // host of each request as it starts.
-func holdAds(t *testing.T) (arrived chan string, release chan struct{}) {
-	t.Helper()
+func holdAds() (web mcp.Option, arrived chan string, release chan struct{}) {
 	arrived, release = make(chan string, 16), make(chan struct{})
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web = served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			arrived <- r.URL.Host
 			select {
@@ -252,8 +250,7 @@ func holdAds(t *testing.T) (arrived chan string, release chan struct{}) {
 			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		})
 	})
-	t.Cleanup(restore)
-	return arrived, release
+	return web, arrived, release
 }
 
 // await is the next value of ch, or a failure when the fetch it stands for never happens.
@@ -294,9 +291,9 @@ func finish(t *testing.T, done <-chan answered) checkListingsOut {
 // Other tools write while the ads are being fetched, and what they changed is not written
 // over: only a Lead with the url that was fetched is recorded.
 func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
-	arrived, release := holdAds(t)
+	web, arrived, release := holdAds()
 	root := listingWorkspace(t, "kept", "relinked", "dismissed", "removed")
-	session := rulesSession(t, root)
+	session := listingSession(t, root, web)
 	done := startCheck(t.Context(), session, nil)
 	for range 4 {
 		await(t, arrived)
@@ -332,9 +329,9 @@ func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
 }
 
 func TestCheckListingsRunsOneAtATime(t *testing.T) {
-	arrived, release := holdAds(t)
+	web, arrived, release := holdAds()
 	root := listingWorkspace(t, "first", "second")
-	session := rulesSession(t, root)
+	session := listingSession(t, root, web)
 	first := startCheck(t.Context(), session, map[string]any{"ids": []string{"SWE/first"}})
 	await(t, arrived)
 	second := startCheck(t.Context(), session, map[string]any{"ids": []string{"SWE/second"}})
@@ -351,7 +348,7 @@ func TestCheckListingsRunsOneAtATime(t *testing.T) {
 // A cancelled call stops fetching and keeps what it had already found.
 func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Path == "/slow" {
 				close(started)
@@ -362,13 +359,12 @@ func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		})
 	})
-	t.Cleanup(restore)
 	root := listingWorkspace(t)
 	// One host, so the first is recorded before the second is asked for.
 	putApplication(t, root, "quick", address("https://jobs.example.test/quick"), "Lead")
 	putApplication(t, root, "slow", address("https://jobs.example.test/slow"), "Lead")
 	quick, slow := read(t, metaOf(root, "quick")), read(t, metaOf(root, "slow"))
-	session := rulesSession(t, root)
+	session := listingSession(t, root, web)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -429,4 +425,14 @@ func TestCheckListingsInTheBinaryRefusesThisMachine(t *testing.T) {
 	if !equalFiles(before, tree(t, root)) {
 		t.Error("a refused address changed the Workspace")
 	}
+}
+
+// listingSession serves the tools on root, with fetches made through web.
+func listingSession(t *testing.T, root string, web mcp.Option) *sdk.ClientSession {
+	t.Helper()
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return connect(t, mcp.Tools(s, defaultDays, web))
 }

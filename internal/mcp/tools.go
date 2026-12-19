@@ -12,7 +12,8 @@ import (
 // Tools is the table of tools `rolecall mcp` serves, one row per tool, each built with
 // NewTool and calling s. A task appends its own rows and never edits another's.
 // followUpDays gives the Owner's follow_up_days, asked on each call that needs it.
-func Tools(s *store.Store, followUpDays func() int) []Tool {
+func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
+	o := optionsOf(opts)
 	tools := []Tool{}
 	// Every tool that writes takes its turn on this one writer, the builds too.
 	w := writerFor(s)
@@ -43,7 +44,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
 	// Listings (docs/mcp.md → Search): check_listings.
-	tools = append(tools, listingTools(w)...)
+	tools = append(tools, listingTools(w, o.fetcher)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
@@ -53,12 +54,22 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
 		}
 	}
-	return tools
+	return inWorkspace(s, tools)
 }
 
 // Tool is one row of the table.
 type Tool struct {
-	add func(*sdk.Server)
+	// add serves the tool on server. Its errors name paths under root relative to it.
+	add  func(server *sdk.Server, root string)
+	root string
+}
+
+// inWorkspace has the errors of tools, each calling s, name paths relative to its root.
+func inWorkspace(s *store.Store, tools []Tool) []Tool {
+	for i := range tools {
+		tools[i].root = s.Root()
+	}
+	return tools
 }
 
 // NewTool builds a row. The input and output schemas come from In and Out (a field's
@@ -67,12 +78,12 @@ type Tool struct {
 // in errors.go; return an *Error to choose the code and words.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
 	annotations := effect.annotations()
-	return Tool{add: func(server *sdk.Server) {
+	return Tool{add: func(server *sdk.Server, root string) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			out, err := run(ctx, in)
 			if err != nil {
-				return nil, out, toError(err)
+				return nil, out, toError(err).shownFrom(root)
 			}
 			return nil, out, nil
 		})
@@ -95,21 +106,22 @@ const (
 	Destructive
 	// DestructiveWeb is Destructive, and reaches addresses outside the Workspace.
 	DestructiveWeb
-	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
-	ReadsWeb
 	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
 	RecordsWeb
+	// SendsWeb changes nothing, but sends an address the model wrote to a host it chose,
+	// which can carry data out. It is not read-only, so a client asks the Owner first.
+	SendsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
 	// MCP reads an absent destructiveHint as true, and an absent openWorldHint as true too,
 	// so a safe write and a tool that makes no request each have to say false.
 	destructive := e == Destructive || e == DestructiveWeb
-	web := e == DestructiveWeb || e == ReadsWeb || e == RecordsWeb
+	web := e == DestructiveWeb || e == RecordsWeb || e == SendsWeb
 	switch e {
-	case ReadOnly, ReadsWeb:
+	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &web}
-	case Additive, Idempotent, Destructive:
+	case Additive, Idempotent, Destructive, SendsWeb:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive, OpenWorldHint: &web}
 	case DestructiveWeb:
 		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &web}

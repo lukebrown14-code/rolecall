@@ -18,6 +18,7 @@ import (
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
@@ -65,6 +66,7 @@ type config struct {
 	machine      *Machine
 	external     *External
 	host         Host
+	fetcher      sweep.Fetcher
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -73,6 +75,10 @@ func WithWatchWindow(d time.Duration) Option { return func(c *config) { c.watchW
 
 // WithKeepAlive sets how often an idle /events stream is kept open with a comment.
 func WithKeepAlive(d time.Duration) Option { return func(c *config) { c.keepAlive = d } }
+
+// WithFetcher sets how adding a Lead from its link and checking a Source reach the web.
+// Production leaves the zero sweep.Fetcher; a test serves recorded pages through it.
+func WithFetcher(f sweep.Fetcher) Option { return func(c *config) { c.fetcher = f } }
 
 // WithFollowUpDays sets the Owner's Follow-up period, which Stats counts Responses
 // against (config.toml's follow_up_days). Zero keeps reporting's own default.
@@ -191,6 +197,7 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 		lookup:       s.cfg.lookup,
 		external:     s.cfg.external,
 		host:         s.cfg.host,
+		fetcher:      s.cfg.fetcher,
 		server:       s,
 	}
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
@@ -270,9 +277,10 @@ func (s *Server) Close() {
 // Handler is the whole Desktop app, with every check in security.go in front of it.
 func (s *Server) Handler() http.Handler { return s.handler }
 
-// URL is the link to print. It works until the server stops, so it is a secret: anyone
-// on this machine who has it can open the Workspace.
-func (s *Server) URL() string { return s.gate.link(s.gate.token) }
+// URL mints a sign-in link to print. It works once, because the terminal's scrollback or
+// a captured log may keep it: until then it is a secret that opens the Workspace. Calling
+// URL again replaces any previous unused one, and Close invalidates it.
+func (s *Server) URL() string { return s.gate.printedLink() }
 
 // BrowserFile writes a page that signs the browser in, and returns its path to pass to the
 // program that opens the browser. Other users of the machine can read a program's

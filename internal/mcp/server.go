@@ -32,7 +32,7 @@ func NewServer(version string, tools []Tool) *sdk.Server {
 	})
 	server.AddReceivingMiddleware(codedErrors)
 	for _, t := range tools {
-		t.add(server)
+		t.add(server, t.root)
 	}
 	return server
 }

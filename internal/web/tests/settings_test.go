@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
 // settings is one Settings run over a private copy of the fixture Workspace, with the
@@ -23,13 +24,13 @@ type settings struct {
 	token  string
 }
 
-func settingsStart(t *testing.T) *settings {
+func settingsStart(t *testing.T, options ...web.Option) *settings {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
-	r := startIn(t, root)
+	r := startIn(t, root, options...)
 	cookie := r.signIn()
 	page := r.page("/today")
 	m := pageToken.FindStringSubmatch(page)
@@ -402,9 +403,7 @@ func (s stubTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestSettingsSourceCheckReportsAReadableSource(t *testing.T) {
 	const board = `{"jobs":[{"title":"Engineer","company_name":"Acme","absolute_url":"https://example.test/1","location":{"name":"Sydney"},"content":"<p>x</p>"},` +
 		`{"title":"Designer","company_name":"Acme","absolute_url":"https://example.test/2","location":{"name":"Sydney"},"content":"<p>y</p>"}]}`
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return stubTransport{body: board} })
-	defer restore()
-	s := settingsStart(t)
+	s := settingsStart(t, web.WithFetcher(sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return stubTransport{body: board} }}))
 	out := s.post("/settings/source/check", url.Values{"name": {"greenhouse"}})
 	if !strings.Contains(out, "greenhouse: works · 4 jobs") {
 		t.Errorf("a readable Source said %q", out)

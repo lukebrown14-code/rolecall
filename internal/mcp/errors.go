@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -35,6 +37,71 @@ type Error struct {
 	// Path is the file or folder the failure is about, or "".
 	Path   string
 	Reason string
+}
+
+// shownFrom is e as the client may see it: a path under root, which may hold the Owner's
+// account name, is named relative to it (jobs/SWE/acme-…), as a result names it, and any
+// other under the Owner's home folder from ~. The path is kept, so the client can still act.
+func (e *Error) shownFrom(root string) *Error {
+	home, _ := os.UserHomeDir()
+	shown := *e
+	shown.Path = hidePrivatePaths(e.Path, root, home)
+	shown.Reason = hidePrivatePaths(e.Reason, root, home)
+	return &shown
+}
+
+// hidePrivatePaths names what text holds under root relative to it, and what it holds
+// under home from ~. Each folder is matched as given and with its links resolved, as a path
+// from filepath.EvalSymlinks names it.
+func hidePrivatePaths(text, root, home string) string {
+	for _, swap := range []struct{ dir, as string }{{root, ""}, {home, "~"}} {
+		if swap.dir == "" || !filepath.IsAbs(swap.dir) {
+			continue
+		}
+		dirs := []string{filepath.Clean(swap.dir)}
+		if resolved, err := filepath.EvalSymlinks(swap.dir); err == nil && resolved != dirs[0] {
+			dirs = append(dirs, resolved)
+		}
+		for _, dir := range dirs {
+			text = replacePath(text, dir, swap.as)
+		}
+	}
+	return text
+}
+
+// replacePath swaps dir for as where it begins a path in text: dir itself, or dir followed
+// by a separator. A longer name that only starts with dir (dir-old) is left alone.
+func replacePath(text, dir, as string) string {
+	var out strings.Builder
+	for {
+		i := strings.Index(text, dir)
+		if i < 0 {
+			out.WriteString(text)
+			return out.String()
+		}
+		rest := text[i+len(dir):]
+		out.WriteString(text[:i])
+		switch {
+		case strings.HasPrefix(rest, string(filepath.Separator)) && as == "":
+			rest = rest[1:] // jobs/SWE/…, not /jobs/SWE/…
+		case strings.HasPrefix(rest, string(filepath.Separator)):
+			out.WriteString(as)
+		case rest == "" || !isPathRune(rest[0]):
+			if as == "" {
+				out.WriteString(".")
+			} else {
+				out.WriteString(as)
+			}
+		default:
+			out.WriteString(dir)
+		}
+		text = rest
+	}
+}
+
+// isPathRune reports whether b may go on a file name, so dir is only part of a longer one.
+func isPathRune(b byte) bool {
+	return b != ' ' && b != ':' && b != '"' && b != '\'' && b != ',' && b != ')' && b != '\n'
 }
 
 func (e *Error) Error() string {

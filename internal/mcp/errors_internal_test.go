@@ -16,3 +16,23 @@ func TestAChangedApplicationIsRefused(t *testing.T) {
 		t.Fatalf("%+v", e)
 	}
 }
+
+// A path under the Workspace is named relative to it, one elsewhere under home from ~, and
+// a folder that only starts with the same name is left as it is.
+func TestShownFromHidesPrivatePaths(t *testing.T) {
+	t.Setenv("HOME", "/home/owner")
+	for _, c := range []struct{ path, reason, wantPath, wantReason string }{
+		{"/home/owner/ws/jobs/SWE/role", "is likely the same role", "jobs/SWE/role", "is likely the same role"},
+		{"/home/owner/ws", "does not exist", ".", "does not exist"},
+		{"/home/owner/plugin/templates", "cannot be read", "~/plugin/templates", "cannot be read"},
+		{"", "copy /home/owner/ws/cv/general.md to /home/owner/Downloads/cv.pdf", "", "copy cv/general.md to ~/Downloads/cv.pdf"},
+		{"/home/owner/ws-old/jobs", "", "~/ws-old/jobs", ""},
+		{"/home/owneress/x", "", "/home/owneress/x", ""},
+		{"/srv/shared/file", "", "/srv/shared/file", ""},
+	} {
+		got := (&Error{Code: Invalid, Path: c.path, Reason: c.reason}).shownFrom("/home/owner/ws")
+		if got.Path != c.wantPath || got.Reason != c.wantReason || got.Code != Invalid {
+			t.Errorf("%q %q shown as %q %q, want %q %q", c.path, c.reason, got.Path, got.Reason, c.wantPath, c.wantReason)
+		}
+	}
+}

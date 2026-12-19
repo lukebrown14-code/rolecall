@@ -1,4 +1,4 @@
-package sweep_test
+package sweep
 
 // FetchAd against what the Plugin's new-job.py --fetch-only returned for the same recorded
 // pages. fixtures/fetchad/expected.json was written by that script before it was deleted.
@@ -19,10 +19,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-const adFixtures = "../../../fixtures/fetchad"
+const adFixtures = "../../fixtures/fetchad"
 
 type recordedReply struct {
 	Status   int
@@ -108,9 +107,9 @@ var _ net.Error = timedOut{}
 
 // serveAds answers every fetch from the recorded replies; an address with none is a test
 // failure, so nothing reaches the network.
-func serveAds(t *testing.T, replies map[string]recordedReply) {
+func serveAds(t *testing.T, replies map[string]recordedReply) Fetcher {
 	t.Helper()
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	return Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
 			reply, ok := replies[r.URL.String()]
 			if !ok {
@@ -141,16 +140,16 @@ func serveAds(t *testing.T, replies map[string]recordedReply) {
 			return &http.Response{StatusCode: reply.Status, Header: header, Request: r,
 				Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
-	}))
+	}}
 }
 
 // listingHosts makes example.test hosts an aggregator and an ATS, as the parity run did.
 func listingHosts(t *testing.T) {
 	t.Helper()
-	aggregators, ats := sweep.Aggregators, sweep.ATSHosts
-	sweep.Aggregators = append(slices.Clone(aggregators), "listing.example.test")
-	sweep.ATSHosts = append(slices.Clone(ats), "ats.example.test")
-	t.Cleanup(func() { sweep.Aggregators, sweep.ATSHosts = aggregators, ats })
+	aggregators, ats := Aggregators, ATSHosts
+	Aggregators = append(slices.Clone(aggregators), "listing.example.test")
+	ATSHosts = append(slices.Clone(ats), "ats.example.test")
+	t.Cleanup(func() { Aggregators, ATSHosts = aggregators, ats })
 }
 
 func adStore(t *testing.T, workspaceJSON string) *store.Store {
@@ -185,7 +184,7 @@ func set(values map[string]string) map[string]string {
 
 func TestFetchAdReadsWhatNewJobRead(t *testing.T) {
 	cases, want := readFixture[adCases](t, "cases.json"), readFixture[expectations](t, "expected.json")
-	serveAds(t, cases.Responses)
+	web := serveAds(t, cases.Responses)
 	listingHosts(t)
 	s := parityStore(t)
 	if len(cases.Fetch) != len(want.Fetch) {
@@ -197,9 +196,9 @@ func TestFetchAdReadsWhatNewJobRead(t *testing.T) {
 			if !ok {
 				t.Fatal("no expected result")
 			}
-			ad, err := sweep.FetchAd(context.Background(), s, c.URL)
+			ad, err := web.FetchAd(context.Background(), s, c.URL)
 			if expected.Error != "" {
-				var failed *sweep.FetchError
+				var failed *FetchError
 				if !errors.As(err, &failed) || failed.Kind != expected.Error {
 					t.Fatalf("err = %v, want kind %q", err, expected.Error)
 				}
@@ -214,7 +213,7 @@ func TestFetchAdReadsWhatNewJobRead(t *testing.T) {
 			var signals [][]string
 			for _, signal := range ad.Signals {
 				kind := signal.Kind
-				if kind == sweep.SignalFavourable {
+				if kind == SignalFavourable {
 					kind = "in your favour"
 				}
 				signals = append(signals, []string{signal.Label, kind})
@@ -255,7 +254,9 @@ func TestPagesAndFactsReadAsNewJobRead(t *testing.T) {
 	cases, want := readFixture[adCases](t, "cases.json"), readFixture[expectations](t, "expected.json")
 	for _, c := range cases.Pages {
 		t.Run(c.Name, func(t *testing.T) {
-			text, facts := sweep.ReadAdPageForTests(c.HTML, c.ATS)
+			text, f := readAdPage(c.HTML, c.ATS)
+			facts := map[string]string{"role": f.role, "company": f.company, "description": f.description,
+				"salary": f.salary, "closes": f.closes, "posted": f.posted, "type": f.employment}
 			expected := want.Pages[c.Name]
 			if want := readText(c.Name, expected.Text); text != want {
 				t.Errorf("text = %q, want %q", text, want)
@@ -270,7 +271,8 @@ func TestPagesAndFactsReadAsNewJobRead(t *testing.T) {
 	}
 	for i, c := range cases.Facts {
 		t.Run(c.Text, func(t *testing.T) {
-			got := set(sweep.TextFactsForTests(c.Role, c.Text))
+			got := set(map[string]string{"salary": statedPay(c.Text), "closes": closingDate(c.Text),
+				"type": statedType(c.Text), "seniority": seniority(c.Role, c.Text)})
 			if !maps.Equal(got, want.Facts[i]) {
 				t.Errorf("facts of %q (role %q) = %v, want %v", c.Text, c.Role, got, want.Facts[i])
 			}

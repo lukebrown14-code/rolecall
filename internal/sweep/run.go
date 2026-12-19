@@ -132,7 +132,7 @@ func viewOf(s *store.Store) (workspaceView, error) {
 // Run sweeps the Workspace and writes its report. One Source failing does not stop it.
 // Cancelling ctx abandons the Sweep and writes nothing. A report that could not be written
 // to the Workspace's own jobs/ is refused before anything is fetched.
-func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
+func (f Fetcher) Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 	var out Result
 	if err := s.CheckSweepReport(); err != nil {
 		return out, err
@@ -170,7 +170,7 @@ func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 	var health []SourceHealth
 	var manual []ManualSource
 	if len(out.Tracks) != 0 {
-		jobs, health = fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
+		jobs, health = f.fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
 		manual = manualSources(view.settings, view.roles, s.ManualSweeps())
 	} else {
 		out.Warnings = append(out.Warnings, "All Tracks are paused")
@@ -196,15 +196,15 @@ func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 }
 
 // fetchAll reads every board of the plan, one request at a time so no host is hurried.
-func fetchAll(ctx context.Context, plan []planned, tracks []string, roles *catalogue, req Request) ([]Candidate, []SourceHealth) {
+func (f Fetcher) fetchAll(ctx context.Context, plan []planned, tracks []string, roles *catalogue, req Request) ([]Candidate, []SourceHealth) {
 	limit := req.TimeLimit
 	if limit <= 0 {
 		limit = DefaultTimeLimit
 	}
 	runCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	get := func(url string) (string, error) { return Get(runCtx, url, boardTimeout) }
-	quiet := func(url string) string { return GetQuiet(runCtx, url, adTimeout) }
+	get := func(url string) (string, error) { return f.Get(runCtx, url, boardTimeout) }
+	quiet := func(url string) string { return f.GetQuiet(runCtx, url, adTimeout) }
 	wants := func(title string) bool { return len(roles.matchesTrack(title, tracks)) > 0 }
 	platforms := Platforms(runCtx, get, quiet, wants)
 

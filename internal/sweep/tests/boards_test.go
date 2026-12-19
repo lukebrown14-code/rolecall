@@ -408,7 +408,7 @@ func TestClassifyAccess(t *testing.T) {
 
 func TestGetConvertsFetchErrorsToSourceErrors(t *testing.T) {
 	// A refused connection has no status: a SourceError with access "error".
-	_, err := sweep.Get(t.Context(), "http://127.0.0.1:1/", time.Second)
+	_, err := guarded.Get(t.Context(), "http://127.0.0.1:1/", time.Second)
 	var sourceErr *sweep.SourceError
 	if !errors.As(err, &sourceErr) || sourceErr.Access != "error" {
 		t.Fatalf("err = %v", err)

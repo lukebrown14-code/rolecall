@@ -25,7 +25,9 @@ const (
 // Resource is one row of the resources table, built with NewResource and registered on a
 // server by AddResources.
 type Resource struct {
-	add func(*sdk.Server)
+	// add serves the resource on server. Its errors name paths under root relative to it.
+	add  func(server *sdk.Server, root string)
+	root string
 }
 
 // NewResource builds a row. read returns the resource's text; an error reaches the client
@@ -33,12 +35,12 @@ type Resource struct {
 // no field for docs/mcp.md's code, so it is in the error's data as {"code": "not_found"}
 // and the message starts with it ("not_found: profile/form-answers.yml: does not exist").
 func NewResource(uri, name, description, mimeType string, read func(context.Context) (string, error)) Resource {
-	return Resource{add: func(server *sdk.Server) {
+	return Resource{add: func(server *sdk.Server, root string) {
 		server.AddResource(&sdk.Resource{URI: uri, Name: name, Description: description, MIMEType: mimeType},
 			func(ctx context.Context, _ *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 				text, err := read(ctx)
 				if err != nil {
-					return nil, resourceError(err)
+					return nil, resourceError(err, root)
 				}
 				return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: uri, MIMEType: mimeType, Text: text}}}, nil
 			})
@@ -48,8 +50,8 @@ func NewResource(uri, name, description, mimeType string, read func(context.Cont
 // resourceError is err as a JSON-RPC error that carries its code: the message starts with
 // the code and the data is {"code": ...}. not_found uses the MCP resource-not-found code (-32602),
 // anything else the internal-error code.
-func resourceError(err error) error {
-	coded := toError(err)
+func resourceError(err error, root string) error {
+	coded := toError(err).shownFrom(root)
 	code := int64(jsonrpc.CodeInternalError)
 	if coded.Code == NotFound {
 		code = jsonrpc.CodeInvalidParams // the MCP resource-not-found code
@@ -64,7 +66,7 @@ func resourceError(err error) error {
 // plugin is the resolved Plugin path (config.Config.Plugin); the writing rules come from
 // it and are an error when it is not installed. Every read re-reads the files.
 func Resources(s *store.Store, plugin string) []Resource {
-	return []Resource{
+	resources := []Resource{
 		NewResource(profileURI, "profile", "The Profile files, read-only", "application/json", func(context.Context) (string, error) {
 			return profileText(s)
 		}),
@@ -88,12 +90,16 @@ func Resources(s *store.Store, plugin string) []Resource {
 			return searchResourceText(report, sweepReportPath, err)
 		}),
 	}
+	for i := range resources {
+		resources[i].root = s.Root()
+	}
+	return resources
 }
 
 // AddResources registers a resources table on a server built by NewServer.
 func AddResources(server *sdk.Server, resources []Resource) {
 	for _, r := range resources {
-		r.add(server)
+		r.add(server, r.root)
 	}
 }
 

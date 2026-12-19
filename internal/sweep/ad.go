@@ -75,7 +75,7 @@ func IsDay(value string) bool {
 // A failure to read the ad is a *FetchError whose Kind is login_wall, thin_page,
 // credentials or one of Fetch's, and whose message names the address without its query and
 // never quotes the page.
-func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
+func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 	// A broken blocker list stops before anything is fetched.
 	blockers, err := s.AdBlockers(CompileBlockers)
 	if err != nil {
@@ -86,7 +86,7 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 		return Ad{}, &FetchError{Kind: kindLoginWall,
 			Message: fmt.Sprintf("%s serves job ads behind a login, so fetching it will not work", host)}
 	}
-	first, err := fetchAdPage(ctx, link)
+	first, err := f.fetchAdPage(ctx, link)
 	if err != nil {
 		return Ad{}, err
 	}
@@ -102,7 +102,7 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 	case IsAggregator(link):
 		original := OriginalLink(first.body, link)
 		if original != "" {
-			if second, err := fetchAdPage(ctx, original); err == nil {
+			if second, err := f.fetchAdPage(ctx, original); err == nil {
 				originalText, originalFacts := readAdPage(second.body, IsATS(original))
 				if utf8.RuneCountInString(originalText) >= minAdText {
 					text, facts, followedOriginal = originalText, originalFacts, true
@@ -157,11 +157,11 @@ func FetchAd(ctx context.Context, s *store.Store, link string) (Ad, error) {
 
 // fetchAdPage is one guarded fetch of an ad's page, its failure reworded to name no more
 // than the address and the reason.
-func fetchAdPage(ctx context.Context, link string) (fetched, error) {
+func (f Fetcher) fetchAdPage(ctx context.Context, link string) (fetched, error) {
 	if len(link) > MaxURL {
 		return fetched{}, &FetchError{Kind: kindBadURL, Message: "the address is too long to be a web address"}
 	}
-	page, err := fetchPage(ctx, link, FetchOptions{UserAgent: adUserAgent, HTMLOnly: true})
+	page, err := f.fetchPage(ctx, link, FetchOptions{UserAgent: adUserAgent, HTMLOnly: true})
 	if err == nil {
 		return page, nil
 	}

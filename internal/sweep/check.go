@@ -31,7 +31,7 @@ type SourceCheck struct {
 // fetched. It refuses local and private addresses through the guarded transport, is
 // bounded by checkTimeout, and writes nothing. A name the registry does not hold is an
 // error.
-func CheckSource(ctx context.Context, s *store.Store, name string) (SourceCheck, error) {
+func (f Fetcher) CheckSource(ctx context.Context, s *store.Store, name string) (SourceCheck, error) {
 	listing, err := ListSources(s)
 	if err != nil {
 		return SourceCheck{}, err
@@ -44,16 +44,16 @@ func CheckSource(ctx context.Context, s *store.Store, name string) (SourceCheck,
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	if src.Type == store.SourceAPI {
-		return checkAPI(ctx, src)
+		return f.checkAPI(ctx, src)
 	}
-	return checkURL(ctx, src)
+	return f.checkURL(ctx, src)
 }
 
 // checkAPI collects every board of an api Source, summing the postings it read. A board
 // that fails is named in the note; the check still works when another board answers.
-func checkAPI(ctx context.Context, src ListedSource) (SourceCheck, error) {
-	get := func(url string) (string, error) { return Get(ctx, url, boardTimeout) }
-	quiet := func(url string) string { return GetQuiet(ctx, url, adTimeout) }
+func (f Fetcher) checkAPI(ctx context.Context, src ListedSource) (SourceCheck, error) {
+	get := func(url string) (string, error) { return f.Get(ctx, url, boardTimeout) }
+	quiet := func(url string) string { return f.GetQuiet(ctx, url, adTimeout) }
 	platforms := Platforms(ctx, get, quiet, func(string) bool { return false })
 	i := slices.IndexFunc(platforms, func(p Platform) bool { return p.Name == src.Platform })
 	if i < 0 {
@@ -86,13 +86,13 @@ func checkAPI(ctx context.Context, src ListedSource) (SourceCheck, error) {
 
 // checkURL fetches a browser or manual Source's search page, reporting the access its
 // response shows. A Source with no URL has nothing to fetch.
-func checkURL(ctx context.Context, src ListedSource) (SourceCheck, error) {
+func (f Fetcher) checkURL(ctx context.Context, src ListedSource) (SourceCheck, error) {
 	check := SourceCheck{Name: src.Name, Access: store.AccessUnknown}
 	if src.URL == "" {
 		check.Note = "nothing to fetch: it is searched by hand"
 		return check, nil
 	}
-	if _, err := Fetch(ctx, src.URL, FetchOptions{Timeout: checkTimeout, HTMLOnly: true}); err != nil {
+	if _, err := f.Fetch(ctx, src.URL, FetchOptions{Timeout: checkTimeout, HTMLOnly: true}); err != nil {
 		var fetchErr *FetchError
 		if errors.As(err, &fetchErr) {
 			check.Access = accessOfFetch(fetchErr)

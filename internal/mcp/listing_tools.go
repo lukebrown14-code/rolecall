@@ -52,7 +52,7 @@ type listingCheck struct {
 
 // listingTools is docs/mcp.md's check_listings. It takes the writer's turn only for each
 // write, never while it fetches.
-func listingTools(w *writer) []Tool {
+func listingTools(w *writer, web sweep.Fetcher) []Tool {
 	// One run at a time: parallel runs would hurry the same sites.
 	running := make(chan struct{}, 1)
 	return []Tool{NewTool("check_listings", "Fetch each Lead's ad and record whether it is still up: listing (live, gone or closed) and listing_checked. "+
@@ -74,7 +74,7 @@ func listingTools(w *writer) []Tool {
 			for i, c := range checks {
 				links[i] = c.url
 			}
-			sweep.CheckListings(ctx, links, sweep.ListingLimits{}, func(i int, found sweep.ListingCheck) {
+			web.CheckListings(ctx, links, sweep.ListingLimits{}, func(i int, found sweep.ListingCheck) {
 				row := &out.Listings[checks[i].row]
 				row.State, row.Reason = found.State, found.Reason
 				if found.State != sweep.ListingUnchecked {

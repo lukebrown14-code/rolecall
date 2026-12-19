@@ -161,7 +161,7 @@ func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 }
 
 func TestSweepAndMCPResourceRefuseLinkedCatalogue(t *testing.T) {
-	serveRecorded(t, nil, nil) // refused before fetching
+	web := serveRecorded(t, nil, nil) // refused before fetching
 	const uri = "rolecall://search/roles"
 	for _, linked := range []string{"file", "directory"} {
 		t.Run(linked, func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestSweepAndMCPResourceRefuseLinkedCatalogue(t *testing.T) {
 			}
 			_, err = newSession(t, s, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
 			wantResourceErrorCode(t, err, "refused")
-			got := failureOf(t, callTool(t, sweepSession(t, root, pluginDir(t)), "run_sweep", nil))
+			got := failureOf(t, callTool(t, sweepSession(t, root, pluginDir(t), web), "run_sweep", nil))
 			if got.Code != mcp.Refused {
 				t.Fatalf("run_sweep failure = %+v, want refused", got)
 			}

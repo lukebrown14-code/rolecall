@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // Sources: the registry the Sweep reads. The list, add, edit, enable, disable, remove and
@@ -257,7 +256,7 @@ func (a *app) removeSource(t *template.Template) http.HandlerFunc {
 func (a *app) checkSource(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.FormValue(fieldName)
-		check, err := sweep.CheckSource(r.Context(), a.workspace, name)
+		check, err := a.fetcher.CheckSource(r.Context(), a.workspace, name)
 		if err != nil {
 			a.answerSettings(w, t, groupSources, feedback{Message: err.Error()})
 			return

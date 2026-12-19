@@ -74,7 +74,7 @@ func main() {
 		os.Exit(usageErrorExitCode)
 	}
 	if *browser {
-		exitOn(browserCommand(*dir, *noOpen, os.Stdout, os.Stderr))
+		exitOn(browserCommand(*dir, *noOpen, os.Stdin, os.Stdout, os.Stderr))
 		return
 	}
 	if *noOpen {

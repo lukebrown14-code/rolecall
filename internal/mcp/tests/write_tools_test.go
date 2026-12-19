@@ -637,10 +637,9 @@ func TestWritesNeverFollowASymlink(t *testing.T) {
 
 func TestWriteErrorsNamePathsNotContents(t *testing.T) {
 	session, root := workspaceCopy(t)
-	meta := inJobs(root, "SWE/fern/meta.yml")
-	write(t, meta, "title: x\nfit: "+secret+"\n")
+	write(t, inJobs(root, "SWE/fern/meta.yml"), "title: x\nfit: "+secret+"\n")
 	for tool, args := range writeCalls("SWE/fern") {
-		if got := refuses(t, session, root, tool, args, mcp.Malformed); got.Message != meta+": line 2 cannot be read" {
+		if got := refuses(t, session, root, tool, args, mcp.Malformed); got.Message != "jobs/SWE/fern/meta.yml: line 2 cannot be read" {
 			t.Errorf("%s: %q", tool, got.Message)
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"golang.org/x/net/html"
@@ -531,19 +530,21 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, saved := make(chan struct{}), make(chan string, 1)
+	held, waiting, saved := make(chan struct{}), make(chan struct{}), make(chan string, 1)
 	done := make(chan error, 1)
 	go func() {
 		done <- other.Exclusively(t.Context(), func(*store.Store) error {
 			close(held)
-			// The save is posted while this holds the lock, and cannot read until it lets go.
-			go func() { saved <- e.save() }()
-			time.Sleep(300 * time.Millisecond)
+			<-waiting
 			put(t, path, disk)
 			return nil
 		})
 	}()
 	<-held
+	// The save is posted while the other writer holds the lock, and waits for it.
+	go func() { saved <- e.save() }()
+	awaitLockWaiters(t, m.root, 2)
+	close(waiting)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
