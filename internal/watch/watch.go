@@ -214,12 +214,13 @@ func (w *Watcher) addTree(dir string, mark bool) {
 		if !wanted(p) {
 			return filepath.SkipDir
 		}
-		w.mu.Lock()
-		known := w.dirs[path]
-		w.dirs[path] = true
-		w.mu.Unlock()
-		if !known {
+		// Add the watch before recording the folder as known: a caller that sees it
+		// known may write in it at once, and that write must not fall before the watch.
+		if !w.known(path) {
 			_ = w.fs.Add(path)
+			w.mu.Lock()
+			w.dirs[path] = true
+			w.mu.Unlock()
 		}
 		if mark && len(p) == 2 {
 			w.deb.Add(path)
