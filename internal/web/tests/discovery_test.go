@@ -61,5 +61,26 @@ func TestDiscovery(t *testing.T) {
 		next("Platform")
 		ad["track"] = "Platform"
 		says(t, discover(), "skipped", "Fit")
+		ad["closes"] = "2001-01-01"
+		says(t, discover(), "excluded", "closed")
+		delete(ad, "closes")
+		prefs, err = s.SearchPreferences("Platform")
+		if err != nil {
+			t.Fatal(err)
+		}
+		invoke("save_search_preferences", map[string]any{"confirmed": true, "revision": prefs.Revision, "track": "Platform", "values": map[string]any{"search": map[string]any{"required": "Paid training", "deal_breaker": "Weekend shifts"}}}, false)
+		says(t, discover(), "review", "Paid training")
+		prefs, err = s.SearchPreferences("Platform")
+		if err != nil {
+			t.Fatal(err)
+		}
+		args["preferences_revision"] = prefs.Revision
+		args["deal_breaker"] = "present"
+		says(t, discover(), "excluded", "Weekend shifts")
+		args["deal_breaker"] = "absent"
+		args["required"] = "met"
+		says(t, discover(), "skipped", "Fit")
+		says(t, invoke("capture_lead", ad, false), "Platform/")
+		says(t, discover(), "duplicate")
 	})
 }

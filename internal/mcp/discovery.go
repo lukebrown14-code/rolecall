@@ -1,13 +1,18 @@
 package mcp
 
 import (
-	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/sweep"
 	"strings"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 type discoveryInput struct {
+	PreferencesRevision store.Revision `json:"preferences_revision,omitempty" jsonschema:"Current Track preference revision when checking hard criteria"`
+	Required            string         `json:"required,omitempty" jsonschema:"met, unmet or unknown for all Required criteria"`
+	DealBreaker         string         `json:"deal_breaker,omitempty" jsonschema:"present, absent or unknown for any Deal-breaker"`
+
 	OneOff     *store.DiscoveryThresholds `json:"one_off,omitempty" jsonschema:"Replace thresholds for this candidate only on explicit Owner request"`
 	Ad         captureLeadInput           `json:"ad"`
 	Assessment store.RoleAssessment       `json:"assessment"`
@@ -33,7 +38,7 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why}, nil
 	}
 	now := time.Now()
-	findings, err := w.store.CheckCapture(sweep.CompileBlockers, keys, ad.JDMarkdown, now)
+	findings, err := w.store.CheckDiscovery(sweep.CompileBlockers, keys, ad.JDMarkdown, now)
 	if err != nil {
 		return out, err
 	}
@@ -42,14 +47,27 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 			return discoveryResult{Decision: "excluded", Reason: f.Reason + " " + f.Note}, nil
 		}
 	}
-	if len(findings) > 0 {
-		return discoveryResult{Decision: "review", Reason: findings[0].Note}, nil
-	}
-	a := in.Assessment
 	prefs, err := w.store.SearchPreferences(ad.Track)
 	if err != nil {
 		return out, preferenceError(err)
 	}
+	paused, err := w.store.PausedTracks()
+	if err != nil {
+		return out, err
+	}
+	if paused[ad.Track] {
+		return discoveryResult{Decision: "excluded", Reason: "Track is paused"}, nil
+	}
+	if decision := in.hardCriteria(prefs); decision.Decision != "" {
+		return decision, nil
+	}
+	if len(findings) > 0 {
+		return discoveryResult{Decision: "review", Reason: findings[0].Note}, nil
+	}
+	if ad.JDCompleteness == "blurb" || strings.TrimSpace(ad.JDMarkdown) == "" {
+		return discoveryResult{Decision: "review", Reason: "Incomplete ad"}, nil
+	}
+	a := in.Assessment
 	limits := prefs.Effective.Thresholds
 	if in.OneOff != nil {
 		limits = in.OneOff
@@ -61,7 +79,7 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 	if reason != "" {
 		return discoveryResult{Decision: "skipped", Reason: reason}, nil
 	}
-	if len(a.FitEvidence)+len(a.TransferableSkills)+len(a.Gaps)+len(a.Uncertainty)+len(a.InterestReasoning) > maxMarkdown || strings.TrimSpace(ad.JDMarkdown) == "" {
+	if len(a.FitEvidence)+len(a.TransferableSkills)+len(a.Gaps)+len(a.Uncertainty)+len(a.InterestReasoning) > maxMarkdown {
 		return out, &Error{Code: Invalid, Reason: "Provide ad text and keep assessment within " + markdownLimit}
 	}
 	keys[keyAddedBy] = "agent"
@@ -70,4 +88,23 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 		return out, about(w.store.Root(), err)
 	}
 	return discoveryResult{Decision: "saved", ID: applicationID(w.store.Root(), folder)}, nil
+}
+
+// Free-text preferences require a Harness judgement tied to the exact criteria read.
+func (in discoveryInput) hardCriteria(prefs store.SearchPreferences) discoveryResult {
+	c := prefs.Effective.Search
+	current := in.PreferencesRevision == prefs.Revision
+	if current && c.Required != "" && in.Required == "unmet" {
+		return discoveryResult{Decision: "excluded", Reason: c.Required}
+	}
+	if current && c.DealBreaker != "" && in.DealBreaker == "present" {
+		return discoveryResult{Decision: "excluded", Reason: c.DealBreaker}
+	}
+	if c.Required != "" && (!current || in.Required != "met") {
+		return discoveryResult{Decision: "review", Reason: "Verify requirement: " + c.Required}
+	}
+	if c.DealBreaker != "" && (!current || in.DealBreaker != "absent") {
+		return discoveryResult{Decision: "review", Reason: "Check deal-breaker: " + c.DealBreaker}
+	}
+	return discoveryResult{}
 }
