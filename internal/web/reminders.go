@@ -22,11 +22,7 @@ const (
 )
 
 func alertEnabled(value string) bool {
-	switch value {
-	case "0", "15", "60", "1440":
-		return true
-	}
-	return false
+	return value != valueOff && slices.ContainsFunc(alertChoices, func(c choice) bool { return c.Value == value })
 }
 
 type reminderLink struct {

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,29 @@ func TestReminderDates(t *testing.T) {
 			r.server.CheckReminders(notify)
 			if len(calls) != 1 || !strings.Contains(calls[0], tc.label) {
 				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+func TestReminderTimingChoices(t *testing.T) {
+	root := restartWorkspace(t)
+	ws := openProduction(t, root)
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	_, err := ws.SaveApplicationEvent(restartID, 0, 0, store.EventDetails{Kind: "interview", Title: "Interview", At: "2026-12-22T10:00"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, minutes := range []string{"0", "15", "60", "1440", "off", "30"} {
+		t.Run(minutes, func(t *testing.T) {
+			lead, _ := strconv.Atoi(minutes)
+			now := at.Add(-time.Duration(lead) * time.Minute)
+			cfg := config.Config{InterviewAlert: minutes}
+			run := startWithStore(t, ws, web.WithClock(func() time.Time { return now }), web.WithMachine(web.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
+			called := false
+			run.server.CheckReminders(func(string) error { called = true; return nil })
+			if called != (minutes != "off" && minutes != "30") {
+				t.Fatal("unexpected reminder delivery", called)
 			}
 		})
 	}
