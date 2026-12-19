@@ -147,7 +147,7 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - **Download all PDFs** on a record copies every PDF; Reveal selects them in Finder.
   - Settings › **Switch Workspace…** opens a folder sheet; pick another Workspace and the
     window reloads on it.
-- [ ] **Appearance** (once #382 wires the setting to the window)
+- [ ] **Appearance**
   - Set Appearance to Dark, then Light: the title bar and the open panel follow at once.
   - Set it to System and switch macOS between Light and Dark in System Settings: the
     window follows.
