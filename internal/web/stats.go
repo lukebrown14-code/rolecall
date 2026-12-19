@@ -27,7 +27,9 @@ import (
 
 // statsPage draws the Stats screen (GET /stats).
 func (a *app) statsPage(w http.ResponseWriter, q *http.Request, t *template.Template) {
-	a.render(w, t, statsScreen, a.statsView(q.URL.Query()))
+	// As on the list screens, a page load reads the Workspace again and htmx's requests use
+	// what the watcher vouches for.
+	a.render(w, t, statsScreen, a.statsView(q.URL.Query(), q.Header.Get("HX-Request") == ""))
 }
 
 // statsView is everything the Stats template draws.
@@ -166,9 +168,9 @@ const statsWeekLevels = 8
 // statsView builds the page for one set of query values. Nothing here counts or rates
 // anything: it filters the Applications by the URL's Track, asks internal/reporting and
 // internal/schedule for the figures, and formats them.
-func (a *app) statsView(q url.Values) statsView {
+func (a *app) statsView(q url.Values, fresh bool) statsView {
 	now := a.clock()
-	apps, err := a.workspace.Scan()
+	apps, err := a.applications(fresh)
 	if err != nil {
 		return statsView{Problem: err.Error(), AddHref: a.statsAddHref()}
 	}

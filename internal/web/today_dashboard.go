@@ -32,6 +32,11 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 	leads := todaySection{Heading: "New Leads"}
 	recent := todaySection{Heading: "Recent activity"}
 	now := q.Env.Now
+	var allEvents map[string][]store.ApplicationEvent
+	if a.workspace.SupportsApplicationEvents() {
+		// One query for every Application's events, not one each. Unreadable events show none.
+		allEvents, _ = a.workspace.AllApplicationEvents()
+	}
 	for _, app := range apps {
 		if app.Malformed != nil || !q.Matches(app) {
 			continue
@@ -63,7 +68,7 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 			recent.Actions = append(recent.Actions, followed)
 		}
 		if app.Status != store.StatusDismissed && a.workspace.SupportsApplicationEvents() {
-			events.Actions = append(events.Actions, a.todayEvents(app, href, now)...)
+			events.Actions = append(events.Actions, todayEvents(app, allEvents[app.Folder], href, now)...)
 		}
 	}
 	slices.SortStableFunc(events.Actions, func(a, b todayAction) int { return cmp.Compare(a.At, b.At) })
@@ -97,8 +102,7 @@ func withinTodayWeek(day, now time.Time) bool {
 	return !day.After(today) && !day.Before(today.AddDate(0, 0, -core.TodayThrough))
 }
 
-func (a *app) todayEvents(app store.Application, href string, now time.Time) []todayAction {
-	events, _ := a.workspace.ApplicationEvents(a.id(app.Folder))
+func todayEvents(app store.Application, events []store.ApplicationEvent, href string, now time.Time) []todayAction {
 	var actions []todayAction
 	for _, event := range events {
 		if strings.TrimSpace(event.Outcome) != "" {

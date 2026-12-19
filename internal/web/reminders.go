@@ -75,12 +75,18 @@ func (s *Server) CheckReminders(notify func(string) error) {
 	if err != nil || (!alertEnabled(cfg.DeadlineAlert) && !alertEnabled(cfg.FollowUpAlert) && !alertEnabled(cfg.InterviewAlert) && !alertEnabled(cfg.AssessmentAlert)) {
 		return
 	}
-	apps, err := a.workspace.Scan()
+	// The snapshot, so a poll with nothing changed since the last read reads nothing again.
+	apps, err := a.applications(false)
 	if err != nil {
 		return
 	}
 	now := check.now
 	settings, _ := a.workspace.Settings()
+	var allEvents map[string][]store.ApplicationEvent
+	if (alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert)) && a.workspace.SupportsApplicationEvents() {
+		// One query for every Application's events. A poll that cannot read them alerts on none.
+		allEvents, _ = a.workspace.AllApplicationEvents()
+	}
 	for _, app := range apps {
 		if app.Malformed != nil || app.Filtered() || app.Status == store.StatusDismissed || app.Status == store.StatusRejected || app.Status == store.StatusWithdrawn || a.workspace.ArchivedApplication(app.Folder) {
 			continue
@@ -96,11 +102,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 		if !alertEnabled(cfg.InterviewAlert) && !alertEnabled(cfg.AssessmentAlert) {
 			continue
 		}
-		events, err := a.workspace.ApplicationEvents(a.id(app.Folder))
-		if err != nil {
-			continue
-		}
-		for _, event := range events {
+		for _, event := range allEvents[app.Folder] {
 			var label, setting string
 			switch event.Kind {
 			case "interview":

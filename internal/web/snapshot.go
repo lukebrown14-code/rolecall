@@ -15,6 +15,7 @@ import (
 // load reads afresh, so a change the watcher missed is one reload away.
 type snapshot struct {
 	stale atomic.Uint64 // counts the drops
+	reads atomic.Uint64 // counts the Scans, for tests
 
 	mu     sync.Mutex // held while reading, so requests that arrive together read once
 	apps   []store.Application
@@ -36,6 +37,7 @@ func (a *app) applications(fresh bool) ([]store.Application, error) {
 	if !fresh && s.held && s.readAt == drops && a.hub != nil && a.hub.watching {
 		return s.apps, nil
 	}
+	s.reads.Add(1)
 	apps, err := a.workspace.Scan()
 	if err != nil {
 		return nil, err

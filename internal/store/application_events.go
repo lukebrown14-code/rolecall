@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -71,31 +72,54 @@ func (s *Store) ApplicationEvents(id string) ([]ApplicationEvent, error) {
 	if err != nil {
 		return nil, err
 	}
+	all, err := s.queryEvents("WHERE a.folder=?", s.relativePath(folder))
+	if err != nil {
+		return nil, err
+	}
+	if events := all[folder]; events != nil {
+		return events, nil
+	}
+	return []ApplicationEvent{}, nil
+}
+
+// AllApplicationEvents is ApplicationEvents for every Application at once, keyed by
+// Application folder, in one query. An Application with no events has no entry.
+func (s *Store) AllApplicationEvents() (map[string][]ApplicationEvent, error) {
+	if !s.SupportsApplicationEvents() {
+		return nil, ErrApplicationEventsUnavailable
+	}
+	return s.queryEvents("")
+}
+
+func (s *Store) queryEvents(where string, args ...any) (map[string][]ApplicationEvent, error) {
 	rows, err := s.applications.Query(`
-SELECT e.id, r.revision, r.kind, r.title, r.at, r.place, r.contacts, r.notes, r.deadline, r.outcome, r.next_step
+SELECT a.folder, e.id, r.revision, r.kind, r.title, r.at, r.place, r.contacts, r.notes, r.deadline, r.outcome, r.next_step
 FROM applications a JOIN application_events e ON e.application_id=a.id
 JOIN application_event_revisions r ON r.event_id=e.id
-WHERE a.folder=? ORDER BY e.id, r.revision DESC`, s.relativePath(folder))
+`+where+` ORDER BY e.id, r.revision DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	events := []ApplicationEvent{}
+	all := map[string][]ApplicationEvent{}
 	for rows.Next() {
+		var path string
 		var id int64
 		var r EventRevision
-		if err := rows.Scan(&id, &r.Revision, &r.Kind, &r.Title, &r.At, &r.Place, &r.Contacts,
+		if err := rows.Scan(&path, &id, &r.Revision, &r.Kind, &r.Title, &r.At, &r.Place, &r.Contacts,
 			&r.Notes, &r.Deadline, &r.Outcome, &r.NextStep); err != nil {
 			return nil, err
 		}
+		folder := filepath.Join(s.root, path)
+		events := all[folder]
 		if len(events) == 0 || events[len(events)-1].ID != id {
-			events = append(events, ApplicationEvent{ID: id, EventRevision: r})
+			all[folder] = append(events, ApplicationEvent{ID: id, EventRevision: r})
 		} else {
 			event := &events[len(events)-1]
 			event.History = append(event.History, r)
 		}
 	}
-	return events, rows.Err()
+	return all, rows.Err()
 }
 
 // SaveApplicationEvent records a new event when eventID and seen are both zero.
