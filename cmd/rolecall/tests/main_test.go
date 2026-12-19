@@ -339,7 +339,7 @@ func TestCLIInitCreatesPrivateWorkspaceAndLocalGitRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init failed: %s %v", out, err)
 	}
-	for _, text := range []string{workspace, "create-profile", "private", "run `rolecall serve`", "rolecall mcp"} {
+	for _, text := range []string{workspace, "Rolecall skill", "private", "run `rolecall serve`", "rolecall mcp"} {
 		if !strings.Contains(strings.ToLower(string(out)), strings.ToLower(text)) {
 			t.Errorf("init output %q does not mention %q", out, text)
 		}

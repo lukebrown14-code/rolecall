@@ -107,7 +107,7 @@ func TestInitOutputListsNextStepsAndShowsHarnessNoteOnlyWithAHarness(t *testing.
 	if next < 0 || private < 0 || next > private {
 		t.Fatalf("Next steps do not come before the privacy note:\n%s", got)
 	}
-	for _, want := range []string{"`rolecall serve`", "`claude mcp add rolecall -- rolecall mcp`", "docs/harnesses.md", "run the create-profile skill"} {
+	for _, want := range []string{"`rolecall serve`", "`claude mcp add rolecall -- rolecall mcp`", "docs/harnesses.md", "use the Rolecall skill"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q:\n%s", want, got)
 		}
