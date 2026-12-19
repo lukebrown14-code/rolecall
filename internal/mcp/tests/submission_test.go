@@ -159,3 +159,34 @@ func TestBrowserSubmissionRejectsUnexpectedFiles(t *testing.T) {
 		t.Fatal("accepted an unreviewed file")
 	}
 }
+
+func TestBrowserSubmissionNeedsFreshResumeAfterRevision(t *testing.T) {
+	s, folder := browserWorkspace(t)
+	session := connect(t, mcp.Tools(s, defaultDays))
+	const id = "SWE/fern"
+	pdf := filepath.Join(folder, "out", "Resume.pdf")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(pdf, old, old); err != nil {
+		t.Fatal(err)
+	}
+	result := callTool(t, session, "write_document", map[string]any{"id": id, "kind": "resume", "markdown": "## Revised Resume\n"})
+	if result.IsError {
+		t.Fatal(errorText(t, result))
+	}
+	args := map[string]any{"id": id, "action": "prepare"}
+	if !callTool(t, session, "browser_submission", args).IsError {
+		t.Fatal("staged a PDF from before the revision")
+	}
+	const fresh = "%PDF-1.7\nRevised resume\n%%EOF"
+	if _, err := s.PublishPDF(folder, "Resume.pdf", []byte(fresh)); err != nil {
+		t.Fatal(err)
+	}
+	result = callTool(t, session, "browser_submission", args)
+	if result.IsError {
+		t.Fatal(errorText(t, result))
+	}
+	data, err := os.ReadFile(result.StructuredContent.(map[string]any)["resume"].(string))
+	if err != nil || string(data) != fresh {
+		t.Fatalf("wrong revised upload: %v", err)
+	}
+}
