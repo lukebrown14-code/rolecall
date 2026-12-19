@@ -189,7 +189,7 @@ func probeAll(ctx context.Context, transport http.RoundTripper, urls []string) m
 		transport = PublicTransport()
 	}
 	client := &http.Client{
-		Transport: transport,
+		Transport: RecordHosts(transport),
 		Timeout:   linkTimeout,
 		// Past the limit the last redirect is the answer, which proves nothing dead.
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {

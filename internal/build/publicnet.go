@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -88,4 +89,25 @@ func localNetworks() []netip.Prefix {
 		}
 	}
 	return networks
+}
+
+// hostRecordKey is the context key WithHostRecord sets.
+type hostRecordKey struct{}
+
+// WithHostRecord is ctx with record told the host of each request a RecordHosts
+// transport sends under it, redirects included, before it is sent.
+func WithHostRecord(ctx context.Context, record func(host string)) context.Context {
+	return context.WithValue(ctx, hostRecordKey{}, record)
+}
+
+// RecordHosts is next, telling each request's host to the record its context carries.
+func RecordHosts(next http.RoundTripper) http.RoundTripper { return hostRecorder{next} }
+
+type hostRecorder struct{ next http.RoundTripper }
+
+func (h hostRecorder) RoundTrip(r *http.Request) (*http.Response, error) {
+	if record, ok := r.Context().Value(hostRecordKey{}).(func(string)); ok && record != nil {
+		record(strings.ToLower(r.URL.Hostname()))
+	}
+	return h.next.RoundTrip(r)
 }

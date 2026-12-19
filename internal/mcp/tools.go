@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"sync"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukebrown14-code/rolecall/internal/build"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -89,6 +93,10 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 	return Tool{add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
+			var contacted hostSet
+			if effect == RecordsWeb || effect == DestructiveWeb {
+				ctx = build.WithHostRecord(ctx, contacted.add)
+			}
 			out, err := run(ctx, in)
 			var shown *Error
 			if err != nil {
@@ -96,7 +104,7 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 			}
 			// fetch_ad records its own call, with the host it was asked for.
 			if record != nil && effect != ReadOnly && effect != SendsWeb {
-				a := store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Outcome: outcomeOf(err)}
+				a := store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Outcome: outcomeOf(err), Hosts: contacted.list()}
 				if shown != nil {
 					a.Error = shown.Error()
 				}
@@ -108,6 +116,27 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 			return nil, out, nil
 		})
 	}}
+}
+
+// hostSet is the hosts a call reached. Its fetches can run in parallel.
+type hostSet struct {
+	mu    sync.Mutex
+	hosts map[string]bool
+}
+
+func (h *hostSet) add(host string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.hosts == nil {
+		h.hosts = map[string]bool{}
+	}
+	h.hosts[host] = true
+}
+
+func (h *hostSet) list() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Collect(maps.Keys(h.hosts))
 }
 
 // applicationOf is the Application id a call named, in its input or, for one that made

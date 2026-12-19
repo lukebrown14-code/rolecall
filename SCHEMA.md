@@ -15,7 +15,7 @@ Rolecall never synchronises subsequent edits back to those records.
 `.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
 the activity log ([ADR 0019](docs/adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
-with `at`, `event`, `source`, `application`, `host`, `outcome` and `error`.
+with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or

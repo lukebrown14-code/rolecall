@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,5 +114,47 @@ func TestAFailingCommitPollIsRecordedOncePerFailure(t *testing.T) {
 	if len(lines) != 2 || !strings.Contains(lines[0], "disk I/O error") || !strings.Contains(lines[1], "database is locked") ||
 		!strings.Contains(lines[0], `"source":"commit_watch"`) {
 		t.Fatalf("activity =\n%s\nwant one record for each kind of failure", data)
+	}
+}
+
+// A record never waits for the Workspace lock, so logging cannot hold up, or be held up
+// by, a writer in this process or another.
+func TestARecordDoesNotWaitForTheWorkspaceLock(t *testing.T) {
+	s, _ := sqliteFern(t)
+	other, err := OpenWorkspace(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	err = other.exclusively(func(*Store) error {
+		done := make(chan struct{})
+		go func() {
+			s.RecordActivity(Activity{Event: "background", Source: "watch", Outcome: "failed"})
+			close(done)
+		}()
+		select {
+		case <-done:
+			return nil
+		case <-time.After(5 * time.Second):
+			return errors.New("the record waited for the Workspace lock")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A record lists each host once, sorted, and at most activityHostLimit of them.
+func TestActivityHostsAreSortedAndBounded(t *testing.T) {
+	if got := activityHosts([]string{"b.test", "a.test", "b.test"}); strings.Join(got, " ") != "a.test b.test" {
+		t.Errorf("activityHosts = %q", got)
+	}
+	var many []string
+	for i := range activityHostLimit + 5 {
+		many = append(many, fmt.Sprintf("h%03d.test", i))
+	}
+	got := activityHosts(many)
+	if len(got) != activityHostLimit+1 || got[activityHostLimit] != "(5 more)" {
+		t.Errorf("activityHosts kept %d, last %q", len(got), got[len(got)-1])
 	}
 }

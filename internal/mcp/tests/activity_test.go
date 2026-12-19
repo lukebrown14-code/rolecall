@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // activityFile is the Workspace's activity log (SCHEMA.md → Managed files).
 const activityFile = ".rolecall-activity.log"
 
-// activity is the records in root's activity log, oldest first.
+// activity is the records in root's activity log, oldest first, each field as text (a
+// list of hosts is joined with spaces).
 func activity(t *testing.T, root string) []map[string]string {
 	t.Helper()
 	file, err := os.Open(filepath.Join(root, activityFile))
@@ -30,9 +32,24 @@ func activity(t *testing.T, root string) []map[string]string {
 	var records []map[string]string
 	lines := bufio.NewScanner(file)
 	for lines.Scan() {
-		var r map[string]string
-		if err := json.Unmarshal(lines.Bytes(), &r); err != nil {
+		var raw map[string]any
+		if err := json.Unmarshal(lines.Bytes(), &raw); err != nil {
 			t.Fatalf("activity line %q: %v", lines.Text(), err)
+		}
+		r := map[string]string{}
+		for k, v := range raw {
+			switch v := v.(type) {
+			case string:
+				r[k] = v
+			case []any:
+				var parts []string
+				for _, p := range v {
+					parts = append(parts, fmt.Sprint(p))
+				}
+				r[k] = strings.Join(parts, " ")
+			default:
+				t.Fatalf("activity field %s = %v (%T)", k, v, v)
+			}
 		}
 		records = append(records, r)
 	}
@@ -114,4 +131,56 @@ func TestFetchAdRecordsItsHostInTheActivityLog(t *testing.T) {
 	if text := read(t, filepath.Join(root, activityFile)); strings.Contains(text, "hidden") {
 		t.Errorf("the activity log holds a path or query string:\n%s", text)
 	}
+}
+
+// toolRecord is the one mcp_tool record of tool in root's activity log.
+func toolRecord(t *testing.T, root, tool string) map[string]string {
+	t.Helper()
+	var found []map[string]string
+	for _, r := range activity(t, root) {
+		if r["event"] == "mcp_tool" && r["source"] == tool {
+			found = append(found, r)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%s records = %+v, want one", tool, found)
+	}
+	return found[0]
+}
+
+// The tools that reach the web without the model naming an address (check_listings,
+// run_sweep, build_documents) name every host they contacted in their record, so the Owner
+// can see where a saved Lead's address sent them. Paths and query strings stay out.
+func TestWebToolsRecordTheHostsTheyContacted(t *testing.T) {
+	t.Run("check_listings", func(t *testing.T) {
+		web := serveWeb(map[string]webPage{adOf("lead") + "?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
+		root := listingWorkspace(t)
+		putApplication(t, root, "lead", address(adOf("lead")+"?ref=hidden"), "Lead")
+		putApplication(t, root, "other", address("https://other.example.test/hidden"), "Lead")
+		callTool(t, listingSession(t, root, web), "check_listings", nil)
+		if got := toolRecord(t, root, "check_listings")["hosts"]; got != "lead.example.test other.example.test" {
+			t.Errorf("hosts = %q, want both Leads' hosts, sorted", got)
+		}
+		if text := read(t, filepath.Join(root, activityFile)); strings.Contains(text, "hidden") {
+			t.Errorf("the activity log holds a path or query string:\n%s", text)
+		}
+	})
+	t.Run("run_sweep", func(t *testing.T) {
+		root := sweepWorkspace(t)
+		runSweep(t, sweepSession(t, root, pluginDir(t), serveRecorded(t, recordings(t), nil)), nil)
+		hosts := toolRecord(t, root, "run_sweep")["hosts"]
+		if !strings.Contains(hosts, "boards-api.greenhouse.io") || strings.Contains(hosts, "/") {
+			t.Errorf("hosts = %q, want the Sources' hosts only", hosts)
+		}
+	})
+	t.Run("build_documents", func(t *testing.T) {
+		session, root, _ := buildSession(t)
+		const own = "http://127.0.0.1:9/me"
+		writeFile(t, filepath.Join(root, "profile", "projects.md"), own+"\n")
+		writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "resume.md"), buildResume+"\n## Skills\n\n"+own+"\n")
+		callTool(t, session, "build_documents", map[string]any{"id": "SWE/acme"})
+		if got := toolRecord(t, root, "build_documents")["hosts"]; got != "127.0.0.1" {
+			t.Errorf("hosts = %q, want the Profile link's host", got)
+		}
+	})
 }

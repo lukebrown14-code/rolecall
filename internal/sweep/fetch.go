@@ -234,13 +234,14 @@ func IsWebPage(contentType string) bool {
 }
 
 // transport is a fresh guarded transport that does not request gzip, since urllib does not.
+// It tells each host to the record in the request's context (build.WithHostRecord).
 func (f Fetcher) transport() http.RoundTripper {
 	guarded := build.PublicTransport()
 	guarded.DisableCompression = true
 	if f.Wrap != nil {
-		return f.Wrap(guarded)
+		return build.RecordHosts(f.Wrap(guarded))
 	}
-	return guarded
+	return build.RecordHosts(guarded)
 }
 
 // transportError turns a client error into the same one-word kind httpfetch uses.

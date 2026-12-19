@@ -17,7 +17,9 @@ Rolecall appends one JSON line per event to `.rolecall-activity.log` in the
 Workspace folder. It records:
 
 - each MCP call that writes or reaches the web (`mcp_tool`), with the tool,
-  the Application id, the outcome code and the error the client saw;
+  the Application id, the outcome code and the error the client saw, and for
+  a tool that reaches the web (`check_listings`, `run_sweep`,
+  `build_documents`) the hosts its requests went to, redirects included;
 - each `fetch_ad` call (`fetch`), with the host it named;
 - each Desktop response with a server error (`http_error`), by route
   pattern and status;

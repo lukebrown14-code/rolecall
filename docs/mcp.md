@@ -118,8 +118,9 @@ local user and may use your Harness's provider according to that Harness's setti
   other tools asks before it (see below).
 - **Activity log.** Each call of a tool that writes or reaches the web adds one line to
   `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
-  Application id, the outcome code and the error message the client saw. Read tools add
-  nothing. No tool or resource serves the log.
+  Application id, the outcome code and the error message the client saw. `check_listings`,
+  `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
+  path). Read tools add nothing. No tool or resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file

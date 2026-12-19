@@ -3,10 +3,12 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +30,10 @@ const activityLimit = 256 << 10
 // activityErrorLimit is the most characters of an error a record keeps.
 const activityErrorLimit = 300
 
+// activityHostLimit is the most hosts a record lists; past it the last entry says how many
+// more there were.
+const activityHostLimit = 50
+
 // Activity is one record in the activity log.
 type Activity struct {
 	At time.Time `json:"at"`
@@ -39,6 +45,9 @@ type Activity struct {
 	Application string `json:"application,omitempty"`
 	// Host is the host a fetch named, never its path or query string.
 	Host string `json:"host,omitempty"`
+	// Hosts are the hosts a tool that reaches the web contacted, sorted, at most
+	// activityHostLimit of them.
+	Hosts []string `json:"hosts,omitempty"`
 	// Outcome is ok, or a short failure code.
 	Outcome string `json:"outcome"`
 	// Error is the failure as its caller described it, with any address cut to its host.
@@ -65,6 +74,7 @@ func (s *Store) RecordActivity(a Activity) {
 	}
 	a.At = a.At.UTC()
 	a.Error = activityError(a.Error)
+	a.Hosts = activityHosts(a.Hosts)
 	line, err := json.Marshal(a)
 	if err != nil {
 		return
@@ -112,4 +122,15 @@ func activityError(text string) string {
 		text = string([]rune(text)[:activityErrorLimit]) + "…"
 	}
 	return text
+}
+
+// activityHosts is hosts sorted without repeats, cut to activityHostLimit with a count of
+// the rest.
+func activityHosts(hosts []string) []string {
+	hosts = slices.Compact(slices.Sorted(slices.Values(hosts)))
+	if len(hosts) > activityHostLimit {
+		more := len(hosts) - activityHostLimit
+		hosts = append(hosts[:activityHostLimit], fmt.Sprintf("(%d more)", more))
+	}
+	return hosts
 }
