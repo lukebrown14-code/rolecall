@@ -145,6 +145,9 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	if err := checkIntegrity(db); err != nil {
 		return err
 	}
+	if err := validateSubmissionFiles(db, files); err != nil {
+		return err
+	}
 	rows, err := db.Query(`SELECT path,digest FROM application_sent_files
  UNION ALL SELECT '.versions/' || application_id || '/' || lower(hex(digest)), digest
  FROM document_versions WHERE pending=0
@@ -162,6 +165,43 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 		got, ok := files[filepath.FromSlash(path)]
 		if !ok || (want != nil && !bytes.Equal(got[:], want)) {
 			return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", path)
+		}
+	}
+	return rows.Err()
+}
+
+// A confirmation can stop after publishing sent/ but before recording Applied.
+// In either location the exact approved uploads must still be recoverable.
+func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) error {
+	var exists bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
+		return err
+	}
+	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
+ FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var folder, attempt string
+		var resume, letter, manifest []byte
+		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
+			return err
+		}
+		dir := filepath.Join(folder, submissionPrefix+attempt)
+		sent := filepath.Join(folder, sentDir)
+		if _, published := files[sent+string(filepath.Separator)]; published && manifest != nil {
+			dir = sent
+		}
+		for name, want := range map[string][]byte{"out/Resume.pdf": resume, "out/Cover Letter.pdf": letter, sentManifest: manifest} {
+			if want == nil {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			if got, ok := files[path]; !ok || !bytes.Equal(got[:], want) {
+				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+			}
 		}
 	}
 	return rows.Err()
