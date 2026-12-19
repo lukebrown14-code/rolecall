@@ -613,7 +613,10 @@ func (s *Store) insertRow(tx *sql.Tx, folder string, row *applicationColumnsRow)
 		at, what = a.NextStep.At, a.NextStep.What
 	}
 	args := append(slices.Clone(row.values), at, what, a.Track, s.relativePath(folder))
-	res, err := tx.Exec("INSERT INTO applications("+strings.Join(applicationColumns, ",")+",next_at,next_what,track_id,folder) VALUES("+strings.Repeat("?,", len(args)-2)+"(SELECT id FROM tracks WHERE name=?),?)", args...)
+	// Every argument but the last two takes a plain placeholder: the Track name feeds the
+	// track_id subquery and the folder takes the closing one.
+	const trackAndFolder = 2
+	res, err := tx.Exec("INSERT INTO applications("+strings.Join(applicationColumns, ",")+",next_at,next_what,track_id,folder) VALUES("+strings.Repeat("?,", len(args)-trackAndFolder)+"(SELECT id FROM tracks WHERE name=?),?)", args...)
 	if err != nil {
 		return a, fmt.Errorf("import Track: %w", err)
 	}

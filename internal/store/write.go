@@ -251,11 +251,7 @@ func (s *Store) SetFilter(folder, reason, note string) error {
 		if !slices.Contains(FilterReasons, reason) {
 			return fmt.Errorf("invalid filter_reason %q", reason)
 		}
-		err := s.update(folder, recordEdit{lines: func(lines []string) ([]string, error) {
-			return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyFilterOverruled+":") }), nil
-		}, typed: func(r *applicationColumnsRow, _ Application) error {
-			return r.set(keyFilterOverruled, "")
-		}})
+		err := s.update(folder, clearKey(keyFilterOverruled))
 		if err != nil {
 			return err
 		}

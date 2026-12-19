@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -221,10 +220,4 @@ func adStore(t *testing.T, workspaceJSON string) *store.Store {
 		t.Fatal(err)
 	}
 	return s
-}
-
-// set drops the empty values, as expected.json does.
-func set(values map[string]string) map[string]string {
-	maps.DeleteFunc(values, func(_, v string) bool { return v == "" })
-	return values
 }

@@ -108,10 +108,10 @@ func (s *Store) tightenModes() error {
 			return err
 		}
 		mode := info.Mode()
-		if mode&os.ModeSymlink != 0 || mode.Perm()&0o077 == 0 {
+		if mode&os.ModeSymlink != 0 || mode.Perm()&othersBits == 0 {
 			continue
 		}
-		if err = os.Chmod(path, mode.Perm()&^0o077); err != nil && !errors.Is(err, os.ErrPermission) {
+		if err = os.Chmod(path, mode.Perm()&^othersBits); err != nil && !errors.Is(err, os.ErrPermission) {
 			return err
 		}
 	}
