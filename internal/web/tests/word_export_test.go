@@ -3,12 +3,14 @@ package web_test
 import (
 	"archive/zip"
 	"encoding/xml"
-	"github.com/lukebrown14-code/rolecall/internal/store"
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 func TestWordExportSelectedVersion(t *testing.T) {
@@ -140,5 +142,77 @@ func TestWordExportWorkingDocumentAndFailure(t *testing.T) {
 	}
 	if got := restartFile(t, folder, "cover-letter.md"); got != frontMatterOnly {
 		t.Fatal(got)
+	}
+}
+
+func TestWordExportsWithPunctuatedApplicationName(t *testing.T) {
+	s, folder := managedWorkspace(t)
+	call := restartClient(t, s)
+	call("update_application", map[string]any{"id": restartID, "fields": map[string]any{
+		"company": "Férn & O’Neil, Ltd.", "title": "Engineer: Data/ML",
+	}})
+	for _, kind := range []string{"resume", "cover-letter"} {
+		for _, heading := range []string{"Previous " + kind, "Current " + kind} {
+			call("write_document", map[string]any{"id": restartID, "kind": kind, "markdown": "## " + heading + "\n"})
+		}
+	}
+
+	s = migratedStore(t, s.Root())
+	m := signedInMover(t, startWithStore(t, s), s.Root())
+	all := m.get("/files/all?app=SWE%2Ffern")
+	for _, document := range []struct{ kind, label string }{
+		{"resume", "Resume"},
+		{"cover-letter", "Cover Letter"},
+	} {
+		t.Run(document.kind, func(t *testing.T) {
+			name := document.kind + ".md"
+			wordURL := "/files/word?app=SWE%2Ffern&name=" + name
+			current := address(t, all, "href", wordURL)
+			historyURL := address(t, all, "hx-get", "history?app=SWE%2Ffern&name="+name)
+			history := m.get(strings.TrimPrefix(historyURL, m.base))
+			versions, err := s.DocumentHistory(folder, name)
+			if err != nil || len(versions) != 2 {
+				t.Fatal(versions, err)
+			}
+			version := "&version=" + strconv.FormatInt(versions[1].ID, 10)
+			previewURL := address(t, history, "hx-get", version)
+			preview := m.get(strings.TrimPrefix(previewURL, m.base))
+			previous := address(t, preview, "href", wordURL+version)
+			for _, selection := range []struct{ link, want, absent string }{
+				{current, "Current ", "Previous "},
+				{previous, "Previous ", "Current "},
+			} {
+				res := m.send(http.MethodGet, strings.TrimPrefix(selection.link, m.base), func(q *http.Request) {
+					q.AddCookie(m.cookie)
+				})
+				data := body(t, res)
+				if res.StatusCode != http.StatusOK {
+					t.Fatalf("Word download returned %d", res.StatusCode)
+				}
+				_, params, err := mime.ParseMediaType(res.Header.Get("Content-Disposition"))
+				want := "Férn & O’Neil, Ltd. Engineer_ Data_ML " + document.label + ".docx"
+				if err != nil || params["filename"] != want {
+					t.Fatalf("filename = %q, want %q (error %v)", params["filename"], want, err)
+				}
+				doc := wordDocument(t, data)
+				if !strings.Contains(doc, `w:val="Heading2"`) || !strings.Contains(doc, selection.want+document.kind) || strings.Contains(doc, selection.absent+document.kind) {
+					t.Fatal(doc)
+				}
+			}
+		})
+	}
+
+	a, err := s.Rescan(folder)
+	if err != nil || a.ResumePDFReady() || a.CoverLetterPDFReady() || a.Documents == store.DocsReady {
+		t.Fatal("Word exports counted as PDF readiness", err)
+	}
+	for _, name := range []string{"Owner Resume.pdf", "Owner Cover Letter.pdf"} {
+		if _, err := s.PublishPDF(folder, name, []byte("%PDF-1.4\n%%EOF\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err = s.Rescan(folder)
+	if err != nil || !a.ResumePDFReady() || !a.CoverLetterPDFReady() || a.Documents != store.DocsReady {
+		t.Fatal("PDF exports did not satisfy readiness", err)
 	}
 }
