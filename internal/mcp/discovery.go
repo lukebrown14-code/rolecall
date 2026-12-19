@@ -11,6 +11,7 @@ import (
 
 const (
 	discoveryExcluded = "excluded"
+	discoverySkipped  = "skipped"
 	discoveryReview   = "review"
 	listingIncomplete = "incomplete"
 	listingLive       = "live"
@@ -63,7 +64,7 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 		return out, err
 	}
 	reason := ""
-	if in.RememberSkip && (out.Decision == discoveryExcluded || out.Decision == "skipped") {
+	if in.RememberSkip && (out.Decision == discoveryExcluded || out.Decision == discoverySkipped) {
 		reason = out.Reason
 	}
 	out.PreviousSkip, err = w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, reason)
@@ -129,7 +130,7 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 		return out, &Error{Code: Invalid, Reason: err.Error()}
 	}
 	if reason != "" {
-		return discoveryResult{Decision: "skipped", Reason: reason}, nil
+		return discoveryResult{Decision: discoverySkipped, Reason: reason}, nil
 	}
 	if len(a.FitEvidence)+len(a.TransferableSkills)+len(a.Gaps)+len(a.Uncertainty)+len(a.InterestReasoning) > maxMarkdown {
 		return out, &Error{Code: Invalid, Reason: "Provide ad text and keep assessment within " + markdownLimit}
@@ -178,7 +179,7 @@ func (w *writer) lookupDiscovery(_ context.Context, ad captureLeadInput) (discov
 		return discoveryResult{}, err
 	}
 	if reason != "" {
-		return discoveryResult{Decision: "skipped", PreviousSkip: reason}, nil
+		return discoveryResult{Decision: discoverySkipped, PreviousSkip: reason}, nil
 	}
 	return discoveryResult{Decision: "assess"}, nil
 }
