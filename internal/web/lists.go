@@ -277,7 +277,7 @@ func (a *app) href(s screen) string {
 // listTemplates is everything a list screen draws. The Add dialog redraws the list too, so
 // both use the one set.
 func (a *app) listTemplates() *template.Template {
-	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
+	return a.parse("templates/split.html", "templates/list.html", "templates/today-dashboard.html", "templates/record.html",
 		"templates/detail.html", "templates/empty.html", "templates/add.html",
 		"templates/move-dialog.html", "templates/edit.html", "templates/external.html",
 		"templates/bulk.html", "templates/application-events.html")
@@ -395,6 +395,7 @@ type footView struct {
 
 // listPageData is what a list screen's templates draw.
 type listPageData struct {
+	Dashboard *todayDashboard
 	splitFrame
 	Name        string // the chosen Application's, for a narrow window
 	Head        headView
@@ -486,6 +487,10 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		splitFrame: splitFrame{Record: state.app, ListFirst: state.app == "" || state.auto},
 		Name:       spec.screen.Name,
 		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
+	}
+	if spec == todayList && v.kind == 0 && len(apps) > 0 {
+		dashboard := a.todayDashboard(apps, x, q, state.track)
+		data.Dashboard = &dashboard
 	}
 	if spec == pipelineList {
 		data.Head.Filters = pipelineFilters(all, state.fields)

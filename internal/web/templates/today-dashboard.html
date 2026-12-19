@@ -1,0 +1,26 @@
+{{define "today-dashboard"}}
+<div id="today-dashboard" class="today-dashboard" hx-boost="false">
+{{range .Sections}}
+<section>
+<h2>{{.Heading}}</h2>
+{{if .Actions}}
+<ul class="queue-list">
+{{range .Actions}}
+<li><a class="queue-row" href="{{.Href}}">
+<strong>{{.Title}}</strong>
+<span>{{.Detail}}</span>
+{{with .At}}<time datetime="{{.}}">{{.}}</time>{{end}}
+</a></li>
+{{end}}
+</ul>
+{{else}}<p class="muted">None</p>{{end}}
+</section>
+{{end}}
+<section>
+<h2>Pipeline counts</h2>
+<ul class="today-counts">
+{{range .Counts}}<li><a class="link" href="{{.Href}}">{{.Label}}</a></li>{{end}}
+</ul>
+</section>
+</div>
+{{end}}

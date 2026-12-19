@@ -1,0 +1,123 @@
+package web
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	core "github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/schedule"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+type todayAction struct {
+	Title, Href, Detail, At string
+}
+
+type todaySection struct {
+	Heading string
+	Actions []todayAction
+}
+
+type todayDashboard struct {
+	Sections []todaySection
+	Counts   []link
+}
+
+func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core.Query, track string) todayDashboard {
+	events := todaySection{Heading: "Upcoming events"}
+	ready := todaySection{Heading: "Ready packets"}
+	leads := todaySection{Heading: "New Leads"}
+	recent := todaySection{Heading: "Recent activity"}
+	now := q.Env.Now
+	for _, app := range apps {
+		if app.Malformed != nil || !q.Matches(app) {
+			continue
+		}
+		href := a.home(app).Href
+		action := todayAction{Title: name(a.id(app.Folder), app), Href: href, Detail: app.Status}
+		if core.Stage(app) == string(core.ViewReady) {
+			packet := action
+			packet.Href += "&tab=docs"
+			ready.Actions = append(ready.Actions, packet)
+		}
+		if app.Status == store.StatusLead && len(app.StatusLog) > 0 {
+			if day, ok := store.LocalDay(app.StatusLog[0].At, now.Location()); ok && withinTodayWeek(day, now) {
+				lead := action
+				lead.At = day.Format(time.DateOnly)
+				leads.Actions = append(leads.Actions, lead)
+			}
+		}
+		for _, change := range app.StatusLog {
+			if day, ok := store.LocalDay(change.At, now.Location()); ok && withinTodayWeek(day, now) {
+				activity := action
+				activity.Detail, activity.At = change.Status, day.Format(time.DateOnly)
+				recent.Actions = append(recent.Actions, activity)
+			}
+		}
+		if day, ok := store.LocalDay(app.FollowedUp, now.Location()); ok && withinTodayWeek(day, now) {
+			followed := action
+			followed.Detail, followed.At = "Followed up", day.Format(time.DateOnly)
+			recent.Actions = append(recent.Actions, followed)
+		}
+		if app.Status != store.StatusDismissed && a.workspace.SupportsApplicationEvents() {
+			events.Actions = append(events.Actions, a.todayEvents(app, href, now)...)
+		}
+	}
+	slices.SortStableFunc(events.Actions, func(a, b todayAction) int { return cmp.Compare(a.At, b.At) })
+	for _, section := range []*todaySection{&leads, &recent} {
+		slices.Reverse(section.Actions)
+		slices.SortStableFunc(section.Actions, func(a, b todayAction) int { return cmp.Compare(b.At, a.At) })
+	}
+	result := todayDashboard{Sections: []todaySection{events, ready, leads, recent}}
+	q.Screen = core.Pipeline
+	for _, view := range pipelineList.views {
+		switch view.view {
+		case core.ViewIncludingInactive, core.ViewFollowUps:
+			continue
+		}
+		q.View = view.view
+		count := index.Count(q) - index.Unreadable(q)
+		result.Counts = append(result.Counts, link{
+			Label: view.label + " · " + strconv.Itoa(count),
+			Href:  a.address(pipelineScreen, listState{view: view.value, text: q.Search, track: track}),
+		})
+	}
+	return result
+}
+
+func withinTodayWeek(day, now time.Time) bool {
+	today := store.Today(now)
+	return !day.After(today) && !day.Before(today.AddDate(0, 0, -core.TodayThrough))
+}
+
+func (a *app) todayEvents(app store.Application, href string, now time.Time) []todayAction {
+	events, _ := a.workspace.ApplicationEvents(a.id(app.Folder))
+	var actions []todayAction
+	for _, event := range events {
+		if strings.TrimSpace(event.Outcome) != "" {
+			continue
+		}
+		appendDate := func(at, detail string) {
+			_, days, ok := schedule.DaysFrom(at, now)
+			if !ok || days < 0 || days > core.TodayThrough {
+				return
+			}
+			step := store.NextStep{At: at}
+			if days == 0 && step.Time() != "" && step.Time() < now.Format("15:04") && detail != "Deadline" {
+				return
+			}
+			actions = append(actions, todayAction{
+				Title: event.Title, Href: href + "&tab=interviews",
+				Detail: app.CompanyLabel() + " · " + detail, At: at,
+			})
+		}
+		appendDate(event.At, "Scheduled")
+		if event.Deadline != event.At {
+			appendDate(event.Deadline, "Deadline")
+		}
+	}
+	return actions
+}
