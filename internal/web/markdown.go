@@ -26,15 +26,19 @@ const (
 
 // markdown is goldmark without its two raw HTML parsers, so a tag is read as the text it
 // is and escaped like any other.
-var markdown = goldmark.New(
-	goldmark.WithParser(parser.NewParser(
-		parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
-		parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
-		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
-		parser.WithASTTransformers(util.Prioritized(safeLinks{}, afterBuiltins)),
-	)),
-	goldmark.WithExtensions(extension.GFM),
-)
+var markdown = newMarkdown(1)
+
+func newMarkdown(headingOffset int) goldmark.Markdown {
+	return goldmark.New(
+		goldmark.WithParser(parser.NewParser(
+			parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
+			parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
+			parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
+			parser.WithASTTransformers(util.Prioritized(safeLinks{headingOffset}, afterBuiltins)),
+		)),
+		goldmark.WithExtensions(extension.GFM),
+	)
+}
 
 func without(all []util.PrioritizedValue, unwanted any) []util.PrioritizedValue {
 	var kept []util.PrioritizedValue
@@ -63,9 +67,9 @@ func linkable(destination []byte) bool {
 // safeLinks rewrites a parsed document: an unwanted link keeps only its words, an image
 // becomes its description, a link opens apart from this page, and headings go one level
 // down, under the record's own.
-type safeLinks struct{}
+type safeLinks struct{ headingOffset int }
 
-func (safeLinks) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
+func (s safeLinks) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
 	var unwrap, drop []ast.Node
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -73,7 +77,7 @@ func (safeLinks) Transform(doc *ast.Document, reader text.Reader, _ parser.Conte
 		}
 		switch n := n.(type) {
 		case *ast.Heading:
-			n.Level = min(n.Level+1, lowestHeading)
+			n.Level = min(n.Level+s.headingOffset, lowestHeading)
 		case *ast.Image:
 			unwrap = append(unwrap, n)
 		case *ast.Link:
