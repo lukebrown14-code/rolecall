@@ -13,6 +13,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
+const resumeSourcesDir = "resume-sources"
+
 const onboardingSchema = `
 CREATE TABLE resume_sources (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE
@@ -116,7 +118,7 @@ func (s *Store) ResumeSource(id int64) (string, []byte, error) {
 	if err := s.settingsDB.QueryRow("SELECT name,path FROM resume_sources WHERE id=?", id).Scan(&name, &path); err != nil {
 		return "", nil, err
 	}
-	root, err := os.OpenRoot(filepath.Join(s.root, "resume-sources"))
+	root, err := os.OpenRoot(filepath.Join(s.root, resumeSourcesDir))
 	if err != nil {
 		return "", nil, err
 	}
@@ -248,7 +250,7 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 	if len(draft) > 1<<17 || strings.ContainsRune(draft, 0) {
 		return 0, "", errInvalidFact
 	}
-	dir := filepath.Join(s.root, "resume-sources")
+	dir := filepath.Join(s.root, resumeSourcesDir)
 	if err := os.Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, os.ErrExist) {
 		return 0, "", err
 	}
