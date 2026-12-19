@@ -64,7 +64,7 @@ func (s *Store) upgradeWorkspace() error {
 	if err := s.upgradeApplicationTables(); err != nil {
 		return err
 	}
-	if _, err := s.settingsDB.Exec(trackDiscoverySchema + trackPositioningSchema); err != nil {
+	if _, err := s.settingsDB.Exec(trackSettingsSchema); err != nil {
 		return err
 	}
 	if err := s.ensureOnboarding(); err != nil {

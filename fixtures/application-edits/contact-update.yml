@@ -1,0 +1,6 @@
+pay_min: 110.25
+contacts:
+  - {name: Sam, role: Recruiter}
+  - {name: Kim, email: kim@example.test}
+next_step: {at: 2026-12-03, what: Chat}
+jd_completeness: full

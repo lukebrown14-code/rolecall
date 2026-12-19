@@ -141,6 +141,8 @@ func (a *app) routes() http.Handler {
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
 	r.get(portableExportPath, a.portableExport)
+	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
+	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
 	r.post("/settings/search/places", a.savePlaces(settingsT))
 	r.get("/settings/search/remote", a.remoteHandler(settingsT))

@@ -64,7 +64,8 @@ rolecall --dir "/absolute/path/to/your/Workspace"
 Each launch uses [Codex exec](https://developers.openai.com/codex/noninteractive/)
 with an ephemeral session, read-only sandbox and shell tool disabled. The adapter
 supplies the `rolecall` MCP server for this run, limited to Application reads and
-either `set_fit` or `write_document`. MCP writes can replace existing drafts.
+the tools for the selected task. Interview handoffs append private event preparation.
+Document handoffs can replace existing drafts.
 Codex still uses your account, model and other configured integrations. Review
 those settings first. Profile and Application content can reach your provider
 and incur charges. The adapter never requests employer submission.
@@ -249,6 +250,24 @@ When an option did override a refusal, the new `meta.yml` also gets `filter_over
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
 
+#### Search preferences
+
+Available in a migrated Workspace. Omit `track` to read or edit global defaults.
+Each Track inherits categories it has never edited or has reset.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `get_search_preferences` | `track?` | Effective preferences, origin by category, available Source names and revision |
+| `save_search_preferences` | `track?`, `revision`, `confirmed`, `values?`, `reset?` | Saves selected categories and resets the listed Track categories to inheritance. Requires an explicit Owner request and `confirmed: true` |
+| `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
+
+`values` supports `salary` (text including currency and pay period), `location` (`places` and
+`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
+Supply the full replacement for each category you change. An omitted category keeps its
+previous value. An empty Sources list selects no Sources. The global location also updates
+the Workspace Search area. Global Sources start with the enabled registry entries.
+
 ### Import
 
 `import_applications` takes `rows` (1 to 100), each with `title`, `company`, a configured
@@ -285,6 +304,15 @@ To edit or reschedule, include the `event_id`, its current `revision` and the
 complete event details. A stale revision returns `refused`. A successful edit adds
 a revision, and the tool returns the saved details. Application Status is managed
 through the existing move tools.
+
+Use `list_interview_preparation` with `id` and `event_id` to read the event's private
+preparation versions, newest first. Use `save_interview_preparation` with the same
+IDs, the current `event_revision` and `preparation` to append a version for an
+upcoming interview or assessment. `preparation.practice` contains a `question`
+and either a sourced `example` with an `evidence` reference or a `gap`. Items
+can include private `rationale`. `questions_for_employer` is optional. Preparation
+has its own history, stays attached after rescheduling and is separate from
+Profile evidence and Documents.
 
 ### Rank
 

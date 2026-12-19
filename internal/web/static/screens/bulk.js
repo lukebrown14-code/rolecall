@@ -39,7 +39,7 @@
     if (!form) {
       return "";
     }
-    return ["q", "view", "track", "sort"].map(function (name) {
+    return ["q", "view", "track", "sort", "fit", "interest", "salary", "arrangement", "deadline", "source"].map(function (name) {
       var field = form.querySelector('[name="' + name + '"]');
       return field ? field.value : "";
     }).join("\u0000");
