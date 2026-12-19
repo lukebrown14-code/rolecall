@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -28,4 +29,38 @@ func TestBrowserSubmissionReviewInDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	says(t, desktop.get(page), "Check the submission with your Harness")
+}
+
+func TestConcurrentApprovalAfterUpgrade(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	put(t, filepath.Join(folder, "out/Resume.pdf"), "%PDF-1.7\nresume\n%%EOF")
+	put(t, filepath.Join(folder, "out/Cover Letter.pdf"), "%PDF-1.7\nletter\n%%EOF")
+	downgradeWorkspace(t, root)
+	first, second := openProduction(t, root), openProduction(t, root)
+	packet, err := first.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approve := store.SubmissionRequest{Action: "approve", Approved: true, Attempt: packet.Attempt}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, ws := range []*store.Store{first, second} {
+		go func() {
+			<-start
+			result, err := ws.BrowserSubmission(folder, approve)
+			if err == nil && result.State != "submit_once" {
+				t.Errorf("unexpected approval %q", result.State)
+			}
+			results <- err
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if !((a == nil && errors.Is(b, store.ErrSubmission)) || (b == nil && errors.Is(a, store.ErrSubmission))) {
+		t.Fatalf("expected one approval and one refusal, got %v and %v", a, b)
+	}
+	if _, err := openProduction(t, root).BrowserSubmission(folder, approve); !errors.Is(err, store.ErrSubmission) {
+		t.Fatalf("replayed approval after reopen: %v", err)
+	}
 }

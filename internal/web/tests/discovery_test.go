@@ -98,3 +98,32 @@ func TestDiscovery(t *testing.T) {
 		says(t, discover(), "duplicate")
 	})
 }
+
+func TestConcurrentDiscovery(t *testing.T) {
+	root := restartWorkspace(t)
+	args := map[string]any{
+		"ad":         map[string]any{"track": "SWE", "company": "Example Foundry", "title": "Tool Builder", "url": "https://example.test/foundry", "jd_markdown": "Maintain the foundry tools", "jd_completeness": "full"},
+		"assessment": map[string]any{"fit_level": "Medium", "fit_evidence": "Maintained Go tools"},
+	}
+	type outcome struct{ Decision, ID string }
+	var results [2]outcome
+	t.Run("simultaneous requests", func(t *testing.T) {
+		for i := range results {
+			t.Run("discover", func(t *testing.T) {
+				client := preferenceClient(t, root)
+				t.Parallel()
+				if err := json.Unmarshal([]byte(client("discover_lead", args, false)), &results[i]); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	})
+	a, b := results[0], results[1]
+	if a.Decision == "duplicate" {
+		a, b = b, a
+	}
+	if a.Decision != "saved" || b.Decision != "duplicate" || a.ID == "" || a.ID != b.ID {
+		t.Fatalf("expected one Lead, got %+v and %+v", a, b)
+	}
+	says(t, preferenceClient(t, root)("discover_lead", args, false), "duplicate", a.ID)
+}

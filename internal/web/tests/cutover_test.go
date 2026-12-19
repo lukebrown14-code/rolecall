@@ -304,7 +304,7 @@ func downgradeWorkspace(t *testing.T, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec("DROP TABLE interview_preparation; DROP TABLE search_preferences")
+	_, err = db.Exec("DROP TABLE interview_preparation; DROP TABLE search_preferences; DROP TABLE skipped_ads; DROP TABLE discovery_thresholds; DROP TABLE browser_submissions")
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
