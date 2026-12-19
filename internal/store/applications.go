@@ -440,7 +440,7 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 		}
 		i := slices.Index(applicationColumns, key)
 		if i < 0 {
-			return nil, fmt.Errorf("unsupported Application field %q", key)
+			return nil, errors.New("unsupported Application field")
 		}
 		v, err := scalar(raw)
 		if err != nil {
@@ -479,7 +479,7 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 	}
 	res, err := tx.Exec("INSERT INTO applications("+strings.Join(applicationColumns, ",")+",next_at,next_what,track_id,folder) VALUES("+strings.Repeat("?,", len(args)-1)+"(SELECT id FROM tracks WHERE name=?),?)", append(args, s.relativePath(folder))...)
 	if err != nil {
-		return fmt.Errorf("import Track %q: %w", a.Track, err)
+		return fmt.Errorf("import Track: %w", err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
@@ -603,7 +603,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 	}
 	for k := range fields {
 		if !slices.Contains(allowed, k) {
-			return fmt.Errorf("unsupported field %q", k)
+			return errors.New("unsupported nested field")
 		}
 	}
 	return nil

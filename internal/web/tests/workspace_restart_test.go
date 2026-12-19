@@ -391,6 +391,8 @@ func TestApplicationsIncomplete(t *testing.T) {
 			writeFile(t, filepath.Join(dir, "meta.yml"), meta)
 			if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "broken") {
 				t.Fatalf("import: %v", err)
+			} else if strings.Contains(err.Error(), "custom") || strings.Contains(err.Error(), "nickname") || strings.Contains(err.Error(), "Other") {
+				t.Fatal("migration exposed a private field or Track")
 			}
 			if _, closeDB, err := store.OpenApplications(root); err == nil {
 				closeDB()
