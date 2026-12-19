@@ -105,9 +105,11 @@ func (a *Attached) Version() string {
 // Upload is a file that can be attached: one under a name the Workspace keeps, of a type
 // in AttachedTypes, neither empty nor too large. ReadUpload makes one.
 type Upload struct {
-	name string
-	data []byte
-	at   time.Time // when it was attached before, or zero for a new one
+	restoredFrom int64
+	source       []byte
+	name         string
+	data         []byte
+	at           time.Time // when it was attached before, or zero for a new one
 }
 
 // Size is how many bytes the file has.
@@ -280,6 +282,10 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if before, err = readBack(dir, newest(held)); err != nil {
 		return nil, nil, err
 	}
+	history, version, err := s.stageAttachment(slot, before, &u)
+	if err != nil {
+		return nil, nil, err
+	}
 	var written os.FileInfo
 	err = atomicWriteIf(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
 		// Where the disk has no locks another process may have written meanwhile.
@@ -311,6 +317,11 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if i < 0 {
 		return nil, nil, ErrAttachedChanged // another process replaced it just now
 	}
+	if history != nil {
+		if err := history.finish(version, true); err != nil {
+			return nil, nil, err
+		}
+	}
 	return before, files[i], nil
 }
 
@@ -333,6 +344,9 @@ func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error
 		return nil, os.ErrNotExist
 	}
 	if before, err = readBack(dir, held[0]); err != nil {
+		return nil, err
+	}
+	if _, _, err = s.stageAttachment(slot, before, nil); err != nil {
 		return nil, err
 	}
 	if err := s.clear(dir, held); err != nil {

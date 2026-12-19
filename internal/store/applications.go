@@ -224,7 +224,7 @@ func (s *Store) upgradeApplicationTables() error {
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='browser_submissions')
  AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='status_history' AND sql LIKE '%Shortlisted%')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')
+ AND EXISTS (SELECT 1 FROM pragma_table_info('document_versions') WHERE name='attachment_name')
  AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
 	if err != nil || ready {
 		return err

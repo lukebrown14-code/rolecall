@@ -291,3 +291,78 @@ func TestManagedUpgrade(t *testing.T) {
 		}
 	}
 }
+
+func attachApplicationPDF(t *testing.T, s *store.Store, slot store.Slot, name, content string) *store.Attached {
+	t.Helper()
+	old, err := s.Attached(slot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload, err := store.ReadUpload(name, strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, current, err := s.Attach(slot, upload, old.Version())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return current
+}
+
+func TestAttachedPDFHistory(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot, err := store.ApplicationSlot(folder, store.AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first = "%PDF-1.7\nfirst\n%%EOF"
+	const second = "%PDF-1.7\nsecond\n%%EOF"
+	attachApplicationPDF(t, s, slot, "Original.PDF", first)
+	if err = s.RecordSent(folder); err != nil {
+		t.Fatal(err)
+	}
+	current := attachApplicationPDF(t, s, slot, "Another.pdf", second)
+	if _, err = s.RemoveAttached(slot, current.Version()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openProduction(t, root)
+	const name = "attached/resume.pdf"
+	m := signedInMover(t, startWithStore(t, s), root)
+	all := m.get("/files/all?app=SWE%2Ffern")
+	history := m.get(strings.TrimPrefix(address(t, all, "hx-get", "history?app=SWE%2Ffern&name=attached%2Fresume.pdf"), m.base))
+	says(t, history, "Restore", "Download")
+	if err = s.WriteDocument(folder, name, []byte("invalid")); err == nil {
+		t.Fatal("wrote to virtual attachment path")
+	}
+	versions, err := s.DocumentHistory(folder, name)
+	if err != nil || len(versions) != 2 || versions[0].Current {
+		t.Fatal(versions, err)
+	}
+	if err = s.RestoreDocument(folder, name, versions[0].ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if restartFile(t, folder, "attached/resume/Another.pdf") != second || restartFile(t, folder, "sent/attached/resume/Original.PDF") != first {
+		t.Fatal("incorrect restored or sent bytes")
+	}
+	versions, err = s.DocumentHistory(folder, name)
+	if err != nil || len(versions) != 3 || !versions[0].Current {
+		t.Fatal(versions, err)
+	}
+	if err = s.RestoreDocument(folder, name, versions[2].ID, 0); err == nil {
+		t.Fatal("stale restore replaced current PDF")
+	}
+	if err = s.RestoreDocument(folder, name, versions[2].ID, versions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if restartFile(t, folder, "attached/resume/Original.PDF") != first {
+		t.Fatal("wrong original")
+	}
+}

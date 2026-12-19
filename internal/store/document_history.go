@@ -19,7 +19,7 @@ CREATE TABLE document_versions (
  application_id INTEGER NOT NULL REFERENCES applications(id),
  name TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32),
  actor TEXT NOT NULL, reason TEXT NOT NULL, recorded TEXT NOT NULL,
- source BLOB, pending INTEGER NOT NULL CHECK(pending IN (0,1))
+ attachment_name TEXT, source BLOB, pending INTEGER NOT NULL CHECK(pending IN (0,1))
 ) STRICT;
 CREATE INDEX document_history ON document_versions(application_id,name,id);`
 
@@ -39,15 +39,15 @@ func managedName(name string) bool {
 	case jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", "answers.md":
 		return true
 	}
-	return path.Dir(name) == outDir && path.Clean(name) == name && !strings.Contains(name, "\\") && path.Ext(name) == pdfExt
+	return attachmentDocument(name) != "" || path.Dir(name) == outDir && path.Clean(name) == name && !strings.Contains(name, "\\") && path.Ext(name) == pdfExt
 }
 
 type managedDocument struct {
-	s              *Store
-	appID          int64
-	name, file     string
-	before, source []byte
-	latest         int64
+	s                          *Store
+	appID                      int64
+	name, file, attachmentName string
+	before, source             []byte
+	latest                     int64
 }
 
 func sumDocument(data []byte) []byte {
@@ -74,17 +74,35 @@ func (s *Store) document(folder, name string) (*managedDocument, error) {
 func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocument, error) {
 	var err error
 	d := &managedDocument{s: s, appID: appID, name: name, file: filepath.Join(folder, name)}
-	if err = s.unlinked(d.file); err != nil {
-		return nil, err
-	}
-	if d.before, err = readIfPresent(d.file); err != nil {
-		return nil, err
+	if doc := attachmentDocument(name); doc != "" {
+		a, dir, err := attachedTo(folder, doc)
+		if err != nil {
+			return nil, err
+		}
+		if a != nil && strings.EqualFold(filepath.Ext(a.Name), pdfExt) {
+			u, err := readBack(dir, a)
+			if err != nil {
+				return nil, err
+			}
+			d.before, d.attachmentName = u.data, u.name
+			if err = d.setAttachmentSource(folder, doc); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		if err = s.unlinked(d.file); err != nil {
+			return nil, err
+		}
+		if d.before, err = readIfPresent(d.file); err != nil {
+			return nil, err
+		}
 	}
 	digest := sumDocument(d.before)
 	for {
 		var last []byte
+		var filename string
 		var pending bool
-		err = s.applications.QueryRow("SELECT id,digest,pending FROM document_versions WHERE application_id=? AND name=? ORDER BY id DESC LIMIT 1", appID, name).Scan(&d.latest, &last, &pending)
+		err = s.applications.QueryRow("SELECT id,digest,pending,coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? ORDER BY id DESC LIMIT 1", appID, name).Scan(&d.latest, &last, &pending, &filename)
 		if errors.Is(err, sql.ErrNoRows) {
 			d.latest = 0
 			err = nil
@@ -93,7 +111,7 @@ func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocum
 		if err != nil {
 			return nil, err
 		}
-		same := bytes.Equal(last, digest)
+		same := bytes.Equal(last, digest) && filename == d.attachmentName
 		if pending {
 			if err = d.finish(d.latest, same); err != nil {
 				return nil, err
@@ -148,7 +166,7 @@ func (d *managedDocument) record(db interface {
 	if err != nil {
 		return 0, err
 	}
-	res, err := db.Exec("INSERT INTO document_versions(application_id,name,digest,actor,reason,recorded,pending,source) VALUES(?,?,?,?,?,?,?,?)", d.appID, d.name, digest[:], actor, reason, time.Now().UTC().Format(time.RFC3339Nano), pending, d.source)
+	res, err := db.Exec("INSERT INTO document_versions(application_id,name,digest,actor,reason,recorded,pending,source,attachment_name) VALUES(?,?,?,?,?,?,?,?,?)", d.appID, d.name, digest[:], actor, reason, time.Now().UTC().Format(time.RFC3339Nano), pending, d.source, d.attachmentName)
 	if err != nil {
 		return 0, err
 	}
@@ -203,7 +221,7 @@ func (s *Store) DocumentHistory(folder, name string) ([]DocumentVersion, error) 
 
 func (d *managedDocument) read(id int64) ([]byte, error) {
 	var digest []byte
-	err := d.s.applications.QueryRow("SELECT digest,source FROM document_versions WHERE application_id=? AND name=? AND id=? AND pending=0", d.appID, d.name, id).Scan(&digest, &d.source)
+	err := d.s.applications.QueryRow("SELECT digest,source,coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? AND id=? AND pending=0", d.appID, d.name, id).Scan(&digest, &d.source, &d.attachmentName)
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +264,27 @@ func (s *Store) RestoreDocument(folder, name string, id, expected int64) error {
 		}
 		data, err := d.read(id)
 		if err != nil {
+			return err
+		}
+		if doc := attachmentDocument(name); doc != "" {
+			slot, err := ApplicationSlot(folder, doc)
+			if err != nil {
+				return err
+			}
+			current, err := s.Attached(slot)
+			if err != nil {
+				return err
+			}
+			if current != nil && d.before == nil {
+				return ErrAttachedChanged
+			}
+			u, err := ReadUpload(d.attachmentName, bytes.NewReader(data))
+			if err != nil {
+				return err
+			}
+			u.restoredFrom = id
+			u.source = d.source
+			_, _, err = s.attach(slot, u, current.Version())
 			return err
 		}
 		if path.Dir(name) == outDir {
@@ -353,7 +392,7 @@ func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {
 			}
 		}
 	}
-	return nil
+	return s.importAttachments(tx, folder, id)
 }
 
 func (s *Store) recoverDocuments() error {
@@ -463,10 +502,20 @@ func (s *Store) VersionedFiles(folder string) ([]string, error) {
 
 func (s *Store) upgradeDocuments(tx *sql.Tx) error {
 	var exists bool
-	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')").Scan(&exists); err != nil || exists {
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='document_versions')").Scan(&exists); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(documentSchema); err != nil {
+	importFiles := s.importDocuments
+	if exists {
+		var upgraded bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('document_versions') WHERE name='attachment_name')").Scan(&upgraded); err != nil || upgraded {
+			return err
+		}
+		if _, err := tx.Exec("ALTER TABLE document_versions ADD COLUMN attachment_name TEXT"); err != nil {
+			return err
+		}
+		importFiles = s.importAttachments
+	} else if _, err := tx.Exec(documentSchema); err != nil {
 		return err
 	}
 	rows, err := tx.Query("SELECT id,folder FROM applications")
@@ -483,7 +532,7 @@ func (s *Store) upgradeDocuments(tx *sql.Tx) error {
 		if invalidApplicationPath(folder) {
 			return fmt.Errorf("invalid Application path %q", folder)
 		}
-		if err := s.importDocuments(tx, filepath.Join(s.root, folder), id); err != nil {
+		if err := importFiles(tx, filepath.Join(s.root, folder), id); err != nil {
 			return err
 		}
 	}

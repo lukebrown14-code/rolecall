@@ -26,6 +26,9 @@ func (s *Store) ReadDocument(folder, name string) ([]byte, error) {
 
 // WriteDocument replaces one file of an Application folder.
 func (s *Store) WriteDocument(folder, name string, data []byte) error {
+	if attachmentDocument(name) != "" {
+		return ErrNoSlot
+	}
 	return s.exclusively(func(s *Store) error {
 		if err := s.applicationRecord(folder); err != nil {
 			return err
