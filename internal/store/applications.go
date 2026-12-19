@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -305,72 +306,203 @@ func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
 	defer func() { _ = tx.Rollback() }()
 	row, err := s.loadApplication(tx, folder)
 	if err == nil {
-		row.app.Revision = fmt.Sprintf("%d.%d.%d", row.id, row.revision, row.trackRevision)
+		row.app.Revision = row.revisionText()
 	}
 	return row, err
 }
 
+func (r applicationRecordRow) revisionText() string {
+	return fmt.Sprintf("%d.%d.%d", r.id, r.revision, r.trackRevision)
+}
+
+// applicationSelect reads a record's columns with its Track, assessment and submission
+// state. Each joined table holds at most one row per Application.
+var applicationSelect = "SELECT a.id,a.folder,a.revision,t.revision,t.name,next_at,next_what," + strings.Join(applicationColumns, ",") + `,
+	COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
+	COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
+	COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,''),COALESCE(bs.state,'')
+	FROM applications a JOIN tracks t ON t.id=a.track_id
+	LEFT JOIN browser_submissions bs ON bs.application_id=a.id
+	LEFT JOIN application_assessments aa ON aa.application_id=a.id`
+
+// applicationColumnsRow is one record as SQLite holds it, before it is checked.
+type applicationColumnsRow struct {
+	id, revision, trackRevision int64
+	folder, track               string
+	at, what                    sql.NullString
+	values                      []any // in applicationColumns order; nil for NULL
+	assessment                  RoleAssessment
+	ownerInterest               Rating
+	submission                  string
+	contacts                    []Contact
+	history                     []StatusEntry
+	// broken is why status_history does not form a log, or nil.
+	broken error
+}
+
+func scanApplicationColumns(rows interface{ Scan(...any) error }) (applicationColumnsRow, error) {
+	r := applicationColumnsRow{values: make([]any, len(applicationColumns))}
+	dst := []any{&r.id, &r.folder, &r.revision, &r.trackRevision, &r.track, &r.at, &r.what}
+	for i := range r.values {
+		dst = append(dst, &r.values[i])
+	}
+	dst = append(dst, &r.assessment.Fit, &r.assessment.FitEvidence, &r.assessment.TransferableSkills,
+		&r.assessment.Gaps, &r.assessment.Uncertainty, &r.assessment.PredictedInterest, &r.assessment.InterestReasoning,
+		&r.ownerInterest, &r.submission)
+	return r, rows.Scan(dst...)
+}
+
+// addHistory appends one status_history row, which must continue the log.
+func (r *applicationColumnsRow) addHistory(seq int, e StatusEntry) {
+	if r.broken != nil {
+		return
+	}
+	if seq != len(r.history)+1 {
+		r.broken = fmt.Errorf("incomplete %w", errBrokenHistory)
+		return
+	}
+	r.history = append(r.history, e)
+}
+
+// columnText is a column as its meta.yml scalar reads.
+func columnText(key string, v any) string {
+	if applicationFlag(key) {
+		return strconv.FormatBool(v == int64(1))
+	}
+	if f, ok := v.(float64); ok {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return projectedText(fmt.Sprint(v))
+}
+
+// projectedText is s as it reads back from the quoted scalar quoteScalar writes: each
+// byte that is not UTF-8 becomes U+FFFD.
+func projectedText(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var out strings.Builder
+	for _, r := range s {
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
+// lines is the record as schema 1 meta.yml text. The line-based edits and the Owner's raw
+// edit view work on it; reads use application.
+func (r *applicationColumnsRow) lines() []string {
+	lines := []string{"schema: 1", "track: " + quoteScalar(r.track)}
+	for i, v := range r.values {
+		if v != nil {
+			lines = append(lines, applicationColumns[i]+": "+quoteScalar(columnText(applicationColumns[i], v)))
+		}
+	}
+	if r.at.Valid {
+		lines = append(lines, "next_step: "+flowEntry("at", r.at.String, "what", r.what.String))
+	}
+	for i, c := range r.contacts {
+		if i == 0 {
+			lines = append(lines, "contacts:")
+		}
+		lines = append(lines, "  - "+flowEntry("name", c.Name, "role", c.Role, "email", c.Email, "url", c.URL))
+	}
+	lines = append(lines, "status_log:")
+	for _, e := range r.history {
+		line := "  - {status: " + e.Status + ", at: " + e.At
+		if e.Approx {
+			line += ", approx: true"
+		}
+		lines = append(lines, line+"}")
+	}
+	return lines
+}
+
+// application checks the row by the rules meta.yml text is read by and maps it straight to
+// an Application. A row those rules refuse is Malformed with the reason its text
+// projection gives, naming the folder since the Owner cannot open the text.
+func (r *applicationColumnsRow) application(folder string) Application {
+	if r.broken != nil || len(r.history) == 0 {
+		err := r.broken
+		if err == nil {
+			err = fmt.Errorf("missing %w", errBrokenHistory)
+		}
+		// A history the record cannot be read from is one bad record, not a store failure.
+		return Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: err}}
+	}
+	a, ok := r.typed(folder)
+	if !ok {
+		// Only the text reader names the first failing check exactly as an import did.
+		a = readApplication(folder, []byte(strings.Join(r.lines(), "\n")+"\n"))
+		if parse, ok := errors.AsType[*ParseError](a.Malformed); ok {
+			parse.Path, parse.Line = folder, 0
+		}
+	}
+	a.SubmissionState = r.submission
+	a.Assessment, a.OwnerInterest = r.assessment, r.ownerInterest
+	return a
+}
+
+// typed maps a row that passes every meta.yml check; false sends it to the text reader for
+// its reason.
+func (r *applicationColumnsRow) typed(folder string) (Application, bool) {
+	a := Application{Folder: folder, Schema: 1, Status: StatusLead}
+	if a.readField(keyTrack, projectedText(r.track)) != nil {
+		return a, false
+	}
+	requirement := false
+	for i, v := range r.values {
+		if v == nil {
+			if key := applicationColumns[i]; key == keyTitle || key == keyCompany {
+				return a, false // missing
+			}
+			continue
+		}
+		key := applicationColumns[i]
+		if a.readField(key, columnText(key, v)) != nil {
+			return a, false
+		}
+		requirement = requirement || key == KeyCoverLetterRequirement
+	}
+	if requirement {
+		a.ResumeOnly = a.CoverLetterRequirement == LetterOmitted
+	}
+	if r.at.Valid {
+		if !ValidNextStepAt(r.at.String) {
+			return a, false
+		}
+		a.NextStep = &NextStep{At: r.at.String, What: DisplayText(projectedText(r.what.String))}
+	}
+	for _, c := range r.contacts {
+		c = Contact{Name: DisplayText(projectedText(c.Name)), Role: DisplayText(projectedText(c.Role)),
+			Email: DisplayText(projectedText(c.Email)), URL: DisplayText(projectedText(c.URL))}
+		if c.empty() {
+			return a, false
+		}
+		a.Contacts = append(a.Contacts, c)
+	}
+	for _, e := range r.history {
+		if !validStatus(e.Status) || !validTimestamp(e.At) {
+			return a, false
+		}
+		a.appendHistory(e)
+	}
+	return a, true
+}
+
 func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow, error) {
 	var r applicationRecordRow
-	var track string
-	var at, what sql.NullString
-	values := make([]any, len(applicationColumns))
-	dst := []any{&r.id, &r.revision, &r.trackRevision, &track, &at, &what}
-	for i := range values {
-		dst = append(dst, &values[i])
-	}
-	var assessment RoleAssessment
-	var ownerInterest Rating
-	var submission string
-	dst = append(dst, &assessment.Fit, &assessment.FitEvidence, &assessment.TransferableSkills,
-		&assessment.Gaps, &assessment.Uncertainty, &assessment.PredictedInterest, &assessment.InterestReasoning, &ownerInterest, &submission)
-	err := tx.QueryRow("SELECT a.id,a.revision,t.revision,t.name,next_at,next_what,"+strings.Join(applicationColumns, ",")+`,
-		COALESCE(aa.fit_level,''),COALESCE(aa.fit_evidence,''),COALESCE(aa.transferable_skills,''),
-		COALESCE(aa.gaps,''),COALESCE(aa.uncertainty,''),COALESCE(aa.predicted_interest,''),
-		COALESCE(aa.interest_reasoning,''),COALESCE(aa.owner_interest,''),COALESCE(bs.state,'')
-		FROM applications a JOIN tracks t ON t.id=a.track_id
-		LEFT JOIN browser_submissions bs ON bs.application_id=a.id
- LEFT JOIN application_assessments aa ON aa.application_id=a.id WHERE a.folder=?`, s.relativePath(folder)).Scan(dst...)
+	row, err := scanApplicationColumns(tx.QueryRow(applicationSelect+" WHERE a.folder=?", s.relativePath(folder)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, os.ErrNotExist
 	}
 	if err != nil {
 		return r, err
 	}
-	r.lines = []string{"schema: 1", "track: " + quoteScalar(track)}
-	for i, v := range values {
-		if v == nil {
-			continue
-		}
-		key := applicationColumns[i]
-		value := fmt.Sprint(v)
-		if f, ok := v.(float64); ok {
-			value = strconv.FormatFloat(f, 'f', -1, 64)
-		}
-		if applicationFlag(key) {
-			value = strconv.FormatBool(v == int64(1))
-		}
-		r.lines = append(r.lines, key+": "+quoteScalar(value))
-	}
-	if at.Valid {
-		r.lines = append(r.lines, "next_step: "+flowEntry("at", at.String, "what", what.String))
-	}
-	if err = r.loadChildren(tx); errors.Is(err, errBrokenHistory) {
-		// A history the record cannot be read from is one bad record, not a store failure.
-		r.app = Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: err}}
-		return r, r.app.Malformed
-	}
-	if err != nil {
+	r.id, r.revision, r.trackRevision = row.id, row.revision, row.trackRevision
+	if err = row.loadChildren(tx); err != nil {
 		return r, err
 	}
-	r.app = readApplication(folder, r.metadata())
-	if parse, ok := errors.AsType[*ParseError](r.app.Malformed); ok {
-		// The record is a row, not a file: name its folder, since the line is of text
-		// built for reading and the Owner cannot open it.
-		parse.Path, parse.Line = folder, 0
-	}
-	r.app.SubmissionState = submission
-	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
+	r.app, r.lines = row.application(folder), row.lines()
 	return r, r.app.Malformed
 }
 
@@ -379,57 +511,50 @@ func (r applicationRecordRow) metadata() []byte { return []byte(strings.Join(r.l
 // errBrokenHistory marks a record whose status_history rows do not form a log.
 var errBrokenHistory = errors.New("Status history")
 
-func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
-	rows, err := tx.Query("SELECT name,role,email,url FROM application_contacts WHERE application_id=? ORDER BY position", r.id)
+const contactsSelect = "SELECT application_id,name,role,email,url FROM application_contacts"
+const historySelect = "SELECT application_id,seq,status,at,approx FROM status_history"
+
+func (r *applicationColumnsRow) loadChildren(tx *sql.Tx) error {
+	return loadChildren(tx, " WHERE application_id=?", []any{r.id}, func(int64) *applicationColumnsRow { return r })
+}
+
+// loadChildren reads the contacts and Status history of the rows find returns, in order.
+func loadChildren(tx *sql.Tx, where string, args []any, find func(int64) *applicationColumnsRow) error {
+	rows, err := tx.Query(contactsSelect+where+" ORDER BY application_id,position", args...)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
-	first := true
 	for rows.Next() {
+		var id int64
 		var c Contact
-		if err = rows.Scan(&c.Name, &c.Role, &c.Email, &c.URL); err != nil {
+		if err = rows.Scan(&id, &c.Name, &c.Role, &c.Email, &c.URL); err != nil {
 			return err
 		}
-		if first {
-			r.lines = append(r.lines, "contacts:")
-			first = false
+		if r := find(id); r != nil {
+			r.contacts = append(r.contacts, c)
 		}
-		r.lines = append(r.lines, "  - "+flowEntry("name", c.Name, "role", c.Role, "email", c.Email, "url", c.URL))
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	history, err := tx.Query("SELECT seq,status,at,approx FROM status_history WHERE application_id=? ORDER BY seq", r.id)
+	history, err := tx.Query(historySelect+where+" ORDER BY application_id,seq", args...)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = history.Close() }()
-	r.lines = append(r.lines, "status_log:")
-	count := 0
 	for history.Next() {
+		var id int64
 		var seq int
 		var e StatusEntry
-		if err = history.Scan(&seq, &e.Status, &e.At, &e.Approx); err != nil {
+		if err = history.Scan(&id, &seq, &e.Status, &e.At, &e.Approx); err != nil {
 			return err
 		}
-		count++
-		if seq != count {
-			return fmt.Errorf("incomplete %w", errBrokenHistory)
+		if r := find(id); r != nil {
+			r.addHistory(seq, e)
 		}
-		line := "  - {status: " + e.Status + ", at: " + e.At
-		if e.Approx {
-			line += ", approx: true"
-		}
-		r.lines = append(r.lines, line+"}")
 	}
-	if err = history.Err(); err != nil {
-		return err
-	}
-	if count == 0 {
-		return fmt.Errorf("missing %w", errBrokenHistory)
-	}
-	return nil
+	return history.Err()
 }
 
 func applicationFlag(key string) bool {

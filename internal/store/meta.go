@@ -162,110 +162,12 @@ func readApplication(dir string, b []byte) Application {
 		if err != nil {
 			return fail(n+1, err)
 		}
-		if handled, err := a.readAdFact(k, v); handled {
-			if err != nil {
-				return fail(n+1, err)
-			}
-			continue
-		}
-		if handled, err := a.readSalary(k, v); handled {
-			if err != nil {
-				return fail(n+1, err)
-			}
-			continue
-		}
-		switch k {
-		case "schema":
-			version, ok := wholeNumber(v)
-			if ok && version > 1 {
-				return fail(n+1, fmt.Errorf("schema %d is newer than this version; upgrade rolecall", version))
-			}
-			if !ok || version != 1 {
-				return fail(n+1, fmt.Errorf("unsupported schema"))
-			}
-		// The strings the UI draws are cleaned once here, so no escape a scraped ad
-		// carried reaches the terminal (DisplayText).
-		case keyTitle:
-			a.Title = DisplayText(v)
-		case keyCompany:
-			a.Company = DisplayText(v)
-		case keyTrack:
-			// Spaces around a Track are noise from a hand edit: " SWE " is SWE, not a
-			// second Track that workspace.json could never list.
-			a.Track = strings.TrimSpace(DisplayText(v))
-		case keyURL:
-			a.URL = DisplayText(v)
-		case keyAggregatorURL:
-			a.AggregatorURL = DisplayText(v)
-		case keyCloses:
-			if v != "" {
-				if _, err := time.Parse("2006-01-02", v); err != nil {
-					return fail(n+1, fmt.Errorf("invalid closes date"))
-				}
-			}
-			a.Closes = v
-		case keyFit:
-			switch v {
-			case "", FitStrong, FitGood, FitMarginal, FitPoor:
-				a.Fit = v
-			default:
-				return fail(n+1, fmt.Errorf("invalid Fit"))
-			}
-		case keyPosted:
-			if v != "" {
-				if _, err := time.Parse("2006-01-02", v); err != nil {
-					return fail(n+1, fmt.Errorf("invalid posted date"))
-				}
-			}
-			a.Posted = v
-		case keyPostedLabel:
-			a.PostedLabel = DisplayText(v)
-		case keyApplicants:
-			if v != "" {
-				count, ok := wholeNumber(v)
-				if !ok {
-					return fail(n+1, fmt.Errorf("invalid applicants"))
-				}
-				a.Applicants = &count
-			}
-		case keySource:
-			a.Source = strings.TrimSpace(DisplayText(v))
-		case keyFilterReason:
-			if v != "" && !slices.Contains(FilterReasons, v) {
-				return fail(n+1, fmt.Errorf("invalid filter_reason"))
-			}
-			a.FilterReason = v
-		case keyFilterNote:
-			a.FilterNote = DisplayText(v)
-		case keyLegacyContact:
+		if k == keyLegacyContact {
 			legacy = v
-		case keyCloseReason:
-			a.CloseReason = strings.TrimSpace(DisplayText(v))
-		case keyFollowedUp:
-			a.FollowedUp = readFollowedUp(v)
-		case keyFilterOverruled:
-			if v != "true" && v != "false" {
-				return fail(n+1, fmt.Errorf("invalid filter_overruled"))
-			}
-			a.FilterOverruled = v == "true"
-		case keyClosesUnclear:
-			if v != "true" && v != "false" {
-				return fail(n+1, fmt.Errorf("invalid closes_unclear"))
-			}
-			a.ClosesUnclear = v == "true"
-		case "resume_only":
-			if v != "true" && v != "false" {
-				return fail(n+1, fmt.Errorf("invalid resume_only"))
-			}
-			a.ResumeOnly = v == "true"
-			if v == "false" && a.CoverLetterRequirement == "" {
-				a.CoverLetterRequirement = LetterRequested
-			}
-		case KeyCoverLetterRequirement:
-			if !slices.Contains(CoverLetterRequirements, v) {
-				return fail(n+1, fmt.Errorf("invalid %s", KeyCoverLetterRequirement))
-			}
-			a.CoverLetterRequirement = v
+			continue
+		}
+		if err := a.readField(k, v); err != nil {
+			return fail(n+1, err)
 		}
 	}
 	if seen[KeyCoverLetterRequirement] {
@@ -282,4 +184,108 @@ func readApplication(dir string, b []byte) Application {
 		a.Contacts = []Contact{c}
 	}
 	return a
+}
+
+// readField reads one scalar meta.yml key: every key but schema's nested lists, next_step
+// and the legacy contact. The SQLite store reads its columns through it too, so a row and
+// its text projection pass the same checks.
+func (a *Application) readField(k, v string) error {
+	if handled, err := a.readAdFact(k, v); handled {
+		return err
+	}
+	if handled, err := a.readSalary(k, v); handled {
+		return err
+	}
+	switch k {
+	case "schema":
+		version, ok := wholeNumber(v)
+		if ok && version > 1 {
+			return fmt.Errorf("schema %d is newer than this version; upgrade rolecall", version)
+		}
+		if !ok || version != 1 {
+			return fmt.Errorf("unsupported schema")
+		}
+	// The strings the UI draws are cleaned once here, so no escape a scraped ad
+	// carried reaches the terminal (DisplayText).
+	case keyTitle:
+		a.Title = DisplayText(v)
+	case keyCompany:
+		a.Company = DisplayText(v)
+	case keyTrack:
+		// Spaces around a Track are noise from a hand edit: " SWE " is SWE, not a
+		// second Track that workspace.json could never list.
+		a.Track = strings.TrimSpace(DisplayText(v))
+	case keyURL:
+		a.URL = DisplayText(v)
+	case keyAggregatorURL:
+		a.AggregatorURL = DisplayText(v)
+	case keyCloses:
+		if v != "" {
+			if _, err := time.Parse("2006-01-02", v); err != nil {
+				return fmt.Errorf("invalid closes date")
+			}
+		}
+		a.Closes = v
+	case keyFit:
+		switch v {
+		case "", FitStrong, FitGood, FitMarginal, FitPoor:
+			a.Fit = v
+		default:
+			return fmt.Errorf("invalid Fit")
+		}
+	case keyPosted:
+		if v != "" {
+			if _, err := time.Parse("2006-01-02", v); err != nil {
+				return fmt.Errorf("invalid posted date")
+			}
+		}
+		a.Posted = v
+	case keyPostedLabel:
+		a.PostedLabel = DisplayText(v)
+	case keyApplicants:
+		if v != "" {
+			count, ok := wholeNumber(v)
+			if !ok {
+				return fmt.Errorf("invalid applicants")
+			}
+			a.Applicants = &count
+		}
+	case keySource:
+		a.Source = strings.TrimSpace(DisplayText(v))
+	case keyFilterReason:
+		if v != "" && !slices.Contains(FilterReasons, v) {
+			return fmt.Errorf("invalid filter_reason")
+		}
+		a.FilterReason = v
+	case keyFilterNote:
+		a.FilterNote = DisplayText(v)
+	case keyCloseReason:
+		a.CloseReason = strings.TrimSpace(DisplayText(v))
+	case keyFollowedUp:
+		a.FollowedUp = readFollowedUp(v)
+	case keyFilterOverruled:
+		if v != "true" && v != "false" {
+			return fmt.Errorf("invalid filter_overruled")
+		}
+		a.FilterOverruled = v == "true"
+	case keyClosesUnclear:
+		if v != "true" && v != "false" {
+			return fmt.Errorf("invalid closes_unclear")
+		}
+		a.ClosesUnclear = v == "true"
+	case "resume_only":
+		if v != "true" && v != "false" {
+			return fmt.Errorf("invalid resume_only")
+		}
+		a.ResumeOnly = v == "true"
+		if v == "false" && a.CoverLetterRequirement == "" {
+			a.CoverLetterRequirement = LetterRequested
+		}
+	case KeyCoverLetterRequirement:
+		if !slices.Contains(CoverLetterRequirements, v) {
+			return fmt.Errorf("invalid %s", KeyCoverLetterRequirement)
+		}
+		a.CoverLetterRequirement = v
+	}
+	return nil
 }
