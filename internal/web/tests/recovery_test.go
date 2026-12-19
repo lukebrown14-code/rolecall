@@ -2,9 +2,15 @@ package web_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"maps"
+	"net/url"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -108,5 +114,88 @@ func TestRecoveryInterruptedDocument(t *testing.T) {
 		if err != nil || string(data) != want {
 			t.Fatal(string(data), err)
 		}
+	}
+}
+
+func TestRecoveryPopulatedWorkspace(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	put(t, filepath.Join(root, "profile/master-profile.md"), "## Experience\nBuilt bridges\n")
+	ws := openProduction(t, root)
+	owner := signedInMover(t, startWithStore(t, ws), root)
+	doc, err := ws.ReadMasterProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	says(t, owner.post("/profile/section?section=0", url.Values{"was": {doc.Revision()}, "text": {"Designed bridges"}}), "Experience saved")
+	call := restartClient(t, openProduction(t, root))
+	write := func(text string) {
+		call("write_document", map[string]any{"id": restartID, "kind": "resume", "markdown": text})
+	}
+	write("Sent draft")
+	const selected = "%PDF-1.7\nselected\n%%EOF"
+	const attachment = "attached/resume/Selected.pdf"
+	put(t, filepath.Join(folder, attachment), selected)
+	if _, err = ws.Move(folder, store.StatusApplied, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	write("Later draft")
+	event := eventOutput[store.ApplicationEvent](t, call("save_application_event", map[string]any{"id": restartID, "event": map[string]any{"kind": "interview", "title": "Initial round"}}).StructuredContent)
+	call("save_application_event", map[string]any{"id": restartID, "event_id": event.ID, "revision": event.Revision, "event": map[string]any{"kind": "interview", "title": "Revised round"}})
+	versions, err := ws.DocumentHistory(folder, "resume.md")
+	if err != nil || len(versions) != 2 {
+		t.Fatal(versions, err)
+	}
+	verify := func(workspace string) map[string]string {
+		t.Helper()
+		s := openProduction(t, workspace)
+		desktop := signedInMover(t, startWithStore(t, s), workspace)
+		says(t, desktop.get("/profile?view=document"), "Designed bridges", "Built bridges")
+		says(t, desktop.get("/pipeline?app=SWE%2Ffern&tab=interviews"), "Initial round", "Revised round")
+		client := restartClient(t, openProduction(t, workspace))
+		history := eventOutput[struct {
+			Versions []store.DocumentVersion
+			Text     string
+		}](t, client("document_history", map[string]any{"id": restartID, "file": "resume", "version": versions[1].ID}).StructuredContent)
+		if !reflect.DeepEqual(history.Versions, versions) || history.Text != "Sent draft\n" {
+			t.Fatal(history)
+		}
+		events := eventOutput[struct{ Events []store.ApplicationEvent }](t, client("list_application_events", map[string]any{"id": restartID}).StructuredContent).Events
+		if len(events) != 1 || events[0].Title != "Revised round" || len(events[0].History) != 1 || events[0].History[0].Title != "Initial round" {
+			t.Fatal(events)
+		}
+		browser := signed{desktop.run, desktop.cookie}
+		entries := readPortableDownload(t, browser, browser.get("/settings?group=Export", ""))
+		for name, want := range map[string]string{attachment: selected, "sent/" + attachment: selected, "resume.md": "Later draft\n", "sent/resume.md": "Sent draft\n"} {
+			path := "jobs/" + restartID + "/" + name
+			if restartFile(t, workspace, path) != want || entries["documents/"+path] != want {
+				t.Fatal(path)
+			}
+		}
+		var apps []struct {
+			Folder, Status string
+			Events         []store.ApplicationEvent
+		}
+		if err := json.Unmarshal([]byte(entries["applications.json"]), &apps); err != nil || len(apps) != 1 || apps[0].Folder != "jobs/"+restartID || apps[0].Status != "Applied" || !reflect.DeepEqual(apps[0].Events, events) {
+			t.Fatal(apps, err)
+		}
+		for name, data := range entries {
+			if strings.Contains(data, root) || strings.Contains(data, workspace) {
+				t.Fatal("absolute reference in", name)
+			}
+		}
+		return entries
+	}
+	before := verify(root)
+	backup := filepath.Join(t.TempDir(), "backup")
+	if err = ws.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if err = store.RestoreBackup(backup, dest); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(before, verify(dest)) {
+		t.Fatal("portable contents changed after restore")
 	}
 }

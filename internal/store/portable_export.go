@@ -22,7 +22,7 @@ applications.csv in a spreadsheet, and profile/ in a Markdown editor.
 The documents/ directory contains byte-for-byte copies under their Workspace paths.
 
 Handle this archive as private. It can contain contact details, career evidence
-and its sources, application history, notes, reusable answers and original Documents.
+and its sources, application history, event revisions, notes, reusable answers and original Documents.
 CSV values beginning with a formula character are prefixed with an apostrophe for
 spreadsheet safety. The JSON preserves the original values.
 
@@ -32,6 +32,8 @@ machine settings, private conversation context and document version history.
 
 type portableApplication struct {
 	Application
+	// Suppress the embedded absolute "Folder" key. JSON keys are case-sensitive.
+	AbsoluteFolder         string `json:"Folder,omitempty"`
 	Folder                 string `json:"folder"`
 	Archived               bool   `json:"archived"`
 	Assessment             RoleAssessment
@@ -122,9 +124,6 @@ func (s *Store) portableApplications() ([]portableApplication, error) {
 			row.Events, err = s.ApplicationEvents(strings.TrimPrefix(row.Folder, "jobs/"))
 			if err != nil {
 				return nil, err
-			}
-			for i := range row.Events {
-				row.Events[i].History = nil
 			}
 		}
 		rows = append(rows, row)
