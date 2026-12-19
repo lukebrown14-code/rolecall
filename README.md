@@ -441,13 +441,19 @@ rolecall --version                                    # prints the build version
 
 ### Python scripts
 
-A few Plugin scripts remain, and need Python 3.9 or later: `import_csv.py` (import a spreadsheet
-of past applications), `meta.py create`, `migrate.py` (a one-time upgrade of an old Workspace)
-and `sync-github.py`. See [plugin/README.md](plugin/README.md).
+A few Plugin scripts remain for folders from before v1. They need Python 3.9 or later: `import_csv.py`
+(import a spreadsheet of past applications), `meta.py` (including `meta.py create`), `migrate.py` (a
+one-time upgrade of an old Workspace) and `sync-github.py`. See [plugin/README.md](plugin/README.md).
 
-**Warning:** `import_csv.py`, `meta.py create` and `migrate.py` take no Workspace lock. Stop
-`rolecall` and any AI client using `rolecall mcp` while they run, so nothing else writes to
-the Workspace meanwhile.
+**They do not work on a v1 Workspace.** Every script refuses a folder that has `rolecall.sqlite` or
+`.rolecall-original/`, and stops with `SQLite Workspace detected. Use rolecall mcp or Desktop.`
+Rolecall creates both on the first v1 start, so run a script only on a pre-v1 folder, before that
+start. In v1 use Desktop or `rolecall mcp` instead: Add or `capture_lead` for `meta.py create`,
+`import_applications` for `import_csv.py`. Nothing replaces `sync-github.py` yet, so the GitHub
+fact table in `profile/projects.md` is not refreshed in a v1 Workspace.
+
+**Warning:** on a pre-v1 folder these scripts take no Workspace lock. Stop `rolecall` and any AI
+client using `rolecall mcp` while they run, so nothing else writes to the folder meanwhile.
 
 ## The config file
 
