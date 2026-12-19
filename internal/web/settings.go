@@ -221,7 +221,7 @@ func settingsRailFor(group string) settingsRail {
 	case groupTracking:
 		return settingsRail{File: settingsFileName, Note: "A Track groups related roles. A Track in use cannot be removed."}
 	case groupExport:
-		return settingsRail{File: "Portable export", Note: "Use a full Workspace backup to restore Rolecall and its version history."}
+		return settingsRail{File: "Portable export", Note: "For recovery, use a Workspace backup from This machine. The ZIP is for reading and sharing selected data."}
 	case groupAppearance:
 		return settingsRail{File: configFileName, Note: "Choose how every page draws, for this computer only."}
 	default:

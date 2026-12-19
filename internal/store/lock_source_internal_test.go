@@ -17,7 +17,7 @@ var unlocked = map[string]bool{
 	"CopyPDF":   true, // writes where the Owner says, not in the Workspace
 	"CopyCVPDF": true,
 	// These make a Workspace in an empty folder, so no one else has it open yet.
-	"RestoreBackup": true, // publishes a new folder, never writes to a live Workspace
+	"RestoreBackup":       true, // publishes a new folder, never writes to a live Workspace
 	"InitializeWorkspace": true, "InitializeStarterWorkspace": true,
 }
 

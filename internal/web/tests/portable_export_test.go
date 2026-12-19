@@ -17,7 +17,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-func TestPortableExportDownload(t *testing.T) {
+func TestPortableExportBeforeAndAfterRestore(t *testing.T) {
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	const title = `Engineer, "Étoile"`
@@ -49,10 +49,70 @@ func TestPortableExportDownload(t *testing.T) {
 	owner := signedInMover(t, r, root)
 	says(t, owner.post("/profile/history", url.Values{"kind": {"private"}, "action": {"add"},
 		"text": {private}, "source": {"Owner"}}), private)
-	before := restartFile(t, root, "rolecall.sqlite")
-	browser := signed{r, owner.cookie}
-	page := browser.get("/settings?group=Export", "")
-	says(t, page, "contact details", "backup", "Download ZIP")
+
+	verify := func(t *testing.T, browser signed, workspace string) {
+		t.Helper()
+		before := restartFile(t, workspace, "rolecall.sqlite")
+		page := browser.get("/settings?group=Export", "")
+		says(t, page, "contact details", "Download ZIP", "For recovery, use a Workspace backup")
+		says(t, browser.get("/settings?group=This%20machine", ""), "Save backup", "Restore a copy", "unencrypted")
+		entries := readPortableDownload(t, browser, page)
+		var records []struct {
+			Title    string
+			Archived bool
+			Events   []struct{ Title string }
+		}
+		if err := json.Unmarshal([]byte(entries["applications.json"]), &records); err != nil || len(records) != 2 || records[0].Title != title || records[1].Title != archivedTitle || !records[1].Archived {
+			t.Fatal(records, err)
+		}
+		if len(records[0].Events) != 1 || records[0].Events[0].Title != event {
+			t.Fatal("interview event missing from JSON")
+		}
+		cells, err := csv.NewReader(strings.NewReader(entries["applications.csv"])).ReadAll()
+		if err != nil || len(cells) != 3 || cells[0][1] != "title" || cells[1][1] != title || cells[2][1] != "'"+archivedTitle {
+			t.Fatal(cells, err)
+		}
+		if entries["documents/jobs/SWE/fern/resume.md"] != resume || entries["documents/jobs/SWE/fern/attached/resume/Résumé.docx"] != "original\x00bytes" {
+			t.Fatal("Document bytes changed")
+		}
+		if entries["documents/jobs/SWE/fern/sent/resume.md"] != "# Résumé as sent\n" {
+			t.Fatal("the original sent version is missing")
+		}
+		if !strings.Contains(entries["profile/master-profile.md"], "Montréal") {
+			t.Fatal("Profile missing")
+		}
+		if md := entries["profile/evidence.md"]; !strings.Contains(md, evidence) || !strings.Contains(md, "Owner interview") {
+			t.Fatal("evidence or provenance missing")
+		}
+		for name, contents := range entries {
+			if strings.Contains(contents, private) {
+				t.Fatalf("private context in %s", name)
+			}
+		}
+		if len(entries["README.md"]) == 0 || restartFile(t, workspace, filepath.Join("jobs", restartID, "resume.md")) != resume || restartFile(t, workspace, "rolecall.sqlite") != before {
+			t.Fatal("missing export description or source changed")
+		}
+	}
+	t.Run("original", func(t *testing.T) {
+		verify(t, signed{r, owner.cookie}, root)
+	})
+
+	backup := filepath.Join(t.TempDir(), "backup")
+	if err := ws.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(t.TempDir(), "Workspace restauré")
+	if err := store.RestoreBackup(backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("restored", func(t *testing.T) {
+		r := startWithStore(t, openProduction(t, restored))
+		verify(t, signed{r, r.signIn()}, restored)
+	})
+}
+
+func readPortableDownload(t *testing.T, browser signed, page string) map[string]string {
+	t.Helper()
 	link := address(t, page, "href", "/settings/export")
 	res, content := browser.fetch(link)
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/zip" || !strings.Contains(res.Header.Get("Content-Disposition"), "attachment") {
@@ -76,41 +136,7 @@ func TestPortableExportDownload(t *testing.T) {
 		}
 		entries[file.Name] = buffer.String()
 	}
-	var records []struct {
-		Title    string
-		Archived bool
-		Events   []struct{ Title string }
-	}
-	if err := json.Unmarshal([]byte(entries["applications.json"]), &records); err != nil || len(records) != 2 || records[0].Title != title || records[1].Title != archivedTitle || !records[1].Archived {
-		t.Fatal(records, err)
-	}
-	if len(records[0].Events) != 1 || records[0].Events[0].Title != event {
-		t.Fatal("interview event missing from JSON")
-	}
-	cells, err := csv.NewReader(strings.NewReader(entries["applications.csv"])).ReadAll()
-	if err != nil || len(cells) != 3 || cells[0][1] != "title" || cells[1][1] != title || cells[2][1] != "'"+archivedTitle {
-		t.Fatal(cells, err)
-	}
-	if entries["documents/jobs/SWE/fern/resume.md"] != resume || entries["documents/jobs/SWE/fern/attached/resume/Résumé.docx"] != "original\x00bytes" {
-		t.Fatal("Document bytes changed")
-	}
-	if entries["documents/jobs/SWE/fern/sent/resume.md"] != "# Résumé as sent\n" {
-		t.Fatal("the original sent version is missing")
-	}
-	if !strings.Contains(entries["profile/master-profile.md"], "Montréal") {
-		t.Fatal("Profile missing")
-	}
-	if md := entries["profile/evidence.md"]; !strings.Contains(md, evidence) || !strings.Contains(md, "Owner interview") {
-		t.Fatal("evidence or provenance missing")
-	}
-	for name, contents := range entries {
-		if strings.Contains(contents, private) {
-			t.Fatalf("private context in %s", name)
-		}
-	}
-	if len(entries["README.md"]) == 0 || restartFile(t, folder, "resume.md") != resume || restartFile(t, root, "rolecall.sqlite") != before {
-		t.Fatal("missing export description or source changed")
-	}
+	return entries
 }
 
 func TestPortableExportFailurePreservesWorkspace(t *testing.T) {

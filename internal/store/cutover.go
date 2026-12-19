@@ -180,7 +180,49 @@ func (s *Store) cutover() error {
 	if err = verifyOriginal(s.root, original); err != nil {
 		return err
 	}
+	if err = s.publishImportedVersions(original); err != nil {
+		return err
+	}
 	if err = os.Rename(staged, filepath.Join(s.root, databaseName)); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+// Publish version files before the database that references them. Keep the
+// original import intact so a retry can verify a previously published copy.
+func (s *Store) publishImportedVersions(original string) error {
+	const versions = ".versions"
+	imported, err := selectedWorkspaceFiles(original, "", versions)
+	if err != nil || len(imported) == 0 {
+		return err
+	}
+	dest := filepath.Join(s.root, versions)
+	if _, err := os.Lstat(dest); err == nil {
+		current, err := selectedWorkspaceFiles(s.root, "", versions)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(imported, current) {
+			return errors.New("existing Document versions differ from the recovery copy")
+		}
+		return s.fs().SyncDir(s.root)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	stage, err := os.MkdirTemp(s.root, ".rolecall-versions-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	copied, err := selectedWorkspaceFiles(original, stage, versions)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(imported, copied) {
+		return errors.New("imported Document versions changed during publication")
+	}
+	if err := os.Rename(filepath.Join(stage, versions), dest); err != nil {
 		return err
 	}
 	return s.fs().SyncDir(s.root)
@@ -244,9 +286,13 @@ func verifyOriginal(root, original string) error {
 // Copy the Workspace contract, including managed and submitted files. Never
 // follow links or copy unrelated directories alongside a Workspace.
 func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
-	files := make(map[string][sha256.Size]byte)
 	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
-	for _, name := range append(names, extra...) {
+	return selectedWorkspaceFiles(root, dest, append(names, extra...)...)
+}
+
+func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
+	files := make(map[string][sha256.Size]byte)
+	for _, name := range names {
 		path := filepath.Join(root, name)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue

@@ -37,7 +37,7 @@
 {{if eq .Group "This machine"}}
 <section class="settings-add">
 <h3>Backup and restore</h3>
-<p>Backups include your private Profile, Applications, files and history. They are unencrypted. Keep the whole folder private. CSV and JSON exports cannot be restored.</p>
+<p>Backups include your private Profile, Applications, files and history. They are unencrypted. Keep the whole folder private. Use the full backup folder when restoring a Workspace.</p>
 <p>Use full paths. Choose a new folder outside the Workspace for each destination.</p>
 <form class="settings-add" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
 <label>New backup folder <input name="destination" required></label>
