@@ -102,7 +102,7 @@
 <div class="cluster cluster-between cluster-wrap"><strong>{{.Label}}</strong>
 <span class="cluster">
 {{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
-<a class="link small" href="{{.File.Download}}" download aria-label="Download {{.File.Name}}, submitted">Download</a></span>
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.File.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.File.Name}}, submitted">Download</button>{{else}}<a class="link small" href="{{.File.Download}}" download aria-label="Download {{.File.Name}}, submitted">Download</a>{{end}}</span>
 </div>
 <div class="filename">{{.File.Name}}</div>
 </div>
@@ -122,6 +122,7 @@
 <div class="cluster cluster-between"><h3>{{.Title}}</h3>{{template "meter" .Meter}}</div>
 {{- template "record-slots" .}}
 {{- end}}
+{{- with .DownloadAll}}<button type="button" class="button-outline button-wide files-download-all" id="download-all-pdfs" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download all PDFs</button>{{end}}
 <details id="markdown-files">
 <summary>Markdown files</summary>
 <button type="button" class="link small" id="all-files" hx-get="{{.All}}" hx-target="#dialog-body">Files and inputs</button>
@@ -167,7 +168,7 @@
 <div class="filename">{{template "icon-doc"}}<span>{{.Attached.Name}}</span></div>
 <div class="cluster cluster-wrap">
 {{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
-<a class="link small" href="{{.Attached.Download}}" download aria-label="Download {{.Label}}">Download</a>
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Attached.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.Label}}">Download</button>{{else}}<a class="link small" href="{{.Attached.Download}}" download aria-label="Download {{.Label}}">Download</a>{{end}}
 <button type="button" class="link small" id="remove-{{.Document}}" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove {{.Label}}">Remove</button>
 {{- template "edit-file" .Attached}}
 </div>
@@ -175,7 +176,7 @@
 {{- $label := .Label}}
 {{- range .PDFs}}
 <div class="filename">{{template "icon-doc"}}<span>{{.Name}}</span></div>
-<a class="link small" href="{{.Download}}" download aria-label="Download the built {{$label}} PDF">Download built PDF</a>
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the built {{$label}} PDF">Download built PDF</button>{{else}}<a class="link small" href="{{.Download}}" download aria-label="Download the built {{$label}} PDF">Download built PDF</a>{{end}}
 {{- end}}
 <small class="drop-hint">Drop a file here{{if not .PDFs}} · No PDF built yet; your AI client builds it{{end}}</small>
 {{- end}}
@@ -252,7 +253,7 @@
 {{- template "record-rows" .Inputs}}
 <div class="sub"><h2>Working documents</h2></div>
 {{- template "record-rows" .Documents}}
-<div class="sub"><h2>PDFs</h2></div>
+<div class="sub"><h2>PDFs</h2>{{- with .DownloadAll}}<button type="button" class="link small" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download all PDFs</button>{{end}}</div>
 {{- template "record-rows" .PDFs}}
 <div class="sub"><h2>Sent copies</h2></div>
 {{- if .Old}}{{template "record-rows" .Old}}{{else}}<p class="muted">No submission recorded.</p>{{end}}
@@ -265,7 +266,7 @@
 <strong>{{.Label}}</strong><span>{{.State}}</span>
 <span class="cluster">
 {{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
-{{- with .File.Download}}<a class="link small" href="{{.}}" download>Download</a>{{end}}
+{{- with .File.Download}}{{if hasHost}}<button type="button" class="link small" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download</button>{{else}}<a class="link small" href="{{.}}" download>Download</a>{{end}}{{end}}
 {{- template "edit-file" .File}}
 </span>
 </div>

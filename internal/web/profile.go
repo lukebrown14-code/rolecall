@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"html/template"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -65,8 +63,8 @@ const profileEditNote = "Documents already built may no longer match the Profile
 // profileGone is a selection or a file that has gone since the page was drawn.
 const profileGone = "That part of the Profile is no longer there. Refresh the page and choose it again."
 
-// profileShortHeadings are the directory names of the template's long headings, as the TUI
-// lists them (internal/ui/profile.go); the content pane keeps the heading as written.
+// profileShortHeadings are the directory names of the template's long headings; the
+// content pane keeps the heading as written.
 var profileShortHeadings = map[string]string{
 	"Key Skills keyword pool":      "Key Skills",
 	"Facts that are NOT available": "Never claim",
@@ -396,7 +394,7 @@ func (a *app) profileCVChosen(cv store.CV) profileChosen {
 const profileEmptyHint = "Nothing here yet. Use Edit to write it."
 
 // profileContactWarning names the required Contact fields that are missing, so the Owner
-// can fix them before a build fails (internal/ui/profile.go words it the same way).
+// can fix them before a build fails.
 func profileContactWarning(missing []string) string {
 	switch len(missing) {
 	case 0:
@@ -811,37 +809,44 @@ func (a *app) profileSessionUndo(who string) undoFunc {
 	}
 }
 
-// profileCVDownload is GET /profile/cv/download: it hands out one file as a file, never as
-// a page. kind=attached is the Owner's own copy; kind=pdf names a CV's built PDF.
-func (a *app) profileCVDownload(w http.ResponseWriter, q *http.Request) {
+// openProfileCVDownload resolves one downloadable CV file from the request query:
+// kind=attached for the general CV attachment, or kind=pdf for a CV's built PDF.
+func (a *app) openProfileCVDownload(q *http.Request) (downloadSource, bool) {
 	query := q.URL.Query()
 	var (
-		f    io.ReadSeekCloser
-		name string
-		at   time.Time
-		err  = os.ErrNotExist
+		src downloadSource
+		err = os.ErrNotExist
 	)
 	switch query.Get("kind") {
 	case kindAttached:
 		var held *store.Attached
-		if f, held, err = a.workspace.OpenAttached(store.CVSlot()); err == nil {
-			name, at = held.Name, held.At
+		if f, h, openErr := a.workspace.OpenAttached(store.CVSlot()); openErr == nil {
+			held = h
+			src, err = downloadSource{file: f, name: held.Name, at: held.At}, nil
+		} else {
+			err = openErr
 		}
 	case kindPDF:
 		if cv := profileCVNamed(a.workspaceCVs(), query.Get(profileCVParam)); cv != nil {
-			f, name, at, err = a.workspace.OpenCVPDF(*cv)
+			f, name, at, openErr := a.workspace.OpenCVPDF(*cv)
+			src, err = downloadSource{file: f, name: name, at: at}, openErr
 		}
 	}
-	if err != nil || f == nil {
+	if err != nil || src.file == nil {
+		return downloadSource{}, false
+	}
+	return src, true
+}
+
+// profileCVDownload is GET /profile/cv/download: it hands out one file as a file, never as
+// a page. kind=attached is the Owner's own copy; kind=pdf names a CV's built PDF.
+func (a *app) profileCVDownload(w http.ResponseWriter, q *http.Request) {
+	src, ok := a.openProfileCVDownload(q)
+	if !ok {
 		http.Error(w, gone, http.StatusNotFound)
 		return
 	}
-	defer func() { _ = f.Close() }()
-	h := w.Header()
-	h.Set("Content-Type", "application/octet-stream")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Disposition", attachmentHeader(name))
-	http.ServeContent(w, q, "", at, f)
+	serveAttachment(w, q, src)
 }
 
 // workspaceCVs is the Workspace's CVs, or none when they cannot be read.
@@ -877,7 +882,7 @@ func (a *app) profileCVRead(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// profilePath is the file the Profile screen names, as the TUI names it, and profileDir the
+// profilePath is the master profile file the Profile screen names, and profileDir the
 // folder the other Profile files are in.
 const (
 	profilePath = "profile/master-profile.md"

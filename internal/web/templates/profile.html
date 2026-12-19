@@ -48,7 +48,7 @@
 {{- if .HTML}}{{.HTML}}
 {{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}{{end}}
 {{- with .Guide}}{{template "profile-guide" .}}{{end}}
-{{- with .PDF}}<p class="profile-pdf"><a class="link" href="{{.Download}}" download>{{.Name}}</a> <span class="muted">built PDF</span></p>{{end}}
+{{- with .PDF}}<p class="profile-pdf">{{if hasHost}}<button type="button" class="link" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Name}}</button>{{else}}<a class="link" href="{{.Download}}" download>{{.Name}}</a>{{end}} <span class="muted">built PDF</span></p>{{end}}
 <small class="origin">{{.Origin}}</small>
 {{end}}
 
@@ -91,7 +91,7 @@
 <div class="profile-filename"><span>{{.Attached.Name}}</span></div>
 <div class="cluster cluster-wrap">
 {{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
-<a class="link small" href="{{.Attached.Download}}" download aria-label="Download the general CV">Download</a>
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Attached.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the general CV">Download</button>{{else}}<a class="link small" href="{{.Attached.Download}}" download aria-label="Download the general CV">Download</a>{{end}}
 <button type="button" class="link small" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>
 </div>
 {{- else}}<small class="profile-drop">Drop a file here</small>{{end}}

@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -62,6 +61,9 @@ type filesView struct {
 	MaxBytes  int
 	Pages     []fileLink // the Markdown files with text
 	All       string     // opens the list of every file
+	// DownloadAll copies every built PDF into Downloads (K17); set only when a native
+	// Host is present and the Application has built PDFs.
+	DownloadAll string
 	// Applied opens the Move dialog at Applied, under a Draft whose files are all there
 	// (the design's "I've applied"). Empty for any other Application.
 	Applied string
@@ -146,6 +148,9 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 		All: a.dialogHref("/files/all", id),
 		Meter: meter{Done: coverage.Have, Total: coverage.Need(),
 			Label: plural(coverage.Have, "file", "files") + " of " + plural(coverage.Need(), "Document", "Documents") + " to send"}}
+	if a.hasHost() && len(r.PDFs) > 0 {
+		v.DownloadAll = a.dialogHref(downloadAllPath, id)
+	}
 	slot := func(document, label string, held *store.Attached) slotView {
 		s := slotView{Document: document, Label: label,
 			Upload: a.dialogHref(attachPath, id, "document", document, "was", held.Version())}
@@ -224,35 +229,40 @@ func (a *app) fileRoutes(r router, t *template.Template) {
 	r.post(attachPath, a.attach(t))
 }
 
-// download hands out one file as a file, never as a page: GET /files/download?app=&kind=.
-// Only a file a listing of the Application holds can be named.
-func (a *app) download(w http.ResponseWriter, q *http.Request) {
+// downloadSource is one validated Workspace file ready to stream or copy into Downloads.
+type downloadSource struct {
+	file io.ReadSeekCloser
+	name string
+	at   time.Time
+}
+
+// openApplicationDownload resolves one downloadable file of an Application from the request
+// query. Only a file a listing of the Application holds can be named.
+func (a *app) openApplicationDownload(q *http.Request) (downloadSource, bool) {
 	query := q.URL.Query()
 	r, ok := a.chosen(query.Get(paramApp))
 	if !ok {
-		http.Error(w, gone, http.StatusNotFound)
-		return
+		return downloadSource{}, false
 	}
 	var (
-		f    io.ReadSeekCloser
-		name string
-		at   time.Time
-		err  = os.ErrNotExist
+		src downloadSource
+		err = os.ErrNotExist
 	)
 	open := func(file string) {
 		var info os.FileInfo
 		var opened *os.File
 		if opened, info, err = a.workspace.OpenKept(r.Folder, file); err == nil {
-			f, name, at = opened, path.Base(file), info.ModTime()
+			src = downloadSource{file: opened, name: path.Base(file), at: info.ModTime()}
 		}
 	}
 	switch query.Get("kind") {
 	case kindAttached:
 		var slot store.Slot
 		if slot, err = store.ApplicationSlot(r.Folder, query.Get("document")); err == nil {
+			var f io.ReadSeekCloser
 			var held *store.Attached
 			if f, held, err = a.workspace.OpenAttached(slot); err == nil {
-				name, at = held.Name, held.At
+				src = downloadSource{file: f, name: held.Name, at: held.At}
 			}
 		}
 	case kindPDF:
@@ -267,31 +277,37 @@ func (a *app) download(w http.ResponseWriter, q *http.Request) {
 			}
 		}
 	}
-	if err != nil {
-		http.Error(w, gone, http.StatusNotFound)
-		return
+	if err != nil || src.file == nil {
+		return downloadSource{}, false
 	}
-	defer func() { _ = f.Close() }()
+	return src, true
+}
+
+// serveAttachment writes one validated downloadSource as a browser file download.
+func serveAttachment(w http.ResponseWriter, q *http.Request, src downloadSource) {
+	defer func() { _ = src.file.Close() }()
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Disposition", attachmentHeader(name))
-	http.ServeContent(w, q, "", at, f)
+	h.Set("Content-Disposition", attachmentHeader(src.name))
+	http.ServeContent(w, q, "", src.at, src.file)
+}
+
+// download hands out one file as a file, never as a page: GET /files/download?app=&kind=.
+// Only a file a listing of the Application holds can be named.
+func (a *app) download(w http.ResponseWriter, q *http.Request) {
+	src, ok := a.openApplicationDownload(q)
+	if !ok {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	serveAttachment(w, q, src)
 }
 
 // attachmentHeader is the Content-Disposition of a download under a name no system will
 // read as a path or an instruction.
 func attachmentHeader(name string) string {
-	name = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(`/\:*?"<>|`, r) || unicode.Is(unicode.Cf, r) {
-			return '_'
-		}
-		return r
-	}, store.DisplayText(name))
-	if name = strings.TrimLeft(name, ". "); name == "" {
-		name = "download"
-	}
-	if v := mime.FormatMediaType("attachment", map[string]string{"filename": name}); v != "" {
+	if v := mime.FormatMediaType("attachment", map[string]string{"filename": safeDownloadName(name)}); v != "" {
 		return v
 	}
 	return "attachment"
@@ -482,6 +498,7 @@ type fileRow struct {
 
 type allFilesView struct {
 	Title                        string
+	DownloadAll                  string
 	Inputs, Documents, PDFs, Old []fileRow
 }
 
@@ -495,9 +512,12 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		}
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
+		if a.hasHost() && len(r.PDFs) > 0 {
+			v.DownloadAll = a.dialogHref(downloadAllPath, id)
+		}
 		markdown := func(label, name, state, missing string) fileRow {
 			// A file that is not written yet still opens in the Editor: writing it is the
-			// normal next step, as the TUI's o does.
+			// normal next step.
 			open := a.openHref(id, editKindPage, name, "", 0)
 			text, problem := a.readingText(r.Folder, name)
 			if problem == "" && strings.TrimSpace(string(text)) == "" {

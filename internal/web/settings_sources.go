@@ -273,7 +273,7 @@ func (a *app) checkSource(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// formSource is the Source a saved form describes, as the TUI's form reads it.
+// formSource is the Source a saved Settings form describes.
 func formSource(r *http.Request) store.Source {
 	return store.Source{
 		Name:     strings.TrimSpace(r.FormValue(fieldName)),

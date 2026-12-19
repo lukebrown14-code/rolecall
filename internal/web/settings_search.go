@@ -345,7 +345,7 @@ func (a *app) saveRule(t *template.Template) http.HandlerFunc {
 }
 
 // writeRule applies one Rules write through the store, so the value is validated by the
-// same rules the TUI uses.
+// core rules.
 func writeRule(s *store.Store, rl searchRule, value string) error {
 	if rl.Visa {
 		return s.SetVisa(rl.Key, value)

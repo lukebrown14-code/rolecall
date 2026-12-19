@@ -1,8 +1,8 @@
-const {chromium}=require(process.env.PLAYWRIGHT_PATH||'/usr/lib/node_modules/@playwright/cli/node_modules/playwright')
+const engine=require('./engine.cjs')
 const assert=require('node:assert/strict')
 const file=require('node:url').pathToFileURL(__dirname+'/approved/index.html').href
 ;(async()=>{
- const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+ const b=await engine.launch()
  try{
  const p=await b.newPage({offline:true,reducedMotion:'reduce'})
  const errors=[];p.on('pageerror',e=>errors.push(e.message))

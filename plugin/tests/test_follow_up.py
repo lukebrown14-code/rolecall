@@ -1,9 +1,9 @@
-"""Follow-up due in the Python reader mirrors the Go TUI.
+"""Follow-up due in the Python reader mirrors Go's internal/schedule.
 
-The TUI's ``l`` writes ``followed_up: YYYY-MM-DD`` to ``meta.yml`` when the Owner has
-followed up without a Status change. Follow-up due then counts ``follow_up_days`` from the
-later of the last Status change and that day. A value that is not a date reads as unset,
-as the Go store reads it, and every writer keeps the line.
+Recording a follow-up in the Desktop app writes ``followed_up: YYYY-MM-DD`` to ``meta.yml``
+when the Owner has followed up without a Status change. Follow-up due then counts
+``follow_up_days`` from the later of the last Status change and that day. A value that is
+not a date reads as unset, as the Go store reads it, and every writer keeps the line.
 """
 
 import json

@@ -44,14 +44,18 @@ const (
 
 // The row labels the design shows.
 const (
-	labelTheme     = "Theme"
-	labelTextSize  = "Text size"
-	labelDensity   = "List density"
-	labelFollowUp  = "Follow-up due after"
-	labelWorkspace = "Workspace"
-	labelEditor    = "Editor"
-	labelDownloads = "Downloads"
-	labelAddTrack  = "+ add a Track"
+	labelTheme           = "Theme"
+	labelTextSize        = "Text size"
+	labelDensity         = "List density"
+	labelFollowUp        = "Follow-up due after"
+	labelWorkspace       = "Workspace"
+	labelEditor          = "Editor"
+	labelDownloads       = "Downloads"
+	labelAddTrack        = "+ add a Track"
+	labelSwitchWorkspace = "Switch Workspace…"
+
+	settingsWorkspaceSwitchPath = "/settings/workspace/switch"
+	pickSwitchWorkspaceTitle    = "Switch Workspace"
 )
 
 // configCouldNotReload is the heading for a config.toml this build cannot read, as
@@ -71,7 +75,14 @@ func (a *app) machineConfig() (configfile.Config, error) {
 	if a.machine == nil || a.machine.Read == nil {
 		return configfile.Config{Theme: configfile.ThemeSystem, TextSize: configfile.TextSizeNormal}, nil
 	}
-	return a.machine.Read()
+	cfg, err := a.machine.Read()
+	if errors.Is(err, configfile.ErrNoWorkspace) && a.workspace != nil {
+		if cfg.Workspace == "" {
+			cfg.Workspace = a.workspace.Root()
+		}
+		return cfg, nil
+	}
+	return cfg, err
 }
 
 // liveFollowUpDays is the Follow-up period config.toml holds now, or 0 when serve was given
@@ -242,7 +253,7 @@ func densityLabel(compact bool) string {
 // Documents
 
 // gateSetting is one Documents row: its workspace.json key, its label and the unit it
-// counts, worded as the TUI's Settings words them.
+// counts.
 type gateSetting struct{ Key, Label, Unit string }
 
 // gateSettings are the four Build gates, in the design's order.
@@ -919,20 +930,101 @@ func (a *app) undoTracks(was []string) func() error {
 
 // This machine
 
-// machineSettings lists the Workspace path read-only, then the Editor. It draws no Harness
-// or Plugin row: the approved desktop design has no Harness controls, because AI clients
-// call Rolecall over MCP. It draws no Downloads row either, until a native app can offer
-// Download all (docs/desktop-parity.md K17). Their config.toml keys and edit paths stay in
-// this file, and an existing value is left untouched by every other row's save.
+// machineSettings lists the Workspace path (read-only in browser mode, switchable via the
+// native folder picker when a Desktop host is present), then the Editor, and — when running
+// inside a native Desktop host — the Downloads folder with a native folder picker. In
+// browser mode (no host) Switch Workspace… and Downloads stay hidden, and Harness and Plugin
+// stay absent in both modes. Existing values in config.toml are left untouched by every
+// other row's save.
 func (a *app) machineSettings(page *settingsPage) {
 	cfg, err := a.machineConfig()
 	if err != nil {
 		page.Error = a.configProblem()
 		return
 	}
-	page.Rows = []settingRow{
-		{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"},
+	rows := []settingRow{
+		a.workspaceRow(cfg),
 		a.editorRow(cfg),
+	}
+	if a.hasHost() {
+		rows = append(rows, a.downloadsRow(cfg))
+	}
+	page.Rows = rows
+}
+
+// workspaceRow is the Workspace row in Settings › This machine. In browser mode it stays
+// read-only ("fixed this session"); when a native Desktop host is present it offers
+// Switch Workspace… to rebind the running Server live without restarting.
+func (a *app) workspaceRow(cfg configfile.Config) settingRow {
+	if !a.hasHost() {
+		return settingRow{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"}
+	}
+	origin := configFileName
+	if cfg.WorkspaceSource == configfile.SourceFlag {
+		origin = configfile.SourceFlag
+	} else if cfg.WorkspaceSource != "" {
+		origin = sourceLabel(cfg.WorkspaceSource)
+	}
+	return settingRow{
+		Label:   labelWorkspace,
+		Value:   a.workspace.Root(),
+		Origin:  origin,
+		Actions: []rowAction{{Label: labelSwitchWorkspace, Href: a.path(settingsWorkspaceSwitchPath), Post: true}},
+	}
+}
+
+// switchWorkspace is POST /settings/workspace/switch: opens the native folder picker,
+// validates the chosen folder is a usable Workspace, writes workspace in config.toml
+// (without ever overwriting a broken config.toml), rebinds the running Server live (stopping
+// the previous Workspace's file watcher and live-refresh hub), and triggers a window reload.
+func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.hasHost() {
+			http.Error(w, hostOnlyError, http.StatusNotFound)
+			return
+		}
+		say := func(msg string) { draw(w, t, "feedback", feedback{Message: msg}) }
+		if a.server == nil {
+			say("Cannot switch Workspace in this session.")
+			return
+		}
+		// A config.toml that does not parse must be fixed by hand before Settings writes to it.
+		if _, err := a.machineConfig(); err != nil {
+			say(configProblemText(err))
+			return
+		}
+		picked, ok, err := a.host.PickFolder(r.Context(), pickSwitchWorkspaceTitle, a.workspace.Root())
+		if err != nil {
+			say(errOpenFolderPicker + store.DisplayText(err.Error()))
+			return
+		}
+		if !ok {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		nextWS, err := ValidateWorkspaceFolder(picked)
+		if err != nil {
+			say(store.DisplayText(err.Error()))
+			return
+		}
+		// Re-check config.toml right before patching in case it broke while the picker was open.
+		if _, err := a.machineConfig(); err != nil {
+			say(configProblemText(err))
+			return
+		}
+		if a.machine != nil && a.machine.Path != "" {
+			if err := configfile.Patch(a.machine.Path, cfgKeyWorkspace, nextWS.Root()); err != nil {
+				say(errUpdateConfig + configFileName + ": " + store.DisplayText(err.Error()))
+				return
+			}
+		}
+		if err := a.server.SwitchWorkspace(nextWS); err != nil {
+			say(errOpenWorkspace + store.DisplayText(err.Error()))
+			return
+		}
+		_ = a.host.Reload()
+		w.Header().Set(hxRedirectHeader, a.path("/"))
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -1118,7 +1210,16 @@ func (a *app) writeConfig(key string, value any) error {
 	if a.machine != nil && a.machine.Path != "" {
 		path = a.machine.Path
 	}
-	return configfile.Patch(path, key, value)
+	if err := configfile.Patch(path, key, value); err != nil {
+		return err
+	}
+	// The native window follows the Appearance setting at once. The setting is already
+	// saved, so a host that cannot restyle the window must not fail the write; the page
+	// still draws the new theme.
+	if theme, ok := value.(string); ok && key == cfgKeyTheme && a.host != nil {
+		_ = a.host.SetAppearance(theme)
+	}
+	return nil
 }
 
 // configForm is one config.toml row's dialog.
@@ -1174,7 +1275,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 			draw(w, t, "settings-form", a.configForm(set, text, err.Error(), ""))
 			return
 		}
-		// A config.toml that does not parse is fixed by hand first, as the TUI refuses too.
+		// A config.toml that does not parse must be fixed by hand before Settings writes to it.
 		if _, err := a.machineConfig(); err != nil {
 			draw(w, t, "feedback", feedback{Message: configProblemText(err)})
 			return

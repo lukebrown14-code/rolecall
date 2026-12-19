@@ -1,6 +1,6 @@
-// The Watcher serves any UI, the terminal one today and a web one later, so it must stay
-// independent of both the terminal UI and its toolkit. Imports are read from the source
-// files, so this holds for the package and its tests without starting a process.
+// The Watcher is a core package, so it must stay independent of any terminal UI package
+// or toolkit. Imports are read from the source files, so this holds for the package and
+// its tests without starting a process.
 package watch_test
 
 import (
@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// forbidden prefixes are the imports internal/watch must never make: the terminal UI,
-// itself and its subpackages, and Bubble Tea.
+// forbidden prefixes are the imports internal/watch must never make: a terminal UI
+// package or Bubble Tea.
 var forbidden = []string{
 	"github.com/lukebrown14-code/rolecall/internal/ui",
 	"charm.land/bubbletea",

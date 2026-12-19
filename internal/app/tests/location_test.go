@@ -9,13 +9,13 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Desktop app's Add and Edit declare Location and Work arrangement; the TUI's forms
-// do not change.
+// The Desktop app's Add and Edit declare Location and Work arrangement; the base forms
+// (AddFields and EditFields) do not include them.
 func TestDesktopFormsDeclareLocationAndWorkArrangement(t *testing.T) {
 	tracks := []string{"SWE"}
 	for _, f := range [][]app.Field{app.AddFields(tracks, fieldClock), app.EditFields(store.Application{Track: "SWE"}, tracks, fieldClock)} {
 		if slices.ContainsFunc(f, func(f app.Field) bool { return f.Key == app.KeyLocation || f.Key == app.KeyWorkArrangement }) {
-			t.Error("the TUI's form gained a location field")
+			t.Error("the base form gained a location field")
 		}
 	}
 	add := app.DesktopAddFields(tracks, fieldClock)
@@ -51,7 +51,7 @@ func TestAddAnswersCarryLocationAndWorkArrangementToTheStore(t *testing.T) {
 	if create.Location != "Melbourne, VIC" || create.WorkArrangement != "hybrid" {
 		t.Errorf("CreateFields = %+v", create)
 	}
-	// A form without the two fields (the TUI's) writes neither.
+	// A form without the two fields writes neither.
 	create = app.ReadAnswers(func(app.FieldKey) string { return "" }, fieldWed).CreateFields()
 	if create.Location != "" || create.WorkArrangement != "" {
 		t.Errorf("CreateFields = %+v", create)

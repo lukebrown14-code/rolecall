@@ -1,16 +1,16 @@
-const {chromium}=require(process.env.PLAYWRIGHT_PATH||'/usr/lib/node_modules/@playwright/cli/node_modules/playwright')
+const engine=require('./engine.cjs')
 const assert=require('node:assert/strict')
 const local=path=>require('node:url').pathToFileURL(__dirname+'/'+path).href
 const lum=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(x=>x/255).reduce((n,c,i)=>n+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4),0)
 ;(async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+ const browser=await engine.launch()
  try{
  const p=await browser.newPage({offline:true,reducedMotion:'reduce'})
  p.setDefaultTimeout(2500)
  const errors=[]
  p.on('pageerror',e=>errors.push(e.message))
  const click=a=>p.locator('[data-do="'+a+'"]:visible').first().click()
- const shot=n=>p.screenshot({path:__dirname+'/approved/screenshots/'+p.viewportSize().width+'-'+n+'.png'})
+ const shot=n=>p.screenshot({path:engine.shots+'/'+p.viewportSize().width+'-'+n+'.png'})
  const fit=async()=>assert.deepEqual(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('header,article,.spread,.rail,.specimen,dialog[open]')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.tagName,e.className,e.scrollWidth-e.clientWidth])),[])
  for(const [width,height] of [[1440,900],[1280,800],[1024,768]]){
  await p.setViewportSize({width,height})

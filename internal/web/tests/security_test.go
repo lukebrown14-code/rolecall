@@ -170,6 +170,22 @@ func TestTokenIsSwappedForASessionCookie(t *testing.T) {
 	}
 }
 
+// The sign-in page names its own icon, so a browser asks for nothing that 404s and logs
+// a console error before the page moves on.
+func TestSignInPageNamesAnIconThatIsServed(t *testing.T) {
+	r := start(t)
+	b := body(t, r.send(http.MethodGet, "/?t="+r.token, nil))
+	match := regexp.MustCompile(`<link rel="icon" href="([^"]+)">`).FindStringSubmatch(b)
+	if match == nil {
+		t.Fatalf("the sign-in page names no icon:\n%s", b)
+	}
+	cookie := r.signIn()
+	icon := r.send(http.MethodGet, "/"+match[1], func(q *http.Request) { q.AddCookie(cookie) })
+	if icon.StatusCode != http.StatusOK {
+		t.Errorf("icon %s: status %d, want 200", match[1], icon.StatusCode)
+	}
+}
+
 // movesTo is the address a page moves on to by itself.
 func movesTo(page string) string {
 	if match := regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=([^"]*)">`).FindStringSubmatch(page); match != nil {
@@ -354,6 +370,58 @@ func TestBrowserFileFailure(t *testing.T) {
 	file, err := r.server.BrowserFile()
 	if err == nil || file != "" || strings.Contains(err.Error(), "http") || strings.Contains(err.Error(), strings.TrimPrefix(r.base, "/")) {
 		t.Errorf("BrowserFile = %q, %v; want an error with no address", file, err)
+	}
+}
+
+// The native desktop window signs in with a single-use token passed in memory, with no
+// handoff file written to disk. A second use is refused with 401.
+func TestWindowURLWorksOnceWithoutHandoffFile(t *testing.T) {
+	r := start(t)
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+
+	raw := r.server.WindowURL()
+	if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
+		t.Fatalf("WindowURL wrote files to TMPDIR: %v (%v)", entries, err)
+	}
+	link := parse(t, raw)
+	token := link.Query().Get("t")
+	if link.Scheme != "http" || link.Host != r.host || link.Path != r.base+"/" || len(token) < 26 || token == r.token {
+		t.Fatalf("WindowURL = %q; want a distinct single-use link to this server", raw)
+	}
+
+	// Signing in with the printed link does not burn the window token.
+	r.signIn()
+
+	first := r.sendTo(http.MethodGet, link.RequestURI(), nil)
+	if first.StatusCode != http.StatusOK || len(first.Cookies()) != 1 {
+		t.Fatalf("first use: status %d, cookies %v; want 200 and one session cookie", first.StatusCode, first.Cookies())
+	}
+	if got := movesTo(body(t, first)); got != r.base+"/" {
+		t.Errorf("first use moves to %q, want %q", got, r.base+"/")
+	}
+	page := r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(first.Cookies()[0]) })
+	if page.StatusCode != http.StatusOK {
+		t.Errorf("signed in via WindowURL: status %d, want 200", page.StatusCode)
+	}
+
+	second := r.sendTo(http.MethodGet, link.RequestURI(), nil)
+	if second.StatusCode != http.StatusUnauthorized || len(second.Cookies()) != 0 {
+		t.Errorf("second use: status %d, cookies %v; want 401 and none", second.StatusCode, second.Cookies())
+	}
+
+	// Minting another window link replaces an unused previous one, and Close invalidates it.
+	replaced := parse(t, r.server.WindowURL())
+	current := parse(t, r.server.WindowURL())
+	if replaced.Query().Get("t") == current.Query().Get("t") {
+		t.Fatal("two window links share a token")
+	}
+	if res := r.sendTo(http.MethodGet, replaced.RequestURI(), nil); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("replaced window token: status %d, want 401", res.StatusCode)
+	}
+	r.server.Close()
+	if res := r.sendTo(http.MethodGet, current.RequestURI(), nil); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("window token after Close: status %d, want 401", res.StatusCode)
 	}
 }
 
@@ -592,7 +660,7 @@ func build(t *testing.T) string {
 	return binary
 }
 
-// serving is one running `rolecall serve`. openers is the folder that stands in for PATH,
+// serving is one running `rolecall --browser`. openers is the folder that stands in for PATH,
 // so the test says what opening a browser does; temp is where private files go.
 type serving struct {
 	t      *testing.T
@@ -611,7 +679,7 @@ func serve(t *testing.T, binary, openers string, args ...string) *serving {
 func serveWithStderr(t *testing.T, binary, openers string, stderr *os.File, args ...string) *serving {
 	t.Helper()
 	s := &serving{t: t, read: make(chan struct{}), temp: t.TempDir()}
-	s.cmd = exec.Command(binary, append([]string{"serve", "--dir", fixture}, args...)...)
+	s.cmd = exec.Command(binary, append([]string{"--browser", "--dir", fixture}, args...)...)
 	s.cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+openers, "TMPDIR="+s.temp)
 	if stderr != nil {
 		s.cmd.Stderr = stderr

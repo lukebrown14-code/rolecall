@@ -130,10 +130,16 @@ type dialogActions struct{ Commit, Error string }
 // takes the POST that undoes it.
 type undoAction struct{ Label, Href string }
 
+// feedbackAction is an action button on a feedback toast, such as Reveal.
+type feedbackAction struct {
+	Label, Href, AriaLabel string
+}
+
 // feedback is the message a successful write answers with.
 type feedback struct {
 	Message string
-	Undo    *undoAction // nil when the change cannot be undone
+	Undo    *undoAction     // nil when the change cannot be undone
+	Action  *feedbackAction // nil when there is no extra toast button
 	// Where is the screen and view a changed Application went to, when the change took it
 	// out of the list the Owner is on.
 	Where *link

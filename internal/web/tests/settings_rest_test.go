@@ -1,9 +1,11 @@
 package web_test
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -544,5 +546,55 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("%s says nothing about being empty: %s", group, page)
 		}
+	}
+}
+
+func TestSettingsThemeWriteTellsTheHost(t *testing.T) {
+	h := &fakeHost{}
+	s := restStartWith(t, "editor = \"nvim\"\n", web.WithHost(h))
+
+	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"dark"}}); out != "" {
+		t.Fatalf("the theme write answered %q, want a reload", out)
+	}
+	if !slices.Equal(h.appearances, []string{"dark"}) {
+		t.Fatalf("host appearances after saving dark = %v, want [dark]", h.appearances)
+	}
+
+	// A refused value and a different setting never reach the host.
+	s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"blue"}})
+	s.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"125"}})
+	if !slices.Equal(h.appearances, []string{"dark"}) {
+		t.Errorf("host appearances after a refused value = %v, want [dark]", h.appearances)
+	}
+
+	// Each further save reaches the host, "system" included.
+	s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"light"}})
+	s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"system"}})
+	if !slices.Equal(h.appearances, []string{"dark", "light", "system"}) {
+		t.Errorf("host appearances = %v, want [dark light system]", h.appearances)
+	}
+}
+
+func TestSettingsThemeWriteSurvivesAHostError(t *testing.T) {
+	h := &fakeHost{appearanceErr: errors.New("no window")}
+	s := restStartWith(t, "editor = \"nvim\"\n", web.WithHost(h))
+	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"light"}}); out != "" {
+		t.Errorf("the theme write answered %q, want a reload", out)
+	}
+	if !strings.Contains(s.configText(), `theme = "light"`) {
+		t.Errorf("the theme was not saved when the host failed: %s", s.configText())
+	}
+	if len(h.appearances) != 1 {
+		t.Errorf("host appearances = %v, want one call", h.appearances)
+	}
+}
+
+func TestSettingsThemeWriteWithoutAHost(t *testing.T) {
+	s := restStart(t)
+	if out := s.post("/settings/config", url.Values{"key": {"theme"}, "value": {"dark"}}); out != "" {
+		t.Errorf("the theme write answered %q, want a reload", out)
+	}
+	if !strings.Contains(s.configText(), `theme = "dark"`) {
+		t.Errorf("the theme was not saved without a host: %s", s.configText())
 	}
 }

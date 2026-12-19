@@ -117,6 +117,7 @@
    when the change can be undone, the slot under More. */}}
 {{- define "feedback"}}
 <div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}{{with .Where}} · now in <a href="{{.Href}}">{{.Label}}</a>{{end}}</span>
+{{- with .Action}}<button type="button" hx-post="{{.Href}}" hx-swap="none"{{with .AriaLabel}} aria-label="{{.}}"{{end}}>{{.Label}}</button>{{end -}}
 {{- with .Undo}}<button type="button" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end -}}
 </div></div>
 {{- with .Undo}}
@@ -164,7 +165,7 @@
 {{- end}}
 {{- end}}
 
-{{- /* rescan (string, the button's label): re-read the Workspace, as the TUI's r does. */}}
+{{- /* rescan (string, the button's label): re-read the Workspace and refresh open views. */}}
 {{- define "rescan"}}<button type="button" class="button-outline" hx-post="{{path "/rescan"}}" hx-swap="none">{{.}}</button>{{end}}
 
 {{- define "icon-logo"}}<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M1 22 6 2h5L6 22zm7 0 5-20h4a6 6 0 0 1 1.5 11.8L23 22h-6l-4-8-2 8Z"/><circle class="logo-eye" cx="16.5" cy="8" r="2.2"/></svg>{{end}}

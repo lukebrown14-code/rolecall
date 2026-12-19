@@ -18,10 +18,28 @@ python3 -m pytest plugin/tests scripts/test_check_personal_data.py
 ```
 
 CI (`.github/workflows/go.yml`) runs these on every branch push and pull request, with
-golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with hostile Editor, Plugin, locale and timezone settings, and a macOS job
-(`scripts/check-go.sh` and `go test ./...`). Go tests pin their own environment through
+golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with hostile Editor, Plugin, locale and timezone settings, builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), and runs a macOS job
+(`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
+
+### MCP-only build (`nogui`)
+
+The default Linux binary links dynamically against GTK4 and WebKitGTK 6.0 for the native Desktop
+app window. On headless servers, bare WSL, CI containers, or any machine where a Harness needs
+`rolecall mcp` without GUI libraries installed, build the pure-Go `nogui` variant with CGo disabled:
+
+```sh
+CGO_ENABLED=0 go build -tags nogui ./cmd/rolecall
+```
+
+Because it uses no CGo, it also cross-compiles cleanly from any host (for example,
+`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nogui ./cmd/rolecall` or
+`CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui ./cmd/rolecall`).
+
+The `nogui` build supports every headless command (`mcp`, `export`, `doctor`, `--version`) and
+browser mode (`rolecall --browser`). Launching `rolecall` with no subcommand prints a one-line message
+explaining that the build has no desktop window and how to use browser mode, then exits non-zero.
 
 ### Personal data
 
@@ -44,7 +62,14 @@ git config core.hooksPath .githooks
 ## Reproduce bugs with the example workspace
 
 ```sh
-go run ./cmd/rolecall serve --dir ./examples/workspace
+go run ./cmd/rolecall --dir ./examples/workspace
+```
+
+For browser preview or browser-driven visual and design checks, pass the hidden `--browser` flag
+(and `--no-open` to print the loopback sign-in URL without launching a browser):
+
+```sh
+go run ./cmd/rolecall --browser --no-open --dir ./examples/workspace
 ```
 
 `examples/workspace` is the showcase: one fictional Owner with a full Profile and Applications at
@@ -80,10 +105,13 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The tag runs `.github/workflows/release.yml`: it first runs the whole CI workflow on the tagged
-commit, then GoReleaser (pinned to an exact version) builds macOS and Linux archives (with
-the Plugin) and publishes the GitHub Release with `checksums.txt`, which the install script
-picks up, its cosign signature and an SBOM per archive; the job then attests the build's
-provenance. Only the GoReleaser job holds a write token, and the identity token it signs with. Check it in a fresh shell:
+commit, then builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`
+(`arm64`) via `scripts/package-linux.sh` (both the GTK4/WebKitGTK desktop tarballs with the Plugin,
+`.desktop` entry and SVG icon, and the pure-Go `nogui` MCP-only tarballs). The publishing job
+collects all build artifacts, generates an SPDX SBOM per archive with syft (pinned), writes
+`checksums.txt`, signs it with keyless cosign (pinned), attests the build provenance, and publishes
+the GitHub Release. Only the `release` job holds a write token and the identity token it signs
+with. Check it in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
 
 ## Licence

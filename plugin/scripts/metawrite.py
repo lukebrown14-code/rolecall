@@ -234,7 +234,7 @@ def create(workspace, fields, now=None, status_log=None, jd_text=""):
 
     parent = Path(workspace) / "jobs" / track
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # The creation date in the Owner's zone, as the TUI names its folders.
+    # The creation date in the Owner's zone, matching Go's store.Create.
     day = moment.astimezone().strftime("%Y-%m-%d")
     while True:
         folder = unique_folder(parent, company, title, day)

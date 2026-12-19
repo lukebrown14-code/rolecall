@@ -95,7 +95,7 @@ func TestCheckMCPWarnsWithoutAWorkspace(t *testing.T) {
 	if !check.Found {
 		t.Fatalf("check = %+v, want the command found", check)
 	}
-	for _, want := range []string{"no Workspace yet", "rolecall init", "--dir PATH", MCPDocsURL} {
+	for _, want := range []string{"no Workspace yet", "launch `rolecall`", "--dir PATH", MCPDocsURL} {
 		if !strings.Contains(check.Note, want) {
 			t.Errorf("note = %q, want %q", check.Note, want)
 		}

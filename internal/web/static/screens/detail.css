@@ -129,6 +129,10 @@ button.record-date {
   margin-top: .35rem;
 }
 
+.files-download-all {
+  margin-top: .75rem;
+}
+
 .files summary small {
   display: block;
   margin-left: 1rem;

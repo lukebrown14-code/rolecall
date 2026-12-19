@@ -24,24 +24,16 @@ var version = "dev"
 func main() {
 	restrictUmask()
 	if len(os.Args) > 1 {
+		if err, removed := removedCommandError(os.Args[1]); removed {
+			exitOn(err)
+			return
+		}
 		switch os.Args[1] {
-		case "init":
-			exitOn(initCommand(os.Args[2:], os.Stdout, os.Stderr))
-			return
-		case "move":
-			exitOn(moveCommand(os.Args[2:], os.Stdout, os.Stderr))
-			return
-		case "now":
-			exitOn(nowCommand(os.Args[2:], os.Stdout, os.Stderr, time.Now))
-			return
 		case "export":
 			exitOn(exportCommand(os.Args[2:], os.Stdout, os.Stderr, time.Now))
 			return
 		case "mcp":
 			exitOn(mcpCommand(os.Args[2:], os.Stderr))
-			return
-		case "serve":
-			exitOn(serveCommand(os.Args[2:], os.Stdout, os.Stderr))
 			return
 		}
 	}
@@ -66,14 +58,42 @@ func main() {
 	}
 	flag.Usage = usage
 	showVersion := flag.Bool("version", false, "Print the version and exit")
-	flag.String("dir", "", "Workspace path (default: workspace in config.toml)")
-	flag.Bool("no-open", false, "Print the browser link without opening it")
+	dir := flag.String("dir", "", "Workspace path (default: workspace in config.toml)")
+	browser := flag.Bool("browser", false, "")
+	noOpen := flag.Bool("no-open", false, "")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("rolecall %s\n", version)
 		return
 	}
-	exitOn(serveCommand(os.Args[1:], os.Stdout, os.Stderr))
+	if flag.NArg() != 0 {
+		usage()
+		os.Exit(usageErrorExitCode)
+	}
+	if *browser {
+		exitOn(browserCommand(*dir, *noOpen, os.Stdout, os.Stderr))
+		return
+	}
+	if *noOpen {
+		_, _ = fmt.Fprintln(os.Stderr, "--no-open is only used with --browser")
+		os.Exit(usageErrorExitCode)
+	}
+	exitOn(desktopCommand(*dir))
+}
+
+// removedCommandError explains what replaced a removed CLI subcommand.
+func removedCommandError(name string) (error, bool) {
+	switch name {
+	case "serve":
+		return errors.New("`rolecall serve` was removed. Run `rolecall` for the Desktop app, or `rolecall --browser` for browser mode."), true
+	case "init":
+		return errors.New("`rolecall init` was removed. Launch `rolecall` to create ~/rolecall automatically on first run, or use Settings › Switch Workspace…"), true
+	case "move":
+		return errors.New("`rolecall move` was removed. Move Applications in the Desktop app, or via `rolecall mcp`."), true
+	case "now":
+		return errors.New("`rolecall now` was removed. Use the Today screen in the Desktop app."), true
+	}
+	return nil, false
 }
 
 // exitOn ends a subcommand: quietly for --help, with the message and status 1 for an error.
@@ -85,48 +105,63 @@ func exitOn(err error) {
 	os.Exit(1)
 }
 
-// usage is `rolecall --help`: the subcommands first, so someone who skipped the install
-// script can find init, doctor and move from the binary, then the desktop launch flags.
+// usage is `rolecall --help`: the public subcommands and flags only. Hidden fallback
+// flags (--browser, --no-open) are intentionally omitted.
 func usage() {
 	out := flag.CommandLine.Output()
-	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in your browser
-       rolecall init [--switch] [DIR]
-                                 create a Workspace (default: ./rolecall); --switch
-                                 makes DIR the default when config.toml names another
-       rolecall doctor [--fix] [--dir PATH]
-                                 check the Workspace and the tools rolecall uses
-       rolecall move [--dir PATH] [--force] [--application-id ID] FOLDER STATUS
-                                 move an Application to a Status as the app does;
-                                 Applied also saves sent/, and needs --force while
-                                 its PDFs are not built
-       rolecall now [--dir PATH] [--days N] [--list]
-                                 one plain line of what wants doing today: follow-ups
-                                 due, next steps and close dates within N days (7)
+	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the Desktop app
+       rolecall mcp [--dir PATH]
+                                 run the MCP server over stdio for an AI client
        rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]
                                  every Application as CSV or JSON, or next steps and
                                  close dates as an .ics; stdout unless --out names a file
-       rolecall mcp [--dir PATH] serve the Workspace to an MCP client over stdio
-       rolecall serve [--dir PATH] [--no-open]
-                                 open the Workspace in your browser, on this machine
-                                 only; --no-open just prints the link
+       rolecall doctor [--fix] [--dir PATH]
+                                 check the Workspace and the tools rolecall uses
 
 Flags:
+  --dir PATH
+        Workspace path (default: workspace in config.toml)
+  --version
+        Print the version and exit
 `)
-	flag.PrintDefaults()
 }
 
-// initWorkspaceFiles writes the starter Workspace and its private local git repository.
-func initWorkspaceFiles(root string) error {
-	if err := store.InitializeStarterWorkspace(root); err != nil {
-		return err
+// openWorkspace opens the Workspace --dir or config.toml names, with the same messages as
+// the app.
+func openWorkspace(home, dir string) (*store.Store, error) {
+	s, _, err := openWorkspaceConfig(home, dir)
+	return s, err
+}
+
+// openWorkspaceConfig is openWorkspace, also returning the settings it read.
+func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
+	c, err := config.Load(home, dir)
+	var configErr *config.FileError
+	switch {
+	case errors.As(err, &configErr) && c.Workspace == "":
+		return nil, c, brokenConfigError(configErr)
+	case errors.As(err, &configErr):
+		// --dir names the Workspace, so a broken config.toml does not stop the command.
+	case errors.Is(err, config.ErrNoWorkspace):
+		return nil, c, noWorkspaceError(home)
+	case err != nil:
+		return nil, c, err
 	}
-	return process.InitGit(root)
+	s, err := store.Open(c.Workspace)
+	if errors.Is(err, os.ErrNotExist) {
+		source := "workspace in " + config.Path(home)
+		if dir != "" {
+			source = "--dir PATH"
+		}
+		return nil, c, fmt.Errorf("Workspace %s does not exist; check %s, or launch `rolecall` to create one", c.Workspace, source)
+	}
+	return s, c, err
 }
 
-// noWorkspaceError tells someone who has installed rolecall but not run init
-// what to do next, instead of only naming the empty config file.
+// noWorkspaceError tells someone who has not opened the Desktop app yet what to do next,
+// instead of only naming the empty config file.
 func noWorkspaceError(home string) error {
-	return fmt.Errorf("No Workspace yet. Run `rolecall init` to create one, or set workspace in %s", config.Path(home))
+	return fmt.Errorf("No Workspace yet. Launch `rolecall` to create one, or set workspace in %s", config.Path(home))
 }
 
 // brokenConfigError is a config.toml that does not parse, as `rolecall` and `rolecall

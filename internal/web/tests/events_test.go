@@ -302,8 +302,8 @@ func TestEventsKeepAlive(t *testing.T) {
 	})
 }
 
-// Rescan (POST /rescan) does what the TUI's r does: it reloads the page that pressed it and
-// tells every other open page to refresh everything.
+// Rescan (POST /rescan) reloads the page that pressed it and tells every other open page
+// to refresh everything.
 func TestRescanRefreshesEveryPage(t *testing.T) {
 	l := startLive(t)
 	stream := l.stream()

@@ -49,8 +49,7 @@ var helpWhere = []string{
 }
 
 // helpWords are rolecall's own words, as GLOSSARY.md defines them and the app uses them:
-// the vocabulary a newcomer reads the screens by. It is the TUI's Words block
-// (internal/ui/help.go, coreWords) plus the two words that name the thing itself.
+// the vocabulary a newcomer reads the screens by.
 var helpWords = []helpTerm{
 	{"Application", "a role saved with its own job folder, whatever its Status"},
 	{"Status", "where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed"},
@@ -62,9 +61,8 @@ var helpWords = []helpTerm{
 	{"Harness", "the AI coding tool you use"},
 }
 
-// helpGlyphs are the marks the Desktop app draws, each with the one meaning the glyph
-// table gives it (internal/ui/theme/glyphs.go). The Desktop app names the Statuses in
-// words, and the agent and form marks belong to the terminal, so neither is listed here.
+// helpGlyphs are the marks the Desktop app draws, each with its one meaning. The Desktop
+// app names the Statuses in words, so only the document and warning marks are listed here.
 var helpGlyphs = []helpGlyph{
 	{"✓", "ready"},
 	{"○", "missing"},

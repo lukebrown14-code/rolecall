@@ -531,7 +531,7 @@ A field set to `null` is the same as one left out. No other field is read. The S
 The Sweep fetches the enabled `api` entries and lists every other one in its report for the
 agent to search. The Settings screen's Sources section lists, adds, tests and disables
 entries; a write converts the older object form to the list, keeping every Platform and
-target. The `c` key checks one entry and reports its access status.
+target. Checking a Source tests one entry and reports its access status.
 The Sweep report expands `search_url` once per configured Place, URL-encoding the location.
 The MCP server's `record_manual_search` saves one run's manual outcomes as a JSON file under
 `jobs/manual-sweeps/` with `recorded_at` (Timestamp), `date` (local calendar date), and
@@ -673,8 +673,9 @@ export `create-profile` imported stays there untouched.
   writes no `meta.yml` and no Status.
 - The headline is the Profile's `General` row in its `## Headlines` table, unless
   `headline` names one. With neither, the build fails and says which to add.
-- The Profile screen lists each CV, `general` first: `b` builds it, `d` copies its PDF to the
-  downloads folder, `e` opens the Markdown. A CV edited after its last build is marked ⚠.
+- The Profile screen lists each CV, `general` first, with actions to download its PDF and open
+  the Markdown in the Editor (CVs are built by `build_cv`). A CV edited after its last build is
+  marked ⚠.
 - `cv/attached/` holds the general CV as the Owner's own file, at most one, by the rules of
   [Attached files](#attached-files). It is not a CV in the `cv/<name>.md` sense: it is never
   listed or built with them, whatever its name.

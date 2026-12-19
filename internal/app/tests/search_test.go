@@ -97,6 +97,6 @@ func TestPipelineFollowUpsView(t *testing.T) {
 		t.Errorf("Count = %d, want %d", x.Count(q), len(got))
 	}
 	if slices.Contains(app.Views(app.Pipeline), app.ViewFollowUps) {
-		t.Error("the view joined Views, which the TUI walks")
+		t.Error("ViewFollowUps joined Views(Pipeline)")
 	}
 }

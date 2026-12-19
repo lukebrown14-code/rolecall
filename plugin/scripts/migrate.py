@@ -84,7 +84,7 @@ ARCHIVE_NOTICE = """# Read-only archive
 rolecall does not read anything in this folder. These are dashboard-era files kept as
 history after the migration: editing them changes nothing in the app. The live data is
 each Application's `meta.yml` (one folder per role under `jobs/<track>/`), shown by the
-rolecall TUI. The files here are made read-only so they are not edited by mistake.
+Rolecall Desktop app. The files here are made read-only so they are not edited by mistake.
 """
 
 
@@ -352,8 +352,8 @@ def plan(workspace):
                 continue
             application = meta.rescan(folder) if meta_path.exists() else None
             if application is not None and application.malformed:
-                # A pre-migration stub may hold only status_log (the TUI or an
-                # earlier partial run). It has no schema and no real fields, so
+                # A pre-migration stub may hold only status_log (an earlier
+                # partial run). It has no schema and no real fields, so
                 # rebuild it from jd.md and TRACKER.md. Anything else is a real
                 # malformed file: stop before writing.
                 stub = (

@@ -1,0 +1,9 @@
+# Plugin files bundled into every release archive and OS package (relative to repo root).
+plugin/.claude-plugin/**
+plugin/README.md
+plugin/gazetteer.json
+plugin/scripts/*.py
+plugin/skills/**
+plugin/styles/**
+plugin/templates/**
+plugin/writing-rules.md
