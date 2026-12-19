@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // An Application another program moved between a tool's read and its write is refused as a
@@ -13,6 +14,15 @@ import (
 func TestAChangedApplicationIsRefused(t *testing.T) {
 	e := toError(fmt.Errorf("move: %w", &app.ChangedError{Folder: "/workspace/jobs/SWE/role", Status: "Applied"}))
 	if e.Code != Refused || e.Path != "/workspace/jobs/SWE/role" || !strings.Contains(e.Reason, "Read the Application again") {
+		t.Fatalf("%+v", e)
+	}
+}
+
+// A revision conflict names the Application, not meta.yml: in a SQLite Workspace the record
+// lives in rolecall.sqlite, so pointing the client at a file would send it the wrong way.
+func TestAConflictDoesNotNameMetaYML(t *testing.T) {
+	e := toError(fmt.Errorf("patch: %w", store.ErrConflict))
+	if e.Code != Refused || strings.Contains(e.Reason, "meta.yml") || !strings.Contains(e.Reason, "Read the Application again") {
 		t.Fatalf("%+v", e)
 	}
 }
