@@ -8,6 +8,11 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
+const (
+	discoveryExcluded = "excluded"
+	discoveryReview   = "review"
+)
+
 type discoveryInput struct {
 	ListingStatus       string         `json:"listing_status,omitempty" jsonschema:"Observed listing status: live, expired, inaccessible, incomplete or unverified. Supply for Harness searches."`
 	RememberSkip        bool           `json:"remember_skip,omitempty" jsonschema:"Remember skipped and excluded ads only at the Owner’s request"`
@@ -54,7 +59,7 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 		return out, err
 	}
 	reason := ""
-	if in.RememberSkip && (out.Decision == "excluded" || out.Decision == "skipped") {
+	if in.RememberSkip && (out.Decision == discoveryExcluded || out.Decision == "skipped") {
 		reason = out.Reason
 	}
 	out.PreviousSkip, err = w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, reason)
@@ -74,19 +79,19 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 	}
 	for _, f := range findings {
 		if f.Certain {
-			return discoveryResult{Decision: "excluded", Reason: f.Reason + " " + f.Note}, nil
+			return discoveryResult{Decision: discoveryExcluded, Reason: f.Reason + " " + f.Note}, nil
 		}
 	}
 	switch in.ListingStatus {
 	case "inaccessible":
-		return discoveryResult{Decision: "review", Reason: "The listing could not be accessed"}, nil
+		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be accessed"}, nil
 	case "unverified":
-		return discoveryResult{Decision: "review", Reason: "The listing could not be verified as open"}, nil
+		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be verified as open"}, nil
 	case "incomplete":
-		return discoveryResult{Decision: "review", Reason: "Incomplete ad"}, nil
+		return discoveryResult{Decision: discoveryReview, Reason: "Incomplete ad"}, nil
 	case "live":
 		if keys[keyURL] == "" || store.IsSearchURL(keys[keyURL]) {
-			return discoveryResult{Decision: "review", ListingStatus: "unverified", Reason: "A verified posting needs its own ad URL"}, nil
+			return discoveryResult{Decision: discoveryReview, ListingStatus: "unverified", Reason: "A verified posting needs its own ad URL"}, nil
 		}
 	}
 	prefs, err := w.store.SearchPreferences(ad.Track)
@@ -98,17 +103,17 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 		return out, err
 	}
 	if paused[ad.Track] {
-		return discoveryResult{Decision: "excluded", Reason: "Track is paused"}, nil
+		return discoveryResult{Decision: discoveryExcluded, Reason: "Track is paused"}, nil
 	}
 	if decision := in.hardCriteria(prefs); decision.Decision != "" {
 		return decision, nil
 	}
 	if len(findings) > 0 {
-		return discoveryResult{Decision: "review", Reason: findings[0].Note}, nil
+		return discoveryResult{Decision: discoveryReview, Reason: findings[0].Note}, nil
 	}
 	if ad.JDCompleteness == "blurb" || strings.TrimSpace(ad.JDMarkdown) == "" ||
 		(in.ListingStatus == "live" && ad.JDCompleteness == "") {
-		return discoveryResult{Decision: "review", ListingStatus: "incomplete", Reason: "Incomplete ad"}, nil
+		return discoveryResult{Decision: discoveryReview, ListingStatus: "incomplete", Reason: "Incomplete ad"}, nil
 	}
 	a := in.Assessment
 	limits := prefs.Effective.Thresholds
@@ -138,16 +143,16 @@ func (in discoveryInput) hardCriteria(prefs store.SearchPreferences) discoveryRe
 	c := prefs.Effective.Search
 	current := in.PreferencesRevision == prefs.Revision
 	if current && c.Required != "" && in.Required == "unmet" {
-		return discoveryResult{Decision: "excluded", Reason: c.Required}
+		return discoveryResult{Decision: discoveryExcluded, Reason: c.Required}
 	}
 	if current && c.DealBreaker != "" && in.DealBreaker == "present" {
-		return discoveryResult{Decision: "excluded", Reason: c.DealBreaker}
+		return discoveryResult{Decision: discoveryExcluded, Reason: c.DealBreaker}
 	}
 	if c.Required != "" && (!current || in.Required != "met") {
-		return discoveryResult{Decision: "review", Reason: "Verify requirement: " + c.Required}
+		return discoveryResult{Decision: discoveryReview, Reason: "Verify requirement: " + c.Required}
 	}
 	if c.DealBreaker != "" && (!current || in.DealBreaker != "absent") {
-		return discoveryResult{Decision: "review", Reason: "Check deal-breaker: " + c.DealBreaker}
+		return discoveryResult{Decision: discoveryReview, Reason: "Check deal-breaker: " + c.DealBreaker}
 	}
 	return discoveryResult{}
 }

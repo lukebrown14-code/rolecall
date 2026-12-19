@@ -42,6 +42,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("How well do I meet the requirements for the Acme role", "assess-fit", "set_fit"),
     ("Tailor my Resume for Acme and build a PDF", "prepare-documents", "build_documents"),
     ("Help me answer these application form questions", "answer-questions", "write_document"),
+    ("Apply for this role in my browser", "submit", "browser_submission"),
     ("Help me prepare for tomorrow’s interview", "interview-prep", "save_interview_preparation"),
     ("Draft a follow-up to Acme about my application", "draft-follow-up", "write_document"),
     ("Where do I see overdue follow-ups in Rolecall", "help", "check_workspace"),

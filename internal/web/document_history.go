@@ -16,7 +16,7 @@ import (
 
 type versionRow struct {
 	store.DocumentVersion
-	Compare, Download, Open, Reveal, Restore, Text string
+	Compare, Download, Word, Open, Reveal, Restore, Text string
 }
 type historyView struct {
 	Title, Comparison string
@@ -50,6 +50,9 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 				return a.dialogHref("/files/"+route, id, append([]string{fieldName, name, "version", fmt.Sprint(item.ID)}, args...)...)
 			}
 			row := versionRow{DocumentVersion: item, Compare: href("history"), Download: href("version"), Open: href("open-version"), Reveal: href("open-version", "reveal", "1")}
+			if wordLabels[name] != "" {
+				row.Word = href("word")
+			}
 			if !item.Current {
 				expected := versions[0].ID
 				if !versions[0].Current {

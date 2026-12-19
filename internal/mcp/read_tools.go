@@ -244,7 +244,8 @@ type getApplicationInput struct {
 }
 
 type getApplicationOutput struct {
-	Revision string `json:"revision,omitempty" jsonschema:"pass as expected_revision when editing this Application"`
+	SubmissionState string `json:"submission_state,omitempty" jsonschema:"verify means reconcile before retrying"`
+	Revision        string `json:"revision,omitempty" jsonschema:"pass as expected_revision when editing this Application"`
 	assessmentOutput
 	ID        string           `json:"id"`
 	Malformed bool             `json:"malformed"`
@@ -272,6 +273,7 @@ func getApplication(s *store.Store, followUpDays func() int) Tool {
 				return out, &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
 			}
 			out = getApplicationOutput{
+				SubmissionState:  a.SubmissionState,
 				Revision:         a.Revision,
 				ID:               in.ID,
 				assessmentOutput: assessmentOf(*a),
