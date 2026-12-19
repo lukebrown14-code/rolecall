@@ -54,6 +54,10 @@ func OpenWorkspace(root string) (*Store, error) {
 			_ = locked.Close()
 			return fmt.Errorf("upgrade Workspace: %w", err)
 		}
+		if err := locked.tightenModes(); err != nil {
+			_ = locked.Close()
+			return err
+		}
 		s.applications, s.settingsDB = locked.applications, locked.settingsDB
 		return nil
 	})
@@ -61,6 +65,31 @@ func OpenWorkspace(root string) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// tightenModes makes the Workspace private (ADR-0005) when a writer opens one copied or
+// restored with looser modes: the root, which closes everything below it to other users,
+// and the files Rolecall keeps whole Workspace state in. Only group and other bits are
+// cleared, so a stricter mode stays. A path owned by another user is left for doctor.
+func (s *Store) tightenModes() error {
+	for _, name := range []string{".", databaseName, databaseName + "-wal", databaseName + "-shm", lockFile, originalDir} {
+		path := filepath.Join(s.root, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		mode := info.Mode()
+		if mode&os.ModeSymlink != 0 || mode.Perm()&0o077 == 0 {
+			continue
+		}
+		if err = os.Chmod(path, mode.Perm()&^0o077); err != nil && !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Upgrade only on writer startup. Inspection must leave older databases intact.
