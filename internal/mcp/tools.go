@@ -27,6 +27,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
 	tools = append(tools, applicationEventTools(s, w)...)
+	tools = append(tools, interviewPreparationTools(s, w)...)
 	if s.SupportsAssessments() {
 		tools = append(tools, writeTool(w, "set_role_assessment",
 			"Save evidence-based Fit and independently predicted Interest for a role with a saved job ad. Owner Interest and legacy Fit are preserved.",
@@ -45,6 +46,10 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, listingTools(w)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
+		tools = append(tools, searchPreferenceTools(s, w)...)
+		if s.SupportsAssessments() {
+			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
+		}
 	}
 	return tools
 }

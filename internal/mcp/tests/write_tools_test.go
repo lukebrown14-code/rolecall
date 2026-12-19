@@ -510,6 +510,16 @@ func currentStatus(t *testing.T, session *sdk.ClientSession, id string) string {
 	return log[len(log)-1].Status
 }
 
+func TestUnsentApplicationCannotBeClosed(t *testing.T) {
+	session, root := workspaceCopy(t)
+	for _, status := range []string{"Withdrawn", "Rejected"} {
+		got := refuses(t, session, root, "move_application", map[string]any{"id": "SWE/lead-contract", "status": status}, mcp.Refused)
+		if !strings.Contains(got.Message, "dismiss an unsent Application") {
+			t.Errorf("unexpected refusal: %s", got.Message)
+		}
+	}
+}
+
 func TestMoveToAppliedFreezesWhatWasSent(t *testing.T) {
 	session, root := workspaceCopy(t)
 	got := refuses(t, session, root, "move_application", map[string]any{"id": "SWE/status-draft", "status": "Applied"}, mcp.Refused)

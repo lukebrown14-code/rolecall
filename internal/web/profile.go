@@ -81,7 +81,7 @@ var profileContactFields = []struct {
 	{profileContactName, fieldName, "profile-name", profileContactName, ""},
 	{"Email", "email", "profile-email", "Email", kindEmail},
 	{"Phone", "phone", "profile-phone", "Phone", ""},
-	{"Location", "location", "profile-location", "Location", ""},
+	{labelLocation, "location", "profile-location", labelLocation, ""},
 	{"LinkedIn", "linkedin", "profile-linkedin", "LinkedIn", ""},
 	{"GitHub", "github", "profile-github", "GitHub", ""},
 	{"Work rights", "work_rights", "profile-work-rights", "Work rights", ""},

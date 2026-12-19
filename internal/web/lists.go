@@ -79,10 +79,16 @@ var (
 		{value: "deadlines", label: "Deadlines", view: core.ViewDeadlines},
 	}}
 	pipelineList = &listSpec{screen: pipelineScreen, key: "pipeline", list: core.Pipeline, views: []viewChoice{
-		{label: pipelineScreen.Name, view: core.ViewAll},
+		{label: "Active", view: core.ViewCombined},
+		{value: "inactive", label: "Include inactive", view: core.ViewIncludingInactive},
+		{value: "lead", label: "Lead", view: core.ViewLead},
+		{value: "shortlisted", label: "Shortlisted", view: core.ViewShortlisted},
+		{value: "preparing", label: "Preparing", view: core.ViewPreparing},
+		{value: "ready", label: labelReady, view: core.ViewReady},
 		{value: "applied", label: "Applied", view: core.ViewApplied},
-		{value: "interviewing", label: "Interviewing", view: core.ViewInterviewing},
+		{value: "interviewing", label: labelInterview, view: core.ViewInterviewing},
 		{value: "offer", label: "Offer", view: core.ViewOffer},
+		{value: "accepted", label: "Accepted", view: core.ViewAccepted},
 		{value: "closed", label: "Closed", view: core.ViewClosed},
 		{value: "follow-ups", label: followUpDue, view: core.ViewFollowUps},
 	}}
@@ -136,6 +142,7 @@ func (s *listSpec) view(value string) viewChoice {
 
 // listState is what a list screen's address holds.
 type listState struct {
+	fields                  core.PipelineFields
 	view, track, sort, text string
 	app                     string // an Application id
 	tab                     string // the record's reading tab, "" for the first
@@ -153,6 +160,9 @@ func (s *listSpec) readState(q url.Values) listState {
 	}
 	if t := q.Get(paramTrack); strings.HasPrefix(t, trackPrefix) {
 		st.track = t
+	}
+	if s == pipelineList {
+		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get("source")}
 	}
 	st.tab = readTab(q.Get(paramTab))
 	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
@@ -174,6 +184,12 @@ func (st listState) query() string {
 			q.Set(k, v)
 		}
 	}
+	set("fit", st.fields.Fit)
+	set("interest", st.fields.Interest)
+	set("salary", st.fields.Salary)
+	set("arrangement", st.fields.Arrangement)
+	set("deadline", st.fields.Deadline)
+	set("source", st.fields.Source)
 	set(paramView, st.view)
 	set(paramTrack, st.track)
 	set(paramSort, st.sort)
@@ -273,6 +289,7 @@ func (a *app) listRoutes(r router) {
 	t := a.listTemplates()
 	a.detailRoutes(r, t)
 	r.post(applicationEventsPath, a.saveApplicationEvent(t))
+	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))
 	a.moveRoutes(r, t)
 	a.editRoutes(r, t)
 	a.bulkRoutes(r, t)
@@ -357,6 +374,7 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 
 // headView is the queue's head: the title, if the screen has one, the filter and selects.
 type headView struct {
+	Filters           []selectBox
 	Path, Title, Sub  string
 	Heading           string // the screen's name, where no visible title says it
 	Back              *link
@@ -415,6 +433,15 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if onTrack {
 		q.Track = core.OnTrack(trackName)
 	}
+	all := apps
+	if spec == pipelineList && state.fields != (core.PipelineFields{}) {
+		apps = nil
+		for _, r := range all {
+			if state.fields.Matches(r, ws.payFX) {
+				apps = append(apps, r)
+			}
+		}
+	}
 	x := core.NewIndex(apps)
 	found := spec.find(x, apps, q, v)
 
@@ -460,6 +487,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		Name:       spec.screen.Name,
 		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
 	}
+	if spec == pipelineList {
+		data.Head.Filters = pipelineFilters(all, state.fields)
+	}
 	rows := func(entries []entry) []queueRow {
 		var out []queueRow
 		for _, e := range entries {
@@ -476,11 +506,14 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	data.ExpiredOpen = inExpired || state.text != ""
 	data.Foot = a.foot(spec, state, v, found)
 	if len(found.rows) == 0 {
-		data.Empty = a.emptyList(spec, state, v, x, apps, q, found)
+		data.Empty = a.emptyList(spec, state, v, x, all, q, found)
 	}
 	if chosen != nil {
 		data.Name = name(state.app, *chosen)
 		data.Pane = a.record(*chosen, env)
+		if spec == pipelineList {
+			data.Pane.Status = core.Stage(*chosen)
+		}
 		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state)
 	} else {
 		data.Pane = recordView{Empty: data.Empty}
@@ -579,6 +612,10 @@ func plural(n int, one, many string) string {
 
 func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {
 	cleared := state
+	cleared.fields = core.PipelineFields{}
+	if spec == pipelineList {
+		cleared.view = ""
+	}
 	cleared.track, cleared.text, cleared.auto = "", "", false
 	f := footView{Clear: a.address(spec.screen, cleared),
 		Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired) > 0}
@@ -608,4 +645,44 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 		f.Notes = append(f.Notes, plural(complete, "complete set", "complete sets"))
 	}
 	return f
+}
+
+func pipelineFilters(apps []store.Application, f core.PipelineFields) []selectBox {
+	var arrangements, deadlines, sources []string
+	for _, r := range apps {
+		arrangements = append(arrangements, r.WorkArrangement)
+		deadlines = append(deadlines, r.Closes)
+		sources = append(sources, r.Source)
+	}
+	var boxes []selectBox
+	add := func(label, selected string, values []string) {
+		name := strings.ToLower(label)
+		box := selectBox{ID: "pipeline-" + name, Name: name, Label: label, Bare: true, Selected: selected, Options: []choice{{Label: label}}}
+		if selected != "" && !slices.Contains(values, selected) {
+			values = append(values, selected)
+		}
+		for _, v := range slices.Compact(values) {
+			if v != "" {
+				text := label + " · " + v
+				if label == labelSalary {
+					if _, err := strconv.Atoi(v); err == nil {
+						text = "A$" + v + "+ / year"
+					}
+				}
+				box.Options = append(box.Options, choice{Value: v, Label: text})
+			}
+		}
+		boxes = append(boxes, box)
+	}
+	ratings := []string{"High", "Medium", "Low", "Unassessed"}
+	add("Fit", f.Fit, ratings)
+	add("Interest", f.Interest, ratings)
+	add(labelSalary, f.Salary, []string{"Known", "Unknown", "75000", "100000", "125000", "150000", "175000", "200000"})
+	slices.Sort(arrangements)
+	slices.Sort(deadlines)
+	slices.Sort(sources)
+	add("Arrangement", f.Arrangement, arrangements)
+	add("Deadline", f.Deadline, deadlines)
+	add("Source", f.Source, sources)
+	return boxes
 }

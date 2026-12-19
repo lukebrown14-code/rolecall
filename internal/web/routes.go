@@ -140,6 +140,8 @@ func (a *app) routes() http.Handler {
 	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
+	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
+	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
 	r.post("/settings/search/places", a.savePlaces(settingsT))
 	r.get("/settings/search/remote", a.remoteHandler(settingsT))

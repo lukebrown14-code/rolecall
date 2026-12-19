@@ -71,8 +71,8 @@ func (v recordView) FollowUpIsDue() bool { return v.Timing.Heading == followUpDu
 
 // moveOption is one Status a move can go to. Href draws the dialog again for it.
 type moveOption struct {
-	Status, Href string
-	Checked      bool
+	Status, Href, Label string
+	Checked             bool
 }
 
 // moveTargets are the Statuses offered: the likely next steps, then the others behind a
@@ -82,11 +82,18 @@ type moveTargets struct {
 	OtherOpen     bool
 }
 
+func stageTarget(status string) string {
+	if core.CarriesCloseReason(status) {
+		return "Closed · " + status
+	}
+	return core.Stage(store.Application{Status: status})
+}
+
 // targetsOf marks chosen among likely and other; href is the dialog's own address.
 func targetsOf(likely, other []string, chosen, href string) moveTargets {
 	mark := func(statuses []string) (out []moveOption) {
 		for _, s := range statuses {
-			out = append(out, moveOption{Status: s, Href: href, Checked: s == chosen})
+			out = append(out, moveOption{Status: s, Label: stageTarget(s), Href: href, Checked: s == chosen})
 		}
 		return out
 	}

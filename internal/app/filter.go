@@ -123,6 +123,9 @@ func Elsewhere(here Screen, view View, rows func(Screen, View) []store.Applicati
 	for _, s := range Screens() {
 		whole, first := map[string]bool{}, View("") // the folders found on another screen
 		for _, v := range Views(s) {
+			if s == Pipeline && !slices.Contains(Parts(ViewAll), v) {
+				continue
+			}
 			if v == ViewAll || (s == here && (view == ViewAll || v == view)) {
 				continue // All is the sum of the others
 			}

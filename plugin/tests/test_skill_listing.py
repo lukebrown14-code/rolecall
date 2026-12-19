@@ -43,7 +43,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Tailor my Resume for Acme and build a PDF", "prepare-documents", "build_documents"),
     ("Help me answer these application form questions", "answer-questions", "write_document"),
     ("Apply for this role in my browser", "submit", "browser_submission"),
-    ("Help me prepare for tomorrow’s interview", "interview-prep", "write_document"),
+    ("Help me prepare for tomorrow’s interview", "interview-prep", "save_interview_preparation"),
     ("Draft a follow-up to Acme about my application", "draft-follow-up", "write_document"),
     ("Where do I see overdue follow-ups in Rolecall", "help", "check_workspace"),
 ])
@@ -68,9 +68,11 @@ def test_writing_skills_keep_the_profile_only_rule(name):
     assert "`rolecall://profile`" in text
 
 
-def test_interview_prep_writes_one_file():
+def test_interview_preparation_appends_a_private_version():
     text = (REFERENCES / "interview-prep.md").read_text()
-    assert "Never touch `meta.yml`" in text
+    assert "Saving appends a version" in text
+    assert "Keep private advice, feedback and rationale out" in " ".join(text.split())
+    assert "`write_document`" not in text
 
 
 def test_answer_questions_touches_only_the_salary_keys_of_meta():
@@ -127,9 +129,9 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
         "build_cv", "build_documents",
     )),
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
-    ("interview-prep", ("get_application", "read_application_file", "write_document")),
+    ("interview-prep", ("list_application_events", "read_application_file", "list_interview_preparation", "save_interview_preparation")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
-    ("find-jobs", ("list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
+    ("find-jobs", ("discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):
     text = (REFERENCES / f"{name}.md").read_text()

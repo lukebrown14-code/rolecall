@@ -23,7 +23,7 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 		KeyCoverLetterRequirement: fields.CoverLetterRequirement,
 		// The TUI's Add is the Owner's own: the Sweep and the agent write their own added_by.
 		keyAddedBy: AddedByOwner,
-	}, nil, now)
+	}, nil, now, nil)
 }
 
 // captureKeys are the keys a new Application can start with, in file order, as
@@ -40,7 +40,7 @@ var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregator
 // CheckCapture, inside the one Exclusively that calls this, or the same ad saved at once by
 // another program is missed.
 func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folder string, err error) {
-	return s.create(keys, jdBytes(jd), now)
+	return s.create(keys, jdBytes(jd), now, nil)
 }
 
 // newMeta is the meta.yml of a new Application with keys and one Lead entry, and what it
@@ -77,13 +77,13 @@ func newMetaWithLog(keys map[string]string, log string) (string, Application, er
 }
 
 // create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
-func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (string, error) {
+func (s *Store) create(keys map[string]string, jd []byte, now time.Time, assessment *RoleAssessment) (string, error) {
 	meta, _, err := newMeta(keys, now)
 	if err != nil {
 		return "", err
 	}
 	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
-	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd, "") })
+	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd, "", assessment) })
 }
 
 // ImportApplication creates an Application from the Owner's historical export.
@@ -96,7 +96,7 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 		keyURL: fields.URL, keyAddedBy: "agent"}
 	day := Today(now).Format(time.DateOnly)
 	var log string
-	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"}, status) {
+	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Accepted", "Rejected", "Withdrawn"}, status) {
 		day = applied.Format(time.DateOnly)
 		if status != "Applied" {
 			log = "  - {status: Applied, at: " + day + ", approx: true}\n"
@@ -109,13 +109,13 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 	}
 	slug := folderSlug(fields.Company, fields.Title, now)
 	return writing(s, func(s *Store) (string, error) {
-		return s.makeFolder(fields.Track, slug, meta, nil, notes)
+		return s.makeFolder(fields.Track, slug, meta, nil, notes, nil)
 	})
 }
 
 // makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with meta
 // and jd in it. A failure leaves no folder.
-func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string) (folder string, err error) {
+func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
 	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
@@ -150,7 +150,7 @@ func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string) (f
 		}
 	}
 	if s.applications != nil {
-		if err = s.createApplication(folder, meta); err != nil {
+		if err = s.createApplication(folder, meta, assessment); err != nil {
 			return "", err
 		}
 		return folder, nil
@@ -187,4 +187,13 @@ func folderSlug(company, title string, now time.Time) string {
 		words = slugFallback
 	}
 	return words + "-" + now.Format("2006-01-02")
+}
+
+// CaptureAssessed saves a qualified Lead and its evidence in the same transaction.
+// Like Capture, the caller holds the Workspace lock through the duplicate check.
+func (s *Store) CaptureAssessed(keys map[string]string, jd string, now time.Time, a RoleAssessment) (string, error) {
+	if !s.SupportsAssessments() || a.Fit == "" || !a.valid() || strings.TrimSpace(jd) == "" {
+		return "", ErrInvalidAssessment
+	}
+	return s.create(keys, jdBytes(jd), now, &a)
 }

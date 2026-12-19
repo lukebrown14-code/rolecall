@@ -7,12 +7,20 @@ from pathlib import Path
 import sys
 
 TASKS = {
-    "assess-fit": ("set_fit", "Assess Fit against the job requirements and save the verdict and evidence with set_fit."),
-    "draft-documents": ("write_document", ("Read meta.cover_letter_requirement from get_application. If required or requested, "
+    "assess-fit": (("set_fit",), "Assess Fit against the job requirements and save the verdict and evidence with set_fit."),
+    "draft-documents": (("write_document",), ("Read meta.cover_letter_requirement from get_application. If required or requested, "
                          "draft and save both resume and cover-letter with write_document. If omitted, save only the resume. "
                          "If unclear, return an answer event before writing so the Owner can confirm the requirement.")),
-    "prepare-interview": ("write_document", "Save interview questions and evidence-based talking points as prep with write_document."),
-    "draft-follow-up": ("write_document", "Save a short unsent follow-up draft as follow-up with write_document."),
+    "prepare-interview": (
+        ("list_application_events", "list_interview_preparation", "save_interview_preparation"),
+        "Use list_application_events to identify the upcoming interview or assessment. "
+        "Return an answer event if the Owner needs to choose the round or supply its date. "
+        "Use the JD, confirmed Profile evidence and earlier round feedback, and read prior versions with "
+        "list_interview_preparation. Append private practice with save_interview_preparation using event_id "
+        "and the current event_revision. Include a sourced example or an explicit evidence gap for each "
+        "practice question. Keep feedback and rationale private."
+    ),
+    "draft-follow-up": (("write_document",), "Save a short unsent follow-up draft as follow-up with write_document."),
 }
 
 
@@ -26,11 +34,12 @@ def main():
         sys.exit(1)
     if not isinstance(application, str) or not application.strip():
         sys.exit(1)
-    write, task = TASKS[request["task"]]
+    tools, task = TASKS[request["task"]]
     # TOML basic strings also require escaping ASCII DEL, which JSON leaves literal.
     args = json.dumps(["mcp", "--dir", root], ensure_ascii=False).replace("\x7f", r"\u007f")
+    enabled = json.dumps(["get_application", "read_application_file", *tools])
     server = ('mcp_servers.rolecall={command="rolecall",required=true,args=' + args +
-              ',enabled_tools=["get_application","read_application_file","' + write + '"]}')
+              ',enabled_tools=' + enabled + '}')
     prompt = f"""Use only Rolecall MCP for Application ID {json.dumps(application)}.
 Start with get_application. Read the JD and relevant existing text via read_application_file,
 and rolecall://profile and rolecall://writing-rules via MCP resources.

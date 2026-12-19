@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -54,5 +55,18 @@ func TestTheRulesLeaveWhatWasSent(t *testing.T) {
 				t.Errorf("DismissByRule = %v, %v, meta.yml = %s", written, err, after)
 			}
 		})
+	}
+}
+
+func TestPipelineBuildKeepsSentStage(t *testing.T) {
+	for _, tc := range []struct{ from, want string }{{"Shortlisted", "Draft"}, {"Applied", "Applied"}, {"Accepted", "Accepted"}} {
+		s, folder := logged(t, tc.from)
+		if _, err := s.AppendDraft(folder, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.Rescan(folder)
+		if err != nil || a.Status != tc.want {
+			t.Fatalf("after building %s: %v %v", tc.from, a, err)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -21,12 +22,14 @@ func (f eventForm) Schedule() store.NextStep { return store.NextStep{At: f.Detai
 func (f eventForm) Deadline() store.NextStep { return store.NextStep{At: f.Details.Deadline} }
 
 type applicationEventsView struct {
-	AppID   string
-	Events  []store.ApplicationEvent
-	Draft   *eventForm
-	Problem string
-	Saved   bool
-	Loaded  bool
+	AppID            string
+	Events           []store.ApplicationEvent
+	Draft            *eventForm
+	Problem          string
+	Saved            bool
+	Loaded           bool
+	Preparations     map[int64]eventPreparationView
+	PreparationSaved bool
 }
 
 func (v applicationEventsView) Form(event store.ApplicationEvent) eventForm {
@@ -48,6 +51,19 @@ func (a *app) applicationEvents(id string) applicationEventsView {
 		return view
 	}
 	view.Events, view.Loaded = events, true
+	view.Preparations = make(map[int64]eventPreparationView, len(events))
+	now := time.Now()
+	for _, event := range events {
+		preparation := eventPreparationView{ID: event.ID, Revision: event.Revision, CanPrepare: event.CanPrepare(now)}
+		versions, err := a.workspace.InterviewPreparations(id, event.ID)
+		switch {
+		case err != nil:
+			preparation.Problem = "Could not load preparation. Reload the Application and try again."
+		case len(versions) > 0:
+			preparation.Latest, preparation.Previous = &versions[0], versions[1:]
+		}
+		view.Preparations[event.ID] = preparation
+	}
 	return view
 }
 

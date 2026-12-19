@@ -242,22 +242,9 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 // captureLead is docs/mcp.md's capture_lead.
 func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	var out captureLeadOutput
-	fields, err := in.fields()
+	keys, err := w.captureFields(in)
 	if err != nil {
 		return out, err
-	}
-	keys, err := w.values(captureRules, fields)
-	if err != nil {
-		return out, err
-	}
-	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
-		return out, e
-	}
-	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
-		return out, e
-	}
-	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
-		return out, e
 	}
 	// overridden is the refusals the Owner asked to have set aside.
 	var overridden []string
@@ -553,7 +540,7 @@ func markdownBytes(text string) []byte { return []byte(strings.TrimRight(text, "
 type moveApplicationInput struct {
 	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
 	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Status           string `json:"status" jsonschema:"Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn or Dismissed"`
+	Status           string `json:"status" jsonschema:"Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn or Dismissed"`
 	ApplicationID    string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
 	Force            bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
 }
@@ -611,4 +598,25 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 		out.Warning = "sent/ was already there and is unchanged, so it may not match what was sent now"
 	}
 	return out, nil
+}
+
+func (w *writer) captureFields(in captureLeadInput) (map[string]string, error) {
+	fields, err := in.fields()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := w.values(captureRules, fields)
+	if err != nil {
+		return nil, err
+	}
+	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
+		return nil, e
+	}
+	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
+		return nil, e
+	}
+	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
+		return nil, e
+	}
+	return keys, nil
 }

@@ -64,7 +64,8 @@ rolecall --dir "/absolute/path/to/your/Workspace"
 Each launch uses [Codex exec](https://developers.openai.com/codex/noninteractive/)
 with an ephemeral session, read-only sandbox and shell tool disabled. The adapter
 supplies the `rolecall` MCP server for this run, limited to Application reads and
-either `set_fit` or `write_document`. MCP writes can replace existing drafts.
+the tools for the selected task. Interview handoffs append private event preparation.
+Document handoffs can replace existing drafts.
 Codex still uses your account, model and other configured integrations. Review
 those settings first. Profile and Application content can reach your provider
 and incur charges. The adapter never requests employer submission.
@@ -192,6 +193,7 @@ parse.
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
+| `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
@@ -235,7 +237,19 @@ one line, without control or hidden characters. The file is new each time and pr
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 
 **Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
-`capture_lead` takes two options, both `false` by default. They are options of the call, never
+Automatic discovery reads the Track’s `get_search_preferences` revision. For free-text
+hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or
+unknown and `deal_breaker` as present, absent or unknown. Missing or stale checks need
+review. Automatic capture ignores both manual overrides. Hard rules always apply.
+
+The `thresholds` category in `save_search_preferences` and `resolve_temporary_search`
+takes `minimum_fit` (default Medium) and optional `minimum_interest` (default unrestricted).
+Each rating is High, Medium or Low. A Track replaces the entire category until reset.
+A requested `one_off` uses the same shape for one call. With Owner opt-in,
+`remember_skip` stores a Track-scoped identity digest and reason for excluded or skipped
+ads. A previous skip is informational and never prevents a fresh decision.
+
+Manual `capture_lead` takes two options, both `false` by default. They are options of the call, never
 `meta.yml` keys, and each overrides only its own refusal. Validation still applies.
 
 | Option | Overrides |
@@ -248,6 +262,24 @@ When an option did override a refusal, the new `meta.yml` also gets `filter_over
 (SCHEMA.md), so no Search rule dismisses the Lead: `check_rules` does not list it, and
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
+
+#### Search preferences
+
+Available in a migrated Workspace. Omit `track` to read or edit global defaults.
+Each Track inherits categories it has never edited or has reset.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `get_search_preferences` | `track?` | Effective preferences, origin by category, available Source names and revision |
+| `save_search_preferences` | `track?`, `revision`, `confirmed`, `values?`, `reset?` | Saves selected categories and resets the listed Track categories to inheritance. Requires an explicit Owner request and `confirmed: true` |
+| `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
+
+`values` supports `salary` (text including currency and pay period), `location` (`places` and
+`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
+Supply the full replacement for each category you change. An omitted category keeps its
+previous value. An empty Sources list selects no Sources. The global location also updates
+the Workspace Search area. Global Sources start with the enabled registry entries.
 
 ### Import
 
@@ -285,6 +317,15 @@ To edit or reschedule, include the `event_id`, its current `revision` and the
 complete event details. A stale revision returns `refused`. A successful edit adds
 a revision, and the tool returns the saved details. Application Status is managed
 through the existing move tools.
+
+Use `list_interview_preparation` with `id` and `event_id` to read the event's private
+preparation versions, newest first. Use `save_interview_preparation` with the same
+IDs, the current `event_revision` and `preparation` to append a version for an
+upcoming interview or assessment. `preparation.practice` contains a `question`
+and either a sourced `example` with an `evidence` reference or a `gap`. Items
+can include private `rationale`. `questions_for_employer` is optional. Preparation
+has its own history, stays attached after rescheduling and is separate from
+Profile evidence and Documents.
 
 ### Rank
 

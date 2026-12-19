@@ -124,7 +124,7 @@ func (a *app) bulkFormFor(sel bulkSelection, target, refusal string) bulkForm {
 	}
 	form := bulkForm{Target: chosen, Picks: sel.Picks, Seen: bulkSeen(sel.Picks), Actions: dialogActions{Commit: "Confirm move", Error: refusal}}
 	for _, t := range targets {
-		form.Targets = append(form.Targets, choice{Value: t, Label: t})
+		form.Targets = append(form.Targets, choice{Value: t, Label: stageTarget(t)})
 	}
 	booked := 0
 	for i := range form.Picks {
@@ -169,6 +169,20 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if err := r.ParseForm(); err != nil {
 		draw(w, t, "feedback", feedback{Message: "Nothing was changed · that request could not be read."})
 		return
+	}
+	// A live edit can change a filter match without changing the Status
+	// carried by the dialog. Ask for a fresh selection before moving any row.
+	if before != nil && before.spec == pipelineList {
+		visible := make(map[string]bool, len(before.rows))
+		for _, id := range before.rows {
+			visible[id] = true
+		}
+		for _, id := range r.PostForm[fieldPick] {
+			if !visible[id] {
+				draw(w, t, "feedback", feedback{Message: "Nothing was moved · a selection no longer matches the Pipeline filters. Select the rows again."})
+				return
+			}
+		}
 	}
 	sel := a.bulkSelection(r.PostForm[fieldPick])
 	to := r.PostFormValue(fieldTo)
