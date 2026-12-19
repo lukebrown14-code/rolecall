@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -13,7 +14,8 @@ const (
 	layoutBoard = "board"
 	layoutTable = "table"
 
-	pipelineLayoutCookie = "rolecall_pipeline_layout"
+	pipelineLayoutCookie   = "rolecall_pipeline_layout"
+	pipelineLayoutLifetime = 365 * 24 * time.Hour
 )
 
 func pipelineLayout(value string) string {
@@ -45,7 +47,7 @@ func rememberPipelineLayout(w http.ResponseWriter, r *http.Request, requested st
 	// Row, tab and refresh requests may come from an older page.
 	if requested != saved && (r.Header.Get("HX-Request") == "" || r.Header.Get("HX-Trigger") == "list-form") {
 		http.SetCookie(w, &http.Cookie{
-			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: 365 * 24 * 60 * 60,
+			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: int(pipelineLayoutLifetime / time.Second),
 			HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		})
 	}
@@ -63,7 +65,7 @@ func (a *app) pipelineBoard(rows []queueRow) []pipelineColumn {
 	const unreadable = "Can’t read"
 	order := []string{store.StatusLead, store.StatusShortlisted, "Preparing", labelReady,
 		store.StatusApplied, labelInterview, store.StatusOffer, store.StatusAccepted,
-		"Closed", store.StatusDismissed, "Filtered", unreadable}
+		labelClosed, store.StatusDismissed, labelFiltered, unreadable}
 	byStage := make(map[string][]queueRow)
 	for _, row := range rows {
 		if _, seen := byStage[row.Tag]; !seen && !slices.Contains(order, row.Tag) {

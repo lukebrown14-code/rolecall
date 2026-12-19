@@ -15,6 +15,8 @@ import (
 
 const (
 	labelReady     = "Ready"
+	labelClosed    = "Closed"
+	labelFiltered  = "Filtered"
 	labelInterview = "Interview"
 )
 
