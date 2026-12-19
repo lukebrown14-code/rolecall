@@ -135,8 +135,16 @@ own message with `gate_failed`, which names the file and the fix. Fix the docume
   text must hold no merged-letter characters, no word split at a hyphen and no unembedded font.
   A non-standard heading is yours to rename; the rest come from the Template.
 
-Page count is a **warning**, not a failure: the AU norm is two pages (three for senior roles), and
-a one-page resume reads as junior. Fix it with content, not by shrinking the template.
+The flexible Resume target defaults to two pages and can be edited under Settings →
+Documents. Read it with `get_template_settings`. For a single build, pass
+`resume_page_target` to `build_documents` or `build_cv`. An overrun is a warning.
+Keep the most relevant evidence and readable typography.
+
+When the Owner asks to change the Template, use `get_template_settings` and then
+`set_template_preset` with the returned revision. Use `large_text` for larger body
+text or `default` to restore the shipped Template. Pass `template_preset` to a build
+for a one-off change. Saving a preset affects future builds. The shipped Template
+uses Australian English and the usual ATS and document checks still apply.
 
 A `refused` result naming a file means that input changed while the build ran, so nothing was
 published. Read the Application again with `get_application` and `read_application_file`, then

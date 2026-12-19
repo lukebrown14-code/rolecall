@@ -13,12 +13,11 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// BuildTools are build_documents and build_cv (docs/mcp.md → Write): the Build
-// (internal/build) with the Templates of the Plugin folder plugin. They share the write
-// tools' turn while they read and publish (build.Builder.Writers).
+// BuildTools serves PDF builds and Template settings for the installed Plugin.
+// Builds share the Workspace writers' turn while they read and publish.
 func BuildTools(s *store.Store, plugin string) []Tool {
 	b := builds{Builder: build.Builder{Store: s, Plugin: plugin, Writers: writerFor(s).turn}, slots: make(buildSlots, maxBuilds)}
-	return []Tool{buildDocuments(b), buildCV(b)}
+	return []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)}
 }
 
 // builds is the Builder both tools share, and the turns their builds take on it.
@@ -56,7 +55,8 @@ func AddTools(server *sdk.Server, tools []Tool) {
 }
 
 type buildSettingsInput struct {
-	ResumePageTarget *int `json:"resume_page_target,omitempty" jsonschema:"Resume page warning target for this build only, between 1 and 10"`
+	TemplatePreset   *string `json:"template_preset,omitempty" jsonschema:"Template preset for this build only: default or large_text"`
+	ResumePageTarget *int    `json:"resume_page_target,omitempty" jsonschema:"Resume page warning target for this build only, between 1 and 10"`
 }
 
 type buildDocumentsInput struct {
@@ -116,7 +116,7 @@ func buildDocuments(b builds) Tool {
 			if e := ownPath(b.Store.Root(), filepath.Join(folder, "out"), fs.ModeDir); e != nil {
 				return out, e
 			}
-			result, err := b.Application(ctx, folder, build.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget})
+			result, err := b.Application(ctx, folder, build.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {
 				return out, buildError(folder, err)
 			}
@@ -148,7 +148,7 @@ func buildCV(b builds) Tool {
 				return out, err
 			}
 			defer release()
-			result, err := b.CVWithOptions(ctx, in.Name, in.Headline, build.Options{ResumePageTarget: in.ResumePageTarget})
+			result, err := b.CVWithOptions(ctx, in.Name, in.Headline, build.Options{ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {
 				return out, buildError("", err)
 			}

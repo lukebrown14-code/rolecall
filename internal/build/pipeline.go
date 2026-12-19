@@ -41,6 +41,7 @@ type Builder struct {
 type Options struct {
 	SkipURLCheck     bool
 	ResumePageTarget *int
+	TemplatePreset   *string
 }
 
 // Result is what a Build did. On a failure it holds what was done before it.
@@ -137,6 +138,7 @@ type run struct {
 	gates            Gates
 	contact          Contact
 	resumePageTarget int
+	templatePreset   string
 	result           Result
 	turn             *turn
 	// inputs are the Workspace files the Build is made from, as it first found them, and
@@ -269,6 +271,16 @@ func (b Builder) start(opts Options) (*run, error) {
 			return nil, &Failure{Kind: Invalid, Message: err.Error()}
 		}
 		r.resumePageTarget = *opts.ResumePageTarget
+	}
+	r.templatePreset = settings.TemplatePreset
+	if opts.TemplatePreset != nil {
+		if err := store.CheckTemplatePreset(*opts.TemplatePreset); err != nil {
+			return nil, &Failure{Kind: Invalid, Message: err.Error()}
+		}
+		r.templatePreset = *opts.TemplatePreset
+	}
+	if r.templatePreset != "" {
+		r.note("  Template preset: " + r.templatePreset)
 	}
 	var profile Profile
 	if profile.Evidence, err = b.Store.DocumentEvidence(); err != nil {
@@ -582,6 +594,12 @@ func (r *run) template(name string) (TemplateFile, error) {
 		return file, unusable(err)
 	}
 	file.Data, file.ShippedData = data, data
+	if r.templatePreset != "" {
+		if r.templatePreset == store.TemplateLargeText && name != brandTemplate {
+			file.Data, err = largeTextTemplate(name, data)
+		}
+		return file, err
+	}
 	candidates := []string{filepath.Join(r.root, templatesDir, name)}
 	if name == brandTemplate {
 		candidates = append(candidates, filepath.Join(r.root, name))

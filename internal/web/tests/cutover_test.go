@@ -280,3 +280,65 @@ func TestProductionWorkspaceCapabilities(t *testing.T) {
 		})
 	}
 }
+
+func TestCutoverDocumentSettingsSharedWithHarness(t *testing.T) {
+	root := restartWorkspace(t)
+	const original = `{"tracks":["SWE"],"templatePreset":"large_text"}`
+	put(t, filepath.Join(root, "workspace.json"), original)
+	cmd := exec.CommandContext(t.Context(), build(t), "mcp", "--dir", root)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &sdk.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	read := func() (settings struct {
+		Preset   string `json:"preset"`
+		Target   int    `json:"resume_page_target"`
+		Revision string `json:"revision"`
+	}) {
+		t.Helper()
+		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_template_settings", Arguments: map[string]any{}})
+		if err != nil || result.IsError {
+			t.Fatalf("read document settings: %v %v", result, err)
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(*sdk.TextContent).Text), &settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings
+	}
+	before := read()
+	if before.Target != 2 || before.Preset != "large_text" {
+		t.Fatalf("settings after migration: %+v", before)
+	}
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, desktop.post("/settings/gate", url.Values{"key": {"resumePageTarget"}, "value": {"3"}}), "Saved Resume page target: 3 pages")
+	after := read()
+	if after.Target != 3 || after.Revision == before.Revision {
+		t.Fatalf("Harness missed Desktop change: %+v", after)
+	}
+	reset := func(revision string) *sdk.CallToolResult {
+		t.Helper()
+		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{
+			Name: "set_template_preset", Arguments: map[string]any{"preset": "default", "expected_revision": revision},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	stale := reset(before.Revision)
+	if !stale.IsError {
+		t.Fatal("accepted a stale settings revision")
+	}
+	says(t, stale.Content[0].(*sdk.TextContent).Text, "refused")
+	if result := reset(after.Revision); result.IsError {
+		t.Fatalf("reset failed: %v", result.Content)
+	}
+	reopened, err := openProduction(t, root).Settings()
+	if err != nil || reopened.Err != nil || reopened.ResumePageTarget != 3 || reopened.TemplatePreset != "default" || desktop.file() != original {
+		t.Fatalf("settings after reopening: %+v %v", reopened, err)
+	}
+}

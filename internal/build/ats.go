@@ -21,7 +21,7 @@ type PDF struct {
 }
 
 // Source is the Markdown a PDF was built from. Name is its file name, as messages use
-// it; Letter leaves out the resume-only checks and holds the PDF to one page.
+// it. Letter skips Resume-only checks and uses a one-page target.
 type Source struct {
 	Name, Markdown   string
 	Letter           bool

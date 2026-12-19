@@ -2,6 +2,9 @@ package build
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -36,4 +39,32 @@ func TemplateHint(letter bool, files []TemplateFile) string {
 		strings.Join(differing, "\n") +
 		"\n  Compare the two and copy over the fixes, or rename your copy to build with the" +
 		" Plugin's."
+}
+
+// CheckLargeTextTemplate checks that the installed Plugin supports the managed edit
+// before a Harness saves it. Builds repeat the check against their actual Template.
+func CheckLargeTextTemplate(plugin string) error {
+	for _, name := range []string{resumeTemplate, letterTemplate} {
+		data, err := os.ReadFile(filepath.Join(plugin, templatesDir, name))
+		if err != nil {
+			return unusable(err)
+		}
+		if _, err := largeTextTemplate(name, data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func largeTextTemplate(name string, data []byte) ([]byte, error) {
+	standard, large := "10pt", "11pt"
+	if name == letterTemplate {
+		standard, large = "10.2pt", "11.2pt"
+	}
+	const declaration = "#set text(font: font-stack, size: "
+	original := []byte(declaration + standard + `, fill: ink, lang: "en", region: "au")`)
+	if bytes.Count(data, original) != 1 {
+		return nil, &Failure{Kind: GateFailed, Message: fmt.Sprintf("the installed %s does not support the large_text preset", name)}
+	}
+	return bytes.Replace(data, original, []byte(declaration+large+`, fill: ink, lang: "en", region: "au")`), 1), nil
 }

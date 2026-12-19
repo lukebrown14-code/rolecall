@@ -19,13 +19,14 @@ const (
 // WorkspaceSettings is workspace.json as the Settings screen shows it. A missing file or
 // key means the default. An unreadable file sets Err and leaves the rest at defaults.
 type WorkspaceSettings struct {
+	ResumePageTarget int
+	TemplatePreset   string
 	Path             string
 	Err              error // parse or schema error for a workspace.json this build cannot use
 	ErrLine          int   // the line Err names, or 0 when unknown
 	Tracks           []string
 	Places           []string
 	Remote           string
-	ResumePageTarget int
 	LetterWordCap    int
 	LetterWordMin    int
 	KeySkillsMin     int
@@ -138,6 +139,15 @@ func settingsFrom(w workspace) WorkspaceSettings {
 	if err := CheckResumePageTarget(out.ResumePageTarget); err != nil {
 		out.Err = fmt.Errorf("%s: %w", w.Path, err)
 		return out
+	}
+	if _, set := w.Values[templatePresetKey]; set {
+		if !decode(templatePresetKey, &out.TemplatePreset) {
+			return out
+		}
+		if err := CheckTemplatePreset(out.TemplatePreset); err != nil {
+			out.Err = fmt.Errorf("%s: %w", w.Path, err)
+			return out
+		}
 	}
 	rules, err := decodeSearchRules(w.Values["search_rules"])
 	if err != nil {

@@ -1,6 +1,6 @@
 ---
 name: rolecall
-description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save or correct facts and reusable answers from a conversation, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
+description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save or correct facts and reusable answers from a conversation, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, customise or reset the Document Template, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
 ---
 
 # Rolecall
@@ -29,7 +29,7 @@ Ask a focused question if the intended action or Application is ambiguous.
 | “What other roles could I target?” or “Change how I present my Platform experience.” | [Explore Tracks and positioning](references/track-positioning.md) |
 | “Am I limited to my current field?” or “What should I strengthen in my Resume?” | [Career advice](references/career-advice.md) |
 | “How well do I meet the requirements for the Acme role?” | [Assess Fit](references/assess-fit.md) |
-| “Tailor my Resume for Acme and build a PDF.” | [Prepare Documents](references/prepare-documents.md) |
+| “Tailor my Resume for Acme” or “Use larger text in my Template.” | [Prepare Documents](references/prepare-documents.md) |
 | “Help me answer these application form questions” or “Record the salary I gave Acme.” | [Draft answers](references/answer-questions.md) |
 | “Help me prepare for tomorrow’s interview.” | [Prepare for an interview](references/interview-prep.md) |
 | “Draft a follow-up to Acme about my application.” | [Draft a follow-up](references/draft-follow-up.md) |

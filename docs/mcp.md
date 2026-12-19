@@ -323,10 +323,23 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
-| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
+| `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
+| `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
+| `set_template_preset` | `preset`, `expected_revision` | empty success | `destructiveHint`. Save `large_text` or restore the shipped Template with `default`. Use the revision from `get_template_settings` |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
+
+The Resume page target defaults to 2. Edit it in Desktop under Settings → Documents,
+or pass a target from 1 to 10 for one build. Overruns appear in the gate results when
+PDF text extraction is available. They leave formatting and publication alone.
+
+The shipped Template uses Australian English. `large_text` increases the body text
+of the Resume and Cover letter by one point. An explicit preset uses the shipped
+Template for subsequent builds and preserves existing Workspace Template files.
+An empty saved preset means the existing override files can still apply. Passing
+a preset to a build uses it once. Saving or resetting a preset leaves built PDFs
+intact.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
 the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can

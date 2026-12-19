@@ -181,6 +181,7 @@ var writers = map[string]func(s *Store, folder string) error{
 		return s.PutProfileFileBack("projects.md", ProfileFileEdit{before: []byte("was\n"), existed: true, wrote: profileRevision([]byte("now\n")), changed: true})
 	},
 	"IgnoreLockAndKept": func(s *Store, _ string) error { return only(s.IgnoreLockAndKept()) },
+	"SetTemplatePreset": func(s *Store, _ string) error { return s.SetTemplatePreset(TemplateDefault) },
 	"SetGate":           func(s *Store, _ string) error { return s.SetGate(GateLetterCap, "300") },
 	"SetVisa":           func(s *Store, _ string) error { return s.SetVisa("needs_sponsorship", "true") },
 	"SetSearchArea":     func(s *Store, _ string) error { return s.SetSearchArea([]string{"Sydney"}, "anywhere") },

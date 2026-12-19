@@ -245,7 +245,7 @@ func densityLabel(compact bool) string {
 // counts, worded as the TUI's Settings words them.
 type gateSetting struct{ Key, Label, Unit string }
 
-// gateSettings are the four Build gates, in the design's order.
+// gateSettings lists the Build targets and limits shown in Documents Settings.
 var gateSettings = []gateSetting{
 	{store.GateResumePages, "Resume page target", "pages"},
 	{store.GateLetterCap, "Cover letter maximum", "words"},

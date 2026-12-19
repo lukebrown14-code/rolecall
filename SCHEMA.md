@@ -463,16 +463,22 @@ unknown_policy: ask
 
 The desktop app reads `schema` and `tracks` (array of strings, display order) and shows `search_area`,
 `search_rules`, `sources`, the gates (`letterWordCap`, `letterWordMin`, `keySkillsMin`,
-`keySkillsMax`) and the number of `blockers` on the Settings screen. `sources` (below), when
+`keySkillsMax`), the `resumePageTarget` and the number of `blockers` on the Settings screen. `sources` (below), when
 present, wholly replaces the plugin's shipped source plan. `blockers` is a list of signal
 names. `sources`, `blockers`, `drop_default_blockers` and the gates are used by the plugin.
 
 The desktop app writes `tracks` (add, reorder, remove, rename), `search_area` (the Search
 area pop-up), each `search_rules` field (the Rules section), `sources` entries (Sources: add,
-enable, disable) and the four gates (edited on the Documents group; cap above 0 and the
-minimum, Key Skills minimum at most the maximum). Every other key keeps its value and its
+enable, disable) and the Documents settings. The Resume page target is a whole number
+from 1 to 10 and defaults to 2. The Cover letter cap is above 0 and its minimum. The Key
+Skills minimum is at most its maximum. Every other key keeps its value and its
 place, the file is indented with 2 spaces, the write is atomic, and an invalid file is never
 overwritten.
+
+In SQLite Workspaces the same settings are stored as preferences in `rolecall.sqlite`.
+An explicit `templatePreset` of `default` or `large_text` selects the shipped Template.
+When the preference is absent, existing Workspace Template overrides can apply.
+The Harness writes the preset through `set_template_preset`.
 
 Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
 it rewrites `track` in every readable `meta.yml` under `jobs/` (including `_archive`, using the
