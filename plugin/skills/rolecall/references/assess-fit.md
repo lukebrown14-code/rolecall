@@ -5,10 +5,9 @@
 > Harness as [docs/harnesses.md](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md#connect-the-mcp-server)
 > describes, then ask me again." Never edit a Workspace file by hand instead.
 
-The first deliverable for a new Application folder is `fit.md` — the verdict — not a resume.
-Read the ad against the Owner's locked facts and decide, before any time goes into tailoring. You
-write one file, `<application folder>/fit.md`, and set one key, `fit` in `meta.yml`, both with
-`set_fit`. Nothing else.
+Read the ad against the Owner's locked facts before tailoring. Use
+`set_role_assessment` when available. Keep the legacy verdict and reasoning intact.
+Use `set_fit` only on older servers without structured assessments.
 
 **Decide; do not sell.** The Owner relies on this to avoid wasting a day on a role that cannot
 work. A padded verdict costs them that day and an avoidable rejection; over-caution costs them a
@@ -60,9 +59,9 @@ company. If the Application is missing, check the title and the connected Worksp
 
 ## 3. The verdict
 
-There are exactly four values, and they are the only words for a verdict. Use these spellings
-and capitalisation in `fit.md`, in `meta.yml` and when you report back; never a label such as
-"worth applying" or "don't apply":
+Use this rubric to judge Fit. For structured assessments map Strong to High,
+Good to Medium and Marginal or Poor to Low. Preserve the reasons and distinguish
+an unknown rating from Low. Only legacy servers use the four labels directly.
 
 | `fit` value | Meaning |
 | :-- | :-- |
@@ -71,7 +70,12 @@ and capitalisation in `fit.md`, in `meta.yml` and when you report back; never a 
 | `Marginal` | No blockers, but two or more must-haves unevidenced, or a real seniority mismatch. Say what would have to be true for it to land |
 | `Poor` | A hard blocker, or a different discipline |
 
-## 4. Write `fit.md`
+## 4. Gather evidence
+
+For structured assessments, use the evidence, gaps and blockers below to populate
+the fields in step 5. Predict Interest independently from the Owner's preferences.
+
+### Legacy format for `fit.md`
 
 This text is `set_fit`'s `reasoning_markdown`. The first `#` line is a title; the verdict must be
 on a line of its own in this exact shape, naming one of the four values above:
@@ -128,7 +132,16 @@ most roles.
 A row's Status cell in the table starts with **Met**, **Strong**, **Exceeds** or **Not evidenced**,
 so the count of must-haves met is read correctly.
 
-## 5. Save it with `set_fit`
+## 5. Save the assessment
+
+Use the `revision` from the `get_application` response you assessed as
+`expected_revision` in `set_role_assessment`. Send `id`, `fit_level`, `fit_evidence`,
+`transferable_skills`, `gaps`, `uncertainty`, `predicted_interest` and `interest_reasoning`.
+Review the existing evidence before replacing it. After an ad update or a conflict,
+read the Application again and reconcile changes before reassessing. Never retry
+old evidence with a fresh revision.
+
+### Legacy servers only
 
 One call saves `fit.md` and sets `fit`: `set_fit` with `id`, `fit` and `reasoning_markdown` (the
 whole file from section 4).
@@ -196,7 +209,7 @@ and the pipeline owned along the way — the same shape as this ad's core proble
 - Data-pipeline tooling beyond PostgreSQL
 ```
 
-Saving it is then one call, `set_fit`:
+On a legacy server, save the example with `set_fit`:
 
 ```json
 {"id": "SWE/acme-analytics-senior-developer-2026-11-06", "fit": "Good",
@@ -205,7 +218,6 @@ Saving it is then one call, `set_fit`:
 
 ## 8. Hand back
 
-State the verdict, the blocker if any, and the one or two things that decided it. Confirm that
-`fit.md` was written and `fit:` was set. Leave the decision to the Owner — they choose whether to
+State the verdict, the blocker if any, and the one or two things that decided it. Confirm what was saved. Leave the decision to the Owner — they choose whether to
 proceed to [the prepare-documents guide](prepare-documents.md). A `Marginal` or `Poor` verdict is a complete,
 correct result, not a failure to write documents.

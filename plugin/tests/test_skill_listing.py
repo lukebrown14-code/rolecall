@@ -161,3 +161,13 @@ def test_find_jobs_records_hand_searches_with_the_tool():
     text = (REFERENCES / "find-jobs.md").read_text()
     assert "call `record_manual_search`" in text
     assert ".py" not in text
+
+
+def test_check_discovery_before_comparing_evidence():
+    text = (REFERENCES / "find-jobs.md").read_text()
+    assert text.index("`lookup_discovery`") < text.index("the verified ad with the evidence")
+
+
+def test_reassessment_uses_the_revision_read_with_the_evidence():
+    text = (REFERENCES / "assess-fit.md").read_text()
+    assert "`set_role_assessment`" in text and "`expected_revision`" in text
