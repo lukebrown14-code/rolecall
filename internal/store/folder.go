@@ -131,12 +131,12 @@ func (s *Store) readFolder(a *Application) error {
 			letter, letterAt = true, later(letterAt, info.ModTime())
 		}
 	}
-	a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
 	a.ResumeBuilt, a.CoverLetterBuilt = resume, letter
 	// An emptied document holds no newer text, and no build would replace its PDF.
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
 	if s.HasDocumentHistory() {
+		a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
 		if err := s.checkExports(a, resumePDF, letterPDF); err != nil {
 			return err
 		}
