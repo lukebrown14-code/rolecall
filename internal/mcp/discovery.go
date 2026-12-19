@@ -11,9 +11,13 @@ import (
 const (
 	discoveryExcluded = "excluded"
 	discoveryReview   = "review"
+	listingIncomplete = "incomplete"
+	listingLive       = "live"
+	listingUnverified = "unverified"
 )
 
 type discoveryInput struct {
+	ListingStatus       string         `json:"listing_status,omitempty" jsonschema:"Observed listing status: live, expired, inaccessible, incomplete or unverified. Supply for Harness searches."`
 	RememberSkip        bool           `json:"remember_skip,omitempty" jsonschema:"Remember skipped and excluded ads only at the Owner’s request"`
 	PreferencesRevision store.Revision `json:"preferences_revision,omitempty" jsonschema:"Current Track preference revision when checking hard criteria"`
 	Required            string         `json:"required,omitempty" jsonschema:"met, unmet or unknown for all Required criteria"`
@@ -24,15 +28,21 @@ type discoveryInput struct {
 	Assessment store.RoleAssessment       `json:"assessment"`
 }
 type discoveryResult struct {
-	PreviousSkip string `json:"previous_skip,omitempty"`
-	Decision     string `json:"decision"`
-	ID           string `json:"id,omitempty"`
-	Reason       string `json:"reason,omitempty"`
+	ListingStatus string `json:"listing_status,omitempty"`
+	PreviousSkip  string `json:"previous_skip,omitempty"`
+	Decision      string `json:"decision"`
+	ID            string `json:"id,omitempty"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 	ad := in.Ad
 	var out discoveryResult
+	switch in.ListingStatus {
+	case "", listingLive, "expired", "inaccessible", listingIncomplete, listingUnverified:
+	default:
+		return out, &Error{Code: Invalid, Reason: "listing_status must be live, expired, inaccessible, incomplete or unverified"}
+	}
 	keys, err := w.captureFields(ad)
 	if err != nil {
 		return out, err
@@ -42,9 +52,12 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 		return out, err
 	}
 	if same != "" {
-		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why}, nil
+		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why, ListingStatus: in.ListingStatus}, nil
 	}
 	out, err = w.decideDiscovery(in, keys)
+	if out.ListingStatus == "" {
+		out.ListingStatus = in.ListingStatus
+	}
 	if err != nil || out.Decision == "saved" {
 		return out, err
 	}
@@ -60,6 +73,9 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 	var out discoveryResult
 	ad := in.Ad
 	now := time.Now()
+	if in.ListingStatus == "expired" {
+		return discoveryResult{Decision: "excluded", Reason: "The listing has expired or closed"}, nil
+	}
 	findings, err := w.store.CheckDiscovery(sweep.CompileBlockers, keys, ad.JDMarkdown, now)
 	if err != nil {
 		return out, err
@@ -67,6 +83,18 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 	for _, f := range findings {
 		if f.Certain {
 			return discoveryResult{Decision: discoveryExcluded, Reason: f.Reason + " " + f.Note}, nil
+		}
+	}
+	switch in.ListingStatus {
+	case "inaccessible":
+		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be accessed"}, nil
+	case listingUnverified:
+		return discoveryResult{Decision: discoveryReview, Reason: "The listing could not be verified as open"}, nil
+	case listingIncomplete:
+		return discoveryResult{Decision: discoveryReview, Reason: "Incomplete ad"}, nil
+	case listingLive:
+		if keys[keyURL] == "" || store.IsSearchURL(keys[keyURL]) {
+			return discoveryResult{Decision: discoveryReview, ListingStatus: listingUnverified, Reason: "A verified posting needs its own ad URL"}, nil
 		}
 	}
 	prefs, err := w.store.SearchPreferences(ad.Track)
@@ -86,8 +114,9 @@ func (w *writer) decideDiscovery(in discoveryInput, keys map[string]string) (dis
 	if len(findings) > 0 {
 		return discoveryResult{Decision: discoveryReview, Reason: findings[0].Note}, nil
 	}
-	if ad.JDCompleteness == "blurb" || strings.TrimSpace(ad.JDMarkdown) == "" {
-		return discoveryResult{Decision: discoveryReview, Reason: "Incomplete ad"}, nil
+	if ad.JDCompleteness == "blurb" || strings.TrimSpace(ad.JDMarkdown) == "" ||
+		(in.ListingStatus == listingLive && ad.JDCompleteness == "") {
+		return discoveryResult{Decision: discoveryReview, ListingStatus: listingIncomplete, Reason: "Incomplete ad"}, nil
 	}
 	a := in.Assessment
 	limits := prefs.Effective.Thresholds

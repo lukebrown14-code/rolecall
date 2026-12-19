@@ -26,6 +26,8 @@ const (
 	ExternalFailed Code = "external_failed"
 )
 
+const reasonCannotRead = "cannot be read"
+
 // Error is a failed tool call as the client sees it. Path and Reason are shown to the
 // client, so neither may carry anything read from a file (ADR-0005).
 type Error struct {
@@ -76,7 +78,7 @@ func toError(err error) *Error {
 	case errors.As(err, &notReady):
 		return &Error{Code: Refused, Reason: "the Documents are not Ready (" + notReady.Missing + "). Build them first, or pass force when the Owner says to move it anyway"}
 	case errors.As(err, &parse):
-		reason := "cannot be read"
+		reason := reasonCannotRead
 		if parse.Line > 0 {
 			reason = fmt.Sprintf("line %d cannot be read", parse.Line)
 		}

@@ -41,6 +41,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Which applications should I chase this week?", "lookup", "list_applications"),
     ("How well do I meet the requirements for the Acme role", "assess-fit", "set_fit"),
     ("Tailor my Resume for Acme and build a PDF", "prepare-documents", "build_documents"),
+    ("Use larger text in my Template", "prepare-documents", "set_template_preset"),
     ("Help me answer these application form questions", "answer-questions", "write_document"),
     ("Apply for this role in my browser", "submit", "browser_submission"),
     ("Help me prepare for tomorrow’s interview", "interview-prep", "save_interview_preparation"),
@@ -126,7 +127,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("assess-fit", ("get_application", "read_application_file", "update_jd", "set_fit")),
     ("prepare-documents", (
         "read_application_file", "write_document", "update_application", "read_cv", "write_cv",
-        "build_cv", "build_documents",
+        "build_cv", "build_documents", "get_document_preparation",
     )),
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("list_application_events", "read_application_file", "list_interview_preparation", "save_interview_preparation")),

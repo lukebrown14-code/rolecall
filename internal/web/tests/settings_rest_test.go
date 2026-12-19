@@ -546,3 +546,11 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 		}
 	}
 }
+
+func TestResumePageTargetInDocumentsSettings(t *testing.T) {
+	s := restStart(t)
+	says(t, s.get("/settings?group=Documents"), "Resume page target", "2 pages")
+	says(t, s.post("/settings/gate", url.Values{"key": {"resumePageTarget"}, "value": {"3"}}), "Saved Resume page target: 3 pages")
+	says(t, s.post("/settings/gate", url.Values{"key": {"resumePageTarget"}, "value": {"0"}}), "enter a page target from 1 to 10")
+	says(t, s.get("/settings?group=Documents"), "3 pages")
+}

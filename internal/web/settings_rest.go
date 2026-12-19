@@ -245,8 +245,9 @@ func densityLabel(compact bool) string {
 // counts, worded as the TUI's Settings words them.
 type gateSetting struct{ Key, Label, Unit string }
 
-// gateSettings are the four Build gates, in the design's order.
+// gateSettings lists the Build targets and limits shown in Documents Settings.
 var gateSettings = []gateSetting{
+	{store.GateResumePages, "Resume page target", "pages"},
 	{store.GateLetterCap, "Cover letter maximum", "words"},
 	{store.GateLetterMin, "Cover letter minimum", "words"},
 	{store.GateSkillsMin, "Key Skills minimum", "skills"},
@@ -266,6 +267,8 @@ func findGate(key string) (gateSetting, bool) {
 // gateNumber is a gate's current value.
 func gateNumber(ws store.WorkspaceSettings, key string) int {
 	switch key {
+	case store.GateResumePages:
+		return ws.ResumePageTarget
 	case store.GateLetterCap:
 		return ws.LetterWordCap
 	case store.GateLetterMin:
@@ -279,6 +282,8 @@ func gateNumber(ws store.WorkspaceSettings, key string) int {
 // gateRange is the bound the other gate of the pair sets, as its form shows it.
 func gateRange(ws store.WorkspaceSettings, key string) string {
 	switch key {
+	case store.GateResumePages:
+		return "1 to 10 pages. Longer Resumes trigger a warning."
 	case store.GateLetterCap:
 		return fmt.Sprintf("above the minimum, %d", ws.LetterWordMin)
 	case store.GateLetterMin:

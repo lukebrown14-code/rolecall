@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // PDF is what the Build tools read back from one built PDF.
@@ -19,17 +21,12 @@ type PDF struct {
 }
 
 // Source is the Markdown a PDF was built from. Name is its file name, as messages use
-// it; Letter leaves out the resume-only checks and holds the PDF to one page.
+// it. Letter skips Resume-only checks and uses a one-page target.
 type Source struct {
-	Name, Markdown string
-	Letter         bool
+	Name, Markdown   string
+	Letter           bool
+	ResumePageTarget int
 }
-
-// The page counts the Australian convention asks of a resume.
-const (
-	minResumePages = 2
-	maxResumePages = 3
-)
 
 // CheckPDF confirms the PDF yields clean, ordered text and carries the Owner's Contact.
 // hint, from TemplateHint, is added to a failure. The notes are the ATS line and any
@@ -55,14 +52,16 @@ func CheckPDF(source Source, pdf PDF, contact Contact, hint string) (notes []str
 		checked += ", fonts"
 	}
 	notes = []string{fmt.Sprintf("        ATS: ok (%s), %s words, %d page(s)", checked, thousands(len(fields(layout))), pages)}
+	target := source.ResumePageTarget
+	if target == 0 {
+		target = store.DefaultResumePageTarget
+	}
 	switch {
 	case source.Letter && pages > 1:
-		notes = append(notes, fmt.Sprintf("        OVERFLOW: %d pages, the cover letter must be one.", pages))
+		notes = append(notes, fmt.Sprintf("        OVERFLOW: %d pages, Cover letter target is 1.", pages))
 	case source.Letter:
-	case pages > maxResumePages:
-		notes = append(notes, fmt.Sprintf("        OVERFLOW: %d pages, limit is %d.", pages, maxResumePages))
-	case pages < minResumePages:
-		notes = append(notes, fmt.Sprintf("        UNDERFULL: %d page. The AU norm is two — a one-page CV reads as junior.", pages))
+	case pages > target:
+		notes = append(notes, fmt.Sprintf("        OVERFLOW: %d pages, Resume target is %d.", pages, target))
 	}
 	return notes, nil
 }

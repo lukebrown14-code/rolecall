@@ -225,7 +225,7 @@ func settingsRailFor(group string) settingsRail {
 	case groupSources:
 		return settingsRail{File: settingsFileName, Note: "Saving a Source never changes whether it is on, and keeps keys rolecall does not know. Checking one makes a network request."}
 	case groupDocuments:
-		return settingsRail{File: settingsFileName, Note: "The limits the Build checks a cover letter and Key Skills against."}
+		return settingsRail{File: settingsFileName, Note: "The Build warns when a Resume exceeds its page target. Cover letter and Key Skills limits are checked separately."}
 	case groupTracking:
 		return settingsRail{File: settingsFileName, Note: "A Track groups related roles. A Track in use cannot be removed."}
 	case groupExport:
