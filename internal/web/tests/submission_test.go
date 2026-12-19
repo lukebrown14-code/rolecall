@@ -57,7 +57,10 @@ func TestConcurrentApprovalAfterUpgrade(t *testing.T) {
 	}
 	close(start)
 	a, b := <-results, <-results
-	if !((a == nil && errors.Is(b, store.ErrSubmission)) || (b == nil && errors.Is(a, store.ErrSubmission))) {
+	if a != nil {
+		a, b = b, a
+	}
+	if a != nil || !errors.Is(b, store.ErrSubmission) {
 		t.Fatalf("expected one approval and one refusal, got %v and %v", a, b)
 	}
 	if _, err := openProduction(t, root).BrowserSubmission(folder, approve); !errors.Is(err, store.ErrSubmission) {
