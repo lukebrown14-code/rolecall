@@ -35,10 +35,11 @@ const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; 
 	"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 const (
-	wrongHost    = "This address is not rolecall's. Open the link rolecall printed in the terminal."
-	wrongPath    = "There is nothing at this address. Open the link rolecall printed in the terminal."
-	wrongMethod  = "rolecall answers GET and POST only."
-	wrongToken   = "This link does not work, or was already used. Open the link rolecall printed in the terminal."
+	wrongHost   = "This address is not rolecall's. Open the link rolecall printed in the terminal."
+	wrongPath   = "There is nothing at this address. Open the link rolecall printed in the terminal."
+	wrongMethod = "rolecall answers GET and POST only."
+	wrongToken  = "This sign-in link does not work, or was already used: each link signs in once. " +
+		"Press Enter in the terminal where rolecall runs for a new link."
 	notSignedIn  = "Open the link rolecall printed in the terminal. It starts with http://127.0.0.1 and ends with a token."
 	wrongOrigin  = "Refused: this change was not sent by a rolecall page."
 	stalePageMsg = "Refused: this page is from another run of rolecall. Reload it and try again."
@@ -62,14 +63,16 @@ const (
 type gate struct {
 	host       string // "127.0.0.1:PORT", the only Host answered
 	base       string // "/RANDOM", which every address starts with; tells nothing of the token
-	token      string // in the printed link; the session and postToken derive from it
+	root       string // never leaves memory; the session and postToken derive from it
 	session    string // the cookie's value
 	postToken  string // in each page, sent back with a POST
 	cookieName string
 
-	mu          sync.Mutex
-	browser     browserLink
-	windowToken string // single-use in-memory token for the native desktop window
+	mu           sync.Mutex
+	closed       bool   // after dropLinks no new link works
+	printedToken string // single-use token in the link printed in the terminal
+	browser      browserLink
+	windowToken  string // single-use in-memory token for the native desktop window
 }
 
 // browserLink is what the program that opens the browser was given: a token that works
@@ -82,21 +85,21 @@ type browserLink struct{ token, folder string }
 var movePage = template.Must(template.ParseFS(templateFiles, "templates/move.html"))
 
 func newGate(host string) *gate {
-	token := rand.Text()
+	root := rand.Text()
 	// The port keeps two runs open at once from overwriting each other's cookie.
 	_, port, _ := net.SplitHostPort(host)
 	return &gate{
 		host:       host,
 		base:       "/" + rand.Text(),
-		token:      token,
-		session:    derive(token, "session"),
-		postToken:  derive(token, "post"),
+		root:       root,
+		session:    derive(root, "session"),
+		postToken:  derive(root, "post"),
 		cookieName: "rolecall-" + port,
 	}
 }
 
-// derive makes a secret that is checked against the token but does not reveal it, so a
-// leaked cookie or page gives away neither the link nor the other secrets.
+// derive makes a secret from the run's root that does not reveal it, so a leaked cookie or
+// page gives away neither the root nor the other secrets.
 func derive(token, use string) string {
 	mac := hmac.New(sha256.New, []byte(token))
 	mac.Write([]byte(use))
@@ -124,7 +127,7 @@ func (g *gate) browserFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	g.browser = browserLink{token: token, folder: folder}
+	g.browser = browserLink{token: g.liveLocked(token), folder: folder}
 	file := filepath.Join(folder, browserFileName)
 	if err := os.WriteFile(file, content.Bytes(), browserFileMode); err != nil {
 		g.dropBrowserLocked()
@@ -133,22 +136,42 @@ func (g *gate) browserFile() (string, error) {
 	return file, nil
 }
 
+// printedLink mints a single-use sign-in link for the terminal, which its scrollback or a
+// captured log may keep. Calling it again replaces any previous unused printed link.
+func (g *gate) printedLink() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	token := rand.Text()
+	g.printedToken = g.liveLocked(token)
+	return g.link(token)
+}
+
 // windowLink mints a single-use sign-in link in memory for the native desktop window,
 // writing nothing to disk. Calling it again replaces any previous unused window token.
 func (g *gate) windowLink() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	token := rand.Text()
-	g.windowToken = token
+	g.windowToken = g.liveLocked(token)
 	return g.link(token)
 }
 
-// dropLinks ends every single-use sign-in link: the browser file is removed and both
-// single-use tokens stop working.
+// liveLocked is token while the run serves, and "" (no token works) after dropLinks.
+func (g *gate) liveLocked(token string) string {
+	if g.closed {
+		return ""
+	}
+	return token
+}
+
+// dropLinks ends every single-use sign-in link: the browser file is removed, every
+// single-use token stops working and no link minted later works.
 func (g *gate) dropLinks() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.closed = true
 	g.dropBrowserLocked()
+	g.printedToken = ""
 	g.windowToken = ""
 }
 
@@ -159,13 +182,14 @@ func (g *gate) dropBrowserLocked() {
 	g.browser = browserLink{}
 }
 
-// useToken reports whether a link's token is good, and consumes any single-use token.
+// useToken reports whether a link's token is good, and consumes it: every link works once.
 func (g *gate) useToken(given string) bool {
-	if sameSecret(given, g.token) {
-		return true
-	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.printedToken != "" && sameSecret(given, g.printedToken) {
+		g.printedToken = ""
+		return true
+	}
 	if g.windowToken != "" && sameSecret(given, g.windowToken) {
 		g.windowToken = ""
 		return true

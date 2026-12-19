@@ -30,12 +30,12 @@ func writeConfig(t *testing.T, body string) string {
 // Browser mode without a usable Workspace keeps the command's error, with the next step named.
 func TestBrowserNamesTheNextStepWithoutAWorkspace(t *testing.T) {
 	writeConfig(t, "")
-	if err := browserCommand("", false, io.Discard, io.Discard); err == nil ||
+	if err := browserCommand("", false, strings.NewReader(""), io.Discard, io.Discard); err == nil ||
 		!strings.Contains(err.Error(), "No Workspace yet") || !strings.Contains(err.Error(), "Launch `rolecall`") {
 		t.Fatalf("err = %v, want the next step", err)
 	}
 	gone := filepath.Join(t.TempDir(), "gone")
-	if err := browserCommand(gone, false, io.Discard, io.Discard); err == nil ||
+	if err := browserCommand(gone, false, strings.NewReader(""), io.Discard, io.Discard); err == nil ||
 		!strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "--dir PATH") {
 		t.Fatalf("err = %v, want the next step", err)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -222,8 +223,9 @@ func desktopCommand(dir string) error {
 }
 
 // browserCommand is `rolecall --browser [--dir PATH] [--no-open]`: the Desktop app in
-// the browser as a hidden fallback (ADR-0014). It runs until Ctrl+C.
-func browserCommand(dir string, noOpen bool, stdout, stderr io.Writer) error {
+// the browser as a hidden fallback (ADR-0014). It runs until Ctrl+C. The printed link signs
+// in once; each line read from stdin (Enter) prints a new one.
+func browserCommand(dir string, noOpen bool, stdin io.Reader, stdout, stderr io.Writer) error {
 	server, err := listenDesktop(dir)
 	if err != nil {
 		return err
@@ -231,10 +233,12 @@ func browserCommand(dir string, noOpen bool, stdout, stderr io.Writer) error {
 	ctx, stop := untilStopped()
 	defer stop()
 	go runReminders(ctx, server)
-	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
+	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nThe link signs in once. Press Enter for a new one, or Ctrl+C to stop.\n",
+		server.URL()); err != nil {
 		server.Close()
 		return err
 	}
+	go printNewLinks(stdin, stdout, server)
 	if !noOpen {
 		// Written before Serve, which removes it when the run ends.
 		page, err := server.BrowserFile()
@@ -255,6 +259,16 @@ func browserCommand(dir string, noOpen bool, stdout, stderr io.Writer) error {
 		}()
 	}
 	return server.Serve(ctx)
+}
+
+// printNewLinks prints a new sign-in link for each line read from stdin, until it ends.
+func printNewLinks(stdin io.Reader, stdout io.Writer, server *web.Server) {
+	lines := bufio.NewScanner(stdin)
+	for lines.Scan() {
+		if _, err := fmt.Fprintf(stdout, "New sign-in link: %s\n", server.URL()); err != nil {
+			return
+		}
+	}
 }
 
 // untilStopped is a context that ends when a signal asks the command to stop, so that it

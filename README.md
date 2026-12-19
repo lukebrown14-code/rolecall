@@ -415,8 +415,9 @@ rolecall --browser --no-open      # prints the link without opening a browser
 rolecall --browser --dir ~/jobs   # opens another Workspace in your browser
 ```
 
-Browser mode listens only on `127.0.0.1` until you press `Ctrl+C`. Keep the printed link private:
-it holds a secret that grants access until the server stops.
+Browser mode listens only on `127.0.0.1` until you press `Ctrl+C`. The printed link signs in
+once; press Enter in the terminal for a new one, for example after closing the browser. Keep an
+unused link private: it holds a secret that opens your Workspace.
 
 ## Privacy
 
