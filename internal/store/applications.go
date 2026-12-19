@@ -55,6 +55,20 @@ var applicationColumns = strings.Fields(`title company url aggregator_url closes
  pay_unit currency closes_unclear jd_completeness added_by search_query listing listing_checked
  salary_expected salary_basis salary_stated_as`)
 
+// applicationHistorySchema is the append-only Status history: triggers refuse an update or
+// delete of an entry.
+const applicationHistorySchema = `CREATE TABLE status_history (
+ application_id INTEGER NOT NULL REFERENCES applications(id),
+ seq INTEGER NOT NULL CHECK(seq>=1),
+ status TEXT NOT NULL CHECK(status IN ('Lead','Shortlisted','Draft','Applied','Interviewing','Offer','Accepted','Rejected','Withdrawn','Dismissed')),
+ at TEXT NOT NULL CHECK(length(at)>=10),
+ approx INTEGER NOT NULL CHECK(approx IN (0,1)),
+ PRIMARY KEY(application_id,seq)
+) STRICT;
+CREATE TRIGGER immutable_update BEFORE UPDATE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
+CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
+`
+
 func workspaceDB(root string) (*sql.DB, error) {
 	path, err := filepath.Abs(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
@@ -214,62 +228,56 @@ func (s *Store) attachApplications(db *sql.DB) error {
 	return s.exclusively((*Store).recoverDocuments)
 }
 
-// upgradeApplicationTables upgrades previously migrated Application stores.
+// upgradeApplicationTables brings an Application store to the f10a597 shape in its own
+// transaction. Production upgrades through the schema ladder (schema_version.go); this is
+// for the domain-only stores tests open.
 func (s *Store) upgradeApplicationTables() error {
-	var ready bool
-	err := s.applications.QueryRow(`SELECT
- EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interview_preparation')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='browser_submissions')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='status_history' AND sql LIKE '%Shortlisted%')
- AND EXISTS (SELECT 1 FROM pragma_table_info('document_versions') WHERE name='attachment_name')
- AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
-	if err != nil || ready {
-		return err
-	}
 	return s.exclusively(func(s *Store) error {
 		tx, err := s.applications.Begin()
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		// Recheck under the Workspace lock in case another opener upgraded first.
-		var historySQL string
-		if err := tx.QueryRow("SELECT sql FROM sqlite_schema WHERE name='status_history'").Scan(&historySQL); err != nil {
-			return err
-		}
-		if !strings.Contains(historySQL, "Shortlisted") {
-			// SQLite cannot widen a CHECK in place. Copy every sequence and
-			// recreate both append-only guards in the same transaction.
-			_, err := tx.Exec(`ALTER TABLE status_history RENAME TO previous_history;
-DROP TRIGGER immutable_update;
-DROP TRIGGER immutable_delete;` + applicationHistorySchema + `
-INSERT INTO status_history SELECT * FROM previous_history;
-DROP TABLE previous_history;`)
-			if err != nil {
-				return err
-			}
-		}
-		var hasRequirement bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name=?)", KeyCoverLetterRequirement).Scan(&hasRequirement); err != nil {
-			return err
-		}
-		if !hasRequirement {
-			// NULL retains the legacy resume_only choice.
-			if _, err := tx.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema + submissionSchema); err != nil {
-			return err
-		}
-		if err := s.upgradeDocuments(tx); err != nil {
+		if err := s.upgradeApplicationTx(tx); err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
+}
+
+// upgradeApplicationTx adds what a pre-ladder Application store may lack. Each part looks
+// for its own change first, since such a store can have any of them.
+func (s *Store) upgradeApplicationTx(tx *sql.Tx) error {
+	var historySQL string
+	if err := tx.QueryRow("SELECT sql FROM sqlite_schema WHERE name='status_history'").Scan(&historySQL); err != nil {
+		return err
+	}
+	if !strings.Contains(historySQL, "Shortlisted") {
+		// SQLite cannot widen a CHECK in place. Copy every sequence and
+		// recreate both append-only guards in the same transaction.
+		_, err := tx.Exec(`ALTER TABLE status_history RENAME TO previous_history;
+DROP TRIGGER immutable_update;
+DROP TRIGGER immutable_delete;` + applicationHistorySchema + `
+INSERT INTO status_history SELECT * FROM previous_history;
+DROP TABLE previous_history;`)
+		if err != nil {
+			return err
+		}
+	}
+	var hasRequirement bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name=?)", KeyCoverLetterRequirement).Scan(&hasRequirement); err != nil {
+		return err
+	}
+	if !hasRequirement {
+		// NULL retains the legacy resume_only choice.
+		if _, err := tx.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema + submissionSchema); err != nil {
+		return err
+	}
+	return s.upgradeDocuments(tx)
 }
 
 func checkApplicationTables(db *sql.DB) error {
@@ -347,16 +355,29 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	if at.Valid {
 		r.lines = append(r.lines, "next_step: "+flowEntry("at", at.String, "what", what.String))
 	}
-	if err = r.loadChildren(tx); err != nil {
+	if err = r.loadChildren(tx); errors.Is(err, errBrokenHistory) {
+		// A history the record cannot be read from is one bad record, not a store failure.
+		r.app = Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: err}}
+		return r, r.app.Malformed
+	}
+	if err != nil {
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	if parse, ok := errors.AsType[*ParseError](r.app.Malformed); ok {
+		// The record is a row, not a file: name its folder, since the line is of text
+		// built for reading and the Owner cannot open it.
+		parse.Path, parse.Line = folder, 0
+	}
 	r.app.SubmissionState = submission
 	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed
 }
 
 func (r applicationRecordRow) metadata() []byte { return []byte(strings.Join(r.lines, "\n") + "\n") }
+
+// errBrokenHistory marks a record whose status_history rows do not form a log.
+var errBrokenHistory = errors.New("Status history")
 
 func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
 	rows, err := tx.Query("SELECT name,role,email,url FROM application_contacts WHERE application_id=? ORDER BY position", r.id)
@@ -394,7 +415,7 @@ func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
 		}
 		count++
 		if seq != count {
-			return errors.New("incomplete Status history")
+			return fmt.Errorf("incomplete %w", errBrokenHistory)
 		}
 		line := "  - {status: " + e.Status + ", at: " + e.At
 		if e.Approx {
@@ -406,7 +427,7 @@ func (r *applicationRecordRow) loadChildren(tx *sql.Tx) error {
 		return err
 	}
 	if count == 0 {
-		return errors.New("missing Status history")
+		return fmt.Errorf("missing %w", errBrokenHistory)
 	}
 	return nil
 }
@@ -471,7 +492,7 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 		return a.Malformed
 	}
 	if len(a.StatusLog) == 0 {
-		return errors.New("missing Status history")
+		return fmt.Errorf("missing %w", errBrokenHistory)
 	}
 	args, err := applicationValues(a, strings.Split(string(data), "\n"))
 	if err != nil {

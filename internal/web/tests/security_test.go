@@ -54,9 +54,16 @@ type run struct {
 	handler http.Handler
 }
 
+// start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
+// one. startIn(t, fixture) serves the legacy files in place.
 func start(t *testing.T) *run {
 	t.Helper()
-	return startIn(t, fixture)
+	workspace, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = workspace.Close() })
+	return startWithStore(t, workspace)
 }
 
 func startIn(t *testing.T, root string, options ...web.Option) *run {

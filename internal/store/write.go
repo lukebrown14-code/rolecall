@@ -67,9 +67,9 @@ func setScalar(lines []string, k, v string) []string {
 	return slices.Insert(lines, i, k+": "+value)
 }
 
-// ErrConflict reports that meta.yml kept changing under a write, so the write gave up
-// rather than overwrite another writer's change.
-var ErrConflict = errors.New("meta.yml changed during the write; try again")
+// ErrConflict reports that the Application record kept changing under a write, so the
+// write gave up rather than overwrite another writer's change.
+var ErrConflict = errors.New("the Application changed during the write; try again")
 
 // updateAttempts bounds how often update re-applies its change to fresh bytes.
 const updateAttempts = 3
@@ -163,14 +163,6 @@ func statusLogSpan(lines []string) (start, end int) {
 func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) {
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
-	}
-	if s.preview != nil {
-		return writing(s, func(s *Store) (bool, error) {
-			if err := s.application(folder); err != nil {
-				return false, err
-			}
-			return s.preview.appendStatus(status, at)
-		})
 	}
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))

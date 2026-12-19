@@ -838,16 +838,16 @@ func (a *app) renameConfirmForm(old, name string, impact store.RenameImpact) set
 // renameImpactLine is how many Applications a rename rewrites, with the verb agreeing.
 func renameImpactLine(n int) string {
 	if n == 1 {
-		return "1 Application changes its Track in meta.yml, archived ones included."
+		return "1 Application changes its Track, archived ones included."
 	}
-	return fmt.Sprintf("%d Applications change their Track in meta.yml, archived ones included.", n)
+	return fmt.Sprintf("%d Applications change their Track, archived ones included.", n)
 }
 
 // renameSaved names what a rename changed, and any malformed meta.yml it left to fix.
 func renameSaved(old, name string, res store.RenameResult) string {
 	msg := fmt.Sprintf("Renamed %s to %s (%s)", old, name, plural(res.Applications, "Application", "Applications"))
 	if len(res.Skipped) > 0 {
-		msg += " · " + plural(len(res.Skipped), "malformed meta.yml skipped", "malformed meta.yml files skipped")
+		msg += " · " + plural(len(res.Skipped), "unreadable Application skipped", "unreadable Applications skipped")
 	}
 	return msg
 }

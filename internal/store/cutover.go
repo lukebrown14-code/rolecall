@@ -43,12 +43,20 @@ func OpenWorkspace(root string) (*Store, error) {
 		} else if err != nil {
 			return err
 		}
-		if err := locked.openDatabase(); err != nil {
+		if err := locked.openDatabase(true); err != nil {
+			return err
+		}
+		if err := locked.markImported(); err != nil {
+			_ = locked.Close()
 			return err
 		}
 		if err := locked.upgradeWorkspace(); err != nil {
 			_ = locked.Close()
 			return fmt.Errorf("upgrade Workspace: %w", err)
+		}
+		if err := locked.tightenModes(); err != nil {
+			_ = locked.Close()
+			return err
 		}
 		s.applications, s.settingsDB = locked.applications, locked.settingsDB
 		return nil
@@ -59,15 +67,35 @@ func OpenWorkspace(root string) (*Store, error) {
 	return s, nil
 }
 
-// Upgrade only on writer startup. Inspection must leave older databases intact.
+// tightenModes makes the Workspace private (ADR-0005) when a writer opens one copied or
+// restored with looser modes: the root, which closes everything below it to other users,
+// and the files Rolecall keeps whole Workspace state in. Only group and other bits are
+// cleared, so a stricter mode stays. A path owned by another user is left for doctor.
+func (s *Store) tightenModes() error {
+	for _, name := range []string{".", databaseName, databaseName + "-wal", databaseName + "-shm", lockFile, originalDir} {
+		path := filepath.Join(s.root, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		mode := info.Mode()
+		if mode&os.ModeSymlink != 0 || mode.Perm()&0o077 == 0 {
+			continue
+		}
+		if err = os.Chmod(path, mode.Perm()&^0o077); err != nil && !errors.Is(err, os.ErrPermission) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Upgrade only on writer startup, which holds the Workspace lock. Inspection must leave
+// older databases intact.
 func (s *Store) upgradeWorkspace() error {
-	if err := s.upgradeApplicationTables(); err != nil {
-		return err
-	}
-	if _, err := s.settingsDB.Exec(trackSettingsSchema); err != nil {
-		return err
-	}
-	if err := s.ensureOnboarding(); err != nil {
+	if err := s.migrate(); err != nil {
 		return err
 	}
 	return s.recoverDocuments()
@@ -83,32 +111,22 @@ func (s *Store) Close() error {
 	return nil
 }
 
-func (s *Store) openDatabase() error {
+// openDatabase opens rolecall.sqlite for a writer, which upgrades an older version next,
+// or for inspection (writer false), which needs the current one.
+func (s *Store) openDatabase(writer bool) error {
 	db, err := workspaceDB(s.root)
 	if err != nil {
 		return err
 	}
-	if err = checkDatabase(db); err != nil {
+	if err = checkDatabase(db, writer); err != nil {
 		_ = db.Close()
+		if errors.Is(err, ErrNewerWorkspace) || errors.Is(err, ErrOlderWorkspace) {
+			return err
+		}
 		return fmt.Errorf("cannot open rolecall.sqlite. Check the Workspace or restore a complete copy: %w", err)
 	}
 	s.applications, s.settingsDB = db, db
 	return nil
-}
-
-// A domain-only import is never a live Workspace. The version is stamped
-// only after both importers have verified their records on the private copy.
-func checkDatabase(db *sql.DB) error {
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version != 1 {
-		return fmt.Errorf("incomplete or unsupported Workspace version %d", version)
-	}
-	_, err := db.Exec(`SELECT 1 FROM applications, tracks, status_history, application_contacts,
- application_sent_files, preferences, setting_items, profile_sections, profile_records, profile_versions, role_catalogue, target_roles, role_aliases LIMIT 0`)
-	return err
 }
 
 func importDatabase(root string) error {
@@ -126,10 +144,11 @@ func importDatabase(root string) error {
 	if err := checkIntegrity(db); err != nil {
 		return err
 	}
-	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+	// The importers write the current shape, so a new import needs no ladder step.
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
 		return err
 	}
-	return checkDatabase(db)
+	return checkDatabase(db, true)
 }
 
 func checkIntegrity(db *sql.DB) error {
@@ -173,7 +192,7 @@ func (s *Store) cutover() error {
 	if err != nil {
 		return err
 	}
-	err = checkDatabase(db)
+	err = checkDatabase(db, true)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
 	}
@@ -246,9 +265,9 @@ func (s *Store) prepareOriginal(original string) (err error) {
 	}
 	// A new Workspace has no legacy records. Losing its database must
 	// never look like an invitation to publish an empty replacement.
-	_, legacy := files[legacyWorkspaceFile]
+	legacy := false
 	for path := range files {
-		if filepath.Base(path) == metaFile || path == filepath.Join(profileDir, masterProfileName) {
+		if legacyRecord(path) {
 			legacy = true
 			break
 		}
@@ -263,6 +282,54 @@ func (s *Store) prepareOriginal(original string) (err error) {
 		return err
 	}
 	if err = os.Rename(stage, original); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+func legacyRecord(rel string) bool {
+	return rel == legacyWorkspaceFile || filepath.Base(rel) == metaFile || rel == filepath.Join(profileDir, masterProfileName)
+}
+
+// A restore made before backups carried the recovery directory has a database
+// beside legacy records but no recovery directory, so losing the database
+// would re-import stale records. Mark it as imported. The original records are
+// not recoverable from it; the marker only makes a later loss require a restore.
+func (s *Store) markImported() error {
+	original := filepath.Join(s.root, originalDir)
+	if _, err := os.Lstat(original); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	legacy := false
+	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment} {
+		err := filepath.WalkDir(filepath.Join(s.root, name), func(path string, _ fs.DirEntry, err error) error {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(s.root, path)
+			if err != nil {
+				return err
+			}
+			if legacyRecord(rel) {
+				legacy = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if legacy {
+			break
+		}
+	}
+	if !legacy {
+		return nil
+	}
+	if err := os.Mkdir(original, privateDirMode); err != nil {
 		return err
 	}
 	return s.fs().SyncDir(s.root)
@@ -286,8 +353,12 @@ func verifyOriginal(root, original string) error {
 // Copy the Workspace contract, including managed and submitted files. Never
 // follow links or copy unrelated directories alongside a Workspace.
 func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
-	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
-	return selectedWorkspaceFiles(root, dest, append(names, extra...)...)
+	return selectedWorkspaceFiles(root, dest, append(workspaceNames(), extra...)...)
+}
+
+// workspaceNames are the parts of the Workspace contract at its root.
+func workspaceNames() []string {
+	return []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
 }
 
 func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {

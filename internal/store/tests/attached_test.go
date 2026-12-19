@@ -455,8 +455,8 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 	if a := attached(t, s, slot); a != nil {
 		t.Errorf("the link reads as %v", a)
 	}
-	if a := s.ScanFolder(folder); a.Malformed != nil || a.AttachedResume != nil || a.AttachedCoverLetter == nil {
-		t.Errorf("scan = %+v", a)
+	if a, err := s.ScanFolder(folder); err != nil || a.Malformed != nil || a.AttachedResume != nil || a.AttachedCoverLetter == nil {
+		t.Errorf("scan = %+v %v", a, err)
 	}
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
@@ -586,8 +586,8 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 				return
 			default:
 			}
-			if a := s.ScanFolder(folder); a.Malformed != nil || a.AttachedResume == nil {
-				t.Errorf("a scan found %v, %v", a.AttachedResume, a.Malformed)
+			if a, err := s.ScanFolder(folder); err != nil || a.Malformed != nil || a.AttachedResume == nil {
+				t.Errorf("a scan found %v, %v", a, err)
 				return
 			}
 		}
@@ -666,11 +666,18 @@ func TestMoveStopsWhenAnAttachedFileIsNotCopied(t *testing.T) {
 func TestAttachedFilesConfuseNoOtherReader(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"jd.md": "jd"})
 	s, _ := store.Open(root)
-	before, cvs := s.ScanFolder(folder), []string{}
+	before, err := s.ScanFolder(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cvs := []string{}
 	attach(t, s, slotOf(t, folder, store.AttachedResume), "Owner Resume Role Cover Letter.pdf", "x")
 	attach(t, s, slotOf(t, folder, store.AttachedCoverLetter), "resume.md", "x")
 	attach(t, s, store.CVSlot(), "general.md", "x")
-	after := s.ScanFolder(folder)
+	after, err := s.ScanFolder(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if after.AttachedResume == nil || after.AttachedCoverLetter == nil {
 		t.Fatalf("the scan found %v and %v", after.AttachedResume, after.AttachedCoverLetter)
 	}

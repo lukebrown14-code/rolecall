@@ -389,7 +389,7 @@ func TestAttachedPDFSource(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = db.Exec("ALTER TABLE document_versions DROP COLUMN attachment_name"); err != nil {
+				if _, err = db.Exec("ALTER TABLE document_versions DROP COLUMN attachment_name; PRAGMA user_version=1"); err != nil {
 					t.Fatal(err)
 				}
 				if err = db.Close(); err != nil {

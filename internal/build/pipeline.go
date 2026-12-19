@@ -389,7 +389,7 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		return &Failure{Kind: NotFound, Message: folder + " is not an Application (no meta.yml)."}
 	}
 	if a.Malformed != nil {
-		return &Failure{Kind: Malformed, Message: "\n  meta.yml is malformed and was not touched:\n  " + a.Malformed.Error()}
+		return &Failure{Kind: Malformed, Message: "\n  the Application record is malformed and was not touched:\n  " + a.Malformed.Error()}
 	}
 	company := titlecase(a.Company)
 	label := company + " " + titlecase(a.Title)

@@ -141,12 +141,10 @@ func (d *managedDocument) finish(id int64, published bool) error {
 	return err
 }
 
-func (d *managedDocument) snapshot(digest []byte, create bool) (string, error) {
-	var fs FileSystem
-	if create {
-		fs = d.s.fs()
-	}
-	dir, err := realDir(d.s.root, fs, ".versions", fmt.Sprint(d.appID))
+// snapshot is the file that holds the version with digest. With files it makes the
+// folder; with a nil files it only looks.
+func (d *managedDocument) snapshot(digest []byte, files FileSystem) (string, error) {
+	dir, err := realDir(d.s.root, files, ".versions", fmt.Sprint(d.appID))
 	return filepath.Join(dir, fmt.Sprintf("%x", digest)), err
 }
 
@@ -154,7 +152,7 @@ func (d *managedDocument) record(db interface {
 	Exec(string, ...any) (sql.Result, error)
 }, data []byte, actor, reason string, pending bool) (int64, error) {
 	digest := sha256.Sum256(data)
-	file, err := d.snapshot(digest[:], true)
+	file, err := d.snapshot(digest[:], d.s.fs())
 	if err != nil {
 		return 0, err
 	}
@@ -231,7 +229,7 @@ func (d *managedDocument) read(id int64) ([]byte, error) {
 			return nil, err
 		}
 	}
-	file, err := d.snapshot(digest, false)
+	file, err := d.snapshot(digest, nil)
 	if err != nil {
 		return nil, err
 	}

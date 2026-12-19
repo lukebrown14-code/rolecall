@@ -126,7 +126,6 @@ func (a *Application) appendHistory(e StatusEntry) {
 
 type Store struct {
 	applications *sql.DB
-	preview      *leadPreview
 	root         string
 	files        FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
@@ -170,7 +169,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = s.openDatabase(); err != nil {
+	if err = s.openDatabase(false); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -189,8 +188,9 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}}}, nil
 }
 
-// Scan reads every Application under jobs/ (the archive aside). A folder that fails to
-// read comes back Malformed with the I/O error, so the rest still show.
+// Scan reads every Application under jobs/ (the archive aside). A record that fails to
+// parse comes back Malformed, so the rest still show. Any other failure (the database,
+// a lock timeout, I/O) is returned: it is not one bad record.
 func (s *Store) Scan() ([]Application, error) {
 	apps := []Application{}
 	if s.applications != nil {
@@ -202,7 +202,11 @@ func (s *Store) Scan() ([]Application, error) {
 			if s.ArchivedApplication(folder) {
 				continue
 			}
-			if a := s.ScanFolder(folder); a != nil {
+			a, err := s.ScanFolder(folder)
+			if err != nil {
+				return nil, err
+			}
+			if a != nil {
 				apps = append(apps, *a)
 			}
 		}
@@ -227,7 +231,11 @@ func (s *Store) Scan() ([]Application, error) {
 			if !folder.IsDir() {
 				continue
 			}
-			if a := s.ScanFolder(filepath.Join(s.root, "jobs", track.Name(), folder.Name())); a != nil {
+			a, err := s.ScanFolder(filepath.Join(s.root, "jobs", track.Name(), folder.Name()))
+			if err != nil {
+				return nil, err
+			}
+			if a != nil {
 				apps = append(apps, *a)
 			}
 		}
@@ -235,16 +243,16 @@ func (s *Store) Scan() ([]Application, error) {
 	return apps, nil
 }
 
-// ScanFolder reads one Application folder as Scan does: nil when it holds no meta.yml, and
-// a folder that fails to read comes back Malformed with the I/O error. A rescan after a
-// write uses it, so the rows it gives match a full Scan's.
-func (s *Store) ScanFolder(dir string) *Application {
+// ScanFolder reads one Application folder as Scan does: nil when it holds no record, and
+// a record that fails to parse (a *ParseError) comes back Malformed. Any other error is
+// returned. A rescan after a write uses it, so the rows it gives match a full Scan's.
+func (s *Store) ScanFolder(dir string) (*Application, error) {
 	a, err := s.Rescan(dir)
-	if err != nil {
-		// One unreadable folder is one Malformed Application, not an empty Workspace.
-		return &Application{Folder: dir, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: dir, Reason: err}}
+	if parse, ok := errors.AsType[*ParseError](err); ok {
+		// One unreadable record is one Malformed Application, not an empty Workspace.
+		return &Application{Folder: dir, Schema: 1, Status: StatusLead, Malformed: parse}, nil
 	}
-	return a
+	return a, err
 }
 
 // application is the one gate for folder-scoped methods: a folder is an Application
@@ -254,12 +262,6 @@ func (s *Store) application(folder string) error {
 	if s.applications != nil {
 		_, err := s.readApplicationFile(folder)
 		return err
-	}
-	if s.preview != nil {
-		if folder != s.preview.folder {
-			return os.ErrNotExist
-		}
-		return nil
 	}
 	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
 		return err
@@ -290,16 +292,14 @@ func (s *Store) readApplicationFile(folder string) (Application, error) {
 		r, err := s.applicationRow(folder)
 		return r.app, err
 	}
-	if s.preview != nil {
-		if err := s.application(folder); err != nil {
-			return Application{}, err
-		}
-		a, _, err := s.preview.read()
-		return a, err
-	}
-	b, err := os.ReadFile(filepath.Join(folder, "meta.yml"))
-	if err != nil {
+	path := filepath.Join(folder, "meta.yml")
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return Application{}, err
+	}
+	if err != nil {
+		// Before import the file is the record, so an unreadable one is one bad record.
+		return Application{}, &ParseError{Path: path, Reason: err}
 	}
 	a := readApplication(folder, b)
 	a.Revision = string(revisionOf(b))

@@ -57,3 +57,6 @@ digest checked when opening the file. Import stops on an invalid record,
 unsupported field, unresolved Track, missing history or incomplete listed
 sent file. Fix the named entry on a copy and retry. Cutover and combined
 settings operations belong to #392.
+
+The preview code (`PreviewLead`, `OpenLeadPreview`) was removed once ADR-0016
+shipped; its tests now run against a Workspace opened through `OpenWorkspace`.
