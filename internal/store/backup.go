@@ -41,12 +41,14 @@ func (s *Store) Backup(dest string) error {
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
 			}
-			files, err := workspaceFiles(s.root, stage, ".versions", resumeSourcesDir)
+			// The recovery directory marks the copy as imported, so a later
+			// database loss is refused rather than re-imported.
+			files, err := workspaceFiles(s.root, stage, ".versions", resumeSourcesDir, originalDir)
 			if err != nil {
 				return err
 			}
 			// External editors do not take the Workspace lock.
-			current, err := workspaceFiles(s.root, "", ".versions", resumeSourcesDir)
+			current, err := workspaceFiles(s.root, "", ".versions", resumeSourcesDir, originalDir)
 			if err != nil {
 				return err
 			}
@@ -68,7 +70,7 @@ func RestoreBackup(source, dest string, protected ...string) error {
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
-		_, err = workspaceFiles(source, stage, ".versions", resumeSourcesDir, databaseName)
+		_, err = workspaceFiles(source, stage, ".versions", resumeSourcesDir, databaseName, originalDir)
 		if err != nil {
 			return err
 		}
@@ -117,7 +119,7 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 // A nil seal creates a backup. Restore verifies the staged bytes against the
 // existing seal before opening the database, leaving the backup untouched.
 func verifyCopy(stage string, seal []byte) error {
-	files, err := workspaceFiles(stage, "", ".versions", resumeSourcesDir, databaseName)
+	files, err := workspaceFiles(stage, "", ".versions", resumeSourcesDir, databaseName, originalDir)
 	if err != nil {
 		return err
 	}

@@ -46,6 +46,10 @@ func OpenWorkspace(root string) (*Store, error) {
 		if err := locked.openDatabase(); err != nil {
 			return err
 		}
+		if err := locked.markImported(); err != nil {
+			_ = locked.Close()
+			return err
+		}
 		if err := locked.upgradeWorkspace(); err != nil {
 			_ = locked.Close()
 			return fmt.Errorf("upgrade Workspace: %w", err)
@@ -246,9 +250,9 @@ func (s *Store) prepareOriginal(original string) (err error) {
 	}
 	// A new Workspace has no legacy records. Losing its database must
 	// never look like an invitation to publish an empty replacement.
-	_, legacy := files[legacyWorkspaceFile]
+	legacy := false
 	for path := range files {
-		if filepath.Base(path) == metaFile || path == filepath.Join(profileDir, masterProfileName) {
+		if legacyRecord(path) {
 			legacy = true
 			break
 		}
@@ -263,6 +267,54 @@ func (s *Store) prepareOriginal(original string) (err error) {
 		return err
 	}
 	if err = os.Rename(stage, original); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+func legacyRecord(rel string) bool {
+	return rel == legacyWorkspaceFile || filepath.Base(rel) == metaFile || rel == filepath.Join(profileDir, masterProfileName)
+}
+
+// A restore made before backups carried the recovery directory has a database
+// beside legacy records but no recovery directory, so losing the database
+// would re-import stale records. Mark it as imported. The original records are
+// not recoverable from it; the marker only makes a later loss require a restore.
+func (s *Store) markImported() error {
+	original := filepath.Join(s.root, originalDir)
+	if _, err := os.Lstat(original); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	legacy := false
+	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment} {
+		err := filepath.WalkDir(filepath.Join(s.root, name), func(path string, _ fs.DirEntry, err error) error {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(s.root, path)
+			if err != nil {
+				return err
+			}
+			if legacyRecord(rel) {
+				legacy = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if legacy {
+			break
+		}
+	}
+	if !legacy {
+		return nil
+	}
+	if err := os.Mkdir(original, privateDirMode); err != nil {
 		return err
 	}
 	return s.fs().SyncDir(s.root)
