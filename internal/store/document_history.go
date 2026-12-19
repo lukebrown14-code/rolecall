@@ -24,12 +24,13 @@ CREATE TABLE document_versions (
 CREATE INDEX document_history ON document_versions(application_id,name,id);`
 
 type DocumentVersion struct {
-	ID       int64  `json:"id"`
-	Actor    string `json:"actor"`
-	Reason   string `json:"reason"`
-	Recorded string `json:"recorded"`
-	Current  bool   `json:"current"`
-	Digest   string `json:"digest"`
+	AttachmentName string `json:"-"`
+	ID             int64  `json:"id"`
+	Actor          string `json:"actor"`
+	Reason         string `json:"reason"`
+	Recorded       string `json:"recorded"`
+	Current        bool   `json:"current"`
+	Digest         string `json:"digest"`
 }
 
 func (s *Store) HasDocumentHistory() bool { return s.applications != nil }
@@ -79,7 +80,7 @@ func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocum
 		if err != nil {
 			return nil, err
 		}
-		if a != nil && strings.EqualFold(filepath.Ext(a.Name), pdfExt) {
+		if a != nil {
 			u, err := readBack(dir, a)
 			if err != nil {
 				return nil, err
@@ -201,7 +202,7 @@ func (s *Store) DocumentHistory(folder, name string) ([]DocumentVersion, error) 
 		if err != nil {
 			return nil, err
 		}
-		rows, err := s.applications.Query("SELECT id,actor,reason,recorded,hex(digest) FROM document_versions WHERE application_id=? AND name=? AND pending=0 ORDER BY id DESC", d.appID, name)
+		rows, err := s.applications.Query("SELECT id,actor,reason,recorded,hex(digest),coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? AND pending=0 ORDER BY id DESC", d.appID, name)
 		if err != nil {
 			return nil, err
 		}
@@ -209,7 +210,7 @@ func (s *Store) DocumentHistory(folder, name string) ([]DocumentVersion, error) 
 		var result []DocumentVersion
 		for rows.Next() {
 			var v DocumentVersion
-			if err = rows.Scan(&v.ID, &v.Actor, &v.Reason, &v.Recorded, &v.Digest); err != nil {
+			if err = rows.Scan(&v.ID, &v.Actor, &v.Reason, &v.Recorded, &v.Digest, &v.AttachmentName); err != nil {
 				return nil, err
 			}
 			v.Current = d.before != nil && v.ID == d.latest
@@ -225,6 +226,11 @@ func (d *managedDocument) read(id int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if attachmentDocument(d.name) != "" {
+		if err := checkAttachedName(d.attachmentName); err != nil {
+			return nil, err
+		}
+	}
 	file, err := d.snapshot(digest, false)
 	if err != nil {
 		return nil, err
@@ -237,13 +243,31 @@ func (d *managedDocument) read(id int64) ([]byte, error) {
 }
 
 func (s *Store) ReadDocumentVersion(folder, name string, id int64) ([]byte, error) {
-	return writing(s, func(s *Store) ([]byte, error) {
+	data, _, err := s.DownloadDocumentVersion(folder, name, id)
+	return data, err
+}
+
+func (d *managedDocument) filename() string {
+	if attachmentDocument(d.name) != "" {
+		return d.attachmentName
+	}
+	return path.Base(d.name)
+}
+
+// DownloadDocumentVersion reads the original filename and bytes of one version.
+func (s *Store) DownloadDocumentVersion(folder, name string, id int64) ([]byte, string, error) {
+	var data []byte
+	var filename string
+	err := s.exclusively(func(s *Store) error {
 		d, err := s.document(folder, name)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return d.read(id)
+		data, err = d.read(id)
+		filename = d.filename()
+		return err
 	})
+	return data, filename, err
 }
 
 // RestoreDocument appends a version only if the Owner is still looking at the latest one.
@@ -445,7 +469,7 @@ func (s *Store) VersionCopy(folder, name string, id int64) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		file, err := filepath.Abs(filepath.Join(dir, path.Base(name)))
+		file, err := filepath.Abs(filepath.Join(dir, d.filename()))
 		if err != nil {
 			return "", err
 		}

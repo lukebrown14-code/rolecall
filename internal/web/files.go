@@ -565,7 +565,7 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 				v.Documents = append(v.Documents, markdown(name, name, "Written", "Missing"))
 			default:
 				if strings.HasPrefix(name, "attached/") {
-					v.PDFs = append(v.PDFs, fileRow{Label: "Attached " + path.Base(name), History: history(name)})
+					v.Documents = append(v.Documents, fileRow{Label: historyLabel(name), History: history(name)})
 				}
 				if pdf, ok := strings.CutPrefix(name, "out/"); ok && !slices.Contains(r.PDFs, pdf) {
 					v.PDFs = append(v.PDFs, fileRow{Label: pdf, State: "Missing", History: history(name)})

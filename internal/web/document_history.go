@@ -24,6 +24,13 @@ type historyView struct {
 	Selected          []versionRow
 }
 
+func historyLabel(name string) string {
+	if strings.HasPrefix(name, "attached/") {
+		return "Attached " + documentLabels[strings.TrimSuffix(path.Base(name), ".pdf")]
+	}
+	return path.Base(name)
+}
+
 func versionID(q *http.Request, key string) int64 {
 	n, _ := strconv.ParseInt(q.URL.Query().Get(key), 10, 64)
 	return n
@@ -43,7 +50,7 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 			http.NotFound(w, q)
 			return
 		}
-		v := historyView{Title: "History · " + path.Base(name)}
+		v := historyView{Title: "History · " + historyLabel(name)}
 		selected := versionID(q, "version")
 		for i, item := range versions {
 			href := func(route string, args ...string) string {
@@ -61,12 +68,12 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 				row.Restore = href("restore", "expected", fmt.Sprint(expected))
 			}
 			if i == 0 || item.ID == selected {
-				data, err := a.workspace.ReadDocumentVersion(r.Folder, name, item.ID)
+				data, filename, err := a.workspace.DownloadDocumentVersion(r.Folder, name, item.ID)
 				if err != nil {
 					http.NotFound(w, q)
 					return
 				}
-				if readable(name) && len(data) <= store.MaxTextSize {
+				if readable(filename) && len(data) <= store.MaxTextSize {
 					row.Text = store.DocumentText(string(data))
 				} else {
 					row.Text = fmt.Sprintf("%d bytes · SHA-256 %s", len(data), item.Digest)
@@ -103,12 +110,12 @@ func (a *app) versionDownload(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	name := query.Get(fieldName)
-	data, err := a.workspace.ReadDocumentVersion(r.Folder, name, versionID(q, "version"))
+	data, filename, err := a.workspace.DownloadDocumentVersion(r.Folder, name, versionID(q, "version"))
 	if err != nil {
 		http.NotFound(w, q)
 		return
 	}
-	w.Header().Set("Content-Disposition", attachmentHeader(path.Base(name)))
+	w.Header().Set("Content-Disposition", attachmentHeader(filename))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(data)
@@ -129,7 +136,7 @@ func (a *app) versionAction(t *template.Template) http.HandlerFunc {
 			message = "Could not restore. Refresh history and try again."
 			if err := a.workspace.RestoreDocument(r.Folder, name, version, versionID(q, "expected")); err == nil {
 				a.changedNow(id)
-				message = "Restored " + path.Base(name)
+				message = "Restored " + historyLabel(name)
 			}
 		} else {
 			file, err := a.workspace.VersionCopy(r.Folder, name, version)
@@ -138,7 +145,7 @@ func (a *app) versionAction(t *template.Template) http.HandlerFunc {
 				file = filepath.Dir(file)
 			}
 			if err == nil && a.startExternal(core.Open(file, reveal)) == nil {
-				message = "Opened a copy of " + path.Base(name)
+				message = "Opened a copy of " + historyLabel(name)
 			}
 		}
 		draw(w, t, "feedback", feedback{Message: message})

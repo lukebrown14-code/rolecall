@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"database/sql"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -293,7 +294,7 @@ func TestManagedUpgrade(t *testing.T) {
 	}
 }
 
-func attachApplicationPDF(t *testing.T, s *store.Store, slot store.Slot, name, content string) *store.Attached {
+func attachApplicationFile(t *testing.T, s *store.Store, slot store.Slot, name, content string) *store.Attached {
 	t.Helper()
 	old, err := s.Attached(slot)
 	if err != nil {
@@ -323,11 +324,11 @@ func TestAttachedPDFHistory(t *testing.T) {
 	}
 	const first = "%PDF-1.7\nfirst\n%%EOF"
 	const second = "%PDF-1.7\nsecond\n%%EOF"
-	attachApplicationPDF(t, s, slot, "Original.PDF", first)
+	attachApplicationFile(t, s, slot, "Original.PDF", first)
 	if err = s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
-	current := attachApplicationPDF(t, s, slot, "Another.pdf", second)
+	current := attachApplicationFile(t, s, slot, "Another.pdf", second)
 	if _, err = s.RemoveAttached(slot, current.Version()); err != nil {
 		t.Fatal(err)
 	}
@@ -404,13 +405,13 @@ func TestAttachedPDFSource(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "upload" {
-				attachApplicationPDF(t, s, slot, "manual.pdf", pdf)
+				attachApplicationFile(t, s, slot, "manual.pdf", pdf)
 			}
 			letter, err := store.ApplicationSlot(folder, store.AttachedCoverLetter)
 			if err != nil {
 				t.Fatal(err)
 			}
-			attachApplicationPDF(t, s, letter, "Letter.pdf", pdf)
+			attachApplicationFile(t, s, letter, "Letter.pdf", pdf)
 			request := store.SubmissionRequest{Action: "prepare", AttachedResume: true, AttachedLetter: true}
 			packet, err := s.BrowserSubmission(folder, request)
 			if err != nil {
@@ -442,7 +443,7 @@ func TestAttachedPDFSource(t *testing.T) {
 			if _, err = s.BrowserSubmission(folder, request); err == nil {
 				t.Fatal("prepared stale PDF")
 			}
-			attachApplicationPDF(t, s, slot, "second.pdf", "%PDF-1.7\nsecond\n%%EOF")
+			attachApplicationFile(t, s, slot, "second.pdf", "%PDF-1.7\nsecond\n%%EOF")
 			a, err := s.Rescan(folder)
 			if err != nil || a.Documents != store.DocsReady {
 				t.Fatal("fresh attachment not ready", err)
@@ -486,7 +487,7 @@ func TestImportedStaleLetterStaysStaleAfterRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	attachApplicationPDF(t, s, slot, "new.pdf", "%PDF-1.7\nnew\n%%EOF")
+	attachApplicationFile(t, s, slot, "new.pdf", "%PDF-1.7\nnew\n%%EOF")
 	const name = "attached/cover-letter.pdf"
 	versions, err := s.DocumentHistory(folder, name)
 	if err != nil || len(versions) != 2 {
@@ -496,4 +497,73 @@ func TestImportedStaleLetterStaysStaleAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
+}
+
+func TestAttachedNonPDFHistory(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	slot, err := store.ApplicationSlot(folder, store.AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(folder, "attached/resume/Imported.doc"), "original")
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "attached/resume.pdf"
+	history, err := s.DocumentHistory(folder, name)
+	if err != nil || len(history) != 1 || history[0].Reason != "Imported" {
+		t.Fatal(history, err)
+	}
+	files := []string{"Imported.doc", "Updated.DOCX", "Later.odt", "Another.rtf", "Notes.txt", "Draft.md", "Final.markdown"}
+	content := []string{"original", "docx", "odt", "rtf", "text", "draft", "final text"}
+	var current *store.Attached
+	for i, file := range files[1:] {
+		current = attachApplicationFile(t, s, slot, file, content[i+1])
+	}
+	if _, err = s.RemoveAttached(slot, current.Version()); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = openProduction(t, root)
+	history, err = s.DocumentHistory(folder, name)
+	if err != nil || len(history) != len(files) || history[0].Current {
+		t.Fatal(history, err)
+	}
+	m := signedInMover(t, startWithStore(t, s), root)
+	all := m.get("/files/all?app=SWE%2Ffern")
+	page := m.get(strings.TrimPrefix(address(t, all, "hx-get", "history?app=SWE%2Ffern&name=attached%2Fresume.pdf"), m.base))
+	says(t, page, "Imported.doc", "Updated.DOCX", "Final.markdown", "final text")
+	browser := signed{m.run, m.cookie}
+	res, data := browser.fetch(address(t, page, "href", "/files/version"))
+	_, params, err := mime.ParseMediaType(res.Header.Get("Content-Disposition"))
+	if err != nil || params["filename"] != "Final.markdown" || data != "final text" {
+		t.Fatal(params, data, err)
+	}
+	copyPath, err := s.VersionCopy(folder, name, history[0].ID)
+	if err != nil || filepath.Base(copyPath) != "Final.markdown" {
+		t.Fatal(copyPath, err)
+	}
+	var expected int64
+	for i, v := range history {
+		j := len(files) - 1 - i
+		if err = s.RestoreDocument(folder, name, v.ID, expected); err != nil {
+			t.Fatal(err)
+		}
+		if got := restartFile(t, folder, "attached/resume/"+files[j]); got != content[j] {
+			t.Fatalf("%s restored as %q", files[j], got)
+		}
+		a, err := s.Rescan(folder)
+		if err != nil || a.ResumePDFReady() || a.Documents == store.DocsReady {
+			t.Fatalf("%s satisfied PDF readiness or scan failed: %v", files[j], err)
+		}
+		versions, err := s.DocumentHistory(folder, name)
+		if err != nil || len(versions) != len(files)+i+1 || !versions[0].Current {
+			t.Fatal(versions, err)
+		}
+		expected = versions[0].ID
+	}
 }

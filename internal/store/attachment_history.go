@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// One history per slot, even if each upload has a different filename.
+// Keep the original .pdf key for compatibility. Each version records its actual filename.
 func attachmentHistoryName(doc string) string { return attachedDir + "/" + doc + pdfExt }
 
 func attachmentDocument(name string) string {
@@ -23,6 +23,10 @@ func attachmentDocument(name string) string {
 }
 
 func (d *managedDocument) setAttachmentSource(folder, doc string, existingAt time.Time) error {
+	if !strings.EqualFold(filepath.Ext(d.attachmentName), pdfExt) {
+		d.source = nil
+		return nil
+	}
 	data, err := readIfPresent(filepath.Join(folder, doc+".md"))
 	if err == nil && len(bytes.TrimSpace(data)) != 0 && !existingAt.IsZero() {
 		info, err := os.Lstat(filepath.Join(folder, doc+".md"))
@@ -49,7 +53,7 @@ func (s *Store) importAttachments(tx *sql.Tx, folder string, id int64) error {
 		if err != nil {
 			return err
 		}
-		if a == nil || !strings.EqualFold(filepath.Ext(a.Name), pdfExt) {
+		if a == nil {
 			continue
 		}
 		u, err := readBack(dir, a)
@@ -73,25 +77,21 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 	if !s.HasDocumentHistory() || slot == CVSlot() {
 		return nil, 0, nil
 	}
-	pdf := func(u *Upload) bool { return u != nil && strings.EqualFold(filepath.Ext(u.name), pdfExt) }
-	if !pdf(before) && !pdf(next) {
-		return nil, 0, nil
-	}
 	d, err := s.document(slot.folder, attachmentHistoryName(slot.document))
 	if err != nil {
 		return nil, 0, err
 	}
-	if pdf(before) {
+	if before != nil {
 		before.restoredFrom = d.latest
 		if err = s.applications.QueryRow("SELECT source FROM document_versions WHERE id=?", d.latest).Scan(&before.source); err != nil {
 			return nil, 0, err
 		}
 	}
-	if !pdf(next) {
+	if next == nil {
 		return nil, 0, nil
 	}
 	d.attachmentName = next.name
-	reason := "Attached PDF"
+	reason := "Attached"
 	if next.restoredFrom != 0 {
 		reason = fmt.Sprintf("Restored version %d", next.restoredFrom)
 		d.source = next.source

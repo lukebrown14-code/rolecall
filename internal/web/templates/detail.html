@@ -319,7 +319,7 @@
 {{template "dialog-head" .Title}}
 {{range .Rows}}
 <div class="inventory-row">
-<strong>{{.Actor}} · {{.Reason}}</strong>
+<strong>{{.Actor}} · {{.Reason}}{{with .AttachmentName}} · {{.}}{{end}}</strong>
 <time>{{.Recorded}}</time>
 <button class="link small" type="button" hx-get="{{.Compare}}" hx-target="#dialog-body">Compare with latest</button>
 </div>
