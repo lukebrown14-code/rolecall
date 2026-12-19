@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 
+	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -14,6 +15,7 @@ const (
 	layoutTable = "table"
 
 	pipelineLayoutCookie = "rolecall_pipeline_layout"
+	pipelineLayoutMaxAge = 365 * 24 * 60 * 60 // one year in seconds
 )
 
 func pipelineLayout(value string) string {
@@ -45,7 +47,7 @@ func rememberPipelineLayout(w http.ResponseWriter, r *http.Request, requested st
 	// Row, tab and refresh requests may come from an older page.
 	if requested != saved && (r.Header.Get("HX-Request") == "" || r.Header.Get("HX-Trigger") == "list-form") {
 		http.SetCookie(w, &http.Cookie{
-			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: 365 * 24 * 60 * 60,
+			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: pipelineLayoutMaxAge,
 			HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		})
 	}
@@ -61,9 +63,9 @@ type pipelineColumn struct {
 // their relative order, including the saved order when no override is selected.
 func (a *app) pipelineBoard(rows []queueRow) []pipelineColumn {
 	const unreadable = "Can’t read"
-	order := []string{store.StatusLead, store.StatusShortlisted, "Preparing", labelReady,
+	order := []string{store.StatusLead, store.StatusShortlisted, string(core.ViewPreparing), labelReady,
 		store.StatusApplied, labelInterview, store.StatusOffer, store.StatusAccepted,
-		"Closed", store.StatusDismissed, "Filtered", unreadable}
+		string(core.ViewClosed), store.StatusDismissed, string(core.ViewFiltered), unreadable}
 	byStage := make(map[string][]queueRow)
 	for _, row := range rows {
 		if _, seen := byStage[row.Tag]; !seen && !slices.Contains(order, row.Tag) {
