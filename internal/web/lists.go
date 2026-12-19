@@ -521,7 +521,11 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		}
 		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state)
 	} else {
-		data.Pane = recordView{Empty: data.Empty}
+		empty := data.Empty
+		if data.Dashboard != nil && data.Dashboard.HasActions() {
+			empty = &emptyState{Heading: "Choose an application", Text: "Open an item in Today to see its details."}
+		}
+		data.Pane = recordView{Empty: empty}
 	}
 	data.Pane.URL, data.Pane.Notice = canonical, notice
 

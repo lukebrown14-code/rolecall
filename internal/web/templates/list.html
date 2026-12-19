@@ -86,8 +86,10 @@
 </details>
 {{- end}}
 {{- with .Dashboard}}{{template "today-dashboard" .}}{{end}}
+{{- if not (and .Dashboard .Dashboard.HasActions)}}
 {{- with .Empty}}
 <div class="queue-empty" hx-boost="false">{{template "state" .}}</div>
+{{- end}}
 {{- end}}
 {{- end}}
 {{- end}}

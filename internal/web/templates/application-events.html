@@ -10,7 +10,7 @@
 </details>
 {{- $view := .}}
 {{- range .Events}}
-<article class="application-event">
+<article class="application-event" id="application-event-{{.ID}}">
 <h2>{{.Title}}</h2>
 {{template "application-event-details" .EventDetails}}
 <details {{if and $view.Draft (eq $view.Draft.ID .ID)}}open{{end}}>

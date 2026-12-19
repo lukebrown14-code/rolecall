@@ -37,7 +37,7 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 			continue
 		}
 		href := a.home(app).Href
-		action := todayAction{Title: name(a.id(app.Folder), app), Href: href, Detail: app.Status}
+		action := todayAction{Title: name(a.id(app.Folder), app), Href: href, Detail: join([]string{app.Title, app.Status})}
 		if core.Stage(app) == string(core.ViewReady) {
 			packet := action
 			packet.Href += "&tab=docs"
@@ -50,7 +50,7 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 				leads.Actions = append(leads.Actions, lead)
 			}
 		}
-		for _, change := range app.StatusLog {
+		for _, change := range schedule.EffectiveLog(app) {
 			if day, ok := store.LocalDay(change.At, now.Location()); ok && withinTodayWeek(day, now) {
 				activity := action
 				activity.Detail, activity.At = change.Status, day.Format(time.DateOnly)
@@ -88,6 +88,10 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 	return result
 }
 
+func (d todayDashboard) HasActions() bool {
+	return slices.ContainsFunc(d.Sections, func(section todaySection) bool { return len(section.Actions) > 0 })
+}
+
 func withinTodayWeek(day, now time.Time) bool {
 	today := store.Today(now)
 	return !day.After(today) && !day.Before(today.AddDate(0, 0, -core.TodayThrough))
@@ -110,7 +114,7 @@ func (a *app) todayEvents(app store.Application, href string, now time.Time) []t
 				return
 			}
 			actions = append(actions, todayAction{
-				Title: event.Title, Href: href + "&tab=interviews",
+				Title: event.Title, Href: href + "&tab=interviews#application-event-" + strconv.FormatInt(event.ID, 10),
 				Detail: app.CompanyLabel() + " · " + detail, At: at,
 			})
 		}
