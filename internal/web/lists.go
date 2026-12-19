@@ -541,6 +541,8 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	data.Pane.URL, data.Pane.Notice = canonical, notice
 
 	if spec != todayList && spec != searchList {
+		// Navigation restores the browser’s layout preference, even if an old tab refreshed last.
+		state.layout = ""
 		a.lists.set(spec.screen.Path, state.query())
 	}
 	return data

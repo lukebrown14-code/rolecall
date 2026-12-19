@@ -40,7 +40,7 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 		action := todayAction{Title: name(a.id(app.Folder), app), Href: href, Detail: join([]string{app.Title, app.Status})}
 		if core.Stage(app) == string(core.ViewReady) {
 			packet := action
-			packet.Href += "&tab=docs"
+			packet.Href += "#application-files"
 			ready.Actions = append(ready.Actions, packet)
 		}
 		if app.Status == store.StatusLead && len(app.StatusLog) > 0 {

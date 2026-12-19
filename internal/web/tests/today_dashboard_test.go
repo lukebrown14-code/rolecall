@@ -49,7 +49,7 @@ status_log:
 	page := desktop.get("/today")
 	says(t, page, "Fictional Follow-up", "Follow up", "Fictional New Lead", "Closes 7 Nov")
 	says(t, getDashboard(), "Lead · 2", "Ready · 1", "Applied · 1",
-		"app=SWE%2Fready&amp;tab=docs", "datetime=\"2026-11-01\"",
+		"app=SWE%2Fready#application-files", "datetime=\"2026-11-01\"",
 		"Upcoming events", "Boundary interview", "2026-11-07T15:00",
 		"Ready packets", "New Leads", "Pipeline counts", "Recent activity", "app=SWE%2Ffern&amp;tab=interviews")
 
