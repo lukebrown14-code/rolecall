@@ -31,6 +31,32 @@ golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more wi
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
 
+### Benchmarks
+
+The benchmarks run on demand, never in CI: shared runners are too noisy for timings. Each one
+generates a fictional Workspace of 500 Applications (`testenv.GenerateWorkspace`) and imports it.
+Run them before and after a store or screen change, and compare with `benchstat`:
+
+```sh
+go test -run '^$' -bench . -count 6 ./internal/store/tests ./internal/web/tests > new.txt
+```
+
+Baseline on an Apple M2 (Linux, btrfs), 500 Applications:
+
+| Benchmark | Time |
+| --- | --- |
+| `BenchmarkScan` | 26–37 ms |
+| `BenchmarkPage/leads` (page load) | 53 ms |
+| `BenchmarkPage/leads-htmx` | 9 ms |
+| `BenchmarkPage/today` (page load) | 52 ms |
+| `BenchmarkPage/today-htmx` | 10 ms |
+| `BenchmarkPage/stats-htmx` | 6 ms |
+| `BenchmarkBackup` | 5.2 s |
+| `BenchmarkImport` (one-time import) | 3.9 s |
+
+CI guards the cost without timing it: `TestScanQueryCountDoesNotGrowWithApplications` fails if a
+Scan's statement count grows with the number of Applications.
+
 ### MCP-only build (`nogui`)
 
 The default Linux binary links dynamically against GTK4 and WebKitGTK 6.0 for the native Desktop
