@@ -301,6 +301,12 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
 	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], jd, keys[keyURL])
 	why = "is likely the same role"
+	listing := keys[keyAggregatorURL]
+	if err == nil && len(same) == 0 && listing != "" && !store.IsSearchURL(listing) {
+		// An earlier capture may have saved the board posting as its only URL.
+		same, err = w.store.LikelyDuplicates("", "", "", "", listing)
+		why = "was captured from the same listing"
+	}
 	for _, listing := range []string{keys[keyAggregatorURL], keys[keyURL]} {
 		if err != nil || len(same) > 0 {
 			break
