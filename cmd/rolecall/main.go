@@ -317,7 +317,8 @@ func printRepeatedStatusWarnings(apps []store.Application, workspace string) {
 
 // Restore works even when the configured Workspace cannot be opened.
 func restoreCommand(args []string) error {
-	if len(args) != 2 {
+	const requiredArgs = 2
+	if len(args) != requiredArgs {
 		return errors.New("usage: rolecall restore BACKUP NEW-DIR")
 	}
 	source, err := filepath.Abs(args[0])

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -17,7 +18,10 @@ const backupSeal = "rolecall-backup.sha256"
 // Hash both names and contents, including empty directories, in portable order.
 func backupDigest(files map[string][sha256.Size]byte) string {
 	h := sha256.New()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
+	names := slices.SortedFunc(maps.Keys(files), func(a, b string) int {
+		return strings.Compare(filepath.ToSlash(a), filepath.ToSlash(b))
+	})
+	for _, name := range names {
 		_, _ = fmt.Fprintf(h, "%q %x\n", filepath.ToSlash(name), files[name])
 	}
 	return fmt.Sprintf("Rolecall backup v1 %x\n", h.Sum(nil))
@@ -37,12 +41,12 @@ func (s *Store) Backup(dest string) error {
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
 			}
-			files, err := workspaceFiles(s.root, stage, ".versions")
+			files, err := workspaceFiles(s.root, stage, ".versions", resumeSourcesDir)
 			if err != nil {
 				return err
 			}
 			// External editors do not take the Workspace lock.
-			current, err := workspaceFiles(s.root, "", ".versions")
+			current, err := workspaceFiles(s.root, "", ".versions", resumeSourcesDir)
 			if err != nil {
 				return err
 			}
@@ -64,7 +68,7 @@ func RestoreBackup(source, dest string, protected ...string) error {
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
-		_, err = workspaceFiles(source, stage, ".versions", databaseName)
+		_, err = workspaceFiles(source, stage, ".versions", resumeSourcesDir, databaseName)
 		if err != nil {
 			return err
 		}
@@ -113,7 +117,7 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 // A nil seal creates a backup. Restore verifies the staged bytes against the
 // existing seal before opening the database, leaving the backup untouched.
 func verifyCopy(stage string, seal []byte) error {
-	files, err := workspaceFiles(stage, "", ".versions", databaseName)
+	files, err := workspaceFiles(stage, "", ".versions", resumeSourcesDir, databaseName)
 	if err != nil {
 		return err
 	}
@@ -142,8 +146,9 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 		return err
 	}
 	rows, err := db.Query(`SELECT path,digest FROM application_sent_files
- UNION SELECT '.versions/' || application_id || '/' || lower(hex(digest)), digest
- FROM document_versions WHERE pending=0`)
+ UNION ALL SELECT '.versions/' || application_id || '/' || lower(hex(digest)), digest
+ FROM document_versions WHERE pending=0
+ UNION ALL SELECT '` + resumeSourcesDir + `/' || path, NULL FROM resume_sources`)
 	if err != nil {
 		return err
 	}
@@ -155,8 +160,8 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 			return err
 		}
 		got, ok := files[filepath.FromSlash(path)]
-		if !ok || !bytes.Equal(got[:], want) {
-			return fmt.Errorf("missing or damaged submitted file or Document version: %s", path)
+		if !ok || (want != nil && !bytes.Equal(got[:], want)) {
+			return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", path)
 		}
 	}
 	return rows.Err()
