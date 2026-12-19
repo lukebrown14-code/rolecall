@@ -28,11 +28,10 @@ type RenameResult struct {
 // TrackRenameImpact counts what RenameTrack would change, without writing.
 func (s *Store) TrackRenameImpact(old string) (RenameImpact, error) {
 	var impact RenameImpact
-	err := s.eachMeta(func(dir string, b []byte) error {
-		if a := readApplication(dir, b); a.Malformed == nil && a.Track == old {
+	err := s.eachTrack(func(track string, malformed bool) {
+		if !malformed && track == old {
 			impact.Applications++
 		}
-		return nil
 	})
 	if err != nil {
 		return impact, err
@@ -45,11 +44,10 @@ func (s *Store) TrackRenameImpact(old string) (RenameImpact, error) {
 // removing a Track is refused while anything still carries it.
 func (s *Store) TrackUse(track string) (int, error) {
 	n := 0
-	err := s.eachMeta(func(dir string, b []byte) error {
-		if a := readApplication(dir, b); a.Track == track || (a.Malformed != nil && rawTrack(b) == track) {
+	err := s.eachTrack(func(t string, _ bool) {
+		if t == track {
 			n++
 		}
-		return nil
 	})
 	return n, err
 }
@@ -59,15 +57,7 @@ func (s *Store) TrackUse(track string) (int, error) {
 // walk the whole tree once per Track.
 func (s *Store) TrackUseAll() (map[string]int, error) {
 	counts := map[string]int{}
-	err := s.eachMeta(func(dir string, b []byte) error {
-		a := readApplication(dir, b)
-		if a.Malformed != nil {
-			counts[rawTrack(b)]++
-			return nil
-		}
-		counts[a.Track]++
-		return nil
-	})
+	err := s.eachTrack(func(track string, _ bool) { counts[track]++ })
 	return counts, err
 }
 
@@ -261,24 +251,37 @@ func ValidTrackName(name string, existing []string) error {
 	return nil
 }
 
-// eachMeta calls fn for every readable meta.yml one level below jobs/, archive included.
-func (s *Store) eachMeta(fn func(dir string, b []byte) error) error {
-	if s.applications != nil {
-		folders, err := s.applicationFolders()
-		if err != nil {
-			return err
-		}
-		for _, folder := range folders {
-			data, err := s.editMetadata(folder)
-			if err != nil {
-				return err
+// eachTrack calls fn with the Track of every Application, archive included, and whether
+// its record is malformed. A malformed record's Track is the one it names, as far as that
+// can be read.
+func (s *Store) eachTrack(fn func(track string, malformed bool)) error {
+	if s.applications == nil {
+		return s.eachMeta(func(dir string, b []byte) error {
+			if a := readApplication(dir, b); a.Malformed != nil {
+				fn(rawTrack(b), true)
+			} else {
+				fn(a.Track, false)
 			}
-			if err = fn(folder, data); err != nil {
-				return err
-			}
-		}
-		return nil
+			return nil
+		})
 	}
+	records, _, err := s.allApplicationRows()
+	if err != nil {
+		return err
+	}
+	for _, r := range records {
+		if a := r.application(filepath.Join(s.root, r.folder)); a.Malformed != nil {
+			fn(strings.TrimSpace(projectedText(r.track)), true)
+		} else {
+			fn(a.Track, false)
+		}
+	}
+	return nil
+}
+
+// eachMeta calls fn for every readable meta.yml one level below jobs/ of a legacy
+// Workspace, archive included.
+func (s *Store) eachMeta(fn func(dir string, b []byte) error) error {
 	jobs := filepath.Join(s.root, "jobs")
 	groups, err := os.ReadDir(jobs)
 	if errors.Is(err, os.ErrNotExist) {
