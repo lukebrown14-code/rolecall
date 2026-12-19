@@ -38,6 +38,7 @@ type portableApplication struct {
 	OwnerInterest          Rating
 	AggregatorURL          string
 	CoverLetterRequirement string
+	Events                 []ApplicationEvent `json:"events,omitempty"`
 }
 
 // WritePortableExport writes a ZIP of readable Workspace data to a staging writer.
@@ -112,11 +113,21 @@ func (s *Store) portableApplications() ([]portableApplication, error) {
 		if app.Malformed != nil {
 			return nil, fmt.Errorf("cannot export malformed Application %s: %w", s.relativePath(app.Folder), app.Malformed)
 		}
-		rows = append(rows, portableApplication{
+		row := portableApplication{
 			Application: app, Folder: s.relativePath(app.Folder), Archived: s.ArchivedApplication(app.Folder),
 			Assessment: app.Assessment, OwnerInterest: app.OwnerInterest, AggregatorURL: app.AggregatorURL,
 			CoverLetterRequirement: app.CoverLetterRequirement,
-		})
+		}
+		if s.SupportsApplicationEvents() {
+			row.Events, err = s.ApplicationEvents(strings.TrimPrefix(row.Folder, "jobs/"))
+			if err != nil {
+				return nil, err
+			}
+			for i := range row.Events {
+				row.Events[i].History = nil
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
@@ -236,11 +247,11 @@ func exportFiles(ctx context.Context, z *zip.Writer, root *os.Root, dir, pattern
 	}
 	part, remaining, _ := strings.Cut(pattern, "/")
 	for _, entry := range entries {
-		match, err := path.Match(part, entry.Name())
+		match, err := path.Match(part, strings.ToLower(entry.Name()))
 		if err != nil {
 			return err
 		}
-		if !match || strings.Contains(entry.Name(), "\\") {
+		if !match || strings.HasPrefix(entry.Name(), ".") || strings.Contains(entry.Name(), "\\") {
 			continue
 		}
 		name := dir + "/" + entry.Name()
