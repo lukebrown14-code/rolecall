@@ -42,7 +42,8 @@ func rememberPipelineLayout(w http.ResponseWriter, r *http.Request, requested st
 	if requested == "" {
 		return saved
 	}
-	if requested != saved {
+	// Row, tab and refresh requests may come from an older page.
+	if requested != saved && (r.Header.Get("HX-Request") == "" || r.Header.Get("HX-Trigger") == "list-form") {
 		http.SetCookie(w, &http.Cookie{
 			Name: pipelineLayoutCookie, Value: requested, Path: "/", MaxAge: 365 * 24 * 60 * 60,
 			HttpOnly: true, SameSite: http.SameSiteStrictMode,

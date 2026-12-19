@@ -148,6 +148,12 @@
   margin-right: .5rem;
 }
 
+@media (min-width: 74rem) {
+  .queue:has(.pipeline-board) {
+    width: 48%;
+  }
+}
+
 .pipeline-board {
   display: flex;
   align-items: flex-start;
@@ -174,7 +180,6 @@
 }
 
 .pipeline-card {
-  position: relative;
   border: var(--rule) solid var(--line);
   border-radius: .35rem;
   padding: .5rem;
