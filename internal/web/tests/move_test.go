@@ -55,6 +55,11 @@ func moveStart(t *testing.T, records ...moveRecord) *mover {
 		}
 	}
 	r := startIn(t, root, web.WithClock(func() time.Time { return moveNow }))
+	return signedInMover(t, r, root)
+}
+
+func signedInMover(t *testing.T, r *run, root string) *mover {
+	t.Helper()
 	m := &mover{run: r, root: root, cookie: r.signIn()}
 	found := pageToken.FindStringSubmatch(m.get("/leads"))
 	if found == nil {

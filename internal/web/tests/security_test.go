@@ -27,7 +27,15 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
-func TestMain(m *testing.M) { testenv.Main(m) }
+func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "--rolecall-handoff-v1" && os.Getenv("ROLECALL_TEST_HANDOFF") != "" {
+		if err := simulateHandoff(); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	testenv.Main(m)
+}
 
 const (
 	fixture     = "../../../fixtures/workspace"
@@ -57,6 +65,11 @@ func startIn(t *testing.T, root string, options ...web.Option) *run {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return startWithStore(t, workspace, options...)
+}
+
+func startWithStore(t *testing.T, workspace *store.Store, options ...web.Option) *run {
+	t.Helper()
 	server, err := web.Listen(workspace, options...)
 	if err != nil {
 		t.Fatal(err)
@@ -679,7 +692,7 @@ func serve(t *testing.T, binary, openers string, args ...string) *serving {
 func serveWithStderr(t *testing.T, binary, openers string, stderr *os.File, args ...string) *serving {
 	t.Helper()
 	s := &serving{t: t, read: make(chan struct{}), temp: t.TempDir()}
-	s.cmd = exec.Command(binary, append([]string{"--browser", "--dir", fixture}, args...)...)
+	s.cmd = exec.Command(binary, append([]string{"--browser", "--dir", restartWorkspace(t)}, args...)...)
 	s.cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "PATH="+openers, "TMPDIR="+s.temp)
 	if stderr != nil {
 		s.cmd.Stderr = stderr

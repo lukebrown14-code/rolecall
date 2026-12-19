@@ -85,10 +85,7 @@ func exists(paths ...string) func() bool {
 // initialize handshake cleanly when both DISPLAY and WAYLAND_DISPLAY are unset.
 func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
 	binary := buildRolecall(t)
-	workspace, err := filepath.Abs("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := legacyWorkspace(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 
@@ -139,6 +136,9 @@ func TestCLIMCPInitializesWithoutDisplay(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("mcp exit error: %v; stderr: %s", err, stderr.String())
 	}
+	if _, err := os.Stat(filepath.Join(workspace, "rolecall.sqlite")); err != nil {
+		t.Fatalf("MCP launch did not migrate Workspace: %v", err)
+	}
 	if stderr.Len() != 0 {
 		t.Errorf("mcp wrote to stderr without a display: %q", stderr.String())
 	}
@@ -162,10 +162,7 @@ func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
 		t.Skip("macOS has no display variable to unset: a logged-in session always reaches the window server, so the window would open")
 	}
 	binary := buildRolecall(t)
-	workspace, err := filepath.Abs("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := legacyWorkspace(t)
 	temp := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -206,8 +203,8 @@ func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 	if exited && err == nil {
 		t.Fatalf("expected non-zero exit without display; output = %q", out)
 	}
-	if _, statErr := os.Stat(filepath.Join(starter, "workspace.json")); statErr != nil {
-		t.Fatalf("starter workspace.json not created: %v (output: %s)", statErr, out)
+	if _, statErr := os.Stat(filepath.Join(starter, "rolecall.sqlite")); statErr != nil {
+		t.Fatalf("starter rolecall.sqlite not created: %v (output: %s)", statErr, out)
 	}
 	if _, statErr := os.Stat(filepath.Join(starter, ".git")); statErr != nil {
 		t.Fatalf("starter .git not created: %v", statErr)
@@ -239,8 +236,8 @@ func TestCLIFirstRunConflictLeavesDefaultFolderUntouched(t *testing.T) {
 	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "untouched" {
 		t.Fatalf("sentinel file modified: %q %v", got, err)
 	}
-	if _, err := os.Stat(filepath.Join(conflict, "workspace.json")); !os.IsNotExist(err) {
-		t.Fatalf("workspace.json created inside non-Workspace ~/rolecall: %v", err)
+	if _, err := os.Stat(filepath.Join(conflict, "rolecall.sqlite")); !os.IsNotExist(err) {
+		t.Fatalf("rolecall.sqlite created inside non-Workspace ~/rolecall: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".config", "rolecall", "config.toml")); !os.IsNotExist(err) {
 		t.Fatalf("config.toml written despite conflict: %v", err)

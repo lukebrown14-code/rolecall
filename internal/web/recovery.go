@@ -190,6 +190,7 @@ func (rc *recoveryController) showError(w http.ResponseWriter, message string) {
 
 func (rc *recoveryController) finishRecovery(w http.ResponseWriter, ws *store.Store) {
 	if err := rc.server.SwitchWorkspace(ws); err != nil {
+		_ = ws.Close()
 		rc.showError(w, errOpenWorkspace+err.Error())
 		return
 	}
@@ -250,7 +251,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	ws, err := ValidateWorkspaceFolder(picked)
+	ws, err := OpenWorkspaceFolder(picked)
 	if err != nil {
 		rc.showError(w, err.Error())
 		return
@@ -258,6 +259,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 	if !rc.configBroken(rec) {
 		if cfgPath := rc.configPath(rec); cfgPath != "" {
 			if err := configfile.Patch(cfgPath, cfgKeyWorkspace, ws.Root()); err != nil {
+				_ = ws.Close()
 				rc.showError(w, errUpdateConfig+configFileName+": "+err.Error())
 				return
 			}
@@ -306,7 +308,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, err.Error())
 		return
 	}
-	ws, err := store.Open(res.Root)
+	ws, err := store.OpenWorkspace(res.Root)
 	if err != nil {
 		rc.showError(w, "Workspace was created but could not be opened: "+err.Error())
 		return
@@ -365,9 +367,17 @@ func (rc *recoveryController) editConfig(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// ValidateWorkspaceFolder checks that rawPath exists, is a directory, contains a regular
-// workspace.json file, and opens cleanly with store.Open.
+// ValidateWorkspaceFolder checks an existing Workspace without migrating it.
 func ValidateWorkspaceFolder(rawPath string) (*store.Store, error) {
+	return workspaceFolder(rawPath, store.Open)
+}
+
+// OpenWorkspaceFolder validates a folder and opens it for the Desktop app, migrating if needed.
+func OpenWorkspaceFolder(rawPath string) (*store.Store, error) {
+	return workspaceFolder(rawPath, store.OpenWorkspace)
+}
+
+func workspaceFolder(rawPath string, open func(string) (*store.Store, error)) (*store.Store, error) {
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" {
 		return nil, errors.New("No folder was chosen.")
@@ -387,7 +397,7 @@ func ValidateWorkspaceFolder(rawPath string) (*store.Store, error) {
 		return nil, fmt.Errorf("%s is not a folder.", abs)
 	}
 	if !core.IsWorkspace(abs) {
-		return nil, fmt.Errorf("%s is not a Rolecall Workspace (no workspace.json found). Choose an existing Workspace folder or create a new Workspace.", abs)
+		return nil, fmt.Errorf("%s is not a Rolecall Workspace (no rolecall.sqlite or workspace.json found). Choose an existing Workspace folder or create a new Workspace.", abs)
 	}
-	return store.Open(abs)
+	return open(abs)
 }

@@ -1,0 +1,316 @@
+package store
+
+import (
+	"bytes"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	submissionConfirm  = "confirm"
+	SubmissionPrepared = "prepared"
+	SubmissionVerify   = "verify"
+	submissionIdle     = "idle"
+	submissionPrefix   = ".submission-"
+	receiptLimit       = 512
+)
+
+const submissionSchema = `
+CREATE TABLE IF NOT EXISTS browser_submissions (
+ application_id INTEGER PRIMARY KEY REFERENCES applications(id),
+ attempt TEXT NOT NULL UNIQUE,
+ revision INTEGER NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('prepared','verify')),
+ resume BLOB NOT NULL CHECK(length(resume)=32),
+ letter BLOB CHECK(length(letter)=32),
+ manifest BLOB CHECK(length(manifest)=32)
+) STRICT;
+`
+
+type SubmissionRequest struct {
+	Action         string `json:"action" jsonschema:"status, prepare, cancel, approve, confirm or not_received"`
+	Attempt        string `json:"attempt,omitempty"`
+	Approved       bool   `json:"approved,omitempty" jsonschema:"Owner explicitly approved this exact final form and uploads"`
+	Confirmed      bool   `json:"confirmed,omitempty" jsonschema:"verified the employer outcome for confirm or not_received"`
+	Receipt        string `json:"receipt,omitempty"`
+	AttachedResume bool   `json:"attached_resume,omitempty" jsonschema:"prepare using the attached Resume PDF instead of a build"`
+	AttachedLetter bool   `json:"attached_letter,omitempty" jsonschema:"prepare using the attached Cover letter PDF instead of a build"`
+}
+type Submission struct {
+	State   string `json:"state"`
+	Attempt string `json:"attempt,omitempty"`
+	Resume  string `json:"resume,omitempty"`
+	Letter  string `json:"letter,omitempty"`
+}
+
+var ErrSubmission = errors.New("submission refused: check status, current PDFs, attempt and explicit approval or verified outcome before proceeding")
+
+// BrowserSubmission never contacts an employer. Persist verify BEFORE granting a
+// single click so even a lost response or interrupted browser requires reconciliation.
+func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submission, error) {
+	return writing(s, func(s *Store) (Submission, error) {
+		var out Submission
+		if s.applications == nil || s.ArchivedApplication(folder) {
+			return out, ErrSubmission
+		}
+		r, err := s.applicationRow(folder)
+		if err != nil {
+			return out, err
+		}
+		var revision int64
+		var resume, letter, manifest []byte
+		err = s.applications.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", r.id).Scan(&out.Attempt, &out.State, &revision, &resume, &letter, &manifest)
+		if errors.Is(err, sql.ErrNoRows) {
+			out.State = submissionIdle
+		} else if err != nil {
+			return out, err
+		}
+		if in.Action == "status" {
+			if r.app.EverSent() {
+				out.State = "applied"
+			}
+			return out, nil
+		}
+		if !r.app.Unsent() || r.app.EverSent() {
+			return out, ErrSubmission
+		}
+		if in.Action == "prepare" && out.State == submissionIdle && in.Attempt == "" {
+			return s.prepareSubmission(r, in)
+		}
+		if in.Attempt == "" || in.Attempt != out.Attempt || filepath.Base(out.Attempt) != out.Attempt {
+			return out, ErrSubmission
+		}
+		dir := filepath.Join(folder, submissionPrefix+out.Attempt)
+		if manifest != nil && in.Action != submissionConfirm {
+			return out, ErrSubmission
+		}
+		if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists && manifest == nil {
+			return out, ErrSubmission
+		}
+		switch in.Action {
+		case "cancel":
+			if out.State != SubmissionPrepared {
+				return out, ErrSubmission
+			}
+		case "not_received":
+			if out.State != SubmissionVerify || !in.Confirmed {
+				return out, ErrSubmission
+			}
+		case "approve":
+			if out.State != SubmissionPrepared || !in.Approved || revision != r.revision {
+				return out, ErrSubmission
+			}
+			if err := s.checkSubmissionSources(r.app, resume, letter); err != nil {
+				return out, err
+			}
+			if _, err := submissionCopies(dir, resume, letter); err != nil {
+				return out, err
+			}
+			_, err = s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
+			return Submission{State: "submit_once", Attempt: out.Attempt}, err
+		case submissionConfirm:
+			if out.State != SubmissionVerify || !in.Confirmed || len(in.Receipt) > receiptLimit || strings.ContainsAny(in.Receipt, "\r\n\x00") {
+				return out, ErrSubmission
+			}
+			if err := s.confirmSubmission(folder, dir, in, resume, letter, manifest, r.id); err != nil {
+				return out, err
+			}
+			return Submission{State: "applied"}, nil
+		default:
+			return out, ErrSubmission
+		}
+		if _, err = submissionCopies(dir, resume, letter); err != nil {
+			return out, err
+		}
+		if _, err = s.applications.Exec("DELETE FROM browser_submissions WHERE application_id=?", r.id); err != nil {
+			return out, err
+		}
+		return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
+	})
+}
+
+func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) (Submission, error) {
+	a := r.app
+	var out Submission
+	if err := s.readFolder(&a); err != nil {
+		return out, err
+	}
+	if exists, err := lexists(filepath.Join(a.Folder, sentDir)); err != nil || exists || a.Documents != DocsReady || a.ResumeOnly && in.AttachedLetter {
+		return out, ErrSubmission
+	}
+	out.Attempt = rand.Text()
+	dir := filepath.Join(a.Folder, submissionPrefix+out.Attempt)
+	if err := s.fs().Mkdir(dir, privateDirMode); err != nil {
+		return out, err
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = s.fs().RemoveAll(dir)
+		}
+	}()
+	dest, err := realDir(dir, s.fs(), outDir)
+	if err != nil {
+		return out, err
+	}
+	stage := func(name, doc, built string, stale, attached, valid bool) (string, []byte, error) {
+		from := filepath.Join(a.Folder, outDir, built)
+		if attached {
+			file, base, err := attachedTo(a.Folder, doc)
+			if err != nil || file == nil || !valid {
+				return "", nil, ErrSubmission
+			}
+			from = filepath.Join(base, file.Name)
+		} else if built == "" || stale {
+			return "", nil, ErrSubmission
+		}
+		data, err := readRegular(from)
+		if err != nil {
+			return "", nil, err
+		}
+		if !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
+			return "", nil, ErrSubmission
+		}
+		path := filepath.Join(dest, name)
+		return path, sumDocument(data), s.atomicWrite(path, data, privateFileMode)
+	}
+	var resume, letter []byte
+	out.Resume, resume, err = stage("Resume.pdf", AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, in.AttachedResume, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate)
+	if err != nil {
+		return out, err
+	}
+	if !a.ResumeOnly {
+		out.Letter, letter, err = stage("Cover Letter.pdf", AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, in.AttachedLetter, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate)
+		if err != nil {
+			return out, err
+		}
+	}
+	out.State = SubmissionPrepared
+	_, err = s.applications.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
+	done = err == nil
+	return out, err
+}
+
+func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
+	base, err := realDir(filepath.Dir(dir), nil, filepath.Base(dir), outDir)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Name() != outDir && (entry.Name() != sentManifest || !entry.Type().IsRegular()) {
+			return nil, ErrSubmission
+		}
+	}
+	var copies []sentCopy
+	for i, name := range []string{"Resume.pdf", "Cover Letter.pdf"} {
+		want := [][]byte{resume, letter}[i]
+		if want == nil {
+			continue
+		}
+		data, err := readRegular(filepath.Join(base, name))
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(sumDocument(data), want) {
+			return nil, ErrSubmission
+		}
+		copies = append(copies, sentCopy{filepath.Join(outDir, name), len(data)})
+	}
+	files, err := os.ReadDir(base)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) != len(copies) {
+		return nil, ErrSubmission
+	}
+	return copies, nil
+}
+
+// Pin the complete manifest before publishing. A retry after an interrupted
+// rename can finish the database transaction without overwriting sent/.
+func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resume, letter, manifest []byte, id int64) error {
+	sent := filepath.Join(folder, sentDir)
+	at := time.Now()
+	published, err := lexists(sent)
+	if err != nil {
+		return err
+	}
+	if published {
+		if manifest == nil {
+			return ErrSubmission
+		}
+		dir = sent
+	}
+	copies, err := submissionCopies(dir, resume, letter)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, sentManifest)
+	if manifest == nil {
+		if err = s.writeManifest(folder, dir, at, in.Receipt, copies); err != nil {
+			return err
+		}
+	}
+	data, err := readRegular(path)
+	if err != nil {
+		return err
+	}
+	if manifest == nil {
+		if _, err = s.applications.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(data), id); err != nil {
+			return err
+		}
+	} else if !bytes.Equal(manifest, sumDocument(data)) {
+		return ErrSubmission
+	}
+	if !published {
+		if exists, err := lexists(sent); err != nil || exists {
+			return ErrSubmission
+		}
+		if err = s.fs().Rename(dir, sent); err != nil {
+			return err
+		}
+	}
+	if err = s.fs().SyncDir(folder); err != nil {
+		return err
+	}
+	_, err = s.changeWithSubmission(folder, in.Attempt, func(lines []string) ([]string, error) {
+		return appendEntry(lines, StatusApplied, at), nil
+	})
+	return err
+}
+
+// Approval authorizes exactly the prepared bytes. Each still needs a current
+// source even when a different build or attachment keeps the Application Ready.
+func (s *Store) checkSubmissionSources(a Application, resume, letter []byte) error {
+	if err := s.readFolder(&a); err != nil {
+		return err
+	}
+	if a.Documents != DocsReady || a.ResumeOnly != (letter == nil) {
+		return ErrSubmission
+	}
+	matches := func(want []byte, doc, built string, stale, valid bool, attached *Attached) bool {
+		same := func(file string) bool {
+			if s.unlinked(file) != nil {
+				return false
+			}
+			data, err := readRegular(file)
+			return err == nil && bytes.Equal(sumDocument(data), want)
+		}
+		return built != "" && !stale && same(filepath.Join(a.Folder, outDir, built)) ||
+			valid && attached != nil && same(filepath.Join(a.Folder, attachedDir, doc, attached.Name))
+	}
+	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate, a.AttachedResume) ||
+		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate, a.AttachedCoverLetter) {
+		return ErrSubmission
+	}
+	return nil
+}

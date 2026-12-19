@@ -76,10 +76,10 @@ var profileContactFields = []struct {
 	key, name, id, label string
 	kind                 inputKind
 }{
-	{profileContactName, "name", "profile-name", profileContactName, ""},
+	{profileContactName, fieldName, "profile-name", profileContactName, ""},
 	{"Email", "email", "profile-email", "Email", kindEmail},
 	{"Phone", "phone", "profile-phone", "Phone", ""},
-	{"Location", "location", "profile-location", "Location", ""},
+	{labelLocation, "location", "profile-location", labelLocation, ""},
 	{"LinkedIn", "linkedin", "profile-linkedin", "LinkedIn", ""},
 	{"GitHub", "github", "profile-github", "GitHub", ""},
 	{"Work rights", "work_rights", "profile-work-rights", "Work rights", ""},
@@ -87,6 +87,10 @@ var profileContactFields = []struct {
 
 // profilePage is what the Profile frame draws.
 type profilePage struct {
+	History    bool
+	Onboarding store.Onboarding
+	View       string
+	Records    []profileRecord
 	// Error is a Profile that could not be read: the page says so alone.
 	Error *errorState
 	// Missing is a Workspace with no master-profile.md: the empty state.
@@ -157,6 +161,9 @@ type profileAnswer struct {
 // profileRoutes registers the Profile screen: its page, the Contact and section edit forms,
 // the file editor, and the general CV's attachment controls.
 func (a *app) profileRoutes(r router, t *template.Template) {
+	r.post(onboardingImportPath, a.onboard(t))
+	r.post("/profile/onboarding", a.onboard(t))
+	r.post("/profile/history", a.changeProfileRecord(t))
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.get(profileSectionFormPath, a.profileSectionForm(t))
 	r.post(profileSectionFormPath, a.saveProfileSection(t))
@@ -215,6 +222,29 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 		return &profilePage{Error: &errorState{Heading: "Profile could not be read", Problem: a.problem(err), File: profilePath, Rescan: true}}, nil
 	}
 	page := &profilePage{Rail: a.profileRail()}
+	page.History = a.workspace.HasProfileHistory()
+	if page.History && v.Get(paramView) == onboardingView {
+		page.View = onboardingView
+		page.Onboarding, err = a.workspace.Onboarding()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if view := v.Get(paramView); page.History && (view == "evidence" || view == "private" || view == "document" || view == "answers") {
+		page.View = view
+		versions, err := a.workspace.ProfileHistory(view)
+		for _, version := range versions {
+			n := len(page.Records)
+			if n == 0 || page.Records[n-1].Current.Record != version.Record {
+				page.Records = append(page.Records, profileRecord{Current: version})
+			} else {
+				page.Records[n-1].Prior = append(page.Records[n-1].Prior, version)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !mp.Exists() {
 		page.Missing = &emptyState{
 			Heading: "No Profile yet",
@@ -659,7 +689,7 @@ func (a *app) startProfile(w http.ResponseWriter, t *template.Template, typed ma
 // both are there.
 func profileContactRequired(contact map[string]string) string {
 	if strings.TrimSpace(contact[profileContactName]) == "" {
-		return "name"
+		return fieldName
 	}
 	if strings.TrimSpace(contact["Email"]) == "" {
 		return "email"
@@ -888,3 +918,26 @@ const (
 	profilePath = "profile/master-profile.md"
 	profileDir  = "profile/"
 )
+
+type profileRecord struct {
+	Current store.ProfileVersion
+	Prior   []store.ProfileVersion
+}
+
+func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		field := q.PostFormValue
+		was, _ := strconv.ParseInt(field("was"), 10, 64)
+		restore, _ := strconv.ParseInt(field("restore"), 10, 64)
+		c := store.ProfileChange{Action: field("action"), Kind: field("kind"), Text: field("text"), Source: field("source"), Application: field("application"), Reason: field("reason"), Was: was, Restore: restore}
+		if err := a.workspace.ChangeProfileRecord(c); err != nil {
+			message := "Check the text, source and Application. Your changes were not saved."
+			if errors.Is(err, store.ErrProfileChanged) {
+				message = "This version is unavailable. Refresh and try again."
+			}
+			draw(w, t, "feedback", feedback{Message: message})
+			return
+		}
+		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated"})
+	}
+}

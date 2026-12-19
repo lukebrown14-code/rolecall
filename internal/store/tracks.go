@@ -48,7 +48,10 @@ func (s *Store) AddTrack(name string) error {
 // setWorkspaceKey replaces one top-level key of workspace.json, appending it when absent.
 func (s *Store) setWorkspaceKey(key string, value json.RawMessage) error {
 	return s.exclusively(func(s *Store) error {
-		w, err := readWorkspace(s.root)
+		if s.settingsDB != nil {
+			return s.changeSetting(key, value)
+		}
+		w, err := s.readWorkspace()
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package store
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,10 @@ import (
 )
 
 type Application struct {
+	SubmissionState                    string `json:"-"`
+	currentResumePDF, currentLetterPDF string
+	// Revision is the opaque version read with the record.
+	Revision                              string `json:"-"`
 	Folder, Title, Company, Track, Status string
 	Documents                             string
 	PDFs                                  []string
@@ -21,16 +26,22 @@ type Application struct {
 	// file times on each read, and not in the scan shape meta.py shares.
 	ResumeOutOfDate, CoverLetterOutOfDate bool `json:"-"`
 	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
-	// have no part in Documents, and are not in the scan shape meta.py shares.
+	// are not in the scan shape meta.py shares.
 	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
 	JDHasText, ResumeHasText, CoverLetterHasText, GapsHasText            bool
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
 	Schema                                                               int
 	URL, Closes, Fit                                                     string
+	// Structured ratings are separate from the shared legacy scan format.
+	Assessment    RoleAssessment `json:"-"`
+	OwnerInterest Rating         `json:"-"`
 	// AggregatorURL is the listing the ad was found on, when URL is the employer's own
 	// posting. It is not part of the scan shape meta.py shares (fixtures/application-keys.json).
-	AggregatorURL string `json:"-"`
-	ResumeOnly    bool
+	AggregatorURL                                          string `json:"-"`
+	ResumeOnly                                             bool
+	CoverLetterRequirement                                 string `json:"-"`
+	ResumeAttachedPDF, ResumeAttachmentOutOfDate           bool   `json:"-"`
+	CoverLetterAttachedPDF, CoverLetterAttachmentOutOfDate bool   `json:"-"`
 	// Posted is the date the ad was posted (YYYY-MM-DD) and PostedLabel the label the
 	// site showed for it ("14d ago"); either may be empty.
 	Posted, PostedLabel string
@@ -82,10 +93,10 @@ func (a Application) RepeatedStatusEntries() []StatusEntry {
 	return repeated
 }
 
-// Unsent reports that the Application is still the Owner's to send: a Lead or a Draft.
+// Unsent reports that the Application is still the Owner's to send: Lead, Shortlisted or Draft.
 // Documents are prepared, built and dismissed only while it is.
 func (a Application) Unsent() bool {
-	return a.Status == StatusLead || a.Status == StatusDraft
+	return a.Status == StatusLead || a.Status == StatusShortlisted || a.Status == StatusDraft
 }
 
 // EverSent reports that the status_log shows the Application was sent at some time,
@@ -93,7 +104,7 @@ func (a Application) Unsent() bool {
 // to Applied by mistake and undone counts too, since the log keeps both entries.
 func (a Application) EverSent() bool {
 	return slices.ContainsFunc(a.StatusLog, func(e StatusEntry) bool {
-		return e.Status != StatusLead && e.Status != StatusDraft && e.Status != StatusDismissed
+		return e.Status != StatusLead && e.Status != StatusShortlisted && e.Status != StatusDraft && e.Status != StatusDismissed
 	})
 }
 
@@ -102,9 +113,22 @@ type StatusEntry struct {
 	At     string
 	Approx bool
 }
+
+// appendHistory projects an already validated Status entry in history order.
+func (a *Application) appendHistory(e StatusEntry) {
+	a.StatusLog = append(a.StatusLog, e)
+	a.Status = e.Status
+	a.LastChange = &e
+	if e.Status == StatusApplied && a.AppliedDate == nil {
+		a.AppliedDate = &e
+	}
+}
+
 type Store struct {
-	root  string
-	files FileSystem
+	applications *sql.DB
+	preview      *leadPreview
+	root         string
+	files        FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
 	// Exclusively handed out, which has it. The locks are pointers so that Exclusively and
 	// Expect can hand out a Store that shares them rather than copying a lock.
@@ -122,12 +146,37 @@ type Store struct {
 	// expect, when set by Expect, is the workspace.json revision a screen read: a
 	// workspace.json write is refused when the file no longer holds it.
 	expect *Revision
+	// Production shares one database for settings and Applications.
+	settingsDB *sql.DB
+	legacy     bool // a folder opened before cutover
 }
 
+// Open inspects a Workspace without migrating it. Production writers use OpenWorkspace.
 func Open(root string) (*Store, error) { return OpenWithFileSystem(root, nil) }
 
 // OpenWithFileSystem opens a Workspace with an atomic publication filesystem.
 func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
+	s, err := openFolder(root, files)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
+		if _, err = os.Lstat(filepath.Join(s.root, originalDir)); errors.Is(err, os.ErrNotExist) {
+			s.legacy = true
+			return s, nil
+		}
+		return nil, errors.New("missing rolecall.sqlite. Open the Workspace in Rolecall to finish migration or restore a complete copy")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = s.openDatabase(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func openFolder(root string, files FileSystem) (*Store, error) {
 	// Cleaned, so the root is a prefix of every path joined under it: "./ws" joins as "ws/…".
 	root = filepath.Clean(root)
 	info, err := os.Stat(root)
@@ -144,6 +193,21 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 // read comes back Malformed with the I/O error, so the rest still show.
 func (s *Store) Scan() ([]Application, error) {
 	apps := []Application{}
+	if s.applications != nil {
+		folders, err := s.applicationFolders()
+		if err != nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			if s.ArchivedApplication(folder) {
+				continue
+			}
+			if a := s.ScanFolder(folder); a != nil {
+				apps = append(apps, *a)
+			}
+		}
+		return apps, nil
+	}
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
 		return apps, nil
@@ -187,6 +251,16 @@ func (s *Store) ScanFolder(dir string) *Application {
 // only when it holds a meta.yml. A missing meta.yml returns os.ErrNotExist. Callers that
 // need the parsed record use applicationRecord.
 func (s *Store) application(folder string) error {
+	if s.applications != nil {
+		_, err := s.readApplicationFile(folder)
+		return err
+	}
+	if s.preview != nil {
+		if folder != s.preview.folder {
+			return os.ErrNotExist
+		}
+		return nil
+	}
 	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
 		return err
 	}
@@ -196,8 +270,8 @@ func (s *Store) application(folder string) error {
 // applicationRecord is the gate plus the parsed Application: a malformed meta.yml is
 // refused as an error. Every write uses it.
 func (s *Store) applicationRecord(folder string) error {
-	if err := s.application(folder); err != nil {
-		return err
+	if s.ArchivedApplication(folder) {
+		return errors.New("read-only archived Application")
 	}
 	a, err := s.readApplicationFile(folder)
 	if err != nil {
@@ -212,11 +286,24 @@ func (s *Store) applicationRecord(folder string) error {
 // readApplicationFile reads the Application at folder without refusing a malformed
 // meta.yml. A missing meta.yml returns os.ErrNotExist.
 func (s *Store) readApplicationFile(folder string) (Application, error) {
+	if s.applications != nil {
+		r, err := s.applicationRow(folder)
+		return r.app, err
+	}
+	if s.preview != nil {
+		if err := s.application(folder); err != nil {
+			return Application{}, err
+		}
+		a, _, err := s.preview.read()
+		return a, err
+	}
 	b, err := os.ReadFile(filepath.Join(folder, "meta.yml"))
 	if err != nil {
 		return Application{}, err
 	}
-	return readApplication(folder, b), nil
+	a := readApplication(folder, b)
+	a.Revision = string(revisionOf(b))
+	return a, nil
 }
 
 func (s *Store) Rescan(dir string) (*Application, error) {
@@ -227,7 +314,7 @@ func (s *Store) Rescan(dir string) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = readFolder(&a); err != nil {
+	if err = s.readFolder(&a); err != nil {
 		return nil, err
 	}
 	return &a, nil

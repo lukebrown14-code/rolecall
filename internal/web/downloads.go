@@ -411,6 +411,18 @@ func parseDownloadPolicy(raw string) downloadPolicy {
 
 // downloadRoutes registers the native download, reveal, and folder-picker POST routes.
 func (a *app) downloadRoutes(r router, settingsT, downloadsT *template.Template) {
+	// Generated exports stream to the browser on GET. Only a native POST can write
+	// to Downloads, using the same folder and name-clash handling as PDFs.
+	export := func(route string, serve func(http.ResponseWriter, *http.Request, *template.Template)) {
+		r.get(route, func(w http.ResponseWriter, q *http.Request) { serve(w, q, nil) })
+		if a.hasHost() {
+			r.post(route, func(w http.ResponseWriter, q *http.Request) { serve(w, q, downloadsT) })
+		}
+	}
+	export(portableExportPath, a.portableExport)
+	export("/files/version", a.versionDownload)
+	export(wordExportPath, a.wordDownload)
+	export("/profile/onboarding/source", a.resumeSource)
 	r.post(downloadPath, a.downloadToFolder(downloadsT))
 	r.post(downloadAllPath, a.downloadAllPDFs(downloadsT))
 	r.post(downloadAllStepPath, a.downloadAllPDFsStep(downloadsT))
@@ -421,20 +433,20 @@ func (a *app) downloadRoutes(r router, settingsT, downloadsT *template.Template)
 
 func (a *app) downloadToFolder(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		a.handleSingleDownload(w, q, t, downloadPath, a.openApplicationDownload)
+		a.handleSingleDownload(w, q, t, a.openApplicationDownload)
 	}
 }
 
 func (a *app) profileCVDownloadToFolder(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		a.handleSingleDownload(w, q, t, profileCVDownloadPath, a.openProfileCVDownload)
+		a.handleSingleDownload(w, q, t, a.openProfileCVDownload)
 	}
 }
 
 // handleSingleDownload serves POST /files/download and POST /profile/cv/download when a
 // native host is present: copies the validated file atomically into Downloads, asks Skip or
 // Replace on a name clash, or reports folder problems with a way to choose another folder.
-func (a *app) handleSingleDownload(w http.ResponseWriter, q *http.Request, t *template.Template, routePath string, open func(*http.Request) (downloadSource, bool)) {
+func (a *app) handleSingleDownload(w http.ResponseWriter, q *http.Request, t *template.Template, open func(*http.Request) (downloadSource, bool)) {
 	if !a.hasHost() {
 		http.Error(w, hostOnlyError, http.StatusNotFound)
 		return
@@ -445,7 +457,11 @@ func (a *app) handleSingleDownload(w http.ResponseWriter, q *http.Request, t *te
 		return
 	}
 	defer func() { _ = src.file.Close() }()
+	a.saveDownload(w, q, t, src.name, src.file)
+}
 
+func (a *app) saveDownload(w http.ResponseWriter, q *http.Request, t *template.Template, name string, source io.Reader) {
+	routePath := strings.TrimPrefix(q.URL.Path, a.base)
 	dir, err := a.downloadsFolder()
 	if err != nil {
 		var dirErr *downloadDirError
@@ -458,7 +474,7 @@ func (a *app) handleSingleDownload(w http.ResponseWriter, q *http.Request, t *te
 	}
 
 	policy := parseDownloadPolicy(q.FormValue(paramClashAction))
-	dst, safeName, outcome, err := copyToDownloads(dir, src.name, src.file, policy)
+	dst, safeName, outcome, err := copyToDownloads(dir, name, source, policy)
 	if err != nil {
 		var dirErr *downloadDirError
 		if errors.As(err, &dirErr) {

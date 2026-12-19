@@ -256,8 +256,9 @@ func densityLabel(compact bool) string {
 // counts.
 type gateSetting struct{ Key, Label, Unit string }
 
-// gateSettings are the four Build gates, in the design's order.
+// gateSettings lists the Build targets and limits shown in Documents Settings.
 var gateSettings = []gateSetting{
+	{store.GateResumePages, "Resume page target", "pages"},
 	{store.GateLetterCap, "Cover letter maximum", "words"},
 	{store.GateLetterMin, "Cover letter minimum", "words"},
 	{store.GateSkillsMin, "Key Skills minimum", "skills"},
@@ -277,6 +278,8 @@ func findGate(key string) (gateSetting, bool) {
 // gateNumber is a gate's current value.
 func gateNumber(ws store.WorkspaceSettings, key string) int {
 	switch key {
+	case store.GateResumePages:
+		return ws.ResumePageTarget
 	case store.GateLetterCap:
 		return ws.LetterWordCap
 	case store.GateLetterMin:
@@ -290,6 +293,8 @@ func gateNumber(ws store.WorkspaceSettings, key string) int {
 // gateRange is the bound the other gate of the pair sets, as its form shows it.
 func gateRange(ws store.WorkspaceSettings, key string) string {
 	switch key {
+	case store.GateResumePages:
+		return "1 to 10 pages. Longer Resumes trigger a warning."
 	case store.GateLetterCap:
 		return fmt.Sprintf("above the minimum, %d", ws.LetterWordMin)
 	case store.GateLetterMin:
@@ -404,10 +409,30 @@ func (a *app) undoGate(key, was string) func() error {
 func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 	counts, _ := a.workspace.TrackUseAll()
 	apps, _ := a.applications(false)
-	rows := a.trackRows(ws.Tracks, counts, apps)
+	paused, err := a.workspace.PausedTracks()
+	if err != nil {
+		page.Error = &errorState{Heading: "Tracks unavailable", Reason: err.Error()}
+		return
+	}
+	var roles []store.TargetRole
+	if a.workspace.ManagesTrackDiscovery() {
+		roles, err = a.workspace.TargetRoles()
+		if err != nil {
+			page.Error = &errorState{Heading: "Roles unavailable", Reason: err.Error()}
+			return
+		}
+	}
+	rows := a.trackRows(ws.Tracks, counts, apps, paused, roles)
 	// The Add button draws among the rows, before the Reminders heading, as the design has it.
 	rows = append(rows, settingRow{Add: true, Actions: []rowAction{{Label: labelAddTrack, Href: a.path("/settings/track/new")}}})
 	rows = append(rows, a.followUpRow())
+	if cfg, err := a.machineConfig(); err == nil {
+		for _, set := range configSettings {
+			if set.alert != nil {
+				rows = append(rows, settingRow{Label: set.Label, Value: configDisplay(set, configText(set, cfg)), Actions: []rowAction{a.editAction(a.configHref(set.Key))}})
+			}
+		}
+	}
 	page.Rows = rows
 	if len(ws.Tracks) == 0 && len(offListTracks(ws.Tracks, counts)) == 0 {
 		page.Empty = "No Tracks yet. A Track groups related roles, such as Data or Platform; Leads and Applications each belong to one."
@@ -415,7 +440,7 @@ func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
 }
 
 // trackRows are one row per Track with its actions, then the Tracks only Applications name.
-func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.Application) []settingRow {
+func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.Application, paused map[string]bool, roles []store.TargetRole) []settingRow {
 	rows := make([]settingRow, 0, len(tracks)+1)
 	for i, t := range tracks {
 		actions := []rowAction{a.trackRenameAction(t)}
@@ -423,7 +448,28 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 			actions = append(actions, a.trackMoveAction(t))
 		}
 		actions = append(actions, a.trackRemoveAction(t, counts[t] > 0))
-		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps), Actions: actions})
+		value := plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps)
+		if paused != nil && a.workspace.ManagesTrackDiscovery() {
+			label := "Pause search"
+			if paused[t] {
+				label = "Resume search"
+				value += " · Paused"
+			}
+			actions = append(actions, rowAction{Label: label, Post: true, Field: fieldName, Value: t,
+				Href: a.path("/settings/track/state") + "?paused=" + strconv.FormatBool(!paused[t])})
+			for _, category := range searchPreferenceCategories {
+				actions = append(actions, a.searchPreferenceAction(t, category.Key, category.Label))
+			}
+			roleURL := a.path(trackRolePath) + "?name=" + urlQueryEscape(t)
+			actions = append(actions, rowAction{Label: "Add role", Href: roleURL})
+			actions = append(actions, rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + urlQueryEscape(t)})
+			for _, role := range roles {
+				if role.Track == t && len(role.Titles) > 0 {
+					actions = append(actions, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})
+				}
+			}
+		}
+		rows = append(rows, settingRow{Label: t, Value: value, Actions: actions})
 	}
 	for _, t := range offListTracks(tracks, counts) {
 		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + " · not listed",
@@ -765,6 +811,8 @@ func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
+		a.snapshot.drop()
+		a.hub.broadcast(fullRefresh)
 		a.answerSettings(w, t, groupTracking, feedback{Message: renameSaved(old, name, res)})
 	}
 }
@@ -777,6 +825,10 @@ func (a *app) renameConfirmForm(old, name string, impact store.RenameImpact) set
 		note += " jobs/roles.json: its roles on " + old + " move to " + name + "."
 	}
 	note += " Folders stay where they are, under jobs/" + old + "/. This cannot be undone."
+	if a.workspace.ManagesTrackDiscovery() {
+		note = fmt.Sprintf("%s will show the new Track name. Related roles, Documents and history stay linked.",
+			plural(impact.Applications, "Application", "Applications"))
+	}
 	return settingsForm{Title: "Rename Track " + old, Action: a.path("/settings/track/rename"),
 		Note:    note,
 		Hidden:  []hiddenField{{Name: fieldOld, Value: old}, {Name: fieldName, Value: name}, {Name: "confirm", Value: "1"}},
@@ -1002,23 +1054,26 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		nextWS, err := ValidateWorkspaceFolder(picked)
+		nextWS, err := OpenWorkspaceFolder(picked)
 		if err != nil {
 			say(store.DisplayText(err.Error()))
 			return
 		}
 		// Re-check config.toml right before patching in case it broke while the picker was open.
 		if _, err := a.machineConfig(); err != nil {
+			_ = nextWS.Close()
 			say(configProblemText(err))
 			return
 		}
 		if a.machine != nil && a.machine.Path != "" {
 			if err := configfile.Patch(a.machine.Path, cfgKeyWorkspace, nextWS.Root()); err != nil {
+				_ = nextWS.Close()
 				say(errUpdateConfig + configFileName + ": " + store.DisplayText(err.Error()))
 				return
 			}
 		}
 		if err := a.server.SwitchWorkspace(nextWS); err != nil {
+			_ = nextWS.Close()
 			say(errOpenWorkspace + store.DisplayText(err.Error()))
 			return
 		}
@@ -1063,17 +1118,31 @@ func (a *app) editorRow(cfg configfile.Config) settingRow {
 // configSetting is one editable config.toml row: its key, its label, the Settings group it
 // answers with, and how its dialog edits it.
 type configSetting struct {
+	alert             func(configfile.Config) string
 	Key, Label, Group string
 	Choices           []choice // a select when set, else a text or number field
 	Kind              inputKind
 	Placeholder, Hint string
 }
 
+const (
+	labelOff = "Off"
+	valueOff = "off"
+)
+
 // configSettings are the editable config.toml rows: Appearance first, then Follow-up due
 // after, then This machine's. Harness and Plugin are deliberately absent (no desktop
 // controls), and Downloads is kept but drawn by no row until a native app can offer
 // Download all (docs/desktop-parity.md K17); its edit path stays reachable for then.
+var alertChoices = []choice{
+	{Value: valueOff, Label: labelOff}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
+}
 var configSettings = []configSetting{
+	{Key: "deadline_alert", Label: "Deadline alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
+	{Key: "follow_up_alert", Label: "Follow-up alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.FollowUpAlert }},
+	{Key: "interview_alert", Label: "Interview alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.InterviewAlert }},
+	{Key: "assessment_alert", Label: "Assessment alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.AssessmentAlert }},
+
 	{Key: cfgKeyTheme, Label: labelTheme, Group: groupAppearance, Choices: []choice{
 		{Value: configfile.ThemeSystem, Label: "System"},
 		{Value: configfile.ThemeLight, Label: "Light"},
@@ -1118,6 +1187,12 @@ func (a *app) configHref(key string) string {
 
 // configText is a config.toml setting's current value as its dialog opens.
 func configText(set configSetting, cfg configfile.Config) string {
+	if set.alert != nil {
+		if v := set.alert(cfg); v != "" {
+			return v
+		}
+		return valueOff
+	}
 	switch set.Key {
 	case cfgKeyTheme:
 		return cfg.Theme
@@ -1138,6 +1213,14 @@ func configText(set configSetting, cfg configfile.Config) string {
 // configValue is a typed value as config.toml holds it. A refused value names how to fix it
 // and writes nothing.
 func configValue(set configSetting, text string) (any, error) {
+	if set.alert != nil {
+		for _, c := range alertChoices {
+			if text == c.Value {
+				return text, nil
+			}
+		}
+		return nil, errors.New("Choose a reminder time")
+	}
 	switch set.Key {
 	case cfgKeyFollowUp:
 		n, err := strconv.Atoi(text)
@@ -1171,6 +1254,9 @@ func configValue(set configSetting, text string) (any, error) {
 
 // configRaw is a config.toml setting's value as Load holds it, for an undo.
 func configRaw(set configSetting, cfg configfile.Config) any {
+	if set.alert != nil {
+		return configText(set, cfg)
+	}
 	switch set.Key {
 	case cfgKeyTheme:
 		return cfg.Theme
@@ -1190,6 +1276,14 @@ func configRaw(set configSetting, cfg configfile.Config) any {
 
 // configDisplay is a written config value as a message names it.
 func configDisplay(set configSetting, value any) string {
+	if set.alert != nil {
+		for _, c := range alertChoices {
+			if value == c.Value {
+				return c.Label
+			}
+		}
+		return labelOff
+	}
 	switch set.Key {
 	case cfgKeyTheme:
 		return themeLabel(value.(string))
@@ -1310,4 +1404,24 @@ func (a *app) answerReload(w http.ResponseWriter) {
 	a.hub.broadcast(fullRefresh)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		value := r.FormValue("paused")
+		if value != "true" && value != "false" {
+			a.formError(w, t, errors.New("Choose pause or resume"), nil)
+			return
+		}
+		name := r.FormValue(fieldName)
+		if err := a.workspace.SetTrackPaused(name, value == "true"); err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		message := "Resumed search for "
+		if value == "true" {
+			message = "Paused search for "
+		}
+		a.answerSettings(w, t, groupTracking, feedback{Message: message + name})
+	}
 }

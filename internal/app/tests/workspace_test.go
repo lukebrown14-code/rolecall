@@ -30,12 +30,8 @@ func TestCreateWorkspaceCreatesStarterFilesGitRepoAndConfig(t *testing.T) {
 	}
 
 	for _, rel := range []string{
-		"workspace.json",
+		"rolecall.sqlite",
 		".gitignore",
-		"profile/master-profile.md",
-		"profile/phrasing-bank.md",
-		"profile/projects.md",
-		"profile/writing-preferences.md",
 		"cv",
 		"jobs",
 		".git",
@@ -59,9 +55,18 @@ func TestCreateWorkspaceCreatesStarterFilesGitRepoAndConfig(t *testing.T) {
 		t.Errorf("git remotes = %q, %v; want none", out, err)
 	}
 
-	s, err := store.Open(target)
+	s, err := store.OpenWorkspace(target)
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if doc, err := s.ReadMasterProfile(); err != nil || !doc.Exists() {
+		t.Errorf("starter Profile missing: %v", err)
+	}
+	for _, name := range store.EditableProfileFiles() {
+		if doc, err := s.ReadProfileFile(name); err != nil || !doc.Exists() {
+			t.Errorf("starter %s missing: %v", name, err)
+		}
 	}
 	if apps, err := s.Scan(); err != nil || len(apps) != 0 {
 		t.Errorf("Scan = %v, %v; want 0 Applications", apps, err)
@@ -371,5 +376,18 @@ func TestCreateWorkspaceValidatesInputsAndIsWorkspace(t *testing.T) {
 	}
 	if _, err := app.CreateWorkspace(home, dirWithSubdir, app.CreateWorkspaceOptions{Switch: true}); err == nil {
 		t.Error("expected refusal for folder holding a workspace.json directory")
+	}
+}
+
+func TestLegacyWorkspaceRecognisedWithoutMigration(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !app.IsWorkspace(root) {
+		t.Fatal("legacy Workspace not recognised")
+	}
+	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("Workspace probe migrated legacy files")
 	}
 }

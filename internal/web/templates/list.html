@@ -46,9 +46,11 @@
 {{- define "queue-selects"}}
 {{- with .Data.Head}}
 <div class="queue-selects" id="selects" hx-swap-oob="innerHTML">
+{{- with .Layout}}{{template "select" .}}{{end}}
 {{- template "select" .View}}
 {{- template "select" .Track}}
 {{- template "select" .Sort}}
+{{- range .Filters}}{{template "select" .}}{{end}}
 <input type="hidden" name="app" id="chosen" value="{{.Chosen}}">
 {{- if $.Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}
 {{- with .Tab}}<input type="hidden" name="tab" value="{{.}}">{{end}}
@@ -58,7 +60,40 @@
 
 {{- define "queue-rows"}}
 {{- with .Data}}
-{{- if .Rows}}
+{{- if .Board}}
+<div class="pipeline-board" role="region" aria-label="Pipeline board" tabindex="0">
+{{- range .Board}}
+<section class="pipeline-column">
+<h2>{{.Stage}}</h2>
+<ul>
+{{- range .Rows}}
+<li class="pipeline-card">
+<input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}><strong>{{.Company}}</strong><span>{{.Title}}</span></a>
+<small>{{.Track}}{{with .Detail}}{{if ne . "–"}} · {{.}}{{end}}{{end}}{{with .Note}} · {{.}}{{end}}</small>
+{{- if .Move}}
+<button type="button" class="link" id="board-move-{{.App}}" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button>
+{{- end}}
+</li>
+{{- end}}
+</ul>
+</section>
+{{- end}}
+</div>
+{{- else if and .Rows .Head.Filters}}
+<table class="pipeline" aria-label="Applications">
+<thead><tr><th>Application</th><th>Stage</th><th>Track</th><th>Fit</th><th>Interest</th><th>Salary</th><th>Arrangement</th><th>Deadline</th><th>Source</th></tr></thead>
+<tbody>
+{{range .Rows}}
+<tr>
+<td><input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></td>
+<td>{{.Tag}}{{if and .Detail (ne .Detail "–")}}<small>{{.Detail}}</small>{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
+<td>{{.Track}}</td><td>{{.Fit}}</td><td>{{.Interest}}</td><td>{{or .Salary "–"}}</td><td>{{or .Arrangement "–"}}</td><td>{{or .Deadline "–"}}</td><td>{{or .Source "–"}}</td>
+</tr>
+{{end}}
+</tbody></table>
+{{- else if .Rows}}
 <ul class="queue-list">
 {{- range .Rows}}{{template "queue-row" .}}{{end}}
 </ul>
@@ -71,8 +106,11 @@
 </ul>
 </details>
 {{- end}}
+{{- with .Dashboard}}{{template "today-dashboard" .}}{{end}}
+{{- if not (and .Dashboard .Dashboard.HasActions)}}
 {{- with .Empty}}
 <div class="queue-empty" hx-boost="false">{{template "state" .}}</div>
+{{- end}}
 {{- end}}
 {{- end}}
 {{- end}}

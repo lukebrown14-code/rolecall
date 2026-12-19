@@ -35,10 +35,23 @@ func SkipWhy(a store.Application, status string) string {
 		return "can’t be read"
 	case a.Status == status:
 		return "already " + status
-	case status == store.StatusDismissed && !a.Unsent():
-		return "only Leads and Drafts can be dismissed"
+	}
+	if err := outcomeRefusal(a, status); err != nil {
+		return err.Error()
 	}
 	return ""
+}
+
+var ErrUnsentClose = errors.New("dismiss an unsent Application instead of closing it")
+
+func outcomeRefusal(a store.Application, status string) error {
+	switch {
+	case CarriesCloseReason(status) && (a.Unsent() || a.Status == store.StatusDismissed) && !a.EverSent():
+		return ErrUnsentClose
+	case status == store.StatusDismissed && !a.Unsent():
+		return ErrNotDismissable
+	}
+	return nil
 }
 
 // PlanBulk works out a bulk move of apps to status. Nothing is written.

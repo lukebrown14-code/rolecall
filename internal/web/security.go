@@ -220,7 +220,7 @@ func (g *gate) protect(next http.Handler) http.Handler {
 				return
 			}
 			limit := int64(maxBodyBytes)
-			if r.URL.Path == g.base+attachPath || r.URL.Path == g.base+profileCVAttachPath {
+			if r.URL.Path == g.base+onboardingImportPath || r.URL.Path == g.base+attachPath || r.URL.Path == g.base+profileCVAttachPath {
 				limit = maxUploadBytes // the POSTs that carry a file
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

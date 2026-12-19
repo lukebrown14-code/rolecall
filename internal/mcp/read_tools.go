@@ -57,7 +57,7 @@ type listRow struct {
 }
 
 type listApplicationsInput struct {
-	Status string `json:"status,omitempty" jsonschema:"only Applications at this Status (Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed)"`
+	Status string `json:"status,omitempty" jsonschema:"only Applications at this Status (Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed)"`
 	Track  string `json:"track,omitempty" jsonschema:"only Applications on this Track"`
 	Fit    string `json:"fit,omitempty" jsonschema:"only Applications with this Fit (Strong, Good, Marginal, Poor)"`
 	Query  string `json:"query,omitempty" jsonschema:"only Applications whose title or company contains this text"`
@@ -129,9 +129,9 @@ func rowOf(root string, a store.Application) applicationRow {
 // and Built for the Resume and, unless it is Resume only, the Cover letter (SCHEMA.md →
 // Documents state). It projects the store's already-worked-out flags; it applies no rule.
 func readySteps(a store.Application) (done, total int) {
-	steps := []bool{a.ResumeHasText, a.ResumeBuilt && !a.ResumeOutOfDate}
+	steps := []bool{a.ResumeHasText, a.ResumePDFReady()}
 	if !a.ResumeOnly {
-		steps = append(steps, a.CoverLetterHasText, a.CoverLetterBuilt && !a.CoverLetterOutOfDate)
+		steps = append(steps, a.CoverLetterHasText, a.CoverLetterPDFReady())
 	}
 	for _, ready := range steps {
 		if ready {
@@ -160,46 +160,47 @@ type statusLogEntry struct {
 
 // applicationMeta is every meta.yml key the store parses, under SCHEMA.md's names.
 type applicationMeta struct {
-	Schema          int          `json:"schema"`
-	Title           string       `json:"title"`
-	Company         string       `json:"company"`
-	Track           string       `json:"track"`
-	URL             string       `json:"url,omitempty"`
-	AggregatorURL   string       `json:"aggregator_url,omitempty"`
-	Closes          string       `json:"closes,omitempty"`
-	Fit             string       `json:"fit,omitempty"`
-	ResumeOnly      bool         `json:"resume_only"`
-	Posted          string       `json:"posted,omitempty"`
-	PostedLabel     string       `json:"posted_label,omitempty"`
-	Applicants      *int         `json:"applicants,omitempty"`
-	Source          string       `json:"source,omitempty"`
-	Location        string       `json:"location,omitempty"`
-	WorkArrangement string       `json:"work_arrangement,omitempty"`
-	Recruiter       string       `json:"recruiter,omitempty"`
-	EmploymentType  string       `json:"employment_type,omitempty"`
-	TermMonths      *int         `json:"term_months,omitempty"`
-	Extension       string       `json:"extension,omitempty"`
-	Sponsorship     string       `json:"sponsorship,omitempty"`
-	PayMin          *float64     `json:"pay_min,omitempty"`
-	PayMax          *float64     `json:"pay_max,omitempty"`
-	PayUnit         string       `json:"pay_unit,omitempty"`
-	Currency        string       `json:"currency,omitempty"`
-	ClosesUnclear   bool         `json:"closes_unclear"`
-	JDCompleteness  string       `json:"jd_completeness,omitempty"`
-	AddedBy         string       `json:"added_by,omitempty"`
-	SearchQuery     string       `json:"search_query,omitempty"`
-	Listing         string       `json:"listing,omitempty"`
-	ListingChecked  string       `json:"listing_checked,omitempty"`
-	FilterReason    string       `json:"filter_reason,omitempty"`
-	FilterNote      string       `json:"filter_note,omitempty"`
-	FilterOverruled bool         `json:"filter_overruled"`
-	FollowedUp      string       `json:"followed_up,omitempty"`
-	CloseReason     string       `json:"close_reason,omitempty"`
-	SalaryExpected  *float64     `json:"salary_expected,omitempty"`
-	SalaryBasis     string       `json:"salary_basis,omitempty"`
-	SalaryStatedAs  string       `json:"salary_stated_as,omitempty"`
-	NextStep        *stepOut     `json:"next_step,omitempty"`
-	Contacts        []contactOut `json:"contacts,omitempty"`
+	Schema                 int          `json:"schema"`
+	Title                  string       `json:"title"`
+	Company                string       `json:"company"`
+	Track                  string       `json:"track"`
+	URL                    string       `json:"url,omitempty"`
+	AggregatorURL          string       `json:"aggregator_url,omitempty"`
+	Closes                 string       `json:"closes,omitempty"`
+	Fit                    string       `json:"fit,omitempty"`
+	CoverLetterRequirement string       `json:"cover_letter_requirement"`
+	ResumeOnly             bool         `json:"resume_only"`
+	Posted                 string       `json:"posted,omitempty"`
+	PostedLabel            string       `json:"posted_label,omitempty"`
+	Applicants             *int         `json:"applicants,omitempty"`
+	Source                 string       `json:"source,omitempty"`
+	Location               string       `json:"location,omitempty"`
+	WorkArrangement        string       `json:"work_arrangement,omitempty"`
+	Recruiter              string       `json:"recruiter,omitempty"`
+	EmploymentType         string       `json:"employment_type,omitempty"`
+	TermMonths             *int         `json:"term_months,omitempty"`
+	Extension              string       `json:"extension,omitempty"`
+	Sponsorship            string       `json:"sponsorship,omitempty"`
+	PayMin                 *float64     `json:"pay_min,omitempty"`
+	PayMax                 *float64     `json:"pay_max,omitempty"`
+	PayUnit                string       `json:"pay_unit,omitempty"`
+	Currency               string       `json:"currency,omitempty"`
+	ClosesUnclear          bool         `json:"closes_unclear"`
+	JDCompleteness         string       `json:"jd_completeness,omitempty"`
+	AddedBy                string       `json:"added_by,omitempty"`
+	SearchQuery            string       `json:"search_query,omitempty"`
+	Listing                string       `json:"listing,omitempty"`
+	ListingChecked         string       `json:"listing_checked,omitempty"`
+	FilterReason           string       `json:"filter_reason,omitempty"`
+	FilterNote             string       `json:"filter_note,omitempty"`
+	FilterOverruled        bool         `json:"filter_overruled"`
+	FollowedUp             string       `json:"followed_up,omitempty"`
+	CloseReason            string       `json:"close_reason,omitempty"`
+	SalaryExpected         *float64     `json:"salary_expected,omitempty"`
+	SalaryBasis            string       `json:"salary_basis,omitempty"`
+	SalaryStatedAs         string       `json:"salary_stated_as,omitempty"`
+	NextStep               *stepOut     `json:"next_step,omitempty"`
+	Contacts               []contactOut `json:"contacts,omitempty"`
 }
 
 type stepOut struct {
@@ -216,9 +217,12 @@ type contactOut struct {
 
 // documentState is one Document's two steps.
 type documentState struct {
-	Written   bool `json:"written"`
-	Built     bool `json:"built"`
-	OutOfDate bool `json:"out_of_date,omitempty" jsonschema:"its PDF is older than its text, so the Built step is not done: build it again"`
+	Written             bool `json:"written"`
+	PDFReady            bool `json:"pdf_ready"`
+	AttachedPDF         bool `json:"attached_pdf,omitempty"`
+	AttachmentOutOfDate bool `json:"attachment_out_of_date,omitempty"`
+	Built               bool `json:"built"`
+	OutOfDate           bool `json:"out_of_date,omitempty" jsonschema:"its PDF is older than its text, so the Built step is not done: build it again"`
 }
 
 // documentsOutput is which Documents are Written and Built, and the steps done.
@@ -240,6 +244,9 @@ type getApplicationInput struct {
 }
 
 type getApplicationOutput struct {
+	SubmissionState string `json:"submission_state,omitempty" jsonschema:"verify means reconcile before retrying"`
+	Revision        string `json:"revision,omitempty" jsonschema:"pass as expected_revision when editing this Application"`
+	assessmentOutput
 	ID        string           `json:"id"`
 	Malformed bool             `json:"malformed"`
 	Meta      applicationMeta  `json:"meta"`
@@ -251,10 +258,10 @@ type getApplicationOutput struct {
 
 // getApplication is docs/mcp.md's get_application.
 func getApplication(s *store.Store, followUpDays func() int) Tool {
-	return NewTool("get_application", "Read one Application: every meta.yml key, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
+	return NewTool("get_application", "Read one Application: its revision and fields, Fit and Interest assessments, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in getApplicationInput) (getApplicationOutput, error) {
 			var out getApplicationOutput
-			folder, e := resolveApplicationID(s.Root(), in.ID)
+			folder, e := readableApplicationID(s, in.ID)
 			if e != nil {
 				return out, e
 			}
@@ -266,13 +273,16 @@ func getApplication(s *store.Store, followUpDays func() int) Tool {
 				return out, &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
 			}
 			out = getApplicationOutput{
-				ID:        in.ID,
-				Malformed: a.Malformed != nil,
-				Meta:      metaOf(*a),
-				StatusLog: statusLogOf(*a),
-				Documents: documentsOf(*a),
-				Inputs:    inputsOf(*a),
-				FollowUp:  followUpOf(*a, time.Now(), followUpDays()),
+				SubmissionState:  a.SubmissionState,
+				Revision:         a.Revision,
+				ID:               in.ID,
+				assessmentOutput: assessmentOf(*a),
+				Malformed:        a.Malformed != nil,
+				Meta:             metaOf(*a),
+				StatusLog:        statusLogOf(*a),
+				Documents:        documentsOf(*a),
+				Inputs:           inputsOf(*a),
+				FollowUp:         followUpOf(*a, time.Now(), followUpDays()),
 			}
 			return out, nil
 		})
@@ -282,7 +292,7 @@ func getApplication(s *store.Store, followUpDays func() int) Tool {
 func metaOf(a store.Application) applicationMeta {
 	m := applicationMeta{
 		Schema: a.Schema, Title: a.Title, Company: a.Company, Track: a.Track,
-		URL: a.URL, AggregatorURL: a.AggregatorURL, Closes: a.Closes, Fit: a.Fit, ResumeOnly: a.ResumeOnly,
+		URL: a.URL, AggregatorURL: a.AggregatorURL, Closes: a.Closes, Fit: a.Fit, ResumeOnly: a.ResumeOnly, CoverLetterRequirement: a.LetterRequirement(),
 		Posted: a.Posted, PostedLabel: a.PostedLabel, Applicants: a.Applicants,
 		Source: a.Source, Location: a.Location, WorkArrangement: a.WorkArrangement,
 		Recruiter: a.Recruiter, EmploymentType: a.EmploymentType,
@@ -317,8 +327,8 @@ func documentsOf(a store.Application) documentsOutput {
 	done, total := readySteps(a)
 	return documentsOutput{
 		State:       a.Documents,
-		Resume:      documentState{Written: a.ResumeHasText, Built: a.ResumeBuilt, OutOfDate: a.ResumeOutOfDate},
-		CoverLetter: documentState{Written: a.CoverLetterHasText, Built: a.CoverLetterBuilt, OutOfDate: a.CoverLetterOutOfDate},
+		Resume:      documentState{Written: a.ResumeHasText, Built: a.ResumeBuilt, OutOfDate: a.ResumeOutOfDate, PDFReady: a.ResumePDFReady(), AttachedPDF: a.ResumeAttachedPDF, AttachmentOutOfDate: a.ResumeAttachmentOutOfDate},
+		CoverLetter: documentState{Written: a.CoverLetterHasText, Built: a.CoverLetterBuilt, OutOfDate: a.CoverLetterOutOfDate, PDFReady: a.CoverLetterPDFReady(), AttachedPDF: a.CoverLetterAttachedPDF, AttachmentOutOfDate: a.CoverLetterAttachmentOutOfDate},
 		Steps:       fmt.Sprintf("%d/%d", done, total),
 	}
 }
@@ -362,7 +372,7 @@ func readApplicationFile(s *store.Store) Tool {
 			if !ok {
 				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("file %q is not one of: %s", in.File, strings.Join(fileNames(), ", "))}
 			}
-			folder, e := resolveApplicationID(s.Root(), in.ID)
+			folder, e := readableApplicationID(s, in.ID)
 			if e != nil {
 				return out, e
 			}
@@ -456,11 +466,25 @@ func checkWorkspace(s *store.Store) Tool {
 		})
 }
 
+func readableApplicationID(s *store.Store, id string) (string, *Error) {
+	if strings.HasPrefix(id, archiveTrack+"/") {
+		folder, err := s.ResolveApplicationID(id)
+		if err != nil {
+			return "", pathFailure(err)
+		}
+		if s.ArchivedApplication(folder) {
+			return folder, nil
+		}
+	}
+	return resolveApplicationID(s, id)
+}
+
 // resolveApplicationID turns a client-supplied id into an Application folder under jobs/,
 // by the store's one check (store.ResolveApplicationID). It fails with invalid or not_found,
 // and with refused for a folder in the archive, which no reader opens (SCHEMA.md).
-func resolveApplicationID(root, id string) (string, *Error) {
-	folder, err := store.ResolveApplicationID(root, id)
+func resolveApplicationID(s *store.Store, id string) (string, *Error) {
+	root := s.Root()
+	folder, err := s.ResolveApplicationID(id)
 	if err != nil {
 		return "", pathFailure(err)
 	}

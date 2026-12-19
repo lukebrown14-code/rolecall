@@ -16,6 +16,7 @@ var staticFiles embed.FS
 
 // app is what every page needs.
 type app struct {
+	reminders reminderList
 	workspace *store.Store
 	base      string // this run's random path; only path reads it
 	postToken string
@@ -37,7 +38,8 @@ type app struct {
 	setupOnce sync.Once
 	firstRun  *setupSummary
 	// undoLog is the last undoable change, shared across every tab of this run.
-	undoLog *undoHolder
+	undoLog  *undoHolder
+	handoffs *handoffs
 	// session makes the changes to Applications that can be undone, for every tab.
 	session *core.Session
 	// machine is this computer's settings (config.toml), read afresh so a change in
@@ -132,6 +134,8 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
+	a.reminderRoutes(r)
+	a.handoffRoutes(r)
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
 	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html")
@@ -147,6 +151,8 @@ func (a *app) routes() http.Handler {
 	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
+	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
+	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
 	r.post("/settings/search/places", a.savePlaces(settingsT))
 	r.get("/settings/search/remote", a.remoteHandler(settingsT))
@@ -165,6 +171,11 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/gate", a.saveGate(settingsT))
 	r.get("/settings/track/new", a.trackNewHandler(settingsT))
 	r.post("/settings/track/add", a.addTrack(settingsT))
+	r.post("/settings/track/state", a.setTrackState(settingsT))
+	r.get(trackRolePath, a.trackRoleHandler(settingsT))
+	r.post(trackRolePath, a.saveTrackRole(settingsT))
+	r.get(trackPositioningPath, a.trackPositioningHandler(settingsT))
+	r.post(trackPositioningPath, a.saveTrackPositioning(settingsT))
 	r.get("/settings/track/rename", a.trackRenameHandler(settingsT))
 	r.post("/settings/track/rename", a.renameTrack(settingsT))
 	r.post("/settings/track/adopt", a.adoptTrack(settingsT))
@@ -173,6 +184,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/track/remove", a.removeTrack(settingsT))
 	r.get("/settings/config", a.configHandler(settingsT))
 	r.post("/settings/config", a.saveConfig(settingsT))
+	r.post("/settings/backup", a.saveBackup)
+	r.post("/settings/restore", a.restoreBackup)
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
 	r.post("/undo", a.undo(partsT))
 

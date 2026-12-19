@@ -40,6 +40,7 @@ func sweepSettings(report *ScriptsReport, workspace string) {
 	if err != nil {
 		return
 	}
+	defer func() { _ = s.Close() }()
 	listing, err := sweep.ListSources(s)
 	if err != nil {
 		report.Problems = append(report.Problems, err.Error())
@@ -55,6 +56,7 @@ func brokenFolders(report *ScriptsReport, workspace string) {
 	if err != nil {
 		return
 	}
+	defer func() { _ = s.Close() }()
 	found, err := s.BrokenFolders()
 	if err != nil {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("the Application folders could not be checked: %v", err))

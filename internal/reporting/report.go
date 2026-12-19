@@ -173,7 +173,7 @@ type reach struct {
 
 // sentStatuses are the Statuses only a sent Application has, so each implies Applied.
 var sentStatuses = map[string]bool{
-	store.StatusInterviewing: true, store.StatusOffer: true, store.StatusRejected: true, store.StatusWithdrawn: true,
+	store.StatusInterviewing: true, store.StatusOffer: true, store.StatusAccepted: true, store.StatusRejected: true, store.StatusWithdrawn: true,
 }
 
 // Reached is the Statuses an Application reached, in log order, read from its
@@ -206,8 +206,11 @@ func reachedOf(a store.Application) []reach {
 		if sentStatuses[e.Status] && !seen[store.StatusApplied] {
 			add(reach{status: store.StatusApplied, at: e.At, implied: true})
 		}
-		if e.Status == store.StatusOffer && !seen[store.StatusInterviewing] {
+		if (e.Status == store.StatusOffer || e.Status == store.StatusAccepted) && !seen[store.StatusInterviewing] {
 			add(reach{status: store.StatusInterviewing, at: e.At, implied: true})
+		}
+		if e.Status == store.StatusAccepted && !seen[store.StatusOffer] {
+			add(reach{status: store.StatusOffer, at: e.At, implied: true})
 		}
 		add(reach{status: e.Status, at: e.At})
 	}

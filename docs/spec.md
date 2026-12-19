@@ -10,10 +10,9 @@ following the Plugin's skills, does the AI work (capturing Leads, assessing Fit,
 tailored documents, running Sweeps, and building PDFs) through typed MCP tools rather than
 editing Workspace files directly.
 
-- Decisions: [docs/adr/](adr/) — notably ADR-0002 (Status lives in each folder), ADR-0003
-  (`internal/process` is the only process launch boundary), ADR-0005 (Owner data never leaves the
-  Workspace), ADR-0010–ADR-0014 (Desktop app over a shared core, MCP as the Harness contract,
-  Go + HTMX loopback server in a native window, terminal app dropped).
+- Decisions in [docs/adr/](adr/) cover the process boundary (ADR-0003), private Workspace data
+  (ADR-0005), Desktop and MCP (ADR-0010–ADR-0014), SQLite and recovery (ADR-0016), and attached
+  PDFs and the opt-in Harness handoff (ADR-0017).
 - Data contract: [`SCHEMA.md`](../SCHEMA.md). Terms: [`GLOSSARY.md`](../GLOSSARY.md).
 - Desktop visual and interaction contract: [`DESIGN.md`](../DESIGN.md).
 - MCP tool and resource contract: [`docs/mcp.md`](mcp.md).
@@ -33,15 +32,16 @@ editing Workspace files directly.
 | v0.5 | follow-up and review polish | Follow-up due, recording follow-ups, `draft-follow-up` skill, fit words, help |
 | v0.6 | documents and checks | Template overrides and ATS-safe templates, the ATS check (dates, headings, Key Skills order, characters, hyphens, fonts), CVs, drift and URL checks on unsent drafts, `rolecall move`, capture that follows aggregators to the employer's ad |
 | v0.7 | first run, navigation, data | first-run fixes, `doctor` summary, Profile skeleton from `init`, bulk actions, flexible date input, `next_step`, `contacts`, `close_reason`, `rolecall now`, `rolecall export`, structured fetch failures, `import-applications`, `interview-prep` and `answer-questions` skills, one-vocabulary pass (#188: Pipeline, Closed, one Document set), structural personal-data guard |
+| v1 | SQLite Workspace | shared database for structured records, verified one-time migration, and full Workspace backup and restore |
 | Desktop + MCP | one front end + typed agent contract | Go + HTMX Desktop app (`internal/web`) over shared core (`internal/app`, `internal/store`, `internal/schedule`, `internal/reporting`, `internal/build`, `internal/sweep`, `internal/watch`), stdio MCP server (`rolecall mcp`, `internal/mcp`), Workspace lock (`.rolecall-lock`), native desktop window (ADR-0010–ADR-0014) |
 
 ## Repositories
 
 ```
-rolecall/                                      <workspace>/  (private data repo)
-├─ cmd/rolecall/       CLI, Desktop & MCP      ├─ workspace.json
+rolecall/                                      <workspace>/  (private data)
+├─ cmd/rolecall/       CLI, Desktop & MCP      ├─ rolecall.sqlite
 ├─ internal/
-│  ├─ app/             shared list, form, move ├─ profile/   (master-profile.md, etc.)
+│  ├─ app/             shared list, form, move ├─ profile/   (managed Profile files)
 │  ├─ build/           Typst/Pandoc PDF build  ├─ cv/        (general.md, attached/, out/)
 │  ├─ config/          config.toml load/patch  └─ jobs/<track>/<slug>/
 │  ├─ doctor/          setup & privacy checks
@@ -49,14 +49,13 @@ rolecall/                                      <workspace>/  (private data repo)
 │  ├─ process/         process launch boundary
 │  ├─ reporting/       Stats calculations
 │  ├─ schedule/        Follow-up, deadlines, Now
-│  ├─ store/           meta.yml read/patch, scan, lock
+│  ├─ store/           SQLite, managed files, migration, locking
 │  ├─ sweep/           Source fetch & check
 │  ├─ watch/           fsnotify Workspace watcher
 │  └─ web/             Desktop app (HTML + HTMX)
 ├─ plugin/
 │  ├─ .claude-plugin/plugin.json
-│  ├─ skills/          create-profile, capture-job, find-jobs, assess-fit, prepare-documents,
-│  │                   draft-follow-up, import-applications, interview-prep, answer-questions, help
+│  ├─ skills/rolecall/  SKILL.md and references/ for individual workflows
 │  ├─ scripts/         meta.py, sync-github.py, migrate.py, import_csv.py
 │  ├─ templates/       resume.typ, cover-letter.typ, brand.typ, fonts/
 │  ├─ styles/au.md
@@ -80,36 +79,37 @@ rolecall/                                      <workspace>/  (private data repo)
   SameSite=Strict` cookie and strict CSP (ADR-0012). Runs in a native window via `rolecall`
   (ADR-0014), with browser mode kept behind the hidden `--browser` flag (`[--dir PATH] [--no-open]`)
   for troubleshooting, browser preview and design checks. No keyboard shortcuts, no command
-  palette, no Build button and no Harness controls (ADR-0013). Visual layout and interaction rules
-  live in [`DESIGN.md`](../DESIGN.md).
+  palette and no Build button (ADR-0013). An opt-in Harness handoff opens supported tasks through
+  a configured adapter (ADR-0017). Visual layout and interaction rules live in [`DESIGN.md`](../DESIGN.md).
 - **CLI surface (`cmd/rolecall`):** `rolecall [--dir PATH]` launches the native Desktop app
   (auto-creating `~/rolecall` on first run). The headless commands `rolecall mcp [--dir PATH]`,
   `rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]`, `rolecall doctor [--fix] [--dir PATH]`
-  and `rolecall --version` return before any GUI toolkit is initialised. The legacy `serve`,
+  and `rolecall restore BACKUP NEW-DIR` return before any GUI toolkit is initialised, as does
+  `rolecall --version`. The legacy `serve`,
   `init`, `move` and `now` subcommands are removed and print a short pointer to their replacement
   before exiting non-zero.
 - **MCP server (`internal/mcp`):** `rolecall mcp`, a stdio server over the same core. The only
   way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/mcp.md`](mcp.md).
-- **Storage and locking (`internal/store`):** the only Go package that reads or writes Workspace
-  files. Every write holds `.rolecall-lock` (`flock`) and writes atomically (temp file + rename),
-  preserving unknown keys and comments byte for byte and refusing malformed files (`SCHEMA.md`).
+- **Storage and locking (`internal/store`):** Desktop and MCP share `rolecall.sqlite` for structured
+  records. SQLite transactions protect structured changes, and the Workspace lock coordinates
+  managed file writes. Legacy Workspaces import once and keep `.rolecall-original/` for migration
+  recovery. Full backups preserve both the database and managed files. See [`SCHEMA.md`](../SCHEMA.md).
 - **Process boundary (`internal/process`):** the only package that starts external programs
   (ADR-0003). Shared packages (`internal/app`, `internal/store`, `internal/web`, `internal/mcp`,
   `internal/watch`, etc.) never import a terminal UI toolkit.
-- **Live refresh (`internal/watch`):** watches `jobs/` and Application folders with `fsnotify`,
-  debounces events, and notifies open Desktop views via Server-Sent Events; Rescan forces a full
-  reload.
+- **Live refresh:** watches managed file changes with `internal/watch` and observes SQLite commits.
+  Server-Sent Events notify open Desktop views. Rescan forces a full reload.
 - **Config (`internal/config`):** `$XDG_CONFIG_HOME/rolecall/config.toml` (when absolute), else
   `~/.config/rolecall/config.toml` (`--dir` overrides `workspace`). Keys and behaviour are
   specified in [`SCHEMA.md`](../SCHEMA.md#configtoml-machine-settings-outside-the-workspace).
 
 ### Stats screen
 
-Answers "how is my search going?", filtered by Track (`All` plus each Track in `workspace.json`
+Answers "how is my search going?", filtered by Track (`All` plus each registered Track
 and any off-list Track present in Applications). Counts come from `internal/reporting` and
 `internal/schedule` so the Desktop app and MCP server agree.
 
-Stats reads each well-formed Application's `status_log` in order (`approx` entries included;
+Stats reads each Application's Status history in order (`approx` entries included;
 malformed Applications are left out of every figure and noted under Insights as unreadable). A
 move and an undo restoring the prior Status within 15 minutes (`reporting.UndoWindow`) cancel
 out. A later Status implies the ones it cannot happen without: Interviewing, Offer, Rejected and
@@ -129,7 +129,7 @@ Withdrawn imply Applied, and Offer implies Interviewing. An empty log is Lead.
 - **Applied per week:** last 12 Monday-start weeks in local time by logged Applied date,
   including empty weeks, with this week's count, peak and 12-week average.
 - **By track:** per-Track Applied, Counted (Response denominator), Responses and Rate, busiest
-  Track first (ties in `workspace.json` order, off-list Tracks after), plus a line naming Tracks
+  Track first (ties in registered Track order, off-list Tracks after), plus a line naming Tracks
   with nothing sent. Hidden when filtered to a single Track.
 - **Insights:** the top gaps named in `fit.md`'s `## Gaps` sections (`store.CommonGaps`), with
   how many Applications name each and how many active roles it would unlock.
@@ -158,42 +158,45 @@ Shows the Owner's fact set from `profile/` and CVs from `cv/`:
 
 ### Settings screen
 
-Groups Settings by the file that owns them (`SCHEMA.md`):
+Groups Settings by where they are stored (`SCHEMA.md`):
 
 - **Appearance (`config.toml`):** `theme` (`system`, `light`, `dark`), `text_size` (`100` or
   `120`), `compact_rows` (Comfortable / Compact).
-- **Search (`workspace.json`):** `search_area` (Places and Remote rule) and read-only `blockers`
+- **Search (Workspace):** `search_area` (Places and Remote rule) and read-only `blockers`
   count.
-- **Rules (`workspace.json`):** `search_rules` (posting age, expiry warning, applicant caps,
+- **Rules (Workspace):** `search_rules` (posting age, expiry warning, applicant caps,
   ambiguous age labels, contract length) and `visa` settings.
-- **Sources (`workspace.json`):** Source registry list, add/edit form, enable/disable toggle and
+- **Sources (Workspace):** Source registry list, add/edit form, enable/disable toggle and
   live Source check (`internal/sweep.CheckSource`).
-- **Documents (`workspace.json`):** the four Build gates (`letterWordCap`, `letterWordMin`,
+- **Documents (Workspace):** the four Build gates (`letterWordCap`, `letterWordMin`,
   `keySkillsMin`, `keySkillsMax`), validated for coherent ranges.
-- **Tracking (`workspace.json` and `config.toml`):** Tracks (add, reorder, remove unused,
+- **Tracking (Workspace and `config.toml`):** Tracks (add, reorder, remove unused,
   confirm rename across `jobs/` and `jobs/roles.json` without Undo, register unlisted Tracks
   found on Applications) and `follow_up_days` (1–90, default 14).
-- **This machine (`config.toml`):** Workspace path (read-only), Editor (warning when missing
+- **This machine:** Workspace path, Switch Workspace, Backup and restore, Editor (warning when missing
   from `PATH` or when a terminal Editor is configured, since windowed Editors are required),
   Downloads folder (when supported by the host), Rescan and Help.
-- **Invalid files:** a broken `config.toml` or `workspace.json` shows the parse error and path
-  and blocks writes to that file until fixed by hand.
+- **Recovery:** Desktop reports migration errors without importing invalid legacy records.
+  A published Workspace with a missing or unsupported database needs a complete backup restored
+  to a new folder. See [ADR-0016](adr/0016-sqlite-workspace.md).
 
-## Plugin skills
+## Plugin workflows
 
-| Skill | Writes |
+The Plugin exposes the Rolecall skill, which routes requests to these workflows.
+
+| Workflow | Writes |
 |---|---|
-| `capture-job` | new folder: `meta.yml` (`title`, `company`, `track`, `url`, `closes` if stated, first `Lead` entry) + `jd.md` via `capture_lead` |
+| `capture-job` | a Lead record and its `jd.md` via `capture_lead` |
 | `create-profile` | creates or updates the Owner's Profile from a resume or guided questions, then gets Owner approval |
 | `find-jobs` | runs the Sweep (`run_sweep`), triages, creates a Lead folder per role worth a look (as `capture-job`; when the ad text cannot be read, `jd.md` is a short stub with the URL and the triage reason, never invented text) |
-| `assess-fit` | `fit.md` + `fit:` in `meta.yml` via `set_fit` |
-| `prepare-documents` | `resume.md`, `cover-letter.md`, `gaps.md`, sets `resume_only` if chosen, builds them with `build_documents` |
+| `assess-fit` | saves structured Fit and its reasoning via `set_role_assessment` |
+| `prepare-documents` | `resume.md`, `gaps.md` and `cover-letter.md` when required or requested. Records the Cover letter requirement and builds with `build_documents` |
 | `draft-follow-up` | `follow-up.md` (a message for the Owner to send; the Desktop app never sends it). It says when the Owner last followed up and reminds them to record the follow-up once sent; recording it is the Owner's action, so the skill never writes `followed_up` |
-| `import-applications` | new folders from a CSV export through `import_csv.py` (approximate `status_log`, `notes.md` from the notes column); dry run first, Owner confirms the column and status mapping |
+| `import-applications` | Applications from a CSV export via `import_applications` (approximate Status history, `notes.md` from the notes column). The Owner confirms the mapping after a preview |
 | `interview-prep` | `prep.md` (likely questions, a STAR story from the Profile per gap, questions to ask; nothing the Profile cannot evidence) |
 | `answer-questions` | `answers.md` (answers to pasted application-form questions from `jd.md` and the Profile) |
 
-All skills: never append to `status_log` unless the Owner explicitly asks. Never touch
+Workflow-driven Status changes require the Owner’s explicit request, except Status changes that are part of a tool’s documented behavior. Never touch
 `notes.md`, `sent/`, or the profile fact table without Owner approval.
 
 ## Testing

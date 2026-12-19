@@ -59,6 +59,9 @@ func (s *Store) OpenKept(folder, name string) (*os.File, os.FileInfo, error) {
 	if err == nil && !os.SameFile(seen, info) {
 		err = &os.PathError{Op: opRead, Path: file, Err: errors.New("changed while it was opened")}
 	}
+	if err == nil && s.applications != nil && parts[0] == sentDir {
+		err = s.verifySent(f)
+	}
 	if err != nil {
 		_ = f.Close()
 		return nil, nil, err
@@ -70,6 +73,9 @@ func (s *Store) OpenKept(folder, name string) (*os.File, os.FileInfo, error) {
 // DocumentText, and never through a link. A missing file satisfies os.IsNotExist and one
 // over MaxTextSize is ErrTextTooLarge. It is never the source of a write.
 func (s *Store) ReadText(folder, name string) ([]byte, error) {
+	if s.applications != nil && name == metaFile {
+		return s.editMetadata(folder)
+	}
 	f, _, err := s.OpenKept(folder, name)
 	if err != nil {
 		return nil, err

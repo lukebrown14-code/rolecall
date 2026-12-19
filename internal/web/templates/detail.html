@@ -37,8 +37,16 @@
 {{- template "tabs" .Tabs}}
 {{- if eq .Tabs.Current "overview"}}{{template "record-overview" .}}
 {{- else if eq .Tabs.Current "activity"}}{{template "record-history" .History}}
+{{- else if eq .Tabs.Current "interviews"}}{{template "application-events" .Events}}
 {{- else}}
-{{- if eq .Tabs.Current "fit"}}<h2 class="fit-heading">{{.FitHead}}</h2>{{end}}
+{{- if eq .Tabs.Current "fit"}}
+<h2 class="fit-heading">{{.FitHead}}</h2>
+{{- with .Assessment.FitEvidence}}<h3>Evidence</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .Assessment.TransferableSkills}}<h3>Transferable skills</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .Assessment.Gaps}}<h3>Assessment gaps</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .Assessment.Uncertainty}}<h3>Uncertainty</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .LegacyFit}}<h3>Legacy verdict · {{.}}</h3>{{end}}
+{{- end}}
 {{- if eq .Tabs.Current "notes"}}
 <div class="notes-add"><button type="button" class="button-outline" id="add-note" hx-get="{{.AddNote}}" hx-target="#dialog-body">＋ Add note</button></div>
 {{- end}}
@@ -48,6 +56,7 @@
 {{- template "record-document" .Gap}}
 {{- end}}
 {{- end}}
+{{- if eq .Tabs.Current "fit"}}{{template "record-interest" .Interest}}{{end}}
 {{- with .Open}}<div class="cluster reading-actions">{{template "open-in-editor" .}}</div>{{end}}
 </div>
 {{- end}}
@@ -112,7 +121,7 @@
 </div>
 {{- end}}
 {{- with .Files}}
-<div class="rail-block files">
+<div class="rail-block files" id="application-files" tabindex="-1">
 {{- if .Collapsed}}
 <details id="working-files">
 <summary>Working files <small>Same as submitted</small></summary>
@@ -134,6 +143,7 @@
 </details>
 </div>
 {{- end}}
+<div class="rail-block"><a class="link" href="{{.Handoff}}">Harness handoff</a></div>
 <div class="rail-block people">
 {{- template "record-people-edit" $}}
 <h3>People</h3>
@@ -265,8 +275,10 @@
 <div class="inventory-row">
 <strong>{{.Label}}</strong><span>{{.State}}</span>
 <span class="cluster">
+{{- with .History}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">History</button>{{end}}
 {{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
 {{- with .File.Download}}{{if hasHost}}<button type="button" class="link small" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download</button>{{else}}<a class="link small" href="{{.}}" download>Download</a>{{end}}{{end}}
+{{- with .Word}}{{if hasHost}}<button type="button" class="link small" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download Word</button>{{else}}<a class="link small" href="{{.}}" download>Download Word</a>{{end}}{{end}}
 {{- template "edit-file" .File}}
 </span>
 </div>
@@ -281,3 +293,49 @@
 {{- end}}
 </div>
 {{- end}}
+
+
+{{define "record-interest"}}
+<section id="record-interest">
+<div class="sub"><h2>Interest · {{.Effective.String}}</h2></div>
+<p>Predicted Interest · {{.Predicted.String}}</p>
+{{- with .Reasoning}}<p class="copy">{{.}}</p>{{end}}
+{{- if .Owner}}<p>Owner Interest · {{.Owner.String}}</p>{{end}}
+{{- if .Action}}
+<form class="cluster" hx-post="{{.Action}}" hx-target="#record-interest" hx-swap="outerHTML">
+<input type="hidden" name="was" value="{{.Owner}}">
+<label for="owner-interest">Owner Interest</label>
+<select id="owner-interest" name="owner_interest">
+<option value="">Use prediction</option>
+{{- range .Options}}<option value="{{.}}"{{if eq . $.Owner}} selected{{end}}>{{.}}</option>{{end}}
+</select>
+<button type="submit" class="button-outline">Save Interest</button>
+</form>
+{{- end}}
+{{- with .Problem}}<p role="alert">{{.}}</p>{{end}}
+</section>
+{{- end}}
+{{define "document-history"}}
+<div class="inventory">
+{{template "dialog-head" .Title}}
+{{range .Rows}}
+<div class="inventory-row">
+<strong>{{.Actor}} · {{.Reason}}{{with .AttachmentName}} · {{.}}{{end}}</strong>
+<time>{{.Recorded}}</time>
+<button class="link small" type="button" hx-get="{{.Compare}}" hx-target="#dialog-body">Compare with latest</button>
+</div>
+{{else}}<p>No versions yet.</p>{{end}}
+{{with .Comparison}}<p>{{.}}</p>{{end}}
+{{range $i,$row := .Selected}}
+<h2>{{if $i}}Selected{{else}}Latest{{end}} · Version {{.ID}}</h2>
+<pre class="prose plain" hx-disable>{{.Text}}</pre>
+<div class="cluster">
+{{if hasHost}}<button type="button" class="link small" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML">Download</button>{{else}}<a class="link small" href="{{.Download}}" download>Download</a>{{end}}
+{{with .Word}}{{if hasHost}}<button type="button" class="link small" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download Word</button>{{else}}<a class="link small" href="{{.}}" download>Download Word</a>{{end}}{{end}}
+<button type="button" class="link small" hx-post="{{.Open}}" hx-target="#dialog-body">Open copy</button>
+<button type="button" class="link small" hx-post="{{.Reveal}}" hx-target="#dialog-body">Reveal copy</button>
+{{with .Restore}}<button type="button" hx-post="{{.}}" hx-target="#dialog-body">Restore as new version</button>{{end}}
+</div>
+{{end}}
+</div>
+{{end}}

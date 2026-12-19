@@ -27,6 +27,35 @@ const (
 // one that would be a folder, satisfies os.IsNotExist. The Build's inputs may be written
 // by an AI, so a link that leads outside the Workspace is ErrOutsideWorkspace.
 func (s *Store) ReadBuildFile(path string) ([]byte, error) {
+	// The build records and rechecks these inputs by their historical
+	// names. Resolve structured inputs from the same snapshot format used
+	// by the editor, including for newly created records with no legacy file.
+	if s.settingsDB != nil || s.applications != nil {
+		root, err := Absolute(s.root)
+		if err != nil {
+			return nil, err
+		}
+		absolute, err := Absolute(path)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(root, absolute)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, ErrOutsideWorkspace
+		}
+		switch {
+		case s.settingsDB != nil && rel == legacyWorkspaceFile:
+			w, err := s.readWorkspace()
+			return w.Raw, err
+		case s.settingsDB != nil && filepath.Dir(rel) == profileDir:
+			name := filepath.Base(rel)
+			if name == masterProfileName || name == formAnswersFile || slices.Contains(profileFileNames, name) {
+				return s.profileBytes(name)
+			}
+		case s.applications != nil && filepath.Base(rel) == metaFile:
+			return s.editMetadata(filepath.Join(s.root, filepath.Dir(rel)))
+		}
+	}
 	resolved, err := s.inside(path)
 	if err != nil {
 		return nil, err
@@ -124,7 +153,7 @@ func resolve(path string) (string, error) {
 // ContactOmit is the Contact fields workspace.json's contactOmit leaves off the header
 // of a Track's Application documents. A missing or wrongly shaped value omits nothing.
 func (s *Store) ContactOmit(track string) ([]string, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +175,7 @@ func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 		if err := s.unlinked(filepath.Join(folder, "meta.yml")); err != nil {
 			return "", err
 		}
-		return s.publish(filepath.Join(folder, outDir), name, data)
+		return s.publish(filepath.Join(folder, outDir), name, data, folder)
 	})
 }
 
@@ -161,7 +190,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		return "", fmt.Errorf("invalid CV name %q", cv)
 	}
 	dir := filepath.Join(s.root, cvDir, outDir, cv)
-	path, err := s.publish(dir, name, data)
+	path, err := s.publish(dir, name, data, "")
 	if err != nil {
 		return "", err
 	}
@@ -191,7 +220,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 
 // publish writes a PDF into dir, which it makes private if it is new. dir must lie in
 // the Workspace and be reached through no symlink.
-func (s *Store) publish(dir, name string, data []byte) (string, error) {
+func (s *Store) publish(dir, name string, data []byte, folder string) (string, error) {
 	if name != filepath.Base(name) || !strings.HasSuffix(name, pdfExt) {
 		return "", fmt.Errorf("invalid PDF name %q", name)
 	}
@@ -213,18 +242,36 @@ func (s *Store) publish(dir, name string, data []byte) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, name)
+	if folder != "" && s.HasDocumentHistory() {
+		d, err := s.document(folder, outDir+"/"+name)
+		if err != nil {
+			return "", err
+		}
+		if draft := exportDraft(name); draft != "" {
+			source, err := readIfPresent(filepath.Join(folder, draft))
+			if err != nil {
+				return "", err
+			}
+			d.source = sumDocument(source)
+		}
+		if err = d.publish(data, "Rolecall", "Generated PDF", privateFileMode); err != nil {
+			return "", err
+		}
+		return path, nil
+	}
 	if err := s.atomicWrite(path, data, privateFileMode); err != nil {
 		return "", err
 	}
 	return path, nil
 }
 
-// AppendDraft records that an Application's Documents were built: a Lead becomes a
+// AppendDraft records that an Application's Documents were built: a Lead or Shortlisted Application becomes a
 // Draft. Any other Status is left alone, judged when the file is written, so a move made
 // while the Build ran stands. It reports whether it wrote.
 func (s *Store) AppendDraft(folder string, at time.Time) (bool, error) {
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
-		if readApplication(folder, []byte(strings.Join(lines, "\n")+"\n")).Status != StatusLead {
+		status := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n")).Status
+		if status != StatusLead && status != StatusShortlisted {
 			return lines, nil
 		}
 		index, end := statusLogSpan(lines)

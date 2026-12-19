@@ -3,6 +3,8 @@ package store
 // Statuses are the values of a status_log entry (SCHEMA.md), in pipeline order.
 const (
 	StatusLead         = "Lead"
+	StatusShortlisted  = "Shortlisted"
+	StatusAccepted     = "Accepted"
 	StatusDraft        = "Draft"
 	StatusApplied      = "Applied"
 	StatusInterviewing = "Interviewing"
@@ -13,7 +15,7 @@ const (
 )
 
 // Statuses lists every Status in pipeline order.
-var Statuses = []string{StatusLead, StatusDraft, StatusApplied, StatusInterviewing, StatusOffer, StatusRejected, StatusWithdrawn, StatusDismissed}
+var Statuses = []string{StatusLead, StatusShortlisted, StatusDraft, StatusApplied, StatusInterviewing, StatusOffer, StatusAccepted, StatusRejected, StatusWithdrawn, StatusDismissed}
 
 // Documents states (SCHEMA.md → Documents state); "" means nothing written yet.
 const (
@@ -31,9 +33,10 @@ const (
 
 // Required meta.yml keys (SCHEMA.md).
 const (
-	keyTitle   = "title"
-	keyCompany = "company"
-	keyTrack   = "track"
+	keyStatusLog = "status_log"
+	keyTitle     = "title"
+	keyCompany   = "company"
+	keyTrack     = "track"
 )
 
 // Optional meta.yml keys about the ad and the verdict on it (SCHEMA.md).

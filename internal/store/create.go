@@ -12,7 +12,7 @@ import (
 
 // CreateFields contains the fields supplied by the Add form. Location and WorkArrangement
 // are optional and written only when set.
-type CreateFields struct{ Title, Company, Track, URL, Closes, Fit, Location, WorkArrangement string }
+type CreateFields struct{ Title, Company, Track, URL, Closes, Fit, Location, WorkArrangement, CoverLetterRequirement string }
 
 // Create creates a Lead using the supplied clock value and returns its folder.
 func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err error) {
@@ -20,9 +20,10 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 		keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
 		keyURL: fields.URL, keyCloses: fields.Closes, keyFit: fields.Fit,
 		keyLocation: fields.Location, keyWorkArrangement: fields.WorkArrangement,
+		KeyCoverLetterRequirement: fields.CoverLetterRequirement,
 		// The Desktop app's Add is the Owner's own: the Sweep and the agent write their own added_by.
 		keyAddedBy: AddedByOwner,
-	}, nil, now)
+	}, nil, now, nil)
 }
 
 // captureKeys are the keys a new Application can start with, in file order, as
@@ -31,7 +32,7 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, keyCloses, keyFit,
 	keyPosted, keyPostedLabel, keyApplicants, keySource,
 	keyLocation, keyWorkArrangement, keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,
-	keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery, keyFilterOverruled}
+	KeyCoverLetterRequirement, keyCurrency, keyClosesUnclear, keyJDCompleteness, keyAddedBy, keySearchQuery, keyFilterOverruled}
 
 // Capture creates a Lead as a Harness finds one: keys are meta.yml keys and their values
 // (captureKeys; any other is refused), and jd is the ad, saved as jd.md. The folder appears
@@ -39,12 +40,16 @@ var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregator
 // CheckCapture, inside the one Exclusively that calls this, or the same ad saved at once by
 // another program is missed.
 func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folder string, err error) {
-	return s.create(keys, jdBytes(jd), now)
+	return s.create(keys, jdBytes(jd), now, nil)
 }
 
 // newMeta is the meta.yml of a new Application with keys and one Lead entry, and what it
 // reads back as. Keys a new one cannot start with, and values no reader takes, are refused.
 func newMeta(keys map[string]string, now time.Time) (string, Application, error) {
+	return newMetaWithLog(keys, "  - {status: Lead, at: "+now.UTC().Format(time.RFC3339)+"}\n")
+}
+
+func newMetaWithLog(keys map[string]string, log string) (string, Application, error) {
 	refuse := func(err error) (string, Application, error) { return "", Application{}, err }
 	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
 		return refuse(fmt.Errorf("Title and Company are required"))
@@ -63,7 +68,7 @@ func newMeta(keys map[string]string, now time.Time) (string, Application, error)
 			text += k + ": " + quoteScalar(v) + "\n"
 		}
 	}
-	text += "status_log:\n  - {status: Lead, at: " + now.UTC().Format(time.RFC3339) + "}\n"
+	text += "status_log:\n" + log
 	a := readApplication("", []byte(text))
 	if a.Malformed != nil {
 		return refuse(a.Malformed)
@@ -72,18 +77,45 @@ func newMeta(keys map[string]string, now time.Time) (string, Application, error)
 }
 
 // create writes a new Application folder: meta.yml with keys and one Lead entry, and jd.md.
-func (s *Store) create(keys map[string]string, jd []byte, now time.Time) (string, error) {
+func (s *Store) create(keys map[string]string, jd []byte, now time.Time, assessment *RoleAssessment) (string, error) {
 	meta, _, err := newMeta(keys, now)
 	if err != nil {
 		return "", err
 	}
 	slug := folderSlug(keys[keyCompany], keys[keyTitle], now)
-	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd) })
+	return writing(s, func(s *Store) (string, error) { return s.makeFolder(keys[keyTrack], slug, meta, jd, "", assessment) })
+}
+
+// ImportApplication creates an Application from the Owner's historical export.
+// Imported Status entries describe past activity and do not freeze a sent packet.
+func (s *Store) ImportApplication(fields CreateFields, status string, applied time.Time, notes string, now time.Time) (string, error) {
+	if !validStatus(status) {
+		return "", fmt.Errorf("invalid imported Status")
+	}
+	keys := map[string]string{keyTitle: fields.Title, keyCompany: fields.Company, keyTrack: fields.Track,
+		keyURL: fields.URL, keyAddedBy: "agent"}
+	day := Today(now).Format(time.DateOnly)
+	var log string
+	if !applied.IsZero() && slices.Contains([]string{"Applied", "Interviewing", "Offer", "Accepted", "Rejected", "Withdrawn"}, status) {
+		day = applied.Format(time.DateOnly)
+		if status != "Applied" {
+			log = "  - {status: Applied, at: " + day + ", approx: true}\n"
+		}
+	}
+	log += "  - {status: " + status + ", at: " + day + ", approx: true}\n"
+	meta, _, err := newMetaWithLog(keys, log)
+	if err != nil {
+		return "", err
+	}
+	slug := folderSlug(fields.Company, fields.Title, now)
+	return writing(s, func(s *Store) (string, error) {
+		return s.makeFolder(fields.Track, slug, meta, nil, notes, nil)
+	})
 }
 
 // makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with meta
 // and jd in it. A failure leaves no folder.
-func (s *Store) makeFolder(track, slug, meta string, jd []byte) (folder string, err error) {
+func (s *Store) makeFolder(track, slug, meta string, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
 	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
@@ -111,6 +143,17 @@ func (s *Store) makeFolder(track, slug, meta string, jd []byte) (folder string, 
 	}()
 	if err = s.atomicWrite(filepath.Join(folder, jdFile), jd, privateFileMode); err != nil {
 		return "", err
+	}
+	if notes != "" {
+		if err = s.atomicWrite(filepath.Join(folder, "notes.md"), []byte(notes), privateFileMode); err != nil {
+			return "", err
+		}
+	}
+	if s.applications != nil {
+		if err = s.createApplication(folder, meta, assessment); err != nil {
+			return "", err
+		}
+		return folder, nil
 	}
 	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(meta), privateFileMode); err != nil {
 		return "", err
@@ -144,4 +187,13 @@ func folderSlug(company, title string, now time.Time) string {
 		words = slugFallback
 	}
 	return words + "-" + now.Format("2006-01-02")
+}
+
+// CaptureAssessed saves a qualified Lead and its evidence in the same transaction.
+// Like Capture, the caller holds the Workspace lock through the duplicate check.
+func (s *Store) CaptureAssessed(keys map[string]string, jd string, now time.Time, a RoleAssessment) (string, error) {
+	if !s.SupportsAssessments() || a.Fit == "" || !a.valid() || strings.TrimSpace(jd) == "" {
+		return "", ErrInvalidAssessment
+	}
+	return s.create(keys, jdBytes(jd), now, &a)
 }

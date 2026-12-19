@@ -42,10 +42,7 @@ func buildNoGUIRolecall(t *testing.T) string {
 // command plus browser mode, while default launch prints a one-line message and exits 1.
 func TestCLINoGUI(t *testing.T) {
 	binary := buildNoGUIRolecall(t)
-	workspace, err := filepath.Abs("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := legacyWorkspace(t)
 
 	t.Run("no GUI libraries linked", func(t *testing.T) {
 		switch runtime.GOOS {

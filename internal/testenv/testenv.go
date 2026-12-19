@@ -10,7 +10,7 @@ import (
 )
 
 // Unset lists the settings that could select a developer's own Editor, Plugin or config.
-var Unset = []string{"VISUAL", "EDITOR", "ROLECALL_PLUGIN", "XDG_CONFIG_HOME"}
+var Unset = []string{"VISUAL", "EDITOR", "ROLECALL_PLUGIN", "ROLECALL_HANDOFF_ADAPTER", "XDG_CONFIG_HOME"}
 
 // Hermetic clears Unset in this process, and so in every child started with
 // os.Environ(). It panics if the environment cannot be changed, since every test after it

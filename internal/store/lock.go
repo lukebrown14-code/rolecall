@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// The Workspace lock: one writer at a time, whichever program it is in. The Desktop app,
-// `rolecall move` and every MCP server write through this package, so every
+// The Workspace lock: one writer at a time, whichever program it is in. The Desktop app
+// and every MCP server write through this package, so every
 // method here that writes takes the lock itself and holds it from its first read to its
 // last rename. It is the system's lock on an open file (flock), which goes when the program
 // that holds it ends, however it ends, so a crash never leaves a Workspace locked.
@@ -78,6 +78,14 @@ func (s *Store) Exclusively(ctx context.Context, change func(*Store) error) erro
 		return err
 	}
 	defer release()
+	if s.legacy {
+		// A Workspace may have switched while this handle waited for the lock.
+		for _, name := range []string{originalDir, databaseName} {
+			if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
+				return errors.New("Workspace storage changed. Reopen it before writing")
+			}
+		}
+	}
 	held := *s
 	held.locked = true
 	return change(&held)

@@ -21,10 +21,29 @@ func (s *Store) Patch(folder string, keys map[string]string) error {
 		}
 		sort.Strings(names)
 		for _, k := range names {
-			if !keyPattern.MatchString(k) || k == "status_log" || k == keyContacts || k == keyNextStep {
+			if !keyPattern.MatchString(k) || k == keyStatusLog || k == keyContacts || k == keyNextStep {
 				return nil, fmt.Errorf("invalid scalar key %q", k)
 			}
 			lines = setScalar(lines, k, keys[k])
+		}
+		// Legacy clients still write resume_only. If a newer choice is already
+		// stored, update it in the same transaction.
+		legacy, explicit := keys["resume_only"], keys[KeyCoverLetterRequirement]
+		if explicit == "" && (legacy == "true" || legacy == "false") {
+			for _, line := range lines {
+				raw, ok := strings.CutPrefix(line, KeyCoverLetterRequirement+":")
+				if !ok {
+					continue
+				}
+				current, _ := scalar(raw)
+				switch {
+				case legacy == "true":
+					lines = setScalar(lines, KeyCoverLetterRequirement, LetterOmitted)
+				case current == LetterOmitted || current == LetterUnclear:
+					lines = setScalar(lines, KeyCoverLetterRequirement, LetterRequested)
+				}
+				break
+			}
 		}
 		return lines, nil
 	})
@@ -74,6 +93,9 @@ func (s *Store) updateReport(folder string, change func([]string) ([]string, err
 func (s *Store) rewriteMeta(folder string, change func([]string) ([]string, error)) (bool, error) {
 	if err := s.applicationRecord(folder); err != nil {
 		return false, err
+	}
+	if s.applications != nil {
+		return s.changeApplication(folder, change)
 	}
 	path := filepath.Join(folder, "meta.yml")
 	for range updateAttempts {
@@ -141,6 +163,14 @@ func statusLogSpan(lines []string) (start, end int) {
 func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) {
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
+	}
+	if s.preview != nil {
+		return writing(s, func(s *Store) (bool, error) {
+			if err := s.application(folder); err != nil {
+				return false, err
+			}
+			return s.preview.appendStatus(status, at)
+		})
 	}
 	return s.updateReport(folder, func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))

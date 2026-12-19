@@ -45,7 +45,7 @@ func (a *app) searchRows(ws store.WorkspaceSettings) []settingRow {
 	return []settingRow{
 		{Label: "Places", Value: places, Origin: originOf(ws.Set["search_area"]),
 			Actions: []rowAction{a.editAction(a.path("/settings/search/places"))}},
-		{Label: "Remote roles", Value: store.RemoteLabel(ws.Remote), Origin: originOf(ws.Set["search_area"]),
+		{Label: labelRemoteRoles, Value: store.RemoteLabel(ws.Remote), Origin: originOf(ws.Set["search_area"]),
 			Actions: []rowAction{a.editAction(a.path("/settings/search/remote"))}},
 		{Label: "Blockers", Value: strconv.Itoa(ws.Blockers), Origin: originOf(ws.Blockers > 0), ReadOnly: true,
 			Reason: "read-only · signals that rule a role out"},
@@ -147,7 +147,7 @@ func (a *app) remoteForm(remote string, rev store.Revision, errMsg, conflict str
 	if remote != store.RemoteAnywhere && remote != store.RemoteNo {
 		remote = store.RemoteInPlaces
 	}
-	box := selectBox{ID: "remote", Name: "remote", Label: "Remote roles", Options: options, Selected: remote}
+	box := selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Options: options, Selected: remote}
 	if errMsg != "" {
 		box.Error = errMsg
 	}
@@ -273,13 +273,13 @@ func (a *app) saveRemote(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		remote := r.FormValue("remote")
+		remote := r.FormValue(remoteField)
 		wasPlaces, wasRemote := ws.Places, ws.Remote
 		if err := a.workspace.Expect(rev).SetSearchArea(wasPlaces, remote); err != nil {
 			conflict := ""
 			if err == store.ErrWorkspaceChanged {
 				if now, e := a.workspace.Settings(); e == nil {
-					conflict = conflictText("Remote roles", store.RemoteLabel(now.Remote))
+					conflict = conflictText(labelRemoteRoles, store.RemoteLabel(now.Remote))
 				}
 			}
 			draw(w, t, "settings-form", a.remoteForm(remote, rev, err.Error(), conflict))

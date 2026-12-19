@@ -94,6 +94,15 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 // Capture would save: CheckRules' findings, apart from the duplicate one, which
 // LikelyDuplicates and SavedFromListing answer. It writes nothing.
 func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
+	return s.captureFindings(compile, keys, jd, now, false)
+}
+
+// CheckDiscovery also surfaces missing facts that prevent verifying a configured limit.
+func (s *Store) CheckDiscovery(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
+	return s.captureFindings(compile, keys, jd, now, true)
+}
+
+func (s *Store) captureFindings(compile BlockerCompiler, keys map[string]string, jd string, now time.Time, automatic bool) ([]RuleFinding, error) {
 	_, a, err := newMeta(keys, now)
 	if err != nil {
 		return nil, err
@@ -102,7 +111,17 @@ func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd
 	if err != nil {
 		return nil, err
 	}
-	return rules.findings(a, jd, blockers, Today(now)), nil
+	today := Today(now)
+	findings := rules.findings(a, jd, blockers, today)
+	if automatic {
+		if _, known := ageOf(a.Posted, a.PostedLabel, today); rules.AgeLimit(a.Source) > 0 && !known {
+			findings = append(findings, RuleFinding{Reason: FilterExpired, Note: "Unknown posting age"})
+		}
+		if _, limited := rules.ApplicantCap(a.Source); limited && a.Applicants == nil {
+			findings = append(findings, RuleFinding{Reason: FilterApplicantCap, Note: "Unknown applicant count"})
+		}
+	}
+	return findings, nil
 }
 
 // duplicateOfOlder is the finding for apps[i] when an Application saved before it, and not
@@ -159,7 +178,7 @@ func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, 
 // missing file sets no rules; a file or value in the wrong form is refused.
 func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatcher, error) {
 	var rules SearchRules
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return rules, nil, err
 	}
@@ -188,7 +207,7 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 // defaults, as the Plugin's scripts read it; a blocker entry that cannot be read is a
 // *RulesError.
 func (s *Store) AdBlockers(compile BlockerCompiler) (BlockerMatcher, error) {
-	w, err := readWorkspace(s.root)
+	w, err := s.readWorkspace()
 	if err != nil {
 		return nil, err
 	}

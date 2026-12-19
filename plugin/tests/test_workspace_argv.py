@@ -68,3 +68,13 @@ def test_sync_github_resolves_data_from_argv(tmp_path, monkeypatch):
         sync.main(["--data", str(ws)])
     # Resolved the Workspace, then refused the missing GitHub owner.
     assert "ROLECALL_GITHUB_OWNER" in str(exc.value)
+
+
+@pytest.mark.parametrize("marker", ["rolecall.sqlite", ".rolecall-original"])
+def test_legacy_commands_refuse_a_switched_workspace(tmp_path, capsys, marker):
+    ws = copy_fixture_workspace(tmp_path)
+    (ws / marker).touch()
+    with pytest.raises(SystemExit) as exc:
+        load("meta.py").main(["--data", str(ws)])
+    assert exc.value.code == 1
+    assert "rolecall mcp" in capsys.readouterr().err

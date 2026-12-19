@@ -1,0 +1,26 @@
+{{define "content"}}
+<div class="scroll">
+<div class="workspace">
+<div class="desk-head"><h1>Harness handoff</h1></div>
+<p>{{.Data.Title}}</p>
+{{if .Data.Available}}
+{{if .Handoff.Active}}
+<p>Finish the current handoff in your Harness before starting another.</p>
+<p><a class="link" href="{{.Data.Action}}">Refresh handoff</a></p>
+{{else}}
+<form hx-post="{{.Data.Action}}" hx-swap="none">
+<input type="hidden" name="version" value="{{.Data.Version}}">
+<label for="handoff-task">Task</label>
+<select id="handoff-task" name="task">
+{{range .Data.Tasks}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+</select>
+<button type="submit" class="button">Start handoff</button>
+</form>
+{{end}}
+{{else}}
+<p>Harness unavailable. You can continue manually in Desktop, or open your Harness and ask it to work on <code>{{.Data.ID}}</code> through Rolecall MCP.</p>
+{{end}}
+<p><a class="link" href="{{.Data.Back}}">Continue in Desktop</a></p>
+</div>
+</div>
+{{end}}

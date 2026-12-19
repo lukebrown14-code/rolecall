@@ -1,0 +1,96 @@
+package web_test
+
+import (
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/web"
+)
+
+func TestTodayDashboard(t *testing.T) {
+	root := restartWorkspace(t)
+	put(t, filepath.Join(root, "jobs/SWE/new-lead/meta.yml"), `schema: 1
+title: Backend Engineer
+company: Fictional New Lead
+track: SWE
+closes: 2026-11-07
+status_log:
+  - {status: Lead, at: 2026-10-31T13:01:00Z}
+`)
+	put(t, filepath.Join(root, "jobs/SWE/follow-up/meta.yml"), `schema: 1
+title: Backend Engineer
+company: Fictional Follow-up
+track: SWE
+status_log:
+  - {status: Applied, at: 2026-10-17T13:01:00Z}
+`)
+	ready := filepath.Join(root, "jobs/SWE/ready")
+	put(t, filepath.Join(ready, "meta.yml"), "schema: 1\nresume_only: true\n"+draftMeta)
+	put(t, filepath.Join(ready, "resume.md"), "# Fictional resume")
+	put(t, filepath.Join(ready, "out/Ada Resume Role.pdf"), "%PDF-1.4\n%%EOF\n")
+	workspace := openProduction(t, root)
+	now := func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, time.FixedZone("Owner", 11*60*60)) }
+	event, err := workspace.SaveApplicationEvent(restartID, 0, 0, store.EventDetails{
+		Kind: "interview", Title: "Boundary interview", At: "2026-11-07T15:00",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := startWithStore(t, workspace, web.WithClock(now))
+	desktop := signedInMover(t, r, root)
+	getDashboard := func() string {
+		return between(t, desktop.get("/today"), `id="today-dashboard"`, `<div id="queue-foot"`)
+	}
+	page := desktop.get("/today")
+	says(t, page, "Fictional Follow-up", "Follow up", "Fictional New Lead", "Closes 7 Nov")
+	says(t, getDashboard(), "Lead · 2", "Ready · 1", "Applied · 1",
+		"app=SWE%2Fready#application-files", "datetime=\"2026-11-01\"",
+		"Upcoming events", "Boundary interview", "2026-11-07T15:00",
+		"Ready packets", "New Leads", "Pipeline counts", "Recent activity", "app=SWE%2Ffern&amp;tab=interviews")
+
+	save := func(revision, date, outcome string) {
+		t.Helper()
+		says(t, desktop.post("/record/interviews", form("fern", "event_id", strconv.FormatInt(event.ID, 10),
+			"revision", revision, "kind", "interview", "title", "Boundary interview", "date", date, "outcome", outcome)), "Event saved")
+	}
+	save("1", "2026-11-08", "")
+	if strings.Contains(getDashboard(), "Boundary interview") {
+		t.Fatal("rescheduled event outside the seven-day window is still shown")
+	}
+	save("2", "2026-11-01", "")
+	says(t, getDashboard(), "Boundary interview")
+	live := startLiveWithStore(t, workspace, web.WithClock(now))
+	stream := live.stream()
+	stream.next("refresh")
+	save("3", "2026-11-01", "Completed")
+	stream.next("refresh")
+	request, err := http.NewRequest(http.MethodGet, live.base+"/today", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("HX-Request", "true")
+	request.Header.Set("HX-Trigger", "rows")
+	response, err := live.client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed := body(t, response)
+	says(t, refreshed, `id="rows"`, `id="today-dashboard"`, `data-rolecall-apps`)
+	if strings.Contains(refreshed, "Boundary interview") {
+		t.Fatal("completed event is still shown in the live fragment")
+	}
+	if strings.Contains(getDashboard(), "Boundary interview") {
+		t.Fatal("completed event is still shown")
+	}
+	says(t, desktop.postFrom("/today", "/move/followed-up", form("follow-up")), "Follow-up recorded")
+	page = desktop.get("/today")
+	if strings.Contains(between(t, page, `id="row-list"`, `id="today-dashboard"`), "Fictional Follow-up") {
+		t.Fatal("recorded follow-up is still in the due queue")
+	}
+	says(t, getDashboard(), "Followed up", "Fictional Follow-up")
+}

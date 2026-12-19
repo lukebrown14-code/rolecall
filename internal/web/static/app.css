@@ -471,6 +471,12 @@ details {
   white-space: nowrap;
 }
 
+.handoff-status:not([hidden]) {
+  padding: .45rem 2vw;
+  border-bottom: var(--divider) solid;
+  overflow-wrap: anywhere;
+}
+
 .wordmark {
   display: flex;
   flex-shrink: 0;
@@ -1753,4 +1759,15 @@ input:is([type="radio"], [type="checkbox"]) {
   .fact {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 14rem);
   }
+}
+
+[data-rolecall-reminders]:empty {
+  display: none;
+}
+
+#reminder-panel {
+  max-height: 70vh;
+  overflow-y: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

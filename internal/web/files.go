@@ -175,7 +175,14 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	if r.Status == store.StatusDraft && coverage.Have == coverage.Need() {
 		v.Applied = a.dialogHref("/move", id, "to", store.StatusApplied)
 	}
-	if r.ResumeOnly {
+	switch r.LetterRequirement() {
+	case store.LetterUnclear:
+		v.Note = "Cover letter requirement unclear · Check the employer instructions"
+	case store.LetterRequired:
+		v.Note = "Cover letter required by employer"
+	case store.LetterRequested:
+		v.Note = "Cover letter requested"
+	case store.LetterOmitted:
 		v.Note = "Resume only · Cover letter not required"
 		if r.AttachedCoverLetter != nil {
 			v.Slots = append(v.Slots, slot(store.AttachedCoverLetter, documentLabels[store.AttachedCoverLetter]+" · Optional", r.AttachedCoverLetter))
@@ -221,6 +228,9 @@ func (a *app) pdfLink(id, name string) fileLink {
 }
 
 func (a *app) fileRoutes(r router, t *template.Template) {
+	r.get("/files/history", a.history(t))
+	r.post("/files/restore", a.versionAction(t))
+	r.post("/files/open-version", a.versionAction(t))
 	r.get("/files/all", a.allFiles(t))
 	r.get("/files/read", a.readFile(t))
 	r.get("/files/download", a.download)
@@ -492,8 +502,8 @@ func (a *app) removeFile(t *template.Template) http.HandlerFunc {
 }
 
 type fileRow struct {
-	Label, State string
-	File         fileLink
+	Label, State, History, Word string
+	File                        fileLink
 }
 
 type allFilesView struct {
@@ -512,6 +522,12 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		}
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
+		history := func(name string) string {
+			if !a.workspace.HasDocumentHistory() {
+				return ""
+			}
+			return a.dialogHref("/files/history", id, "name", name)
+		}
 		if a.hasHost() && len(r.PDFs) > 0 {
 			v.DownloadAll = a.dialogHref(downloadAllPath, id)
 		}
@@ -521,9 +537,9 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 			open := a.openHref(id, editKindPage, name, "", 0)
 			text, problem := a.readingText(r.Folder, name)
 			if problem == "" && strings.TrimSpace(string(text)) == "" {
-				return fileRow{Label: label, State: missing, File: fileLink{Open: open}}
+				return fileRow{Label: label, History: history(name), State: missing, File: fileLink{Open: open}}
 			}
-			return fileRow{Label: label, State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name), Open: open}}
+			return fileRow{Label: label, History: history(name), State: state, File: fileLink{Read: a.dialogHref("/files/read", id, "name", name), Open: open}}
 		}
 		for _, name := range []string{fileJD, fileFit, fileGaps} {
 			v.Inputs = append(v.Inputs, markdown(name, name, "Ready", "Missing"))
@@ -534,17 +550,44 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 			if !needed {
 				missing = "Not needed · Resume only"
 			}
-			v.Documents = append(v.Documents, markdown(documentLabels[document], documentFiles[document], "Written", missing))
-			if needed && len(r.BuiltPDFs(document)) == 0 {
+			name := documentFiles[document]
+			row := markdown(documentLabels[document], name, "Written", missing)
+			if row.File.Read != "" {
+				row.Word = a.dialogHref(wordExportPath, id, fieldName, name)
+			}
+			v.Documents = append(v.Documents, row)
+			pdfReady := r.ResumePDFReady()
+			if document == store.AttachedCoverLetter {
+				pdfReady = r.CoverLetterPDFReady()
+			}
+			if needed && !pdfReady && len(r.BuiltPDFs(document)) == 0 {
 				v.PDFs = append(v.PDFs, fileRow{Label: documentLabels[document] + " PDF", State: "Not built yet. Your AI client builds it."})
 			}
 		}
 		for _, pdf := range r.PDFs {
-			v.PDFs = append(v.PDFs, fileRow{Label: pdf, File: a.pdfLink(id, pdf)})
+			v.PDFs = append(v.PDFs, fileRow{Label: pdf, History: history("out/" + pdf), File: a.pdfLink(id, pdf)})
 		}
 		if sent := a.sentCopy(r); sent != nil {
 			for _, f := range sent.Files {
 				v.Old = append(v.Old, fileRow{Label: strings.TrimPrefix(f.Path, "sent/"), File: a.sentLink(id, f)})
+			}
+		}
+		names, err := a.workspace.VersionedFiles(r.Folder)
+		if err != nil {
+			http.Error(w, cannotDraw, http.StatusInternalServerError)
+			return
+		}
+		for _, name := range names {
+			switch name {
+			case "prep.md", "follow-up.md", "answers.md":
+				v.Documents = append(v.Documents, markdown(name, name, "Written", "Missing"))
+			default:
+				if strings.HasPrefix(name, "attached/") {
+					v.Documents = append(v.Documents, fileRow{Label: historyLabel(name), History: history(name)})
+				}
+				if pdf, ok := strings.CutPrefix(name, "out/"); ok && !slices.Contains(r.PDFs, pdf) {
+					v.PDFs = append(v.PDFs, fileRow{Label: pdf, State: "Missing", History: history(name)})
+				}
 			}
 		}
 		draw(w, t, "record-inventory", v)

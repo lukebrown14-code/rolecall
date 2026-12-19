@@ -16,9 +16,6 @@
 {{- /* One control (editField). The value it opened with travels beside it. */}}
 {{define "edit-field"}}
 <div class="field">
-{{- if .Checkbox}}
-<label class="pick"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="true"{{if eq .Value "true"}} checked{{end}}>{{.Label}}</label>
-{{- else}}
 <label for="{{.ID}}">{{.Label}}</label>
 {{- if .Options}}
 <select id="{{.ID}}" name="{{.Name}}"{{template "edit-marks" .}}>
@@ -30,7 +27,6 @@
 {{- else}}
 <input id="{{.ID}}" name="{{.Name}}" type="text" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off"{{template "edit-marks" .}}
 {{- if .Echo}} hx-get="{{.Echo}}" hx-trigger="input changed delay:200ms" hx-target="#{{.ID}}-echo" hx-swap="innerHTML"{{end}}>
-{{- end}}
 {{- end}}
 {{- if .Error}}
 <span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
@@ -51,7 +47,7 @@
 {{- template "dialog-head" .Title}}
 {{- with .Conflict}}
 <div class="warning edit-changed" role="alert">
-<p><strong>meta.yml changed since you opened this.</strong> Nothing was saved.</p>
+<p><strong>Application changed since you opened this.</strong> Nothing was saved.</p>
 {{- if .Changes}}
 <dl class="edit-changes">
 {{- range .Changes}}
@@ -59,7 +55,7 @@
 {{- end}}
 </dl>
 {{- else}}
-<p>Other lines of meta.yml changed; nothing this form shows.</p>
+<p>The revision changed. The fields shown here still match.</p>
 {{- end}}
 <p>Save anyway writes what you changed over it and leaves the rest. Reload shows the newer values and drops what you typed.</p>
 <div class="cluster cluster-wrap">

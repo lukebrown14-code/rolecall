@@ -42,8 +42,15 @@ func startLive(t *testing.T) *live {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return startLiveWithStore(t, workspace)
+}
+
+func startLiveWithStore(t *testing.T, workspace *store.Store, options ...web.Option) *live {
+	t.Helper()
+	root := workspace.Root()
 	// Short windows keep the tests quick; production uses the defaults.
-	server, err := web.Listen(workspace, web.WithWatchWindow(20*time.Millisecond), web.WithKeepAlive(20*time.Millisecond))
+	options = append([]web.Option{web.WithWatchWindow(20 * time.Millisecond), web.WithKeepAlive(20 * time.Millisecond)}, options...)
+	server, err := web.Listen(workspace, options...)
 	if err != nil {
 		t.Fatal(err)
 	}

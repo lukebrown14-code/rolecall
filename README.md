@@ -12,8 +12,9 @@ Track job applications, deadlines and follow-ups in a local desktop app. Rolecal
 
 Rolecall tracks each Application from Lead to Draft to Applied and on to an Interview, an Offer
 or a close, and shows where everything stands: what is due for a follow-up, which interviews are
-booked, and how your search is converting. Every Application is a plain folder of Markdown and
-YAML in a private git repository on your machine. It comes as two commands:
+booked, and how your search is converting. A private Workspace on your machine stores structured
+records in `rolecall.sqlite` and keeps Documents and attachments as portable files. Two commands
+provide the main interfaces:
 
 - **`rolecall`** opens the desktop app in a native window, backed by a local server on this
   machine only. You read, add, edit, move and dismiss Applications there.
@@ -32,7 +33,7 @@ flowchart LR
     App["rolecall<br/>desktop app"]
     Client["Your AI client<br/>+ Rolecall Plugin"]
     MCP["rolecall mcp<br/>stdio"]
-    WS[("Workspace<br/>Markdown and YAML")]
+    WS[("Workspace<br/>SQLite and managed files")]
 
     You -->|window| App
     You -->|chat| Client
@@ -138,7 +139,7 @@ and `arm64`:
   `~/.local/share/icons/hicolor/scalable/apps/` for a launcher entry.
 - **MCP-only (`rolecall_nogui_linux_amd64.tar.gz`, `rolecall_nogui_linux_arm64.tar.gz`):** pure-Go
   binary built with `CGO_ENABLED=0 -tags nogui` plus `plugin/`, `LICENSE` and `README.md`. Supports
-  `rolecall mcp`, `rolecall doctor`, `rolecall export`, and browser mode (`rolecall --browser`) with
+  `rolecall mcp`, `rolecall doctor`, `rolecall export`, `rolecall restore`, and browser mode (`rolecall --browser`) with
   no GUI libraries installed.
 
 #### Arch Linux (`PKGBUILD`)
@@ -231,7 +232,7 @@ On first run, Rolecall creates a private Workspace with its own local Git reposi
 3. When you start preparing your application, use **Move** to change its Status to Draft.
 
 You can [keep tracking jobs by hand](#use-rolecall-without-a-harness). For help preparing
-documents, [connect your AI client](#connect-your-ai-client) and run the `create-profile` skill.
+documents, [connect your AI client](#connect-your-ai-client) and ask Rolecall to help draft your Profile.
 
 ### Managing Workspaces
 
@@ -246,10 +247,11 @@ remaining CLI commands.
 ### Try the demo
 
 Open the fictional showcase Workspace (one Owner, Applications at every
-Status, built PDFs) from a source checkout:
+Status, built PDFs) from a temporary copy so migration and edits leave the
+checked-in examples intact:
 
 ```sh
-go run ./cmd/rolecall --dir ./examples/workspace
+demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall --dir "$demo"
 ```
 
 ## The desktop app
@@ -287,8 +289,8 @@ it with one command:
 claude mcp add rolecall -- rolecall mcp     # also: codex, gemini, opencode; see below
 ```
 
-Install the Plugin too, so the client has the skills (`create-profile`, `capture-job`,
-`find-jobs`, `assess-fit`, `prepare-documents` and more). [Connect a Harness](docs/harnesses.md)
+Install the Plugin to use the **Rolecall skill**. Ask in ordinary language or invoke
+`/rolecall:rolecall` in Claude Code. [Connect a Harness](docs/harnesses.md)
 has the command for each client, how to point one at another Workspace, and the Plugin install.
 
 ### The MCP server
@@ -315,8 +317,7 @@ An AI client is optional. Without one:
 - Stats shows your funnel (how many ever reached each Status; the views count where they are
   now), Response rate and applications per week. Closed means Rejected or Withdrawn; Dismissed
   is counted on its own.
-- Write your Profile by hand in `profile/master-profile.md`, which Rolecall creates with a how-to
-  under each heading on first run, or from More › Profile.
+- Write your Profile by hand from **More › Profile**.
 - To build PDFs, write `resume.md` and `cover-letter.md` in the Application's folder and ask an
   AI client to build them, or run the build through MCP. The desktop app does not build.
   Documents are checked against your Profile, so keep it current.
@@ -334,16 +335,39 @@ Copy `plugin/templates/brand.typ`, `resume.typ` or `cover-letter.typ` into your 
 Plugin fixes. `rolecall doctor` lists the overrides in use. See
 [SCHEMA.md](SCHEMA.md#templates-optional-document-template-overrides).
 
+## Back up or restore a Workspace
+
+In **Settings → This machine**, enter the full path of a new folder outside
+the Workspace and choose **Save backup**. Finish external editor changes first.
+Keep the entire folder private. It contains unencrypted records, private Profile
+content, managed files, submitted copies and version history. Transfer hidden
+files too, and preserve modification times for PDF freshness checks. Machine
+settings, Git history and the original migration recovery folder stay behind.
+CSV, JSON and calendar exports cannot restore a Workspace.
+
+Choose **Restore a copy** with the backup folder and a new destination.
+If Desktop cannot open, use the same recovery operation from a terminal.
+
+```sh
+rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
+rolecall --dir ~/rolecall-recovered
+```
+
+Restore checks file contents and database integrity before publishing the new
+folder. It leaves the current Workspace and default location unchanged.
+Only restore trusted backups. Checksums detect damage but do not prove origin.
+
 ## The CLI
 
-The CLI keeps headless commands for MCP, exports and diagnostics; each takes `--dir PATH` and
-returns before any GUI code runs.
+The CLI runs MCP, exports, diagnostics and restore without opening a window. MCP, export and doctor
+accept `--dir PATH`.
 
 ```sh
 rolecall mcp                                          # MCP server over stdio for an AI client
 rolecall export --format csv --out applications.csv   # or --format json; stdout without --out
 rolecall export --ics --out rolecall.ics              # next steps and close dates
 rolecall doctor                                       # checks the Workspace, privacy and tools; --fix makes it private
+rolecall restore BACKUP NEW-DIR                       # restores a full backup to a new folder
 rolecall --version                                    # prints the build version
 ```
 
@@ -418,3 +442,20 @@ Found a bug or want a feature? [Open an issue](https://github.com/lukebrown14-co
 ## License
 
 [MIT](LICENSE)
+
+### Desktop reminders
+
+In Settings → Tracking, choose a time for deadlines, follow-ups, interviews
+and assessments. Each starts off. Dates without a time use 9 am local time.
+Desktop checks every 30 seconds while running, including when its browser
+tab is closed. Quitting the server stops checks. No background service runs.
+
+On reopening, Desktop can still alert until the scheduled minute ends.
+Missed reminders from the past day appear under Reminders in the header
+with links to their Applications. This list works even if notifications
+are blocked. Linux uses `notify-send` and macOS uses `osascript`. The OS
+can silence a notification without reporting an error.
+
+An alert shows only its category. Desktop records each attempt, including
+denials, under `reminders/` beside this machine’s config file. Changing
+the lead time won’t repeat it. Moving the scheduled date creates a new alert.

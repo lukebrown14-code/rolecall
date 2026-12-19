@@ -29,10 +29,17 @@ type switchEnv struct {
 func newNamedWorkspace(t *testing.T, name, company string) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), name)
-	if err := store.InitializeStarterWorkspace(root); err != nil {
+	if err := store.InitializeWorkspace(root, nil, []string{"SWE"}, store.SearchArea{}); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, "jobs", "SWE", "role", "meta.yml"), meta(company, "Lead"))
+	ws, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return root
 }
 
@@ -288,6 +295,7 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = otherA.Close() }()
 	lockCtx, lockCancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer lockCancel()
 	if err := otherA.Exclusively(lockCtx, func(*store.Store) error { return nil }); err != nil {

@@ -92,7 +92,7 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 		t.Fatalf("WorkspaceRoot = %q, want %q", s.WorkspaceRoot(), starter)
 	}
 	if !app.IsWorkspace(starter) {
-		t.Fatal("starter Workspace missing workspace.json")
+		t.Fatal("starter Workspace missing rolecall.sqlite")
 	}
 	if _, err := os.Stat(filepath.Join(starter, ".git")); err != nil {
 		t.Fatalf("starter Workspace missing .git: %v", err)
@@ -107,7 +107,7 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("GET /today = %d, want 200", res.StatusCode)
 	}
-	for _, want := range []string{"No applications yet", "Set up Rolecall", "claude mcp add rolecall -- rolecall mcp", "rolecall mcp"} {
+	for _, want := range []string{"No applications yet", "Set up Rolecall", "Rolecall skill", "claude mcp add rolecall -- rolecall mcp", "rolecall mcp"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("first-run Today page missing %q", want)
 		}
@@ -211,4 +211,43 @@ func TestDesktopLaunchBrokenConfigRecoveryAndRetry(t *testing.T) {
 
 func quoteTOMLString(s string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
+}
+
+func TestDesktopLaunchMigratesLegacyWorkspaceAfterRepair(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "ws")
+	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(root, "workspace.json")
+	original, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := startDesktopServer(home, root, web.WithHost(&stubDesktopHost{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, base, cookie := signInServer(t, s)
+	if s.WorkspaceRoot() != "" {
+		t.Fatal("invalid legacy Workspace opened without recovery")
+	}
+	_, body := fetchServer(t, s, http.MethodGet, host, base+"/", cookie, "")
+	match := postTokenRe.FindStringSubmatch(body)
+	if len(match) < 2 {
+		t.Fatal("missing recovery retry token")
+	}
+	if err := os.WriteFile(settings, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, _ := fetchServer(t, s, http.MethodPost, host, base+"/recovery/retry", cookie, match[1])
+	if res.StatusCode != http.StatusNoContent || s.WorkspaceRoot() != root {
+		t.Fatalf("retry status %d, Workspace %q", res.StatusCode, s.WorkspaceRoot())
+	}
+	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); err != nil {
+		t.Fatalf("retry did not migrate Workspace: %v", err)
+	}
 }

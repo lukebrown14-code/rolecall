@@ -54,8 +54,13 @@
     triggerAll(optedIn("[data-rolecall-apps]"));
   }
 
+  function onHandoff() {
+    triggerAll(optedIn("[data-rolecall-handoff]"));
+  }
+
   function onRefresh() {
-    triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps]"));
+    // Leave inline Profile editors alone until the Owner closes or saves them.
+    triggerAll(optedIn("[data-rolecall-app], [data-rolecall-apps], [data-rolecall-handoff], [data-rolecall-reminders], [data-rolecall-profile]:not(:has(.profile-history details[open]))"));
   }
 
   function followVisibility() {
@@ -66,6 +71,10 @@
       source = new EventSource(address);
       source.addEventListener("changed", onChanged);
       source.addEventListener("refresh", onRefresh);
+      source.addEventListener("handoff", onHandoff);
+      source.addEventListener("reminders", function () {
+        triggerAll(optedIn("[data-rolecall-reminders]"));
+      });
     }
   }
 

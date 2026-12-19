@@ -86,12 +86,12 @@ func writerFor(s *store.Store) *writer {
 
 func writeTools(w *writer) []Tool {
 	return []Tool{
-		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its folder, meta.yml and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
+		writeTool(w, "capture_lead", "Save a job ad as a new Lead: its record, folder and jd.md. Refused, saying why, when a saved Application is likely the same role, "+
 			"or when the ad is past the Search rules' age limit or applicant cap. allow_duplicate and ignore_search_rules override those, "+
 			"only when the Owner asked for this ad to be saved anyway, and no Search rule dismisses it afterwards. Pass on any warnings to the Owner. "+
 			textLimits+" jd_markdown takes at most "+markdownLimit+".",
 			Additive, (*writer).captureLead),
-		writeTool(w, "update_application", "Change some meta.yml keys of one Application. Every other line of the file is kept. "+
+		writeTool(w, "update_application", "Change fields of one Application. Pass expected_revision from get_application to refuse stale edits. "+
 			"Keys: "+strings.Join(slices.Sorted(maps.Keys(updateRules)), ", ")+". null clears an optional one. "+textLimits+" "+
 			"Write the salary_* keys only with what the Owner says they gave this employer.",
 			Idempotent, (*writer).updateApplication),
@@ -131,7 +131,7 @@ func about(path string, err error) error {
 
 // application resolves id for a write and reads the Application as it is now.
 func (w *writer) application(id string) (store.Application, error) {
-	folder, e := writableApplication(w.store.Root(), id)
+	folder, e := writableApplication(w.store, id)
 	if e != nil {
 		return store.Application{}, e
 	}
@@ -145,6 +145,16 @@ func (w *writer) application(id string) (store.Application, error) {
 		return store.Application{}, about(folder, a.Malformed)
 	}
 	return *a, nil
+}
+
+// applicationAt runs under the write tool's Workspace lock, so a
+// successful comparison stays valid until the change is committed.
+func (w *writer) applicationAt(id, expected string) (store.Application, error) {
+	a, err := w.application(id)
+	if err == nil && expected != "" && a.Revision != expected {
+		return store.Application{}, &Error{Code: Refused, Path: a.Folder, Reason: "Application changed since you read it. Read get_application again before editing"}
+	}
+	return a, err
 }
 
 // values are the meta.yml values of the keys in fields, when rules allow them all.
@@ -172,31 +182,32 @@ func (w *writer) values(rules map[string]keyRule, fields map[string]any) (map[st
 // captureLeadInput is a new Lead under SCHEMA.md's meta.yml names, which is how its fields
 // reach captureRules.
 type captureLeadInput struct {
-	Title           string   `json:"title" jsonschema:"the role title as advertised"`
-	Company         string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
-	Track           string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
-	URL             string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
-	JDMarkdown      string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
-	JDCompleteness  string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
-	AggregatorURL   string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
-	Closes          string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
-	ClosesUnclear   bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
-	Posted          string   `json:"posted,omitempty" jsonschema:"when the ad was posted, YYYY-MM-DD"`
-	PostedLabel     string   `json:"posted_label,omitempty" jsonschema:"the age exactly as the site shows it, such as 14d ago"`
-	Applicants      *float64 `json:"applicants,omitempty" jsonschema:"the applicant count the site shows"`
-	Source          string   `json:"source,omitempty" jsonschema:"the Source registry name it was found on"`
-	SearchQuery     string   `json:"search_query,omitempty" jsonschema:"the search that found it"`
-	Location        string   `json:"location,omitempty" jsonschema:"where the role is, as the ad states it, such as Melbourne, VIC; leave out when the ad does not say"`
-	WorkArrangement string   `json:"work_arrangement,omitempty" jsonschema:"on-site, hybrid or remote, only as the ad states it"`
-	Recruiter       string   `json:"recruiter,omitempty" jsonschema:"the agency that posted the ad, when it is not the employer"`
-	EmploymentType  string   `json:"employment_type,omitempty" jsonschema:"permanent, contract, fixed-term, casual or part-time"`
-	TermMonths      *float64 `json:"term_months,omitempty" jsonschema:"the contract or fixed term's length in months"`
-	Extension       string   `json:"extension,omitempty" jsonschema:"yes, no or possible"`
-	Sponsorship     string   `json:"sponsorship,omitempty" jsonschema:"what the ad says about visa sponsorship: offered, not-offered or unknown"`
-	PayMin          *float64 `json:"pay_min,omitempty" jsonschema:"the lowest pay the ad states"`
-	PayMax          *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
-	PayUnit         string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
-	Currency        string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
+	CoverLetterRequirement string   `json:"cover_letter_requirement,omitempty" jsonschema:"required if the employer requires it, requested if the Owner wants it, omitted if neither, unclear if you cannot tell"`
+	Title                  string   `json:"title" jsonschema:"the role title as advertised"`
+	Company                string   `json:"company" jsonschema:"the real employer; for an agency ad, the client"`
+	Track                  string   `json:"track" jsonschema:"one of the Workspace's Tracks (rolecall://settings)"`
+	URL                    string   `json:"url,omitempty" jsonschema:"the ad's own address, not a page of search results; leave out when it has none"`
+	JDMarkdown             string   `json:"jd_markdown" jsonschema:"the ad's text, word for word, as Markdown"`
+	JDCompleteness         string   `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+	AggregatorURL          string   `json:"aggregator_url,omitempty" jsonschema:"the listing the ad was found on, when url is the employer's own posting"`
+	Closes                 string   `json:"closes,omitempty" jsonschema:"the close date, YYYY-MM-DD"`
+	ClosesUnclear          bool     `json:"closes_unclear,omitempty" jsonschema:"the ad has a close date that could not be read; leave closes out"`
+	Posted                 string   `json:"posted,omitempty" jsonschema:"when the ad was posted, YYYY-MM-DD"`
+	PostedLabel            string   `json:"posted_label,omitempty" jsonschema:"the age exactly as the site shows it, such as 14d ago"`
+	Applicants             *float64 `json:"applicants,omitempty" jsonschema:"the applicant count the site shows"`
+	Source                 string   `json:"source,omitempty" jsonschema:"the Source registry name it was found on"`
+	SearchQuery            string   `json:"search_query,omitempty" jsonschema:"the search that found it"`
+	Location               string   `json:"location,omitempty" jsonschema:"where the role is, as the ad states it, such as Melbourne, VIC; leave out when the ad does not say"`
+	WorkArrangement        string   `json:"work_arrangement,omitempty" jsonschema:"on-site, hybrid or remote, only as the ad states it"`
+	Recruiter              string   `json:"recruiter,omitempty" jsonschema:"the agency that posted the ad, when it is not the employer"`
+	EmploymentType         string   `json:"employment_type,omitempty" jsonschema:"permanent, contract, fixed-term, casual or part-time"`
+	TermMonths             *float64 `json:"term_months,omitempty" jsonschema:"the contract or fixed term's length in months"`
+	Extension              string   `json:"extension,omitempty" jsonschema:"yes, no or possible"`
+	Sponsorship            string   `json:"sponsorship,omitempty" jsonschema:"what the ad says about visa sponsorship: offered, not-offered or unknown"`
+	PayMin                 *float64 `json:"pay_min,omitempty" jsonschema:"the lowest pay the ad states"`
+	PayMax                 *float64 `json:"pay_max,omitempty" jsonschema:"the highest pay the ad states"`
+	PayUnit                string   `json:"pay_unit,omitempty" jsonschema:"hour, day, week, month or year"`
+	Currency               string   `json:"currency,omitempty" jsonschema:"ISO 4217 code, such as AUD"`
 	// The two overrides are options of the call, not meta.yml keys.
 	AllowDuplicate    bool `json:"allow_duplicate,omitempty" jsonschema:"save the ad although a saved Application is likely the same role or came from the same listing; set only when the Owner asked for this ad to be saved anyway"`
 	IgnoreSearchRules bool `json:"ignore_search_rules,omitempty" jsonschema:"save the ad although it is past the Search rules' age limit or applicant cap; set only when the Owner asked for this ad to be saved anyway"`
@@ -231,22 +242,9 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 // captureLead is docs/mcp.md's capture_lead.
 func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	var out captureLeadOutput
-	fields, err := in.fields()
+	keys, err := w.captureFields(in)
 	if err != nil {
 		return out, err
-	}
-	keys, err := w.values(captureRules, fields)
-	if err != nil {
-		return out, err
-	}
-	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
-		return out, e
-	}
-	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
-		return out, e
-	}
-	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
-		return out, e
 	}
 	// overridden is the refusals the Owner asked to have set aside.
 	var overridden []string
@@ -303,6 +301,12 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
 	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], jd, keys[keyURL])
 	why = "is likely the same role"
+	listing := keys[keyAggregatorURL]
+	if err == nil && len(same) == 0 && listing != "" && !store.IsSearchURL(listing) {
+		// An earlier capture may have saved the board posting as its only URL.
+		same, err = w.store.LikelyDuplicates("", "", "", "", listing)
+		why = "was captured from the same listing"
+	}
 	for _, listing := range []string{keys[keyAggregatorURL], keys[keyURL]} {
 		if err != nil || len(same) > 0 {
 			break
@@ -352,8 +356,9 @@ func writableTrack(root, track string) *Error {
 }
 
 type updateApplicationInput struct {
-	ID     string         `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Fields map[string]any `json:"fields" jsonschema:"meta.yml keys and their new values"`
+	ExpectedRevision string         `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string         `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Fields           map[string]any `json:"fields" jsonschema:"Application fields and their new values"`
 }
 
 type updateApplicationOutput struct {
@@ -371,7 +376,7 @@ func (w *writer) updateApplication(in updateApplicationInput) (updateApplication
 	if err != nil {
 		return out, err
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -382,9 +387,10 @@ func (w *writer) updateApplication(in updateApplicationInput) (updateApplication
 }
 
 type updateJDInput struct {
-	ID             string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	JDMarkdown     string `json:"jd_markdown" jsonschema:"the ad's whole text, word for word, as Markdown"`
-	JDCompleteness string `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	JDMarkdown       string `json:"jd_markdown" jsonschema:"the ad's whole text, word for word, as Markdown"`
+	JDCompleteness   string `json:"jd_completeness" jsonschema:"what jd_markdown holds: full, summary or blurb"`
 }
 
 type updateJDOutput struct {
@@ -405,7 +411,7 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
 		return out, e
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -424,9 +430,10 @@ func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 }
 
 type setFitInput struct {
-	ID        string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Fit       string `json:"fit" jsonschema:"Strong, Good, Marginal or Poor"`
-	Reasoning string `json:"reasoning_markdown" jsonschema:"why, saved as fit.md; a ## Gaps section lists one gap per bullet"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Fit              string `json:"fit" jsonschema:"Strong, Good, Marginal or Poor"`
+	Reasoning        string `json:"reasoning_markdown" jsonschema:"why, saved as fit.md; a ## Gaps section lists one gap per bullet"`
 }
 
 type setFitOutput struct {
@@ -442,7 +449,7 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	if _, ok := fit.read(in.Fit); !ok {
 		return out, &Error{Code: Invalid, Reason: "fit must be " + fit.want}
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -460,9 +467,10 @@ func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 }
 
 type writeDocumentInput struct {
-	ID       string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Kind     string `json:"kind" jsonschema:"one of: resume, cover-letter, gaps, follow-up, prep, answers"`
-	Markdown string `json:"markdown" jsonschema:"the whole file"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Kind             string `json:"kind" jsonschema:"one of: resume, cover-letter, gaps, follow-up, prep, answers"`
+	Markdown         string `json:"markdown" jsonschema:"the whole file"`
 }
 
 type writeDocumentOutput struct {
@@ -482,7 +490,7 @@ func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, erro
 		}
 		return out, &Error{Code: code, Reason: fmt.Sprintf("kind %q is not one of: %s", in.Kind, strings.Join(agentDocuments, ", "))}
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -536,10 +544,11 @@ func (w *writer) documentPath(a store.Application, file, argument, text string) 
 func markdownBytes(text string) []byte { return []byte(strings.TrimRight(text, "\n") + "\n") }
 
 type moveApplicationInput struct {
-	ID            string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Status        string `json:"status" jsonschema:"Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn or Dismissed"`
-	ApplicationID string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
-	Force         bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
+	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
+	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
+	Status           string `json:"status" jsonschema:"Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn or Dismissed"`
+	ApplicationID    string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
+	Force            bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
 }
 
 // reasonEverSent refuses to dismiss a Lead or Draft whose status_log says otherwise.
@@ -569,7 +578,7 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	if reference != "" && in.Status != store.StatusApplied {
 		return out, &Error{Code: Invalid, Reason: "application_id is recorded only on a move to Applied"}
 	}
-	a, err := w.application(in.ID)
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
@@ -595,4 +604,25 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 		out.Warning = "sent/ was already there and is unchanged, so it may not match what was sent now"
 	}
 	return out, nil
+}
+
+func (w *writer) captureFields(in captureLeadInput) (map[string]string, error) {
+	fields, err := in.fields()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := w.values(captureRules, fields)
+	if err != nil {
+		return nil, err
+	}
+	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
+		return nil, e
+	}
+	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
+		return nil, e
+	}
+	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
+		return nil, e
+	}
+	return keys, nil
 }

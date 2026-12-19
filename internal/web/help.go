@@ -52,12 +52,12 @@ var helpWhere = []string{
 // the vocabulary a newcomer reads the screens by.
 var helpWords = []helpTerm{
 	{"Application", "a role saved with its own job folder, whatever its Status"},
-	{"Status", "where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed"},
+	{"Status", "where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed"},
 	{"Lead", "worth a look, not committed to"},
 	{"Draft", "committed to, not yet sent"},
 	{wordTrack, "a kind of role, such as SWE"},
-	{"Ready", "its Documents built to send"},
-	{"Filtered", "dismissed by a Search rule"},
+	{labelReady, "its Documents built to send"},
+	{labelFiltered, "dismissed by a Search rule"},
 	{"Harness", "the AI coding tool you use"},
 }
 

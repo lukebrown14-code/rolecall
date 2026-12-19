@@ -50,14 +50,21 @@ func TestCLI(t *testing.T) {
 	}
 }
 
+// Each writer migrates a complete legacy Workspace in its own temporary directory.
+func legacyWorkspace(t *testing.T) string {
+	t.Helper()
+	ws := filepath.Join(t.TempDir(), "ws")
+	if err := os.CopyFS(ws, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
+
 func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	binary := buildRolecall(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	workspace, err := filepath.Abs("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
+	workspace := legacyWorkspace(t)
 	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", workspace)
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 	out, err := cmd.StdoutPipe()
@@ -75,6 +82,9 @@ func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	url, ok := strings.CutPrefix(strings.TrimSpace(line), "Rolecall is at ")
 	if err != nil || !ok {
 		t.Fatalf("browser mode did not print a launch URL: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "rolecall.sqlite")); err != nil {
+		t.Fatalf("browser launch did not migrate Workspace: %v", err)
 	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -428,7 +438,7 @@ func TestCLIFirstRunMakesThePrivateGitRepoUnderALooseUmask(t *testing.T) {
 	cmd := exec.Command("sh", "-c", `umask 022 && exec "$0"`, binary)
 	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
 	_, _, _ = launchUntil(t, cmd, exists(filepath.Join(home, ".config", "rolecall", "config.toml")))
-	for path, want := range map[string]os.FileMode{".git": 0o700, ".git/objects": 0o700, ".git/config": 0o600, ".git/HEAD": 0o600} {
+	for path, want := range map[string]os.FileMode{"": 0o700, "rolecall.sqlite": 0o600, "profile": 0o700, "jobs": 0o700, "cv": 0o700, ".git": 0o700, ".git/objects": 0o700, ".git/config": 0o600, ".git/HEAD": 0o600} {
 		info, err := os.Stat(filepath.Join(workspace, path))
 		if err != nil {
 			t.Fatal(err)

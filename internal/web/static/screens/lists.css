@@ -98,3 +98,128 @@
     display: block;
   }
 }
+
+.queue-selects:has(#pipeline-fit) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.queue-selects select:has(~ #pipeline-fit),
+.queue-selects select[id^="pipeline-"] {
+  max-width: 100%;
+}
+
+.pipeline {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+  font-size: .875rem;
+}
+
+.pipeline :is(th, td) {
+  padding: .6rem;
+  border-bottom: 1px solid var(--gray);
+  white-space: nowrap;
+}
+
+.pipeline th {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+  color: CanvasText;
+  z-index: 1;
+}
+
+.pipeline .queue-row {
+  display: inline-grid;
+  grid-template-columns: 1fr;
+  padding: .35rem;
+  max-width: 15rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pipeline small {
+  display: block;
+}
+
+.queue.bulk .pipeline .queue-pick {
+  display: inline-block;
+  margin-right: .5rem;
+}
+
+.today-dashboard section {
+  padding: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.today-dashboard h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.today-dashboard p,
+.today-counts {
+  margin: 0;
+}
+
+.today-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+@media (min-width: 74rem) {
+  .queue:has(.pipeline-board) {
+    width: 48%;
+  }
+}
+
+.pipeline-board {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .75rem;
+  min-width: max-content;
+}
+
+.pipeline-column {
+  width: 13rem;
+}
+
+.pipeline-column h2 {
+  font: 600 .875rem var(--sans);
+  margin: 0 0 .5rem;
+}
+
+.pipeline-column ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .5rem;
+}
+
+.pipeline-card {
+  border: var(--rule) solid var(--line);
+  border-radius: .35rem;
+  padding: .5rem;
+}
+
+.pipeline-card .queue-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  padding: .35rem;
+  overflow-wrap: anywhere;
+}
+
+.pipeline-card small {
+  display: block;
+  margin: .35rem 0;
+}
+
+.queue.bulk .pipeline-card .queue-pick {
+  display: inline-block;
+}

@@ -31,8 +31,8 @@ func TestEditShowsLocationAndWorkArrangementInTheRoleGroup(t *testing.T) {
 			t.Errorf("the Role group lacks %q", want)
 		}
 	}
-	if strings.Index(role, `name="location"`) < strings.Index(role, `name="resume_only"`) {
-		t.Errorf("Location sits before Resume only, not after the role's last field")
+	if strings.Index(role, `name="location"`) < strings.Index(role, `name="cover_letter_requirement"`) {
+		t.Errorf("Location sits before the Cover letter requirement, not after the role's last field")
 	}
 	// Not offered where nothing is saved to show: a fresh Application opens them empty.
 	bare := editStart(t, editMeta).edit("acme")

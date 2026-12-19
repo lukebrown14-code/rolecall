@@ -42,7 +42,7 @@ func onOff(on bool) string {
 	if on {
 		return "On"
 	}
-	return "Off"
+	return labelOff
 }
 
 // sourceToggleVerb is what the toggle action does: "Turn off" or "Turn on".
@@ -212,7 +212,7 @@ func (a *app) toggleSource(t *template.Template) http.HandlerFunc {
 			a.answerSettings(w, t, groupSources, feedback{Message: err.Error()})
 			return
 		}
-		word := map[bool]string{true: "on", false: "off"}
+		word := map[bool]string{true: "on", false: valueOff}
 		a.answerSettings(w, t, groupSources, feedback{Message: "Turned " + word[on] + " " + src.Name,
 			Undo: a.undoLog.record(src.Name+" back "+word[!on], a.undoSetEnabled(src.Name, !on))})
 	}

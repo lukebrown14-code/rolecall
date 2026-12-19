@@ -42,7 +42,7 @@ func parseFlow(s string) (map[string]string, string, error) {
 			return bad("expected key:")
 		}
 		if _, dup := out[key]; dup {
-			return bad("duplicate key " + key)
+			return bad("duplicate key")
 		}
 		i++
 		skip()

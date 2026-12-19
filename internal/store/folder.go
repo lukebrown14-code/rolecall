@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +42,7 @@ func readRegular(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func readFolder(a *Application) error {
+func (s *Store) readFolder(a *Application) error {
 	flags := []struct {
 		name string
 		dest *bool
@@ -85,20 +86,32 @@ func readFolder(a *Application) error {
 			return err
 		}
 		*doc.text = strings.TrimSpace(string(b)) != ""
+		if doc.name == jdFile && s.applications != nil {
+			// A replacement ad may leave every metadata field unchanged.
+			a.Revision += ":" + string(revisionOf(b))
+		}
 	}
-	if err := readAttached(a); err != nil {
+	if err := readAttached(a, changed); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(filepath.Join(a.Folder, "out"))
-	if err != nil && !os.IsNotExist(err) {
+	var entries []os.DirEntry
+	out, err := realDir(a.Folder, nil, "out")
+	switch {
+	case err == nil:
+		entries, err = os.ReadDir(out)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	case !os.IsNotExist(err) && !errors.Is(err, errLinkedFolder):
 		return err
 	}
 	// built is when the newest PDF of each Document was written: an older one of another
 	// name, left by an earlier build, says nothing about the text now.
 	var resumeAt, letterAt time.Time
+	var resumePDF, letterPDF string
 	resume, letter := false, false
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".pdf" {
+		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != pdfExt {
 			continue
 		}
 		info, err := e.Info()
@@ -110,9 +123,15 @@ func readFolder(a *Application) error {
 		}
 		a.PDFs = append(a.PDFs, e.Name())
 		if pdfOf(e.Name(), AttachedResume) {
+			if !info.ModTime().Before(resumeAt) {
+				resumePDF = e.Name()
+			}
 			resume, resumeAt = true, later(resumeAt, info.ModTime())
 		}
 		if pdfOf(e.Name(), AttachedCoverLetter) {
+			if !info.ModTime().Before(letterAt) {
+				letterPDF = e.Name()
+			}
 			letter, letterAt = true, later(letterAt, info.ModTime())
 		}
 	}
@@ -120,7 +139,16 @@ func readFolder(a *Application) error {
 	// An emptied document holds no newer text, and no build would replace its PDF.
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
-	if resume && !a.ResumeOutOfDate && (a.ResumeOnly || letter && !a.CoverLetterOutOfDate) {
+	if s.HasDocumentHistory() {
+		if err := s.checkAttachments(a); err != nil {
+			return err
+		}
+		a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
+		if err := s.checkExports(a, resumePDF, letterPDF); err != nil {
+			return err
+		}
+	}
+	if a.ResumePDFReady() && (a.ResumeOnly || a.CoverLetterPDFReady()) {
 		a.Documents = DocsReady
 		return nil
 	}

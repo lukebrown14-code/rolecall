@@ -134,7 +134,7 @@ func TestBuildDocumentsPublishesNothingAfterAWriteMadeWhileItRan(t *testing.T) {
 	}{
 		{"write_document", "write_document", map[string]any{"kind": "resume", "markdown": newResume}, "jobs/SWE/acme/resume.md", "Lead"},
 		{"update_jd", "update_jd", map[string]any{"jd_markdown": "Acme needs two developers.", "jd_completeness": "full"}, "jobs/SWE/acme/jd.md", "Lead"},
-		{"move to Withdrawn", "move_application", map[string]any{"status": "Withdrawn"}, "jobs/SWE/acme/meta.yml", "Withdrawn"},
+		{"move to Shortlisted", "move_application", map[string]any{"status": "Shortlisted"}, "jobs/SWE/acme/meta.yml", "Shortlisted"},
 		{"move to Applied", "move_application", map[string]any{"status": "Applied", "force": true}, "jobs/SWE/acme/meta.yml", "Applied"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

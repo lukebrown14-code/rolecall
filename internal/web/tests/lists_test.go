@@ -136,7 +136,7 @@ var listScreens = []struct {
 }{
 	{"/leads", core.Leads, []listedView{{"", core.ViewLeads}, {"dismissed", core.ViewDismissed}, {"filtered", core.ViewFiltered}}},
 	{"/drafts", core.Drafts, []listedView{{"", core.ViewDrafts}, {"deadlines", core.ViewDeadlines}}},
-	{"/pipeline", core.Pipeline, []listedView{{"", core.ViewAll}, {"applied", core.ViewApplied}, {"interviewing", core.ViewInterviewing},
+	{"/pipeline", core.Pipeline, []listedView{{"", core.ViewCombined}, {"applied", core.ViewApplied}, {"interviewing", core.ViewInterviewing},
 		{"offer", core.ViewOffer}, {"closed", core.ViewClosed}, {"follow-ups", core.ViewFollowUps}}},
 }
 

@@ -1,0 +1,262 @@
+package web
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"html/template"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"sync"
+
+	"github.com/lukebrown14-code/rolecall/internal/process"
+)
+
+const (
+	handoffPath  = "/handoff"
+	handoffEvent = "handoff"
+)
+
+var handoffScreen = screen{Name: "Harness handoff", Path: handoffPath}
+
+var handoffTasks = [...]struct{ ID, Label string }{
+	{"assess-fit", "Assess Fit"},
+	{"draft-documents", "Draft Documents"},
+	{"prepare-interview", "Prepare for an interview"},
+	{"draft-follow-up", "Draft a follow-up"},
+}
+
+type handoffRequest struct {
+	Workspace   string `json:"workspace"`
+	Application string `json:"application"`
+	Task        string `json:"task"`
+}
+
+type handoffPhase string
+
+const (
+	handoffRunning  handoffPhase = "Harness working"
+	handoffAnswer   handoffPhase = "Harness needs an answer"
+	handoffLogin    handoffPhase = "Harness needs you to sign in"
+	handoffApproval handoffPhase = "Harness needs your approval"
+	handoffFinished handoffPhase = "Harness finished"
+	handoffStopped  handoffPhase = "Handoff interrupted"
+)
+
+type handoffRun struct {
+	version     uint64
+	application string
+	phase       handoffPhase
+}
+
+func (r handoffRun) active() bool {
+	return r.phase != "" && r.phase != handoffFinished && r.phase != handoffStopped
+}
+
+// handoffs keeps one run in memory across every tab of this Desktop session.
+type handoffs struct {
+	adapter string
+	ctx     context.Context
+	cancel  context.CancelFunc
+	mu      sync.Mutex
+	run     handoffRun
+}
+
+func newHandoffs(adapter string) *handoffs {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &handoffs{adapter: adapter, ctx: ctx, cancel: cancel}
+}
+
+func (h *handoffs) available() bool {
+	return filepath.IsAbs(h.adapter) && process.OnPath(h.adapter)
+}
+
+func (h *handoffs) current() handoffRun {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.run
+}
+
+type handoffStatus struct {
+	Phase       handoffPhase
+	Active      bool
+	Intervene   bool
+	Interrupted bool
+	Back        string
+	Label       string
+	Application string
+}
+
+func (a *app) handoffStatus() handoffStatus {
+	r := a.handoffs.current()
+	status := handoffStatus{
+		Phase: r.phase, Active: r.active(), Intervene: r.active() && r.phase != handoffRunning,
+		Interrupted: r.phase == handoffStopped, Application: r.application,
+	}
+	if application, ok := a.chosen(r.application); ok {
+		status.Back = a.home(application).Href
+		status.Label = name(r.application, application)
+	}
+	return status
+}
+
+func (a *app) handoffRoutes(r router) {
+	t := a.parse("templates/handoff.html")
+	r.get(handoffPath, func(w http.ResponseWriter, q *http.Request) { a.handoffPage(w, q, t) })
+	r.get(handoffPath+"/status", func(w http.ResponseWriter, _ *http.Request) {
+		draw(w, t, "handoff-status", a.handoffStatus())
+	})
+	r.post(handoffPath, a.startHandoff)
+}
+
+func (a *app) handoffPage(w http.ResponseWriter, q *http.Request, t *template.Template) {
+	id := q.URL.Query().Get(paramApp)
+	application, ok := a.chosen(id)
+	if !ok {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	id = a.id(application.Folder)
+	run := a.handoffs.current()
+	a.render(w, t, handoffScreen, struct {
+		Title, ID, Back, Action, Version string
+		Available                        bool
+		Tasks                            []struct{ ID, Label string }
+	}{
+		Title: name(id, application), ID: id, Back: a.home(application).Href,
+		Action: a.dialogHref(handoffPath, id), Version: strconv.FormatUint(run.version, 10),
+		Available: a.handoffs.available(), Tasks: handoffTasks[:],
+	})
+}
+
+func (a *app) startHandoff(w http.ResponseWriter, q *http.Request) {
+	application, ok := a.chosen(q.URL.Query().Get(paramApp))
+	if !ok {
+		http.Error(w, gone, http.StatusNotFound)
+		return
+	}
+	if err := q.ParseForm(); err != nil {
+		http.Error(w, "Could not read the handoff.", http.StatusBadRequest)
+		return
+	}
+	task := q.PostForm.Get("task")
+	version, err := strconv.ParseUint(q.PostForm.Get("version"), 10, 64)
+	if err != nil || !validHandoffTask(task) {
+		http.Error(w, "Choose a supported task.", http.StatusBadRequest)
+		return
+	}
+	h := a.handoffs
+	if !h.available() || h.ctx.Err() != nil {
+		w.Header().Set("HX-Refresh", "true")
+		http.Error(w, "Harness unavailable. Continue manually.", http.StatusServiceUnavailable)
+		return
+	}
+	h.mu.Lock()
+	if h.run.active() || version != h.run.version {
+		h.mu.Unlock()
+		w.Header().Set("HX-Refresh", "true")
+		http.Error(w, "A newer handoff exists.", http.StatusConflict)
+		return
+	}
+	id := a.id(application.Folder)
+	h.run = handoffRun{version: version + 1, application: id, phase: handoffRunning}
+	h.mu.Unlock()
+	a.hub.broadcast(event{name: handoffEvent, data: refreshData})
+	go a.runHandoff(handoffRequest{Workspace: a.workspace.Root(), Application: id, Task: task})
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusOK)
+}
+
+func validHandoffTask(task string) bool {
+	for _, choice := range handoffTasks {
+		if task == choice.ID {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) runHandoff(request handoffRequest) {
+	h := a.handoffs
+	result := h.execute(request, func(phase handoffPhase) {
+		h.mu.Lock()
+		changed := h.run.phase != phase
+		h.run.phase = phase
+		h.mu.Unlock()
+		if !changed {
+			return
+		}
+		a.hub.broadcast(event{name: handoffEvent, data: refreshData})
+	})
+	h.mu.Lock()
+	h.run.phase = result
+	h.mu.Unlock()
+	// Re-read committed results even if the job was interrupted or the Watcher missed a write.
+	a.hub.broadcast(fullRefresh)
+}
+
+func (h *handoffs) execute(request handoffRequest, show func(handoffPhase)) handoffPhase {
+	input, err := json.Marshal(request)
+	if err != nil {
+		return handoffStopped
+	}
+	ctx, cancel := context.WithCancel(h.ctx)
+	defer cancel()
+	reader, writer := io.Pipe()
+
+	done := make(chan error, 1)
+	go func() {
+		err := process.RunStreaming(ctx, process.Job{
+			Name: h.adapter, Args: []string{"--rolecall-handoff-v1"},
+			Dir: filepath.Dir(h.adapter), Stdin: string(input) + "\n",
+		}, writer)
+		_ = writer.Close()
+		done <- err
+	}()
+
+	completed := readHandoffEvents(reader, show)
+	interrupted := ctx.Err() != nil
+	if !completed {
+		cancel()
+	}
+	_ = reader.Close()
+	if err := <-done; err != nil || !completed || interrupted {
+		return handoffStopped
+	}
+	return handoffFinished
+}
+
+func readHandoffEvents(reader io.Reader, show func(handoffPhase)) bool {
+	const (
+		initialBufferBytes = 256
+		maxEventBytes      = 4096
+	)
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, initialBufferBytes), maxEventBytes)
+	completed := false
+	for scanner.Scan() {
+		var update struct {
+			Event string `json:"event"`
+		}
+		if completed || json.Unmarshal(scanner.Bytes(), &update) != nil {
+			return false
+		}
+		switch update.Event {
+		case "running":
+			show(handoffRunning)
+		case "answer":
+			show(handoffAnswer)
+		case "login":
+			show(handoffLogin)
+		case "approval":
+			show(handoffApproval)
+		case "completed":
+			completed = true
+		default:
+			return false
+		}
+	}
+	return scanner.Err() == nil && completed
+}

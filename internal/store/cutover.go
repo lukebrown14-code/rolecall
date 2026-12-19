@@ -1,0 +1,396 @@
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	legacyWorkspaceFile = "workspace.json"
+	profileDir          = "profile"
+	databaseName        = "rolecall.sqlite"
+	originalDir         = ".rolecall-original"
+)
+
+// OpenWorkspace is the startup path for all writers. Take the same lock as a
+// normal write and recheck the destination after any competing startup finishes.
+func OpenWorkspace(root string) (*Store, error) {
+	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("restore this backup to a new Workspace before opening it")
+	}
+	s, err := openFolder(root, nil)
+	if err != nil {
+		return nil, err
+	}
+	err = s.exclusively(func(locked *Store) error {
+		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
+			if err := locked.cutover(); err != nil {
+				return fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
+			}
+		} else if err != nil {
+			return err
+		}
+		if err := locked.openDatabase(); err != nil {
+			return err
+		}
+		if err := locked.upgradeWorkspace(); err != nil {
+			_ = locked.Close()
+			return fmt.Errorf("upgrade Workspace: %w", err)
+		}
+		s.applications, s.settingsDB = locked.applications, locked.settingsDB
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Upgrade only on writer startup. Inspection must leave older databases intact.
+func (s *Store) upgradeWorkspace() error {
+	if err := s.upgradeApplicationTables(); err != nil {
+		return err
+	}
+	if _, err := s.settingsDB.Exec(trackSettingsSchema); err != nil {
+		return err
+	}
+	if err := s.ensureOnboarding(); err != nil {
+		return err
+	}
+	return s.recoverDocuments()
+}
+
+func (s *Store) Close() error {
+	if s.applications != nil {
+		return s.applications.Close()
+	}
+	if s.settingsDB != nil {
+		return s.settingsDB.Close()
+	}
+	return nil
+}
+
+func (s *Store) openDatabase() error {
+	db, err := workspaceDB(s.root)
+	if err != nil {
+		return err
+	}
+	if err = checkDatabase(db); err != nil {
+		_ = db.Close()
+		return fmt.Errorf("cannot open rolecall.sqlite. Check the Workspace or restore a complete copy: %w", err)
+	}
+	s.applications, s.settingsDB = db, db
+	return nil
+}
+
+// A domain-only import is never a live Workspace. The version is stamped
+// only after both importers have verified their records on the private copy.
+func checkDatabase(db *sql.DB) error {
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version != 1 {
+		return fmt.Errorf("incomplete or unsupported Workspace version %d", version)
+	}
+	_, err := db.Exec(`SELECT 1 FROM applications, tracks, status_history, application_contacts,
+ application_sent_files, preferences, setting_items, profile_sections, profile_records, profile_versions, role_catalogue, target_roles, role_aliases LIMIT 0`)
+	return err
+}
+
+func importDatabase(root string) error {
+	if err := MigrateSettingsSQLite(root); err != nil {
+		return err
+	}
+	if err := MigrateApplications(root); err != nil {
+		return err
+	}
+	db, err := workspaceDB(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	if err := checkIntegrity(db); err != nil {
+		return err
+	}
+	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+		return err
+	}
+	return checkDatabase(db)
+}
+
+func checkIntegrity(db *sql.DB) error {
+	var result string
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return errors.New("database integrity check failed")
+	}
+	var invalid bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
+		return err
+	}
+	if invalid {
+		return errors.New("unmatched database references")
+	}
+	return nil
+}
+
+func (s *Store) cutover() error {
+	original := filepath.Join(s.root, originalDir)
+	if err := s.unlinked(original); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(original); errors.Is(err, os.ErrNotExist) {
+		if err = s.prepareOriginal(original); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+
+	// A crash after publishing the recovery directory but before moving
+	// the database leaves this same step to finish on the next startup.
+	staged := filepath.Join(original, databaseName)
+	if _, err := os.Lstat(staged); err != nil {
+		return fmt.Errorf("missing rolecall.sqlite beside an existing recovery copy. Restore the database before reopening: %w", err)
+	}
+	db, err := workspaceDB(original)
+	if err != nil {
+		return err
+	}
+	err = checkDatabase(db)
+	if err = errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	if err = verifyOriginal(s.root, original); err != nil {
+		return err
+	}
+	if err = s.publishImportedVersions(original); err != nil {
+		return err
+	}
+	if err = os.Rename(staged, filepath.Join(s.root, databaseName)); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+// Publish version files before the database that references them. Keep the
+// original import intact so a retry can verify a previously published copy.
+func (s *Store) publishImportedVersions(original string) error {
+	const versions = ".versions"
+	imported, err := selectedWorkspaceFiles(original, "", versions)
+	if err != nil || len(imported) == 0 {
+		return err
+	}
+	dest := filepath.Join(s.root, versions)
+	if _, err := os.Lstat(dest); err == nil {
+		current, err := selectedWorkspaceFiles(s.root, "", versions)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(imported, current) {
+			return errors.New("existing Document versions differ from the recovery copy")
+		}
+		return s.fs().SyncDir(s.root)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	stage, err := os.MkdirTemp(s.root, ".rolecall-versions-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	copied, err := selectedWorkspaceFiles(original, stage, versions)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(imported, copied) {
+		return errors.New("imported Document versions changed during publication")
+	}
+	if err := os.Rename(filepath.Join(stage, versions), dest); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+func (s *Store) prepareOriginal(original string) (err error) {
+	stage, err := os.MkdirTemp(s.root, ".rolecall-import-")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// Report the repairable source, not a temporary path that no longer exists.
+		if err != nil {
+			err = errors.New(strings.ReplaceAll(err.Error(), stage+string(filepath.Separator), s.root+string(filepath.Separator)))
+		}
+		_ = os.RemoveAll(stage)
+	}()
+	files, err := workspaceFiles(s.root, stage)
+	if err != nil {
+		return err
+	}
+	// A new Workspace has no legacy records. Losing its database must
+	// never look like an invitation to publish an empty replacement.
+	_, legacy := files[legacyWorkspaceFile]
+	for path := range files {
+		if filepath.Base(path) == metaFile || path == filepath.Join(profileDir, masterProfileName) {
+			legacy = true
+			break
+		}
+	}
+	if !legacy {
+		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
+	}
+	if err = importDatabase(stage); err != nil {
+		return err
+	}
+	if err = verifyOriginal(s.root, stage); err != nil {
+		return err
+	}
+	if err = os.Rename(stage, original); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+func verifyOriginal(root, original string) error {
+	src, err := workspaceFiles(root, "")
+	if err != nil {
+		return err
+	}
+	dst, err := workspaceFiles(original, "")
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(src, dst) {
+		return errors.New("Workspace files changed during migration")
+	}
+	return nil
+}
+
+// Copy the Workspace contract, including managed and submitted files. Never
+// follow links or copy unrelated directories alongside a Workspace.
+func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
+	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
+	return selectedWorkspaceFiles(root, dest, append(names, extra...)...)
+}
+
+func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
+	files := make(map[string][sha256.Size]byte)
+	for _, name := range names {
+		path := filepath.Join(root, name)
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(dest, rel)
+			if entry.IsDir() {
+				files[rel+string(filepath.Separator)] = [sha256.Size]byte{}
+				if dest != "" {
+					return os.Mkdir(target, privateDirMode)
+				}
+				return nil
+			}
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("%s: expected regular Workspace file", rel)
+			}
+			input, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = input.Close() }()
+			h := sha256.New()
+			if dest != "" {
+				info, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
+				if err != nil {
+					return err
+				}
+				_, err = io.Copy(io.MultiWriter(out, h), input)
+				if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
+					return err
+				}
+				if err = os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
+					return err
+				}
+			} else if _, err = io.Copy(h, input); err != nil {
+				return err
+			}
+			files[rel] = [sha256.Size]byte(h.Sum(nil))
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// WatchCommits observes commits from every writer, including other processes.
+// SQLite data_version is comparable only on the same connection. Reserve one
+// before the first HTTP request so there's no gap in which to miss a commit.
+func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refresh func()) error {
+	db := s.applications
+	if db == nil {
+		db = s.settingsDB
+	}
+	if db == nil {
+		return nil
+	}
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	version := func() (int64, error) {
+		var v int64
+		err := conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&v)
+		return v, err
+	}
+	last, err := version()
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	go func() {
+		defer func() { _ = conn.Close() }()
+		tick := time.NewTicker(interval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				if v, err := version(); err == nil && v != last {
+					last = v
+					refresh()
+				}
+			}
+		}
+	}()
+	return nil
+}

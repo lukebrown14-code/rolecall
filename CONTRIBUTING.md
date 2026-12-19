@@ -37,7 +37,7 @@ Because it uses no CGo, it also cross-compiles cleanly from any host (for exampl
 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nogui ./cmd/rolecall` or
 `CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui ./cmd/rolecall`).
 
-The `nogui` build supports every headless command (`mcp`, `export`, `doctor`, `--version`) and
+The `nogui` build supports every headless command (`mcp`, `export`, `doctor`, `restore`, `--version`) and
 browser mode (`rolecall --browser`). Launching `rolecall` with no subcommand prints a one-line message
 explaining that the build has no desktop window and how to use browser mode, then exits non-zero.
 
@@ -62,19 +62,19 @@ git config core.hooksPath .githooks
 ## Reproduce bugs with the example workspace
 
 ```sh
-go run ./cmd/rolecall --dir ./examples/workspace
+demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall --dir "$demo"
 ```
 
 For browser preview or browser-driven visual and design checks, pass the hidden `--browser` flag
 (and `--no-open` to print the loopback sign-in URL without launching a browser):
 
 ```sh
-go run ./cmd/rolecall --browser --no-open --dir ./examples/workspace
+demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall --browser --no-open --dir "$demo"
 ```
 
 `examples/workspace` is the showcase: one fictional Owner with a full Profile and Applications at
-every Status. It is a real Workspace, so the app writes to it: copy it somewhere else first if
-you will move or edit Applications. Report bugs as steps in this fictional workspace. If a bug needs your own data, describe its
+every Status. Run it from a temporary copy so migration and edits leave the checked-in files intact.
+Report bugs as steps in this fictional Workspace. If a bug needs your own data, describe its
 shape (for example, a Status with no Application documents) and never paste the data.
 
 ## Never commit personal data

@@ -26,6 +26,9 @@ func (s *Store) ReadDocument(folder, name string) ([]byte, error) {
 
 // WriteDocument replaces one file of an Application folder.
 func (s *Store) WriteDocument(folder, name string, data []byte) error {
+	if attachmentDocument(name) != "" {
+		return ErrNoSlot
+	}
 	return s.exclusively(func(s *Store) error {
 		if err := s.applicationRecord(folder); err != nil {
 			return err
@@ -34,6 +37,21 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		mode, err := preserveMode(path, privateFileMode)
 		if err != nil {
 			return err
+		}
+		if s.HasDocumentHistory() {
+			d, err := s.document(folder, name)
+			if err != nil {
+				return err
+			}
+			// A retry after recovery may already have published this edit.
+			if d.before != nil && slices.Equal(d.before, data) {
+				return nil
+			}
+			actor := "Owner"
+			if s.keepsPrevious {
+				actor = "Harness"
+			}
+			return d.publish(data, actor, "Edited", mode)
 		}
 		return s.replace(path, data, mode, nil)
 	})

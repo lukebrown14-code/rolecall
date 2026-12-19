@@ -98,6 +98,9 @@ func (s *Store) renameTrack(old, name string) (RenameResult, error) {
 	if err := ValidTrackName(name, slices.Delete(slices.Clone(tracks), i, i+1)); err != nil {
 		return res, err
 	}
+	if s.settingsDB != nil {
+		return s.renameStoredTrack(old, name)
+	}
 	roles, hasRoles, err := s.rolesWithTrack(old)
 	if err != nil {
 		return res, err
@@ -260,6 +263,22 @@ func ValidTrackName(name string, existing []string) error {
 
 // eachMeta calls fn for every readable meta.yml one level below jobs/, archive included.
 func (s *Store) eachMeta(fn func(dir string, b []byte) error) error {
+	if s.applications != nil {
+		folders, err := s.applicationFolders()
+		if err != nil {
+			return err
+		}
+		for _, folder := range folders {
+			data, err := s.editMetadata(folder)
+			if err != nil {
+				return err
+			}
+			if err = fn(folder, data); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	jobs := filepath.Join(s.root, "jobs")
 	groups, err := os.ReadDir(jobs)
 	if errors.Is(err, os.ErrNotExist) {
@@ -313,8 +332,8 @@ func rawTrack(b []byte) string {
 // rolesWithTrack reads jobs/roles.json (absent is fine, invalid is an error) and reports
 // whether any role is on the Track.
 func (s *Store) rolesWithTrack(track string) (raw []byte, found bool, err error) {
-	path := filepath.Join(s.root, "jobs", "roles.json")
-	raw, err = os.ReadFile(path)
+	var path string
+	raw, path, err = s.RoleCatalogue()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}

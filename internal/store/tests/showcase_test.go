@@ -11,14 +11,36 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+func TestShowcaseMigration(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func copyShowcaseWithMalformedApplication(t *testing.T, root string) {
+	t.Helper()
+	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(root, "jobs", "SWE", "hand-edited-example-2026-11-12"), os.DirFS("../../../examples/malformed-application")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestShowcaseWorkspace keeps examples/workspace, the README's and the demo GIF's
 // Workspace, what it promises: a complete Profile with a built CV, every Status, Ready
 // documents on everything that was sent, and exactly one malformed example.
 func TestShowcaseWorkspace(t *testing.T) {
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
-		t.Fatal(err)
-	}
+	copyShowcaseWithMalformedApplication(t, root)
 	s, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
@@ -83,9 +105,7 @@ func TestShowcasePythonReaderAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
-		t.Fatal(err)
-	}
+	copyShowcaseWithMalformedApplication(t, root)
 	cmd := exec.Command(python, "../../../plugin/scripts/meta.py", "--data", root)
 	cmd.Env = append(os.Environ(), "TZ=UTC")
 	out, err := cmd.Output()

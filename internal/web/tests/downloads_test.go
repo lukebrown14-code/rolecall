@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
@@ -902,5 +903,38 @@ func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
 	}
 	if res, _ := env.postStatus("/files/download-all/step", url.Values{"batch": {badTok}, "action": {"skip"}}); res.StatusCode != http.StatusNotFound {
 		t.Errorf("reusing token after invalid action status = %d, want 404", res.StatusCode)
+	}
+}
+
+func TestNativeSQLiteDownloads(t *testing.T) {
+	root := restartWorkspace(t)
+	ws := openProduction(t, root)
+	folder := filepath.Join(root, "jobs", restartID)
+	const draft = "# Experience\n\nBuilt tools.\n"
+	if err := ws.KeepingPrevious(nil).WriteDocument(folder, "resume.md", []byte(draft)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.UpdateOnboarding(store.OnboardingChange{Action: "import", Name: "original.txt", Original: []byte("Original source"), Text: "Draft"}, "Owner"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	env := startDownloads(t, root, "downloads = "+strconv.Quote(dir)+"\n", &fakeHost{})
+	const history = "/files/history?app=SWE%2Ffern&name=resume.md"
+	for _, tc := range []struct{ page, route, filename, prefix string }{
+		{history, "/files/version?", "resume.md", draft},
+		{history, "/files/word?", "Fern Systems Engineer Resume.docx", "PK"},
+		{"/profile?view=onboarding", "/profile/onboarding/source?", "original.txt", "Original source"},
+		{"/settings?group=Export", "/settings/export", "rolecall-export.zip", "PK"},
+	} {
+		t.Run(tc.filename, func(t *testing.T) {
+			action := address(t, env.get(tc.page, ""), "hx-post", tc.route)
+			_, saved := env.postStatus(action, nil)
+			says(t, saved, "Saved "+tc.filename)
+			if !strings.HasPrefix(restartFile(t, dir, tc.filename), tc.prefix) {
+				t.Fatalf("unexpected download content for %s", tc.filename)
+			}
+			_, clash := env.postStatus(action, nil)
+			says(t, clash, "already exists", "Skip", "Replace")
+		})
 	}
 }

@@ -27,10 +27,7 @@ func TestSkillsNameOnlyScriptsAndToolsThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workspace := filepath.Join(t.TempDir(), "ws")
-	if err := os.CopyFS(workspace, os.DirFS(filepath.Join("..", "..", "..", "fixtures", "workspace"))); err != nil {
-		t.Fatal(err)
-	}
+	workspace := legacyWorkspace(t)
 	cmd := exec.Command(buildRolecall(t), "mcp", "--dir", workspace)
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
 	ctx := context.Background()

@@ -15,7 +15,7 @@ var legacyFileNames = []string{"TRACKER.md", "SHORTLIST.md", "DISMISSED.md", "IN
 // Workspace-relative paths, jobs/ first.
 func (s *Store) LegacyFiles() []string {
 	var found []string
-	for _, dir := range []string{"jobs", ""} {
+	for _, dir := range []string{jobsSegment, ""} {
 		for _, name := range legacyFileNames {
 			rel := filepath.Join(dir, name)
 			if info, err := os.Stat(filepath.Join(s.root, rel)); err == nil && info.Mode().IsRegular() {

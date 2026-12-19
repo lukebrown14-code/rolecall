@@ -103,6 +103,10 @@ jobs:
             done
           done
       - run: go test ./...
+      - name: Smoke test the native reminder command
+        run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
+        env:
+          ROLECALL_SMOKE_REMINDER: "1"
       - name: Build and verify nogui (MCP-only) binary
         run: |
           out=$(mktemp -d)

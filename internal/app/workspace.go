@@ -11,7 +11,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// ErrAlreadyWorkspace reports that the target folder already holds a Workspace (workspace.json).
+// ErrAlreadyWorkspace reports that the target folder already holds a Workspace.
 var ErrAlreadyWorkspace = errors.New("target folder is already a Workspace")
 
 // CreateWorkspaceOptions tunes how CreateWorkspace handles an existing Workspace or config.
@@ -40,13 +40,17 @@ type CreateWorkspaceResult struct {
 	PreviousExists bool
 }
 
-// IsWorkspace reports whether root is a folder that holds a regular workspace.json file.
+// IsWorkspace reports whether root has a SQLite or legacy Workspace marker without opening it.
 func IsWorkspace(root string) bool {
 	if root == "" {
 		return false
 	}
-	info, err := os.Stat(filepath.Join(root, "workspace.json"))
-	return err == nil && info.Mode().IsRegular()
+	for _, marker := range []string{"rolecall.sqlite", "workspace.json"} {
+		if info, err := os.Lstat(filepath.Join(root, marker)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // CreateWorkspace creates a private starter Workspace (folders, starter files and a local

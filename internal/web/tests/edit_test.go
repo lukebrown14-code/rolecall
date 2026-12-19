@@ -128,7 +128,7 @@ func (m *mover) readForm(page string) *editing {
 // set types values into fields, as name, value pairs.
 func (e *editing) set(pairs ...string) *editing {
 	for i := 0; i+1 < len(pairs); i += 2 {
-		if !e.form.Has(pairs[i]) && pairs[i] != "resume_only" {
+		if !e.form.Has(pairs[i]) {
 			e.m.t.Fatalf("the form has no field %q", pairs[i])
 		}
 		e.form.Set(pairs[i], pairs[i+1])
@@ -181,8 +181,8 @@ func TestEditChangesOnlyTheEditedLines(t *testing.T) {
 			[]string{"title: Engineer   # as advertised", `title: "Staff Engineer"   # as advertised`}},
 		"closes and fit": {func(e *editing) *editing { return e.set("closes", "2027-01-05", "fit", "Good") },
 			[]string{"closes: 2026-12-01", `closes: "2027-01-05"`, "status_log:", "fit: \"Good\"\nstatus_log:"}},
-		"resume only": {func(e *editing) *editing { return e.set("resume_only", "true") },
-			[]string{"status_log:", "resume_only: \"true\"\nstatus_log:"}},
+		"cover letter": {func(e *editing) *editing { return e.set("cover_letter_requirement", "requested") },
+			[]string{"status_log:", "cover_letter_requirement: \"requested\"\nstatus_log:"}},
 		"next step what": {func(e *editing) *editing { return e.set("next_step_what", "Onsite") },
 			[]string{`what: "Phone screen"`, `what: "Onsite"`}},
 		"next step date": {func(e *editing) *editing { return e.set("next_step_at", "2026-12-09 14:00") },
@@ -305,7 +305,7 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 	put(t, path, disk)
 
 	out := e.save()
-	says(t, out, "meta.yml changed since you opened this", "Company", "Initech", "What", "Onsite",
+	says(t, out, "Application changed since you opened this", "Company", "Initech", "What", "Onsite",
 		"you changed this too", "Save anyway", "Reload")
 	m.wantMeta(disk)
 	asked := m.readForm(out)
@@ -318,7 +318,7 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 	later := replaced(t, disk, "my_key: keep this", "my_key: changed")
 	put(t, path, later)
 	out = m.post(anyway, asked.form)
-	says(t, out, "meta.yml changed since you opened this")
+	says(t, out, "Application changed since you opened this")
 	m.wantMeta(later)
 
 	anyway = strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base)
@@ -349,7 +349,7 @@ func TestEditLeavesAContactAddedMeanwhile(t *testing.T) {
 	disk := replaced(t, editMeta, kimLine, kimLine+"\n  - {name: Zed}")
 	put(t, filepath.Join(m.folder("acme"), "meta.yml"), disk)
 	out := e.save()
-	says(t, out, "meta.yml changed", "People", "Zed")
+	says(t, out, "Application changed", "People", "Zed")
 	m.post(strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base), m.readForm(out).form)
 	m.wantMeta(replaced(t, disk, "title: Engineer ", `title: "Staff Engineer" `))
 }
@@ -547,6 +547,6 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	says(t, <-saved, "meta.yml changed since you opened this", "Initech")
+	says(t, <-saved, "Application changed since you opened this", "Initech")
 	m.wantMeta(disk)
 }

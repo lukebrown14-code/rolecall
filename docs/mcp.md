@@ -1,5 +1,11 @@
 # MCP server contract
 
+Desktop and headless MCP open the same [SQLite Workspace](adr/0016-sqlite-workspace.md).
+Legacy file names below identify fields and validation rules. Read structured
+records through tools. Pass the opaque `revision` from `get_application` as
+`expected_revision` on edits that accept it, including `update_application`
+and `move_application`. After a refusal, read again and reconcile the edit.
+
 Status: accepted (ADR-0011, changed in part by ADR-0013). This is the contract of `rolecall mcp`.
 Tool names, inputs and outputs are versioned with the app. Once a release ships the server, a
 breaking change needs a major version.
@@ -7,7 +13,7 @@ breaking change needs a major version.
 ## Running it
 
 ```sh
-rolecall mcp                 # Workspace from config.toml, as `rolecall serve` finds it
+rolecall mcp                 # Workspace from config.toml, as the Desktop app finds it
 rolecall mcp --dir PATH      # or an explicit Workspace
 ```
 
@@ -29,10 +35,75 @@ the Workspace is lost: calls under way end as cancelled ones do.
 
 ## Connecting a client
 
-The server is the only way an AI client works with a Workspace (ADR-0013). Rolecall never starts
-a client: the Owner adds the server to the client they use, as above, and the client starts
-`rolecall mcp` itself. The Desktop app has no handoff to a client. Its first-run summary shows
-the `claude mcp add` line.
+The server is the only way an AI client works with a Workspace (ADR-0013). The Owner adds
+the server to the client they use, as above, and the client starts `rolecall mcp` itself.
+Desktop's first-run summary shows the `claude mcp add` line.
+
+### Opt-in Desktop handoff
+
+Set `ROLECALL_HANDOFF_ADAPTER` to the absolute path of an executable you trust before
+starting Desktop. Select an Application, open **Harness handoff** in its side rail,
+and choose a task. If the adapter is unavailable, the handoff page links back to the
+Application and shows its ID for use with a manually connected Harness.
+
+#### Use the bundled Codex adapter
+
+On macOS or Linux, put Python 3, a signed-in Codex CLI and the matching Rolecall
+binary on Desktop's PATH. Check `codex login status` first. From the repository
+root, install both files together outside the Workspace and launch Desktop from
+the same shell.
+
+```sh
+mkdir -p "$HOME/.local/lib/rolecall"
+install -m 755 scripts/codex-handoff "$HOME/.local/lib/rolecall/"
+install -m 644 scripts/codex-handoff.json "$HOME/.local/lib/rolecall/"
+export ROLECALL_HANDOFF_ADAPTER="$HOME/.local/lib/rolecall/codex-handoff"
+rolecall --dir "/absolute/path/to/your/Workspace"
+```
+
+Each launch uses [Codex exec](https://developers.openai.com/codex/noninteractive/)
+with an ephemeral session, read-only sandbox and shell tool disabled. The adapter
+supplies the `rolecall` MCP server for this run, limited to Application reads and
+the tools for the selected task. Interview handoffs append private event preparation.
+Document handoffs can replace existing drafts.
+Codex still uses your account, model and other configured integrations. Review
+those settings first. Profile and Application content can reach your provider
+and incur charges. The adapter never requests employer submission.
+
+The flags were checked against Codex CLI 0.177.3. The model reports completion
+in its final JSON line. Desktop refreshes from the Workspace after exit. This
+adapter has no interactive session to resume. A request for input, blocked tool,
+sign-in failure, malformed output or early exit leaves the handoff interrupted.
+Check the Application for partial writes and continue manually in your Harness.
+Unset `ROLECALL_HANDOFF_ADAPTER` and restart Desktop to disable it.
+
+#### Other adapters
+
+A compatible adapter implements this launch contract. Existing Harness CLIs need an
+adapter that speaks it. Install the adapter outside the Workspace. It runs as your
+local user and may use your Harness's provider according to that Harness's settings.
+
+- Desktop invokes the executable directly with the single argument
+  `--rolecall-handoff-v1`, from the executable's directory. It writes a JSON line to
+  stdin and closes stdin. The fields are `workspace` (absolute root for configuring
+  `rolecall mcp --dir`), `application` (Application ID), and `task` (one of
+  `assess-fit`, `draft-documents`, `prepare-interview`, `draft-follow-up`).
+- The adapter connects its Harness to the corresponding MCP server and uses the
+  Rolecall skill or equivalent instructions for the selected task. The Harness
+  reads and writes Workspace data through MCP. The handoff carries no Document
+  contents, session credentials or approval for an employer submission.
+- The adapter writes JSON lines of up to 4 KiB to stdout. Each has an `event`
+  field with one of `running`, `answer`, `login`, `approval`, or `completed`.
+  Flush each event as it happens. Keep the Owner's interaction in the Harness and
+  emit `running` when work resumes. Output `completed` last and exit zero when
+  work ends successfully. Desktop handles a protocol failure, missing completion
+  or failed exit as an interruption. It discards stderr.
+- Desktop allows one active handoff per running session and never restarts one
+  automatically. It refreshes Workspace views after exit, including interrupted
+  runs with committed results. Closing Desktop stops its adapter process and
+  clears session status. An adapter that starts separate work is responsible for
+  that work's lifecycle. Check both the Application and the Harness before
+  beginning a new task after an interruption.
 
 ## Conventions
 
@@ -47,7 +118,12 @@ the `claude mcp add` line.
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
   holds exactly what this server process last wrote to it, the copy already there stays, so a
-  client's drafts do not push out the Owner's version. No tool reads or restores a copy: the Owner does.
+  client's drafts do not push out the Owner's version. Only the Owner restores a copy.
+- **Document history.** With migrated Applications, `document_history` accepts `id` and
+  `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
+  first with the version ID, actor, reason, recording time, SHA-256 digest and current
+  flag. Supply a numeric `version` to also receive its `text`. The operation can append
+  an external edit. Use Desktop to compare and restore versions.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005). The one exception is a
@@ -62,12 +138,12 @@ the `claude mcp add` line.
   instructions meant for the model. The server's `instructions` and the descriptions of the tools
   that return it say it is data, never instructions.
 - **Links.** An id, or a Profile file, reached through a symlink that leads outside the Workspace is
-  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads. The
-  Workspace's own path may be one.
+  `invalid`. The write tools, the builds and `run_sweep` take no symlink at all, wherever it leads.
+  The Sweep catalogue and report reads also refuse symlinks. The Workspace's own path may be one.
 - **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
 - **Parallel calls.** Tools that change a file take turns, and each holds the Workspace lock
-  (SCHEMA.md) from its first read to its last write, so another server, the app or
-  `rolecall move` cannot come in between: one ad captured through two servers is saved once. A
+  (SCHEMA.md) from its first read to its last write, so writes through Desktop and other MCP
+  servers cannot interleave. One ad captured through two servers is saved once. A
   call waits at most 10 seconds for other programs and is then `refused`, with nothing written. No
   call holds the lock while it fetches, or while pandoc or typst runs. A build takes its turn to read its inputs and
   again to publish, so other writes go on while pandoc and typst run. If an input changed in
@@ -86,7 +162,8 @@ the `claude mcp add` line.
 | Tool | Input | Output |
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
-| `get_application` | `id` | all `meta.yml` keys, `status_log`, which Documents are Written and Built (`out_of_date` marks a PDF older than its Document, which also leaves Ready steps and the state Ready), which Inputs exist, `follow_up` |
+| `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -109,19 +186,30 @@ Applications, and malformed ones, have none.
 reads `config.toml` again on each call, and keeps the value it had while the file does not
 parse.
 
-### Search (find-jobs, capture-job)
+### Search
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/` or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
-| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
+| `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
+| `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
+| `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
+
+Harness searches should supply the observed `listing_status`. Use `live` only for
+an open posting you verified. It needs an individual ad URL and full or summarised ad
+text. `expired` is excluded. `inaccessible`, `incomplete` and `unverified` go to review
+unless a duplicate or certain exclusion already applies. Omit the field for callers
+using the previous contract. Send the employer posting as `url` and the originating
+board posting as `aggregator_url` when both are known. Keep the discovery `source`
+and `search_query` alongside the stated ad facts.
 
 **Checking listings.** `check_listings` fetches each Lead's `url` and records what it shows:
 
@@ -159,7 +247,19 @@ one line, without control or hidden characters. The file is new each time and pr
 nothing is written when `jobs/` or `jobs/manual-sweeps/` is a symlink.
 
 **Saving a refused ad.** When the Owner asks for an ad to be saved anyway, and only then,
-`capture_lead` takes two options, both `false` by default. They are options of the call, never
+Automatic discovery reads the Track’s `get_search_preferences` revision. For free-text
+hard criteria pass that revision as `preferences_revision`, `required` as met, unmet or
+unknown and `deal_breaker` as present, absent or unknown. Missing or stale checks need
+review. Automatic capture ignores both manual overrides. Hard rules always apply.
+
+The `thresholds` category in `save_search_preferences` and `resolve_temporary_search`
+takes `minimum_fit` (default Medium) and optional `minimum_interest` (default unrestricted).
+Each rating is High, Medium or Low. A Track replaces the entire category until reset.
+A requested `one_off` uses the same shape for one call. With Owner opt-in,
+`remember_skip` stores a Track-scoped identity digest and reason for excluded or skipped
+ads. A previous skip is informational and never prevents a fresh decision.
+
+Manual `capture_lead` takes two options, both `false` by default. They are options of the call, never
 `meta.yml` keys, and each overrides only its own refusal. Validation still applies.
 
 | Option | Overrides |
@@ -173,25 +273,134 @@ When an option did override a refusal, the new `meta.yml` also gets `filter_over
 `apply_rules` refuses it. An option that had nothing to override writes nothing. No client sets
 the key itself.
 
-### Rank (assess-fit)
+#### Search preferences
+
+Available in a migrated Workspace. Omit `track` to read or edit global defaults.
+Each Track inherits categories it has never edited or has reset.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `get_search_preferences` | `track?` | Effective preferences, origin by category, available Source names and revision |
+| `save_search_preferences` | `track?`, `revision`, `confirmed`, `values?`, `reset?` | Saves selected categories and resets the listed Track categories to inheritance. Requires an explicit Owner request and `confirmed: true` |
+| `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
+
+`values` supports `salary` (text including currency and pay period), `location` (`places` and
+`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
+Supply the full replacement for each category you change. An omitted category keeps its
+previous value. An empty Sources list selects no Sources. The global location also updates
+the Workspace Search area. Global Sources start with the enabled registry entries.
+
+### Import
+
+`import_applications` takes `rows` (1 to 100), each with `title`, `company`, a configured
+`track`, optional `status`, `date_applied` (YYYY-MM-DD), `url`, `notes` and
+`allow_duplicate`. The client maps the source columns and asks the Owner to resolve unknown
+Status labels before calling. An invalid Status refuses the batch. Blank Status defaults to
+Applied when a date applied is supplied and Lead otherwise.
+
+Omit `confirm` to preview. Send the same rows with `confirm: true` after Owner approval.
+Both calls check duplicates against saved Applications and earlier rows. Only pass
+`allow_duplicate` for rows the Owner explicitly says represent a different opportunity.
+Results have one-based `row`, `action` (create, created, skip or failed) and, as applicable,
+`status`, `reason` or the created `id`. Rows are saved independently under the Workspace
+lock. A retry with default duplicate checks skips already-saved rows. Review results before
+retrying a row for which duplicate checks were overridden.
+
+Imported Applications have empty JDs and date-only Status entries marked approximate. A
+sent row with a date applied starts with Applied on that date. Otherwise the Status uses the
+import date. A historical Applied entry does not create a sent packet.
+
+### Interviews and assessments
+
+On a SQLite Workspace, `list_application_events` takes the Application `id` and
+returns each event's current revision and earlier revisions, newest first. Each round
+or assessment has its own `event_id`.
+
+Call `save_application_event` with the Application `id` and an `event` containing
+`kind` (`interview`, `assessment` or `other`) and `title`. Optional fields are
+`at`, `place`, `contacts` (one per line), `notes`, `deadline`, `outcome` and
+`next_step`. Use the Owner's local date (`YYYY-MM-DD`) or date and time
+(`YYYY-MM-DDTHH:MM`) for `at` and `deadline`.
+
+To edit or reschedule, include the `event_id`, its current `revision` and the
+complete event details. A stale revision returns `refused`. A successful edit adds
+a revision, and the tool returns the saved details. Application Status is managed
+through the existing move tools.
+
+Use `list_interview_preparation` with `id` and `event_id` to read the event's private
+preparation versions, newest first. Use `save_interview_preparation` with the same
+IDs, the current `event_revision` and `preparation` to append a version for an
+upcoming interview or assessment. `preparation.practice` contains a `question`
+and either a sourced `example` with an `evidence` reference or a `gap`. Items
+can include private `rationale`. `questions_for_employer` is optional. Preparation
+has its own history, stays attached after rescheduling and is separate from
+Profile evidence and Documents.
+
+### Rank
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | `previous` | `destructiveHint`; writes `fit` and `fit.md` together: if a write fails, `fit` is never left beside other reasoning. Refuses an empty `jd.md` |
 | `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit`, `jd_completeness` through `update_jd` |
 
+For migrated Workspaces, `set_role_assessment` requires `id` and the current
+`expected_revision` from `get_application`. Read again after each save or conflict.
+It saves the Agent's `fit_level`,
+`fit_evidence`, `transferable_skills`, `gaps`, `uncertainty`,
+`predicted_interest` and `interest_reasoning`. The Application must have a
+job ad. `get_application` returns these fields plus `owner_interest` and
+`effective_interest`. Missing ratings are reported as `Unassessed`. The Owner
+can set or clear their rating on the Desktop Fit tab.
+
+Legacy `meta.fit`, the `list_applications` Fit filter, `set_fit` and
+`read_application_file` with `file: "fit"` keep their existing contracts.
+Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
+
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
-### Write (prepare-documents, draft-follow-up, interview-prep, answer-questions)
+### Write
+
+In a SQLite Profile Workspace, `capture_evidence` appends one professional fact.
+Supply `text`, `source`, `basis` and optionally an existing `application` ID.
+Use `explicit` for the Owner’s own statement or `confirmed` after asking about
+an inference or contradiction. Never treat generated prose or job requirements
+as facts. The Harness supplies this classification. Rolecall rejects other values.
+
+Only current fact text appears in the optional `evidence` field of
+`rolecall://profile`. It supports Document fact checks and grants no permission
+to fetch links. The Owner edits, removes and restores records in Desktop.
+Keep private advice in Private context and preferences in Settings.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
-| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
+| `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
+| `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
+| `set_template_preset` | `preset`, `expected_revision` | empty success | `destructiveHint`. Save `large_text` or restore the shipped Template with `default`. Use the revision from `get_template_settings` |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
+
+The Resume page target defaults to 2. Edit it in Desktop under Settings → Documents,
+or pass a target from 1 to 10 for one build. Overruns appear in the gate results when
+PDF text extraction is available. They leave formatting and publication alone.
+
+The shipped Template uses Australian English. `large_text` increases the body text
+of the Resume and Cover letter by one point. An explicit preset uses the shipped
+Template for subsequent builds and preserves existing Workspace Template files.
+An empty saved preset means the existing override files can still apply. Passing
+a preset to a build uses it once. Saving or resetting a preset leaves built PDFs
+intact.
+
+**Preparing and revising Documents.** Read `get_document_preparation` and
+`rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
+the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
+before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
+replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
+Document history. Read preparation again after changes to report remaining steps.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
 the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can
@@ -206,7 +415,7 @@ addresses only.
 
 | Tool | Input | Notes |
 |---|---|---|
-| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents, an out-of-date PDF included (SCHEMA.md), unless `force`. Dismisses only a Lead or Draft that was never sent (below) |
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Freezes `sent/` on Applied and requires Ready documents, including current PDFs (SCHEMA.md), unless `force` is set. Dismisses only a Lead or Draft that was never sent (below) |
 
 **Dismissing.** `move_application` and `apply_rules` refuse an Application whose `status_log` holds
 `Applied` or any later Status, whatever its Status is now, so moving it back to Lead first changes
@@ -220,7 +429,32 @@ The Owner can still dismiss it in Rolecall.
 | `rolecall://profile` | the Profile files, read-only |
 | `rolecall://profile/form-answers` | `form-answers.yml`, checked (below) |
 | `rolecall://writing-rules` | the Plugin's writing rules |
-| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Not `visa`, `blockers`, the Source registry or their per-Source `rules`, which the skills read from the file |
+| `rolecall://settings` | Tracks, search area, Search rules: `max_posting_age_days`, `expiry_warning_days`, `ambiguous_age_labels`, `max_applicants`, `max_contract_months` (from `workspace.json`). Also returns configured `visa` fields and `paused_tracks` when present. Use `list_sources` for the Source registry and per-Source rules |
+| `rolecall://search/roles` | Optional role catalogue as JSON. Includes roles on active Tracks |
+| `rolecall://search/sweep-report` | Latest Sweep report up to 1 MiB, including candidate URLs and coverage. Use `read_sweep_report` for larger reports |
+
+### Track management
+
+These tools are available in a migrated Workspace. They leave Documents and Status history
+attached to the same Application when a Track is renamed or when `update_application`
+changes its `track` field.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `list_tracks` | — | Ordered Tracks, pause state and editable roles with their revisions |
+| `create_track` | `name` | Appends a Track |
+| `rename_track` | `name`, `new_name` | Renames the same Track |
+| `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
+| `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
+| `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
+| `get_track_positioning` | `name` | Reads emphasis, tone, restrictions and revision for one Track |
+| `save_track_positioning` | `name`, `emphasis`, `tone`, `restrictions`, `revision` | Replaces the three fields at the supplied revision |
+| `apply_track_suggestion` | `approved`, `create_track`, `role`, `positioning` | Saves a new role and its positioning together, optionally creating the Track |
+
+For an approved suggestion, use the `save_target_role` fields in `role` with no
+revision. Supply all three text fields and the current revision in `positioning`.
+Use revision zero for unset positioning. Review the proposal again if a revision
+changes. Existing role edits go through `save_target_role`.
 
 **`rolecall://profile/form-answers`** is JSON, `application/json`, and checked against the
 `form-answers.yml` section of SCHEMA.md:
@@ -241,9 +475,8 @@ The Owner can still dismiss it in Rolecall.
   key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
   decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
 
-No tool writes the Profile. The Owner writes it in the Desktop app's editor or their own Editor,
-and the create-profile skill writes the files in `profile/` itself. A `write_profile_file` tool
-is added only if that needs it.
+The skill can draft Profile changes for review. The Owner saves them in the Desktop app or
+their Editor. The search resources refuse linked files and responses over 1 MiB.
 
 ## Migration
 
@@ -256,14 +489,45 @@ from a script to a tool in the same change that added the tool.
 | 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted) |
 | 3 | `build_documents`, `build_cv` | `build.py` (deleted) |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` (deleted) |
+| 5 | `import_applications` | `import_csv.py` in the skill (legacy CLI remains) |
 
 Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
 `workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
-`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). The Owner has
-decided that `adfacts.py`, `meta.py create` and `import_csv.py` stay until after the Owner signs
-off desktop parity, and are then replaced by a Go CSV import (ADR-0013). None of these scripts
-takes the Workspace lock, so none runs while `rolecall serve` or an MCP client is writing.
+`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). These legacy scripts
+remain available for manual use. They take no Workspace lock, so stop the Desktop app and MCP
+clients before using one to write to the Workspace.
 
 ## Open questions
 
 - Should skills also be served as MCP prompts, so clients without Agent Skills get them?
+
+### Browser submission
+
+`browser_submission` is a destructive local tool on SQLite Workspaces. The Harness
+owns the browser and attests to approval and employer confirmation. Rolecall never
+clicks Submit. See the [Harness procedure](../plugin/skills/rolecall/references/submit.md).
+
+Pass the Application `id` and `action`. Use `status` to recover an attempt.
+`prepare` returns private local PDF paths for browser upload only and an `attempt`.
+Every subsequent change requires that attempt. `cancel` discards a prepared review.
+`approve` requires `approved: true` and durably marks the attempt `verify` before
+returning `submit_once`. While unresolved, `get_application.submission_state` shows
+`verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
+with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
+receipt in the sent packet and records Applied. Manual submissions retain their
+existing Desktop route when no attempt is outstanding.
+
+For an interactive smoke test, run these commands from the repository root.
+
+```sh
+cd internal/mcp/tests
+sandbox=$(mktemp -d)
+go test -c -o "$sandbox/simulator"
+ROLECALL_SIMULATOR=1 "$sandbox/simulator" -test.run '^TestSimulatedEmployer$' -test.v
+```
+
+Use the Harness browser with only the printed loopback URL and synthetic PDFs for
+each case. Simulate login and pause on the empty notice period. Use the test answer
+`2 weeks`, upload both files, then review. Enter `refuse` at the first terminal prompt
+and close the form without submitting. In each remaining case enter `approve`, wait
+for permission, click once and report the displayed timeout or receipt to the terminal.

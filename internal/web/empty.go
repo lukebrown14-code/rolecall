@@ -23,7 +23,7 @@ type emptyAction struct {
 // emptyList says why a list shows nothing and what to do about it. The first case is the
 // welcome state: a Workspace with no Applications at all.
 func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.Index, apps []store.Application, q core.Query, found listing) *emptyState {
-	filtered := state.text != "" || state.track != ""
+	filtered := state.fields != (core.PipelineFields{}) || state.text != "" || state.track != ""
 	switch {
 	case len(apps) == 0:
 		return &emptyState{
@@ -48,6 +48,10 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 	case filtered:
 		// The design's no-match state, with Clear filters.
 		cleared := state
+		cleared.fields = core.PipelineFields{}
+		if spec == pipelineList {
+			cleared.view = ""
+		}
 		cleared.track, cleared.text, cleared.app, cleared.auto = "", "", "", false
 		e.Actions = append(e.Actions, link{Label: "Clear filters", Href: a.address(spec.screen, cleared)})
 	case spec == todayList:

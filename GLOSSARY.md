@@ -8,7 +8,7 @@ Rolecall: a local, single-Owner job tracker with a Desktop app over one core, an
 The individual job seeker whose Profile and Applications live in a Workspace. An Owner can pursue multiple career tracks using one Profile.
 
 **Workspace**:
-The Owner's private folder holding their Profile, settings and Applications. Never part of Rolecall's code.
+The Owner's private folder holding rolecall.sqlite for structured records and portable files for Documents, attachments and exports. Never part of Rolecall's code.
 _Avoid_: data dir, project
 
 **Settings**:
@@ -20,13 +20,13 @@ The program the Owner chooses to open an Application's files. Any program that t
 _Avoid_: text editor, IDE
 
 **Track**:
-A kind of role the Owner is pursuing (e.g. SWE, Platform). Every Application belongs to one, and a Sweep searches each one.
+A group of related target roles the Owner is pursuing (e.g. SWE, Platform). Each Application has one editable primary Track. Active Tracks feed discovery. Paused Tracks keep their roles and Applications available in the Workspace.
 _Avoid_: category, stream, career path
 
 ### Front end
 
 **Desktop app**:
-Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX over a loopback server on 127.0.0.1 and opens in a native window (AppKit + WKWebView on macOS, GTK4 + WebKitGTK on Linux), with browser mode kept as a fallback behind `--browser`. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and no Harness controls (ADR-0010, ADR-0012, ADR-0013, ADR-0014).
+Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX over a loopback server on 127.0.0.1 and opens in a native window (AppKit + WKWebView on macOS, GTK4 + WebKitGTK on Linux), with browser mode kept as a fallback behind `--browser`. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under Settings), no Build button and an opt-in Harness handoff (ADR-0010, ADR-0012, ADR-0013, ADR-0014, ADR-0017).
 _Avoid_: dashboard, web app (for this)
 
 ### Screens
@@ -43,7 +43,7 @@ The screen of Leads, with views for Dismissed and Filtered Applications.
 The screen of Drafts, with a Deadlines view.
 
 **Pipeline**:
-The screen of sent Applications: views All, Applied, Interviewing, Offer, Closed and Follow-up due. The screen is Pipeline so that Applied names only the Status: "Pipeline › Applied" is the Applied view.
+One table across Tracks. Active Applications appear by default. Include inactive adds Closed, Dismissed and Filtered records. The stages are Lead, Shortlisted, Preparing, Ready, Applied, Interview, Offer, Accepted and Closed. Preparing and Interview display the recorded Draft and Interviewing statuses. Ready reflects current Documents on an unsent Application and never replaces a sent Status.
 _Avoid_: Applied (for the screen)
 
 **Search all**:
@@ -85,11 +85,11 @@ A board vendor with a public API or scrapeable structure the Sweep knows how to 
 _Avoid_: board type, provider
 
 **Source**:
-One place the Owner looks for roles, as an entry in the Source registry (workspace.json `sources`): an api Source the Sweep fetches (a Platform and its target boards, e.g. greenhouse with cultureamp), or a browser or manual Source (LinkedIn, Jora) the Harness searches by hand. Each has an access status (works, 403, login wall, cloudflare) and may carry its own Search rules.
+One place the Owner looks for roles, as an entry in the Source registry: an api Source the Sweep fetches (a Platform and its target boards, e.g. greenhouse with cultureamp), or a browser or manual Source (LinkedIn, Jora) the Harness searches by hand. Each has an access status (works, 403, login wall, cloudflare) and may carry its own Search rules.
 _Avoid_: board (alone), feed
 
 **Search rule**:
-A setting in workspace.json `search_rules` that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
+A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
 _Avoid_: filter (for the setting), preference
 
 **Sweep**:
@@ -107,7 +107,7 @@ A role saved with its own job folder, from the moment it is added, whatever its 
 _Avoid_: job, draft (as a noun for the whole thing)
 
 **Status**:
-The single value saying where an Application is: Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn, Dismissed. The Owner's to set; the only automatic change is Lead → Draft when documents are built.
+The single value saying where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed. The Owner sets it. Building Documents advances a Lead or Shortlisted Application to Draft. The latest entry in the append-only SQLite history determines Status (ADR-0016).
 _Avoid_: stage, lane, section (for these)
 
 **Lead**:
@@ -134,7 +134,7 @@ The agency that posted an ad for a client. The client is the Application's compa
 _Avoid_: agency (as a field), employer (for the recruiter)
 
 **Person**:
-Someone the Owner writes to about one Application, such as a recruiter, the hiring manager or a referrer: a name, their role, and an email or link (`contacts` in `meta.yml`). The Desktop app lists them as People, and its Edit form edits every Person. Never the Owner's Contact.
+Someone the Owner writes to about one Application, such as a recruiter, the hiring manager or a referrer: a name, their role, and an email or link. The Desktop app lists them as People, and its Edit form edits every Person. Never the Owner's Contact.
 _Avoid_: contact (for these)
 
 **Likely duplicate**:
@@ -150,7 +150,7 @@ The Stats panel that counts the gaps recorded across every Fit write-up, to show
 _Avoid_: analytics
 
 **Follow-up due**:
-A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up (kept as `followed_up` in `meta.yml`), and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
+A sent Application (Applied or Interviewing) that has gone the follow-up period (`follow_up_days`, due on the day it ends) without a Status change or a recorded follow-up; a move undone within 15 minutes is no change. It is a reminder, not a Status. It clears when the Status changes or when the Owner records that they followed up, and comes back once the follow-up period passes again. A next step booked for today or later holds it until that day has passed.
 _Avoid_: stale, reminder
 
 **Next step**:
@@ -164,8 +164,12 @@ A sent Application that reached Interviewing or Offer. A rejection without an in
 _Avoid_: reply, callback
 
 **Fit**:
-The verdict on how well an Application matches the Profile: Strong, Good, Marginal or Poor. Empty means not yet assessed; the reasoning lives beside it, not in it.
+How well an Application matches the Profile, rated High, Medium or Low using evidence, transferable skills, gaps and uncertainty. An Application without an assessment is Unassessed. Legacy verdicts map Strong to High, Good to Medium, and Marginal and Poor to Low. The original verdict and reasoning are retained.
+
 _Avoid_: score, match
+
+**Interest**:
+How much the Owner wants a role, rated independently of Fit. Interest is High, Medium, Low or Unassessed. An Owner rating takes precedence over the prediction. Clearing the Owner rating returns to the saved prediction.
 
 **Resume**:
 The resume tailored for one Application, written from the Profile. It is one of the Application's two Documents, beside the Cover letter.
@@ -195,11 +199,11 @@ _Avoid_: done
 A Document's second step: its PDF is in `out/`, drawn as "✓ PDF" beside the Document's name ("✓ Resume ○ PDF"). A PDF older than its Document is out of date ("⚠ PDF") and is not Built until built again (SCHEMA.md). Every needed Document Built is Ready.
 
 **Attached file**:
-A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. It is never a Document itself, so it makes nothing Written, Built or Ready. Attach, replace and remove change only the copy.
+A file the Owner picks in the Desktop app to send as an Application's Resume or Cover letter, or as their general CV: a copy kept in the Workspace, at most one for each. A current PDF in a Document slot counts toward Ready. Attach, replace and remove change only the copy.
 _Avoid_: upload (for the kept file), attachment (in code and docs)
 
 **Coverage**:
-How many of the Documents an Application needs have a file to send, "1 of 2": an Attached file or, if there is none, the built PDF. The Desktop app's meter. It is not Ready, which only built PDFs make.
+How many of the Documents an Application needs have a file to send, "1 of 2": an Attached file or, if there is none, the built PDF. The Desktop app's meter. Coverage includes non-PDF files.
 _Avoid_: ready, readiness (for this)
 
 **Template**:
@@ -211,16 +215,16 @@ The step that turns an Application's documents into PDFs, run by `build_document
 _Avoid_: compile, render
 
 **Ready**:
-The Documents can be sent: the Resume is Built, and the Cover letter too unless the Application is deliberately Resume only (ADR-0004). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
+The Resume has a current built or attached PDF. The Cover letter also needs one unless its requirement is omitted (ADR-0004 and proposed ADR-0017). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
 _Avoid_: Stage (retired: Prepared, Assessed, Written, Ready as one pipeline)
 
 **Resume only**:
-An Application sent without a cover letter, by choice. It is Ready with the resume PDF alone. The choice is stored on the Application; it is never inferred from an empty letter.
+An Application sent without a cover letter, by choice. It is Ready with the resume PDF alone. The stored Cover letter requirement is omitted.
 
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools, not the Workspace's files. Two things still go by files: the Profile, which the create-profile skill writes itself, and the CSV import, a Plugin script. Unlike ACP-style BYOA, Rolecall never talks to the agent over a protocol of its own; MCP is the contract (ADR 0011).
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor. MCP is the Workspace contract (ADR 0011). The optional Handoff passes task and status metadata.
 _Avoid_: built-in AI, AI integration
 
 **Harness**:
@@ -231,8 +235,10 @@ _Avoid_: provider (for the harness), AI connection
 `rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is the only way an AI client calls Rolecall (ADR 0013), replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/mcp.md` (ADR 0011).
 _Avoid_: API, plugin host (for this)
 
-_Avoid_: AI action, job (for this), task
+**Handoff**:
+The Owner sends a supported task and the selected Application's ID from Desktop to a compatible Harness. The Harness does the work through MCP and handles decisions in its own interface. Desktop shows when the Harness needs the Owner's attention and links to the Application.
+_Avoid_: AI action, job (for this)
 
 **Plugin**:
-The skills and templates Rolecall ships for the Harness. Its skills call the MCP server's tools instead of reading and writing the Workspace's files directly, so the Harness meets Rolecall through MCP. Most of its Python scripts are now MCP tools; the ones that remain are listed in `docs/mcp.md` (ADR 0011, ADR 0013).
+The Rolecall skill and Templates. The skill routes the Owner’s request to focused guides and uses typed MCP to work with the Workspace.
 _Avoid_: extension, integration

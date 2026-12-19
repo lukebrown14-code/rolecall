@@ -7,7 +7,7 @@
     {
       "name": "rolecall",
       "source": "./",
-      "description": "Skills and scripts that let a coding harness work a rolecall Workspace."
+      "description": "Rolecall skill and Templates that let a coding harness work a rolecall Workspace."
     }
   ]
 }

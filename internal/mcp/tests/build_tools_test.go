@@ -202,3 +202,104 @@ func TestBuildToolAnnotations(t *testing.T) {
 		t.Errorf("destructiveHint = %v", destructive)
 	}
 }
+
+func TestBuildResumePageTargetOverride(t *testing.T) {
+	session, root, tools := buildSession(t)
+	tools.PDFText("Alex Quinn\nalex.quinn@example.test\nKEY SKILLS\nPython, Docker, SQL, Git, REST, CI/CD, Testing, Linux\f\f\f")
+	writeFile(t, filepath.Join(root, "workspace.json"), `{"resumePageTarget":3}`)
+	for _, run := range []struct {
+		tool string
+		args map[string]any
+		warn bool
+	}{
+		{"build_documents", map[string]any{"id": "SWE/acme"}, false},
+		{"build_documents", map[string]any{"id": "SWE/acme", "resume_page_target": 2}, true},
+		{"build_cv", map[string]any{"name": "general", "resume_page_target": 2}, true},
+		{"build_documents", map[string]any{"id": "SWE/acme"}, false},
+	} {
+		result := decode[built](t, callTool(t, session, run.tool, run.args))
+		if len(result.PDFs) != 1 || slices.Contains(result.GateResults, "OVERFLOW: 3 pages, Resume target is 2.") != run.warn {
+			t.Fatalf("%s %v: %+v", run.tool, run.args, result)
+		}
+	}
+}
+
+func TestTemplatePresetResetAndFailedEdit(t *testing.T) {
+	session, root, _ := buildSession(t)
+	buildCV := func(args map[string]any) string {
+		t.Helper()
+		args["name"] = "general"
+		got := decode[built](t, callTool(t, session, "build_cv", args))
+		pdf, err := os.ReadFile(filepath.Join(root, got.PDFs[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pdf)
+	}
+	const sizeDefault = "size: 10pt, fill: ink, lang: \"en\", region: \"au\""
+	const sizeLarge = "size: 11pt, fill: ink, lang: \"en\", region: \"au\""
+	before := buildCV(map[string]any{})
+	if !strings.Contains(before, sizeDefault) {
+		t.Fatal("default build lacks the Australian English text declaration")
+	}
+	legacyPath := filepath.Join(root, "templates", "resume.typ")
+	shipped, err := os.ReadFile(filepath.Join(pluginDir(t), "templates", "resume.typ"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := string(shipped) + "\n// Existing Workspace override\n"
+	writeFile(t, legacyPath, legacy)
+	legacyPDF := buildCV(map[string]any{})
+	if !strings.Contains(legacyPDF, "Existing Workspace override") {
+		t.Fatal("existing override did not apply before an explicit preset")
+	}
+	revision := func() string {
+		t.Helper()
+		type state struct {
+			Revision string `json:"revision"`
+		}
+		return decode[state](t, callTool(t, session, "get_template_settings", map[string]any{})).Revision
+	}
+	save := func(preset string) *sdk.CallToolResult {
+		return callTool(t, session, "set_template_preset", map[string]any{"preset": preset, "expected_revision": revision()})
+	}
+	if result := save("large_text"); result.IsError {
+		t.Fatal(errorText(t, result))
+	}
+	unchanged := func(want string) {
+		t.Helper()
+		pdf, err := os.ReadFile(filepath.Join(root, "cv/out/general/Alex Quinn Resume.pdf"))
+		if err != nil || string(pdf) != want {
+			t.Fatalf("previous build changed: %v", err)
+		}
+	}
+	unchanged(legacyPDF)
+	large := buildCV(map[string]any{})
+	if !strings.Contains(large, sizeLarge) {
+		t.Fatal("saved preset did not apply")
+	}
+	if result := save("arbitrary_typst_code"); !result.IsError {
+		t.Fatal("accepted an unsupported preset")
+	}
+	unchanged(large)
+	if got := buildCV(map[string]any{}); got != large {
+		t.Fatal("failed edit changed the saved preset")
+	}
+	if got := buildCV(map[string]any{"template_preset": "default"}); got != before {
+		t.Fatal("one-off default did not apply")
+	}
+	if got := buildCV(map[string]any{}); got != large {
+		t.Fatal("one-off preset changed the saved preset")
+	}
+	if result := save("default"); result.IsError {
+		t.Fatal(errorText(t, result))
+	}
+	unchanged(large)
+	if got := buildCV(map[string]any{}); got != before {
+		t.Fatal("reset did not restore the shipped default")
+	}
+	preserved, err := os.ReadFile(legacyPath)
+	if err != nil || string(preserved) != legacy {
+		t.Fatalf("reset changed the existing Workspace Template: %v", err)
+	}
+}

@@ -109,15 +109,22 @@ func viewOf(s *store.Store) (workspaceView, error) {
 		return view, err
 	}
 	view.settings = settings
-	if view.tracks = settings.Tracks; len(view.tracks) == 0 {
-		view.tracks = builtInTracks()
-	}
-	data, path, err := s.RoleCatalogue()
-	if err != nil || data == nil {
+	catalogue, err := s.ReadSweepCatalogue()
+	if err != nil {
 		return view, err
 	}
-	if view.roles, err = parseCatalogue(data, view.tracks); err != nil {
-		return view, &store.RulesError{Path: path, Reason: err.Error()}
+	allTracks := settings.Tracks
+	if catalogue.Tracks != nil {
+		allTracks = catalogue.Tracks
+	}
+	if len(allTracks) == 0 {
+		allTracks = builtInTracks()
+	}
+	view.tracks = slices.DeleteFunc(slices.Clone(allTracks), func(name string) bool { return catalogue.Paused[name] })
+	if catalogue.Data != nil {
+		if view.roles, err = parseCatalogue(catalogue.Data, allTracks); err != nil {
+			return view, &store.RulesError{Path: catalogue.Path, Reason: err.Error()}
+		}
 	}
 	return view, nil
 }
@@ -134,7 +141,7 @@ func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Tracks = view.tracks
+	out.Tracks = append([]string{}, view.tracks...)
 	if req.Track != "" {
 		if !slices.Contains(view.tracks, req.Track) {
 			return out, &InputError{"track is not one of: " + strings.Join(view.tracks, ", ")}
@@ -159,7 +166,15 @@ func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 		out.Warnings = append(out.Warnings, noSearchArea)
 	}
 
-	jobs, health := fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
+	var jobs []Candidate
+	var health []SourceHealth
+	var manual []ManualSource
+	if len(out.Tracks) != 0 {
+		jobs, health = fetchAll(ctx, sourcePlan(view.settings, view.roles), out.Tracks, view.roles, req)
+		manual = manualSources(view.settings, view.roles, s.ManualSweeps())
+	} else {
+		out.Warnings = append(out.Warnings, "All Tracks are paused")
+	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -170,7 +185,7 @@ func Run(ctx context.Context, s *store.Store, req Request) (Result, error) {
 
 	report := renderReport(reportData{
 		request: req, result: out, rules: view.settings.Rules, coverage: coverage,
-		manual:       manualSources(view.settings, view.roles, s.ManualSweeps()),
+		manual:       manual,
 		catalogued:   view.roles != nil,
 		noSearchArea: len(view.settings.Places) == 0,
 		today:        now.Format(time.DateOnly),
@@ -450,6 +465,10 @@ func ListSources(s *store.Store) (Listing, error) {
 		return out, err
 	}
 	out.Warnings = view.settings.Warnings
+	if len(view.tracks) == 0 {
+		out.Warnings = append(out.Warnings, "All Tracks are paused")
+		return out, nil
+	}
 	var entries []ListedSource
 	if view.settings.SourcesSet {
 		for _, src := range view.settings.Sources {

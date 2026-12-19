@@ -34,9 +34,10 @@ func listenDesktop(dir string) (*web.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
 	// follow a change in Settings at once; the value read here is only the first one.
-	return web.Listen(workspace,
+	return listenWorkspace(workspace,
 		web.WithFollowUpDays(cfg.FollowUpDays),
 		web.WithMachine(web.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
 			return config.Load(home, workspace.Root())
@@ -58,7 +59,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 	switch {
 	case errors.As(err, &fe):
 		if dir != "" {
-			ws, valErr := web.ValidateWorkspaceFolder(cfg.Workspace)
+			ws, valErr := web.OpenWorkspaceFolder(cfg.Workspace)
 			if valErr == nil {
 				return ws, cfg, nil, nil
 			}
@@ -97,7 +98,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 		} else {
 			cfg.Workspace = res.Root
 		}
-		ws, openErr := store.Open(res.Root)
+		ws, openErr := store.OpenWorkspace(res.Root)
 		if openErr != nil {
 			return nil, cfg, &web.Recovery{
 				Kind:   web.RecoveryMissingWorkspace,
@@ -117,7 +118,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 		}, nil
 	}
 
-	ws, valErr := web.ValidateWorkspaceFolder(cfg.Workspace)
+	ws, valErr := web.OpenWorkspaceFolder(cfg.Workspace)
 	if valErr != nil {
 		return nil, cfg, &web.Recovery{
 			Kind:   web.RecoveryMissingWorkspace,
@@ -164,7 +165,16 @@ func startDesktopServer(home, dir string, options ...web.Option) (*web.Server, e
 		rec.Retry = retry
 		return web.ListenRecovery(*rec, allOpts...)
 	}
-	return web.Listen(ws, allOpts...)
+	return listenWorkspace(ws, allOpts...)
+}
+
+// A successful Listen transfers ownership of the Store to the server.
+func listenWorkspace(ws *store.Store, options ...web.Option) (*web.Server, error) {
+	server, err := web.Listen(ws, options...)
+	if err != nil {
+		_ = ws.Close()
+	}
+	return server, err
 }
 
 // desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
@@ -192,6 +202,7 @@ func desktopCommand(dir string) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	go runReminders(runCtx, server)
 	serveErr := make(chan error, 1)
 	go func() {
 		serveErr <- server.Serve(runCtx)
@@ -219,7 +230,9 @@ func browserCommand(dir string, noOpen bool, stdout, stderr io.Writer) error {
 	}
 	ctx, stop := untilStopped()
 	defer stop()
+	go runReminders(ctx, server)
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
+		server.Close()
 		return err
 	}
 	if !noOpen {

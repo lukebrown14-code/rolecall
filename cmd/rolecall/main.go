@@ -29,6 +29,9 @@ func main() {
 			return
 		}
 		switch os.Args[1] {
+		case "restore":
+			exitOn(restoreCommand(os.Args[2:]))
+			return
 		case "export":
 			exitOn(exportCommand(os.Args[2:], os.Stdout, os.Stderr, time.Now))
 			return
@@ -112,6 +115,8 @@ func usage() {
 	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the Desktop app
        rolecall mcp [--dir PATH]
                                  run the MCP server over stdio for an AI client
+       rolecall restore BACKUP NEW-DIR
+                                 restore a full backup without switching Workspaces
        rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]
                                  every Application as CSV or JSON, or next steps and
                                  close dates as an .ics; stdout unless --out names a file
@@ -126,15 +131,12 @@ Flags:
 `)
 }
 
-// openWorkspace opens the Workspace --dir or config.toml names, with the same messages as
-// the app.
-func openWorkspace(home, dir string) (*store.Store, error) {
-	s, _, err := openWorkspaceConfig(home, dir)
-	return s, err
+// Desktop and MCP migrate legacy Workspaces before writing. Export only inspects them.
+func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
+	return loadWorkspace(home, dir, store.OpenWorkspace)
 }
 
-// openWorkspaceConfig is openWorkspace, also returning the settings it read.
-func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
+func loadWorkspace(home, dir string, open func(string) (*store.Store, error)) (*store.Store, config.Config, error) {
 	c, err := config.Load(home, dir)
 	var configErr *config.FileError
 	switch {
@@ -147,8 +149,9 @@ func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) 
 	case err != nil:
 		return nil, c, err
 	}
-	s, err := store.Open(c.Workspace)
-	if errors.Is(err, os.ErrNotExist) {
+	s, err := open(c.Workspace)
+	var path *os.PathError
+	if errors.As(err, &path) && path.Path == filepath.Clean(c.Workspace) && errors.Is(err, os.ErrNotExist) {
 		source := "workspace in " + config.Path(home)
 		if dir != "" {
 			source = "--dir PATH"
@@ -214,6 +217,7 @@ func runDoctor(dir string, fix bool) error {
 		workspaceErr = fmt.Errorf("open Workspace: %w", err)
 		c.Workspace = ""
 	} else {
+		defer func() { _ = s.Close() }()
 		if fix {
 			fixed, err := doctor.Fix(c.Workspace)
 			if err != nil {
@@ -342,4 +346,25 @@ func printRepeatedStatusWarnings(apps []store.Application, workspace string) {
 			fmt.Printf("WARNING: %s lists {status: %s, at: %s} more than once; delete the earlier copy (the app reads the last)\n", filepath.ToSlash(rel), e.Status, e.At)
 		}
 	}
+}
+
+// Restore works even when the configured Workspace cannot be opened.
+func restoreCommand(args []string) error {
+	const requiredArgs = 2
+	if len(args) != requiredArgs {
+		return errors.New("usage: rolecall restore BACKUP NEW-DIR")
+	}
+	source, err := filepath.Abs(args[0])
+	if err != nil {
+		return err
+	}
+	dest, err := filepath.Abs(args[1])
+	if err != nil {
+		return err
+	}
+	if err = store.RestoreBackup(source, dest); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(os.Stdout, "Restored Workspace to %s. Open it with rolecall --dir %q.\n", dest, dest)
+	return nil
 }

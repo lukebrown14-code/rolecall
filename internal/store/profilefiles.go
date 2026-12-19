@@ -26,7 +26,7 @@ func (s *Store) ProfileFileText(name string) (string, error) {
 // other Profile files in profileFileNames order. Read-only.
 func (s *Store) ProfileFiles() ([]ProfileFile, error) {
 	var files []ProfileFile
-	for _, name := range append([]string{"master-profile.md"}, profileFileNames...) {
+	for _, name := range append([]string{masterProfileName}, profileFileNames...) {
 		text, err := s.ProfileFileText(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue

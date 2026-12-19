@@ -97,15 +97,21 @@ func (e *NotReadyError) Error() string { return "Documents are not Ready (" + e.
 // notReady is the refusal for a.
 func notReady(a store.Application) error {
 	var missing []string
-	if !a.ResumeBuilt {
+	if !a.ResumeBuilt && !a.ResumeAttachedPDF {
 		missing = append(missing, resumePDF)
 	}
-	if !a.CoverLetterBuilt && !a.ResumeOnly {
+	if !a.CoverLetterBuilt && !a.CoverLetterAttachedPDF && !a.ResumeOnly {
 		missing = append(missing, coverLetterPDF)
 	}
 	var why []string
 	if len(missing) > 0 {
 		why = append(why, strings.Join(missing, " and ")+" not built")
+	}
+	if a.ResumeAttachmentOutOfDate && !a.ResumePDFReady() {
+		why = append(why, "attached Resume PDF out of date")
+	}
+	if a.CoverLetterAttachmentOutOfDate && !a.CoverLetterPDFReady() && !a.ResumeOnly {
+		why = append(why, "attached Cover Letter PDF out of date")
 	}
 	if old := OutOfDate(a); old != "" {
 		why = append(why, old)
@@ -124,10 +130,10 @@ const (
 // Applied is refused without Force: sent/ would keep new text beside a PDF of the old.
 func OutOfDate(a store.Application) string {
 	var old []string
-	if a.ResumeOutOfDate {
+	if a.ResumeOutOfDate && !a.ResumePDFReady() {
 		old = append(old, resumePDF)
 	}
-	if a.CoverLetterOutOfDate && !a.ResumeOnly {
+	if a.CoverLetterOutOfDate && !a.CoverLetterPDFReady() && !a.ResumeOnly {
 		old = append(old, coverLetterPDF)
 	}
 	if len(old) == 0 {
@@ -157,6 +163,8 @@ type moveOrder struct {
 // groups apart. A Dismissed one leads with the Status it goes back to.
 func MoveTargets(a store.Application) (targets []string, likely int) {
 	order := map[string]moveOrder{
+		store.StatusShortlisted:  {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
+		store.StatusAccepted:     {[]string{store.StatusOffer, store.StatusWithdrawn}, nil},
 		store.StatusLead:         {[]string{store.StatusDraft, store.StatusApplied}, []string{store.StatusDismissed}},
 		store.StatusDraft:        {[]string{store.StatusApplied}, []string{store.StatusLead, store.StatusDismissed}},
 		store.StatusApplied:      {[]string{store.StatusInterviewing, store.StatusRejected, store.StatusWithdrawn}, []string{store.StatusOffer}},
@@ -244,6 +252,9 @@ func (s *Session) move(a store.Application, status string, o MoveOptions) (r sto
 func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o MoveOptions) (store.MoveResult, undoEntry, error) {
 	now, err := s.current(a)
 	if err != nil {
+		return store.MoveResult{}, undoEntry{}, err
+	}
+	if err := outcomeRefusal(now, status); err != nil {
 		return store.MoveResult{}, undoEntry{}, err
 	}
 	if !o.Force && NeedsForce(now, status) {

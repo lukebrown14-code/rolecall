@@ -19,15 +19,40 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
 	tools = append(tools, readTools(s, followUpDays)...)
+	if s.HasDocumentHistory() {
+		tools = append(tools, documentHistory(s))
+		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
+	}
 	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
+	tools = append(tools, applicationEventTools(s, w)...)
+	tools = append(tools, interviewPreparationTools(s, w)...)
+	if s.SupportsAssessments() {
+		tools = append(tools, writeTool(w, "set_role_assessment",
+			"Save evidence-based Fit and independently predicted Interest for a role with a saved job ad. Owner Interest and legacy Fit are preserved.",
+			Destructive, (*writer).setAssessment))
+	}
+	if s.HasProfileHistory() {
+		tools = append(tools, writeTool(w, "profile_onboarding", "Read status to resume the Profile interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
+		tools = append(tools, conversationTools(w)...)
+	}
+	tools = append(tools, importTool(w))
 	// CVs (docs/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
 	// Listings (docs/mcp.md → Search): check_listings.
 	tools = append(tools, listingTools(w)...)
+	if s.ManagesTrackDiscovery() {
+		tools = append(tools, trackTools(w)...)
+		tools = append(tools, getDocumentPreparation(s))
+		tools = append(tools, searchPreferenceTools(s, w)...)
+		if s.SupportsAssessments() {
+			tools = append(tools, NewTool("lookup_discovery", "Check saved roles and remembered Track skips before assessing an ad. Assess only new candidates unless the Owner requests another look."+savedTextIsData, ReadOnly, w.lookupDiscovery))
+			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
+		}
+	}
 	return tools
 }
 

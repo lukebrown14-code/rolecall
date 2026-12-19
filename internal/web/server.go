@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -41,12 +42,11 @@ type Server struct {
 	handler  http.Handler
 	cfg      config
 
-	mu        sync.RWMutex
-	active    http.Handler
-	hub       *hub
-	watcher   *watch.Watcher
-	workspace *store.Store
-	closed    bool
+	mu      sync.RWMutex
+	active  http.Handler
+	app     *app
+	watcher *watch.Watcher
+	closed  bool
 
 	close sync.Once
 }
@@ -110,7 +110,7 @@ func newServer(options ...Option) (*Server, error) {
 }
 
 // Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
-// refresh, and serves it. Serve starts answering.
+// refresh, and serves it. On success the Server owns the Store. Serve starts answering.
 func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 	s, err := newServer(options...)
 	if err != nil {
@@ -139,7 +139,7 @@ func ListenRecovery(rec Recovery, options ...Option) (*Server, error) {
 
 // SwitchWorkspace binds workspace as the active Workspace for this running Server,
 // replacing any previous Workspace (or recovery view) and closing the previous watcher
-// and live-refresh hub without changing the port, path, token or session cookie.
+// and live-refresh hub. On success the Server owns the Store and keeps the port, path, token and session cookie.
 func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	if workspace == nil {
 		return errors.New("Workspace is required")
@@ -148,7 +148,12 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
 	// Rescan still reloads them. One watcher feeds every page through the hub.
 	watcher, _ := watch.Start(jobs, s.cfg.watchWindow)
-	h := newHub(watcher, jobs)
+	h := newHub(watcher, workspace)
+	if err := workspace.WatchCommits(h.done, s.cfg.watchWindow, func() { h.broadcast(fullRefresh) }); err != nil {
+		h.stop()
+		watcher.Close()
+		return fmt.Errorf("watch Workspace commits: %w", err)
+	}
 
 	setup := s.cfg.setup
 	setup.Workspace = workspace.Root()
@@ -188,6 +193,7 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 		host:         s.cfg.host,
 		server:       s,
 	}
+	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
 	a.session = core.NewSession(workspace, s.cfg.now)
 	a.reveals = newRevealRegistry()
@@ -197,23 +203,25 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
+		a.handoffs.cancel()
 		h.stop()
 		watcher.Close()
 		return errors.New("server is closed")
 	}
-	prevHub := s.hub
+	prev := s.app
 	prevWatcher := s.watcher
 	s.active = nextHandler
-	s.hub = h
+	s.app = a
 	s.watcher = watcher
-	s.workspace = workspace
 	s.mu.Unlock()
 
-	if prevHub != nil {
-		prevHub.stop()
-	}
-	if prevWatcher != nil {
+	if prev != nil {
+		prev.handoffs.cancel()
+		prev.hub.stop()
 		prevWatcher.Close()
+		if prev.workspace != workspace {
+			_ = prev.workspace.Close()
+		}
 	}
 	return nil
 }
@@ -222,10 +230,10 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 func (s *Server) WorkspaceRoot() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.workspace == nil {
+	if s.app == nil {
 		return ""
 	}
-	return s.workspace.Root()
+	return s.app.workspace.Root()
 }
 
 func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
@@ -247,16 +255,14 @@ func (s *Server) Close() {
 		s.gate.dropLinks()
 		s.mu.Lock()
 		s.closed = true
-		h := s.hub
-		w := s.watcher
-		s.hub = nil
-		s.watcher = nil
+		a, watcher := s.app, s.watcher
+		s.app, s.watcher, s.active = nil, nil, nil
 		s.mu.Unlock()
-		if h != nil {
-			h.stop()
-		}
-		if w != nil {
-			w.Close()
+		if a != nil {
+			a.handoffs.cancel()
+			a.hub.stop()
+			watcher.Close()
+			_ = a.workspace.Close()
 		}
 	})
 }

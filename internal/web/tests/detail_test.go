@@ -420,7 +420,7 @@ close_reason: salary
 	if !strings.Contains(past, `class="struck"`) || !strings.Contains(past, "was 1 Oct · 10:30 · Phone screen") {
 		t.Errorf("a past next step is not shown struck through: %s", past)
 	}
-	closed := between(t, pane(t, s.get("/pipeline?app=SWE%2Fclosed", "")), `<dl class="record-facts">`, `</dl>`)
+	closed := between(t, pane(t, s.get("/pipeline?view=closed&app=SWE%2Fclosed", "")), `<dl class="record-facts">`, `</dl>`)
 	if !strings.Contains(closed, `class="struck"`) || !strings.Contains(closed, "1 Dec · closed") {
 		t.Errorf("a closed record does not keep its next step with · closed: %s", closed)
 	}

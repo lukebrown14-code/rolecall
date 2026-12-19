@@ -16,11 +16,11 @@
 
   // Live refresh re-reads the location bar's address, so it must name the Application on
   // screen, or a change could swap another in under the Owner.
-  function showAddress() {
+  function showAddress(hash) {
     var pane = document.querySelector("#record-body [data-url]");
     var url = pane && pane.getAttribute("data-url");
     if (url && url !== window.location.pathname + window.location.search) {
-      window.history.replaceState(window.history.state, "", url);
+      window.history.replaceState(window.history.state, "", url + (hash || ""));
     }
   }
 
@@ -43,7 +43,7 @@
   });
 
   document.addEventListener("click", function (event) {
-    var row = event.target.closest(".queue-row");
+    var row = event.target.closest('.queue-row[id^="row-"]');
     if (row && byId("chosen")) {
       // The form carries the chosen Application at once, before the record arrives.
       byId("chosen").value = row.id.slice("row-".length);
@@ -59,12 +59,16 @@
       event.preventDefault();
       byId("q").value = "";
       byId("track").value = "";
+      if (byId("pipeline-fit")) {
+        byId("view").value = "";
+        form.querySelectorAll('[id^="pipeline-"]').forEach(function (field) { field.value = ""; });
+      }
       window.htmx.trigger(form, "submit");
       byId("q").focus();
     }
   });
 
-  showAddress();
+  showAddress(window.location.hash);
   var current = document.querySelector('.queue-row[aria-current="true"]');
   if (current) {
     current.scrollIntoView({ block: "nearest" });
