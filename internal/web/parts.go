@@ -65,6 +65,7 @@ type tabStrip struct {
 
 // queueRow is one Application in a queue. Meter, when set, takes Tag's place.
 type queueRow struct {
+	Move                                                        string
 	Track, Fit, Interest, Salary, Arrangement, Deadline, Source string
 	App, Href                                                   string
 	Company, Title                                              string
