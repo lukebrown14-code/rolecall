@@ -83,18 +83,19 @@ func TestDescriptionsCarryTheirWarnings(t *testing.T) {
 	}
 }
 
-// oneBoard is a Workspace that fetches one lever board, answered by fetch.
-func oneBoard(t *testing.T, fetch func(*http.Request) (*http.Response, error)) (root string, s *store.Store) {
+// oneBoard is a Workspace that fetches one lever board, and the option that has fetch
+// answer it.
+func oneBoard(t *testing.T, fetch func(*http.Request) (*http.Response, error)) (root string, s *store.Store, web mcp.Option) {
 	t.Helper()
 	root = t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"),
 		`{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["exampleco"]}]}`)
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return roundTripper(fetch) }))
+	web = mcp.WithFetcher(sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return roundTripper(fetch) }})
 	s, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return root, s
+	return root, s, web
 }
 
 func answer(r *http.Request, body string) *http.Response {
@@ -121,7 +122,7 @@ func TestRunSweepRefusesALinkedReportBeforeItFetches(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, s := oneBoard(t, func(r *http.Request) (*http.Response, error) {
+			root, s, web := oneBoard(t, func(r *http.Request) (*http.Response, error) {
 				t.Errorf("fetched %s before refusing", r.URL)
 				return nil, errors.New("not served")
 			})
@@ -129,7 +130,7 @@ func TestRunSweepRefusesALinkedReportBeforeItFetches(t *testing.T) {
 			put(t, filepath.Join(outside, "theirs.md"), "theirs")
 			lay(t, root, outside)
 			before := tree(t, outside)
-			got := refuses(t, connect(t, mcp.SweepTools(s, "")), root, "run_sweep", nil, mcp.Refused)
+			got := refuses(t, connect(t, mcp.SweepTools(s, "", web)), root, "run_sweep", nil, mcp.Refused)
 			if !strings.HasPrefix(got.Message, "jobs") || strings.Contains(got.Message, root) || !strings.Contains(got.Message, "symlink") {
 				t.Errorf("message = %q, want the path and the reason", got.Message)
 			}
@@ -143,11 +144,11 @@ func TestRunSweepRefusesALinkedReportBeforeItFetches(t *testing.T) {
 func TestRunSweepRefusesAReportLinkedWhileItFetched(t *testing.T) {
 	var root string
 	outside := t.TempDir()
-	root, s := oneBoard(t, func(r *http.Request) (*http.Response, error) {
+	root, s, web := oneBoard(t, func(r *http.Request) (*http.Response, error) {
 		link(t, outside, filepath.Join(root, "jobs"))
 		return answer(r, `[]`), nil
 	})
-	if got := failureOf(t, callTool(t, connect(t, mcp.SweepTools(s, "")), "run_sweep", nil)); got.Code != mcp.Refused {
+	if got := failureOf(t, callTool(t, connect(t, mcp.SweepTools(s, "", web)), "run_sweep", nil)); got.Code != mcp.Refused {
 		t.Errorf("run_sweep = %+v, want refused", got)
 	}
 	if left := tree(t, outside); len(left) != 1 {
@@ -161,8 +162,8 @@ func TestABoardsErrorTextIsEscapedInTheReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, s := oneBoard(t, func(r *http.Request) (*http.Response, error) { return answer(r, string(body)), nil })
-	out := runSweep(t, connect(t, mcp.SweepTools(s, "")), nil)
+	root, s, web := oneBoard(t, func(r *http.Request) (*http.Response, error) { return answer(r, string(body)), nil })
+	out := runSweep(t, connect(t, mcp.SweepTools(s, "", web)), nil)
 	if len(out.Sources) != 1 || out.Sources[0].OK {
 		t.Fatalf("sources = %+v, want one that failed", out.Sources)
 	}
@@ -241,12 +242,12 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 
 func TestSweepsRunOneAtATime(t *testing.T) {
 	fetching, release := make(chan struct{}, 8), make(chan struct{})
-	_, s := oneBoard(t, func(r *http.Request) (*http.Response, error) {
+	_, s, web := oneBoard(t, func(r *http.Request) (*http.Response, error) {
 		fetching <- struct{}{}
 		<-release
 		return answer(r, `[]`), nil
 	})
-	session, arrived, _ := watched(t, mcp.SweepTools(s, ""))
+	session, arrived, _ := watched(t, mcp.SweepTools(s, "", web))
 	unstick := func() {
 		select {
 		case <-release:

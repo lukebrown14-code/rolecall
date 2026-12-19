@@ -46,10 +46,9 @@ func htmlPage(body string) webPage {
 	return webPage{status: http.StatusOK, ctype: "text/html; charset=utf-8", body: body}
 }
 
-// serveWeb answers fetches from pages; any other address is a 404.
-func serveWeb(t *testing.T, pages map[string]webPage) {
-	t.Helper()
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+// serveWeb has fetches answered from pages; any other address is a 404.
+func serveWeb(pages map[string]webPage) mcp.Option {
+	return served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			got, ok := pages[r.URL.String()]
 			if !ok {
@@ -61,7 +60,11 @@ func serveWeb(t *testing.T, pages map[string]webPage) {
 			}, nil
 		})
 	})
-	t.Cleanup(restore)
+}
+
+// served has every fetch go through wrap.
+func served(wrap func(guarded *http.Transport) http.RoundTripper) mcp.Option {
+	return mcp.WithFetcher(sweep.Fetcher{Wrap: wrap})
 }
 
 // fetchSession serves the sweep tools on a copy of the fixture Workspace.
@@ -96,14 +99,14 @@ func TestFetchAdIsOpenWorldAndNotReadOnly(t *testing.T) {
 }
 
 func TestFetchAdReturnsTheAdAndWritesNothing(t *testing.T) {
-	serveWeb(t, map[string]webPage{
+	web := serveWeb(map[string]webPage{
 		"https://jobs.example.test/1": htmlPage(`<script type="application/ld+json">{"@type":"JobPosting",
 			"title":"Harbour Planner","hiringOrganization":{"name":"Example Ferries"},
 			"validThrough":"2030-01-02T00:00:00Z","datePosted":"2029-12-01","employmentType":"FULL_TIME",
 			"baseSalary":{"currency":"AUD","value":{"minValue":90000,"maxValue":100000,"unitText":"YEAR"}},
 			"description":"<p>` + longAd + `Australian citizens only.</p>"}</script>`),
 	})
-	session, root := fetchSession(t)
+	session, root := fetchSession(t, web)
 	before := tree(t, root)
 	out := decode[fetchedAd](t, callTool(t, session, "fetch_ad", map[string]any{"url": "https://jobs.example.test/1"}))
 	want := map[string]string{"title": "Harbour Planner", "company": "Example Ferries", "closes": "2030-01-02",
@@ -126,18 +129,19 @@ func TestFetchAdReturnsTheAdAndWritesNothing(t *testing.T) {
 func TestFetchAdFollowsAListingAndSaysWhenItCannot(t *testing.T) {
 	const listing = "https://www.adzuna.com.au/details/1"
 	link := `<a href="https://boards.greenhouse.io/exampleco/jobs/1?token=abc">Apply on company site</a>`
-	serveWeb(t, map[string]webPage{
+	web := serveWeb(map[string]webPage{
 		listing: htmlPage(`<p>` + longAd + `</p>` + link),
 		"https://boards.greenhouse.io/exampleco/jobs/1?token=abc": htmlPage("<p>The employer's own ad. " + longAd + "</p>"),
 	})
-	session, _ := fetchSession(t)
+	session, _ := fetchSession(t, web)
 	out := decode[fetchedAd](t, callTool(t, session, "fetch_ad", map[string]any{"url": listing}))
 	if out.AggregatorURL != listing || !strings.HasPrefix(out.URL, "https://boards.greenhouse.io/") ||
 		!strings.Contains(out.Text, "The employer's own ad.") || out.JDCompleteness != "" {
 		t.Errorf("out = %+v", out)
 	}
 
-	serveWeb(t, map[string]webPage{listing: htmlPage(`<p>` + longAd + `</p>` + link)})
+	// The same listing, where the employer's posting cannot be read.
+	session, _ = fetchSession(t, serveWeb(map[string]webPage{listing: htmlPage(`<p>` + longAd + `</p>` + link)}))
 	out = decode[fetchedAd](t, callTool(t, session, "fetch_ad", map[string]any{"url": listing}))
 	if out.URL != listing || out.AggregatorURL != "" || out.JDCompleteness != "summary" || len(out.Warnings) != 1 ||
 		!strings.Contains(out.Warnings[0], "https://boards.greenhouse.io/exampleco/jobs/1?token=abc") {
@@ -151,7 +155,7 @@ func TestFetchAdFollowsAListingAndSaysWhenItCannot(t *testing.T) {
 func TestFetchAdKeepsTheListingWhenItRedirectsToTheEmployer(t *testing.T) {
 	const listing = "https://www.adzuna.com.au/details/1"
 	const employer = "https://jobs.example.test/ad/1"
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			switch r.URL.String() {
 			case listing:
@@ -163,8 +167,8 @@ func TestFetchAdKeepsTheListingWhenItRedirectsToTheEmployer(t *testing.T) {
 			}
 			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		})
-	}))
-	session, _ := fetchSession(t)
+	})
+	session, _ := fetchSession(t, web)
 
 	out := decode[fetchedAd](t, callTool(t, session, "fetch_ad", map[string]any{"url": listing}))
 
@@ -175,11 +179,11 @@ func TestFetchAdKeepsTheListingWhenItRedirectsToTheEmployer(t *testing.T) {
 }
 
 func TestFetchAdWarnsAboutShortUnclearAndVeryLongText(t *testing.T) {
-	serveWeb(t, map[string]webPage{
+	web := serveWeb(map[string]webPage{
 		"https://example.test/short": htmlPage("<p>Closing date: soon. " + strings.Repeat("Sail. ", 80) + "</p>"),
 		"https://example.test/long":  htmlPage("<p>" + strings.Repeat("Sail. ", 30_000) + "</p>"),
 	})
-	session, _ := fetchSession(t)
+	session, _ := fetchSession(t, web)
 	out := decode[fetchedAd](t, callTool(t, session, "fetch_ad", map[string]any{"url": "https://example.test/short"}))
 	if out.JDCompleteness != "blurb" || out.Facts["closes"] != "" || len(out.Warnings) != 1 ||
 		!strings.Contains(out.Warnings[0], "closes_unclear") {
@@ -192,13 +196,13 @@ func TestFetchAdWarnsAboutShortUnclearAndVeryLongText(t *testing.T) {
 }
 
 func TestFetchAdFailures(t *testing.T) {
-	serveWeb(t, map[string]webPage{
+	web := serveWeb(map[string]webPage{
 		"https://example.test/blocked?token=hidden": {status: http.StatusForbidden, body: secret},
 		"https://example.test/broken":               {status: http.StatusInternalServerError, body: secret},
 		"https://example.test/file":                 {status: http.StatusOK, ctype: "application/pdf", body: secret},
 		"https://example.test/thin":                 htmlPage("<p>" + secret + "</p>"),
 	})
-	session, root := fetchSession(t)
+	session, root := fetchSession(t, web)
 	for _, tc := range []struct {
 		url  string
 		code mcp.Code
@@ -238,7 +242,7 @@ func TestFetchAdRefusesThisMachine(t *testing.T) {
 
 func TestFetchAdStopsWhenTheCallIsCancelled(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})
-	restore := sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			close(started)
 			<-r.Context().Done()
@@ -246,8 +250,7 @@ func TestFetchAdStopsWhenTheCallIsCancelled(t *testing.T) {
 			return nil, r.Context().Err()
 		})
 	})
-	t.Cleanup(restore)
-	session, _ := fetchSession(t)
+	session, _ := fetchSession(t, web)
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() {
 		<-started
@@ -269,15 +272,14 @@ func TestFetchAdStopsWhenTheCallIsCancelled(t *testing.T) {
 // message does not repeat it.
 func TestFetchAdRefusesAnOverlongAddress(t *testing.T) {
 	reached := map[string]bool{}
-	serveWeb(t, nil)
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
 			reached[r.URL.String()] = true
 			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}},
 				Body: io.NopCloser(strings.NewReader("<p>" + longAd + "</p>")), Request: r}, nil
 		})
-	}))
-	session, root := fetchSession(t)
+	})
+	session, root := fetchSession(t, web)
 	const base = "https://jobs.example.test/" // 26 characters
 	longest := base + strings.Repeat("p", 2000-len(base)-len("?q=")-1021) + "?q=" + strings.Repeat("v", 1021)
 	for _, link := range []string{
@@ -306,10 +308,10 @@ func TestFetchAdRefusesAnOverlongAddress(t *testing.T) {
 // Each fetch_ad call leaves one record: the host the model chose, when, and how it ended.
 // Never the path, the query string or the page, which may hold what it was meant to carry.
 func TestFetchAdLeavesARecordOfEachCall(t *testing.T) {
-	serveWeb(t, map[string]webPage{"https://jobs.example.test/1?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
+	web := serveWeb(map[string]webPage{"https://jobs.example.test/1?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
 	var mu sync.Mutex
 	var records []mcp.FetchRecord
-	session, root := fetchSession(t, mcp.WithFetchRecord(func(r mcp.FetchRecord) {
+	session, root := fetchSession(t, web, mcp.WithFetchRecord(func(r mcp.FetchRecord) {
 		mu.Lock()
 		defer mu.Unlock()
 		records = append(records, r)

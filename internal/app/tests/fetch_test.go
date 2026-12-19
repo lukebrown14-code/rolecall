@@ -36,10 +36,9 @@ func emptyStore(t *testing.T, workspaceJSON string) *store.Store {
 	return s
 }
 
-// recorded answers every fetch of the test with one reply.
-func recorded(t *testing.T, status int, ctype, body string, failure error) {
-	t.Helper()
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+// recorded answers every fetch of the Fetcher it returns with one reply.
+func recorded(status int, ctype, body string, failure error) sweep.Fetcher {
+	return sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper {
 		return replies(func(r *http.Request) (*http.Response, error) {
 			if failure != nil {
 				return nil, failure
@@ -47,7 +46,7 @@ func recorded(t *testing.T, status int, ctype, body string, failure error) {
 			return &http.Response{StatusCode: status, Request: r, Header: http.Header{"Content-Type": {ctype}},
 				Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
-	}))
+	}}
 }
 
 // password stands for the one in a link, which no message may show.
@@ -75,8 +74,8 @@ func TestFetchAdShowsAMessageForEachFailure(t *testing.T) {
 		{name: "a password", link: "https://someone:" + password + "@example.test/a", want: "holds a user name or password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			recorded(t, tc.status, tc.ctype, tc.body, tc.failure)
-			got := app.FetchAd(t.Context(), emptyStore(t, ""), tc.link)
+			web := recorded(tc.status, tc.ctype, tc.body, tc.failure)
+			got := app.FetchAd(t.Context(), web, emptyStore(t, ""), tc.link)
 			if !strings.Contains(got.Failed, tc.want) || got.URL != tc.link || got.JD != "" {
 				t.Fatalf("got %+v, want Failed containing %q", got, tc.want)
 			}
@@ -93,7 +92,7 @@ func TestFetchAdRefusesALocalServer(t *testing.T) {
 		t.Error("the local server was reached")
 	}))
 	defer server.Close()
-	got := app.FetchAd(t.Context(), emptyStore(t, ""), server.URL)
+	got := app.FetchAd(t.Context(), sweep.Fetcher{}, emptyStore(t, ""), server.URL)
 	if !strings.Contains(got.Failed, "on this machine or a local network") {
 		t.Fatalf("got %+v", got)
 	}
@@ -101,8 +100,8 @@ func TestFetchAdRefusesALocalServer(t *testing.T) {
 
 func TestFetchAdFillsTheForm(t *testing.T) {
 	ad := strings.Repeat("Plan the fictional sailings. ", 20) + "Closing date: 2030-01-02. Australian citizens only."
-	recorded(t, 200, "text/html", `<title>Harbour Planner at Example Ferries</title><p>`+ad+`</p>`, nil)
-	got := app.FetchAd(t.Context(), emptyStore(t, ""), "https://example.test/a")
+	web := recorded(200, "text/html", `<title>Harbour Planner at Example Ferries</title><p>`+ad+`</p>`, nil)
+	got := app.FetchAd(t.Context(), web, emptyStore(t, ""), "https://example.test/a")
 	// The page's title is part of its text, and a close date the text states fills Closes.
 	want := app.FetchResult{URL: "https://example.test/a", JD: "Harbour Planner at Example Ferries\n" + ad,
 		Signals: []string{"requires Australian citizenship"},
@@ -114,8 +113,8 @@ func TestFetchAdFillsTheForm(t *testing.T) {
 
 // A blocker list rolecall cannot read stops the fetch before anything is sent.
 func TestFetchAdSaysWhenTheBlockersCannotBeRead(t *testing.T) {
-	recorded(t, 0, "", "", errors.New("fetched"))
-	got := app.FetchAd(t.Context(), emptyStore(t, `{"blockers": [["(", "broken"]]}`), "https://example.test/a")
+	web := recorded(0, "", "", errors.New("fetched"))
+	got := app.FetchAd(t.Context(), web, emptyStore(t, `{"blockers": [["(", "broken"]]}`), "https://example.test/a")
 	if !strings.Contains(got.Failed, "workspace.json") || !strings.Contains(got.Failed, "blockers") {
 		t.Fatalf("Failed = %q", got.Failed)
 	}

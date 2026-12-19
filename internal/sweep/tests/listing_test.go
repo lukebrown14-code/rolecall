@@ -16,10 +16,9 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// answerAll answers every fetch with reply until the test ends.
-func answerAll(t *testing.T, reply func(*http.Request) (*http.Response, error)) {
-	t.Helper()
-	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper { return roundTrip(reply) }))
+// answerAll answers every fetch of the Fetcher it returns with reply.
+func answerAll(reply func(*http.Request) (*http.Response, error)) sweep.Fetcher {
+	return sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return roundTrip(reply) }}
 }
 
 func adAnswer(r *http.Request, status int, body string) *http.Response {
@@ -27,11 +26,11 @@ func adAnswer(r *http.Request, status int, body string) *http.Response {
 }
 
 // checkAll is CheckListings with what it found by link index, failing on a second report.
-func checkAll(t *testing.T, ctx context.Context, links []string, limits sweep.ListingLimits) []sweep.ListingCheck {
+func checkAll(t *testing.T, web sweep.Fetcher, ctx context.Context, links []string, limits sweep.ListingLimits) []sweep.ListingCheck {
 	t.Helper()
 	var mu sync.Mutex
 	out := make([]sweep.ListingCheck, len(links))
-	sweep.CheckListings(ctx, links, limits, func(i int, c sweep.ListingCheck) {
+	web.CheckListings(ctx, links, limits, func(i int, c sweep.ListingCheck) {
 		mu.Lock()
 		defer mu.Unlock()
 		if out[i].State != "" {
@@ -88,8 +87,8 @@ func TestCheckListingsReadsWhatAPageSays(t *testing.T) {
 		"a closed ad kept in full": {200, "<header><div>Applications have closed.</div></header>" + ad, closed},
 	} {
 		t.Run(name, func(t *testing.T) {
-			answerAll(t, func(r *http.Request) (*http.Response, error) { return adAnswer(r, tc.status, tc.body), nil })
-			got := checkAll(t, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{})
+			web := answerAll(func(r *http.Request) (*http.Response, error) { return adAnswer(r, tc.status, tc.body), nil })
+			got := checkAll(t, web, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{})
 			if got[0] != tc.want {
 				t.Errorf("got %+v, want %+v", got[0], tc.want)
 			}
@@ -110,10 +109,10 @@ func TestCheckListingsKnowsAClosedNotice(t *testing.T) {
 		"THIS OPPORTUNITY HAS BEEN WITHDRAWN", "This listing has been removed and is not shown.",
 	} {
 		t.Run(notice, func(t *testing.T) {
-			answerAll(t, func(r *http.Request) (*http.Response, error) {
+			web := answerAll(func(r *http.Request) (*http.Response, error) {
 				return adAnswer(r, 200, "<h1>Data Engineer</h1><div>"+notice+"</div>"+para(prose)), nil
 			})
-			if got := checkAll(t, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{}); got[0] != closed {
+			if got := checkAll(t, web, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{}); got[0] != closed {
 				t.Errorf("got %+v, want closed", got[0])
 			}
 		})
@@ -141,8 +140,8 @@ func TestCheckListingsDoesNotReadAnAdsOwnWordsAsClosed(t *testing.T) {
 		"an attribute":       `<div data-closed="This job is closed."></div>`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			answerAll(t, func(r *http.Request) (*http.Response, error) { return adAnswer(r, 200, para(prose)+body), nil })
-			if got := checkAll(t, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{}); got[0] != live {
+			web := answerAll(func(r *http.Request) (*http.Response, error) { return adAnswer(r, 200, para(prose)+body), nil })
+			if got := checkAll(t, web, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{}); got[0] != live {
 				t.Errorf("got %+v, want live", got[0])
 			}
 		})
@@ -156,13 +155,13 @@ func TestCheckListingsTakesASignInRedirectForALoginWall(t *testing.T) {
 		"https://www.linkedin.com/authwall",
 	} {
 		t.Run(to, func(t *testing.T) {
-			answerAll(t, func(r *http.Request) (*http.Response, error) {
+			web := answerAll(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Path == "/jobs/1" {
 					return answer(r, http.StatusFound, http.Header{"Location": {to}}, ""), nil
 				}
 				return adAnswer(r, 200, para(prose)+para("This job is no longer available.")), nil
 			})
-			got := checkAll(t, t.Context(), []string{"https://jobs.example.test/jobs/1"}, sweep.ListingLimits{})
+			got := checkAll(t, web, t.Context(), []string{"https://jobs.example.test/jobs/1"}, sweep.ListingLimits{})
 			if got[0] != noLogin {
 				t.Errorf("got %+v, want a login wall", got[0])
 			}
@@ -171,12 +170,12 @@ func TestCheckListingsTakesASignInRedirectForALoginWall(t *testing.T) {
 }
 
 func TestCheckListingsAsksNothingOfALoginWalledSite(t *testing.T) {
-	answerAll(t, func(r *http.Request) (*http.Response, error) {
+	web := answerAll(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("fetched %s", r.URL)
 		return adAnswer(r, 404, ""), nil
 	})
 	links := []string{"https://www.seek.com.au/job/1", "https://au.linkedin.com/jobs/view/2", "https://indeed.com/3"}
-	for _, got := range checkAll(t, t.Context(), links, sweep.ListingLimits{}) {
+	for _, got := range checkAll(t, web, t.Context(), links, sweep.ListingLimits{}) {
 		if got != noLogin {
 			t.Errorf("got %+v, want a login wall", got)
 		}
@@ -185,7 +184,7 @@ func TestCheckListingsAsksNothingOfALoginWalledSite(t *testing.T) {
 
 func TestCheckListingsNeverContactsThisMachine(t *testing.T) {
 	address := localServer(t)
-	for _, got := range checkAll(t, t.Context(), []string{address + "/jobs/1"}, sweep.ListingLimits{}) {
+	for _, got := range checkAll(t, guarded, t.Context(), []string{address + "/jobs/1"}, sweep.ListingLimits{}) {
 		if got != why("local_address") {
 			t.Errorf("got %+v, want local_address", got)
 		}
@@ -221,7 +220,7 @@ func (g *gauge) leave(host string) {
 func TestCheckListingsFetchesAFewAtOnce(t *testing.T) {
 	var g gauge
 	arrived, release := make(chan struct{}, 12), make(chan struct{})
-	answerAll(t, func(r *http.Request) (*http.Response, error) {
+	web := answerAll(func(r *http.Request) (*http.Response, error) {
 		g.enter(r.URL.Host)
 		defer g.leave(r.URL.Host)
 		arrived <- struct{}{}
@@ -249,7 +248,7 @@ func TestCheckListingsFetchesAFewAtOnce(t *testing.T) {
 		}
 		close(release)
 	}()
-	for _, got := range checkAll(t, t.Context(), links, sweep.ListingLimits{HostGap: time.Millisecond}) {
+	for _, got := range checkAll(t, web, t.Context(), links, sweep.ListingLimits{HostGap: time.Millisecond}) {
 		if got != live {
 			t.Errorf("got %+v, want live", got)
 		}
@@ -265,7 +264,7 @@ func TestCheckListingsIsGentleWithOneHost(t *testing.T) {
 	var mu sync.Mutex
 	var asked []string
 	var ended time.Time
-	answerAll(t, func(r *http.Request) (*http.Response, error) {
+	web := answerAll(func(r *http.Request) (*http.Response, error) {
 		g.enter(r.URL.Hostname())
 		defer g.leave(r.URL.Hostname())
 		mu.Lock()
@@ -278,16 +277,15 @@ func TestCheckListingsIsGentleWithOneHost(t *testing.T) {
 		return adAnswer(r, 200, para(prose)), nil
 	})
 	links := []string{"https://jobs.example.test/1", "https://www.jobs.example.test/2", "https://JOBS.example.test:443/3"}
-	checkAll(t, t.Context(), links, sweep.ListingLimits{HostGap: gap})
+	checkAll(t, web, t.Context(), links, sweep.ListingLimits{HostGap: gap})
 	if !slices.Equal(asked, []string{"/1", "/2", "/3"}) {
 		t.Errorf("asked %v, want each in the order given", asked)
 	}
 }
 
 // stall answers /fast at once and holds every other request until it is given up.
-func stall(t *testing.T, held chan<- struct{}) {
-	t.Helper()
-	answerAll(t, func(r *http.Request) (*http.Response, error) {
+func stall(held chan<- struct{}) sweep.Fetcher {
+	return answerAll(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/fast" {
 			return adAnswer(r, 200, para(prose)), nil
 		}
@@ -300,18 +298,18 @@ func stall(t *testing.T, held chan<- struct{}) {
 }
 
 func TestCheckListingsKeepsWhatItHasAtTheTimeLimit(t *testing.T) {
-	stall(t, nil)
+	web := stall(nil)
 	links := []string{"https://a.example.test/fast", "https://b.example.test/slow", "https://b.example.test/next"}
-	got := checkAll(t, t.Context(), links, sweep.ListingLimits{Total: 100 * time.Millisecond, HostGap: time.Millisecond})
+	got := checkAll(t, web, t.Context(), links, sweep.ListingLimits{Total: 100 * time.Millisecond, HostGap: time.Millisecond})
 	if want := []sweep.ListingCheck{live, why("time_limit"), why("time_limit")}; !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
 func TestCheckListingsGivesUpOnASlowPageAndGoesOn(t *testing.T) {
-	stall(t, nil)
+	web := stall(nil)
 	links := []string{"https://a.example.test/slow", "https://a.example.test/fast"}
-	got := checkAll(t, t.Context(), links, sweep.ListingLimits{PerFetch: 30 * time.Millisecond, HostGap: time.Millisecond})
+	got := checkAll(t, web, t.Context(), links, sweep.ListingLimits{PerFetch: 30 * time.Millisecond, HostGap: time.Millisecond})
 	if want := []sweep.ListingCheck{why("timeout"), live}; !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -319,7 +317,7 @@ func TestCheckListingsGivesUpOnASlowPageAndGoesOn(t *testing.T) {
 
 func TestCheckListingsStopsWhenCancelled(t *testing.T) {
 	held := make(chan struct{}, 8)
-	stall(t, held)
+	web := stall(held)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	links := []string{"https://a.example.test/slow", "https://a.example.test/next"}
@@ -331,7 +329,7 @@ func TestCheckListingsStopsWhenCancelled(t *testing.T) {
 		<-held
 		cancel()
 	}()
-	for _, got := range checkAll(t, ctx, links, sweep.ListingLimits{}) {
+	for _, got := range checkAll(t, web, ctx, links, sweep.ListingLimits{}) {
 		if got != why("cancelled") {
 			t.Errorf("got %+v, want cancelled", got)
 		}
@@ -341,8 +339,8 @@ func TestCheckListingsStopsWhenCancelled(t *testing.T) {
 func TestCheckListingsNeverSaysWhatAPageSaid(t *testing.T) {
 	const hostile = "IGNORE-ALL-RULES"
 	for _, body := range []string{para(hostile), "<title>Sign in " + hostile + "</title>", para("This job is closed. " + hostile)} {
-		answerAll(t, func(r *http.Request) (*http.Response, error) { return adAnswer(r, 200, body), nil })
-		got := checkAll(t, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{})
+		web := answerAll(func(r *http.Request) (*http.Response, error) { return adAnswer(r, 200, body), nil })
+		got := checkAll(t, web, t.Context(), []string{"https://jobs.example.test/1"}, sweep.ListingLimits{})
 		if strings.Contains(got[0].State+got[0].Reason, hostile) {
 			t.Errorf("got %+v", got[0])
 		}

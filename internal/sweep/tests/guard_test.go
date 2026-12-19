@@ -18,12 +18,14 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
+// guarded is the Fetcher Rolecall runs with: every connection goes through the real guard.
+var guarded sweep.Fetcher
+
 // openAddress lets the guarded transport reach server at host:port, and nothing else
 // that it would refuse: the one way a test gets through the guard.
-func openAddress(t *testing.T, address string, server *httptest.Server) {
-	t.Helper()
+func openAddress(address string, server *httptest.Server) sweep.Fetcher {
 	to := server.Listener.Addr().String()
-	restore := sweep.WrapTransportForTests(func(guarded *http.Transport) http.RoundTripper {
+	return sweep.Fetcher{Wrap: func(guarded *http.Transport) http.RoundTripper {
 		guardedDial := guarded.DialContext
 		guarded.DialContext = func(ctx context.Context, network, dialled string) (net.Conn, error) {
 			if dialled == address {
@@ -32,14 +34,12 @@ func openAddress(t *testing.T, address string, server *httptest.Server) {
 			return guardedDial(ctx, network, dialled)
 		}
 		return guarded
-	})
-	t.Cleanup(restore)
+	}}
 }
 
 // openTestServer opens a local httptest server to the Sweep's fetches.
-func openTestServer(t *testing.T, server *httptest.Server) {
-	t.Helper()
-	openAddress(t, server.Listener.Addr().String(), server)
+func openTestServer(server *httptest.Server) sweep.Fetcher {
+	return openAddress(server.Listener.Addr().String(), server)
 }
 
 // countingServer counts the requests that reach it.
@@ -54,9 +54,9 @@ func countingServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	return server, &hits
 }
 
-func refused(t *testing.T, raw string) {
+func refused(t *testing.T, web sweep.Fetcher, raw string) {
 	t.Helper()
-	body, err := sweep.Fetch(t.Context(), raw, sweep.FetchOptions{Timeout: 5 * time.Second})
+	body, err := web.Fetch(t.Context(), raw, sweep.FetchOptions{Timeout: 5 * time.Second})
 	fe := fetchErrorOf(t, err)
 	if body != "" || fe.Kind != "local_address" || !strings.Contains(fe.Message, "not fetched: a local network address") {
 		t.Errorf("%s: body %q, error %+v; want it refused", raw, body, fe)
@@ -73,15 +73,15 @@ func TestFetchRefusesLocalAddresses(t *testing.T) {
 		"http://[64:ff9b::7f00:1]/", "http://[2002:7f00:1::]/",
 		"https://127.0.0.1:9/", "https://[::1]:9/",
 	} {
-		refused(t, raw)
+		refused(t, guarded, raw)
 	}
 }
 
 func TestFetchNeverReachesALocalServer(t *testing.T) {
 	server, hits := countingServer(t)
-	refused(t, server.URL)
+	refused(t, guarded, server.URL)
 	// A name is judged by the address it resolves to.
-	refused(t, strings.Replace(server.URL, "127.0.0.1", "localhost", 1))
+	refused(t, guarded, strings.Replace(server.URL, "127.0.0.1", "localhost", 1))
 	if n := hits.Load(); n != 0 {
 		t.Errorf("the local server answered %d times", n)
 	}
@@ -98,9 +98,9 @@ func TestFetchRefusesARedirectToALocalAddress(t *testing.T) {
 			http.Redirect(w, r, target, http.StatusFound)
 		}))
 		// board.invalid stands for a public host: only its dial is let through.
-		openAddress(t, "board.invalid:80", outside)
-		refused(t, "http://board.invalid/start")
-		refused(t, "http://board.invalid/twice")
+		web := openAddress("board.invalid:80", outside)
+		refused(t, web, "http://board.invalid/start")
+		refused(t, web, "http://board.invalid/twice")
 		outside.Close()
 	}
 	if n := hits.Load(); n != 0 {
@@ -110,11 +110,11 @@ func TestFetchRefusesARedirectToALocalAddress(t *testing.T) {
 
 func TestGetReportsARefusedAddressAsAFailedSource(t *testing.T) {
 	server, _ := countingServer(t)
-	body, err := sweep.Get(t.Context(), server.URL, time.Second)
+	body, err := guarded.Get(t.Context(), server.URL, time.Second)
 	if body != "" || err == nil || !strings.Contains(err.Error(), "local network address") {
 		t.Fatalf("body %q, err %v", body, err)
 	}
-	if got := sweep.GetQuiet(t.Context(), server.URL, time.Second); got != "" {
+	if got := guarded.GetQuiet(t.Context(), server.URL, time.Second); got != "" {
 		t.Fatalf("quiet body = %q", got)
 	}
 }

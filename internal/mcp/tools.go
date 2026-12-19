@@ -12,7 +12,8 @@ import (
 // Tools is the table of tools `rolecall mcp` serves, one row per tool, each built with
 // NewTool and calling s. A task appends its own rows and never edits another's.
 // followUpDays gives the Owner's follow_up_days, asked on each call that needs it.
-func Tools(s *store.Store, followUpDays func() int) []Tool {
+func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
+	o := optionsOf(opts)
 	tools := []Tool{}
 	// Every tool that writes takes its turn on this one writer, the builds too.
 	w := writerFor(s)
@@ -43,7 +44,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
 	// Listings (docs/mcp.md → Search): check_listings.
-	tools = append(tools, listingTools(w)...)
+	tools = append(tools, listingTools(w, o.fetcher)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))

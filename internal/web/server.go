@@ -18,6 +18,7 @@ import (
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
@@ -65,6 +66,7 @@ type config struct {
 	machine      *Machine
 	external     *External
 	host         Host
+	fetcher      sweep.Fetcher
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -73,6 +75,10 @@ func WithWatchWindow(d time.Duration) Option { return func(c *config) { c.watchW
 
 // WithKeepAlive sets how often an idle /events stream is kept open with a comment.
 func WithKeepAlive(d time.Duration) Option { return func(c *config) { c.keepAlive = d } }
+
+// WithFetcher sets how adding a Lead from its link and checking a Source reach the web.
+// Production leaves the zero sweep.Fetcher; a test serves recorded pages through it.
+func WithFetcher(f sweep.Fetcher) Option { return func(c *config) { c.fetcher = f } }
 
 // WithFollowUpDays sets the Owner's Follow-up period, which Stats counts Responses
 // against (config.toml's follow_up_days). Zero keeps reporting's own default.
@@ -191,6 +197,7 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 		lookup:       s.cfg.lookup,
 		external:     s.cfg.external,
 		host:         s.cfg.host,
+		fetcher:      s.cfg.fetcher,
 		server:       s,
 	}
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))

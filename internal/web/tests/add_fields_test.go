@@ -125,10 +125,10 @@ func TestAddRefusesAWorkArrangementItDoesNotOffer(t *testing.T) {
 }
 
 func TestAddKeepsTheNewFieldsAcrossAFetchAndMarksThemAsADraft(t *testing.T) {
-	addStubFetch(t, func(req *http.Request) (*http.Response, error) {
+	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
 	})
-	r, cookie, _ := addServer(t, addWS)
+	r, cookie, _ := addServer(t, addWS, fetch)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
 	form := url.Values{"url": {"https://example.test/jobs/9"}, "title": {""}, "company": {""}, "track": {"SWE"},

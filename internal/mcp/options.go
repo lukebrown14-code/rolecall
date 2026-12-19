@@ -4,13 +4,23 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// Option changes how a table of tools is served. Without any, a tool keeps no record.
+// Option changes how a table of tools is served. Without any, a tool reaches the web
+// through the zero sweep.Fetcher and keeps no record.
 type Option func(*options)
 
 type options struct {
-	record func(FetchRecord)
+	fetcher sweep.Fetcher
+	record  func(FetchRecord)
+}
+
+// WithFetcher sets how fetch_ad, run_sweep and check_listings reach the web. Production
+// leaves the zero sweep.Fetcher; a test serves recorded pages through it.
+func WithFetcher(f sweep.Fetcher) Option {
+	return func(o *options) { o.fetcher = f }
 }
 
 func optionsOf(opts []Option) options {

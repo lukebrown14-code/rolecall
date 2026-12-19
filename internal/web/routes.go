@@ -9,6 +9,7 @@ import (
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 //go:embed static
@@ -48,6 +49,8 @@ type app struct {
 	// external is the process boundary the Editor is opened through (external.go). nil
 	// uses internal/process; a test passes its own and starts no program.
 	external *External
+	// fetcher is how adding from a link and checking a Source reach the web.
+	fetcher sweep.Fetcher
 	// host is the native Desktop shell (host.go). nil in browser mode, which hides
 	// host-only actions.
 	host Host
