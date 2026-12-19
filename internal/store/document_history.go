@@ -327,21 +327,11 @@ func (s *Store) checkExports(a *Application, newest ...string) error {
 		if draft == "" {
 			continue
 		}
-		var source []byte
-		var pending bool
-		err := s.applications.QueryRow(`SELECT source,pending FROM document_versions
- WHERE application_id=(SELECT id FROM applications WHERE folder=?) AND name=? ORDER BY id DESC LIMIT 1`, s.relativePath(a.Folder), outDir+"/"+pdf).Scan(&source, &pending)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
+		stale, err := s.staleSource(a.Folder, outDir+"/"+pdf, draft)
 		if err != nil {
 			return err
 		}
-		current, err := readIfPresent(filepath.Join(a.Folder, draft))
-		if err != nil {
-			return err
-		}
-		if !pending && bytes.Equal(sumDocument(current), source) {
+		if !stale {
 			continue
 		}
 		if draft == resumeFile {
@@ -351,6 +341,21 @@ func (s *Store) checkExports(a *Application, newest ...string) error {
 		}
 	}
 	return nil
+}
+
+func (s *Store) staleSource(folder, name, draft string) (bool, error) {
+	var source []byte
+	var pending bool
+	err := s.applications.QueryRow(`SELECT source,pending FROM document_versions
+ WHERE application_id=(SELECT id FROM applications WHERE folder=?) AND name=? ORDER BY id DESC LIMIT 1`, s.relativePath(folder), name).Scan(&source, &pending)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	current, err := readIfPresent(filepath.Join(folder, draft))
+	return pending || !bytes.Equal(sumDocument(current), source), err
 }
 
 func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {

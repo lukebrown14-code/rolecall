@@ -366,3 +366,94 @@ func TestAttachedPDFHistory(t *testing.T) {
 		t.Fatal("wrong original")
 	}
 }
+
+func TestAttachedPDFSource(t *testing.T) {
+	for _, mode := range []string{"upload", "legacy", "upgrade"} {
+		t.Run(mode, func(t *testing.T) {
+			root := restartWorkspace(t)
+			folder := filepath.Join(root, "jobs", restartID)
+			draft := filepath.Join(folder, "resume.md")
+			put(t, draft, "first")
+			const pdf = "%PDF-1.7\nfirst\n%%EOF"
+			if mode == "upgrade" {
+				ws, err := store.OpenWorkspace(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = ws.Close(); err != nil {
+					t.Fatal(err)
+				}
+				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = db.Exec("ALTER TABLE document_versions DROP COLUMN attachment_name"); err != nil {
+					t.Fatal(err)
+				}
+				if err = db.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode != "upload" {
+				put(t, filepath.Join(folder, "attached/resume/manual.pdf"), pdf)
+			}
+			s := openProduction(t, root)
+			slot, err := store.ApplicationSlot(folder, store.AttachedResume)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "upload" {
+				attachApplicationPDF(t, s, slot, "manual.pdf", pdf)
+			}
+			letter, err := store.ApplicationSlot(folder, store.AttachedCoverLetter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attachApplicationPDF(t, s, letter, "Letter.pdf", pdf)
+			request := store.SubmissionRequest{Action: "prepare", AttachedResume: true, AttachedLetter: true}
+			packet, err := s.BrowserSubmission(folder, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current, err := s.Attached(slot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			put(t, draft, "second")
+			if err = os.Chtimes(draft, current.At, current.At); err != nil {
+				t.Fatal(err)
+			}
+			s = openProduction(t, root)
+			checkStale := func() {
+				t.Helper()
+				a, err := s.Rescan(folder)
+				if err != nil || !a.ResumeAttachmentOutOfDate || a.Documents == store.DocsReady {
+					t.Error("stale PDF marked ready", err)
+				}
+			}
+			checkStale()
+			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err == nil {
+				t.Fatal("approved stale packet")
+			}
+			if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "cancel", Attempt: packet.Attempt}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.BrowserSubmission(folder, request); err == nil {
+				t.Fatal("prepared stale PDF")
+			}
+			attachApplicationPDF(t, s, slot, "second.pdf", "%PDF-1.7\nsecond\n%%EOF")
+			a, err := s.Rescan(folder)
+			if err != nil || a.Documents != store.DocsReady {
+				t.Fatal("fresh attachment not ready", err)
+			}
+			versions, err := s.DocumentHistory(folder, "attached/resume.pdf")
+			if err != nil || len(versions) != 2 {
+				t.Fatal(versions, err)
+			}
+			if err = s.RestoreDocument(folder, "attached/resume.pdf", versions[1].ID, versions[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			checkStale()
+		})
+	}
+}

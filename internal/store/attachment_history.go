@@ -63,8 +63,17 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 		return nil, 0, nil
 	}
 	d, err := s.document(slot.folder, attachmentHistoryName(slot.document))
-	if err != nil || !pdf(next) {
+	if err != nil {
 		return nil, 0, err
+	}
+	if pdf(before) {
+		before.restoredFrom = d.latest
+		if err = s.applications.QueryRow("SELECT source FROM document_versions WHERE id=?", d.latest).Scan(&before.source); err != nil {
+			return nil, 0, err
+		}
+	}
+	if !pdf(next) {
+		return nil, 0, nil
 	}
 	d.attachmentName = next.name
 	reason := "Attached PDF"
@@ -76,4 +85,26 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 	}
 	version, err := d.record(s.applications, next.data, "Owner", reason, true)
 	return d, version, err
+}
+
+// An attachment can be the only source. A nil source records an absent draft.
+func (s *Store) checkAttachments(a *Application) error {
+	for _, slot := range []struct {
+		doc   string
+		valid bool
+		stale *bool
+	}{
+		{AttachedResume, a.ResumeAttachedPDF, &a.ResumeAttachmentOutOfDate},
+		{AttachedCoverLetter, a.CoverLetterAttachedPDF, &a.CoverLetterAttachmentOutOfDate},
+	} {
+		if !slot.valid {
+			continue
+		}
+		stale, err := s.staleSource(a.Folder, attachmentHistoryName(slot.doc), slot.doc+".md")
+		if err != nil {
+			return err
+		}
+		*slot.stale = *slot.stale || stale
+	}
+	return nil
 }

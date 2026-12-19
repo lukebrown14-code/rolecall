@@ -61,5 +61,5 @@ func attachmentPDF(dir string, a *Attached, text bool, changed time.Time) (bool,
 		!bytes.HasSuffix(bytes.TrimSpace(tail), []byte("%%EOF")) {
 		return false, false
 	}
-	return true, text && changed.Sub(a.At) > builtSlack
+	return true, text && changed.After(a.At)
 }

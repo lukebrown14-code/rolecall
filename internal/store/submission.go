@@ -105,6 +105,9 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			if out.State != SubmissionPrepared || !in.Approved || revision != r.revision {
 				return out, ErrSubmission
 			}
+			if err := s.checkSubmissionSources(r.app, resume, letter); err != nil {
+				return out, err
+			}
 			if _, err := submissionCopies(dir, resume, letter); err != nil {
 				return out, err
 			}
@@ -283,4 +286,31 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 		return appendEntry(lines, StatusApplied, at), nil
 	})
 	return err
+}
+
+// Approval authorizes exactly the prepared bytes. Each still needs a current
+// source even when a different build or attachment keeps the Application Ready.
+func (s *Store) checkSubmissionSources(a Application, resume, letter []byte) error {
+	if err := s.readFolder(&a); err != nil {
+		return err
+	}
+	if a.Documents != DocsReady || a.ResumeOnly != (letter == nil) {
+		return ErrSubmission
+	}
+	matches := func(want []byte, doc, built string, stale, valid bool, attached *Attached) bool {
+		same := func(file string) bool {
+			if s.unlinked(file) != nil {
+				return false
+			}
+			data, err := readRegular(file)
+			return err == nil && bytes.Equal(sumDocument(data), want)
+		}
+		return built != "" && !stale && same(filepath.Join(a.Folder, outDir, built)) ||
+			valid && attached != nil && same(filepath.Join(a.Folder, attachedDir, doc, attached.Name))
+	}
+	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate, a.AttachedResume) ||
+		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate, a.AttachedCoverLetter) {
+		return ErrSubmission
+	}
+	return nil
 }
