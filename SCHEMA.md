@@ -95,7 +95,7 @@ first 61 characters hold no `-`, the cut keeps the first 60. When nothing is lef
 | `resume.md` | — | agent | resume source (writing-rules Markdown format) |
 | `cover-letter.md` | — | agent | cover letter source |
 | `out/*.pdf` | — | `build_documents` | built documents, upload-ready names |
-| `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. Never read for Ready, Written or Built |
+| `attached/<document>/<file>` | — | desktop app | a file the Owner attached to send ([Attached files](#attached-files)). `<document>` is `resume` or `cover-letter`, and each holds at most one file, under its own name. A current valid PDF counts toward Ready |
 | `.previous/<file>` | — | MCP server | `resume.md`, `jd.md`, `fit.md` or another file as it was before an MCP client last replaced it: one copy of each, private (`0700`, the file `0600`). A server's rewrite of its own text keeps the older copy. Not a Document: never read, listed or frozen into `sent/`. The Owner may copy a file back, or delete the folder |
 | `.submission-<attempt>/` | — | `browser_submission` | Private staging for the selected Resume and optional Cover letter PDFs. SQLite pins their digests and tracks the attempt. Keep this folder until reconciliation. Confirmation adds the manifest and renames the folder to `sent/` without copying unrelated drafts or attachments. |
 | `sent/` | — | every manual move to Applied: the desktop app, `rolecall move` and the MCP server | frozen copy of what was sent: `resume.md`, `cover-letter.md`, `jd.md`, `fit.md`, `gaps.md`, `answers.md`, `out/*.pdf` and `attached/`, where each is a regular file (a symlink is not copied), private (`0700`; each file keeps only its Owner bits, so a `0644` draft is frozen `0600`). With them goes `manifest.yml` (below). Built in a `sent.tmp-*` folder and renamed into place whole, so a failed copy leaves no `sent/` and moves nothing. Never overwritten: a later move to Applied keeps it and warns |
@@ -111,14 +111,16 @@ an Application folder, and `cv/attached/` for the general CV. Each folder holds 
 
 - **What is accepted:** `.pdf`, `.doc`, `.docx`, `.odt`, `.rtf`, `.txt`, `.md` or `.markdown` (in
   any case), not empty, at most 20 MB (20 × 1024 × 1024 bytes), private (`0600`, in `0700`
-  folders). What is in the file is never checked.
+  folders). Readiness separately checks the PDF header and end marker.
 - **File name:** kept exactly as it is, or refused with the reason; never changed. Refused are a
   name over 255 bytes or not valid UTF-8; one holding `/ \ : * ? " < > |` or a character that
   cannot be seen (a control or format character; the two joiners U+200C and U+200D are allowed);
   one starting with a dot, or starting or ending with a space; and a Windows device name
   (`CON`, `NUL`, `COM1`…).
 - **Copy, not a link:** attaching copies the file in. Replacing or removing deletes only that
-  copy, never the Owner's original or anything in `sent/`.
+  copy, never the Owner's original or anything in `sent/`. Application PDFs retain
+  their original filenames, contents and draft sources in Document history. Restore
+  adds a new version to the slot.
 - **Reading:** only a regular file that meets the rules above counts, reached through no symlink.
   Anything else there is ignored, the hidden `.meta-*` file of a copy still being made included
   (a crash can leave one; it is safe to delete). If a crash leaves two files, the newest counts
@@ -161,9 +163,10 @@ Worked out from files, never stored:
 | *(none)* | otherwise |
 
 A current PDF can come from `out/` or from that Document's attachment slot. The attachment
-must pass the file checks for the slot and have a PDF header and end marker. A PDF is out of
-date when its corresponding Markdown has non-whitespace text and a modification time more
-than two seconds newer than the PDF. Rebuild or attach a current replacement. A manual PDF
+must pass the file checks for the slot and have a PDF header and end marker. A changed draft digest immediately invalidates
+a tracked PDF. The time check for non-empty drafts allows two seconds for a build.
+An attachment predating the draft is stale even within that interval. Restoring an
+attachment keeps the source it had at upload or import. Rebuild or attach a current replacement. A manual PDF
 can be current without Markdown.
 
 The progress count tracks Markdown written and PDF current for each needed Document.

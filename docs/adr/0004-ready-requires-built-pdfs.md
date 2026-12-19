@@ -1,13 +1,8 @@
 ---
 status: accepted
 ---
-# Ready means current PDFs, and Resume only is explicit
+# Ready means built PDFs, and Resume only is explicit
 
-Written means the Resume has text. Ready requires a current Resume PDF and a current Cover
-letter PDF unless the letter is omitted. A PDF produced by the Build or a valid PDF attached
-by the Owner can satisfy the requirement. Both states are derived from files on each read.
+Written means the documents have text; Ready means the resume PDF exists and, unless the Application is Resume only, the cover letter PDF too. Both are worked out from files, so no screen can show a half-built packet as finished.
 
-Record the Cover letter requirement as required by the employer, requested by the Owner,
-omitted or unclear. Omit the letter when neither asks for one. An unclear requirement stays
-visible for review while the letter is still checked for readiness. Preserve existing
-explicit Resume only choices when migrating. A missing draft cannot set the requirement.
+Resume only is stored explicitly in `meta.yml`, never inferred from an empty letter: an empty letter without the flag is a problem to fix, while Resume only is a choice already made. The build gate reads the same flag and refuses an empty letter unless it is set.

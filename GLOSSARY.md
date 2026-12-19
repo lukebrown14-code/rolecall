@@ -215,7 +215,7 @@ The step that turns an Application's documents into PDFs, run by `build_document
 _Avoid_: compile, render
 
 **Ready**:
-The Resume has a current built or attached PDF. The Cover letter also needs one unless its requirement is omitted (ADR-0004). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
+The Resume has a current built or attached PDF. The Cover letter also needs one unless its requirement is omitted (ADR-0004 and proposed ADR-0017). The list says "✓ ready"; until then it counts the Document steps done, "○ 2/4 ready".
 _Avoid_: Stage (retired: Prepared, Assessed, Written, Ready as one pipeline)
 
 **Resume only**:
