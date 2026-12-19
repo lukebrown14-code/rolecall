@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"encoding/json"
+	"net/url"
 	"path/filepath"
 	"testing"
 )
@@ -25,5 +26,40 @@ func TestDiscovery(t *testing.T) {
 		}
 		says(t, invoke("get_application", map[string]any{"id": result.ID}, false), "Maintained Go tools", "Low")
 		says(t, discover(), "duplicate", result.ID)
+		s := openProduction(t, root)
+		next := func(name string) {
+			ad["company"] = name
+			ad["url"] = "https://example.test/" + name
+			ad["jd_markdown"] = "Build software at " + name
+		}
+		next("Medium")
+		assessment["fit_level"] = "Medium"
+		says(t, discover(), "saved")
+		next("Stretch")
+		assessment["fit_level"] = "Low"
+		says(t, discover(), "skipped")
+		args["one_off"] = map[string]any{"minimum_fit": "Low"}
+		says(t, discover(), "saved")
+		delete(args, "one_off")
+		next("Again")
+		says(t, discover(), "skipped")
+		m := signedInMover(t, startWithStore(t, s), root)
+		desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+		const path = "/settings/search-preferences"
+		form := desktop.get(path + "?category=thresholds")
+		says(t, form, "Minimum Fit", "Minimum Interest")
+		says(t, desktop.post(path, url.Values{"category": {"thresholds"}, "rev": {preferenceRevision(t, form)}, "minimum_fit": {"High"}, "minimum_interest": {"Medium"}}), "Saved search preferences")
+		assessment["fit_level"] = "High"
+		says(t, discover(), "skipped", "Interest")
+		prefs, err := s.SearchPreferences("Software")
+		if err != nil {
+			t.Fatal(err)
+		}
+		invoke("save_search_preferences", map[string]any{"confirmed": true, "revision": prefs.Revision, "track": "Software", "values": map[string]any{"thresholds": map[string]any{"minimum_fit": "Medium"}}}, false)
+		assessment["fit_level"] = "Medium"
+		says(t, discover(), "saved")
+		next("Platform")
+		ad["track"] = "Platform"
+		says(t, discover(), "skipped", "Fit")
 	})
 }

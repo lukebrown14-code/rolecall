@@ -20,6 +20,7 @@ const (
 const searchPreferencesPath = "/settings/search-preferences"
 
 var searchPreferenceCategories = []struct{ Key, Label string }{
+	{store.PreferenceThresholds, "Discovery thresholds"},
 	{store.PreferenceSalary, labelSalary},
 	{store.PreferenceLocation, labelLocation},
 	{store.PreferenceArrangement, "Work arrangement"},
@@ -74,6 +75,10 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 		form.Fields = append(form.Fields, field{ID: name, Name: name, Label: label, Value: value, Hint: hint, Kind: kind})
 	}
 	switch category {
+	case store.PreferenceThresholds:
+		levels := []choice{{Value: "Low", Label: "Low"}, {Value: "Medium", Label: "Medium"}, {Value: "High", Label: "High"}}
+		form.Selects = append(form.Selects, selectBox{ID: "minimum_fit", Name: "minimum_fit", Label: "Minimum Fit", Selected: string(effective.Thresholds.MinimumFit), Options: levels},
+			selectBox{ID: "minimum_interest", Name: "minimum_interest", Label: "Minimum Interest", Selected: string(effective.Thresholds.MinimumInterest), Options: append([]choice{{Label: "No minimum"}}, levels...)})
 	case store.PreferenceSalary:
 		add("salary", "Salary constraint", *effective.Salary, "Include currency and pay period where relevant", "")
 	case store.PreferenceLocation:
@@ -140,6 +145,8 @@ func searchPreferenceFormValues(r *http.Request, category string) store.SearchPr
 		return &items
 	}
 	switch category {
+	case store.PreferenceThresholds:
+		return store.SearchPreferenceValues{Thresholds: &store.DiscoveryThresholds{MinimumFit: store.Rating(value("minimum_fit")), MinimumInterest: store.Rating(value("minimum_interest"))}}
 	case store.PreferenceSalary:
 		salary := value("salary")
 		return store.SearchPreferenceValues{Salary: &salary}

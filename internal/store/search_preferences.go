@@ -10,7 +10,7 @@ import (
 )
 
 // A NULL Track identifies Workspace defaults. The stable Track ID retains overrides on rename.
-const searchPreferencesSchema = `
+const searchPreferencesSchema = discoverySchema + `
 CREATE TABLE IF NOT EXISTS search_preferences (
  track_id INTEGER REFERENCES tracks(id) ON DELETE CASCADE,
  category TEXT NOT NULL CHECK(category IN ('salary','location','arrangement','sources','search')),
@@ -24,6 +24,7 @@ ON search_preferences(coalesce(track_id,0),category);
 var ErrSearchPreferencesInvalid = errors.New("invalid search preferences")
 
 const (
+	PreferenceThresholds  = "thresholds"
 	PreferenceSalary      = "salary"
 	PreferenceLocation    = "location"
 	PreferenceArrangement = "arrangement"
@@ -42,11 +43,12 @@ type SearchCriteria struct {
 // SearchPreferenceValues is a patch when used as input. An omitted category
 // leaves it alone, while a present empty value explicitly clears the category.
 type SearchPreferenceValues struct {
-	Salary      *string         `json:"salary,omitempty" jsonschema:"salary constraint including currency and period as relevant"`
-	Location    *SearchArea     `json:"location,omitempty"`
-	Arrangement *[]string       `json:"arrangement,omitempty"`
-	Sources     *[]string       `json:"sources,omitempty" jsonschema:"names from the Source registry"`
-	Search      *SearchCriteria `json:"search,omitempty"`
+	Thresholds  *DiscoveryThresholds `json:"thresholds,omitempty"`
+	Salary      *string              `json:"salary,omitempty" jsonschema:"salary constraint including currency and period as relevant"`
+	Location    *SearchArea          `json:"location,omitempty"`
+	Arrangement *[]string            `json:"arrangement,omitempty"`
+	Sources     *[]string            `json:"sources,omitempty" jsonschema:"names from the Source registry"`
+	Search      *SearchCriteria      `json:"search,omitempty"`
 }
 
 type SearchPreferences struct {
@@ -60,7 +62,7 @@ type SearchPreferences struct {
 // Each entry points to the optional typed value for a persisted category.
 func searchPreferenceCategories(values *SearchPreferenceValues) map[string]any {
 	return map[string]any{
-		PreferenceSalary: &values.Salary, PreferenceLocation: &values.Location,
+		PreferenceThresholds: &values.Thresholds, PreferenceSalary: &values.Salary, PreferenceLocation: &values.Location,
 		PreferenceArrangement: &values.Arrangement, PreferenceSources: &values.Sources,
 		PreferenceSearch: &values.Search,
 	}
@@ -114,7 +116,7 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 		remote = RemoteInPlaces
 	}
 	result.Effective = SearchPreferenceValues{
-		Salary: &empty, Location: &SearchArea{Places: ws.Places, Remote: remote},
+		Thresholds: &DiscoveryThresholds{MinimumFit: RatingMedium}, Salary: &empty, Location: &SearchArea{Places: ws.Places, Remote: remote},
 		Arrangement: &arrangements, Sources: &enabled, Search: &SearchCriteria{},
 	}
 	defaultOrigin := "global"
@@ -125,7 +127,10 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 	for category := range fields {
 		result.Origins[category] = defaultOrigin
 	}
-	rows, err := tx.Query(`SELECT track_id, category, value, revision FROM search_preferences
+	rows, err := tx.Query(`SELECT track_id, category, value, revision FROM (
+ SELECT track_id,category,value,revision FROM search_preferences
+ UNION ALL SELECT track_id,'thresholds',CASE WHEN minimum_fit IS NOT NULL THEN
+ json_object('minimum_fit',minimum_fit,'minimum_interest',minimum_interest) END, revision FROM discovery_thresholds)
 		WHERE track_id IS NULL OR track_id=? ORDER BY track_id NULLS FIRST, category`, id)
 	if err != nil {
 		return result, id, err
@@ -215,6 +220,20 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 			changes[PreferenceLocation] = sql.NullString{}
 		}
 		for category, value := range changes {
+			if category == PreferenceThresholds {
+				var fit sql.NullString
+				var interest Rating
+				if patch.Thresholds != nil {
+					fit = sql.NullString{String: string(patch.Thresholds.MinimumFit), Valid: true}
+					interest = patch.Thresholds.MinimumInterest
+				}
+				if _, err := tx.Exec(`INSERT INTO discovery_thresholds(track_id,minimum_fit,minimum_interest,revision)
+ VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET minimum_fit=excluded.minimum_fit,minimum_interest=excluded.minimum_interest,revision=revision+1`, id, fit, interest); err != nil {
+					return err
+				}
+				continue
+			}
+
 			if _, err := tx.Exec(`INSERT INTO search_preferences(track_id,category,value,revision)
 				VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET value=excluded.value, revision=revision+1`, id, category, value); err != nil {
 				return err
@@ -226,6 +245,9 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 
 // Validate checks settings from either a saved edit or a one-off request.
 func (v SearchPreferenceValues) Validate(sources []string) error {
+	if v.Thresholds != nil && !v.Thresholds.valid() {
+		return searchPreferenceError("choose a minimum Fit and optional minimum Interest from Low, Medium or High")
+	}
 	if v.Location != nil {
 		switch v.Location.Remote {
 		case RemoteInPlaces, RemoteAnywhere, RemoteNo:

@@ -8,8 +8,9 @@ import (
 )
 
 type discoveryInput struct {
-	Ad         captureLeadInput     `json:"ad"`
-	Assessment store.RoleAssessment `json:"assessment"`
+	OneOff     *store.DiscoveryThresholds `json:"one_off,omitempty" jsonschema:"Replace thresholds for this candidate only on explicit Owner request"`
+	Ad         captureLeadInput           `json:"ad"`
+	Assessment store.RoleAssessment       `json:"assessment"`
 }
 type discoveryResult struct {
 	Decision string `json:"decision"`
@@ -45,8 +46,20 @@ func (w *writer) discoverLead(in discoveryInput) (discoveryResult, error) {
 		return discoveryResult{Decision: "review", Reason: findings[0].Note}, nil
 	}
 	a := in.Assessment
-	if a.Fit != store.RatingMedium && a.Fit != store.RatingHigh {
-		return discoveryResult{Decision: "skipped", Reason: "Minimum Fit is Medium"}, nil
+	prefs, err := w.store.SearchPreferences(ad.Track)
+	if err != nil {
+		return out, preferenceError(err)
+	}
+	limits := prefs.Effective.Thresholds
+	if in.OneOff != nil {
+		limits = in.OneOff
+	}
+	reason, err := limits.BelowMinimum(a)
+	if err != nil {
+		return out, &Error{Code: Invalid, Reason: err.Error()}
+	}
+	if reason != "" {
+		return discoveryResult{Decision: "skipped", Reason: reason}, nil
 	}
 	if len(a.FitEvidence)+len(a.TransferableSkills)+len(a.Gaps)+len(a.Uncertainty)+len(a.InterestReasoning) > maxMarkdown || strings.TrimSpace(ad.JDMarkdown) == "" {
 		return out, &Error{Code: Invalid, Reason: "Provide ad text and keep assessment within " + markdownLimit}

@@ -16,7 +16,7 @@ type saveSearchPreferenceInput struct {
 	Revision  store.Revision               `json:"revision"`
 	Confirmed bool                         `json:"confirmed" jsonschema:"true only when the Owner explicitly asks to save these changes"`
 	Values    store.SearchPreferenceValues `json:"values,omitempty"`
-	Reset     []string                     `json:"reset,omitempty" jsonschema:"Track categories to reset: salary, location, arrangement, sources or search"`
+	Reset     []string                     `json:"reset,omitempty" jsonschema:"Track categories to reset: salary, location, arrangement, sources, thresholds or search"`
 }
 
 type temporarySearchInput struct {
@@ -74,6 +74,9 @@ func preferenceError(err error) error {
 }
 
 func temporaryValues(effective, overrides store.SearchPreferenceValues) store.SearchPreferenceValues {
+	if overrides.Thresholds != nil {
+		effective.Thresholds = overrides.Thresholds
+	}
 	if overrides.Salary != nil {
 		effective.Salary = overrides.Salary
 	}
