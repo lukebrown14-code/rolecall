@@ -1,13 +1,14 @@
 package mcp_test
 
 import (
-	"github.com/lukebrown14-code/rolecall/internal/mcp"
-	"github.com/lukebrown14-code/rolecall/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 const browserPDF = "%PDF-1.7\nSynthetic resume\n%%EOF"
@@ -142,5 +143,19 @@ func TestBrowserSubmissionTimeout(t *testing.T) {
 	}
 	if _, err = reopened.Move(folder, store.StatusApplied, time.Now()); err != nil {
 		t.Fatal("manual submission failed", err)
+	}
+}
+
+func TestBrowserSubmissionRejectsUnexpectedFiles(t *testing.T) {
+	s, folder := browserWorkspace(t)
+	packet, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(filepath.Dir(packet.Resume), "private.pdf"), []byte("unrelated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.BrowserSubmission(folder, store.SubmissionRequest{Action: "approve", Attempt: packet.Attempt, Approved: true}); err == nil {
+		t.Fatal("accepted an unreviewed file")
 	}
 }

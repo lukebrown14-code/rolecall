@@ -5,9 +5,18 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
+)
+
+const (
+	SubmissionPrepared = "prepared"
+	SubmissionVerify   = "verify"
+	submissionIdle     = "idle"
+	submissionPrefix   = ".submission-"
+	receiptLimit       = 512
 )
 
 const submissionSchema = `
@@ -55,34 +64,40 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 		var resume, letter []byte
 		err = s.applications.QueryRow("SELECT attempt,state,revision,resume,letter FROM browser_submissions WHERE application_id=?", r.id).Scan(&out.Attempt, &out.State, &revision, &resume, &letter)
 		if errors.Is(err, sql.ErrNoRows) {
-			out.State = "idle"
+			out.State = submissionIdle
 		} else if err != nil {
 			return out, err
 		}
 		if in.Action == "status" {
+			if r.app.EverSent() {
+				out.State = "applied"
+			}
 			return out, nil
 		}
 		if !r.app.Unsent() || r.app.EverSent() {
 			return out, ErrSubmission
 		}
-		if in.Action == "prepare" && out.State == "idle" && in.Attempt == "" {
+		if in.Action == "prepare" && out.State == submissionIdle && in.Attempt == "" {
 			return s.prepareSubmission(r, in)
 		}
-		if in.Attempt == "" || in.Attempt != out.Attempt {
+		if in.Attempt == "" || in.Attempt != out.Attempt || filepath.Base(out.Attempt) != out.Attempt {
 			return out, ErrSubmission
 		}
-		dir := filepath.Join(folder, ".submission-"+out.Attempt)
+		dir := filepath.Join(folder, submissionPrefix+out.Attempt)
+		if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists {
+			return out, ErrSubmission
+		}
 		switch in.Action {
 		case "cancel":
-			if out.State != "prepared" {
+			if out.State != SubmissionPrepared {
 				return out, ErrSubmission
 			}
 		case "not_received":
-			if out.State != "verify" || !in.Confirmed {
+			if out.State != SubmissionVerify || !in.Confirmed {
 				return out, ErrSubmission
 			}
 		case "approve":
-			if out.State != "prepared" || !in.Approved || revision != r.revision {
+			if out.State != SubmissionPrepared || !in.Approved || revision != r.revision {
 				return out, ErrSubmission
 			}
 			if _, err := submissionCopies(dir, resume, letter); err != nil {
@@ -91,7 +106,7 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			_, err = s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
 			return Submission{State: "submit_once", Attempt: out.Attempt}, err
 		case "confirm":
-			if out.State != "verify" || !in.Confirmed || len(in.Receipt) > 512 || strings.ContainsAny(in.Receipt, "\r\n\x00") {
+			if out.State != SubmissionVerify || !in.Confirmed || len(in.Receipt) > receiptLimit || strings.ContainsAny(in.Receipt, "\r\n\x00") {
 				return out, ErrSubmission
 			}
 			copies, err := submissionCopies(dir, resume, letter)
@@ -116,10 +131,13 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 		default:
 			return out, ErrSubmission
 		}
+		if _, err = submissionCopies(dir, resume, letter); err != nil {
+			return out, err
+		}
 		if _, err = s.applications.Exec("DELETE FROM browser_submissions WHERE application_id=?", r.id); err != nil {
 			return out, err
 		}
-		return Submission{State: "idle"}, s.fs().RemoveAll(dir)
+		return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
 	})
 }
 
@@ -129,11 +147,11 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 	if err := s.readFolder(&a); err != nil {
 		return out, err
 	}
-	if a.Documents != DocsReady || a.HasSent || a.ResumeOnly && in.AttachedLetter {
+	if exists, err := lexists(filepath.Join(a.Folder, sentDir)); err != nil || exists || a.Documents != DocsReady || a.ResumeOnly && in.AttachedLetter {
 		return out, ErrSubmission
 	}
 	out.Attempt = rand.Text()
-	dir := filepath.Join(a.Folder, ".submission-"+out.Attempt)
+	dir := filepath.Join(a.Folder, submissionPrefix+out.Attempt)
 	if err := s.fs().Mkdir(dir, privateDirMode); err != nil {
 		return out, err
 	}
@@ -179,7 +197,7 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 			return out, err
 		}
 	}
-	out.State = "prepared"
+	out.State = SubmissionPrepared
 	_, err = s.applications.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
 	done = err == nil
 	return out, err
@@ -189,6 +207,15 @@ func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 	base, err := realDir(filepath.Dir(dir), nil, filepath.Base(dir), outDir)
 	if err != nil {
 		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Name() != outDir && (entry.Name() != sentManifest || !entry.Type().IsRegular()) {
+			return nil, ErrSubmission
+		}
 	}
 	var copies []sentCopy
 	for i, name := range []string{"Resume.pdf", "Cover Letter.pdf"} {
@@ -204,6 +231,13 @@ func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 			return nil, ErrSubmission
 		}
 		copies = append(copies, sentCopy{filepath.Join(outDir, name), len(data)})
+	}
+	files, err := os.ReadDir(base)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) != len(copies) {
+		return nil, ErrSubmission
 	}
 	return copies, nil
 }
