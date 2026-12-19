@@ -29,7 +29,7 @@ Ask a focused question if the intended action or Application is ambiguous.
 | “What other roles could I target?” or “Change how I present my Platform experience.” | [Explore Tracks and positioning](references/track-positioning.md) |
 | “Am I limited to my current field?” or “What should I strengthen in my Resume?” | [Career advice](references/career-advice.md) |
 | “How well do I meet the requirements for the Acme role?” | [Assess Fit](references/assess-fit.md) |
-| “Tailor my Resume for Acme” or “Use larger text in my Template.” | [Prepare Documents](references/prepare-documents.md) |
+| “Tailor my Resume for Acme and build a PDF.” or “Use larger text in my Template.” | [Prepare Documents](references/prepare-documents.md) |
 | “Help me answer these application form questions” or “Record the salary I gave Acme.” | [Draft answers](references/answer-questions.md) |
 | “Help me prepare for tomorrow’s interview.” | [Prepare for an interview](references/interview-prep.md) |
 | “Draft a follow-up to Acme about my application.” | [Draft a follow-up](references/draft-follow-up.md) |

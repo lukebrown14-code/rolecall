@@ -22,7 +22,7 @@ func getTemplateSettings(s *store.Store) Tool {
 				return templateSettings{}, toError(err)
 			}
 			if ws.Err != nil {
-				return templateSettings{}, &Error{Code: Malformed, Path: ws.Path, Reason: "cannot be read"}
+				return templateSettings{}, &Error{Code: Malformed, Path: ws.Path, Reason: reasonCannotRead}
 			}
 			return templateSettings{ws.TemplatePreset, ws.ResumePageTarget, rev}, nil
 		})
