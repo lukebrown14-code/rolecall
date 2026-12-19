@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const eventAssessment = "assessment"
+
 const applicationEventSchema = `
 CREATE TABLE IF NOT EXISTS application_events (
  id INTEGER PRIMARY KEY,
@@ -103,7 +105,7 @@ func (s *Store) SaveApplicationEvent(id string, eventID, seen int64, event Event
 	switch {
 	case eventID < 0 || seen < 0 || (eventID == 0) != (seen == 0):
 		return ApplicationEvent{}, &EventInputError{"supply both the event ID and its current revision when editing"}
-	case event.Kind != "interview" && event.Kind != "assessment" && event.Kind != "other":
+	case event.Kind != "interview" && event.Kind != eventAssessment && event.Kind != "other":
 		return ApplicationEvent{}, &EventInputError{"choose interview, assessment or other"}
 	case event.Title == "":
 		return ApplicationEvent{}, &EventInputError{"enter an event title"}

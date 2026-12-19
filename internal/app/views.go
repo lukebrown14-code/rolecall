@@ -49,7 +49,7 @@ func Views(s Screen) []View {
 	case Drafts:
 		return []View{ViewDrafts, ViewDeadlines}
 	case Pipeline:
-		return append([]View{ViewAll}, Parts(ViewAll)...)
+		return append([]View{ViewCombined, ViewIncludingInactive, ViewLead, ViewShortlisted, ViewPreparing, ViewReady, ViewAll}, Parts(ViewAll)...)
 	}
 	return nil
 }
@@ -58,7 +58,7 @@ func Views(s Screen) []View {
 // a view of its own.
 func Parts(v View) []View {
 	if v == ViewAll {
-		return []View{ViewApplied, ViewInterviewing, ViewOffer, ViewClosed}
+		return []View{ViewApplied, ViewInterviewing, ViewOffer, ViewAccepted, ViewClosed}
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func StatusLocation(status string) (Screen, View) {
 		return Leads, ViewDismissed
 	case store.StatusDraft:
 		return Drafts, ViewDrafts
-	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer:
+	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer, store.StatusAccepted:
 		return Pipeline, View(status)
 	case store.StatusRejected, store.StatusWithdrawn:
 		return Pipeline, ViewClosed

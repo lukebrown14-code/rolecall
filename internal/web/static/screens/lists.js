@@ -59,6 +59,10 @@
       event.preventDefault();
       byId("q").value = "";
       byId("track").value = "";
+      if (byId("pipeline-fit")) {
+        byId("view").value = "";
+        form.querySelectorAll('[id^="pipeline-"]').forEach(function (field) { field.value = ""; });
+      }
       window.htmx.trigger(form, "submit");
       byId("q").focus();
     }

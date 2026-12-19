@@ -118,6 +118,7 @@ type settingsForm struct {
 	Hidden   []hiddenField
 	Actions  dialogActions
 	Conflict string
+	Reset    bool
 	// Note is a quiet line under the title, for a dialog that must say something before it
 	// commits, such as a Track rename's affected count.
 	Note string
@@ -166,6 +167,13 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 	switch page.Group {
 	case groupSearch:
 		page.Rows = a.searchRows(ws)
+		if a.workspace.ManagesTrackDiscovery() {
+			for _, category := range searchPreferenceCategories {
+				if category.Key != store.PreferenceLocation {
+					page.Rows = append(page.Rows, settingRow{Label: category.Label, Actions: []rowAction{a.searchPreferenceAction("", category.Key, "Edit")}})
+				}
+			}
+		}
 	case groupRules:
 		page.Rows = a.ruleRows(ws)
 	case groupSources:

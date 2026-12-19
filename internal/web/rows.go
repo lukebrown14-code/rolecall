@@ -13,6 +13,11 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+const (
+	labelReady     = "Ready"
+	labelInterview = "Interview"
+)
+
 // The words on a queue row. Which dates matter, and when, are internal/app's and
 // internal/schedule's to say.
 
@@ -32,25 +37,40 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		return queueRow{Company: a.id(r.Folder), Title: title, Tag: "Can’t read"}
 	}
 	row := queueRow{Company: r.CompanyLabel(), Title: r.Title, Tag: r.Status}
+	if spec == pipelineList {
+		fields := core.FieldsForPipeline(r)
+		row.Tag = core.Stage(r)
+		row.Track = core.TrackLabel(r.Track)
+		row.Fit, row.Interest = fields.Fit, fields.Interest
+		row.Salary, _ = core.PayText(r.AdFacts, ws.payFX)
+		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, fields.Deadline, fields.Source
+		if sentStatus(r.Status) {
+			row.Detail = pipelineDetail(r, env)
+		}
+		if core.CarriesCloseReason(r.Status) {
+			row.Note = join([]string{r.Status, core.CloseReasonLabel(r.CloseReason)})
+		}
+		return row
+	}
 	if e.today != nil {
 		row.Task = task(*e.today, env)
 		return row
 	}
 	screen, view := core.Location(r)
-	switch {
-	case spec == searchList:
+	switch spec {
+	case searchList:
 		row.Note = people(r)
 		if core.BeforeApplied(view) {
 			row.Detail = closing(r, env)
 		} else if screen == core.Pipeline {
 			row.Detail = pipelineDetail(r, env)
 		}
-	case spec == draftsList:
+	case draftsList:
 		c := core.CoverageOf(r)
 		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " attached"}
 		row.Note, row.Detail = missingDocuments(c), closing(r, env)
 		if r.Documents == store.DocsReady {
-			row.Note = "Ready"
+			row.Note = labelReady
 		}
 		if v.view == core.ViewDeadlines {
 			row.Note = r.Status + " · " + row.Note
@@ -61,8 +81,6 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 				}
 			}
 		}
-	case screen == core.Pipeline:
-		row.Note, row.Detail = pipelineNote(r, env), pipelineDetail(r, env)
 	default:
 		row.Tag = fit(r.Fit)
 		row.Note, row.Detail = a.leadNote(r, view, env, ws), closing(r, env)
@@ -160,26 +178,6 @@ func people(a store.Application) string {
 	return join(names)
 }
 
-// pipelineNote is who to write to and the latest Status change.
-func pipelineNote(a store.Application, env core.Env) string {
-	var parts []string
-	if len(a.Contacts) > 0 {
-		first, _, _ := strings.Cut(people(a), " · ")
-		parts = append(parts, first)
-	}
-	if e := schedule.LastChange(a); e != nil {
-		at := day(e.At, env.Now)
-		if e.Approx {
-			at = "about " + at
-		}
-		parts = append(parts, at, e.Status)
-	}
-	if a.Status == store.StatusRejected || a.Status == store.StatusWithdrawn {
-		parts = append(parts, core.CloseReasonLabel(a.CloseReason))
-	}
-	return join(parts)
-}
-
 // pipelineDetail is a sent row's date column: that a follow-up is due, else the next step
 // still to come.
 func pipelineDetail(a store.Application, env core.Env) string {
@@ -224,7 +222,7 @@ const nextStepName = "Next step"
 func stepName(status string) string {
 	switch status {
 	case store.StatusInterviewing:
-		return "Interview"
+		return labelInterview
 	case store.StatusOffer:
 		return "Decision"
 	case store.StatusRejected, store.StatusWithdrawn:
@@ -292,7 +290,7 @@ func unreadableReason(err error) string {
 // a fact of the record. Lead, Draft and Dismissed are unsent.
 func sentStatus(status string) bool {
 	switch status {
-	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer,
+	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer, store.StatusAccepted,
 		store.StatusRejected, store.StatusWithdrawn:
 		return true
 	}

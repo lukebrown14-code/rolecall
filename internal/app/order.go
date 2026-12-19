@@ -93,8 +93,10 @@ func Reorder[T any](items []T, of func(T) store.Application, s Sort, env Env) {
 	all := make([]keyed, len(items))
 	for i, item := range items {
 		a := of(item)
-		k := key{malformed: a.Malformed != nil, fit: fitRank(a.Fit)}
+		k := key{malformed: a.Malformed != nil}
 		switch s {
+		case SortFit:
+			k.fit = slices.Index([]store.Rating{store.RatingHigh, store.RatingMedium, store.RatingLow, ""}, a.FitLevel())
 		case SortSoonest:
 			k.next = next(a, env)
 		case SortCompany:

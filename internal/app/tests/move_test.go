@@ -192,7 +192,7 @@ func TestMoveTargets(t *testing.T) {
 		// A Dismissed one leads with the Status it goes back to, past repeated Dismissed entries.
 		{"Dismissed", log("Lead", "Draft", "Dismissed"), "Draft", "Lead"},
 		{"Dismissed", log("Applied", "Dismissed", "Dismissed"), "Applied", "Lead"},
-		{"Dismissed", log("Dismissed"), "Lead", "Draft"},
+		{"Dismissed", log("Dismissed"), "Lead", "Shortlisted"},
 	} {
 		got, likely := app.MoveTargets(store.Application{Status: tc.from, StatusLog: tc.log})
 		if strings.Join(got[:likely], " ") != tc.likely || !strings.HasPrefix(strings.Join(got[likely:], " "), tc.then) {
@@ -311,13 +311,13 @@ func TestAFailedFreezeMovesNothing(t *testing.T) {
 	}
 }
 
-func TestDismissTakesOnlyLeadsAndDrafts(t *testing.T) {
+func TestDismissTakesOnlyUnsentStages(t *testing.T) {
 	for _, status := range store.Statuses {
 		b := newMoveBench(t)
 		a := b.add("role", status, "")
 		before := b.tree()
 		r, err := b.Dismiss(a)
-		if status == store.StatusLead || status == store.StatusDraft {
+		if status == store.StatusLead || status == store.StatusShortlisted || status == store.StatusDraft {
 			if err != nil || !r.Wrote {
 				t.Errorf("%s: %+v %v", status, r, err)
 			}
@@ -523,7 +523,7 @@ func TestPlanBulk(t *testing.T) {
 	}{
 		{store.StatusDismissed, 2, 3, 0}, // only the Lead and the Draft
 		{store.StatusApplied, 3, 2, 2},
-		{store.StatusRejected, 4, 1, 0},
+		{store.StatusRejected, 2, 3, 0},
 		{store.StatusLead, 3, 2, 0},
 	} {
 		p := app.PlanBulk(marked, tc.status)
