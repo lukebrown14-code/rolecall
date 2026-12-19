@@ -40,6 +40,10 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 			if err != nil {
 				return err
 			}
+			// A retry after recovery may already have published this edit.
+			if d.before != nil && slices.Equal(d.before, data) {
+				return nil
+			}
 			actor := "Owner"
 			if s.keepsPrevious {
 				actor = "Harness"

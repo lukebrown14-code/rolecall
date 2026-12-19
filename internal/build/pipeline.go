@@ -37,9 +37,11 @@ type Builder struct {
 	Writers sync.Locker
 }
 
-// Options are what one Application Build can be asked to leave out.
+// Options are the adjustments for a single Build.
 type Options struct {
-	SkipURLCheck bool
+	SkipURLCheck     bool
+	ResumePageTarget *int
+	TemplatePreset   *string
 }
 
 // Result is what a Build did. On a failure it holds what was done before it.
@@ -132,11 +134,13 @@ func (d document) letter() bool { return d.name == letterName }
 // run is one Build: what it read once and passes to every step.
 type run struct {
 	Builder
-	root, plugin string // absolute
-	gates        Gates
-	contact      Contact
-	result       Result
-	turn         *turn
+	root, plugin     string // absolute
+	gates            Gates
+	contact          Contact
+	resumePageTarget int
+	templatePreset   string
+	result           Result
+	turn             *turn
 	// inputs are the Workspace files the Build is made from, as it first found them, and
 	// paths names them in that order.
 	inputs map[string]input
@@ -234,7 +238,7 @@ func cancelled(ctx context.Context) error {
 func (r *run) note(lines ...string) { r.result.Notes = append(r.result.Notes, lines...) }
 
 // start checks the tools and reads the Profile, which every gate and the headline share.
-func (b Builder) start() (*run, error) {
+func (b Builder) start(opts Options) (*run, error) {
 	for _, tool := range []string{pandoc, typst} {
 		if !process.OnPath(tool) {
 			return nil, &Failure{Kind: ExternalFailed, Message: tool + " not found. Run: brew install pandoc typst poppler"}
@@ -257,6 +261,26 @@ func (b Builder) start() (*run, error) {
 	settings, err := b.Store.Settings()
 	if err != nil {
 		return nil, unusable(err)
+	}
+	if settings.Err != nil {
+		return nil, unusable(settings.Err)
+	}
+	r.resumePageTarget = settings.ResumePageTarget
+	if opts.ResumePageTarget != nil {
+		if err := store.CheckResumePageTarget(*opts.ResumePageTarget); err != nil {
+			return nil, &Failure{Kind: Invalid, Message: err.Error()}
+		}
+		r.resumePageTarget = *opts.ResumePageTarget
+	}
+	r.templatePreset = settings.TemplatePreset
+	if opts.TemplatePreset != nil {
+		if err := store.CheckTemplatePreset(*opts.TemplatePreset); err != nil {
+			return nil, &Failure{Kind: Invalid, Message: err.Error()}
+		}
+		r.templatePreset = *opts.TemplatePreset
+	}
+	if r.templatePreset != "" {
+		r.note("  Template preset: " + r.templatePreset)
 	}
 	var profile Profile
 	if profile.Evidence, err = b.Store.DocumentEvidence(); err != nil {
@@ -310,14 +334,14 @@ func (r *run) read(path string) (string, error) {
 }
 
 // build runs steps on a new run, which starts with the turn taken.
-func (b Builder) build(ctx context.Context, steps func(*run) error) (Result, error) {
+func (b Builder) build(ctx context.Context, opts Options, steps func(*run) error) (Result, error) {
 	held := &turn{lock: b.Writers}
 	held.take()
 	defer held.yield()
 	if ctx.Err() != nil {
 		return Result{}, cancelled(ctx)
 	}
-	r, err := b.start()
+	r, err := b.start(opts)
 	if err != nil {
 		return Result{}, err
 	}
@@ -329,7 +353,7 @@ func (b Builder) build(ctx context.Context, steps func(*run) error) (Result, err
 // Application builds the Resume and Cover letter of the Application in folder into its
 // out/, and moves a Lead to Draft. Nothing is published unless every Document passes.
 func (b Builder) Application(ctx context.Context, folder string, opts Options) (Result, error) {
-	return b.build(ctx, func(r *run) error { return r.application(ctx, folder, opts) })
+	return b.build(ctx, opts, func(r *run) error { return r.application(ctx, folder, opts) })
 }
 
 func (r *run) application(ctx context.Context, folder string, opts Options) error {
@@ -379,7 +403,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 	headline := r.gates.Profile.Headline(a.Track)
 	values := r.substitutions(headline, omit...)
 
-	if err := CheckLetterPresent(letter, a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
+	unclear := a.CoverLetterRequirement == store.LetterUnclear
+	if err := CheckLetterPresent(letter, unclear || a.ResumeOnly || a.CoverLetterPDFReady()); err != nil {
 		return gateFailed(err)
 	}
 	var documents []document
@@ -387,6 +412,10 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		{resumeName, resumeTemplate, resumePDF(r.contact.Name(), label), resume},
 		{letterName, letterTemplate, letterPDF(r.contact.Name(), label), letter},
 	} {
+		if d.letter() && unclear {
+			r.note("  skip  cover-letter.md (confirm the Cover letter requirement)")
+			continue
+		}
 		if d.letter() && a.ResumeOnly && strip(d.text) != "" {
 			r.note("  skip  cover-letter.md (Resume only)")
 			continue
@@ -446,8 +475,8 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 		if err != nil {
 			return err
 		}
-		if now == nil || now.Malformed != nil || now.LetterRequirement() != a.LetterRequirement() ||
-			(!now.ResumeOnly && strip(letter) == "" && !now.CoverLetterPDFReady()) {
+		if now == nil || now.Malformed != nil || now.CoverLetterRequirement != a.CoverLetterRequirement || now.ResumeOnly != a.ResumeOnly ||
+			(!unclear && !now.ResumeOnly && strip(letter) == "" && !now.CoverLetterPDFReady()) {
 			return &Failure{Kind: Changed, Message: "Cover letter requirements or files changed during the build. Check the Application and build again."}
 		}
 		for i, d := range documents {
@@ -476,7 +505,12 @@ func (r *run) application(ctx context.Context, folder string, opts Options) erro
 // every gate that needs no JD, and writes no meta.yml. headline overrides the Profile's
 // General one when not nil.
 func (b Builder) CV(ctx context.Context, name string, headline *string) (Result, error) {
-	return b.build(ctx, func(r *run) error { return r.cv(ctx, name, headline) })
+	return b.CVWithOptions(ctx, name, headline, Options{})
+}
+
+// CVWithOptions builds a CV with single-build adjustments.
+func (b Builder) CVWithOptions(ctx context.Context, name string, headline *string, opts Options) (Result, error) {
+	return b.build(ctx, opts, func(r *run) error { return r.cv(ctx, name, headline) })
 }
 
 func (r *run) cv(ctx context.Context, name string, override *string) error {
@@ -565,6 +599,12 @@ func (r *run) template(name string) (TemplateFile, error) {
 		return file, unusable(err)
 	}
 	file.Data, file.ShippedData = data, data
+	if r.templatePreset != "" {
+		if r.templatePreset == store.TemplateLargeText && name != brandTemplate {
+			file.Data, err = largeTextTemplate(name, data)
+		}
+		return file, err
+	}
 	candidates := []string{filepath.Join(r.root, templatesDir, name)}
 	if name == brandTemplate {
 		candidates = append(candidates, filepath.Join(r.root, name))
@@ -789,7 +829,7 @@ func (r *run) checkText(ctx context.Context, pdf string, d document, templates [
 	if text.Raw, err = read(pdftotext, pdf, "-"); err != nil {
 		return err
 	}
-	source := Source{Name: d.name, Markdown: d.text, Letter: d.letter()}
+	source := Source{Name: d.name, Markdown: d.text, Letter: d.letter(), ResumePageTarget: r.resumePageTarget}
 	notes, err := CheckPDF(source, text, r.contact, TemplateHint(d.letter(), templates))
 	r.note(notes...)
 	if err != nil {

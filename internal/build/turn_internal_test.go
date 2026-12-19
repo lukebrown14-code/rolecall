@@ -55,7 +55,7 @@ func TestTheGatesRunOffTheWritersLock(t *testing.T) {
 		"a CV":           func(r *run) error { return r.cv(t.Context(), "general", nil) },
 	} {
 		lock := &notedLock{}
-		r, err := Builder{Store: s, Plugin: plugin, Writers: lock}.start()
+		r, err := Builder{Store: s, Plugin: plugin, Writers: lock}.start(Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

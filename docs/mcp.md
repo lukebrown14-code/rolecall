@@ -163,6 +163,7 @@ local user and may use your Harness's provider according to that Harness's setti
 |---|---|---|
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
+| `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
@@ -193,13 +194,21 @@ parse.
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | read-only and open-world; saves nothing. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
 | `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
-| `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
+| `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
 | `capture_lead` | title, company, track, `url?`, `jd_markdown`, `jd_completeness`, `cover_letter_requirement?`, `aggregator_url?` (the listing it was found on, when `url` is the employer's own posting), optional ad facts (`closes`, `posted`, `location`, `work_arrangement`, pay, `employment_type`…), `source`, `search_query`, `allow_duplicate?`, `ignore_search_rules?` | the new id, `warnings` | creates the folder and its first `Lead` entry. Refuses a likely duplicate, an ad already captured from the same listing, and a Lead past the Search rules' age limit or applicant cap. A borderline age, a blocker in the ad and a close date gone by are saved with a warning. See below to save a refused ad |
 | `update_jd` | `id`, `jd_markdown`, `jd_completeness` | `jd_completeness`, and the `fit` already there with a warning to assess it again, `previous` | `destructiveHint`; replaces `jd.md` and sets `jd_completeness` together: if a write fails, the key is never left describing other text. Refuses empty text. Leaves `fit` and `fit.md` as they are |
 | `check_listings` | `ids?` (without them, every Lead with an http or https `url`) | counts `live`, `gone`, `closed`, `unchecked`, and `listings`: id, title, company, `state`, `reason` when unchecked | writes only `listing` and `listing_checked`, on a Lead; idempotent and open-world. Dismisses nothing. See below |
 | `record_manual_search` | `results`: a list of `source`, `query`, `location?`, `status` (`searched` · `blocked` · `skipped`), `count?`, `note?` | `path`, `date`, `recorded` | adds one file under `jobs/manual-sweeps/`, so the next report shows when each Source was last searched. See below |
 | `check_rules` | `include_drafts?` | `would_dismiss`, `drafts` and `borderline` Applications, with reasons | dry run only; `include_drafts` lists Drafts in `would_dismiss` |
 | `apply_rules` | `ids` (from a `check_rules` result), `include_drafts?` | dismissed ids and a result per id | `destructiveHint`; appends `Dismissed` with `filter_reason`; a Draft only with `include_drafts`, and neither when its `status_log` shows it was ever sent; runs the rules again first |
+
+Harness searches should supply the observed `listing_status`. Use `live` only for
+an open posting you verified. It needs an individual ad URL and full or summarised ad
+text. `expired` is excluded. `inaccessible`, `incomplete` and `unverified` go to review
+unless a duplicate or certain exclusion already applies. Omit the field for callers
+using the previous contract. Send the employer posting as `url` and the originating
+board posting as `aggregator_url` when both are known. Keep the discovery `source`
+and `search_query` alongside the stated ad facts.
 
 **Checking listings.** `check_listings` fetches each Lead's `url` and records what it shows:
 
@@ -364,10 +373,31 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
-| `build_cv` | `name`, `headline?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
+| `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
+| `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
+| `set_template_preset` | `preset`, `expected_revision` | empty success | `destructiveHint`. Save `large_text` or restore the shipped Template with `default`. Use the revision from `get_template_settings` |
 | `profile_drift` | `id?` | Resumes and Cover letters of Leads and Drafts that break the fact rules | read-only; no URL check |
+
+The Resume page target defaults to 2. Edit it in Desktop under Settings → Documents,
+or pass a target from 1 to 10 for one build. Overruns appear in the gate results when
+PDF text extraction is available. They leave formatting and publication alone.
+
+The shipped Template uses Australian English. `large_text` increases the body text
+of the Resume and Cover letter by one point. An explicit preset uses the shipped
+Template for subsequent builds and preserves existing Workspace Template files.
+An empty saved preset means the existing override files can still apply. Passing
+a preset to a build uses it once. Saving or resetting a preset leaves built PDFs
+intact.
+
+**Preparing and revising Documents.** Read `get_document_preparation` and
+`rolecall://profile` before writing. Apply the primary Track's positioning and restrictions to
+the verified Profile facts. Save unsupported requirements in `gaps.md`. Use the returned revision
+as `expected_revision` for Application edits. Confirm an explicitly unclear Cover letter requirement
+before writing or building the Cover letter. The Resume can proceed. Omitted letters are skipped even if a draft still exists. Read current drafts before
+replacing them with `write_document`. Previous drafts and generated PDFs are retained in Desktop
+Document history. Read preparation again after changes to report remaining steps.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
 the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can

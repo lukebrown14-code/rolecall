@@ -46,6 +46,7 @@ func Tools(s *store.Store, followUpDays func() int) []Tool {
 	tools = append(tools, listingTools(w)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
+		tools = append(tools, getDocumentPreparation(s))
 		tools = append(tools, searchPreferenceTools(s, w)...)
 		if s.SupportsAssessments() {
 			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))

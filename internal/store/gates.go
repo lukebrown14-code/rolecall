@@ -9,10 +9,11 @@ import (
 
 // Gate keys in workspace.json, as the build reads them.
 const (
-	GateLetterCap = "letterWordCap"
-	GateLetterMin = "letterWordMin"
-	GateSkillsMin = "keySkillsMin"
-	GateSkillsMax = "keySkillsMax"
+	GateResumePages = "resumePageTarget"
+	GateLetterCap   = "letterWordCap"
+	GateLetterMin   = "letterWordMin"
+	GateSkillsMin   = "keySkillsMin"
+	GateSkillsMax   = "keySkillsMax"
 )
 
 // SetGate checks a document gate value against the other gates and writes it to
@@ -33,6 +34,10 @@ func (s *Store) SetGate(key, text string) error {
 			return errors.New("enter a whole number")
 		}
 		switch key {
+		case GateResumePages:
+			if err := CheckResumePageTarget(n); err != nil {
+				return err
+			}
 		case GateLetterCap:
 			if n <= 0 {
 				return errors.New("the maximum words must be above 0")
@@ -57,4 +62,12 @@ func (s *Store) SetGate(key, text string) error {
 		}
 		return s.setWorkspaceKey(key, []byte(strconv.Itoa(n)))
 	})
+}
+
+// CheckResumePageTarget validates saved targets and single-build overrides.
+func CheckResumePageTarget(pages int) error {
+	if pages < 1 || pages > 10 {
+		return errors.New("enter a page target from 1 to 10")
+	}
+	return nil
 }

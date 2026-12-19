@@ -484,9 +484,8 @@ const (
 func TestPDFCheck(t *testing.T) {
 	contact := build.Profile{Master: contactTable}.Contact()
 	const (
-		passed    = "        ATS: ok (dates, headings, Key Skills order, characters, hyphens, fonts), 45 words, 2 page(s)"
-		underfull = "        UNDERFULL: 1 page. The AU norm is two — a one-page CV reads as junior."
-		hint      = "\n  (hint)"
+		passed = "        ATS: ok (dates, headings, Key Skills order, characters, hyphens, fonts), 45 words, 2 page(s)"
+		hint   = "\n  (hint)"
 	)
 	failed := func(problems ...string) string {
 		return "\n  resume.md fails the ATS check (the PDF's text, as an ATS reads it):\n    - " +
@@ -506,16 +505,15 @@ func TestPDFCheck(t *testing.T) {
 	}{
 		{name: "clean", notes: []string{passed}},
 		{name: "one page", layout: atsText, notes: []string{
-			"        ATS: ok (dates, headings, Key Skills order, characters, hyphens, fonts), 45 words, 1 page(s)",
-			underfull}},
+			"        ATS: ok (dates, headings, Key Skills order, characters, hyphens, fonts), 45 words, 1 page(s)"}},
 		{name: "four pages", layout: atsText + "\f\f\f\f", fonts: "none", notes: []string{
 			"        ATS: ok (dates, headings, Key Skills order, characters, hyphens, fonts), 45 words, 4 page(s)",
-			"        OVERFLOW: 4 pages, limit is 3."}},
+			"        OVERFLOW: 4 pages, Resume target is 2."}},
 		{name: "a thousand words", layout: twoPages + words(1000), fonts: "none", notes: []string{
 			"        ATS: ok (dates, headings, Key Skills order, characters, hyphens, fonts), 1,045 words, 2 page(s)"}},
 		{name: "a long letter", markdown: "Dear Sam,\n\n## Odd heading\n", letter: true, notes: []string{
 			"        ATS: ok (characters, hyphens, fonts), 45 words, 2 page(s)",
-			"        OVERFLOW: 2 pages, the cover letter must be one."}},
+			"        OVERFLOW: 2 pages, Cover letter target is 1."}},
 		{name: "another Owner's name", layout: replace("Alex Quinn", "Sam Lee"),
 			err: noContact("the Profile name 'Alex Quinn' is not in the extracted text")},
 		{name: "the name in capitals", layout: replace("Alex Quinn", "ALEX QUINN"), notes: []string{passed}},

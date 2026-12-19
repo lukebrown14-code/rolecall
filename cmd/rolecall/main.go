@@ -34,6 +34,9 @@ func main() {
 		case "now":
 			exitOn(nowCommand(os.Args[2:], os.Stdout, os.Stderr, time.Now))
 			return
+		case "restore":
+			exitOn(restoreCommand(os.Args[2:]))
+			return
 		case "export":
 			exitOn(exportCommand(os.Args[2:], os.Stdout, os.Stderr, time.Now))
 			return
@@ -102,6 +105,8 @@ func usage() {
        rolecall now [--dir PATH] [--days N] [--list]
                                  one plain line of what wants doing today: follow-ups
                                  due, next steps and close dates within N days (7)
+       rolecall restore BACKUP NEW-DIR
+                                 restore a full backup without switching Workspaces
        rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]
                                  every Application as CSV or JSON, or next steps and
                                  close dates as an .ics; stdout unless --out names a file
@@ -308,4 +313,25 @@ func printRepeatedStatusWarnings(apps []store.Application, workspace string) {
 			fmt.Printf("WARNING: %s lists {status: %s, at: %s} more than once; delete the earlier copy (the app reads the last)\n", filepath.ToSlash(rel), e.Status, e.At)
 		}
 	}
+}
+
+// Restore works even when the configured Workspace cannot be opened.
+func restoreCommand(args []string) error {
+	const requiredArgs = 2
+	if len(args) != requiredArgs {
+		return errors.New("usage: rolecall restore BACKUP NEW-DIR")
+	}
+	source, err := filepath.Abs(args[0])
+	if err != nil {
+		return err
+	}
+	dest, err := filepath.Abs(args[1])
+	if err != nil {
+		return err
+	}
+	if err = store.RestoreBackup(source, dest); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(os.Stdout, "Restored Workspace to %s. Open it with rolecall --dir %q.\n", dest, dest)
+	return nil
 }

@@ -25,6 +25,12 @@ const (
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
 // normal write and recheck the destination after any competing startup finishes.
 func OpenWorkspace(root string) (*Store, error) {
+	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("restore this backup to a new Workspace before opening it")
+	}
 	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, err
@@ -117,24 +123,31 @@ func importDatabase(root string) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	if err := checkIntegrity(db); err != nil {
+		return err
+	}
+	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+		return err
+	}
+	return checkDatabase(db)
+}
+
+func checkIntegrity(db *sql.DB) error {
 	var result string
-	if err = db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
 		return err
 	}
 	if result != "ok" {
 		return errors.New("database integrity check failed")
 	}
 	var invalid bool
-	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
 		return err
 	}
 	if invalid {
 		return errors.New("unmatched database references")
 	}
-	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
-		return err
-	}
-	return checkDatabase(db)
+	return nil
 }
 
 func (s *Store) cutover() error {
@@ -167,7 +180,49 @@ func (s *Store) cutover() error {
 	if err = verifyOriginal(s.root, original); err != nil {
 		return err
 	}
+	if err = s.publishImportedVersions(original); err != nil {
+		return err
+	}
 	if err = os.Rename(staged, filepath.Join(s.root, databaseName)); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+// Publish version files before the database that references them. Keep the
+// original import intact so a retry can verify a previously published copy.
+func (s *Store) publishImportedVersions(original string) error {
+	const versions = ".versions"
+	imported, err := selectedWorkspaceFiles(original, "", versions)
+	if err != nil || len(imported) == 0 {
+		return err
+	}
+	dest := filepath.Join(s.root, versions)
+	if _, err := os.Lstat(dest); err == nil {
+		current, err := selectedWorkspaceFiles(s.root, "", versions)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(imported, current) {
+			return errors.New("existing Document versions differ from the recovery copy")
+		}
+		return s.fs().SyncDir(s.root)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	stage, err := os.MkdirTemp(s.root, ".rolecall-versions-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	copied, err := selectedWorkspaceFiles(original, stage, versions)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(imported, copied) {
+		return errors.New("imported Document versions changed during publication")
+	}
+	if err := os.Rename(filepath.Join(stage, versions), dest); err != nil {
 		return err
 	}
 	return s.fs().SyncDir(s.root)
@@ -230,9 +285,14 @@ func verifyOriginal(root, original string) error {
 
 // Copy the Workspace contract, including managed and submitted files. Never
 // follow links or copy unrelated directories alongside a Workspace.
-func workspaceFiles(root, dest string) (map[string][sha256.Size]byte, error) {
+func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
+	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
+	return selectedWorkspaceFiles(root, dest, append(names, extra...)...)
+}
+
+func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
 	files := make(map[string][sha256.Size]byte)
-	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"} {
+	for _, name := range names {
 		path := filepath.Join(root, name)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
