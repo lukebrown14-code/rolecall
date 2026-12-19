@@ -353,8 +353,12 @@ func verifyOriginal(root, original string) error {
 // Copy the Workspace contract, including managed and submitted files. Never
 // follow links or copy unrelated directories alongside a Workspace.
 func workspaceFiles(root, dest string, extra ...string) (map[string][sha256.Size]byte, error) {
-	names := []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
-	return selectedWorkspaceFiles(root, dest, append(names, extra...)...)
+	return selectedWorkspaceFiles(root, dest, append(workspaceNames(), extra...)...)
+}
+
+// workspaceNames are the parts of the Workspace contract at its root.
+func workspaceNames() []string {
+	return []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
 }
 
 func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {

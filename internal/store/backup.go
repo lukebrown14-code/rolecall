@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,13 +28,25 @@ func backupDigest(files map[string][sha256.Size]byte) string {
 	return fmt.Sprintf("Rolecall backup v1 %x\n", h.Sum(nil))
 }
 
-// Backup takes a SQLite snapshot and copies managed files under one writer lock.
+// backupCopying, when a test sets it, runs during each Backup once the snapshot is taken.
+var backupCopying func()
+
+// backupNames are the Workspace parts a backup copies beside the database. The recovery
+// directory marks the copy as imported, so a later database loss is refused rather than
+// re-imported.
+var backupNames = []string{".versions", resumeSourcesDir, originalDir}
+
+// Backup takes a SQLite snapshot under the Workspace lock, then copies the managed files
+// without it, so other writers wait only for the snapshot. The files must still be as
+// they were at the snapshot: a stat of each taken with it is compared after the copy,
+// and the copy's bytes with the Workspace's, so any change since fails the backup.
 func (s *Store) Backup(dest string) error {
 	if s.applications == nil || s.settingsDB == nil {
 		return errors.New("open a complete Workspace before backing up")
 	}
-	return s.exclusively(func(s *Store) error {
-		return publishCopy([]string{s.root}, dest, func(stage string) error {
+	return publishCopy([]string{s.root}, dest, func(stage string) error {
+		var before map[string]fileStamp
+		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
 			if _, err := s.applications.Exec("VACUUM INTO ?", db); err != nil {
 				return err
@@ -41,23 +54,77 @@ func (s *Store) Backup(dest string) error {
 			if err := os.Chmod(db, privateFileMode); err != nil {
 				return err
 			}
-			// The recovery directory marks the copy as imported, so a later
-			// database loss is refused rather than re-imported.
-			files, err := workspaceFiles(s.root, stage, ".versions", resumeSourcesDir, originalDir)
-			if err != nil {
-				return err
-			}
-			// External editors do not take the Workspace lock.
-			current, err := workspaceFiles(s.root, "", ".versions", resumeSourcesDir, originalDir)
-			if err != nil {
-				return err
-			}
-			if !maps.Equal(files, current) {
-				return errors.New("Workspace files changed during backup. Retry after saving edits")
-			}
-			return verifyCopy(stage, nil)
+			var err error
+			before, err = workspaceStamps(s.root, backupNames...)
+			return err
 		})
+		if err != nil {
+			return err
+		}
+		if backupCopying != nil {
+			backupCopying()
+		}
+		files, err := workspaceFiles(s.root, stage, backupNames...)
+		if err != nil {
+			return err
+		}
+		// External editors do not take the Workspace lock, and other writers may have
+		// run since the snapshot.
+		current, err := workspaceFiles(s.root, "", backupNames...)
+		if err != nil {
+			return err
+		}
+		after, err := workspaceStamps(s.root, backupNames...)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(files, current) || !maps.Equal(before, after) {
+			return errors.New("Workspace files changed during backup. Retry after saving edits")
+		}
+		return verifyCopy(stage, nil)
 	})
+}
+
+// fileStamp is what a stat says of one Workspace file or folder: enough to see that it
+// changed without reading it.
+type fileStamp struct {
+	size    int64
+	modTime int64
+	mode    os.FileMode
+}
+
+// workspaceStamps stats what workspaceFiles would copy.
+func workspaceStamps(root string, extra ...string) (map[string]fileStamp, error) {
+	stamps := map[string]fileStamp{}
+	for _, name := range append(workspaceNames(), extra...) {
+		path := filepath.Join(root, name)
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			stamp := fileStamp{mode: info.Mode()}
+			if !entry.IsDir() {
+				stamp.size, stamp.modTime = info.Size(), info.ModTime().UnixNano()
+			}
+			stamps[rel] = stamp
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return stamps, nil
 }
 
 // RestoreBackup publishes a separate Workspace without opening the active one.

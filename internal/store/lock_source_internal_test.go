@@ -16,8 +16,11 @@ import (
 var unlocked = map[string]bool{
 	"CopyPDF":   true, // writes where the Owner says, not in the Workspace
 	"CopyCVPDF": true,
+	// Takes its database snapshot under the lock, then copies to a new folder outside the
+	// Workspace without it.
+	"Backup":        true,
+	"RestoreBackup": true, // publishes a new folder, never writes to a live Workspace
 	// These make a Workspace in an empty folder, so no one else has it open yet.
-	"RestoreBackup":       true, // publishes a new folder, never writes to a live Workspace
 	"InitializeWorkspace": true, "InitializeStarterWorkspace": true,
 }
 
