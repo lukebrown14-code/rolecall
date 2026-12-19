@@ -589,7 +589,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 	return nil
 }
 
-func (s *Store) createApplication(folder, meta string) error {
+func (s *Store) createApplication(folder, meta string, a *RoleAssessment) error {
 	tx, err := s.applications.Begin()
 	if err != nil {
 		return err
@@ -597,6 +597,12 @@ func (s *Store) createApplication(folder, meta string) error {
 	defer func() { _ = tx.Rollback() }()
 	if err = s.insertApplication(tx, folder, []byte(meta)); err != nil {
 		return err
+	}
+	if a != nil {
+		if _, err = tx.Exec(`INSERT INTO application_assessments(application_id,fit_level,fit_evidence,transferable_skills,gaps,uncertainty,predicted_interest,interest_reasoning)
+SELECT id,?,?,?,?,?,?,? FROM applications WHERE folder=?`, a.Fit, a.FitEvidence, a.TransferableSkills, a.Gaps, a.Uncertainty, a.PredictedInterest, a.InterestReasoning, s.relativePath(folder)); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
