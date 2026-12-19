@@ -442,3 +442,18 @@ returning `submit_once`. While unresolved, `get_application.submission_state` sh
 with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
 receipt in the sent packet and records Applied. Manual submissions retain their
 existing Desktop route when no attempt is outstanding.
+
+For an interactive smoke test, run these commands from the repository root.
+
+```sh
+cd internal/mcp/tests
+sandbox=$(mktemp -d)
+go test -c -o "$sandbox/simulator"
+ROLECALL_SIMULATOR=1 "$sandbox/simulator" -test.run '^TestSimulatedEmployer$' -test.v
+```
+
+Use the Harness browser with only the printed loopback URL and synthetic PDFs for
+each case. Simulate login and pause on the empty notice period. Use the test answer
+`2 weeks`, upload both files, then review. Enter `refuse` at the first terminal prompt
+and close the form without submitting. In each remaining case enter `approve`, wait
+for permission, click once and report the displayed timeout or receipt to the terminal.

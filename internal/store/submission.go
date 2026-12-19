@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS browser_submissions (
  revision INTEGER NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('prepared','verify')),
  resume BLOB NOT NULL CHECK(length(resume)=32),
- letter BLOB CHECK(length(letter)=32)
+ letter BLOB CHECK(length(letter)=32),
+ manifest BLOB CHECK(length(manifest)=32)
 ) STRICT;
 `
 
@@ -61,8 +62,8 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			return out, err
 		}
 		var revision int64
-		var resume, letter []byte
-		err = s.applications.QueryRow("SELECT attempt,state,revision,resume,letter FROM browser_submissions WHERE application_id=?", r.id).Scan(&out.Attempt, &out.State, &revision, &resume, &letter)
+		var resume, letter, manifest []byte
+		err = s.applications.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", r.id).Scan(&out.Attempt, &out.State, &revision, &resume, &letter, &manifest)
 		if errors.Is(err, sql.ErrNoRows) {
 			out.State = submissionIdle
 		} else if err != nil {
@@ -84,7 +85,10 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			return out, ErrSubmission
 		}
 		dir := filepath.Join(folder, submissionPrefix+out.Attempt)
-		if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists {
+		if manifest != nil && in.Action != "confirm" {
+			return out, ErrSubmission
+		}
+		if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists && manifest == nil {
 			return out, ErrSubmission
 		}
 		switch in.Action {
@@ -109,22 +113,7 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			if out.State != SubmissionVerify || !in.Confirmed || len(in.Receipt) > receiptLimit || strings.ContainsAny(in.Receipt, "\r\n\x00") {
 				return out, ErrSubmission
 			}
-			copies, err := submissionCopies(dir, resume, letter)
-			if err != nil {
-				return out, err
-			}
-			at := time.Now()
-			if err = s.writeManifest(folder, dir, at, in.Receipt, copies); err != nil {
-				return out, err
-			}
-			if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists {
-				return out, ErrSubmission
-			}
-			if err = s.fs().Rename(dir, filepath.Join(folder, sentDir)); err != nil {
-				return out, err
-			}
-			if _, err = s.changeWithSubmission(folder, in.Attempt, func(lines []string) ([]string, error) { return appendEntry(lines, StatusApplied, at), nil }); err != nil {
-				_ = s.fs().Rename(filepath.Join(folder, sentDir), dir)
+			if err := s.confirmSubmission(folder, dir, in, resume, letter, manifest, r.id); err != nil {
 				return out, err
 			}
 			return Submission{State: "applied"}, nil
@@ -240,4 +229,57 @@ func submissionCopies(dir string, resume, letter []byte) ([]sentCopy, error) {
 		return nil, ErrSubmission
 	}
 	return copies, nil
+}
+
+// Pin the complete manifest before publishing. A retry after an interrupted
+// rename can finish the database transaction without overwriting sent/.
+func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resume, letter, manifest []byte, id int64) error {
+	sent := filepath.Join(folder, sentDir)
+	at := time.Now()
+	published, err := lexists(sent)
+	if err != nil {
+		return err
+	}
+	if published {
+		if manifest == nil {
+			return ErrSubmission
+		}
+		dir = sent
+	}
+	copies, err := submissionCopies(dir, resume, letter)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, sentManifest)
+	if manifest == nil {
+		if err = s.writeManifest(folder, dir, at, in.Receipt, copies); err != nil {
+			return err
+		}
+	}
+	data, err := readRegular(path)
+	if err != nil {
+		return err
+	}
+	if manifest == nil {
+		if _, err = s.applications.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(data), id); err != nil {
+			return err
+		}
+	} else if !bytes.Equal(manifest, sumDocument(data)) {
+		return ErrSubmission
+	}
+	if !published {
+		if exists, err := lexists(sent); err != nil || exists {
+			return ErrSubmission
+		}
+		if err = s.fs().Rename(dir, sent); err != nil {
+			return err
+		}
+	}
+	if err = s.fs().SyncDir(folder); err != nil {
+		return err
+	}
+	_, err = s.changeWithSubmission(folder, in.Attempt, func(lines []string) ([]string, error) {
+		return appendEntry(lines, StatusApplied, at), nil
+	})
+	return err
 }
