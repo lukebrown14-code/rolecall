@@ -114,6 +114,13 @@ the GitHub Release. Only the `release` job holds a write token and the identity 
 with. Check it in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
 
+### Workflow Actions
+
+Every `uses:` in `.github/workflows/` names a full commit SHA with the tag in a comment, so a moved
+tag cannot change what the release job runs. To add or change one, resolve the tag
+(`gh api repos/OWNER/REPO/git/ref/tags/TAG`; for an annotated tag, read the commit from
+`git/tags/<sha>`). Dependabot keeps the SHAs and the Go modules current.
+
 ## Licence
 
 Contributions are released under the MIT licence ([LICENSE](LICENSE)).

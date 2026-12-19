@@ -165,6 +165,11 @@ makepkg -si
 
 #### Verify a download
 
+The install script always checks the archive's SHA-256 against the release's `checksums.txt`. If
+`cosign` is installed it also verifies the signature on `checksums.txt` and stops if it fails; without
+`cosign` it prints that only the checksum was checked, which shows the download is intact but not who
+built it. Releases before v0.8.0 have no signature, and the script says so.
+
 From v0.8.0 each release carries a signed `checksums.txt`, a build provenance attestation and an
 SBOM (`<archive>.sbom.json`, what the archive contains) covering every release artifact. To check
 an archive you downloaded, either ask GitHub where it was built:

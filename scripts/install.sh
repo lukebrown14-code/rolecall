@@ -9,6 +9,11 @@
 #   ROLECALL_VARIANT  release variant: desktop (default) or nogui (MCP-only, no GUI libraries)
 #   ROLECALL_BASE_URL release download URL to use instead of GitHub (mirrors and tests)
 #
+# Verification: the archive's SHA-256 is checked against the release's checksums.txt. If cosign
+# is installed, the keyless signature on checksums.txt (checksums.txt.sigstore.json) is verified
+# too and a bad signature stops the install; without cosign the script says it checked the
+# checksum only.
+#
 # macOS desktop installs Rolecall.app from the Universal .dmg instead (see below), and:
 #   ROLECALL_APP_DIR  where to put Rolecall.app (default: /Applications if writable, else ~/Applications)
 #
@@ -206,6 +211,32 @@ finish_install() {
   fi
 }
 
+# checksums.txt comes from the same release as the archive, so matching it proves the download
+# is intact but not who built it. The release also publishes a keyless cosign signature for
+# checksums.txt, made by this repository's release workflow. Check it when cosign is installed,
+# refuse the install if it does not verify, and say plainly which level of check happened.
+verify_signature() {
+  if ! command -v cosign >/dev/null 2>&1; then
+    echo "cosign is not installed, so only the SHA-256 checksum from the release was checked."
+    echo "  That shows the download is intact, not that this project's release workflow built it."
+    echo "  Install cosign to verify the signature, or check an archive with: gh attestation verify FILE --repo $repo"
+    return
+  fi
+  if ! download "$base/checksums.txt.sigstore.json" "$tmp/checksums.txt.sigstore.json" 2>/dev/null; then
+    echo "This release has no checksums.txt.sigstore.json (releases before v0.8.0 are unsigned, and a mirror may omit it)."
+    echo "  Only the SHA-256 checksum from the release was checked, so the signature was NOT verified."
+    return
+  fi
+  if ! sigout=$(cosign verify-blob "$tmp/checksums.txt" \
+    --bundle "$tmp/checksums.txt.sigstore.json" \
+    --certificate-identity-regexp '^https://github\.com/'"$repo"'/\.github/workflows/release\.yml@refs/tags/v' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com 2>&1); then
+    echo "$sigout" >&2
+    fail "the signature on checksums.txt did not verify; nothing was installed"
+  fi
+  echo "Verified the release signature on checksums.txt with cosign."
+}
+
 # Install Rolecall.app from the Universal .dmg and link rolecall onto the PATH.
 # Sets app_path (the installed bundle) for the caller's summary.
 install_macos_app() {
@@ -317,6 +348,8 @@ main() {
   echo "Downloading $archive ($version)..."
   download "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
   download "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download checksums.txt"
+
+  verify_signature
 
   expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")
   [ -n "$expected" ] || fail "$archive is not listed in checksums.txt"

@@ -512,3 +512,64 @@ func TestInstallNoguiFirstInstallReportsNoDesktopEntry(t *testing.T) {
 		t.Fatalf("nothing to say about a launcher\n%s", out)
 	}
 }
+
+func TestInstallVerifiesTheSignatureWhenCosignIsPresent(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	// The stub records its arguments and succeeds.
+	log := filepath.Join(e.home, "cosign.args")
+	e.stub("cosign", `echo "$@" > `+log+`; exit 0`)
+	out, err := e.run()
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Verified the release signature") {
+		t.Fatalf("output should say the signature was verified\n%s", out)
+	}
+	args, _ := os.ReadFile(log)
+	for _, want := range []string{"verify-blob", "--bundle", "release\\.yml@refs/tags/v", "https://token.actions.githubusercontent.com"} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("cosign was not called with %q: %s", want, args)
+		}
+	}
+}
+
+func TestInstallRefusesWhenTheSignatureDoesNotVerify(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	e.publish("checksums.txt.sigstore.json", []byte("{}"))
+	e.stub("cosign", `echo "Error: none of the expected identities matched" >&2; exit 1`)
+	out, err := e.run()
+	if err == nil || !strings.Contains(out, "did not verify") {
+		t.Fatalf("want a refusal, got err=%v\n%s", err, out)
+	}
+	if exists(filepath.Join(e.home, ".local", "share", "rolecall")) {
+		t.Fatal("an unverified release was installed")
+	}
+}
+
+func TestInstallSaysWhenOnlyTheChecksumWasChecked(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+
+	if _, err := exec.LookPath("cosign"); err != nil {
+		out, err := e.run()
+		if err != nil {
+			t.Fatalf("install failed: %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "cosign is not installed") || !strings.Contains(out, "only the SHA-256 checksum") {
+			t.Fatalf("output should say what was and was not checked\n%s", out)
+		}
+	}
+
+	// cosign present but the release publishes no signature.
+	e.stub("cosign", "exit 0")
+	out, err := e.run()
+	if err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "signature was NOT verified") {
+		t.Fatalf("output should say the signature was not verified\n%s", out)
+	}
+}
