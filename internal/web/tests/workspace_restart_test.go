@@ -370,11 +370,12 @@ func TestApplicationsSent(t *testing.T) {
 
 func TestApplicationsIncomplete(t *testing.T) {
 	for name, extra := range map[string]string{
-		"invalid":      "  - {status: Invalid, at: 2026-10-01}\n",
-		"unknown":      "custom: kept\n",
-		"nested":       "contacts:\n  - {name: Sam, nickname: S}\n",
-		"bad date":     "followed_up: never\n",
-		"missing sent": "", "track": "", "missing history": "",
+		"invalid":          "  - {status: Invalid, at: 2026-10-01}\n",
+		"unknown":          "custom: kept\n",
+		"nested":           "contacts:\n  - {name: Sam, nickname: S}\n",
+		"duplicate nested": "next_step: {custom: x, custom: y}\n",
+		"bad date":         "followed_up: never\n",
+		"missing sent":     "", "track": "", "missing history": "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := restartWorkspace(t)
@@ -508,5 +509,18 @@ func TestApplicationsBadIdentity(t *testing.T) {
 	writeFile(t, filepath.Join(root, "jobs/SWE/bad\\name/meta.yml"), draftMeta)
 	if err := store.MigrateApplications(root); err == nil || !strings.Contains(err.Error(), "bad") {
 		t.Fatalf("unaddressable identity: %v", err)
+	}
+}
+
+func TestMigrationKeepsTrackOrderErrorPrivate(t *testing.T) {
+	root := restartWorkspace(t)
+	path := filepath.Join(root, "workspace.json")
+	put(t, path, `{"tracks":["SWE","PrivateTrack"]}`)
+	if err := store.MigrateSettingsSQLite(root); err != nil {
+		t.Fatal(err)
+	}
+	put(t, path, `{"tracks":["PrivateTrack","SWE"]}`)
+	if err := store.MigrateApplications(root); err == nil || strings.Contains(err.Error(), "PrivateTrack") {
+		t.Fatal("expected a migration refusal without the private Track name")
 	}
 }

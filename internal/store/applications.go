@@ -116,7 +116,7 @@ func MigrateApplications(root string) error {
 				return err
 			}
 			if actual != pos {
-				return fmt.Errorf("Track %s out of order", name)
+				return errors.New("Workspace Track order changed during migration")
 			}
 		}
 		var count int
