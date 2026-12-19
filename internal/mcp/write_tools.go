@@ -242,22 +242,9 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 // captureLead is docs/mcp.md's capture_lead.
 func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	var out captureLeadOutput
-	fields, err := in.fields()
+	keys, err := w.captureFields(in)
 	if err != nil {
 		return out, err
-	}
-	keys, err := w.values(captureRules, fields)
-	if err != nil {
-		return out, err
-	}
-	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
-		return out, e
-	}
-	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
-		return out, e
-	}
-	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
-		return out, e
 	}
 	// overridden is the refusals the Owner asked to have set aside.
 	var overridden []string
@@ -611,4 +598,25 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 		out.Warning = "sent/ was already there and is unchanged, so it may not match what was sent now"
 	}
 	return out, nil
+}
+
+func (w *writer) captureFields(in captureLeadInput) (map[string]string, error) {
+	fields, err := in.fields()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := w.values(captureRules, fields)
+	if err != nil {
+		return nil, err
+	}
+	if e := allowedCompleteness(keys[keyJDCompleteness]); e != nil {
+		return nil, e
+	}
+	if e := allowedMarkdown(argumentJD, in.JDMarkdown); e != nil {
+		return nil, e
+	}
+	if e := writableTrack(w.store.Root(), keys[keyTrack]); e != nil {
+		return nil, e
+	}
+	return keys, nil
 }
