@@ -170,3 +170,56 @@
   list-style: none;
   padding: 0;
 }
+
+@media (min-width: 74rem) {
+  .queue:has(.pipeline-board) {
+    width: 48%;
+  }
+}
+
+.pipeline-board {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .75rem;
+  min-width: max-content;
+}
+
+.pipeline-column {
+  width: 13rem;
+}
+
+.pipeline-column h2 {
+  font: 600 .875rem var(--sans);
+  margin: 0 0 .5rem;
+}
+
+.pipeline-column ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .5rem;
+}
+
+.pipeline-card {
+  border: var(--rule) solid var(--line);
+  border-radius: .35rem;
+  padding: .5rem;
+}
+
+.pipeline-card .queue-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  padding: .35rem;
+  overflow-wrap: anywhere;
+}
+
+.pipeline-card small {
+  display: block;
+  margin: .35rem 0;
+}
+
+.queue.bulk .pipeline-card .queue-pick {
+  display: inline-block;
+}

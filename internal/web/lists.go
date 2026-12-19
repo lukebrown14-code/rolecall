@@ -142,6 +142,7 @@ func (s *listSpec) view(value string) viewChoice {
 
 // listState is what a list screen's address holds.
 type listState struct {
+	layout                  string // Pipeline presentation
 	fields                  core.PipelineFields
 	view, track, sort, text string
 	app                     string // an Application id
@@ -162,6 +163,7 @@ func (s *listSpec) readState(q url.Values) listState {
 		st.track = t
 	}
 	if s == pipelineList {
+		st.layout = pipelineLayout(q.Get(paramLayout))
 		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get("source")}
 	}
 	st.tab = readTab(q.Get(paramTab))
@@ -190,6 +192,7 @@ func (st listState) query() string {
 	set("arrangement", st.fields.Arrangement)
 	set("deadline", st.fields.Deadline)
 	set("source", st.fields.Source)
+	set(paramLayout, st.layout)
 	set(paramView, st.view)
 	set(paramTrack, st.track)
 	set(paramSort, st.sort)
@@ -375,6 +378,7 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 // headView is the queue's head: the title, if the screen has one, the filter and selects.
 type headView struct {
 	Filters           []selectBox
+	Layout            *selectBox
 	Path, Title, Sub  string
 	Heading           string // the screen's name, where no visible title says it
 	Back              *link
@@ -400,6 +404,7 @@ type listPageData struct {
 	Name        string // the chosen Application's, for a narrow window
 	Head        headView
 	Rows        []queueRow
+	Board       []pipelineColumn
 	Expired     []queueRow
 	ExpiredOpen bool
 	Empty       *emptyState
@@ -417,6 +422,9 @@ func (a *app) listPage(w http.ResponseWriter, r *http.Request, t *template.Templ
 	}
 	env, ws := a.env()
 	state := spec.readState(r.URL.Query())
+	if spec == pipelineList {
+		state.layout = rememberPipelineLayout(w, r, state.layout)
+	}
 	data := a.buildList(spec, state, apps, env, ws, r.Header.Get("HX-Trigger") == "record-body")
 	a.render(w, t, spec.screen, data)
 }
@@ -508,6 +516,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		return out
 	}
 	data.Rows, data.Expired = rows(found.rows), rows(found.expired)
+	if state.layout == layoutBoard {
+		data.Board = a.pipelineBoard(data.Rows)
+	}
 	data.ExpiredOpen = inExpired || state.text != ""
 	data.Foot = a.foot(spec, state, v, found)
 	if len(found.rows) == 0 {
@@ -596,6 +607,9 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		h.Sort.Options = append(h.Sort.Options, choice{Value: c.value, Label: c.label})
 	}
 	switch spec {
+	case pipelineList:
+		h.Layout = &selectBox{ID: paramLayout, Name: paramLayout, Label: "Layout", Bare: true, Selected: orTable(state.layout),
+			Options: []choice{{Value: layoutTable, Label: "Table"}, {Value: layoutBoard, Label: "Board"}}}
 	case todayList:
 		h.Title, h.Sub = env.Now.Format("Monday, 2 Jan"), "Follow-ups due and the next seven days"
 	case searchList:

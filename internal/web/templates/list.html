@@ -46,6 +46,7 @@
 {{- define "queue-selects"}}
 {{- with .Data.Head}}
 <div class="queue-selects" id="selects" hx-swap-oob="innerHTML">
+{{- with .Layout}}{{template "select" .}}{{end}}
 {{- template "select" .View}}
 {{- template "select" .Track}}
 {{- template "select" .Sort}}
@@ -59,7 +60,27 @@
 
 {{- define "queue-rows"}}
 {{- with .Data}}
-{{- if and .Rows .Head.Filters}}
+{{- if .Board}}
+<div class="pipeline-board" role="region" aria-label="Pipeline board" tabindex="0">
+{{- range .Board}}
+<section class="pipeline-column">
+<h2>{{.Stage}}</h2>
+<ul>
+{{- range .Rows}}
+<li class="pipeline-card">
+<input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}><strong>{{.Company}}</strong><span>{{.Title}}</span></a>
+<small>{{.Track}}{{with .Detail}}{{if ne . "–"}} · {{.}}{{end}}{{end}}{{with .Note}} · {{.}}{{end}}</small>
+{{- if .Move}}
+<button type="button" class="link" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button>
+{{- end}}
+</li>
+{{- end}}
+</ul>
+</section>
+{{- end}}
+</div>
+{{- else if and .Rows .Head.Filters}}
 <table class="pipeline" aria-label="Applications">
 <thead><tr><th>Application</th><th>Stage</th><th>Track</th><th>Fit</th><th>Interest</th><th>Salary</th><th>Arrangement</th><th>Deadline</th><th>Source</th></tr></thead>
 <tbody>
