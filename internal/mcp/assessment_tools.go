@@ -30,6 +30,7 @@ func assessmentOf(a store.Application) assessmentOutput {
 }
 
 type setAssessmentInput struct {
+	ExpectedRevision   string       `json:"expected_revision" jsonschema:"current revision from get_application"`
 	ID                 string       `json:"id" jsonschema:"the Application folder relative to jobs/"`
 	Fit                store.Rating `json:"fit_level,omitempty" jsonschema:"High, Medium or Low. Omit when unassessed."`
 	FitEvidence        string       `json:"fit_evidence,omitempty" jsonschema:"Profile evidence matching the job ad, required for rated Fit"`
@@ -42,7 +43,10 @@ type setAssessmentInput struct {
 
 func (w *writer) setAssessment(in setAssessmentInput) (assessmentOutput, error) {
 	var out assessmentOutput
-	a, err := w.application(in.ID)
+	if in.ExpectedRevision == "" {
+		return out, &Error{Code: Invalid, Reason: "expected_revision from get_application is required"}
+	}
+	a, err := w.applicationAt(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}

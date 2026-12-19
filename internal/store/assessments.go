@@ -137,13 +137,24 @@ func (s *Store) writeAssessment(folder, query string, args ...any) error {
 	if err := s.applicationRecord(folder); err != nil {
 		return err
 	}
-	result, err := s.applications.Exec(query, args...)
+	tx, err := s.applications.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.Exec(query, args...)
 	if err != nil {
 		return err
 	}
 	changed, err := result.RowsAffected()
-	if err == nil && changed == 0 {
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
 		return os.ErrNotExist
 	}
-	return err
+	if _, err := tx.Exec("UPDATE applications SET revision=revision+1 WHERE folder=?", s.relativePath(folder)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

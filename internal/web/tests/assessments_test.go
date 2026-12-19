@@ -90,11 +90,21 @@ func TestLegacyFitAssessmentSurvivesMigration(t *testing.T) {
 	}
 }
 
+func assessmentRevision(t *testing.T, client *sdk.ClientSession, id string) string {
+	t.Helper()
+	var result struct{ Revision string }
+	body := assessmentCall(t, client, "get_application", map[string]any{"id": id})
+	if err := json.Unmarshal([]byte(body), &result); err != nil || result.Revision == "" {
+		t.Fatal("missing revision", err)
+	}
+	return result.Revision
+}
+
 func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 	desktop, client := assessmentWorkspace(t)
 	id := map[string]any{"id": "SWE/fern"}
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
-		"id": "SWE/fern", "fit_level": "High", "fit_evidence": "Operated a production platform",
+		"id": "SWE/fern", "expected_revision": assessmentRevision(t, client, "SWE/fern"), "fit_level": "High", "fit_evidence": "Operated a production platform",
 		"transferable_skills": "Linux operations", "gaps": "No Rust yet",
 		"uncertainty": "Team size unknown", "predicted_interest": "Low",
 		"interest_reasoning": "Owner prefers application development",
@@ -116,7 +126,7 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 		`"predicted_interest":"Low"`, `"owner_interest":"Medium"`, `"effective_interest":"Medium"`)
 
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
-		"id": "SWE/fern", "fit_level": "High", "fit_evidence": "Operated a production platform",
+		"id": "SWE/fern", "expected_revision": assessmentRevision(t, client, "SWE/fern"), "fit_level": "High", "fit_evidence": "Operated a production platform",
 		"predicted_interest": "High",
 	})
 	expectAssessmentText(t, desktop.get(fitTab, ""), "Owner Interest · Medium", "Predicted Interest · High")
@@ -128,7 +138,7 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 func TestInterestCanBeAssessedWhileFitStaysUnassessed(t *testing.T) {
 	desktop, client := assessmentWorkspace(t)
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
-		"id": "SWE/orbit", "predicted_interest": "Low", "uncertainty": "Requirements are unclear",
+		"id": "SWE/orbit", "expected_revision": assessmentRevision(t, client, "SWE/orbit"), "predicted_interest": "Low", "uncertainty": "Requirements are unclear",
 	})
 	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Forbit&tab=fit", ""),
 		"Fit · Unassessed", "Requirements are unclear", "Predicted Interest · Low")
@@ -145,4 +155,24 @@ func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Accepted"})
 	expectAssessmentText(t, desktop.get("/pipeline?view=accepted", ""), `id="row-SWE/fern"`, ">Accepted</td>")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"}), `"status":"Draft"`, `"status":"Shortlisted"`, `"status":"Accepted"`)
+}
+
+func TestReassessmentRequiresCurrentRevision(t *testing.T) {
+	root := restartWorkspace(t)
+	put(t, root+"/jobs/"+restartID+"/jd.md", "Build tools")
+	first, second := preferenceClient(t, root), preferenceClient(t, root)
+	read := func() string { return first("get_application", map[string]any{"id": restartID}, false) }
+	var original struct{ Revision string }
+	if err := json.Unmarshal([]byte(read()), &original); err != nil || original.Revision == "" {
+		t.Fatal(err)
+	}
+	args := map[string]any{"id": restartID, "expected_revision": original.Revision, "fit_level": "High", "fit_evidence": "Current evidence"}
+	second("set_role_assessment", args, false)
+	args["fit_evidence"] = "Obsolete evidence"
+	says(t, first("set_role_assessment", args, true), "changed")
+	args["expected_revision"] = ""
+	first("set_role_assessment", args, true)
+	delete(args, "expected_revision")
+	first("set_role_assessment", args, true)
+	says(t, read(), "Current evidence")
 }

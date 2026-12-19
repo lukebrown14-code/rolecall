@@ -344,7 +344,9 @@ Profile evidence and Documents.
 | `set_fit` | `id`, `fit`: Strong · Good · Marginal · Poor, `reasoning_markdown` | `previous` | `destructiveHint`; writes `fit` and `fit.md` together: if a write fails, `fit` is never left beside other reasoning. Refuses an empty `jd.md` |
 | `update_application` | `id`, `fields` (agent-writable keys only) | updated keys | patches; never rewrites the file. `fit` goes through `set_fit`, `jd_completeness` through `update_jd` |
 
-For migrated Workspaces, `set_role_assessment` saves the Agent's `fit_level`,
+For migrated Workspaces, `set_role_assessment` requires `id` and the current
+`expected_revision` from `get_application`. Read again after each save or conflict.
+It saves the Agent's `fit_level`,
 `fit_evidence`, `transferable_skills`, `gaps`, `uncertainty`,
 `predicted_interest` and `interest_reasoning`. The Application must have a
 job ad. `get_application` returns these fields plus `owner_interest` and
