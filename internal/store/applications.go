@@ -315,7 +315,7 @@ func checkApplicationTables(db *sql.DB) error {
 type applicationRecordRow struct {
 	id, revision, trackRevision int64
 	app                         Application
-	lines                       []string
+	row                         *applicationColumnsRow
 }
 
 func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
@@ -442,7 +442,7 @@ func (r *applicationColumnsRow) lines() []string {
 
 // application checks the row by the rules meta.yml text is read by and maps it straight to
 // an Application. A row those rules refuse is Malformed with the reason its text
-// projection gives, naming the folder since the Owner cannot open the text.
+// projection would give, naming the folder since the Owner cannot open the text.
 func (r *applicationColumnsRow) application(folder string) Application {
 	if r.broken != nil || len(r.history) == 0 {
 		err := r.broken
@@ -452,46 +452,38 @@ func (r *applicationColumnsRow) application(folder string) Application {
 		// A history the record cannot be read from is one bad record, not a store failure.
 		return Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: &ParseError{Path: folder, Reason: err}}
 	}
-	a, ok := r.typed(folder)
-	if !ok {
-		// Only the text reader names the first failing check exactly as an import did.
-		a = readApplication(folder, []byte(strings.Join(r.lines(), "\n")+"\n"))
-		if parse, ok := errors.AsType[*ParseError](a.Malformed); ok {
-			parse.Path, parse.Line = folder, 0
-		}
+	a, err := r.typed(folder)
+	if err != nil {
+		a.Malformed = &ParseError{Path: folder, Reason: err}
 	}
 	a.SubmissionState = r.submission
 	a.Assessment, a.OwnerInterest = r.assessment, r.ownerInterest
 	return a
 }
 
-// typed maps a row that passes every meta.yml check; false sends it to the text reader for
-// its reason.
-func (r *applicationColumnsRow) typed(folder string) (Application, bool) {
+// typed maps the row to an Application by meta.yml's checks, in the order its text
+// projection would meet them: track, the scalar columns, next_step, contacts, the Status
+// history, then the keys a record must have. The error is the first check that fails,
+// with the reason the text reader gives, and the Application as read up to it.
+func (r *applicationColumnsRow) typed(folder string) (Application, error) {
 	a := Application{Folder: folder, Schema: 1, Status: StatusLead}
-	if a.readField(keyTrack, projectedText(r.track)) != nil {
-		return a, false
+	if err := a.readField(keyTrack, projectedText(r.track)); err != nil {
+		return a, err
 	}
 	requirement := false
 	for i, v := range r.values {
 		if v == nil {
-			if key := applicationColumns[i]; key == keyTitle || key == keyCompany {
-				return a, false // missing
-			}
 			continue
 		}
 		key := applicationColumns[i]
-		if a.readField(key, columnText(key, v)) != nil {
-			return a, false
+		if err := a.readField(key, columnText(key, v)); err != nil {
+			return a, err
 		}
 		requirement = requirement || key == KeyCoverLetterRequirement
 	}
-	if requirement {
-		a.ResumeOnly = a.CoverLetterRequirement == LetterOmitted
-	}
 	if r.at.Valid {
 		if !ValidNextStepAt(r.at.String) {
-			return a, false
+			return a, errNextStepAt
 		}
 		a.NextStep = &NextStep{At: r.at.String, What: DisplayText(projectedText(r.what.String))}
 	}
@@ -499,17 +491,28 @@ func (r *applicationColumnsRow) typed(folder string) (Application, bool) {
 		c = Contact{Name: DisplayText(projectedText(c.Name)), Role: DisplayText(projectedText(c.Role)),
 			Email: DisplayText(projectedText(c.Email)), URL: DisplayText(projectedText(c.URL))}
 		if c.empty() {
-			return a, false
+			return a, errEmptyContact
 		}
 		a.Contacts = append(a.Contacts, c)
 	}
 	for _, e := range r.history {
-		if !validStatus(e.Status) || !validTimestamp(e.At) {
-			return a, false
+		if !validStatus(e.Status) {
+			return a, errUnknownStatus
+		}
+		if !validTimestamp(e.At) {
+			return a, errStatusTimestamp
 		}
 		a.appendHistory(e)
 	}
-	return a, true
+	if requirement {
+		a.ResumeOnly = a.CoverLetterRequirement == LetterOmitted
+	}
+	for _, key := range []string{keyTitle, keyCompany} {
+		if r.values[slices.Index(applicationColumns, key)] == nil {
+			return a, fmt.Errorf("missing %s", key)
+		}
+	}
+	return a, nil
 }
 
 func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow, error) {
@@ -525,11 +528,14 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 	if err = row.loadChildren(tx); err != nil {
 		return r, err
 	}
-	r.app, r.lines = row.application(folder), row.lines()
+	r.app, r.row = row.application(folder), &row
 	return r, r.app.Malformed
 }
 
-func (r applicationRecordRow) metadata() []byte { return []byte(strings.Join(r.lines, "\n") + "\n") }
+// metadata is the record as meta.yml text, for the Owner's raw edit view.
+func (r applicationRecordRow) metadata() []byte {
+	return []byte(strings.Join(r.row.lines(), "\n") + "\n")
+}
 
 // errBrokenHistory marks a record whose status_history rows do not form a log.
 var errBrokenHistory = errors.New("Status history")
@@ -634,40 +640,58 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 	return append(args, at, what, a.Track), nil
 }
 
+// insertApplication imports the record meta.yml text holds, and checks that it reads back
+// from SQLite as the text does.
 func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error {
-	a := readApplication(folder, data)
-	if a.Malformed != nil {
-		return a.Malformed
-	}
-	if len(a.StatusLog) == 0 {
-		return fmt.Errorf("missing %w", errBrokenHistory)
-	}
-	args, err := applicationValues(a, strings.Split(string(data), "\n"))
+	row, want, err := rowFromText(folder, data)
 	if err != nil {
 		return err
 	}
-	res, err := tx.Exec("INSERT INTO applications("+strings.Join(applicationColumns, ",")+",next_at,next_what,track_id,folder) VALUES("+strings.Repeat("?,", len(args)-1)+"(SELECT id FROM tracks WHERE name=?),?)", append(args, s.relativePath(folder))...)
+	got, err := s.insertRow(tx, folder, row)
 	if err != nil {
-		return fmt.Errorf("import Track: %w", err)
+		return err
+	}
+	if !reflect.DeepEqual(got, want) {
+		return errors.New("Application verification failed")
+	}
+	return nil
+}
+
+// insertRow adds row as folder's record, with its contacts, Status history, Documents and
+// sent files, and returns what it reads as. The record must read back from SQLite as it
+// was given.
+func (s *Store) insertRow(tx *sql.Tx, folder string, row *applicationColumnsRow) (Application, error) {
+	a, err := row.written(folder)
+	if err != nil {
+		return a, err
+	}
+	var at, what any
+	if a.NextStep != nil {
+		at, what = a.NextStep.At, a.NextStep.What
+	}
+	args := append(slices.Clone(row.values), at, what, a.Track, s.relativePath(folder))
+	res, err := tx.Exec("INSERT INTO applications("+strings.Join(applicationColumns, ",")+",next_at,next_what,track_id,folder) VALUES("+strings.Repeat("?,", len(args)-2)+"(SELECT id FROM tracks WHERE name=?),?)", args...)
+	if err != nil {
+		return a, fmt.Errorf("import Track: %w", err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
-		return err
+		return a, err
 	}
 	if err = saveChildren(tx, id, a, 0); err != nil {
-		return err
+		return a, err
 	}
 	got, err := s.loadApplication(tx, folder)
 	if err != nil {
-		return err
+		return a, err
 	}
 	if !reflect.DeepEqual(got.app, a) {
-		return errors.New("Application verification failed")
+		return a, errors.New("Application verification failed")
 	}
 	if err = s.importDocuments(tx, folder, id); err != nil {
-		return err
+		return a, err
 	}
-	return s.indexSent(tx, folder, id)
+	return a, s.indexSent(tx, folder, id)
 }
 
 func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
@@ -686,77 +710,6 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 		}
 	}
 	return nil
-}
-
-func (s *Store) changeApplication(folder string, change func([]string) ([]string, error)) (bool, error) {
-	return s.changeWithSubmission(folder, "", change)
-}
-
-func (s *Store) changeWithSubmission(folder, attempt string, change func([]string) ([]string, error)) (bool, error) {
-	r, err := s.applicationRow(folder)
-	if err != nil {
-		return false, err
-	}
-	lines, err := change(slices.Clone(r.lines))
-	if err != nil || slices.Equal(lines, r.lines) {
-		return false, err
-	}
-	a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
-	if a.Malformed != nil {
-		return false, a.Malformed
-	}
-	if a.Status != r.app.Status && r.app.SubmissionState != "" && attempt == "" {
-		return false, ErrSubmission
-	}
-	if len(a.StatusLog) < len(r.app.StatusLog) || !slices.Equal(a.StatusLog[:len(r.app.StatusLog)], r.app.StatusLog) {
-		return false, errors.New("cannot rewrite Status history")
-	}
-	args, err := applicationValues(a, lines)
-	if err != nil {
-		return false, err
-	}
-	tx, err := s.applications.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec("UPDATE applications SET "+strings.Join(applicationColumns, "=?,")+"=?,next_at=?,next_what=?,track_id=(SELECT id FROM tracks WHERE name=?),revision=revision+1 WHERE id=? AND revision=?", append(args, r.id, r.revision)...)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if n != 1 {
-		return false, ErrConflict
-	}
-	if err = saveChildren(tx, r.id, a, len(r.app.StatusLog)); err != nil {
-		return false, err
-	}
-	if a.Status == StatusApplied && r.app.Status != StatusApplied {
-		if attempt != "" {
-			res, err := tx.Exec("DELETE FROM browser_submissions WHERE application_id=? AND attempt=? AND state='verify'", r.id, attempt)
-			if err != nil {
-				return false, err
-			}
-			if n, err := res.RowsAffected(); err != nil || n != 1 {
-				return false, ErrSubmission
-			}
-		}
-		var indexed bool
-		prefix := s.relativePath(filepath.Join(folder, sentDir)) + "/"
-		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM application_sent_files WHERE application_id=? AND instr(path,?)=1)", r.id, prefix).Scan(&indexed); err != nil {
-			return false, err
-		}
-		if !indexed {
-			if err = s.indexSent(tx, folder, r.id); err != nil {
-				return false, err
-			}
-		}
-	}
-	err = tx.Commit()
-	return err == nil, err
 }
 
 // ArchivedApplication reports a read-only imported record. Legacy archives
@@ -778,13 +731,13 @@ func checkFlowFields(raw string, allowed ...string) error {
 	return nil
 }
 
-func (s *Store) createApplication(folder, meta string, a *RoleAssessment) error {
+func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment) error {
 	tx, err := s.applications.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = s.insertApplication(tx, folder, []byte(meta)); err != nil {
+	if _, err = s.insertRow(tx, folder, row); err != nil {
 		return err
 	}
 	if a != nil {

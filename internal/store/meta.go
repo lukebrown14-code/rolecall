@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -41,6 +42,14 @@ const (
 // FilterReasons are the valid filter_reason values.
 var FilterReasons = []string{FilterExpired, FilterBlocker, FilterApplicantCap, FilterLocation, FilterContractLength,
 	FilterClosed, FilterPulled, FilterDuplicate}
+
+// The reasons a record is refused that the text reader and the SQLite row mapping share.
+var (
+	errUnknownStatus   = errors.New("unknown Status")
+	errStatusTimestamp = errors.New("invalid status timestamp")
+	errNextStepAt      = errors.New("invalid next_step at (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
+	errEmptyContact    = errors.New("empty contacts entry")
+)
 
 func validStatus(s string) bool { return slices.Contains(Statuses, s) }
 
@@ -119,10 +128,10 @@ func readApplication(dir string, b []byte) Application {
 				return fail(n+1, fmt.Errorf("invalid status_log entry or unexpected nesting"))
 			}
 			if !validStatus(m[1]) {
-				return fail(n+1, fmt.Errorf("unknown Status"))
+				return fail(n+1, errUnknownStatus)
 			}
 			if !validTimestamp(m[2]) {
-				return fail(n+1, fmt.Errorf("invalid status timestamp"))
+				return fail(n+1, errStatusTimestamp)
 			}
 			a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
 			continue

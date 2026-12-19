@@ -162,7 +162,7 @@ func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, 
 	if !slices.Contains(FilterReasons, reason) {
 		return false, fmt.Errorf("invalid filter_reason %q", reason)
 	}
-	return s.updateReport(folder, func(lines []string) ([]string, error) {
+	return s.updateReport(folder, recordEdit{lines: func(lines []string) ([]string, error) {
 		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
 		if a.FilterOverruled || !a.Unsent() || a.EverSent() {
 			return lines, nil
@@ -171,7 +171,16 @@ func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, 
 		lines = setScalar(lines, keyFilterNote, note)
 		lines = setScalar(lines, keyFilterReason, reason)
 		return appendEntry(lines, StatusDismissed, at), nil
-	})
+	}, typed: func(r *applicationColumnsRow, was Application) error {
+		if was.FilterOverruled || !was.Unsent() || was.EverSent() {
+			return nil
+		}
+		if err := setKeys(map[string]string{keyFilterNote: note, keyFilterReason: reason})(r, was); err != nil {
+			return err
+		}
+		r.appendStatus(StatusDismissed, at)
+		return nil
+	}})
 }
 
 // checkSettings reads the Search rules and compiles the blockers from workspace.json. A

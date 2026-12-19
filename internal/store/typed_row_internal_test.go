@@ -14,7 +14,8 @@ import (
 
 // AUD-010: a SQLite row maps straight to an Application. These tests hold that mapping to
 // the text projection it replaced: for every row, typed load and reading the row's meta.yml
-// projection give the same Application, malformed or not.
+// projection give the same Application, malformed or not, with the same reason. Only a
+// refusal of the projection's line layout has no row counterpart (layoutRefusal).
 
 // textProjection is how a row read before AUD-010: its meta.yml projection, parsed.
 func textProjection(r *applicationColumnsRow, folder string) Application {
@@ -33,15 +34,31 @@ func textProjection(r *applicationColumnsRow, folder string) Application {
 func assertTypedMatchesText(t *testing.T, name string, r *applicationColumnsRow) {
 	t.Helper()
 	folder := "/ws/jobs/SWE/" + name
-	typed, ok := r.typed(folder)
 	got, want := r.application(folder), textProjection(r, folder)
+	if layoutRefusal(want.Malformed) {
+		// The text's layout, which a row does not have, failed first: a value broke a
+		// line or its brackets. The row is refused all the same, for what the value is.
+		if got.Malformed == nil {
+			t.Fatalf("%s: typed load accepted a row its text projection refuses (%v)\nrow %#v", name, want.Malformed, r)
+		}
+		return
+	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("%s: typed load differs from the text projection\nrow   %#v\ntyped %#v\ntext  %#v", name, r, got, want)
+		t.Fatalf("%s: typed load differs from the text projection\nrow   %#v\ntyped %#v %v\ntext  %#v %v", name, r, got, got.Malformed, want, want.Malformed)
 	}
-	// The text reader is only the fallback for a refused row: an accepted row is typed.
-	if want.Malformed == nil && (!ok || !reflect.DeepEqual(typed.StatusLog, want.StatusLog)) {
-		t.Fatalf("%s: valid row did not take the typed path", name)
+}
+
+// layoutRefusal reports a text reader refusal about the text's lines rather than any value:
+// what a CR, a newline, a comma or a bracket in an unquoted history or next_step value
+// does to its projection.
+func layoutRefusal(err error) bool {
+	parse, ok := err.(*ParseError)
+	if !ok {
+		return false
 	}
+	reason := parse.Reason.Error()
+	return reason == "expected UTF-8, LF and trailing newline" || reason == "invalid status_log entry or unexpected nesting" ||
+		strings.HasPrefix(reason, "invalid flow map") // next_step's at is written unquoted
 }
 
 // integerColumns and realColumns are the STRICT column types the driver returns as int64

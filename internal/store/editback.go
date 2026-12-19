@@ -124,11 +124,15 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 		if s.ArchivedApplication(folder) {
 			return os.ErrPermission
 		}
-		_, err := s.changeApplication(folder, func(lines []string) ([]string, error) {
-			if strings.Join(lines, "\n")+"\n" != string(was.data) {
-				return nil, &EditChangedError{File: name}
+		_, err := s.editRecord(folder, "", func(r *applicationColumnsRow, _ Application) error {
+			if strings.Join(r.lines(), "\n")+"\n" != string(was.data) {
+				return &EditChangedError{File: name}
 			}
-			return strings.Split(strings.TrimSuffix(string(to.data), "\n"), "\n"), nil
+			next, _, err := rowFromText(folder, to.data)
+			if err != nil {
+				return err
+			}
+			return r.replaceWith(next)
 		})
 		return err
 	}

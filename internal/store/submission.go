@@ -282,8 +282,9 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 	if err = s.fs().SyncDir(folder); err != nil {
 		return err
 	}
-	_, err = s.changeWithSubmission(folder, in.Attempt, func(lines []string) ([]string, error) {
-		return appendEntry(lines, StatusApplied, at), nil
+	_, err = s.editRecord(folder, in.Attempt, func(r *applicationColumnsRow, _ Application) error {
+		r.appendStatus(StatusApplied, at)
+		return nil
 	})
 	return err
 }
