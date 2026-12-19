@@ -84,7 +84,7 @@ func TestOpenWorkspaceReportsTheOneTimeImport(t *testing.T) {
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if len(steps) < 4 || steps[0].Step != ImportCopying || steps[len(steps)-1].Step != ImportChecking {
+	if len(steps) < 5 || steps[0].Step != ImportCopying || steps[len(steps)-2].Step != ImportChecking || steps[len(steps)-1].Step != ImportDone {
 		t.Fatalf("steps = %+v", steps)
 	}
 	last := ImportProgress{}

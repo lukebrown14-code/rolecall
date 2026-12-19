@@ -860,12 +860,7 @@ func TestServeCommand(t *testing.T) {
 			defer reported.Close()
 			s := serveWithStderr(t, binary, openers, report)
 			report.Close()
-			// A legacy Workspace's one-time import reports its progress first.
-			lines := bufio.NewReader(reported)
-			message, err := lines.ReadString('\n')
-			for err == nil && importProgressLine(message) {
-				message, err = lines.ReadString('\n')
-			}
+			message, err := bufio.NewReader(reported).ReadString('\n')
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -878,15 +873,4 @@ func TestServeCommand(t *testing.T) {
 			s.end(syscall.SIGINT)
 		})
 	}
-}
-
-// importProgressLine is a line `rolecall` writes on stderr while it imports a legacy
-// Workspace (AUD-012).
-func importProgressLine(line string) bool {
-	for _, start := range []string{"Importing this Workspace", "Imported ", "Checking the import"} {
-		if strings.HasPrefix(line, start) {
-			return true
-		}
-	}
-	return false
 }

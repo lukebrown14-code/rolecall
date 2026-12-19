@@ -60,7 +60,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 	switch {
 	case errors.As(err, &fe):
 		if dir != "" {
-			ws, valErr := web.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, time.Now))
+			ws, valErr := web.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
 			if valErr == nil {
 				return ws, cfg, nil, nil
 			}
@@ -119,7 +119,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 		}, nil
 	}
 
-	ws, valErr := web.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, time.Now))
+	ws, valErr := web.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
 	if valErr != nil {
 		return nil, cfg, &web.Recovery{
 			Kind:   web.RecoveryMissingWorkspace,

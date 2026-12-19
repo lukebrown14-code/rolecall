@@ -24,7 +24,8 @@ const (
 
 // ImportProgress is how far the one-time import of a legacy Workspace has got: Step is
 // one of ImportCopying, ImportApplications and ImportChecking, and during
-// ImportApplications Done of Total Applications are imported.
+// ImportApplications Done of Total Applications are imported. ImportDone comes last,
+// whether the import succeeded or not.
 type ImportProgress struct {
 	Step        string
 	Done, Total int
@@ -35,6 +36,7 @@ const (
 	ImportCopying      = "copying"
 	ImportApplications = "importing"
 	ImportChecking     = "checking"
+	ImportDone         = "done"
 )
 
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
@@ -59,7 +61,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 	}
 	err = s.exclusively(func(locked *Store) error {
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
-			if err := locked.cutover(report); err != nil {
+			err := locked.cutover(report)
+			report(ImportProgress{Step: ImportDone})
+			if err != nil {
 				return fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
 			}
 		} else if err != nil {
