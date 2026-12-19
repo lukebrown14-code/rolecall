@@ -72,7 +72,7 @@
 <a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}><strong>{{.Company}}</strong><span>{{.Title}}</span></a>
 <small>{{.Track}}{{with .Detail}}{{if ne . "–"}} · {{.}}{{end}}{{end}}{{with .Note}} · {{.}}{{end}}</small>
 {{- if .Move}}
-<button type="button" class="link" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button>
+<button type="button" class="link" id="board-move-{{.App}}" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button>
 {{- end}}
 </li>
 {{- end}}

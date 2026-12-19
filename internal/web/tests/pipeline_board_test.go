@@ -124,6 +124,8 @@ func TestPipelineBoardRefreshesAfterMCPMove(t *testing.T) {
 	before := body(t, live.get(target))
 	says(t, before, `aria-label="Pipeline board"`, `id="row-SWE/fern"`, `data-rolecall-apps`, `hx-trigger="rolecall:refresh"`)
 	silent(t, before, `>Shortlisted</h2>`)
+	// The live swap uses the stable control ID to restore keyboard focus.
+	says(t, before, `id="board-move-SWE/fern"`)
 
 	restartClient(t, openProduction(t, root))("move_application", map[string]any{"id": restartID, "status": "Shortlisted"})
 	stream.next("refresh")
@@ -141,4 +143,5 @@ func TestPipelineBoardRefreshesAfterMCPMove(t *testing.T) {
 	updated := body(t, res)
 	says(t, updated, `aria-label="Pipeline board"`, `>Shortlisted</h2>`, `id="row-SWE/fern"`, `sort=company&amp;track=t%3ASWE`)
 	silent(t, updated, `>Preparing</h2>`, `>Ready</h2>`)
+	says(t, updated, `id="board-move-SWE/fern"`)
 }
