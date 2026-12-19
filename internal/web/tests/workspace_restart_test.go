@@ -116,43 +116,54 @@ func checkWorkspaceRestart(t *testing.T, open func(*testing.T) *store.Store) {
 	})
 }
 
+// migratedStore opens root as a production writer does, importing it on the first open.
 func migratedStore(t *testing.T, root string) *store.Store {
 	t.Helper()
-	s, closeDB, err := store.OpenApplications(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := closeDB(); err != nil {
+		if err := s.Close(); err != nil {
 			t.Error(err)
 		}
 	})
 	return s
 }
 
-func TestApplicationsRestart(t *testing.T) {
-	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
+// importWorkspace imports root's legacy files as a production writer's first open does.
+func importWorkspace(t *testing.T, root string) {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplicationsRestart(t *testing.T) {
+	root := restartWorkspace(t)
+	importWorkspace(t, root)
 	put(t, filepath.Join(root, restartMeta), "invalid legacy data\n")
 	checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return migratedStore(t, root) })
 }
 
-func TestOpenApplicationsUpgradesCoverLetterRequirement(t *testing.T) {
+// A Workspace from before the Cover letter requirement (version 1, no column) gains it on
+// the first open, with the stored resume_only choice carried over.
+func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
 	root := restartWorkspace(t)
 	meta := filepath.Join(root, restartMeta)
 	original := restartFile(t, root, restartMeta)
 	put(t, meta, original+"resume_only: true\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement"); err != nil {
+	if _, err := db.Exec("ALTER TABLE applications DROP COLUMN cover_letter_requirement; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, meta, "retired metadata\n")
@@ -208,9 +219,7 @@ func TestApplicationsArchive(t *testing.T) {
 	dir := filepath.Join(root, "jobs/_archive/old")
 	contact := strings.TrimSpace(restartFile(t, "../../../fixtures/application-edits", "archived-contact.txt"))
 	writeFile(t, filepath.Join(dir, "meta.yml"), strings.Replace(draftMeta, "Fern Systems", "Old Systems", 1)+"contact: "+contact+"\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	put(t, filepath.Join(dir, "meta.yml"), "invalid\n")
 	ws := migratedStore(t, root)
 	desktop := signedInMover(t, startWithStore(t, ws), root)
@@ -232,9 +241,7 @@ func TestApplicationsEdit(t *testing.T) {
 	meta := restartFile(t, root, restartMeta) + restartFile(t, "../../../fixtures/application-edits", "contact-update.yml")
 	put(t, filepath.Join(dir, "meta.yml"), meta)
 	put(t, filepath.Join(dir, "jd.md"), "Old ad\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	m := signedInMover(t, startWithStore(t, migratedStore(t, root)), root)
 	ad := strings.Repeat("Different job description. ", 12)
 	out := m.edit("fern").set("title", "Staff Engineer", "jd", ad).person(1, "name", "Alex").save()
@@ -268,9 +275,7 @@ func TestApplicationsSent(t *testing.T) {
 	const original = "submitted copy\n"
 	writeFile(t, filepath.Join(dir, "sent/resume.md"), original)
 	writeFile(t, filepath.Join(dir, "sent/out/Resume.pdf"), "%PDF-1.7\x00\xff")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	if err := ws.Patch(dir, map[string]string{"title": "New title"}); err != nil {
 		t.Fatal(err)
@@ -316,8 +321,8 @@ func TestApplicationsIncomplete(t *testing.T) {
 			} else if strings.Contains(err.Error(), "custom") || strings.Contains(err.Error(), "nickname") || strings.Contains(err.Error(), "Other") {
 				t.Fatal("migration exposed a private field or Track")
 			}
-			if _, closeDB, err := store.OpenApplications(root); err == nil {
-				closeDB()
+			if s, err := store.OpenWorkspace(root); err == nil {
+				_ = s.Close()
 				t.Fatal("opened incomplete import")
 			}
 			if restartFile(t, dir, "meta.yml") != meta {
@@ -329,9 +334,7 @@ func TestApplicationsIncomplete(t *testing.T) {
 
 func TestApplicationsCapture(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	now := time.Now()
 	folder, err := ws.Create(store.CreateFields{Title: "Developer", Company: "Next", Track: "SWE"}, now)
@@ -367,9 +370,7 @@ func TestApplicationsDismissed(t *testing.T) {
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(dir, "meta.yml"), restartFile(t, root, restartMeta)+"  - {status: Dismissed, at: 2026-10-01}\nfilter_reason: expired\n")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	matches, err := ws.LikelyDuplicates("Fern Systems Ltd", "", "Engineer", "", "")
 	if err != nil || len(matches) != 1 || !matches[0].Filtered() {
@@ -390,21 +391,19 @@ func TestApplicationsDismissed(t *testing.T) {
 func TestApplicationsRelocated(t *testing.T) {
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Platform","SWE"]}`)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil || info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("database must be private: %v %v", info, err)
 	}
-	ws, closeDB, err := store.OpenApplications(root)
+	ws, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = ws.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"track": "Platform"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = closeDB(); err != nil {
+	if err = ws.Close(); err != nil {
 		t.Fatal(err)
 	}
 	moved := t.TempDir()

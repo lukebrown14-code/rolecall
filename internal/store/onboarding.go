@@ -27,26 +27,6 @@ INSERT INTO onboarding VALUES(1,0,NULL,'');
 CREATE TABLE interview_answers (topic TEXT PRIMARY KEY) STRICT;
 `
 
-// Upgrade earlier Profile copies without taking the writer lock on normal opens.
-func (s *Store) ensureOnboarding() error {
-	var exists bool
-	const check = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='onboarding')"
-	if err := s.settingsDB.QueryRow(check).Scan(&exists); err != nil || exists {
-		return err
-	}
-	return s.exclusively(func(locked *Store) error {
-		tx, err := locked.settingsDB.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if err := createOnboarding(tx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
-}
-
 // createOnboarding adds the onboarding tables when the database has none.
 func createOnboarding(tx *sql.Tx) error {
 	var exists bool

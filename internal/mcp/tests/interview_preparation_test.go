@@ -21,14 +21,11 @@ func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) 
 	readFile := func(session *sdk.ClientSession, file string) string {
 		return decode[struct{ Text string }](t, callTool(t, session, "read_application_file", map[string]any{"id": id, "file": file})).Text
 	}
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenApplications(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeDB()
+	defer func() { _ = s.Close() }()
 	session := newSession(t, s, pluginDir(t))
 	saveEvent := func(title, at, notes string) store.ApplicationEvent {
 		return decode[store.ApplicationEvent](t, callTool(t, session, "save_application_event", map[string]any{

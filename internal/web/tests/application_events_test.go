@@ -13,9 +13,7 @@ import (
 
 func TestApplicationEvents(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	var secondRoundID string
 	t.Run("record", func(t *testing.T) {
 		call := restartClient(t, migratedStore(t, root))
@@ -96,15 +94,13 @@ func eventOutput[T any](t *testing.T, content any) T {
 
 func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Recreate the pre-events SQLite schema on a disposable fixture.
-	_, err = db.Exec("DROP TABLE application_event_revisions; DROP TABLE application_events")
+	// Recreate the pre-events SQLite schema (version 1) on a disposable fixture.
+	_, err = db.Exec("DROP TABLE application_event_revisions; DROP TABLE application_events; PRAGMA user_version=1")
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
@@ -121,7 +117,7 @@ func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec("DROP TABLE application_assessments")
+	_, err = db.Exec("DROP TABLE application_assessments; PRAGMA user_version=1")
 	if closeErr := db.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}

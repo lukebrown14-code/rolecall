@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
@@ -15,9 +14,7 @@ import (
 // reported yet (another writer's commit, an edited file) shows on the next load.
 func TestPageLoadShowsChangesTheWatchersHaveNotReported(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	// A window this long means neither watcher reports anything during the test.
 	r := startWithStore(t, ws, web.WithWatchWindow(time.Hour))

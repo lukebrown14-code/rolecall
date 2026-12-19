@@ -33,9 +33,7 @@ func TestReminderSettings(t *testing.T) {
 
 func TestReminderChanges(t *testing.T) {
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	ws := migratedStore(t, root)
 	now := time.Date(2026, 12, 22, 9, 40, 0, 0, time.FixedZone("local", 11*3600))
 	cfg := config.Config{InterviewAlert: "15", AssessmentAlert: "0", FollowUpDays: 14}
@@ -102,9 +100,7 @@ func TestReminderDates(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, restartMeta), []byte(meta+tc.extra), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.MigrateApplications(root); err != nil {
-				t.Fatal(err)
-			}
+			importWorkspace(t, root)
 			ws := migratedStore(t, root)
 			now := time.Date(2026, 12, 22, 8, 44, 0, 0, time.FixedZone("local", 11*3600))
 			cfg := config.Config{DeadlineAlert: "15", FollowUpAlert: "15", FollowUpDays: 14}

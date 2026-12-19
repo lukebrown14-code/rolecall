@@ -25,9 +25,7 @@ func evidenceWorkspace(t *testing.T, answers string) (*settings, *store.Store) {
 	if answers != "" {
 		put(t, filepath.Join(root, "profile", "form-answers.yml"), answers)
 	}
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	m := signedInMover(t, startWithStore(t, migratedSettings(t, root)), root)
 	return &settings{run: m.run, root: root, cookie: m.cookie, token: m.token}, migratedSettings(t, root)
 }

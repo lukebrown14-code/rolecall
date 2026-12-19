@@ -220,55 +220,6 @@ func (s *Store) legacyFolders() ([]string, error) {
 	return dirs, nil
 }
 
-// OpenApplications opens a previously committed migration and upgrades its schema.
-func OpenApplications(root string) (*Store, func() error, error) {
-	s, err := openFolder(root, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	db, err := workspaceDB(root)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err = s.attachApplications(db); err != nil {
-		_ = db.Close()
-		return nil, nil, err
-	}
-	return s, db.Close, nil
-}
-
-// Both Application-only and combined Workspaces need identical upgrades and recovery.
-func (s *Store) attachApplications(db *sql.DB) error {
-	if err := checkApplicationTables(db); err != nil {
-		return err
-	}
-	s.applications = db
-	if err := s.upgradeApplicationTables(); err != nil {
-		return err
-	}
-	if _, err := db.Exec("SELECT application_id FROM application_assessments LIMIT 0"); err != nil {
-		return err
-	}
-	return s.exclusively((*Store).recoverDocuments)
-}
-
-// upgradeApplicationTables brings an Application store to the f10a597 shape in its own
-// transaction. Production upgrades through the schema ladder (schema_version.go); this is
-// for the domain-only stores tests open.
-func (s *Store) upgradeApplicationTables() error {
-	return s.exclusively(func(s *Store) error {
-		tx, err := s.applications.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if err := s.upgradeApplicationTx(tx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
-}
-
 // upgradeApplicationTx adds what a pre-ladder Application store may lack. Each part looks
 // for its own change first, since such a store can have any of them.
 func (s *Store) upgradeApplicationTx(tx *sql.Tx) error {
@@ -302,14 +253,6 @@ DROP TABLE previous_history;`)
 		return err
 	}
 	return s.upgradeDocuments(tx)
-}
-
-func checkApplicationTables(db *sql.DB) error {
-	_, err := db.Exec(`SELECT a.id,t.name,h.seq,c.position,f.digest FROM applications a
- JOIN tracks t ON t.id=a.track_id JOIN status_history h ON h.application_id=a.id
- LEFT JOIN application_contacts c ON c.application_id=a.id
- LEFT JOIN application_sent_files f ON f.application_id=a.id LIMIT 0`)
-	return err
 }
 
 type applicationRecordRow struct {

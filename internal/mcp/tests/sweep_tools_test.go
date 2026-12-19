@@ -624,14 +624,11 @@ func TestSweepToolFailures(t *testing.T) {
 func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
 	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenSettingsSQLite(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeDB()
+	defer func() { _ = s.Close() }()
 	session := connect(t, append(mcp.Tools(s, defaultDays, web), mcp.SweepTools(s, pluginDir(t), web)...))
 	callTool(t, session, "set_track_paused", map[string]any{"name": "SWE", "paused": true})
 	narrow := callTool(t, session, "run_sweep", map[string]any{"track": "SWE"})
@@ -661,14 +658,11 @@ func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
 
 func TestManageTracksThroughMCP(t *testing.T) {
 	root := sweepWorkspace(t)
-	if err := store.MigrateSettingsSQLite(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenSettingsSQLite(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeDB()
+	defer func() { _ = s.Close() }()
 	session := connect(t, mcp.Tools(s, defaultDays))
 	call := func(name string, args any) {
 		t.Helper()

@@ -17,14 +17,11 @@ import (
 func managedWorkspace(t *testing.T) (*store.Store, string) {
 	t.Helper()
 	root := restartWorkspace(t)
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
-	s, closeDB, err := store.OpenApplications(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = closeDB() })
+	t.Cleanup(func() { _ = s.Close() })
 	return s, filepath.Join(root, "jobs", restartID)
 }
 
@@ -140,9 +137,7 @@ func TestManagedImport(t *testing.T) {
 	folder := filepath.Join(root, "jobs", restartID)
 	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "earliest")
 	put(t, filepath.Join(folder, "gaps.md"), "original")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	put(t, filepath.Join(folder, "gaps.md"), "editor")
 	s := migratedStore(t, root)
 	h, err := s.DocumentHistory(folder, "gaps.md")
@@ -275,15 +270,14 @@ func TestManagedUpgrade(t *testing.T) {
 	folder := filepath.Join(root, "jobs", restartID)
 	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "previous")
 	put(t, filepath.Join(folder, "gaps.md"), "current")
-	if err := store.MigrateApplications(root); err != nil {
-		t.Fatal(err)
-	}
+	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("DROP TABLE document_versions"); err != nil {
+	// A version-1 database from before Document history (ADR-0018).
+	if _, err := db.Exec("DROP TABLE document_versions; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
