@@ -553,7 +553,7 @@ func markdownBytes(text string) []byte { return []byte(strings.TrimRight(text, "
 type moveApplicationInput struct {
 	ExpectedRevision string `json:"expected_revision,omitempty" jsonschema:"revision from get_application, refused if the record has changed"`
 	ID               string `json:"id" jsonschema:"the Application folder, relative to jobs/ (Track/slug)"`
-	Status           string `json:"status" jsonschema:"Lead, Draft, Applied, Interviewing, Offer, Rejected, Withdrawn or Dismissed"`
+	Status           string `json:"status" jsonschema:"Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn or Dismissed"`
 	ApplicationID    string `json:"application_id,omitempty" jsonschema:"the employer's reference for this application, recorded with the copy of what was sent (Applied only)"`
 	Force            bool   `json:"force,omitempty" jsonschema:"move to Applied although the Documents are not Ready; only when the Owner says so"`
 }

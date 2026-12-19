@@ -91,10 +91,10 @@ func (a Application) RepeatedStatusEntries() []StatusEntry {
 	return repeated
 }
 
-// Unsent reports that the Application is still the Owner's to send: a Lead or a Draft.
+// Unsent reports that the Application is still the Owner's to send: Lead, Shortlisted or Draft.
 // Documents are prepared, built and dismissed only while it is.
 func (a Application) Unsent() bool {
-	return a.Status == StatusLead || a.Status == StatusDraft
+	return a.Status == StatusLead || a.Status == StatusShortlisted || a.Status == StatusDraft
 }
 
 // EverSent reports that the status_log shows the Application was sent at some time,
@@ -102,7 +102,7 @@ func (a Application) Unsent() bool {
 // to Applied by mistake and undone counts too, since the log keeps both entries.
 func (a Application) EverSent() bool {
 	return slices.ContainsFunc(a.StatusLog, func(e StatusEntry) bool {
-		return e.Status != StatusLead && e.Status != StatusDraft && e.Status != StatusDismissed
+		return e.Status != StatusLead && e.Status != StatusShortlisted && e.Status != StatusDraft && e.Status != StatusDismissed
 	})
 }
 

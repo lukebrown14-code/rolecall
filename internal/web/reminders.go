@@ -106,7 +106,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 			var label, setting string
 			switch event.Kind {
 			case "interview":
-				label, setting = "Interview", cfg.InterviewAlert
+				label, setting = labelInterview, cfg.InterviewAlert
 			case "assessment":
 				label, setting = "Assessment", cfg.AssessmentAlert
 			default:

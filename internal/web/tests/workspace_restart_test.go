@@ -285,7 +285,8 @@ func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *
 func TestApplicationsArchive(t *testing.T) {
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs/_archive/old")
-	writeFile(t, filepath.Join(dir, "meta.yml"), strings.Replace(draftMeta, "Fern Systems", "Old Systems", 1)+"contact: archived@example.test\n")
+	contact := strings.TrimSpace(restartFile(t, "../../../fixtures/application-edits", "archived-contact.txt"))
+	writeFile(t, filepath.Join(dir, "meta.yml"), strings.Replace(draftMeta, "Fern Systems", "Old Systems", 1)+"contact: "+contact+"\n")
 	if err := store.MigrateApplications(root); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +295,7 @@ func TestApplicationsArchive(t *testing.T) {
 	desktop := signedInMover(t, startWithStore(t, ws), root)
 	says(t, desktop.get("/record/ad?app=_archive%2Fold"), "Old Systems")
 	result := restartClient(t, migratedStore(t, root))("get_application", map[string]any{"id": "_archive/old"})
-	says(t, result.Content[0].(*sdk.TextContent).Text, "archived@example.test")
+	says(t, result.Content[0].(*sdk.TextContent).Text, contact)
 	if err := ws.Patch(dir, map[string]string{"title": "Changed"}); err == nil {
 		t.Fatal("edited archive")
 	}
@@ -307,13 +308,7 @@ func TestApplicationsArchive(t *testing.T) {
 func TestApplicationsEdit(t *testing.T) {
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs", restartID)
-	meta := restartFile(t, root, restartMeta) + `pay_min: 110.25
-contacts:
-  - {name: Sam, role: Recruiter}
-  - {name: Kim, email: kim@example.test}
-next_step: {at: 2026-12-03, what: Chat}
-jd_completeness: full
-`
+	meta := restartFile(t, root, restartMeta) + restartFile(t, "../../../fixtures/application-edits", "contact-update.yml")
 	put(t, filepath.Join(dir, "meta.yml"), meta)
 	put(t, filepath.Join(dir, "jd.md"), "Old ad\n")
 	if err := store.MigrateApplications(root); err != nil {

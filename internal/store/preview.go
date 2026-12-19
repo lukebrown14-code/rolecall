@@ -34,7 +34,7 @@ CREATE TABLE applications (
 const applicationHistorySchema = `CREATE TABLE status_history (
  application_id INTEGER NOT NULL REFERENCES applications(id),
  seq INTEGER NOT NULL CHECK(seq>=1),
- status TEXT NOT NULL CHECK(status IN ('Lead','Draft','Applied','Interviewing','Offer','Rejected','Withdrawn','Dismissed')),
+ status TEXT NOT NULL CHECK(status IN ('Lead','Shortlisted','Draft','Applied','Interviewing','Offer','Accepted','Rejected','Withdrawn','Dismissed')),
  at TEXT NOT NULL CHECK(length(at)>=10),
  approx INTEGER NOT NULL CHECK(approx IN (0,1)),
  PRIMARY KEY(application_id,seq)

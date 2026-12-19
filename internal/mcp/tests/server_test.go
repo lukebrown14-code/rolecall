@@ -306,6 +306,8 @@ func handshake(t *testing.T, cmd *exec.Cmd) {
 		t.Fatal(err)
 	}
 	lines := bufio.NewScanner(stdout)
+	// The combined tools/list schema exceeds the default 64 KiB line limit.
+	lines.Buffer(nil, 1<<20)
 	send := func(message string) {
 		if _, err := io.WriteString(stdin, message+"\n"); err != nil {
 			t.Fatalf("write: %v; stderr: %s", err, stderr.String())
