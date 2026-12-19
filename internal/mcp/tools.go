@@ -105,21 +105,22 @@ const (
 	Destructive
 	// DestructiveWeb is Destructive, and reaches addresses outside the Workspace.
 	DestructiveWeb
-	// ReadsWeb changes nothing and reaches addresses outside the Workspace.
-	ReadsWeb
 	// RecordsWeb is Idempotent, and reaches addresses outside the Workspace.
 	RecordsWeb
+	// SendsWeb changes nothing, but sends an address the model wrote to a host it chose,
+	// which can carry data out. It is not read-only, so a client asks the Owner first.
+	SendsWeb
 )
 
 func (e Effect) annotations() *sdk.ToolAnnotations {
 	// MCP reads an absent destructiveHint as true, and an absent openWorldHint as true too,
 	// so a safe write and a tool that makes no request each have to say false.
 	destructive := e == Destructive || e == DestructiveWeb
-	web := e == DestructiveWeb || e == ReadsWeb || e == RecordsWeb
+	web := e == DestructiveWeb || e == RecordsWeb || e == SendsWeb
 	switch e {
-	case ReadOnly, ReadsWeb:
+	case ReadOnly:
 		return &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &web}
-	case Additive, Idempotent, Destructive:
+	case Additive, Idempotent, Destructive, SendsWeb:
 		return &sdk.ToolAnnotations{IdempotentHint: e == Idempotent, DestructiveHint: &destructive, OpenWorldHint: &web}
 	case DestructiveWeb:
 		return &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &web}

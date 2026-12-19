@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -63,19 +65,21 @@ func serveWeb(t *testing.T, pages map[string]webPage) {
 }
 
 // fetchSession serves the sweep tools on a copy of the fixture Workspace.
-func fetchSession(t *testing.T) (*sdk.ClientSession, string) {
+func fetchSession(t *testing.T, options ...mcp.Option) (*sdk.ClientSession, string) {
 	t.Helper()
 	_, root := workspaceCopy(t)
 	s, err := store.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return connect(t, mcp.SweepTools(s, "")), root
+	return connect(t, mcp.SweepTools(s, "", options...)), root
 }
 
 var longAd = strings.Repeat("Plan the fictional sailings. ", 30)
 
-func TestFetchAdIsReadOnlyAndOpenWorld(t *testing.T) {
+// fetch_ad sends an address the model wrote to a host it chose, so it is not read-only:
+// a client that asks before any other tool asks before this one. It changes nothing.
+func TestFetchAdIsOpenWorldAndNotReadOnly(t *testing.T) {
 	session, _ := fetchSession(t)
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
@@ -86,8 +90,8 @@ func TestFetchAdIsReadOnlyAndOpenWorld(t *testing.T) {
 		t.Fatal("fetch_ad is not listed")
 	}
 	a := listed.Tools[i].Annotations
-	if !a.ReadOnlyHint || a.OpenWorldHint == nil || !*a.OpenWorldHint {
-		t.Errorf("annotations = %+v, want read-only and open-world", a)
+	if a.ReadOnlyHint || a.OpenWorldHint == nil || !*a.OpenWorldHint || a.DestructiveHint == nil || *a.DestructiveHint || a.IdempotentHint {
+		t.Errorf("annotations = %+v, want open-world, not read-only and not destructive", a)
 	}
 }
 
@@ -257,5 +261,84 @@ func TestFetchAdStopsWhenTheCallIsCancelled(t *testing.T) {
 	case <-stopped:
 	case <-t.Context().Done():
 		t.Error("the fetch was not cancelled")
+	}
+}
+
+// An address longer than any job ad's, or with a longer query string, could carry the
+// Owner's data out to a host the model chose. It is refused before any request, and the
+// message does not repeat it.
+func TestFetchAdRefusesAnOverlongAddress(t *testing.T) {
+	reached := map[string]bool{}
+	serveWeb(t, nil)
+	t.Cleanup(sweep.WrapTransportForTests(func(*http.Transport) http.RoundTripper {
+		return roundTripper(func(r *http.Request) (*http.Response, error) {
+			reached[r.URL.String()] = true
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}},
+				Body: io.NopCloser(strings.NewReader("<p>" + longAd + "</p>")), Request: r}, nil
+		})
+	}))
+	session, root := fetchSession(t)
+	const base = "https://jobs.example.test/" // 26 characters
+	longest := base + strings.Repeat("p", 2000-len(base)-len("?q=")-1021) + "?q=" + strings.Repeat("v", 1021)
+	for _, link := range []string{
+		base + strings.Repeat("p", 2001-len(base)),
+		base + "ad?q=" + strings.Repeat("v", 1023),
+		longest + "x",
+	} {
+		got := refuses(t, session, root, "fetch_ad", map[string]any{"url": link}, mcp.Invalid)
+		if !strings.HasPrefix(got.Message, "too_long: ") || strings.Contains(got.Message, "vvvv") || strings.Contains(got.Message, "pppp") {
+			t.Errorf("%d characters: message = %q, want too_long without the address", len(link), got.Message)
+		}
+		if reached[link] || reached[link[:len(link)-1]] {
+			t.Errorf("%d characters: the address was fetched", len(link))
+		}
+	}
+	// 2,000 characters with a 1,024-character query string is still read.
+	if len(longest) != 2000 {
+		t.Fatalf("longest is %d characters", len(longest))
+	}
+	callTool(t, session, "fetch_ad", map[string]any{"url": longest})
+	if !reached[longest] {
+		t.Error("a 2,000-character address was not fetched")
+	}
+}
+
+// Each fetch_ad call leaves one record: the host the model chose, when, and how it ended.
+// Never the path, the query string or the page, which may hold what it was meant to carry.
+func TestFetchAdLeavesARecordOfEachCall(t *testing.T) {
+	serveWeb(t, map[string]webPage{"https://jobs.example.test/1?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
+	var mu sync.Mutex
+	var records []mcp.FetchRecord
+	session, root := fetchSession(t, mcp.WithFetchRecord(func(r mcp.FetchRecord) {
+		mu.Lock()
+		defer mu.Unlock()
+		records = append(records, r)
+	}))
+	before := time.Now()
+	callTool(t, session, "fetch_ad", map[string]any{"url": "https://jobs.example.test/1?ref=hidden"})
+	refuses(t, session, root, "fetch_ad", map[string]any{"url": "https://example.test/missing-hidden"}, mcp.NotFound)
+	refuses(t, session, root, "fetch_ad", map[string]any{"url": "https://jobs.example.test/a?q=" + strings.Repeat("hidden", 200)}, mcp.Invalid)
+	refuses(t, session, root, "fetch_ad", map[string]any{"url": "hidden.example.test/job"}, mcp.Invalid)
+	after := time.Now()
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []mcp.FetchRecord{
+		{Tool: "fetch_ad", Host: "jobs.example.test", Outcome: "ok"},
+		{Tool: "fetch_ad", Host: "example.test", Outcome: "not_found"},
+		{Tool: "fetch_ad", Host: "jobs.example.test", Outcome: "too_long"},
+		{Tool: "fetch_ad", Host: "", Outcome: "bad_url"},
+	}
+	if len(records) != len(want) {
+		t.Fatalf("records = %+v, want %d", records, len(want))
+	}
+	for i, got := range records {
+		if got.At.Before(before) || got.At.After(after) {
+			t.Errorf("record %d at %v, want between %v and %v", i, got.At, before, after)
+		}
+		got.At = time.Time{}
+		if got != want[i] {
+			t.Errorf("record %d = %+v, want %+v", i, got, want[i])
+		}
 	}
 }

@@ -14,12 +14,13 @@ const maxCandidates = 100
 
 // SweepTools is the job search part of the table (docs/mcp.md → Search): list_sources,
 // run_sweep, read_sweep_report, fetch_ad and record_manual_search. plugin is the Plugin's folder, for its gazetteer.
-func SweepTools(s *store.Store, plugin string) []Tool {
+func SweepTools(s *store.Store, plugin string, opts ...Option) []Tool {
+	o := optionsOf(opts)
 	return inWorkspace(s, []Tool{
 		listSources(s),
 		runSweep(s, plugin),
 		readSweepReport(s),
-		fetchAd(s),
+		fetchAd(s, o.record),
 		recordManualSearch(writerFor(s)),
 	})
 }
