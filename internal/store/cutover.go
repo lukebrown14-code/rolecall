@@ -43,7 +43,7 @@ func OpenWorkspace(root string) (*Store, error) {
 		} else if err != nil {
 			return err
 		}
-		if err := locked.openDatabase(); err != nil {
+		if err := locked.openDatabase(true); err != nil {
 			return err
 		}
 		if err := locked.markImported(); err != nil {
@@ -92,15 +92,10 @@ func (s *Store) tightenModes() error {
 	return nil
 }
 
-// Upgrade only on writer startup. Inspection must leave older databases intact.
+// Upgrade only on writer startup, which holds the Workspace lock. Inspection must leave
+// older databases intact.
 func (s *Store) upgradeWorkspace() error {
-	if err := s.upgradeApplicationTables(); err != nil {
-		return err
-	}
-	if _, err := s.settingsDB.Exec(trackSettingsSchema); err != nil {
-		return err
-	}
-	if err := s.ensureOnboarding(); err != nil {
+	if err := s.migrate(); err != nil {
 		return err
 	}
 	return s.recoverDocuments()
@@ -116,32 +111,22 @@ func (s *Store) Close() error {
 	return nil
 }
 
-func (s *Store) openDatabase() error {
+// openDatabase opens rolecall.sqlite for a writer, which upgrades an older version next,
+// or for inspection (writer false), which needs the current one.
+func (s *Store) openDatabase(writer bool) error {
 	db, err := workspaceDB(s.root)
 	if err != nil {
 		return err
 	}
-	if err = checkDatabase(db); err != nil {
+	if err = checkDatabase(db, writer); err != nil {
 		_ = db.Close()
+		if errors.Is(err, ErrNewerWorkspace) || errors.Is(err, ErrOlderWorkspace) {
+			return err
+		}
 		return fmt.Errorf("cannot open rolecall.sqlite. Check the Workspace or restore a complete copy: %w", err)
 	}
 	s.applications, s.settingsDB = db, db
 	return nil
-}
-
-// A domain-only import is never a live Workspace. The version is stamped
-// only after both importers have verified their records on the private copy.
-func checkDatabase(db *sql.DB) error {
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version != 1 {
-		return fmt.Errorf("incomplete or unsupported Workspace version %d", version)
-	}
-	_, err := db.Exec(`SELECT 1 FROM applications, tracks, status_history, application_contacts,
- application_sent_files, preferences, setting_items, profile_sections, profile_records, profile_versions, role_catalogue, target_roles, role_aliases LIMIT 0`)
-	return err
 }
 
 func importDatabase(root string) error {
@@ -159,10 +144,11 @@ func importDatabase(root string) error {
 	if err := checkIntegrity(db); err != nil {
 		return err
 	}
-	if _, err = db.Exec("PRAGMA user_version=1"); err != nil {
+	// The importers write the current shape, so a new import needs no ladder step.
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
 		return err
 	}
-	return checkDatabase(db)
+	return checkDatabase(db, true)
 }
 
 func checkIntegrity(db *sql.DB) error {
@@ -206,7 +192,7 @@ func (s *Store) cutover() error {
 	if err != nil {
 		return err
 	}
-	err = checkDatabase(db)
+	err = checkDatabase(db, true)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
 	}

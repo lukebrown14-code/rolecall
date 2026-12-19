@@ -228,62 +228,56 @@ func (s *Store) attachApplications(db *sql.DB) error {
 	return s.exclusively((*Store).recoverDocuments)
 }
 
-// upgradeApplicationTables upgrades previously migrated Application stores.
+// upgradeApplicationTables brings an Application store to the f10a597 shape in its own
+// transaction. Production upgrades through the schema ladder (schema_version.go); this is
+// for the domain-only stores tests open.
 func (s *Store) upgradeApplicationTables() error {
-	var ready bool
-	err := s.applications.QueryRow(`SELECT
- EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_events')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_event_revisions')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='interview_preparation')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='application_assessments')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='browser_submissions')
- AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='status_history' AND sql LIKE '%Shortlisted%')
- AND EXISTS (SELECT 1 FROM pragma_table_info('document_versions') WHERE name='attachment_name')
- AND EXISTS (SELECT 1 FROM pragma_table_info('applications') WHERE name='cover_letter_requirement')`).Scan(&ready)
-	if err != nil || ready {
-		return err
-	}
 	return s.exclusively(func(s *Store) error {
 		tx, err := s.applications.Begin()
 		if err != nil {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		// Recheck under the Workspace lock in case another opener upgraded first.
-		var historySQL string
-		if err := tx.QueryRow("SELECT sql FROM sqlite_schema WHERE name='status_history'").Scan(&historySQL); err != nil {
-			return err
-		}
-		if !strings.Contains(historySQL, "Shortlisted") {
-			// SQLite cannot widen a CHECK in place. Copy every sequence and
-			// recreate both append-only guards in the same transaction.
-			_, err := tx.Exec(`ALTER TABLE status_history RENAME TO previous_history;
-DROP TRIGGER immutable_update;
-DROP TRIGGER immutable_delete;` + applicationHistorySchema + `
-INSERT INTO status_history SELECT * FROM previous_history;
-DROP TABLE previous_history;`)
-			if err != nil {
-				return err
-			}
-		}
-		var hasRequirement bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name=?)", KeyCoverLetterRequirement).Scan(&hasRequirement); err != nil {
-			return err
-		}
-		if !hasRequirement {
-			// NULL retains the legacy resume_only choice.
-			if _, err := tx.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema + submissionSchema); err != nil {
-			return err
-		}
-		if err := s.upgradeDocuments(tx); err != nil {
+		if err := s.upgradeApplicationTx(tx); err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
+}
+
+// upgradeApplicationTx adds what a pre-ladder Application store may lack. Each part looks
+// for its own change first, since such a store can have any of them.
+func (s *Store) upgradeApplicationTx(tx *sql.Tx) error {
+	var historySQL string
+	if err := tx.QueryRow("SELECT sql FROM sqlite_schema WHERE name='status_history'").Scan(&historySQL); err != nil {
+		return err
+	}
+	if !strings.Contains(historySQL, "Shortlisted") {
+		// SQLite cannot widen a CHECK in place. Copy every sequence and
+		// recreate both append-only guards in the same transaction.
+		_, err := tx.Exec(`ALTER TABLE status_history RENAME TO previous_history;
+DROP TRIGGER immutable_update;
+DROP TRIGGER immutable_delete;` + applicationHistorySchema + `
+INSERT INTO status_history SELECT * FROM previous_history;
+DROP TABLE previous_history;`)
+		if err != nil {
+			return err
+		}
+	}
+	var hasRequirement bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('applications') WHERE name=?)", KeyCoverLetterRequirement).Scan(&hasRequirement); err != nil {
+		return err
+	}
+	if !hasRequirement {
+		// NULL retains the legacy resume_only choice.
+		if _, err := tx.Exec("ALTER TABLE applications ADD COLUMN " + coverLetterRequirementColumn); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(applicationEventSchema + interviewPreparationSchema + assessmentSchema + submissionSchema); err != nil {
+		return err
+	}
+	return s.upgradeDocuments(tx)
 }
 
 func checkApplicationTables(db *sql.DB) error {

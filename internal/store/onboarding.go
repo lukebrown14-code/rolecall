@@ -40,14 +40,21 @@ func (s *Store) ensureOnboarding() error {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := tx.QueryRow(check).Scan(&exists); err != nil || exists {
-			return err
-		}
-		if _, err := tx.Exec(onboardingSchema); err != nil {
+		if err := createOnboarding(tx); err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
+}
+
+// createOnboarding adds the onboarding tables when the database has none.
+func createOnboarding(tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='onboarding')").Scan(&exists); err != nil || exists {
+		return err
+	}
+	_, err := tx.Exec(onboardingSchema)
+	return err
 }
 
 var interviewQuestions = []struct{ topic, question string }{

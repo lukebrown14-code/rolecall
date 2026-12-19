@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/csv"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,5 +100,20 @@ func TestRepeatedStatusWarningNamesTheFolderInSQLite(t *testing.T) {
 	}
 	if len(sqlite) != 1 || !strings.Contains(sqlite[0], "jobs/SWE/fern ") || strings.Contains(sqlite[0], "meta.yml") || strings.Contains(sqlite[0], "delete") {
 		t.Errorf("sqlite = %q", sqlite)
+	}
+}
+
+// Export never upgrades: on a database an older Rolecall wrote it says, in one line, to
+// open the Workspace once, and writes nothing.
+func TestExportAsksToUpgradeAnOlderDatabase(t *testing.T) {
+	root := sqliteExportWorkspace(t, "PRAGMA user_version=1")
+	out := filepath.Join(t.TempDir(), "out.csv")
+	var stdout, stderr bytes.Buffer
+	err := exportCommand([]string{"--dir", root, "--out", out}, &stdout, &stderr, testClock)
+	if !errors.Is(err, store.ErrOlderWorkspace) || !strings.Contains(err.Error(), "Open the Workspace once in Rolecall") || strings.Contains(err.Error(), "\n") {
+		t.Fatalf("export on an older database: %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Errorf("wrote the output file: %v", err)
 	}
 }

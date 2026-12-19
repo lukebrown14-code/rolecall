@@ -169,7 +169,7 @@ func OpenWithFileSystem(root string, files FileSystem) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = s.openDatabase(); err != nil {
+	if err = s.openDatabase(false); err != nil {
 		return nil, err
 	}
 	return s, nil

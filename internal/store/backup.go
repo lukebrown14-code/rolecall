@@ -141,7 +141,7 @@ func verifyCopy(stage string, seal []byte) error {
 }
 
 func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
-	if err := checkDatabase(db); err != nil {
+	if err := checkDatabase(db, true); err != nil {
 		return err
 	}
 	if err := checkIntegrity(db); err != nil {

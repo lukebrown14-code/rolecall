@@ -1,6 +1,8 @@
 # Workspace schema
 
-Desktop and MCP share `rolecall.sqlite` (SQLite user version 1).
+Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
+`user_version`, currently 2; [ADR 0018](docs/adr/0018-schema-version-ladder.md)
+describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
 attachments, exports, submitted files and Templates stay in the Workspace
