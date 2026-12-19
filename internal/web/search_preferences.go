@@ -76,7 +76,10 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 	}
 	switch category {
 	case store.PreferenceThresholds:
-		levels := []choice{{Value: "Low", Label: "Low"}, {Value: "Medium", Label: "Medium"}, {Value: "High", Label: "High"}}
+		var levels []choice
+		for _, rating := range []store.Rating{store.RatingLow, store.RatingMedium, store.RatingHigh} {
+			levels = append(levels, choice{Value: rating.String(), Label: rating.String()})
+		}
 		form.Selects = append(form.Selects, selectBox{ID: "minimum_fit", Name: "minimum_fit", Label: "Minimum Fit", Selected: string(effective.Thresholds.MinimumFit), Options: levels},
 			selectBox{ID: "minimum_interest", Name: "minimum_interest", Label: "Minimum Interest", Selected: string(effective.Thresholds.MinimumInterest), Options: append([]choice{{Label: "No minimum"}}, levels...)})
 	case store.PreferenceSalary:

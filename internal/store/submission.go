@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	submissionConfirm  = "confirm"
 	SubmissionPrepared = "prepared"
 	SubmissionVerify   = "verify"
 	submissionIdle     = "idle"
@@ -85,7 +86,7 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			return out, ErrSubmission
 		}
 		dir := filepath.Join(folder, submissionPrefix+out.Attempt)
-		if manifest != nil && in.Action != "confirm" {
+		if manifest != nil && in.Action != submissionConfirm {
 			return out, ErrSubmission
 		}
 		if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists && manifest == nil {
@@ -109,7 +110,7 @@ func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submissi
 			}
 			_, err = s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
 			return Submission{State: "submit_once", Attempt: out.Attempt}, err
-		case "confirm":
+		case submissionConfirm:
 			if out.State != SubmissionVerify || !in.Confirmed || len(in.Receipt) > receiptLimit || strings.ContainsAny(in.Receipt, "\r\n\x00") {
 				return out, ErrSubmission
 			}

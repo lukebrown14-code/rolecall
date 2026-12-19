@@ -58,7 +58,7 @@ func TestSimulatedEmployer(t *testing.T) {
 				}
 				if posts.Add(1) != 1 || !approved.Load() {
 					t.Error("premature or duplicate submission")
-					http.Error(w, "refused", 403)
+					http.Error(w, "refused", http.StatusForbidden)
 					return
 				}
 				r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
@@ -80,7 +80,7 @@ func TestSimulatedEmployer(t *testing.T) {
 					}
 				}
 				if scenario == "timeout" {
-					http.Error(w, "Gateway timeout", 504)
+					http.Error(w, "Gateway timeout", http.StatusGatewayTimeout)
 				} else {
 					fmt.Fprint(w, "Application received. SIM-42")
 				}
