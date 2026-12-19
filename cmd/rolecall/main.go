@@ -131,9 +131,10 @@ Flags:
 `)
 }
 
-// Desktop and MCP migrate legacy Workspaces before writing. Export only inspects them.
+// Desktop and MCP migrate legacy Workspaces before writing, reporting the one-time import
+// on stderr. Export only inspects them.
 func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) {
-	return loadWorkspace(home, dir, store.OpenWorkspace)
+	return loadWorkspace(home, dir, openWorkspaceReporting(os.Stderr))
 }
 
 func loadWorkspace(home, dir string, open func(string) (*store.Store, error)) (*store.Store, config.Config, error) {

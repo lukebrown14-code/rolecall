@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
@@ -59,7 +60,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 	switch {
 	case errors.As(err, &fe):
 		if dir != "" {
-			ws, valErr := web.OpenWorkspaceFolder(cfg.Workspace)
+			ws, valErr := web.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, time.Now))
 			if valErr == nil {
 				return ws, cfg, nil, nil
 			}
@@ -118,7 +119,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.R
 		}, nil
 	}
 
-	ws, valErr := web.OpenWorkspaceFolder(cfg.Workspace)
+	ws, valErr := web.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, time.Now))
 	if valErr != nil {
 		return nil, cfg, &web.Recovery{
 			Kind:   web.RecoveryMissingWorkspace,

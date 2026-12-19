@@ -22,9 +22,28 @@ const (
 	originalDir         = ".rolecall-original"
 )
 
+// ImportProgress is how far the one-time import of a legacy Workspace has got: Step is
+// one of ImportCopying, ImportApplications and ImportChecking, and during
+// ImportApplications Done of Total Applications are imported.
+type ImportProgress struct {
+	Step        string
+	Done, Total int
+}
+
+// The steps of the one-time import, in order.
+const (
+	ImportCopying      = "copying"
+	ImportApplications = "importing"
+	ImportChecking     = "checking"
+)
+
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
 // normal write and recheck the destination after any competing startup finishes.
-func OpenWorkspace(root string) (*Store, error) {
+func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(root, nil) }
+
+// OpenWorkspaceReporting is OpenWorkspace telling report, when it is not nil, how a
+// one-time import of a legacy Workspace is going. It is not called when nothing is imported.
+func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, error) {
 	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return nil, err
@@ -35,9 +54,12 @@ func OpenWorkspace(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	if report == nil {
+		report = func(ImportProgress) {}
+	}
 	err = s.exclusively(func(locked *Store) error {
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
-			if err := locked.cutover(); err != nil {
+			if err := locked.cutover(report); err != nil {
 				return fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
 			}
 		} else if err != nil {
@@ -129,11 +151,17 @@ func (s *Store) openDatabase(writer bool) error {
 	return nil
 }
 
-func importDatabase(root string) error {
+func importDatabase(root string, report func(ImportProgress)) error {
 	if err := MigrateSettingsSQLite(root); err != nil {
 		return err
 	}
-	if err := MigrateApplications(root); err != nil {
+	// The import writes into a staging folder nothing reads until it is published, so its
+	// Document versions are made durable together once it finishes.
+	batch := &durableBatch{}
+	if err := migrateApplications(root, deferredFiles{batch: batch}, report); err != nil {
+		return err
+	}
+	if err := batch.sync(); err != nil {
 		return err
 	}
 	db, err := workspaceDB(root)
@@ -169,13 +197,13 @@ func checkIntegrity(db *sql.DB) error {
 	return nil
 }
 
-func (s *Store) cutover() error {
+func (s *Store) cutover(report func(ImportProgress)) error {
 	original := filepath.Join(s.root, originalDir)
 	if err := s.unlinked(original); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(original); errors.Is(err, os.ErrNotExist) {
-		if err = s.prepareOriginal(original); err != nil {
+		if err = s.prepareOriginal(original, report); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -196,6 +224,7 @@ func (s *Store) cutover() error {
 	if err = errors.Join(err, db.Close()); err != nil {
 		return err
 	}
+	report(ImportProgress{Step: ImportChecking})
 	if err = verifyOriginal(s.root, original); err != nil {
 		return err
 	}
@@ -247,7 +276,7 @@ func (s *Store) publishImportedVersions(original string) error {
 	return s.fs().SyncDir(s.root)
 }
 
-func (s *Store) prepareOriginal(original string) (err error) {
+func (s *Store) prepareOriginal(original string, report func(ImportProgress)) (err error) {
 	stage, err := os.MkdirTemp(s.root, ".rolecall-import-")
 	if err != nil {
 		return err
@@ -259,6 +288,7 @@ func (s *Store) prepareOriginal(original string) (err error) {
 		}
 		_ = os.RemoveAll(stage)
 	}()
+	report(ImportProgress{Step: ImportCopying})
 	files, err := workspaceFiles(s.root, stage)
 	if err != nil {
 		return err
@@ -275,9 +305,10 @@ func (s *Store) prepareOriginal(original string) (err error) {
 	if !legacy {
 		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
 	}
-	if err = importDatabase(stage); err != nil {
+	if err = importDatabase(stage, report); err != nil {
 		return err
 	}
+	report(ImportProgress{Step: ImportChecking})
 	if err = verifyOriginal(s.root, stage); err != nil {
 		return err
 	}
@@ -361,8 +392,12 @@ func workspaceNames() []string {
 	return []string{legacyWorkspaceFile, profileDir, jobsSegment, "cv", "templates", "brand.typ", ".gitignore"}
 }
 
+// selectedWorkspaceFiles hashes the named parts of the Workspace at root, and copies them
+// under dest unless dest is "". Every copy is durable when it returns: the copies are
+// written first and synced together, which costs far less than a sync after each.
 func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
 	files := make(map[string][sha256.Size]byte)
+	batch := &durableBatch{}
 	for _, name := range names {
 		path := filepath.Join(root, name)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -380,6 +415,8 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 			if entry.IsDir() {
 				files[rel+string(filepath.Separator)] = [sha256.Size]byte{}
 				if dest != "" {
+					batch.dir(filepath.Dir(target))
+					batch.dir(target)
 					return os.Mkdir(target, privateDirMode)
 				}
 				return nil
@@ -403,9 +440,10 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 					return err
 				}
 				_, err = io.Copy(io.MultiWriter(out, h), input)
-				if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
+				if err = errors.Join(err, out.Close()); err != nil {
 					return err
 				}
+				batch.file(target)
 				if err = os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
 					return err
 				}
@@ -419,7 +457,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 			return nil, err
 		}
 	}
-	return files, nil
+	return files, batch.sync()
 }
 
 // WatchCommits observes commits from every writer, including other processes.

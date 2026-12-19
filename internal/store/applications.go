@@ -88,8 +88,12 @@ func workspaceDB(root string) (*sql.DB, error) {
 
 // MigrateApplications imports the caller's disposable Workspace copy once.
 // All tables, Tracks and verified records commit together.
-func MigrateApplications(root string) error {
-	s, err := openFolder(root, nil)
+func MigrateApplications(root string) error { return migrateApplications(root, nil, nil) }
+
+// migrateApplications is MigrateApplications writing Document versions through files and
+// telling report, when not nil, how many Applications are imported.
+func migrateApplications(root string, files FileSystem, report func(ImportProgress)) error {
+	s, err := openFolder(root, files)
 	if err != nil {
 		return err
 	}
@@ -141,60 +145,79 @@ func MigrateApplications(root string) error {
 		if count != len(tracks) {
 			return errors.New("tracks disagree with workspace.json")
 		}
-		if err = s.importFolders(tx); err != nil {
+		if err = s.importFolders(tx, report); err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
 }
 
-func (s *Store) importFolders(tx *sql.Tx) error {
-	jobs := filepath.Join(s.root, "jobs")
-	if err := s.unlinked(jobs); err != nil {
-		return err
-	}
-	tracks, err := os.ReadDir(jobs)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+func (s *Store) importFolders(tx *sql.Tx, report func(ImportProgress)) error {
+	dirs, err := s.legacyFolders()
 	if err != nil {
 		return err
 	}
+	for i, dir := range dirs {
+		if report != nil {
+			report(ImportProgress{Step: ImportApplications, Done: i, Total: len(dirs)})
+		}
+		data, err := readRegular(filepath.Join(dir, metaFile))
+		if err != nil {
+			return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
+		}
+		if err = s.insertApplication(tx, dir, data); err != nil {
+			return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
+		}
+	}
+	if report != nil {
+		report(ImportProgress{Step: ImportApplications, Done: len(dirs), Total: len(dirs)})
+	}
+	return nil
+}
+
+// legacyFolders lists the Application folders under jobs/ an import reads, refusing links.
+func (s *Store) legacyFolders() ([]string, error) {
+	jobs := filepath.Join(s.root, "jobs")
+	if err := s.unlinked(jobs); err != nil {
+		return nil, err
+	}
+	tracks, err := os.ReadDir(jobs)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
 	for _, track := range tracks {
 		if track.Name() == manualSweepsDir {
 			continue
 		}
 		if track.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("linked Track %s", track.Name())
+			return nil, fmt.Errorf("linked Track %s", track.Name())
 		}
 		if !track.IsDir() {
 			continue
 		}
 		folders, err := os.ReadDir(filepath.Join(jobs, track.Name()))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, folder := range folders {
 			dir := filepath.Join(jobs, track.Name(), folder.Name())
 			if folder.Type()&os.ModeSymlink != 0 {
-				return fmt.Errorf("linked Application %s", dir)
+				return nil, fmt.Errorf("linked Application %s", dir)
 			}
 			if !folder.IsDir() {
 				continue
 			}
 			if strings.ContainsAny(track.Name()+folder.Name(), `\`) {
-				return fmt.Errorf("invalid Application identity %q", dir)
+				return nil, fmt.Errorf("invalid Application identity %q", dir)
 			}
-			data, err := readRegular(filepath.Join(dir, metaFile))
-			if err != nil {
-				return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
-			}
-			if err = s.insertApplication(tx, dir, data); err != nil {
-				return fmt.Errorf("%s: %w", filepath.Join(dir, metaFile), err)
-			}
+			dirs = append(dirs, dir)
 		}
 	}
-	return nil
+	return dirs, nil
 }
 
 // OpenApplications opens a previously committed migration and upgrades its schema.

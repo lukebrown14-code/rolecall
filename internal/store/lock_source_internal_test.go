@@ -111,7 +111,7 @@ func (p storeSource) add(file *ast.File) {
 		found := storeFunc{body: f.Body, files: -1}
 		if f.Recv != nil {
 			switch recv := receiver(f); recv {
-			case "osFiles":
+			case "osFiles", "deferredFiles":
 				continue // the disk itself: diskCalls names these
 			default:
 				found.method = recv == "Store"
