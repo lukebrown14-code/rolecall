@@ -343,13 +343,13 @@ func exportDraft(name string) string {
 
 // A restored PDF has a new file time. Check the actual source even for edits
 // within the filesystem clock's two-second tolerance.
-func (s *Store) checkExports(a *Application, newest ...string) error {
+func (s *Store) checkExports(a *Application, sources documentSources, newest ...string) error {
 	for _, pdf := range newest {
 		draft := exportDraft(pdf)
 		if draft == "" {
 			continue
 		}
-		stale, err := s.staleSource(a.Folder, outDir+"/"+pdf, draft)
+		stale, err := s.staleSource(sources, a.Folder, outDir+"/"+pdf, draft)
 		if err != nil {
 			return err
 		}
@@ -365,19 +365,63 @@ func (s *Store) checkExports(a *Application, newest ...string) error {
 	return nil
 }
 
-func (s *Store) staleSource(folder, name, draft string) (bool, error) {
-	var source []byte
-	var pending bool
-	err := s.applications.QueryRow(`SELECT source,pending FROM document_versions
- WHERE application_id=(SELECT id FROM applications WHERE folder=?) AND name=? ORDER BY id DESC LIMIT 1`, s.relativePath(folder), name).Scan(&source, &pending)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+// documentSource is what the newest recorded version of a built or attached PDF was made
+// from: the digest of its document, and whether that version still awaits its build.
+type documentSource struct {
+	source  []byte
+	pending bool
+}
+
+// documentSources holds one Application's documentSource by PDF name. Scan reads them for
+// every Application in one query; nil makes staleSource look each one up.
+type documentSources map[string]documentSource
+
+// sourcedNames are the document_versions names a documentSource is kept for.
+const sourcedNames = "(name GLOB '" + outDir + "/*' OR name GLOB '" + attachedDir + "/*')"
+
+// allDocumentSources reads the newest documentSource of every Application's PDFs, keyed by
+// Application id. SQLite takes the bare columns from the row max(id) picks.
+func allDocumentSources(tx *sql.Tx) (map[int64]documentSources, error) {
+	rows, err := tx.Query("SELECT application_id,name,source,pending,max(id) FROM document_versions WHERE " + sourcedNames + " GROUP BY application_id,name")
 	if err != nil {
-		return false, err
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	all := map[int64]documentSources{}
+	for rows.Next() {
+		var id, newest int64
+		var name string
+		var d documentSource
+		if err = rows.Scan(&id, &name, &d.source, &d.pending, &newest); err != nil {
+			return nil, err
+		}
+		if all[id] == nil {
+			all[id] = documentSources{}
+		}
+		all[id][name] = d
+	}
+	return all, rows.Err()
+}
+
+func (s *Store) staleSource(sources documentSources, folder, name, draft string) (bool, error) {
+	var d documentSource
+	if sources != nil {
+		var ok bool
+		if d, ok = sources[name]; !ok {
+			return false, nil
+		}
+	} else {
+		err := s.applications.QueryRow(`SELECT source,pending FROM document_versions
+ WHERE application_id=(SELECT id FROM applications WHERE folder=?) AND name=? ORDER BY id DESC LIMIT 1`, s.relativePath(folder), name).Scan(&d.source, &d.pending)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 	current, err := readIfPresent(filepath.Join(folder, draft))
-	return pending || (source != nil && len(source) == 0) || !bytes.Equal(sumDocument(current), source), err
+	return d.pending || (d.source != nil && len(d.source) == 0) || !bytes.Equal(sumDocument(current), d.source), err
 }
 
 func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {

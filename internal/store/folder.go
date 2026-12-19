@@ -42,7 +42,11 @@ func readRegular(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func (s *Store) readFolder(a *Application) error {
+func (s *Store) readFolder(a *Application) error { return s.readFolderFrom(a, nil) }
+
+// readFolderFrom is readFolder with the Application's documentSources already read, or
+// nil to look them up.
+func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 	flags := []struct {
 		name string
 		dest *bool
@@ -140,11 +144,11 @@ func (s *Store) readFolder(a *Application) error {
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
 	if s.HasDocumentHistory() {
-		if err := s.checkAttachments(a); err != nil {
+		if err := s.checkAttachments(a, sources); err != nil {
 			return err
 		}
 		a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
-		if err := s.checkExports(a, resumePDF, letterPDF); err != nil {
+		if err := s.checkExports(a, sources, resumePDF, letterPDF); err != nil {
 			return err
 		}
 	}

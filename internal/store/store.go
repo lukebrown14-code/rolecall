@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -192,26 +193,10 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 // parse comes back Malformed, so the rest still show. Any other failure (the database,
 // a lock timeout, I/O) is returned: it is not one bad record.
 func (s *Store) Scan() ([]Application, error) {
-	apps := []Application{}
 	if s.applications != nil {
-		folders, err := s.applicationFolders()
-		if err != nil {
-			return nil, err
-		}
-		for _, folder := range folders {
-			if s.ArchivedApplication(folder) {
-				continue
-			}
-			a, err := s.ScanFolder(folder)
-			if err != nil {
-				return nil, err
-			}
-			if a != nil {
-				apps = append(apps, *a)
-			}
-		}
-		return apps, nil
+		return s.scanDatabase()
 	}
+	apps := []Application{}
 	tracks, err := os.ReadDir(filepath.Join(s.root, "jobs"))
 	if errors.Is(err, os.ErrNotExist) {
 		return apps, nil
@@ -241,6 +226,76 @@ func (s *Store) Scan() ([]Application, error) {
 		}
 	}
 	return apps, nil
+}
+
+// scanDatabase is Scan for a SQLite Workspace. It reads every record in one transaction
+// with a fixed number of queries, then each folder's files, and gives what ScanFolder
+// would for each folder in turn.
+func (s *Store) scanDatabase() ([]Application, error) {
+	records, sources, err := s.allApplicationRows()
+	if err != nil {
+		return nil, err
+	}
+	apps := []Application{}
+	for _, r := range records {
+		if invalidApplicationPath(r.folder) {
+			return nil, fmt.Errorf("invalid Application path %q", r.folder)
+		}
+		folder := filepath.Join(s.root, r.folder)
+		if s.ArchivedApplication(folder) {
+			continue
+		}
+		if err := s.unlinked(folder); err != nil {
+			return nil, err
+		}
+		a := r.application(folder)
+		if a.Malformed != nil {
+			apps = append(apps, Application{Folder: folder, Schema: 1, Status: StatusLead, Malformed: a.Malformed})
+			continue
+		}
+		a.Revision = applicationRecordRow{id: r.id, revision: r.revision, trackRevision: r.trackRevision}.revisionText()
+		folderSources := sources[r.id]
+		if folderSources == nil {
+			folderSources = documentSources{}
+		}
+		if err := s.readFolderFrom(&a, folderSources); err != nil {
+			return nil, err
+		}
+		apps = append(apps, a)
+	}
+	return apps, nil
+}
+
+// allApplicationRows reads every record, in folder order, and the documentSources of each.
+func (s *Store) allApplicationRows() ([]*applicationColumnsRow, map[int64]documentSources, error) {
+	tx, err := s.applications.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(applicationSelect + " ORDER BY a.folder")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var records []*applicationColumnsRow
+	byID := map[int64]*applicationColumnsRow{}
+	for rows.Next() {
+		r, err := scanApplicationColumns(rows)
+		if err != nil {
+			return nil, nil, err
+		}
+		records = append(records, &r)
+		byID[r.id] = &r
+	}
+	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err = loadChildren(tx, "", nil, func(id int64) *applicationColumnsRow { return byID[id] }); err != nil {
+		return nil, nil, err
+	}
+	sources, err := allDocumentSources(tx)
+	return records, sources, err
 }
 
 // ScanFolder reads one Application folder as Scan does: nil when it holds no record, and
