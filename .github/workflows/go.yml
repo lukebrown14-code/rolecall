@@ -49,6 +49,7 @@ jobs:
           VISUAL: code
           ROLECALL_PLUGIN: /nonexistent
           TZ: Pacific/Kiritimati
+      # A finding fails the job. govulncheck.yml repeats this weekly; keep the version in step.
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
       - name: Build and verify nogui (MCP-only) binary
