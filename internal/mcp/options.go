@@ -5,11 +5,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
 // Option changes how a table of tools is served. Without any, a tool reaches the web
-// through the zero sweep.Fetcher and keeps no record.
+// through the zero sweep.Fetcher and records each fetch in the Workspace's activity log.
 type Option func(*options)
 
 type options struct {
@@ -24,7 +25,7 @@ func WithFetcher(f sweep.Fetcher) Option {
 }
 
 func optionsOf(opts []Option) options {
-	o := options{record: func(FetchRecord) {}}
+	o := options{}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -42,13 +43,21 @@ type FetchRecord struct {
 	Outcome string
 }
 
-// WithFetchRecord has record called once for each fetch_ad call, after it ends. It runs on
-// the call's goroutine, so it must return quickly; nil keeps no record.
+// WithFetchRecord has record called once for each fetch_ad call, after it ends, in place
+// of the Workspace's activity log. It runs on the call's goroutine, so it must return
+// quickly; nil keeps the activity log.
 func WithFetchRecord(record func(FetchRecord)) Option {
 	return func(o *options) {
 		if record != nil {
 			o.record = record
 		}
+	}
+}
+
+// activityRecord is the record of a fetch in s's activity log.
+func activityRecord(s *store.Store) func(FetchRecord) {
+	return func(r FetchRecord) {
+		s.RecordActivity(store.Activity{At: r.At, Event: "fetch", Source: r.Tool, Host: r.Host, Outcome: r.Outcome})
 	}
 }
 

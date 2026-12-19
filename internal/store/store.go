@@ -149,6 +149,8 @@ type Store struct {
 	// Production shares one database for settings and Applications.
 	settingsDB *sql.DB
 	legacy     bool // a folder opened before cutover
+	// activity is the Workspace's activity log, shared by every Store handed out.
+	activity *activityLog
 }
 
 // Open inspects a Workspace without migrating it. Production writers use OpenWorkspace.
@@ -186,7 +188,8 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}}}, nil
+	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
+		activity: &activityLog{path: filepath.Join(root, ActivityFile)}}, nil
 }
 
 // Scan reads every Application under jobs/ (the archive aside). A record that fails to

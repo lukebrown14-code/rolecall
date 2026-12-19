@@ -57,7 +57,9 @@ type Server struct {
 type Option func(*config)
 
 type config struct {
-	watchWindow  time.Duration
+	watchWindow time.Duration
+	// startWatch starts live refresh's watcher: watch.Start, unless a test fails it.
+	startWatch   func(jobs string, window time.Duration) (*watch.Watcher, error)
 	keepAlive    time.Duration
 	followUpDays int
 	now          func() time.Time
@@ -105,7 +107,7 @@ func newServer(options ...Option) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on 127.0.0.1: %w", err)
 	}
-	cfg := config{watchWindow: watchWindow, keepAlive: keepAliveInterval}
+	cfg := config{watchWindow: watchWindow, keepAlive: keepAliveInterval, startWatch: watch.Start}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -152,8 +154,13 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	}
 	jobs := filepath.Join(workspace.Root(), "jobs")
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
-	// Rescan still reloads them. One watcher feeds every page through the hub.
-	watcher, _ := watch.Start(jobs, s.cfg.watchWindow)
+	// Rescan still reloads them, and the activity log says why. One watcher feeds every
+	// page through the hub.
+	watcher, err := s.cfg.startWatch(jobs, s.cfg.watchWindow)
+	if err != nil {
+		workspace.RecordActivity(store.Activity{Event: "background", Source: "live_refresh", Outcome: "failed", Error: err.Error()})
+		watcher = nil
+	}
 	h := newHub(watcher, workspace)
 	if err := workspace.WatchCommits(h.done, s.cfg.watchWindow, func() { h.broadcast(fullRefresh) }); err != nil {
 		h.stop()

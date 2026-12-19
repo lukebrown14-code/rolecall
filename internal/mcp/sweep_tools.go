@@ -16,6 +16,9 @@ const maxCandidates = 100
 // run_sweep, read_sweep_report, fetch_ad and record_manual_search. plugin is the Plugin's folder, for its gazetteer.
 func SweepTools(s *store.Store, plugin string, opts ...Option) []Tool {
 	o := optionsOf(opts)
+	if o.record == nil {
+		o.record = activityRecord(s)
+	}
 	return inWorkspace(s, []Tool{
 		listSources(s),
 		runSweep(s, plugin, o.fetcher),

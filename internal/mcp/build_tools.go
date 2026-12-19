@@ -50,7 +50,7 @@ var errBuildCancelled = &Error{Code: ExternalFailed, Reason: "the build was canc
 // than the Workspace.
 func AddTools(server *sdk.Server, tools []Tool) {
 	for _, t := range tools {
-		t.add(server, t.root)
+		t.serve(server)
 	}
 }
 

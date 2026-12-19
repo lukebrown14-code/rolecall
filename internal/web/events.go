@@ -2,8 +2,10 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -153,8 +155,13 @@ func (h *hub) fanOut(batches <-chan watch.Changed, workspace *store.Store) {
 			}
 			if workspace.HasDocumentHistory() {
 				for _, folder := range batch.Folders {
-					// Best effort. A later history request or write also captures external edits.
-					_ = workspace.CaptureDocuments(folder)
+					// Best effort. A later history request or write also captures external
+					// edits. A folder that is gone was deleted, which is no failure.
+					if err := workspace.CaptureDocuments(folder); err != nil && !errors.Is(err, os.ErrNotExist) {
+						id, _ := filepath.Rel(jobs, folder)
+						workspace.RecordActivity(store.Activity{Event: "background", Source: "document_capture",
+							Application: filepath.ToSlash(id), Outcome: "failed", Error: err.Error()})
+					}
 				}
 			}
 			if ids, full := applicationIDs(jobs, batch.Folders); full {

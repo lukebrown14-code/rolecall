@@ -491,19 +491,36 @@ func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refre
 	}
 	go func() {
 		defer func() { _ = conn.Close() }()
-		tick := time.NewTicker(interval)
-		defer tick.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-tick.C:
-				if v, err := version(); err == nil && v != last {
-					last = v
-					refresh()
-				}
-			}
-		}
+		s.pollCommits(done, interval, last, version, refresh)
 	}()
 	return nil
+}
+
+// pollCommits calls refresh each time version, asked every interval until done, moves on
+// from last. A failing poll is recorded in the activity log once, until it succeeds or
+// fails another way, so a lasting fault does not fill the log.
+func (s *Store) pollCommits(done <-chan struct{}, interval time.Duration, last int64, version func() (int64, error), refresh func()) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	failed := ""
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			v, err := version()
+			if err != nil {
+				if err.Error() != failed {
+					failed = err.Error()
+					s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
+				}
+				continue
+			}
+			failed = ""
+			if v != last {
+				last = v
+				refresh()
+			}
+		}
+	}
 }

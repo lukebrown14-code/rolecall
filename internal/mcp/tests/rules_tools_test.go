@@ -90,7 +90,7 @@ func readAll(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Name() == lockFile {
+		if err != nil || d.IsDir() || bookkeeping(d.Name()) {
 			return err
 		}
 		b, err := os.ReadFile(path)

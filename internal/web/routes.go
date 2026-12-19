@@ -199,5 +199,5 @@ func (a *app) routes() http.Handler {
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	downloadsT := a.parse("templates/downloads.html")
 	a.downloadRoutes(r, settingsT, downloadsT)
-	return mux
+	return recordFailures(mux, a.workspace, a.base)
 }

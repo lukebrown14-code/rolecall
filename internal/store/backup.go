@@ -36,6 +36,14 @@ var backupCopying func()
 // re-imported.
 var backupNames = []string{".versions", resumeSourcesDir, originalDir}
 
+// activityNames are the activity log's files. A backup copies them as they are when its
+// files are checked, apart from the check: the log grows while Rolecall runs, and the
+// database refers to nothing in it.
+var activityNames = []string{ActivityFile, activityKept}
+
+// sealedNames are the parts a backup's seal covers beside the Workspace contract.
+var sealedNames = append([]string{".versions", resumeSourcesDir, databaseName, originalDir}, activityNames...)
+
 // Backup takes a SQLite snapshot under the Workspace lock, then copies the managed files
 // without it, so other writers wait only for the snapshot. The files must still be as
 // they were at the snapshot: a stat of each taken with it is compared after the copy,
@@ -81,8 +89,28 @@ func (s *Store) Backup(dest string) error {
 		if !maps.Equal(files, current) || !maps.Equal(before, after) {
 			return errors.New("Workspace files changed during backup. Retry after saving edits")
 		}
+		if err := copyActivity(s.root, stage); err != nil {
+			return err
+		}
 		return verifyCopy(stage, nil)
 	})
+}
+
+// copyActivity copies the activity log's files under root, as they are now, to stage.
+func copyActivity(root, stage string) error {
+	for _, name := range activityNames {
+		data, err := readRegular(filepath.Join(root, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err = atomicWrite(nil, filepath.Join(stage, name), data, privateFileMode); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fileStamp is what a stat says of one Workspace file or folder: enough to see that it
@@ -137,7 +165,7 @@ func RestoreBackup(source, dest string, protected ...string) error {
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
-		_, err = workspaceFiles(source, stage, ".versions", resumeSourcesDir, databaseName, originalDir)
+		_, err = workspaceFiles(source, stage, sealedNames...)
 		if err != nil {
 			return err
 		}
@@ -186,7 +214,7 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 // A nil seal creates a backup. Restore verifies the staged bytes against the
 // existing seal before opening the database, leaving the backup untouched.
 func verifyCopy(stage string, seal []byte) error {
-	files, err := workspaceFiles(stage, "", ".versions", resumeSourcesDir, databaseName, originalDir)
+	files, err := workspaceFiles(stage, "", sealedNames...)
 	if err != nil {
 		return err
 	}

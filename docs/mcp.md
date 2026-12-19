@@ -116,6 +116,10 @@ local user and may use your Harness's provider according to that Harness's setti
   replace text the Owner wrote: `write_document`, `update_jd`, `set_fit` and `write_cv`.
   `fetch_ad` changes nothing but is not `readOnlyHint` either, so a client that asks before
   other tools asks before it (see below).
+- **Activity log.** Each call of a tool that writes or reaches the web adds one line to
+  `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
+  Application id, the outcome code and the error message the client saw. Read tools add
+  nothing. No tool or resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
@@ -214,9 +218,9 @@ have it put the Owner's data in that address. The server keeps the address short
 characters, 1,024 in the query string: a job ad's address is a path, an id and a few tracking
 keys, a few hundred characters) and refuses this machine and local networks, but it cannot
 tell a job ad's address from any other. So `fetch_ad` is not marked read-only: set the client
-to ask before each call, and check the host. The server can pass a record of each call (the
-host, the time and the outcome, never the path, query string or page) to a log; none is kept
-yet.
+to ask before each call, and check the host. Each call is recorded in the Workspace's activity
+log (`.rolecall-activity.log`, SCHEMA.md): the host, the time and the outcome, never the path,
+query string or page. Review it to see which hosts a client contacted.
 
 Harness searches should supply the observed `listing_status`. Use `live` only for
 an open posting you verified. It needs an individual ad URL and full or summarised ad

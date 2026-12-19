@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -59,15 +60,22 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 
 // Tool is one row of the table.
 type Tool struct {
-	// add serves the tool on server. Its errors name paths under root relative to it.
-	add  func(server *sdk.Server, root string)
-	root string
+	// add serves the tool on server. Its errors name paths under root relative to it, and
+	// a call that writes or reaches the web is reported to record, when it is not nil.
+	add    func(server *sdk.Server, root string, record func(store.Activity))
+	root   string
+	record func(store.Activity)
 }
 
-// inWorkspace has the errors of tools, each calling s, name paths relative to its root.
+// serve adds t to server.
+func (t Tool) serve(server *sdk.Server) { t.add(server, t.root, t.record) }
+
+// inWorkspace has the errors of tools, each calling s, name paths relative to its root,
+// and their calls that write or reach the web recorded in its activity log.
 func inWorkspace(s *store.Store, tools []Tool) []Tool {
 	for i := range tools {
 		tools[i].root = s.Root()
+		tools[i].record = s.RecordActivity
 	}
 	return tools
 }
@@ -78,16 +86,46 @@ func inWorkspace(s *store.Store, tools []Tool) []Tool {
 // in errors.go; return an *Error to choose the code and words.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
 	annotations := effect.annotations()
-	return Tool{add: func(server *sdk.Server, root string) {
+	return Tool{add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			out, err := run(ctx, in)
+			var shown *Error
 			if err != nil {
-				return nil, out, toError(err).shownFrom(root)
+				shown = toError(err).shownFrom(root)
+			}
+			// fetch_ad records its own call, with the host it was asked for.
+			if record != nil && effect != ReadOnly && effect != SendsWeb {
+				a := store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Outcome: outcomeOf(err)}
+				if shown != nil {
+					a.Error = shown.Error()
+				}
+				record(a)
+			}
+			if shown != nil {
+				return nil, out, shown
 			}
 			return nil, out, nil
 		})
 	}}
+}
+
+// applicationOf is the Application id a call named, in its input or, for one that made
+// the Application, its output; or "".
+func applicationOf(in, out any) string {
+	for _, v := range []any{in, out} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		var named struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &named) == nil && named.ID != "" {
+			return named.ID
+		}
+	}
+	return ""
 }
 
 // Effect is what calling a tool does to the Workspace. A client reads it from the tool's
