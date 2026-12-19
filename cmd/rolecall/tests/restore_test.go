@@ -44,7 +44,12 @@ func backedUpWorkspace(t *testing.T, dir string) {
 // backed-up records, and refuses wrong arguments or a destination that exists.
 func TestCLIRestore(t *testing.T) {
 	binary := buildRolecall(t)
-	dir := t.TempDir()
+	// Resolve links: on macOS the temp folder is under /var, a link to /private/var, and
+	// restore reports the path the working directory really is.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	backedUpWorkspace(t, dir)
 	run := func(args ...string) (string, int) {
 		t.Helper()
