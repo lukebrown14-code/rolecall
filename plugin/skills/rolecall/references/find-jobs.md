@@ -115,6 +115,10 @@ prove that a role closed. Use an explicit closing date or a definitive closed or
 posting as evidence of expiry. If the page leaves the closing date unknown, record only
 what it states.
 
+Before assessing each identifiable ad, call `lookup_discovery` with the capture fields directly.
+Report `duplicate` with its existing ID and `skipped` with its previous reason. Move on
+without rating either unless the Owner asks to revisit it. Continue for `assess`.
+
 Apply the Fit rubric in the shared writing rules and the Owner's preferences. In short:
 
 - Exclude anything the Owner cannot take: work rights, residency or sponsorship the ad rules
@@ -140,7 +144,7 @@ as met, unmet or unknown and `deal_breaker` as present, absent or unknown.
 
 Medium or High Fit qualifies by default even at Low Interest. Only on Owner request,
 pass `one_off` with `minimum_fit` and optional `minimum_interest` for each candidate
-in this search, or set `remember_skip` to retain skip reasons. Reassess previous skips.
+in this search, or set `remember_skip` to retain skip reasons.
 Return review cases to the Owner. Report exclusions, skips and duplicates separately.
 Use `capture_lead` only when the Owner explicitly requests manual capture.
 

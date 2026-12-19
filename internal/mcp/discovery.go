@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -158,4 +159,26 @@ func (in discoveryInput) hardCriteria(prefs store.SearchPreferences) discoveryRe
 		return discoveryResult{Decision: discoveryReview, Reason: "Check deal-breaker: " + c.DealBreaker}
 	}
 	return discoveryResult{}
+}
+
+func (w *writer) lookupDiscovery(_ context.Context, ad captureLeadInput) (discoveryResult, error) {
+	keys, err := w.captureFields(ad)
+	if err != nil {
+		return discoveryResult{}, err
+	}
+	same, why, err := w.savedAlready(keys, ad.JDMarkdown)
+	if err != nil {
+		return discoveryResult{}, err
+	}
+	if same != "" {
+		return discoveryResult{Decision: "duplicate", ID: applicationID(w.store.Root(), same), Reason: why}, nil
+	}
+	reason, err := w.store.DiscoverySkip(ad.Track, ad.URL, ad.Company, ad.Title, ad.JDMarkdown, "")
+	if err != nil {
+		return discoveryResult{}, err
+	}
+	if reason != "" {
+		return discoveryResult{Decision: "skipped", PreviousSkip: reason}, nil
+	}
+	return discoveryResult{Decision: "assess"}, nil
 }

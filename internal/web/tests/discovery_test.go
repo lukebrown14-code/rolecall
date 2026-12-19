@@ -18,6 +18,8 @@ func TestDiscovery(t *testing.T) {
 		assessment := map[string]any{"fit_level": "High", "fit_evidence": "Maintained Go tools", "predicted_interest": "Low"}
 		args := map[string]any{"ad": ad, "assessment": assessment}
 		discover := func() string { return invoke("discover_lead", args, false) }
+		lookup := func() string { return invoke("lookup_discovery", ad, false) }
+		says(t, lookup(), "assess")
 		body := discover()
 		says(t, body, "saved")
 		var result struct{ ID string }
@@ -26,6 +28,7 @@ func TestDiscovery(t *testing.T) {
 		}
 		says(t, invoke("get_application", map[string]any{"id": result.ID}, false), "Maintained Go tools", "Low")
 		says(t, discover(), "duplicate", result.ID)
+		says(t, lookup(), "duplicate", result.ID)
 		s := openProduction(t, root)
 		next := func(name string) {
 			ad["company"] = name
@@ -38,6 +41,7 @@ func TestDiscovery(t *testing.T) {
 		next("Stretch")
 		assessment["fit_level"] = "Low"
 		says(t, discover(), "skipped")
+		says(t, lookup(), "assess")
 		args["one_off"] = map[string]any{"minimum_fit": "Low"}
 		says(t, discover(), "saved")
 		delete(args, "one_off")
@@ -51,6 +55,7 @@ func TestDiscovery(t *testing.T) {
 		delete(args, "remember_skip")
 		ad["url"] = "https://example.test/Again?utm_source=test"
 		invoke = preferenceClient(t, root)
+		says(t, lookup(), "skipped", "Minimum Fit")
 		says(t, discover(), "previous_skip", "Minimum Fit")
 		after, err := s.Scan()
 		if err != nil || len(after) != len(before) {
@@ -72,6 +77,16 @@ func TestDiscovery(t *testing.T) {
 		invoke("save_search_preferences", map[string]any{"confirmed": true, "revision": prefs.Revision, "track": "Software", "values": map[string]any{"thresholds": map[string]any{"minimum_fit": "Medium"}}}, false)
 		assessment["fit_level"] = "Medium"
 		says(t, discover(), "saved")
+		says(t, lookup(), "duplicate")
+		next("Manual")
+		args["remember_skip"] = true
+		assessment["fit_level"] = "Low"
+		says(t, discover(), "skipped")
+		says(t, lookup(), "skipped")
+		invoke("capture_lead", ad, false)
+		says(t, lookup(), "duplicate")
+		delete(args, "remember_skip")
+		assessment["fit_level"] = "Medium"
 		next("Platform")
 		ad["track"] = "Platform"
 		says(t, discover(), "skipped", "Fit")
