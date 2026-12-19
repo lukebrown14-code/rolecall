@@ -4,7 +4,7 @@ supersedes: 0002 (Status storage), 0015 (preview scope)
 ---
 # Share one SQLite database across Desktop and MCP
 
-Desktop, headless MCP and move open the same Store under the Workspace
+Desktop and headless MCP open the same Store under the Workspace
 writer lock. A new Workspace starts with a verified database. A legacy
 Workspace needs a one-time import before any production writer can edit it.
 Doctor can inspect legacy files without starting an import.

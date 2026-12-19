@@ -1,6 +1,6 @@
 # Rolecall desktop
 
-**Approved by the owner · 14 December 2026.** This is the desktop design specification. The [approved prototype](design/approved/index.html), [interactive components](design/components/index.html), [decisions](design/DECISIONS.md) and [handoff](design/HANDOFF.md) form the approved design package. Historical specifications under docs/design are exploration records. The current TUI and workspace contracts remain in force.
+**Approved by the owner · 14 December 2026.** This is the desktop design specification. The [approved prototype](design/approved/index.html), [interactive components](design/components/index.html), [decisions](design/DECISIONS.md) and [handoff](design/HANDOFF.md) form the approved design package. Historical specifications under docs/design are exploration records. The Workspace contract ([SCHEMA.md](SCHEMA.md)) remains in force.
 
 ## Identity
 

@@ -290,9 +290,9 @@ func (a *app) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// rescan is the Rescan control on Profile and Settings (POST /rescan): it does what the
-// TUI's r does. It tells every open page to refresh everything, and reloads the page that pressed
-// it outright, so it works even when live refresh could not start.
+// rescan is the Rescan control on Profile and Settings (POST /rescan). It tells every open
+// page to refresh everything, and reloads the page that pressed it outright, so it works
+// even when live refresh could not start.
 func (a *app) rescan(w http.ResponseWriter, _ *http.Request) {
 	a.hub.broadcast(fullRefresh)
 	w.Header().Set("HX-Refresh", "true")

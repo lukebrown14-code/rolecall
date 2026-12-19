@@ -125,7 +125,7 @@ Matches: <3–5 keywords the facts evidence, comma-separated>
 ```
 
 List each gap as its own bullet, **name first** (one skill or area: `Terraform`, `Azure`,
-`C#/.NET`), then ` — ` and the detail. Use the same name every time a gap recurs: the TUI's
+`C#/.NET`), then ` — ` and the detail. Use the same name every time a gap recurs: the Desktop app's
 Insights panel counts these names across every `fit.md` to show which skills would unlock the
 most roles.
 

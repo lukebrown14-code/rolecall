@@ -1,8 +1,8 @@
 # Desktop capability register
 
-This is the review checklist for the [desktop specification](../DESIGN.md). Each row names the current capability, its desktop home and how far the example goes. “Interactive” means the sample can change in memory. “Simulated” covers a representative state or outcome. “Specified” assigns a home and an acceptance condition to behaviour that needs the real core or host. “Excluded” records an intentional boundary. An example alone is never permission to retire a TUI feature.
+This is the review checklist for the [desktop specification](../DESIGN.md). Each row names the current capability, its desktop home and how far the example goes. “Interactive” means the sample can change in memory. “Simulated” covers a representative state or outcome. “Specified” assigns a home and an acceptance condition to behaviour that needs the real core or host. “Excluded” records an intentional boundary. An example alone is never permission to drop a product capability.
 
-Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contract](../SCHEMA.md), [screen and key inventory](../docs/spec.md#keys), [current UI responsibilities](../internal/ui/README.md), [shared-core proposal](../docs/adr/0010-desktop-app-and-lite-tui.md), [external harness proposal](../docs/adr/0011-mcp-is-the-harness-contract.md) and [browser-first proposal](../docs/adr/0012-go-only-desktop-with-htmx.md). The current Settings source has separate Rules and Sources groups. Its six groups plus Appearance take precedence over the older four-group description. The proposals are design context, not architecture approvals.
+Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contract](../SCHEMA.md), [specification](../docs/spec.md) and [architecture decisions](../docs/adr/) (ADR-0010 through ADR-0014). The current Settings source has separate Rules and Sources groups. Its six groups plus Appearance take precedence over the older four-group description.
 
 ## Entry, discovery and movement
 
@@ -37,7 +37,7 @@ Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contrac
 | Resume and letter | Attach, replace, drop, read, download and detach. Explicit Resume only. Show coverage separately from existing Written, Built and Ready facts. Existing source, output PDF and sent versions remain distinct. | Interactive coverage, built state mapping specified |
 | Submission | Move → Applied and I’ve applied use one external-submission confirmation. Warn on missing files. Preserve the actual submitted selection. Show immutable dated history and collapse identical working copies. Existing sent/ must never be overwritten. A failed archive cannot advance status. | Interactive local copies, [failure](states.html#failure) simulated |
 | PDF download and export | Per-file Download uses the browser. Host Download all must list output PDFs, preserve filenames, offer skip, replace, replace all or stop and reveal results where available. CSV, JSON and iCalendar export remain CLI capabilities. | [Collision](states.html#collision) simulated, host batch copy specified |
-| Generation and assistance | No AI conversation, Harness setup, handoff, automatic writing or PDF generation controls. External tools and the existing TUI retain their responsibilities. | Excluded by owner direction |
+| Generation and assistance | No AI conversation, Harness setup, handoff, automatic writing or PDF generation controls. External tools and the MCP server handle generation and assistance. | Excluded by owner direction |
 
 ## Reporting, profile and preferences
 
@@ -54,6 +54,6 @@ Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contrac
 | Machine and configuration | Show workspace read-only, editor, download folder, rescan and help. Display effective source, inherited defaults and missing editor warnings. Keep prior values on parse error. Block writes to invalid config only. | Interactive examples, [config failure](states.html#config) simulated |
 | Appearance and host | Light/dark, 100/120% text, comfortable/compact rows. Native chrome owns window controls. Browser and native close, reopen, unavailable folder and interrupted operation contracts are in [DESIGN.md](../DESIGN.md). | Interactive appearance, host contracts specified |
 
-The sample deliberately uses 14 December 2026, a five-record November cohort, a seven-day threshold and finite fictional facts. It approximates starts, age and deadlines. Production must consume [scheduling](../internal/schedule/), [reporting](../internal/reporting/) and [store](../internal/store/) results. No browser script defines product business rules. Retain existing TUI capabilities through actual parity validation.
+The sample deliberately uses 14 December 2026, a five-record November cohort, a seven-day threshold and finite fictional facts. It approximates starts, age and deadlines. Production must consume [scheduling](../internal/schedule/), [reporting](../internal/reporting/) and [store](../internal/store/) results. No browser script defines product business rules. Retain existing core capabilities through actual parity validation.
 
-Implementation references include [bulk](../internal/ui/bulk.go), [forms](../internal/ui/forms/), [job facts](../internal/ui/adfacts.go), [reading](../internal/ui/detail.go), [settings rows](../internal/ui/settings/settings.go), [setup](../internal/ui/setup.go) and [file monitoring](../internal/watch/).
+Implementation references include [application logic](../internal/app/), [desktop server](../internal/web/) and [file monitoring](../internal/watch/).

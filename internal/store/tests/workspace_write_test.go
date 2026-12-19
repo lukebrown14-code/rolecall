@@ -20,7 +20,7 @@ func TestWorkspaceWriteRefusedWhenFileChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Another writer (an editor, the TUI, another tab) gets there first.
+	// Another writer (an editor, the MCP server, another tab) gets there first.
 	const other = `{"search_area":{"places":["Australia"],"remote":"in-places"},"tracks":["SWE","Data"]}`
 	writeWorkspaceJSON(t, s.Root(), other)
 

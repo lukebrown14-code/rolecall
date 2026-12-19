@@ -138,7 +138,7 @@ func TestReminderTimingChoices(t *testing.T) {
 			lead, _ := strconv.Atoi(minutes)
 			now := at.Add(-time.Duration(lead) * time.Minute)
 			cfg := config.Config{InterviewAlert: minutes}
-			run := startWithStore(t, ws, web.WithClock(func() time.Time { return now }), web.WithMachine(web.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
+			run := startIn(t, root, web.WithClock(func() time.Time { return now }), web.WithMachine(web.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
 			called := false
 			run.server.CheckReminders(func(string) error { called = true; return nil })
 			if called != (minutes != "off" && minutes != "30") {

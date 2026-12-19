@@ -7,7 +7,7 @@ import (
 
 // legacyFileNames are the dashboard-era files that held Status in shared tables before
 // each Application got its own folder (ADR 0002). Nothing reads them now: a Harness
-// still writing one is following old instructions, and its rows never reach the TUI.
+// still writing one is following old instructions, and its rows never reach the Desktop app.
 // sweep-candidates.md is not here: the current Sweep still writes it.
 var legacyFileNames = []string{"TRACKER.md", "SHORTLIST.md", "DISMISSED.md", "INBOX.md"}
 

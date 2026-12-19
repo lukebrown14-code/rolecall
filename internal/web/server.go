@@ -15,6 +15,7 @@ import (
 	"time"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
+	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/watch"
@@ -33,16 +34,21 @@ const (
 	shutdownTimeout   = 3 * time.Second
 )
 
-// Server is one run of the Desktop app. Its port, path, token and session last for that run.
+// Server is one run of the Desktop app. Its port, path, token and session last for that run,
+// even when the active Workspace is bound or switched live (recovery, Settings).
 type Server struct {
-	app      *app
 	listener net.Listener
 	gate     *gate
 	handler  http.Handler
-	hub      *hub
-	watcher  *watch.Watcher
-	handoffs *handoffs
-	close    sync.Once
+	cfg      config
+
+	mu      sync.RWMutex
+	active  http.Handler
+	app     *app
+	watcher *watch.Watcher
+	closed  bool
+
+	close sync.Once
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -58,6 +64,7 @@ type config struct {
 	lookup       doctor.LookupPath
 	machine      *Machine
 	external     *External
+	host         Host
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -87,9 +94,7 @@ func WithSetup(setup doctor.Setup, lookup doctor.LookupPath) Option {
 // restart. serve passes config.Path(home); tests pass their own config dir.
 func WithMachine(m Machine) Option { return func(c *config) { c.machine = &m } }
 
-// Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
-// refresh, and serves it. Serve starts answering.
-func Listen(workspace *store.Store, options ...Option) (*Server, error) {
+func newServer(options ...Option) (*Server, error) {
 	listener, err := net.Listen("tcp4", loopback)
 	if err != nil {
 		return nil, fmt.Errorf("listen on 127.0.0.1: %w", err)
@@ -99,33 +104,166 @@ func Listen(workspace *store.Store, options ...Option) (*Server, error) {
 		option(&cfg)
 	}
 	g := newGate(listener.Addr().String())
+	s := &Server{listener: listener, gate: g, cfg: cfg}
+	s.handler = g.protect(http.HandlerFunc(s.serveActive))
+	return s, nil
+}
+
+// Listen binds a random port on 127.0.0.1 for the Workspace, starts one watcher for live
+// refresh, and serves it. On success the Server owns the Store. Serve starts answering.
+func Listen(workspace *store.Store, options ...Option) (*Server, error) {
+	s, err := newServer(options...)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.SwitchWorkspace(workspace); err != nil {
+		_ = s.listener.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// ListenRecovery binds a random port on 127.0.0.1 and serves the in-window recovery view
+// behind the same security gate as Listen. Once the Owner picks or creates a valid
+// Workspace (or SwitchWorkspace is called), the server rebinds live without restarting.
+func ListenRecovery(rec Recovery, options ...Option) (*Server, error) {
+	s, err := newServer(options...)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.active = s.recoveryHandler(rec)
+	s.mu.Unlock()
+	return s, nil
+}
+
+// SwitchWorkspace binds workspace as the active Workspace for this running Server,
+// replacing any previous Workspace (or recovery view) and closing the previous watcher
+// and live-refresh hub. On success the Server owns the Store and keeps the port, path, token and session cookie.
+func (s *Server) SwitchWorkspace(workspace *store.Store) error {
+	if workspace == nil {
+		return errors.New("Workspace is required")
+	}
 	jobs := filepath.Join(workspace.Root(), "jobs")
 	// Live refresh is best-effort: if the watcher cannot start, pages still load and
 	// Rescan still reloads them. One watcher feeds every page through the hub.
-	watcher, _ := watch.Start(jobs, cfg.watchWindow)
-	a := &app{workspace: workspace, base: g.base, postToken: g.postToken, hub: newHub(watcher, workspace), keepAlive: cfg.keepAlive,
-		followUpDays: cfg.followUpDays, now: cfg.now, machine: cfg.machine, setup: cfg.setup, lookup: cfg.lookup, external: cfg.external}
-	if err := workspace.WatchCommits(a.hub.done, cfg.watchWindow, func() { a.hub.broadcast(fullRefresh) }); err != nil {
-		a.hub.stop()
+	watcher, _ := watch.Start(jobs, s.cfg.watchWindow)
+	h := newHub(watcher, workspace)
+	if err := workspace.WatchCommits(h.done, s.cfg.watchWindow, func() { h.broadcast(fullRefresh) }); err != nil {
+		h.stop()
 		watcher.Close()
-		_ = listener.Close()
-		return nil, fmt.Errorf("watch Workspace commits: %w", err)
+		return fmt.Errorf("watch Workspace commits: %w", err)
+	}
+
+	setup := s.cfg.setup
+	setup.Workspace = workspace.Root()
+	followUpDays := s.cfg.followUpDays
+	if s.cfg.machine != nil {
+		if setup.ConfigPath == "" {
+			setup.ConfigPath = s.cfg.machine.Path
+		}
+		if s.cfg.machine.Read != nil {
+			if loaded, err := s.cfg.machine.Read(); err == nil || errors.Is(err, configfile.ErrNoWorkspace) {
+				if followUpDays == 0 {
+					followUpDays = loaded.FollowUpDays
+				}
+				if setup.Plugin == "" {
+					setup.Plugin = loaded.Plugin
+				}
+				if setup.Editor == "" {
+					setup.Editor = loaded.Editor
+					setup.EditorIsFallback = loaded.EditorSource == configfile.SourceDefault
+				}
+			}
+		}
+	}
+
+	a := &app{
+		workspace:    workspace,
+		base:         s.gate.base,
+		postToken:    s.gate.postToken,
+		hub:          h,
+		keepAlive:    s.cfg.keepAlive,
+		followUpDays: followUpDays,
+		now:          s.cfg.now,
+		machine:      s.cfg.machine,
+		setup:        setup,
+		lookup:       s.cfg.lookup,
+		external:     s.cfg.external,
+		host:         s.cfg.host,
+		server:       s,
 	}
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
-	a.session = core.NewSession(workspace, cfg.now)
-	return &Server{app: a, listener: listener, gate: g, handler: g.protect(a.routes()), hub: a.hub, watcher: watcher, handoffs: a.handoffs}, nil
+	a.session = core.NewSession(workspace, s.cfg.now)
+	a.reveals = newRevealRegistry()
+	a.batches = newDownloadBatchRegistry()
+	nextHandler := a.routes()
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		a.handoffs.cancel()
+		h.stop()
+		watcher.Close()
+		return errors.New("server is closed")
+	}
+	prev := s.app
+	prevWatcher := s.watcher
+	s.active = nextHandler
+	s.app = a
+	s.watcher = watcher
+	s.mu.Unlock()
+
+	if prev != nil {
+		prev.handoffs.cancel()
+		prev.hub.stop()
+		prevWatcher.Close()
+		if prev.workspace != workspace {
+			_ = prev.workspace.Close()
+		}
+	}
+	return nil
 }
 
-// Close ends live refresh, so the watcher stops and every open /events stream returns, and
-// removes the page BrowserFile wrote. Serve
+// WorkspaceRoot returns the currently bound Workspace root, or "" while in recovery mode.
+func (s *Server) WorkspaceRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.app == nil {
+		return ""
+	}
+	return s.app.workspace.Root()
+}
+
+func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	h := s.active
+	s.mu.RUnlock()
+	if h == nil {
+		http.Error(w, cannotDraw, http.StatusServiceUnavailable)
+		return
+	}
+	h.ServeHTTP(w, r)
+}
+
+// Close ends live refresh, so the watcher stops and every open /events stream returns,
+// invalidates single-use sign-in tokens, and removes the page BrowserFile wrote. Serve
 // calls it when the run ends. It is safe to call more than once.
 func (s *Server) Close() {
 	s.close.Do(func() {
-		s.gate.dropBrowserLink()
-		s.handoffs.cancel()
-		s.hub.stop()
-		s.watcher.Close()
+		s.gate.dropLinks()
+		s.mu.Lock()
+		s.closed = true
+		a, watcher := s.app, s.watcher
+		s.app, s.watcher, s.active = nil, nil, nil
+		s.mu.Unlock()
+		if a != nil {
+			a.handoffs.cancel()
+			a.hub.stop()
+			watcher.Close()
+			_ = a.workspace.Close()
+		}
 	})
 }
 
@@ -141,6 +279,11 @@ func (s *Server) URL() string { return s.gate.link(s.gate.token) }
 // arguments but not this file, and its link works once. The file is removed when the link
 // is used, when Close is called, and when asking for another one replaces it.
 func (s *Server) BrowserFile() (string, error) { return s.gate.browserFile() }
+
+// WindowURL mints a single-use sign-in link in memory for the native desktop window,
+// without writing a handoff file to disk. Calling WindowURL again replaces any previous
+// unused token, and Close invalidates it.
+func (s *Server) WindowURL() string { return s.gate.windowLink() }
 
 // httpServer sets the limits. MaxHeaderBytes keeps Go's default of 1 MB: any server on
 // 127.0.0.1 can give the browser cookies that it then sends here, and a limit below all

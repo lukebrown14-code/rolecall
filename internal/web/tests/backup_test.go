@@ -130,7 +130,7 @@ func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	if out, err := command("serve", "--no-open"); err == nil || !strings.Contains(out, "file is not a database") {
+	if out, err := command("mcp", "--dir", damaged); err == nil || !strings.Contains(out, "file is not a database") {
 		t.Fatalf("damaged active Workspace opened: %v: %s", err, out)
 	}
 	dest := filepath.Join(t.TempDir(), "new workspace")

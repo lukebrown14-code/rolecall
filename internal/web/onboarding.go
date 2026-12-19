@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"html/template"
 	"io"
 	"net/http"
@@ -41,11 +42,15 @@ func (a *app) onboard(t *template.Template) http.HandlerFunc {
 	}
 }
 
-func (a *app) resumeSource(w http.ResponseWriter, q *http.Request) {
+func (a *app) resumeSource(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
 	id, _ := strconv.ParseInt(q.URL.Query().Get("id"), 10, 64)
 	name, data, err := a.workspace.ResumeSource(id)
 	if err != nil {
 		http.NotFound(w, q)
+		return
+	}
+	if downloads != nil {
+		a.saveDownload(w, q, downloads, name, bytes.NewReader(data))
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")

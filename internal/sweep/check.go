@@ -1,6 +1,6 @@
 package sweep
 
-// The one-Source check the TUI runs (ported from the Plugin's sweep script), through the same
+// The one-Source check the Desktop app runs (ported from the Plugin's sweep script), through the same
 // guarded transport as the Sweep. It writes nothing.
 
 import (
@@ -17,7 +17,7 @@ import (
 // checkTimeout bounds one Source check, so a slow board cannot hold a request open.
 const checkTimeout = 20 * time.Second
 
-// SourceCheck is what checking one Source found, worded as the TUI's check reports it.
+// SourceCheck is what checking one Source found, formatted for Settings › Sources.
 type SourceCheck struct {
 	Name   string `json:"name"` // the Source asked about
 	OK     bool   `json:"ok"`

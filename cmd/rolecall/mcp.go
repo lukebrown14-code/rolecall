@@ -55,7 +55,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	return mcp.Serve(ctx, server, &sdk.StdioTransport{})
 }
 
-// followUpDays reads follow_up_days as the TUI does: from config.toml, again on each use so
+// followUpDays reads follow_up_days as the Desktop app does: from config.toml, again on each use so
 // a change the Owner makes counts at once, and while that file cannot be read the value in
 // use stays, at first loaded.
 func followUpDays(home, workspace string, loaded int) func() int {

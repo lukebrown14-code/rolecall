@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -102,7 +103,7 @@ func (a *app) history(t *template.Template) http.HandlerFunc {
 	}
 }
 
-func (a *app) versionDownload(w http.ResponseWriter, q *http.Request) {
+func (a *app) versionDownload(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
 	query := q.URL.Query()
 	r, ok := a.chosen(query.Get(paramApp))
 	if !ok {
@@ -113,6 +114,10 @@ func (a *app) versionDownload(w http.ResponseWriter, q *http.Request) {
 	data, filename, err := a.workspace.DownloadDocumentVersion(r.Folder, name, versionID(q, "version"))
 	if err != nil {
 		http.NotFound(w, q)
+		return
+	}
+	if downloads != nil {
+		a.saveDownload(w, q, downloads, filename, bytes.NewReader(data))
 		return
 	}
 	w.Header().Set("Content-Disposition", attachmentHeader(filename))

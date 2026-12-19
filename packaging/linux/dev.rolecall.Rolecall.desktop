@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Rolecall
+GenericName=Job Application Tracker
+Comment=Track job applications, deadlines, and follow-ups locally
+Exec=rolecall
+Icon=dev.rolecall.Rolecall
+Terminal=false
+Categories=Office;Utility;
+Keywords=jobs;applications;resume;career;tracker;
+StartupNotify=true
+StartupWMClass=dev.rolecall.Rolecall

@@ -13,8 +13,8 @@ import (
 // added that are not listed here follow them, alphabetically.
 var contactFields = []string{"Name", "Email", "Phone", "Location", "LinkedIn", "GitHub", "Work rights"}
 
-// SetContact writes the Contact table of profile/master-profile.md, the one part of
-// profile/ the TUI writes (from its first-run form). Each given field replaces the
+// SetContact writes the Contact table of profile/master-profile.md, written from the
+// Desktop app's Contact form. Each given field replaces the
 // stored value, an empty one removes it, and fields not given are kept. Everything
 // outside the `## Contact` section is left as it was; a file with no Contact section
 // gets one after its title.

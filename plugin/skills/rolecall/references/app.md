@@ -17,26 +17,15 @@ rest of your Profile for review.
 
 ## Workspace layout
 
-```text
-<workspace>/
-├─ workspace.json                 # Tracks, Search area, Search rules, Sources
-├─ profile/master-profile.md      # the Profile; its ## Contact table is on every document
-├─ profile/form-answers.yml       # optional answers to what forms always ask; never on a resume
-├─ cv/                            # CVs (general.md …) and attached CVs
-│  └─ out/<name>/*.pdf            # built CVs (the `build_cv` tool); download them from More › Profile
-└─ jobs/<track>/<folder>/         # one folder per Application
-   ├─ meta.yml                    # title, company, track, fit, posted, status_log
-   ├─ jd.md · resume.md · cover-letter.md · notes.md
-   └─ out/*.pdf                   # built PDFs
-```
+Desktop and MCP share a local Workspace. Rolecall keeps Applications, Profile evidence,
+reusable answers, Tracks and settings in `rolecall.sqlite`. It manages drafts, attachments,
+built PDFs and sent copies under `jobs/`, and general CVs under `cv/`. Use the app or MCP
+to edit records. Legacy `workspace.json` and `meta.yml` files no longer drive the app after
+migration. Never edit the database or its history files directly.
 
-Every Application, a Lead included, is its own folder: the app lists the folders and reads
-nothing else. `jobs/SHORTLIST.md`, `TRACKER.md`, `DISMISSED.md` and `INBOX.md` (in `jobs/` or the
-root) are from an older Rolecall and are never read; `rolecall doctor` warns about them, and
-the Plugin’s legacy migration command can convert them (see the Plugin README).
-`jobs/sweep-candidates.md` is the current Sweep's raw output, used to triage search candidates into Leads.
-`jobs/_archive/` holds retired files, locked and never read: editing them changes nothing.
-`.previous/` beside a file holds the text a write replaced; the Owner can copy it back.
+Use Settings to back up the Workspace before moving it. Restore to a separate folder.
+The portable ZIP is for reading records and documents outside Rolecall and omits full history.
+Both contain private data. Keep them in a private location.
 
 ## Screens
 
@@ -45,10 +34,10 @@ Profile, Settings (and Undo).
 
 | Screen | Shows and does |
 | --- | --- |
-| Today | what wants doing: closing soon, appointments (next steps), Follow-up due |
+| Today | deadlines, follow-ups, upcoming interviews and assessments, ready packets and recent changes |
 | Leads | Leads, with views for Dismissed and Filtered |
 | Drafts | Drafts, with a Deadlines view |
-| Pipeline | sent Applications: Applied, Interviewing, Offer, Closed (Rejected and Withdrawn), and Follow-up due |
+| Pipeline | Applications across Tracks, with shared filters and Table or Board views |
 | Search all | every Application, found by company, title or person |
 | More › Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
 | More › Profile | the Contact, each Profile section and the CVs; each can be edited, and a built CV downloads here |
@@ -65,9 +54,11 @@ Profile has a **Refresh** button and Settings a **Rescan** button that re-read t
 
 ## Statuses
 
-Lead → Draft → Applied → Interviewing → Offer, or Rejected, Withdrawn, Dismissed. The Owner moves
-an Application; the only automatic move is Lead → Draft when its documents are built. Moving to
-Applied only records that the Owner applied: Rolecall never sends anything. Dismissed keeps the
+Lead → Shortlisted → Draft → Applied → Interviewing → Offer → Accepted.
+Applications can also be Rejected, Withdrawn or Dismissed. Building a Lead or Shortlisted
+Application moves it to Draft. Moving to Applied records a submission. A Harness browser
+submission requires explicit approval and confirmation. Check uncertain results before retrying.
+Dismissed keeps the
 Application, restorable, and future Sweeps skip it. A Lead a Search rule removed (too old, over a
 Source's applicant cap, a blocker in the ad) is Dismissed with its reason and listed under
 Leads › **Filtered**; restore it with Move and no rule removes it again. A Lead with a posting
@@ -83,32 +74,29 @@ listed across every `fit.md` and how many Applications each would unlock. **Foll
 reminder on an Applied or Interviewing Application that has gone `follow_up_days` (default 14)
 without a Status change and without the Owner recording that they followed up; it is not a
 Status. Rolecall drafts `follow-up.md` and never sends. Once the Owner has
-sent it, **Record Follow-up** stores `followed_up: YYYY-MM-DD` in `meta.yml`: the reminder clears
+sent it, **Record Follow-up** stores `followed_up: YYYY-MM-DD` on the Application: the reminder clears
 and comes back `follow_up_days` after that day, and Undo takes it back. A Status change restarts
 the count too.
 
 **Expected salary:** the Application shows what the Owner told that employer (`salary_expected`,
-`salary_basis`, `salary_stated_as` in `meta.yml`, SCHEMA.md). There is no field for it on Edit:
+`salary_basis`, `salary_stated_as` on the Application, SCHEMA.md). There is no field for it on Edit:
 the Owner tells the agent what they entered and Rolecall records it, using only their
 own figures. Interview prep can include it in `prep.md`.
 
-**Documents** are the Resume and the Cover letter (no Cover letter when the Application is
-Resume only), each with Markdown and a current PDF. A valid current attached PDF also counts toward Ready. A Draft's
-`○ 2/4 ready` counts those steps; Ready means every needed PDF is built. The JD and Gaps are
-inputs, not counted. The AI client writes and builds them (`write_document`, `build_documents`);
-the app shows and downloads them. A Lead whose documents are built becomes a Draft.
+**Documents** need a current Resume PDF and a current Cover letter PDF unless omitted.
+A valid attached PDF can satisfy the same requirement as a build. A Word download does
+not satisfy PDF readiness. Use Document history to review or restore a previous version.
 
 ## Settings
 
-Workspace settings (Tracks, Search area, Search rules, Sources, the document limits) live in
-`workspace.json`; **More › Settings** edits them, keeping the keys it does not know. **Rules**
+Edit Tracks, Search area, Search rules, Sources and document limits in **More › Settings**.
+**Rules**
 sets the age limit for postings, the applicant cap per Source, how borderline labels such as
 "1mo ago" are decided and the preferred contract length. **Sources** lists every place the Sweep
 or the AI client searches; add, edit, turn off or check one there (a check records its access
 status: works, 403, login wall or cloudflare, and makes one network request). A changed rule
 removes nothing by itself: the search workflow runs a dry run (`check_rules`) and asks before
-dismissing. To hide a link on Application PDFs for a Track, edit `contactOmit` in
-`workspace.json`, for example `"contactOmit": {"Analyst": ["GitHub"]}`.
+dismissing.
 
 Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace:
 

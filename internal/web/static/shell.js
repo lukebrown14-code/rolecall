@@ -206,6 +206,6 @@
     say(answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.");
   });
   document.addEventListener("htmx:sendError", function () {
-    say("Rolecall is not answering. Check that rolecall serve is still running.");
+    say("Rolecall is not answering. Check that the Rolecall app is still running.");
   });
 })();

@@ -87,10 +87,12 @@ func TestTwoServersPatchingOneFileLoseNothing(t *testing.T) {
 	}
 }
 
-// `rolecall move`, while a server writes the same Application without a break: each move
-// works, and its Status entry stays.
+// Moving an Application from another process while two servers write the same Application
+// without a break: each move works, and its Status entry stays.
 func TestAMoveBesideABusyServerKeepsItsEntry(t *testing.T) {
 	servers, root, bin := twoServers(t)
+	mover, endMover := stdioSession(t, bin, root)
+	t.Cleanup(endMover)
 	done := make(chan struct{})
 	var busy sync.WaitGroup
 	for i, server := range servers {
@@ -109,13 +111,11 @@ func TestAMoveBesideABusyServerKeepsItsEntry(t *testing.T) {
 			}
 		})
 	}
-	home := t.TempDir()
 	statuses := []string{"Draft", "Lead", "Draft", "Lead", "Draft", "Applied"}
 	for _, status := range statuses {
-		move := exec.CommandContext(t.Context(), bin, "move", "--dir", root, "--force", "jobs/SWE/lead-contract", status)
-		move.Env = append(os.Environ(), "HOME="+home)
-		if out, err := move.CombinedOutput(); err != nil {
-			t.Errorf("move to %s: %v\n%s", status, err, out)
+		args := map[string]any{"id": "SWE/lead-contract", "status": status, "force": true}
+		if got := tryTool(t, mover, "move_application", args); got.IsError {
+			t.Errorf("move to %s: %s", status, errorText(t, got))
 		}
 	}
 	close(done)

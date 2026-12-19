@@ -254,7 +254,7 @@ func (s *Store) prepareOriginal(original string) (err error) {
 		}
 	}
 	if !legacy {
-		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or run rolecall init in an empty directory")
+		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
 	}
 	if err = importDatabase(stage); err != nil {
 		return err

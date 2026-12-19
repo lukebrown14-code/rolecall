@@ -14,8 +14,8 @@ import (
 )
 
 // The empty and first-run states (internal/web/empty.go). Wording is the design's
-// (design/states.html and the approved prototype) and, for a view the design does not
-// name, the TUI's (internal/ui/empty.go).
+// (design/states.html and the approved prototype), with plain "No …" headings for empty
+// views the design does not name.
 
 // missing is a PATH lookup that finds nothing, counting how often it is asked.
 func missing(calls *int32) doctor.LookupPath {
@@ -101,8 +101,7 @@ func TestSetupSummaryRunsDoctorOnceAndNotWithoutApplications(t *testing.T) {
 	}
 }
 
-// Each empty view says why, in the TUI's words where the design has none, and offers a
-// next action.
+// Each empty view says why and offers a next action.
 func TestEachEmptyViewSaysWhy(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "sent", "meta.yml"), meta("Sent Example", "Applied"))

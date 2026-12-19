@@ -55,8 +55,10 @@ type reminderCheck struct {
 // CheckReminders rebuilds the due set from current records. No future work
 // is handed to the OS, so changing or removing a date cancels its old alert.
 func (s *Server) CheckReminders(notify func(string) error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	a := s.app
-	if a.machine == nil || a.machine.Read == nil || a.machine.Path == "" {
+	if a == nil || a.machine == nil || a.machine.Read == nil || a.machine.Path == "" {
 		return
 	}
 	check := reminderCheck{app: a, now: a.clock(), notify: notify}

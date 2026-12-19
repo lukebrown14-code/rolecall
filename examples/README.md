@@ -1,11 +1,10 @@
 # Showcase Workspace
 
-`examples/workspace` is a complete, fictional Workspace for trying Rolecall, recording the demo
-GIF and reproducing bugs. Everyone and every company in it is made up, and every email address
-is at `example.test`.
+`examples/workspace` is a complete, fictional Workspace for trying Rolecall and reproducing bugs.
+Everyone and every company in it is made up, and every email address is at `example.test`.
 
 ```sh
-demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall serve --dir "$demo"
+demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall --dir "$demo"
 ```
 
 The command makes a temporary copy so migration and edits leave the checked-in files intact.
@@ -39,31 +38,19 @@ Every Application that was sent has its PDFs in `out/` and a frozen `sent/`. Dat
 around November 2026, so relative labels ("applied 3w ago", Follow-up due, posting age) drift
 as time passes.
 
-Four tests keep it honest, all on a temporary copy:
+Three tests keep it honest, all on a temporary copy:
 
 | Test | Fails when |
 | --- | --- |
 | `TestShowcaseWorkspace` (`internal/store/tests`) | a Status goes missing, a sent Application loses its PDFs, or the malformed example is fixed by accident |
-| `TestShowcasePythonReaderAgrees` (`internal/store/tests`) | the Plugin's `meta.py` reads an Application differently from the TUI |
-| `TestShowcaseEveryScreenHasContent` (`internal/ui/tests`) | a screen or view is empty or loses the Applications it shows, at a fixed clock of 19 November 2026 |
+| `TestShowcasePythonReaderAgrees` (`internal/store/tests`) | the Plugin's `meta.py` reads an Application differently from the Go store |
 | `internal/build/tests/showcase_test.go` | a gate would now refuse one of its resumes, letters or its CV, so the checked-in PDFs no longer match a rebuild |
 
 ## Rebuild the PDFs
 
-After changing a `resume.md`, `cover-letter.md` or the Profile, rebuild in the app: open the
-Workspace (`demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecall serve --dir "$demo"`), select the Application and press
-`b`. For the CV, select it on the Profile screen and press `b`. The build needs pandoc, typst and
-poppler; a Harness connected to `rolecall mcp` can build the same way with `build_documents` or
-`build_cv`.
+After changing a `resume.md`, `cover-letter.md` or the Profile, make a fresh temporary copy
+as above. Connect a Harness to `rolecall mcp --dir "$demo"` and rebuild with `build_documents`
+or `build_cv` (the build needs pandoc, typst and poppler).
 
-A build of a Lead appends `Draft`, so check `git diff` and put back any `status_log` change it
-made. For a sent Application, copy the new `out/` PDFs into `sent/out/`.
-
-## Re-record the demo GIF
-
-`docs/demo.tape` records `docs/demo.gif` from a temporary copy of this Workspace. From the
-repository root, with [VHS](https://github.com/charmbracelet/vhs) and Go installed:
-
-```sh
-vhs docs/demo.tape
-```
+Copy the rebuilt PDFs back to the checked-in `out/` folders. For a sent Application, also copy
+the new PDFs into `sent/out/`. A build can advance a Lead to Draft in the temporary database.

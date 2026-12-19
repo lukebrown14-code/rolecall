@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"strings"
 
@@ -25,7 +26,7 @@ var wordMarkdown = newMarkdown(0)
 
 var wordLabels = map[string]string{fileResume: "Resume", fileLetter: "Cover Letter"}
 
-func (a *app) wordDownload(w http.ResponseWriter, q *http.Request) {
+func (a *app) wordDownload(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
 	query := q.URL.Query()
 	name := query.Get(fieldName)
 	label := wordLabels[name]
@@ -60,6 +61,10 @@ func (a *app) wordDownload(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	filename := strings.Join(strings.Fields(r.Company+" "+r.Title+" "+label), " ") + ".docx"
+	if downloads != nil {
+		a.saveDownload(w, q, downloads, filename, bytes.NewReader(doc))
+		return
+	}
 	w.Header().Set("Content-Disposition", attachmentHeader(filename))
 	w.Header().Set("Content-Type", wordMIME)
 	w.Header().Set("X-Content-Type-Options", "nosniff")

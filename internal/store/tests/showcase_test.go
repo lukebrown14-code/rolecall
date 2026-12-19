@@ -93,7 +93,7 @@ func TestShowcaseWorkspace(t *testing.T) {
 }
 
 // The Plugin's reader (plugin/scripts/meta.py) reads every showcase Application as the
-// store does, and finds the same one malformed: the TUI and the Harness see one Workspace.
+// store does, and finds the same one malformed: the Desktop app and the Harness see one Workspace.
 func TestShowcasePythonReaderAgrees(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {

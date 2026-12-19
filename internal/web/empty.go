@@ -10,10 +10,9 @@ import (
 )
 
 // The empty and first-run states. The wording is the design's (design/states.html and the
-// approved prototype, design/approved/index.html) wherever the design has it. An empty
-// view the design does not name — one with no filter and nothing in it — keeps the TUI's
-// wording (internal/ui/empty.go). Setup that is not done is always a warning: the desktop
-// still opens and reads.
+// approved prototype, design/approved/index.html) wherever the design has it, with plain
+// "No …" headings for empty list views the design does not name. Setup that is not done
+// is always a warning: the desktop still opens and reads.
 
 // emptyAction is a state's one primary action. Get opens a dialog (the Add form); Href is
 // a plain link.
@@ -22,7 +21,7 @@ type emptyAction struct {
 }
 
 // emptyList says why a list shows nothing and what to do about it. The first case is the
-// TUI's welcome: a Workspace with no Applications at all.
+// welcome state: a Workspace with no Applications at all.
 func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.Index, apps []store.Application, q core.Query, found listing) *emptyState {
 	filtered := state.fields != (core.PipelineFields{}) || state.text != "" || state.track != ""
 	switch {
@@ -58,7 +57,7 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 	case spec == todayList:
 		e = &emptyState{Heading: "Nothing in " + v.label, Text: "Choose another view."}
 	default:
-		// An empty view with no filter: the TUI's own wording (internal/ui/empty.go).
+		// An empty view with no filter: plain "No …" heading.
 		e = &emptyState{
 			Heading: emptyViewHeading(spec, v),
 			Text:    "Choose another view.",
@@ -94,8 +93,7 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 	return e
 }
 
-// emptyViewHeading is "No …" for a list view with nothing in it, as the TUI words it
-// (internal/ui/empty.go, emptyViewNoun).
+// emptyViewHeading is "No …" for a list view with nothing in it.
 func emptyViewHeading(spec *listSpec, v viewChoice) string {
 	switch spec {
 	case leadsList:
@@ -175,7 +173,7 @@ func (a *app) firstRunSummary() *setupSummary {
 		case summary := <-result:
 			a.firstRun = summary
 		case <-time.After(setupTimeout):
-			a.firstRun = &setupSummary{Timeout: true}
+			a.firstRun = &setupSummary{Connect: mcpConnect, Docs: doctor.MCPDocsURL, Timeout: true}
 		}
 	})
 	return a.firstRun

@@ -74,7 +74,7 @@ func TestAddAndEditDeclareTheirFields(t *testing.T) {
 	}
 }
 
-// Every field takes what it should and refuses what it should, with the words the TUI shows.
+// Every field takes what it should and refuses what it should, with the words the Desktop app shows.
 func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 	closed := store.Application{Track: "SWE", Status: store.StatusWithdrawn, URL: "saved by hand", CloseReason: "moved_interstate"}
 	edit := app.EditFields(closed, []string{"SWE", "Platform"}, fieldClock)

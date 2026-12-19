@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"{{with .RootClass}} class="{{.}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - Rolecall</title>
+<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class","width","height"]}'>
+<link rel="icon" href="{{path "/static/icon.svg"}}" type="image/svg+xml">
+<link rel="stylesheet" href="{{path "/static/app.css"}}">
+<script src="{{path "/static/htmx.min.js"}}" defer></script>
+<script src="{{path "/static/shell.js"}}" defer></script>
+</head>
+<body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead">
+<div class="wordmark">{{template "icon-logo"}}Rolecall</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="scroll">
+<div class="state recovery">
+<h1>{{.Heading}}</h1>
+{{- with .Detail}}<p class="error-text">{{.}}</p>{{end}}
+{{- with .Path}}<p class="mono">{{.}}{{with $.Where}} · {{.}}{{end}}</p>{{end}}
+<p>{{.Summary}}</p>
+{{- with .NextStep}}<p class="muted">{{.}}</p>{{end}}
+<div class="state-actions recovery-actions">
+{{- if hasHost}}
+<button type="button" class="button-primary" hx-post="{{path "/recovery/choose"}}" hx-target="#recovery-error" hx-swap="innerHTML">Choose folder…</button>
+<button type="button" class="button-outline" hx-post="{{path "/recovery/create"}}" hx-target="#recovery-error" hx-swap="innerHTML">Create new Workspace</button>
+{{- end}}
+{{- with .Edit}}
+<button type="button" class="button-outline" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>
+{{- end}}
+{{- if .HasRetry}}
+<button type="button" class="button-outline" hx-post="{{path "/recovery/retry"}}" hx-target="#recovery-error" hx-swap="innerHTML">Try again</button>
+{{- end}}
+</div>
+<div id="recovery-error" class="recovery-error" role="alert"></div>
+</div>
+</div>
+</main>
+<div id="feedback" class="feedback" role="status"></div>
+</body>
+</html>
+{{- define "recovery-error"}}<p class="error-text">{{.}}</p>{{- end}}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"html/template"
 	"io"
 	"net/http"
 	"os"
@@ -11,7 +12,7 @@ const portableExportPath = "/settings/export"
 
 // Complete the archive before sending download headers so an export error can
 // be reported as a page and never leaves the browser with a partial ZIP.
-func (a *app) portableExport(w http.ResponseWriter, q *http.Request) {
+func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
 	file, err := os.CreateTemp("", "rolecall-export-*.zip")
 	if err != nil {
 		http.Error(w, "Could not create a temporary export. Check the available disk space and try again.", http.StatusInternalServerError)
@@ -31,6 +32,10 @@ func (a *app) portableExport(w http.ResponseWriter, q *http.Request) {
 	}
 	if err != nil {
 		http.Error(w, "Could not read the temporary export. Try again.", http.StatusInternalServerError)
+		return
+	}
+	if downloads != nil {
+		a.saveDownload(w, q, downloads, "rolecall-export.zip", file)
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")

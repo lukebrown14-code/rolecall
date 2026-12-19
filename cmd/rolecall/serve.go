@@ -3,52 +3,41 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 
+	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/desktop"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
-// serveCommand is `rolecall serve [--dir PATH] [--no-open]`: the Desktop app, in the
-// browser (ADR-0012). It runs until Ctrl+C.
-func serveCommand(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
-	noOpen := flags.Bool("no-open", false, "print the link without opening a browser")
-	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall serve [--dir PATH] [--no-open]\n\n"+
-			"Opens the Workspace in your browser and runs until Ctrl+C. Only this machine can\n"+
-			"reach it. The link it prints holds a secret that works until it stops: do not share it.")
-		flags.PrintDefaults()
-	}
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 {
-		flags.Usage()
-		return errors.New("serve takes no arguments")
-	}
+const defaultStarterDir = "rolecall"
+
+var _ web.Host = (*desktop.Window)(nil)
+
+// listenDesktop opens the Workspace and binds the loopback Desktop app server.
+func listenDesktop(dir string) (*web.Server, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	workspace, cfg, err := openWorkspaceConfig(home, *dir)
+	workspace, cfg, err := openWorkspaceConfig(home, dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { _ = workspace.Close() }()
+
 	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
 	// follow a change in Settings at once; the value read here is only the first one.
-	server, err := web.Listen(workspace,
+	return listenWorkspace(workspace,
 		web.WithFollowUpDays(cfg.FollowUpDays),
 		web.WithMachine(web.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
 			return config.Load(home, workspace.Root())
@@ -59,6 +48,183 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
 			ConfigPath: config.Path(home),
 		}, nil))
+}
+
+// resolveDesktopLaunch decides whether the native Desktop app opens a Workspace directly
+// (auto-creating ~/rolecall on first run when config.toml has no workspace) or opens the
+// in-window recovery view instead of failing to start.
+func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *web.Recovery, error) {
+	cfg, err := config.Load(home, dir)
+	var fe *config.FileError
+	switch {
+	case errors.As(err, &fe):
+		if dir != "" {
+			ws, valErr := web.OpenWorkspaceFolder(cfg.Workspace)
+			if valErr == nil {
+				return ws, cfg, nil, nil
+			}
+			return nil, cfg, &web.Recovery{
+				Kind:         web.RecoveryMissingWorkspace,
+				Home:         home,
+				Path:         cfg.Workspace,
+				Detail:       valErr.Error(),
+				ConfigBroken: true,
+			}, nil
+		}
+		return nil, cfg, &web.Recovery{
+			Kind:         web.RecoveryBrokenConfig,
+			Home:         home,
+			Path:         fe.Path,
+			Detail:       fe.Reason,
+			Line:         fe.Line,
+			Column:       fe.Column,
+			ConfigBroken: true,
+		}, nil
+	case errors.Is(err, config.ErrNoWorkspace):
+		starter := filepath.Join(home, defaultStarterDir)
+		opts := app.CreateWorkspaceOptions{Switch: app.IsWorkspace(starter)}
+		res, createErr := app.CreateWorkspace(home, starter, opts)
+		if createErr != nil {
+			return nil, cfg, &web.Recovery{
+				Kind:   web.RecoveryDefaultConflict,
+				Home:   home,
+				Path:   starter,
+				Detail: createErr.Error(),
+			}, nil
+		}
+		loaded, loadErr := config.Load(home, "")
+		if loadErr == nil {
+			cfg = loaded
+		} else {
+			cfg.Workspace = res.Root
+		}
+		ws, openErr := store.OpenWorkspace(res.Root)
+		if openErr != nil {
+			return nil, cfg, &web.Recovery{
+				Kind:   web.RecoveryMissingWorkspace,
+				Home:   home,
+				Path:   res.Root,
+				Detail: openErr.Error(),
+			}, nil
+		}
+		return ws, cfg, nil, nil
+	case err != nil:
+		return nil, cfg, &web.Recovery{
+			Kind:         web.RecoveryBrokenConfig,
+			Home:         home,
+			Path:         config.Path(home),
+			Detail:       err.Error(),
+			ConfigBroken: true,
+		}, nil
+	}
+
+	ws, valErr := web.OpenWorkspaceFolder(cfg.Workspace)
+	if valErr != nil {
+		return nil, cfg, &web.Recovery{
+			Kind:   web.RecoveryMissingWorkspace,
+			Home:   home,
+			Path:   cfg.Workspace,
+			Detail: valErr.Error(),
+		}, nil
+	}
+	return ws, cfg, nil, nil
+}
+
+// startDesktopServer resolves first-run creation or recovery and binds the loopback server.
+func startDesktopServer(home, dir string, options ...web.Option) (*web.Server, error) {
+	ws, cfg, rec, err := resolveDesktopLaunch(home, dir)
+	if err != nil {
+		return nil, err
+	}
+	cfgPath := config.Path(home)
+	baseOpts := []web.Option{
+		web.WithFollowUpDays(cfg.FollowUpDays),
+		web.WithMachine(web.Machine{Path: cfgPath, Read: func() (config.Config, error) {
+			return config.Load(home, "")
+		}}),
+		web.WithSetup(doctor.Setup{
+			Workspace: cfg.Workspace, Plugin: cfg.Plugin,
+			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
+			ConfigPath: cfgPath,
+		}, nil),
+	}
+	allOpts := append(baseOpts, options...)
+	if rec != nil {
+		var retry func() (*store.Store, *web.Recovery, error)
+		retry = func() (*store.Store, *web.Recovery, error) {
+			nextWS, _, nextRec, launchErr := resolveDesktopLaunch(home, dir)
+			if launchErr != nil {
+				return nil, nil, launchErr
+			}
+			if nextRec != nil {
+				nextRec.Retry = retry
+				return nil, nextRec, nil
+			}
+			return nextWS, nil, nil
+		}
+		rec.Retry = retry
+		return web.ListenRecovery(*rec, allOpts...)
+	}
+	return listenWorkspace(ws, allOpts...)
+}
+
+// A successful Listen transfers ownership of the Store to the server.
+func listenWorkspace(ws *store.Store, options ...web.Option) (*web.Server, error) {
+	server, err := web.Listen(ws, options...)
+	if err != nil {
+		_ = ws.Close()
+	}
+	return server, err
+}
+
+// desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
+// in-process loopback server, signed in with a single-use in-memory token (ADR-0014).
+func desktopCommand(dir string) error {
+	if !desktop.BuiltWithGUI() {
+		return desktop.ErrNoGUI
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	win := desktop.New()
+	// The window opens in the configured appearance. A config.toml that cannot be read
+	// leaves it following the system, as Load's defaults do.
+	if cfg, _ := config.Load(home, ""); cfg.Theme != "" {
+		_ = win.SetAppearance(cfg.Theme)
+	}
+	server, err := startDesktopServer(home, dir, web.WithHost(win))
+	if err != nil {
+		return err
+	}
+	ctx, stop := untilStopped()
+	defer stop()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	go runReminders(runCtx, server)
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- server.Serve(runCtx)
+		cancel()
+	}()
+
+	winErr := win.Run(runCtx, desktop.Options{
+		URL:   server.WindowURL(),
+		Title: desktop.DefaultTitle,
+	})
+	cancel()
+	err = <-serveErr
+	if winErr != nil {
+		return winErr
+	}
+	return err
+}
+
+// browserCommand is `rolecall --browser [--dir PATH] [--no-open]`: the Desktop app in
+// the browser as a hidden fallback (ADR-0014). It runs until Ctrl+C.
+func browserCommand(dir string, noOpen bool, stdout, stderr io.Writer) error {
+	server, err := listenDesktop(dir)
 	if err != nil {
 		return err
 	}
@@ -66,9 +232,10 @@ func serveCommand(args []string, stdout, stderr io.Writer) error {
 	defer stop()
 	go runReminders(ctx, server)
 	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nPress Ctrl+C to stop.\n", server.URL()); err != nil {
+		server.Close()
 		return err
 	}
-	if !*noOpen {
+	if !noOpen {
 		// Written before Serve, which removes it when the run ends.
 		page, err := server.BrowserFile()
 		if err != nil {

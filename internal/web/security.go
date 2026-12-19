@@ -67,8 +67,9 @@ type gate struct {
 	postToken  string // in each page, sent back with a POST
 	cookieName string
 
-	mu      sync.Mutex
-	browser browserLink
+	mu          sync.Mutex
+	browser     browserLink
+	windowToken string // single-use in-memory token for the native desktop window
 }
 
 // browserLink is what the program that opens the browser was given: a token that works
@@ -109,11 +110,11 @@ func (g *gate) link(token string) string {
 }
 
 // browserFile writes a page only the Owner can read, which moves on to a link with a token
-// of its own. The page goes when its token is used, and in dropBrowserLink.
+// of its own. The page goes when its token is used, and in dropLinks.
 func (g *gate) browserFile() (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.dropLocked()
+	g.dropBrowserLocked()
 	token := rand.Text()
 	var content bytes.Buffer
 	if err := movePage.Execute(&content, g.link(token)); err != nil {
@@ -126,38 +127,54 @@ func (g *gate) browserFile() (string, error) {
 	g.browser = browserLink{token: token, folder: folder}
 	file := filepath.Join(folder, browserFileName)
 	if err := os.WriteFile(file, content.Bytes(), browserFileMode); err != nil {
-		g.dropLocked()
+		g.dropBrowserLocked()
 		return "", err
 	}
 	return file, nil
 }
 
-// dropBrowserLink ends the browser's link: its token stops working and its page is removed.
-func (g *gate) dropBrowserLink() {
+// windowLink mints a single-use sign-in link in memory for the native desktop window,
+// writing nothing to disk. Calling it again replaces any previous unused window token.
+func (g *gate) windowLink() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.dropLocked()
+	token := rand.Text()
+	g.windowToken = token
+	return g.link(token)
 }
 
-func (g *gate) dropLocked() {
+// dropLinks ends every single-use sign-in link: the browser file is removed and both
+// single-use tokens stop working.
+func (g *gate) dropLinks() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.dropBrowserLocked()
+	g.windowToken = ""
+}
+
+func (g *gate) dropBrowserLocked() {
 	if g.browser.folder != "" {
 		_ = os.RemoveAll(g.browser.folder) // if it stays, its token is worthless and only the Owner can read it
 	}
 	g.browser = browserLink{}
 }
 
-// useToken reports whether a link's token is good, and uses up the browser's.
+// useToken reports whether a link's token is good, and consumes any single-use token.
 func (g *gate) useToken(given string) bool {
 	if sameSecret(given, g.token) {
 		return true
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.browser.token == "" || !sameSecret(given, g.browser.token) {
-		return false
+	if g.windowToken != "" && sameSecret(given, g.windowToken) {
+		g.windowToken = ""
+		return true
 	}
-	g.dropLocked()
-	return true
+	if g.browser.token != "" && sameSecret(given, g.browser.token) {
+		g.dropBrowserLocked()
+		return true
+	}
+	return false
 }
 
 // sameSecret compares in constant time, so a wrong guess does not show how close it was.

@@ -1,7 +1,7 @@
 """Ad facts shared by the plugin scripts: pay, contract terms, likely duplicates, the
 Search rules an ad breaks.
 
-Mirrors the Go store (internal/store) so the TUI and the scripts agree:
+Mirrors the Go store (internal/store) so the Desktop app, MCP server and scripts agree:
 
 - ``annual_aud`` turns a pay figure into an annual AUD estimate and flags a figure whose
   unit looks wrong ("$900-$1,100 an hour" is almost certainly a day rate).

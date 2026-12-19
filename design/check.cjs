@@ -1,8 +1,8 @@
-const {chromium}=require(process.env.PLAYWRIGHT_PATH||'/usr/lib/node_modules/@playwright/cli/node_modules/playwright')
+const engine=require('./engine.cjs')
 const assert=require('node:assert/strict')
 const {pathToFileURL}=require('node:url')
 ;(async()=>{
- const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'})
+ const b=await engine.launch()
  try {
   const p=await b.newPage({offline:true})
   p.setDefaultTimeout(2000)
@@ -13,7 +13,7 @@ const {pathToFileURL}=require('node:url')
    if((['page3','page4','page5','undo'].includes(a))&&!await target.count())await p.click('[data-do=more]')
    await target.click()
   }
-  const shot=name=>p.screenshot({path:__dirname+'/approved/screenshots/'+p.viewportSize().width+'-'+name+'.png'})
+  const shot=name=>p.screenshot({path:engine.shots+'/'+p.viewportSize().width+'-'+name+'.png'})
   const title=async name=>assert.equal(await p.innerText('h1'),name)
   async function attach(kind,name,content){
    const picker=p.waitForEvent('filechooser')

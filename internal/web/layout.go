@@ -19,12 +19,16 @@ const (
 
 // parse reads the layout and the shared parts together with a screen's own files, which
 // define "content", or a frame such as templates/split.html and what it asks for. All of
-// them have path, which builds addresses (routes.go). With no files it is the shell alone,
-// with its placeholder content. Call it once, when the route is registered: templates are
+// them have path, which builds addresses (routes.go), and hasHost, which reports whether
+// a native Desktop host is present (host.go). With no files it is the shell alone, with
+// its placeholder content. Call it once, when the route is registered: templates are
 // embedded, so one that fails to parse is a bug.
 func (a *app) parse(files ...string) *template.Template {
 	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/handoff-status.html"}, files...)
-	return template.Must(template.New("layout.html").Funcs(template.FuncMap{"path": a.path}).ParseFS(templateFiles, files...))
+	return template.Must(template.New("layout.html").Funcs(template.FuncMap{
+		"path":    a.path,
+		"hasHost": a.hasHost,
+	}).ParseFS(templateFiles, files...))
 }
 
 // page is what the layout draws. Data is the screen's own, for its "content".

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// The Workspace lock: one writer at a time, whichever program it is in. The TUI, the
-// Desktop app, `rolecall move` and every MCP server write through this package, so every
+// The Workspace lock: one writer at a time, whichever program it is in. The Desktop app
+// and every MCP server write through this package, so every
 // method here that writes takes the lock itself and holds it from its first read to its
 // last rename. It is the system's lock on an open file (flock), which goes when the program
 // that holds it ends, however it ends, so a crash never leaves a Workspace locked.

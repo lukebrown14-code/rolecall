@@ -142,8 +142,8 @@ local user and may use your Harness's provider according to that Harness's setti
   The Sweep catalogue and report reads also refuse symlinks. The Workspace's own path may be one.
 - **The archive.** An id in `jobs/_archive/` is `refused`, to read as well as to write.
 - **Parallel calls.** Tools that change a file take turns, and each holds the Workspace lock
-  (SCHEMA.md) from its first read to its last write, so another server, the app or
-  `rolecall move` cannot come in between: one ad captured through two servers is saved once. A
+  (SCHEMA.md) from its first read to its last write, so writes through Desktop and other MCP
+  servers cannot interleave. One ad captured through two servers is saved once. A
   call waits at most 10 seconds for other programs and is then `refused`, with nothing written. No
   call holds the lock while it fetches, or while pandoc or typst runs. A build takes its turn to read its inputs and
   again to publish, so other writes go on while pandoc and typst run. If an input changed in
@@ -415,7 +415,7 @@ addresses only.
 
 | Tool | Input | Notes |
 |---|---|---|
-| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Same rules as `rolecall move`: freezes `sent/` on Applied, refuses non-Ready documents, an out-of-date PDF included (SCHEMA.md), unless `force`. Dismisses only a Lead or Draft that was never sent (below) |
+| `move_application` | `id`, `status`, `application_id?`, `force?` | `destructiveHint`. Freezes `sent/` on Applied and requires Ready documents, including current PDFs (SCHEMA.md), unless `force` is set. Dismisses only a Lead or Draft that was never sent (below) |
 
 **Dismissing.** `move_application` and `apply_rules` refuse an Application whose `status_log` holds
 `Applied` or any later Status, whatever its Status is now, so moving it back to Lead first changes

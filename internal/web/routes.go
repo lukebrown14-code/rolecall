@@ -48,6 +48,17 @@ type app struct {
 	// external is the process boundary the Editor is opened through (external.go). nil
 	// uses internal/process; a test passes its own and starts no program.
 	external *External
+	// host is the native Desktop shell (host.go). nil in browser mode, which hides
+	// host-only actions.
+	host Host
+	// reveals tracks opaque tokens for files downloaded into the Downloads folder during
+	// this server run so Reveal never accepts arbitrary paths from HTTP requests.
+	reveals *revealRegistry
+	// server is the owning loopback Server, used to rebind the active Workspace live.
+	server *Server
+	// batches tracks in-progress "Download all PDFs" clash state machines keyed by opaque
+	// random tokens so HTTP requests never supply paths or file lists.
+	batches *downloadBatchRegistry
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
@@ -140,7 +151,6 @@ func (a *app) routes() http.Handler {
 	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
-	r.get(portableExportPath, a.portableExport)
 	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
 	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
@@ -176,6 +186,7 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/config", a.saveConfig(settingsT))
 	r.post("/settings/backup", a.saveBackup)
 	r.post("/settings/restore", a.restoreBackup)
+	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
 	r.post("/undo", a.undo(partsT))
 
 	// Help (W14): the Settings frame's own page, reached from its directory.
@@ -183,5 +194,7 @@ func (a *app) routes() http.Handler {
 	a.helpRoutes(r, helpT)
 
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
+	downloadsT := a.parse("templates/downloads.html")
+	a.downloadRoutes(r, settingsT, downloadsT)
 	return mux
 }

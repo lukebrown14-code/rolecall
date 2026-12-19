@@ -17,6 +17,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Install GTK4 and WebKitGTK 6.0 development libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
@@ -41,9 +43,37 @@ jobs:
           TZ: Pacific/Kiritimati
       - name: Scan dependencies for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
+      - name: Build and verify nogui (MCP-only) binary
+        run: |
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          CGO_ENABLED=0 go build -tags nogui -o "$out/rolecall-nogui" ./cmd/rolecall
+          libs=$(ldd "$out/rolecall-nogui" 2>&1 || true)
+          echo "$libs"
+          if printf '%s\n' "$libs" | grep -iqE 'gtk|webkit'; then
+            echo "unexpected GTK/WebKit dependency in nogui binary"
+            exit 1
+          fi
+          if readelf -d "$out/rolecall-nogui" 2>/dev/null | grep -iqE 'gtk|webkit'; then
+            echo "unexpected GTK/WebKit NEEDED entry in nogui binary"
+            exit 1
+          fi
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags nogui -o "$out/rolecall-linux-arm64" ./cmd/rolecall
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags nogui -o "$out/rolecall-darwin-amd64" ./cmd/rolecall
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui -o "$out/rolecall-darwin-arm64" ./cmd/rolecall
+      - name: Test nogui build
+        run: |
+          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
+  # The AppKit + WKWebView shell (ADR-0014). One runner per architecture, so the tests run
+  # natively on both; each runner also builds the other architecture.
   macos:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -51,11 +81,43 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: scripts/check-go.sh
+      - name: Build the native window for Apple Silicon and Intel
+        run: |
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          for arch in arm64 amd64; do
+            CGO_ENABLED=1 GOARCH="$arch" go build -o "$out/rolecall-$arch" ./cmd/rolecall
+            want=$arch
+            [ "$arch" = amd64 ] && want=x86_64
+            got=$(lipo -archs "$out/rolecall-$arch")
+            if [ "$got" != "$want" ]; then
+              echo "rolecall-$arch is $got, want $want"
+              exit 1
+            fi
+            links=$(otool -L "$out/rolecall-$arch")
+            for framework in '(Cocoa|AppKit)' WebKit; do
+              if ! printf '%s\n' "$links" | grep -qE "/$framework\.framework/"; then
+                echo "rolecall-$arch does not link $framework"
+                exit 1
+              fi
+            done
+          done
       - run: go test ./...
       - name: Smoke test the native reminder command
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
         env:
           ROLECALL_SMOKE_REMINDER: "1"
+      - name: Build and verify nogui (MCP-only) binary
+        run: |
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          CGO_ENABLED=0 go build -tags nogui -o "$out/rolecall-nogui" ./cmd/rolecall
+          if otool -L "$out/rolecall-nogui" | grep -iqE 'webkit|appkit|gtk'; then
+            echo "unexpected GUI framework link in nogui binary"
+            exit 1
+          fi
+          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   python:
     runs-on: ubuntu-latest
