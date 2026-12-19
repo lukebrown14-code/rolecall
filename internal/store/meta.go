@@ -72,8 +72,9 @@ func validTimestamp(s string) bool {
 	return offset[:2] <= "23" && offset[3:] <= "59"
 }
 
-// ParseError is a meta.yml the store cannot read: the file, the first line it failed
-// on, and why. Its text is "path:line: reason".
+// ParseError is a record the store cannot read: the meta.yml and the first line it failed
+// on, or for a SQLite record its Application folder and no line, and why. Its text is
+// "path:line: reason", or "path: reason" without a line.
 type ParseError struct {
 	Path   string
 	Line   int
@@ -81,6 +82,9 @@ type ParseError struct {
 }
 
 func (e *ParseError) Error() string {
+	if e.Line == 0 {
+		return DisplayText(fmt.Sprintf("%s: %v", e.Path, e.Reason))
+	}
 	return DisplayText(fmt.Sprintf("%s:%d: %v", e.Path, e.Line, e.Reason))
 }
 

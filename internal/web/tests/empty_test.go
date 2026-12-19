@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -201,5 +202,29 @@ func TestSetupSummaryIsDismissibleWithoutAConfigKey(t *testing.T) {
 	// No config.toml is written for it.
 	if _, err := os.Stat(filepath.Join(root, "config.toml")); err == nil {
 		t.Error("a config.toml was written for the summary")
+	}
+}
+
+// In a SQLite Workspace the record is a database row: the unreadable state names the
+// Application folder, not a meta.yml, and offers no editor for a file nothing reads.
+func TestUnreadableSQLiteRecordNamesNoFile(t *testing.T) {
+	root := restartWorkspace(t)
+	ws := openProduction(t, root)
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE applications SET closes='soon' WHERE folder='jobs/SWE/fern'"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	page := signedInMover(t, startWithStore(t, ws), root).get("/leads?app=SWE%2Ffern")
+	says(t, page, "Can’t read SWE/fern", "jobs/SWE/fern")
+	for _, wrong := range []string{"meta.yml", "Open in editor", "Open this file"} {
+		if strings.Contains(page, wrong) {
+			t.Errorf("the unreadable SQLite record shows %q", wrong)
+		}
 	}
 }

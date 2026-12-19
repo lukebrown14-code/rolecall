@@ -67,9 +67,9 @@ func setScalar(lines []string, k, v string) []string {
 	return slices.Insert(lines, i, k+": "+value)
 }
 
-// ErrConflict reports that meta.yml kept changing under a write, so the write gave up
-// rather than overwrite another writer's change.
-var ErrConflict = errors.New("meta.yml changed during the write; try again")
+// ErrConflict reports that the Application record kept changing under a write, so the
+// write gave up rather than overwrite another writer's change.
+var ErrConflict = errors.New("the Application changed during the write; try again")
 
 // updateAttempts bounds how often update re-applies its change to fresh bytes.
 const updateAttempts = 3

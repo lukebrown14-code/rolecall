@@ -356,6 +356,11 @@ func (s *Store) loadApplication(tx *sql.Tx, folder string) (applicationRecordRow
 		return r, err
 	}
 	r.app = readApplication(folder, r.metadata())
+	if parse, ok := errors.AsType[*ParseError](r.app.Malformed); ok {
+		// The record is a row, not a file: name its folder, since the line is of text
+		// built for reading and the Owner cannot open it.
+		parse.Path, parse.Line = folder, 0
+	}
 	r.app.SubmissionState = submission
 	r.app.Assessment, r.app.OwnerInterest = assessment, ownerInterest
 	return r, r.app.Malformed

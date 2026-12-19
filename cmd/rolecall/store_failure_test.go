@@ -72,8 +72,8 @@ func TestExportSkipsOneUnreadableSQLiteRecord(t *testing.T) {
 	if err != nil || len(records) != 4 {
 		t.Fatalf("records = %v %v", records, err)
 	}
-	if !strings.Contains(stderr.String(), "Skipped 1 Application") {
-		t.Errorf("skip not reported: %q", stderr.String())
+	if !strings.Contains(stderr.String(), "Skipped 1 Application") || strings.Contains(stderr.String(), "meta.yml") {
+		t.Errorf("skip not reported, or blamed on meta.yml: %q", stderr.String())
 	}
 }
 
@@ -83,5 +83,21 @@ func TestDoctorFailsWhenApplicationsCannotBeRead(t *testing.T) {
 	err := runDoctor(root, false)
 	if err == nil || !strings.Contains(err.Error(), "read Applications") {
 		t.Fatalf("doctor on an unreadable database: %v", err)
+	}
+}
+
+// A SQLite record's repeated Status entry is named by its folder: there is no meta.yml to
+// edit, and its history cannot be edited.
+func TestRepeatedStatusWarningNamesTheFolderInSQLite(t *testing.T) {
+	root := t.TempDir()
+	entry := store.StatusEntry{Status: store.StatusLead, At: "2026-01-01T09:00+00:00"}
+	apps := []store.Application{{Folder: filepath.Join(root, "jobs", "SWE", "fern"), StatusLog: []store.StatusEntry{entry, entry}}}
+	legacy := repeatedStatusWarnings(apps, root, false)
+	sqlite := repeatedStatusWarnings(apps, root, true)
+	if len(legacy) != 1 || !strings.Contains(legacy[0], "jobs/SWE/fern/meta.yml") {
+		t.Errorf("legacy = %q", legacy)
+	}
+	if len(sqlite) != 1 || !strings.Contains(sqlite[0], "jobs/SWE/fern ") || strings.Contains(sqlite[0], "meta.yml") || strings.Contains(sqlite[0], "delete") {
+		t.Errorf("sqlite = %q", sqlite)
 	}
 }
