@@ -19,6 +19,11 @@
 # On macOS, the desktop variant copies Rolecall.app into the app directory and links
 # $PREFIX/bin/rolecall to Rolecall.app/Contents/MacOS/rolecall, which finds the Plugin in
 # Contents/Resources/plugin. The nogui variant uses the tarball layout on every OS.
+#
+# Upgrades never leave you without a working install. The new release is unpacked beside the
+# old one, its binary must run (`rolecall --version`) and its Plugin must be present, and only
+# then are the two renamed into place; the old one is deleted last. If the script is killed
+# mid-swap, running it again restores the previous install first. Workspace data is never touched.
 set -eu
 
 repo="lukebrown14-code/rolecall"
@@ -44,6 +49,61 @@ sha256() {
   else
     fail "sha256sum or shasum is required to verify the download"
   fi
+}
+
+# Run the staged binary once. A download that checksums correctly can still not run here
+# (wrong architecture, missing GTK/WebKit libraries), and finding that out before the swap
+# keeps the working install. $1 is the executable, $2 the label for the message.
+verify_runs() {
+  if ! out=$("$1" --version 2>&1); then
+    echo "$out" >&2
+    fail "the new $2 does not run on this machine, so the existing install was left alone.
+On Linux the desktop build needs GTK4 and WebKitGTK 6.0; see the README, or install the
+MCP-only build with ROLECALL_VARIANT=nogui."
+  fi
+}
+
+# Put $1 (a verified, staged directory) at $2 and keep the old $2 as $2.previous until the
+# new one is in place. Both paths must be on one filesystem, so each step is a rename.
+# A leftover $2.previous means an earlier run died mid-swap; recover_swap puts it back.
+swap_into_place() {
+  new="$1"
+  dest="$2"
+  rm -rf "$dest.previous"
+  if [ -e "$dest" ]; then
+    mv "$dest" "$dest.previous" || fail "could not move the existing install aside; it was left in place"
+  fi
+  swapping="$dest"
+  if ! mv "$new" "$dest"; then
+    [ ! -e "$dest.previous" ] || mv "$dest.previous" "$dest"
+    swapping=
+    fail "could not move the new install into place; the previous install was restored"
+  fi
+  swapping=
+}
+
+# If a previous run was killed between the two renames, $1 is missing and $1.previous is the
+# last working install. Restore it so this run (or a failed one) starts from a working state.
+recover_swap() {
+  if [ ! -e "$1" ] && [ -e "$1.previous" ]; then
+    mv "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
+  fi
+  rm -rf "$1.new"
+}
+
+# Point link $2 at $1 without a moment when $2 is missing (ln -sf unlinks, then creates).
+link_atomically() {
+  ln -s "$1" "$2.new.$$" && mv -f "$2.new.$$" "$2"
+}
+
+# Exit and signal handler: remove the temp dir and any half-staged copy, and if we are between
+# the two renames put the previous install back.
+cleanup() {
+  if [ -n "${swapping:-}" ] && [ ! -e "$swapping" ] && [ -e "$swapping.previous" ]; then
+    mv "$swapping.previous" "$swapping" 2>/dev/null || true
+  fi
+  [ -z "${staged:-}" ] || rm -rf "$staged"
+  [ -z "${tmp:-}" ] || rm -rf "$tmp"
 }
 
 install_linux_desktop_assets() {
@@ -131,8 +191,8 @@ install_macos_app() {
   mkdir "$mount"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$dmg" ||
     fail "could not open $dmg"
-  # Detach on every exit path after this point; the main trap still removes $tmp.
-  trap 'hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT INT TERM
+  # Detach on every exit path after this point; cleanup still removes $tmp and any staged copy.
+  trap 'hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true; cleanup' EXIT
   [ -x "$mount/Rolecall.app/Contents/MacOS/rolecall" ] || fail "the .dmg does not contain Rolecall.app"
 
   # Replace a previous install, but never delete a directory that is not a Rolecall app.
@@ -140,18 +200,26 @@ install_macos_app() {
     fail "$app_path exists and is not a Rolecall app; remove it or set ROLECALL_APP_DIR"
   fi
   mkdir -p "$app_dir" "$bin_dir"
-  rm -rf "$app_path"
-  cp -R "$mount/Rolecall.app" "$app_path"
+  # Stage beside the destination so the final step is a rename, and prove the new app runs
+  # before the old one is touched.
+  recover_swap "$app_path"
+  staged="$app_path.new"
+  cp -R "$mount/Rolecall.app" "$staged"
   hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true
+  [ -d "$staged/Contents/Resources/plugin" ] || fail "the .dmg's Rolecall.app has no bundled Plugin; the existing install was left alone"
+  verify_runs "$staged/Contents/MacOS/rolecall" "Rolecall.app"
+  swap_into_place "$staged" "$app_path"
+  staged=
   # Installed from a download the script verified, so skip the first-launch Gatekeeper prompt.
   if command -v xattr >/dev/null 2>&1; then
     xattr -dr com.apple.quarantine "$app_path" >/dev/null 2>&1 || true
   fi
+  rm -rf "$app_path.previous"
 
   app_abs=$(CDPATH= cd -- "$app_path" && pwd)
   app_path="$app_abs"
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
-  ln -sf "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall"
+  link_atomically "$app_path/Contents/MacOS/rolecall" "$bin_abs/rolecall"
 }
 
 main() {
@@ -184,7 +252,12 @@ main() {
   esac
 
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT INT TERM
+  staged=
+  swapping=
+  # A signal exits through the EXIT trap, so cleanup runs once and the script stops.
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   version="${ROLECALL_VERSION:-latest}"
   if [ -n "${ROLECALL_BASE_URL:-}" ]; then
@@ -224,19 +297,27 @@ main() {
   mkdir "$tmp/extract"
   tar -xzf "$tmp/$archive" -C "$tmp/extract"
   [ -f "$tmp/extract/rolecall" ] || fail "archive does not contain the rolecall executable"
+  [ -d "$tmp/extract/plugin" ] || fail "archive does not contain the bundled plugin"
 
   # Replace a previous install, but never delete a directory rolecall did not create.
+  mkdir -p "$prefix/share" "$bin_dir"
+  recover_swap "$home_dir"
   if [ -e "$home_dir" ] && [ ! -f "$home_dir/rolecall" ]; then
     fail "$home_dir exists and is not a rolecall install; remove it or set ROLECALL_PREFIX"
   fi
-  mkdir -p "$prefix/share" "$bin_dir"
-  rm -rf "$home_dir"
-  mv "$tmp/extract" "$home_dir"
-  chmod 755 "$home_dir/rolecall"
+  # Stage on the destination filesystem so the swap is a rename, and prove the new binary
+  # runs before the old install is touched.
+  staged="$home_dir.new"
+  mv "$tmp/extract" "$staged" || fail "could not stage the new install under $prefix/share"
+  chmod 755 "$staged/rolecall"
+  verify_runs "$staged/rolecall" "rolecall"
+  swap_into_place "$staged" "$home_dir"
+  staged=
 
   home_abs=$(CDPATH= cd -- "$home_dir" && pwd)
   bin_abs=$(CDPATH= cd -- "$bin_dir" && pwd)
-  ln -sf "$home_abs/rolecall" "$bin_abs/rolecall"
+  link_atomically "$home_abs/rolecall" "$bin_abs/rolecall"
+  rm -rf "$home_dir.previous"
 
   installed_desktop=0
   if [ "$os" = "linux" ]; then
