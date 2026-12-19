@@ -85,7 +85,7 @@ func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocum
 				return nil, err
 			}
 			d.before, d.attachmentName = u.data, u.name
-			if err = d.setAttachmentSource(folder, doc); err != nil {
+			if err = d.setAttachmentSource(folder, doc, a.At); err != nil {
 				return nil, err
 			}
 		}
@@ -355,7 +355,7 @@ func (s *Store) staleSource(folder, name, draft string) (bool, error) {
 		return false, err
 	}
 	current, err := readIfPresent(filepath.Join(folder, draft))
-	return pending || !bytes.Equal(sumDocument(current), source), err
+	return pending || (source != nil && len(source) == 0) || !bytes.Equal(sumDocument(current), source), err
 }
 
 func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {

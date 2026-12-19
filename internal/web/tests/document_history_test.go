@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/web"
@@ -456,4 +457,43 @@ func TestAttachedPDFSource(t *testing.T) {
 			checkStale()
 		})
 	}
+}
+
+func TestImportedStaleLetterStaysStaleAfterRestore(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	letter := filepath.Join(folder, "attached/cover-letter/letter.pdf")
+	draft := filepath.Join(folder, "cover-letter.md")
+	put(t, letter, "%PDF-1.7\nletter\n%%EOF")
+	put(t, draft, "edited")
+	at := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(letter, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(draft, at.Add(time.Second), at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	s := openProduction(t, root)
+	check := func() {
+		t.Helper()
+		a, err := s.Rescan(folder)
+		if err != nil || a.CoverLetterPDFReady() || !a.CoverLetterAttachmentOutOfDate {
+			t.Fatal("old letter counted as ready", err)
+		}
+	}
+	check()
+	slot, err := store.ApplicationSlot(folder, store.AttachedCoverLetter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachApplicationPDF(t, s, slot, "new.pdf", "%PDF-1.7\nnew\n%%EOF")
+	const name = "attached/cover-letter.pdf"
+	versions, err := s.DocumentHistory(folder, name)
+	if err != nil || len(versions) != 2 {
+		t.Fatal(versions, err)
+	}
+	if err = s.RestoreDocument(folder, name, versions[1].ID, versions[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }
