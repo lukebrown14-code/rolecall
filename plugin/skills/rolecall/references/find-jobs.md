@@ -58,7 +58,7 @@ report lists under **Not reachable by the Sweep** (the registry's enabled `brows
 rules: skip a role over that Source's applicant cap, or at or past the age limit. A `posted`
 date is exact; a label that can fall either side of the limit (`"1mo ago"` is 28 to 61 days)
 is borderline — `ambiguous_age_labels` decides it when the Owner has ruled (`discard` means
-leave it out), and otherwise save it only if it is otherwise strong and tell the Owner. For
+leave it out). Otherwise flag it for Owner review. For
 the manual searches (Seek, LinkedIn), read `search_area` from `rolecall://settings` and search
 each of its `places` (add remote roles only when `remote` is not `no`); without a Search area,
 ask the Owner where to search rather than assuming. Cover at least one title per role family in the requested tracks,
@@ -121,7 +121,7 @@ Include these ad facts when available.
   `search_query` with the search that surfaced it.
 - `track` is the Workspace track the role belongs to.
 - `posted`, `posted_label` and `applicants` whenever the ad or the site gives them: the Search
-  rules read them, so a Lead saved without them is judged on its close date alone. Give the
+  rules need them to verify configured limits. Flag missing required facts for review. Give the
   label exactly as the site shows it (`"14d ago"`, `"Posted 30+ Days Ago"`), even when you work
   the date out from it.
 - **The real employer is `company`.** When a recruiter posted the ad for a client (Chandler
