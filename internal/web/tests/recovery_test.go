@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -51,5 +52,61 @@ func TestRecoveryBrowserAttempt(t *testing.T) {
 	call("browser_submission", map[string]any{"id": restartID, "action": "confirm", "attempt": packet.Attempt, "confirmed": true, "receipt": "Synthetic receipt"})
 	if got := restartFile(t, folder, "sent/out/Resume.pdf"); got != chosen {
 		t.Fatal(got)
+	}
+}
+
+func TestRecoveryInterruptedDocument(t *testing.T) {
+	root := restartWorkspace(t)
+	folder := filepath.Join(root, "jobs", restartID)
+	ws := openProduction(t, root)
+	restartClient(t, ws)("update_application", map[string]any{"id": restartID, "fields": map[string]any{"cover_letter_requirement": "omitted"}})
+	if err := ws.WriteDocument(folder, "resume.md", []byte("original")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.PublishPDF(folder, "Resume.pdf", []byte("original PDF")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.RecordSent(folder); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Fail both the acknowledgement after rename and the first startup reconciliation.
+	if _, err = db.Exec("CREATE TRIGGER interrupt BEFORE UPDATE ON document_versions BEGIN SELECT RAISE(ABORT,'interrupted'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.WriteDocument(folder, "resume.md", []byte("revised")); err == nil {
+		t.Fatal("write not interrupted")
+	}
+	if opened, err := store.OpenWorkspace(root); err == nil {
+		opened.Close()
+		t.Fatal("opened despite interrupted recovery")
+	}
+	if _, err = db.Exec("DROP TRIGGER interrupt"); err != nil {
+		t.Fatal(err)
+	}
+	recovered := openProduction(t, root)
+	if err = recovered.WriteDocument(folder, "resume.md", []byte("revised")); err != nil {
+		t.Fatal(err)
+	}
+	a, err := recovered.Rescan(folder)
+	if err != nil || !a.ResumeOutOfDate || a.Documents == store.DocsReady {
+		t.Fatal("obsolete PDF after retry", err)
+	}
+	if restartFile(t, folder, "sent/out/Resume.pdf") != "original PDF" || restartFile(t, folder, "sent/resume.md") != "original" {
+		t.Fatal("changed submitted files")
+	}
+	history, err := recovered.DocumentHistory(folder, "resume.md")
+	if err != nil || len(history) != 2 {
+		t.Fatal(history, err)
+	}
+	for i, want := range []string{"revised", "original"} {
+		data, err := recovered.ReadDocumentVersion(folder, "resume.md", history[i].ID)
+		if err != nil || string(data) != want {
+			t.Fatal(string(data), err)
+		}
 	}
 }
