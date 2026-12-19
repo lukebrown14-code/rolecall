@@ -103,3 +103,25 @@ func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
 		t.Fatal(apps, err)
 	}
 }
+
+func TestWorkspaceBackupSentCopies(t *testing.T) {
+	root := restartWorkspace(t)
+	sent := filepath.Join("jobs", restartID, "sent", "resume.md")
+	put(t, filepath.Join(root, sent), "submitted")
+	s := openProduction(t, root)
+	backup := filepath.Join(t.TempDir(), "backup")
+	if err := s.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(root, sent), "changed")
+	dest := filepath.Join(t.TempDir(), "restored")
+	if err := store.RestoreBackup(backup, dest); err != nil {
+		t.Fatal(err)
+	}
+	if got := restartFile(t, dest, sent); got != "submitted" {
+		t.Fatal(got)
+	}
+	if err := s.Backup(filepath.Join(t.TempDir(), "damaged")); err == nil {
+		t.Fatal("backed up a modified submission")
+	}
+}
