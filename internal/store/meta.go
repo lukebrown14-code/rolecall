@@ -98,101 +98,138 @@ func (e *ParseError) Error() string {
 }
 
 func (e *ParseError) Unwrap() error { return e.Reason }
+
+// readApplication reads meta.yml text b of the folder dir. A record it cannot read comes
+// back with Malformed set, naming the first line at fault.
 func readApplication(dir string, b []byte) Application {
-	a := Application{Folder: dir, Schema: 1, Status: StatusLead}
+	r := metaReader{a: Application{Folder: dir, Schema: 1, Status: StatusLead}, seen: map[string]bool{}}
 	fail := func(n int, err error) Application {
-		a.Malformed = &ParseError{Path: filepath.Join(dir, "meta.yml"), Line: n, Reason: err}
-		return a
+		r.a.Malformed = &ParseError{Path: filepath.Join(dir, "meta.yml"), Line: n, Reason: err}
+		return r.a
 	}
 	if !utf8.Valid(b) || strings.Contains(string(b), "\r") || !strings.HasSuffix(string(b), "\n") {
 		return fail(1, fmt.Errorf("expected UTF-8, LF and trailing newline"))
 	}
-	seen := map[string]bool{}
-	inLog, inContacts := false, false
-	legacy := ""
 	for n, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
-		if blank(line) || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-			if inContacts {
-				c, err := readContactEntry(line)
-				if err != nil {
-					return fail(n+1, err)
-				}
-				a.Contacts = append(a.Contacts, c)
-				continue
-			}
-			m := entryPattern.FindStringSubmatch(line)
-			if !inLog || m == nil {
-				return fail(n+1, fmt.Errorf("invalid status_log entry or unexpected nesting"))
-			}
-			if !validStatus(m[1]) {
-				return fail(n+1, errUnknownStatus)
-			}
-			if !validTimestamp(m[2]) {
-				return fail(n+1, errStatusTimestamp)
-			}
-			a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
-			continue
-		}
-		k, raw, ok := strings.Cut(line, ":")
-		if !ok || !keyPattern.MatchString(k) || seen[k] {
-			return fail(n+1, fmt.Errorf("invalid or duplicate key"))
-		}
-		seen[k] = true
-		inLog = k == keyStatusLog
-		inContacts = k == keyContacts
-		if inContacts {
-			if t := strings.Trim(raw, " \t"); t != "" && t != "[]" {
-				return fail(n+1, fmt.Errorf("invalid contacts"))
-			}
-			inContacts = blank(raw)
-			continue
-		}
-		if k == keyNextStep {
-			ns, err := readNextStep(raw)
-			if err != nil {
-				return fail(n+1, err)
-			}
-			a.NextStep = ns
-			continue
-		}
-		if inLog {
-			if t := strings.Trim(raw, " \t"); t != "" && t != "[]" {
-				return fail(n+1, fmt.Errorf("invalid status_log"))
-			}
-			if strings.Trim(raw, " \t") == "[]" {
-				inLog = false
-			}
-			continue
-		}
-		v, err := scalar(raw)
-		if err != nil {
-			return fail(n+1, err)
-		}
-		if k == keyLegacyContact {
-			legacy = v
-			continue
-		}
-		if err := a.readField(k, v); err != nil {
+		if err := r.line(line); err != nil {
 			return fail(n+1, err)
 		}
 	}
-	if seen[KeyCoverLetterRequirement] {
-		a.ResumeOnly = a.CoverLetterRequirement == LetterOmitted
+	if err := r.finish(); err != nil {
+		return fail(1, err)
+	}
+	return r.a
+}
+
+// metaReader reads meta.yml one line at a time into a.
+type metaReader struct {
+	a    Application
+	seen map[string]bool
+	// inLog and inContacts say which list the indented lines that follow belong to.
+	inLog, inContacts bool
+	// legacy is the dashboard era's single contact, if the text has one.
+	legacy string
+}
+
+// line reads one line: a comment or blank, an entry of the open list, or a key.
+func (r *metaReader) line(line string) error {
+	switch {
+	case blank(line) || strings.HasPrefix(line, "#"):
+		return nil
+	case strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t"):
+		return r.entry(line)
+	default:
+		return r.key(line)
+	}
+}
+
+// entry reads an indented line: a Contact under contacts or a status_log change.
+func (r *metaReader) entry(line string) error {
+	if r.inContacts {
+		c, err := readContactEntry(line)
+		if err != nil {
+			return err
+		}
+		r.a.Contacts = append(r.a.Contacts, c)
+		return nil
+	}
+	m := entryPattern.FindStringSubmatch(line)
+	if !r.inLog || m == nil {
+		return fmt.Errorf("invalid status_log entry or unexpected nesting")
+	}
+	if !validStatus(m[1]) {
+		return errUnknownStatus
+	}
+	if !validTimestamp(m[2]) {
+		return errStatusTimestamp
+	}
+	r.a.appendHistory(StatusEntry{Status: m[1], At: m[2], Approx: m[4] == "true"})
+	return nil
+}
+
+// key reads a top-level `key: value` line, opening a list when the key starts one.
+func (r *metaReader) key(line string) error {
+	k, raw, ok := strings.Cut(line, ":")
+	if !ok || !keyPattern.MatchString(k) || r.seen[k] {
+		return fmt.Errorf("invalid or duplicate key")
+	}
+	r.seen[k] = true
+	r.inLog, r.inContacts = k == keyStatusLog, k == keyContacts
+	switch k {
+	case keyContacts:
+		if !emptyList(raw) {
+			return fmt.Errorf("invalid contacts")
+		}
+		r.inContacts = blank(raw)
+		return nil
+	case keyNextStep:
+		ns, err := readNextStep(raw)
+		if err != nil {
+			return err
+		}
+		r.a.NextStep = ns
+		return nil
+	case keyStatusLog:
+		if !emptyList(raw) {
+			return fmt.Errorf("invalid status_log")
+		}
+		r.inLog = strings.Trim(raw, " \t") != "[]"
+		return nil
+	}
+	v, err := scalar(raw)
+	if err != nil {
+		return err
+	}
+	if k == keyLegacyContact {
+		r.legacy = v
+		return nil
+	}
+	return r.a.readField(k, v)
+}
+
+// emptyList reports whether raw, the text after a list's key, is nothing or `[]`.
+func emptyList(raw string) bool {
+	t := strings.Trim(raw, " \t")
+	return t == "" || t == "[]"
+}
+
+// finish applies what only the whole record settles: the required keys, resume_only from
+// the Cover letter requirement, and the legacy contact.
+func (r *metaReader) finish() error {
+	if r.seen[KeyCoverLetterRequirement] {
+		r.a.ResumeOnly = r.a.CoverLetterRequirement == LetterOmitted
 	}
 	for _, k := range []string{keyTitle, keyCompany, keyTrack} {
-		if !seen[k] {
-			return fail(1, fmt.Errorf("missing %s", k))
+		if !r.seen[k] {
+			return fmt.Errorf("missing %s", k)
 		}
 	}
 	// The dashboard era's single `contact` still reads, as the one Contact, until the
 	// Owner saves a contacts list.
-	if c, ok := legacyContact(legacy); ok && !seen[keyContacts] {
-		a.Contacts = []Contact{c}
+	if c, ok := legacyContact(r.legacy); ok && !r.seen[keyContacts] {
+		r.a.Contacts = []Contact{c}
 	}
-	return a
+	return nil
 }
 
 // readField reads one scalar meta.yml key: every key but schema's nested lists, next_step

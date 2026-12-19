@@ -54,84 +54,125 @@ var ErrSubmission = errors.New("submission refused: check status, current PDFs, 
 // single click so even a lost response or interrupted browser requires reconciliation.
 func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submission, error) {
 	return writing(s, func(s *Store) (Submission, error) {
-		var out Submission
 		if s.applications == nil || s.ArchivedApplication(folder) {
-			return out, ErrSubmission
+			return Submission{}, ErrSubmission
 		}
 		r, err := s.applicationRow(folder)
 		if err != nil {
-			return out, err
+			return Submission{}, err
 		}
-		var revision int64
-		var resume, letter, manifest []byte
-		err = s.applications.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", r.id).Scan(&out.Attempt, &out.State, &revision, &resume, &letter, &manifest)
-		if errors.Is(err, sql.ErrNoRows) {
-			out.State = submissionIdle
-		} else if err != nil {
-			return out, err
+		cur, err := s.currentSubmission(r.id)
+		if err != nil {
+			return cur.Submission, err
 		}
 		if in.Action == "status" {
 			if r.app.EverSent() {
-				out.State = "applied"
+				cur.State = "applied"
 			}
-			return out, nil
+			return cur.Submission, nil
 		}
 		if !r.app.Unsent() || r.app.EverSent() {
-			return out, ErrSubmission
+			return cur.Submission, ErrSubmission
 		}
-		if in.Action == "prepare" && out.State == submissionIdle && in.Attempt == "" {
+		if in.Action == "prepare" && cur.State == submissionIdle && in.Attempt == "" {
 			return s.prepareSubmission(r, in)
 		}
-		if in.Attempt == "" || in.Attempt != out.Attempt || filepath.Base(out.Attempt) != out.Attempt {
-			return out, ErrSubmission
+		if err := checkAttempt(folder, in, cur); err != nil {
+			return cur.Submission, err
 		}
-		dir := filepath.Join(folder, submissionPrefix+out.Attempt)
-		if manifest != nil && in.Action != submissionConfirm {
-			return out, ErrSubmission
-		}
-		if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists && manifest == nil {
-			return out, ErrSubmission
-		}
-		switch in.Action {
-		case "cancel":
-			if out.State != SubmissionPrepared {
-				return out, ErrSubmission
-			}
-		case "not_received":
-			if out.State != SubmissionVerify || !in.Confirmed {
-				return out, ErrSubmission
-			}
-		case "approve":
-			if out.State != SubmissionPrepared || !in.Approved || revision != r.revision {
-				return out, ErrSubmission
-			}
-			if err := s.checkSubmissionSources(r.app, resume, letter); err != nil {
-				return out, err
-			}
-			if _, err := submissionCopies(dir, resume, letter); err != nil {
-				return out, err
-			}
-			_, err = s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
-			return Submission{State: "submit_once", Attempt: out.Attempt}, err
-		case submissionConfirm:
-			if out.State != SubmissionVerify || !in.Confirmed || len(in.Receipt) > receiptLimit || strings.ContainsAny(in.Receipt, "\r\n\x00") {
-				return out, ErrSubmission
-			}
-			if err := s.confirmSubmission(folder, dir, in, resume, letter, manifest, r.id); err != nil {
-				return out, err
-			}
-			return Submission{State: "applied"}, nil
-		default:
-			return out, ErrSubmission
-		}
-		if _, err = submissionCopies(dir, resume, letter); err != nil {
-			return out, err
-		}
-		if _, err = s.applications.Exec("DELETE FROM browser_submissions WHERE application_id=?", r.id); err != nil {
-			return out, err
-		}
-		return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
+		return s.advanceSubmission(folder, r, in, cur)
 	})
+}
+
+// pendingSubmission is an Application's attempt as browser_submissions holds it: idle
+// when there is none.
+type pendingSubmission struct {
+	Submission
+	revision                 int64
+	resume, letter, manifest []byte
+}
+
+// currentSubmission reads the attempt of the Application with SQLite id.
+func (s *Store) currentSubmission(id int64) (pendingSubmission, error) {
+	var p pendingSubmission
+	err := s.applications.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", id).
+		Scan(&p.Attempt, &p.State, &p.revision, &p.resume, &p.letter, &p.manifest)
+	if errors.Is(err, sql.ErrNoRows) {
+		p.State = submissionIdle
+		return p, nil
+	}
+	return p, err
+}
+
+// checkAttempt refuses a request that names another attempt than the pending one, a step
+// after the packet was recorded other than confirm, and a sent folder no confirmation made.
+func checkAttempt(folder string, in SubmissionRequest, cur pendingSubmission) error {
+	if in.Attempt == "" || in.Attempt != cur.Attempt || filepath.Base(cur.Attempt) != cur.Attempt {
+		return ErrSubmission
+	}
+	if cur.manifest != nil && in.Action != submissionConfirm {
+		return ErrSubmission
+	}
+	if exists, err := lexists(filepath.Join(folder, sentDir)); err != nil || exists && cur.manifest == nil {
+		return ErrSubmission
+	}
+	return nil
+}
+
+// advanceSubmission takes the pending attempt one step: approve grants the single click,
+// confirm records the Application as sent, and cancel or not_received discards it.
+func (s *Store) advanceSubmission(folder string, r applicationRecordRow, in SubmissionRequest, cur pendingSubmission) (Submission, error) {
+	dir := filepath.Join(folder, submissionPrefix+cur.Attempt)
+	switch in.Action {
+	case "cancel":
+		if cur.State != SubmissionPrepared {
+			return cur.Submission, ErrSubmission
+		}
+	case "not_received":
+		if cur.State != SubmissionVerify || !in.Confirmed {
+			return cur.Submission, ErrSubmission
+		}
+	case "approve":
+		if cur.State != SubmissionPrepared || !in.Approved || cur.revision != r.revision {
+			return cur.Submission, ErrSubmission
+		}
+		return s.approveSubmission(dir, r, cur)
+	case submissionConfirm:
+		if cur.State != SubmissionVerify || !in.Confirmed || len(in.Receipt) > receiptLimit || strings.ContainsAny(in.Receipt, "\r\n\x00") {
+			return cur.Submission, ErrSubmission
+		}
+		if err := s.confirmSubmission(folder, dir, in, cur.resume, cur.letter, cur.manifest, r.id); err != nil {
+			return cur.Submission, err
+		}
+		return Submission{State: "applied"}, nil
+	default:
+		return cur.Submission, ErrSubmission
+	}
+	return s.discardSubmission(dir, r.id, cur)
+}
+
+// approveSubmission checks the PDFs are still the prepared ones and records verify before
+// the browser may click once.
+func (s *Store) approveSubmission(dir string, r applicationRecordRow, cur pendingSubmission) (Submission, error) {
+	if err := s.checkSubmissionSources(r.app, cur.resume, cur.letter); err != nil {
+		return cur.Submission, err
+	}
+	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
+		return cur.Submission, err
+	}
+	_, err := s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
+	return Submission{State: "submit_once", Attempt: cur.Attempt}, err
+}
+
+// discardSubmission ends the attempt without a send: its row and its copies go.
+func (s *Store) discardSubmission(dir string, id int64, cur pendingSubmission) (Submission, error) {
+	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
+		return cur.Submission, err
+	}
+	if _, err := s.applications.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
+		return cur.Submission, err
+	}
+	return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
 }
 
 func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) (Submission, error) {
