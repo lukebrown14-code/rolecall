@@ -426,3 +426,19 @@ clients before using one to write to the Workspace.
 ## Open questions
 
 - Should skills also be served as MCP prompts, so clients without Agent Skills get them?
+
+### Browser submission
+
+`browser_submission` is a destructive local tool on SQLite Workspaces. The Harness
+owns the browser and attests to approval and employer confirmation. Rolecall never
+clicks Submit. See the [Harness procedure](../plugin/skills/rolecall/references/submit.md).
+
+Pass the Application `id` and `action`. Use `status` to recover an attempt.
+`prepare` returns private local PDF paths for browser upload only and an `attempt`.
+Every subsequent change requires that attempt. `cancel` discards a prepared review.
+`approve` requires `approved: true` and durably marks the attempt `verify` before
+returning `submit_once`. While unresolved, `get_application.submission_state` shows
+`verify` and conflicting Status moves are refused. Only `confirm` or `not_received`
+with `confirmed: true` resolve it. Confirmation saves just the staged PDFs and optional
+receipt in the sent packet and records Applied. Manual submissions retain their
+existing Desktop route when no attempt is outstanding.
