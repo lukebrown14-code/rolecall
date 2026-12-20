@@ -186,3 +186,45 @@ I can help maintain your Python services.
 Kind regards,
 Alex Quinn
 `
+
+func TestAttachedResumeCompletesReadinessWithoutDraft(t *testing.T) {
+	s := fixtureStore(t)
+	const id = "SWE/fern"
+	folder := inJobs(s.Root(), id)
+	if err := s.Patch(folder, map[string]string{store.KeyCoverLetterRequirement: store.LetterOmitted}); err != nil {
+		t.Fatal(err)
+	}
+	slot, err := store.ApplicationSlot(folder, store.AttachedResume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf, err := store.ReadUpload("Resume.pdf", strings.NewReader("%PDF-1.7\nexample\n%%EOF"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.Attach(slot, pdf, ""); err != nil {
+		t.Fatal(err)
+	}
+	session := newSession(t, s, "")
+	args := map[string]any{"id": id}
+	docs := decode[getOut](t, callTool(t, session, "get_application", args)).Documents
+	if docs.State != store.DocsReady || docs.Steps != "2/2" || docs.Resume.Written || docs.Resume.Built {
+		t.Errorf("attached Resume: %+v", docs)
+	}
+	prep := decode[struct {
+		Remaining []string `json:"remaining_steps"`
+	}](t, callTool(t, session, "get_document_preparation", args))
+	if prep.Remaining == nil || len(prep.Remaining) != 0 {
+		t.Errorf("remaining steps: %#v", prep.Remaining)
+	}
+	rows := decode[listOut](t, callTool(t, session, "list_applications", map[string]any{}))
+	for _, r := range rows.Applications {
+		if r.ID == id {
+			if r.ReadySteps != docs.Steps {
+				t.Errorf("listed %s, detail %s", r.ReadySteps, docs.Steps)
+			}
+			return
+		}
+	}
+	t.Fatal("missing application")
+}

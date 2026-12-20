@@ -83,7 +83,7 @@ func (s *Store) SetContacts(folder string, contacts []Contact) error {
 	return s.update(folder, recordEdit{typed: func(r *applicationColumnsRow, _ Application) error {
 		r.contacts = slices.Clone(contacts)
 		return nil
-	}, lines: func(lines []string) ([]string, error) {
+	}, lines: func(lines []string, _ Application) ([]string, error) {
 		lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyLegacyContact+":") })
 		at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyContacts+":") })
 		header := keyContacts + ":"

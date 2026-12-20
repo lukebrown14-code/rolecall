@@ -75,7 +75,7 @@ func (s *Store) SetNextStep(folder string, ns *NextStep) error {
 			r.what = sql.NullString{String: strings.TrimSpace(ns.What), Valid: true}
 		}
 		return nil
-	}, lines: func(lines []string) ([]string, error) {
+	}, lines: func(lines []string, _ Application) ([]string, error) {
 		i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyNextStep+":") })
 		if ns == nil {
 			if i >= 0 {
@@ -98,7 +98,7 @@ func (s *Store) SetNextStep(folder string, ns *NextStep) error {
 
 // clearKey is the edit that removes one scalar key.
 func clearKey(key string) recordEdit {
-	return recordEdit{lines: func(lines []string) ([]string, error) {
+	return recordEdit{lines: func(lines []string, _ Application) ([]string, error) {
 		return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, key+":") }), nil
 	}, typed: func(r *applicationColumnsRow, _ Application) error {
 		return r.set(key, "")

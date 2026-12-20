@@ -17,7 +17,7 @@ import (
 // a SQLite record's columns. Each public write gives both, and the store uses the one its
 // Workspace holds.
 type recordEdit struct {
-	lines func([]string) ([]string, error)
+	lines func([]string, Application) ([]string, error)
 	typed typedEdit
 }
 
@@ -233,14 +233,63 @@ func (s *Store) recordApplied(tx *sql.Tx, folder, attempt string, id int64) erro
 	return s.indexSent(tx, folder, id)
 }
 
-// setKeys is the typed edit that sets each of keys, in key order.
-func setKeys(keys map[string]string) typedEdit {
-	return func(r *applicationColumnsRow, _ Application) error {
-		for _, k := range slices.Sorted(maps.Keys(keys)) {
-			if err := r.set(k, keys[k]); err != nil {
-				return err
+// fieldChange describes a decision made against the latest record, including
+// after a legacy write retries. An empty change leaves the record alone.
+type fieldChange struct {
+	set                  map[string]string
+	overrule, clearClose bool
+	status               string
+	at                   time.Time
+}
+
+// changeFields applies the same decision to either storage format. Legacy
+// writes preserve comments and ordering. SQLite checks the whole edited row.
+func changeFields(decide func(Application) fieldChange) recordEdit {
+	return recordEdit{
+		lines: func(lines []string, was Application) ([]string, error) {
+			change := decide(was)
+			keys := patchKeys(change.set, func(key string) string {
+				for _, line := range lines {
+					if raw, ok := strings.CutPrefix(line, key+":"); ok {
+						value, _ := scalar(raw)
+						return value
+					}
+				}
+				return ""
+			})
+			for _, key := range slices.Sorted(maps.Keys(keys)) {
+				lines = setScalar(lines, key, keys[key])
 			}
-		}
-		return nil
+			if change.overrule {
+				lines = overruleFilter(lines)
+			}
+			if change.clearClose {
+				lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyCloseReason+":") })
+			}
+			if change.status != "" {
+				lines = appendEntry(lines, change.status, change.at)
+			}
+			return lines, nil
+		},
+		typed: func(r *applicationColumnsRow, was Application) error {
+			change := decide(was)
+			keys := patchKeys(change.set, r.get)
+			for _, key := range slices.Sorted(maps.Keys(keys)) {
+				if err := r.set(key, keys[key]); err != nil {
+					return err
+				}
+			}
+			if change.overrule {
+				r.values[column(keyFilterReason)], r.values[column(keyFilterNote)] = nil, nil
+				r.values[column(keyFilterOverruled)] = int64(1)
+			}
+			if change.clearClose {
+				r.values[column(keyCloseReason)] = nil
+			}
+			if change.status != "" {
+				r.appendStatus(change.status, change.at)
+			}
+			return nil
+		},
 	}
 }

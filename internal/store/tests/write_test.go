@@ -145,3 +145,67 @@ func TestSetFollowedUp(t *testing.T) {
 		t.Fatalf("an unreadable followed_up: %+v (%v)", a, err)
 	}
 }
+
+func TestRecordChangesAgreeAcrossStorageFormats(t *testing.T) {
+	for name, open := range map[string]func(string) (*store.Store, error){"legacy": store.Open, "sqlite": store.OpenWorkspace} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
+				t.Fatal(err)
+			}
+			s, err := open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			folder, err := s.Create(store.CreateFields{Title: "Analyst", Company: "Paper Kite", Track: "SWE", CoverLetterRequirement: store.LetterRequired}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct{ legacy, explicit, want string }{
+				{"false", "", store.LetterRequired},
+				{"true", "", store.LetterOmitted},
+				{"false", "", store.LetterRequested},
+				{"true", store.LetterUnclear, store.LetterUnclear},
+			} {
+				keys := map[string]string{"resume_only": tc.legacy}
+				if tc.explicit != "" {
+					keys[store.KeyCoverLetterRequirement] = tc.explicit
+				}
+				if err := s.Patch(folder, keys); err != nil {
+					t.Fatal(err)
+				}
+				if got := read(t, s, folder).LetterRequirement(); got != tc.want || keys[store.KeyCoverLetterRequirement] != tc.explicit {
+					t.Fatalf("patch %+v: got %s, want %s", keys, got, tc.want)
+				}
+			}
+			if wrote, err := s.DismissByRule(folder, store.FilterExpired, "old posting", now); err != nil || !wrote {
+				t.Fatalf("dismiss: %v, %v", wrote, err)
+			}
+			move := func(status string) {
+				t.Helper()
+				if wrote, err := s.AppendStatus(folder, status, now); err != nil || !wrote {
+					t.Fatalf("move to %s: %v, %v", status, wrote, err)
+				}
+			}
+			move(store.StatusLead)
+			a := read(t, s, folder)
+			if !a.FilterOverruled || a.FilterReason != "" || a.FilterNote != "" {
+				t.Fatal("restoring must overrule the filter and clear the reason and note")
+			}
+			move(store.StatusRejected)
+			if err := s.SetCloseReason(folder, "no-response"); err != nil {
+				t.Fatal(err)
+			}
+			move(store.StatusWithdrawn)
+			if read(t, s, folder).CloseReason != "no-response" {
+				t.Fatal("lost reason while closed")
+			}
+			move(store.StatusInterviewing)
+			if read(t, s, folder).CloseReason != "" {
+				t.Fatal("kept reason after reopening")
+			}
+		})
+	}
+}

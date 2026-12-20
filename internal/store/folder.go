@@ -152,7 +152,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 			return err
 		}
 	}
-	if a.ResumePDFReady() && (a.ResumeOnly || a.CoverLetterPDFReady()) {
+	if done, total := a.ReadySteps(); done == total {
 		a.Documents = DocsReady
 		return nil
 	}

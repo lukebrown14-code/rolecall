@@ -19,48 +19,38 @@ func (s *Store) Patch(folder string, keys map[string]string) error {
 			return fmt.Errorf("invalid scalar key %q", k)
 		}
 	}
-	return s.update(folder, recordEdit{lines: func(lines []string) ([]string, error) {
-		for _, k := range slices.Sorted(maps.Keys(keys)) {
-			lines = setScalar(lines, k, keys[k])
+	return s.update(folder, changeFields(func(Application) fieldChange {
+		return fieldChange{set: keys}
+	}))
+}
+
+// Legacy clients still write resume_only. Keep an explicit Cover letter
+// choice in sync, without changing the caller's map or a newer explicit patch.
+// Read the stored field because resume_only:false also implies "requested"
+// when the record has no explicit requirement.
+func patchKeys(keys map[string]string, get func(string) string) map[string]string {
+	if _, explicit := keys[KeyCoverLetterRequirement]; explicit || keys["resume_only"] == "" {
+		return keys
+	}
+	current := get(KeyCoverLetterRequirement)
+	if current == "" {
+		return keys
+	}
+	var requirement string
+	switch keys["resume_only"] {
+	case "true":
+		requirement = LetterOmitted
+	case "false":
+		if current == LetterOmitted || current == LetterUnclear {
+			requirement = LetterRequested
 		}
-		// Legacy clients still write resume_only. If a newer choice is already
-		// stored, update it in the same transaction.
-		legacy, explicit := keys["resume_only"], keys[KeyCoverLetterRequirement]
-		if explicit == "" && (legacy == "true" || legacy == "false") {
-			for _, line := range lines {
-				raw, ok := strings.CutPrefix(line, KeyCoverLetterRequirement+":")
-				if !ok {
-					continue
-				}
-				current, _ := scalar(raw)
-				switch {
-				case legacy == "true":
-					lines = setScalar(lines, KeyCoverLetterRequirement, LetterOmitted)
-				case current == LetterOmitted || current == LetterUnclear:
-					lines = setScalar(lines, KeyCoverLetterRequirement, LetterRequested)
-				}
-				break
-			}
-		}
-		return lines, nil
-	}, typed: func(r *applicationColumnsRow, was Application) error {
-		if err := setKeys(keys)(r, was); err != nil {
-			return err
-		}
-		// As above: a legacy resume_only moves a stored Cover letter choice with it.
-		legacy, explicit := keys["resume_only"], keys[KeyCoverLetterRequirement]
-		current := r.get(KeyCoverLetterRequirement)
-		if explicit != "" || (legacy != "true" && legacy != "false") || current == "" {
-			return nil
-		}
-		switch {
-		case legacy == "true":
-			return r.set(KeyCoverLetterRequirement, LetterOmitted)
-		case current == LetterOmitted || current == LetterUnclear:
-			return r.set(KeyCoverLetterRequirement, LetterRequested)
-		}
-		return nil
-	}})
+	}
+	if requirement == "" {
+		return keys
+	}
+	updated := maps.Clone(keys)
+	updated[KeyCoverLetterRequirement] = requirement
+	return updated
 }
 
 // setScalar sets one scalar key in meta.yml's lines, keeping the exact whitespace and
@@ -112,17 +102,18 @@ func (s *Store) updateReport(folder string, edit recordEdit) (bool, error) {
 // rewriteMeta changes a legacy folder's meta.yml with the Workspace lock held. Its look at
 // the bytes just before the rename is for writers that do not take the lock: the Owner's
 // Editor and the Plugin's scripts.
-func (s *Store) rewriteMeta(folder string, change func([]string) ([]string, error)) (bool, error) {
+func (s *Store) rewriteMeta(folder string, change func([]string, Application) ([]string, error)) (bool, error) {
 	path := filepath.Join(folder, "meta.yml")
 	for range updateAttempts {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return false, err
 		}
-		if a := readApplication(folder, b); a.Malformed != nil {
+		a := readApplication(folder, b)
+		if a.Malformed != nil {
 			return false, a.Malformed
 		}
-		lines, err := change(strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"))
+		lines, err := change(strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), a)
 		if err != nil {
 			return false, err
 		}
@@ -180,36 +171,16 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 	if !validStatus(status) {
 		return false, fmt.Errorf("invalid Status %q", status)
 	}
-	return s.updateReport(folder, recordEdit{lines: func(lines []string) ([]string, error) {
-		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
-		if a.Status == status {
-			return lines, nil
-		}
-		if a.Status == StatusDismissed && a.FilterReason != "" {
-			// Restoring a Lead a Search rule dismissed overrules the rule: it never
-			// dismisses this Application again.
-			lines = overruleFilter(lines)
-		}
-		if !closedWithReason(status) {
-			// A close_reason belongs to a closed Application: it goes when it reopens
-			// (and so when the move to it is undone).
-			lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyCloseReason+":") })
-		}
-		return appendEntry(lines, status, at), nil
-	}, typed: func(r *applicationColumnsRow, was Application) error {
+	return s.updateReport(folder, changeFields(func(was Application) fieldChange {
 		if was.Status == status {
-			return nil
+			return fieldChange{}
 		}
-		if was.Status == StatusDismissed && was.FilterReason != "" {
-			r.values[column(keyFilterReason)], r.values[column(keyFilterNote)] = nil, nil
-			r.values[column(keyFilterOverruled)] = int64(1)
+		return fieldChange{
+			status: status, at: at,
+			overrule:   was.Status == StatusDismissed && was.FilterReason != "",
+			clearClose: !closedWithReason(status),
 		}
-		if !closedWithReason(status) {
-			r.values[column(keyCloseReason)] = nil
-		}
-		r.appendStatus(status, at)
-		return nil
-	}})
+	}))
 }
 
 // appendEntry adds a status_log entry at the end of the log, its time normalised to UTC.

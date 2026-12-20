@@ -269,23 +269,10 @@ func (s *Store) publish(dir, name string, data []byte, folder string) (string, e
 // Draft. Any other Status is left alone, judged when the file is written, so a move made
 // while the Build ran stands. It reports whether it wrote.
 func (s *Store) AppendDraft(folder string, at time.Time) (bool, error) {
-	return s.updateReport(folder, recordEdit{typed: func(r *applicationColumnsRow, was Application) error {
-		if was.Status == StatusLead || was.Status == StatusShortlisted {
-			r.appendStatus(StatusDraft, at)
+	return s.updateReport(folder, changeFields(func(was Application) fieldChange {
+		if was.Status != StatusLead && was.Status != StatusShortlisted {
+			return fieldChange{}
 		}
-		return nil
-	}, lines: func(lines []string) ([]string, error) {
-		status := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n")).Status
-		if status != StatusLead && status != StatusShortlisted {
-			return lines, nil
-		}
-		index, end := statusLogSpan(lines)
-		if index < 0 {
-			lines = append(lines, "status_log:")
-			index, end = len(lines)-1, len(lines)
-		}
-		lines[index] = "status_log:"
-		entry := "  - {status: " + StatusDraft + ", at: " + at.UTC().Format(time.RFC3339) + "}"
-		return slices.Insert(lines, end, entry), nil
-	}})
+		return fieldChange{status: StatusDraft, at: at}
+	}))
 }
