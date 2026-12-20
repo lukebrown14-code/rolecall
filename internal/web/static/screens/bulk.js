@@ -1,4 +1,4 @@
-/* W6: the bulk selection on the work lists (bulk.go, templates/bulk.html). The selection
+/* W6: the bulk selection on the work lists (bulk.go, templates/lists/bulk.html). The selection
    lives in the page and nowhere else: the ids are already on the row checkboxes, and are
    sent only when the Owner asks for the dialog. The marks are re-applied after every htmx
    swap, so a live refresh or a chosen row keeps them; a change of scope (filter, view,

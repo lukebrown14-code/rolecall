@@ -2,11 +2,8 @@ package app
 
 import (
 	"errors"
-	"fmt"
 	"net/mail"
-	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -206,33 +203,45 @@ func AddFields(tracks []string, now func() time.Time) []Field {
 // EditFields are the Edit form's fields, filled from a: the role itself, then the next
 // step, the first contact and, on a Rejected or Withdrawn Application, why it closed.
 func EditFields(a store.Application, tracks []string, now func() time.Time) []Field {
-	if !slices.Contains(tracks, a.Track) {
-		// A Track missing from workspace.json stays selectable, so saving never rewrites it.
-		tracks = append(slices.Clone(tracks), a.Track)
-	}
-	fields := append(roleFields(FormAnswers{Title: a.Title, Company: a.Company, Track: a.Track, URL: a.URL, Closes: a.Closes, Fit: a.Fit}, tracks, now),
-		resumeOnlyField(a.ResumeOnly))
-	for i := range fields {
-		fields[i].Group = fieldGroupRole
-	}
-	var step store.NextStep
-	if a.NextStep != nil {
-		step = *a.NextStep
-	}
+	fields := editRoleFields(a, tracks, now, resumeOnlyField(a.ResumeOnly))
+	fields = appendNextStep(fields, a, now)
 	var c store.Contact
 	if len(a.Contacts) > 0 {
 		c = a.Contacts[0]
 	}
 	fields = append(fields,
-		Field{Key: KeyNextAt, Group: fieldGroupNextStep, Label: LabelNextStep, Kind: KindDateTime, Value: fieldNextStepText(step.At, now()),
-			Placeholder: DateHint, Validate: fieldDateRule("Next step isn't a real date or time", nextStepHelp, now, readFieldDateTime), Echo: fieldDateTimeEcho(now)},
-		Field{Key: KeyNextWhat, Group: fieldGroupNextStep, Label: LabelNextWhat, Value: step.What, Placeholder: "e.g. Phone screen"},
 		Field{Key: KeyContactName, Group: fieldGroupContact, Label: LabelContact, Value: c.Name, Placeholder: "their name"},
 		Field{Key: KeyContactRole, Group: fieldGroupContact, Label: LabelContactRole, Value: c.Role, Placeholder: "e.g. Recruiter"},
 		Field{Key: KeyContactReach, Group: fieldGroupContact, Label: LabelContactReach, Kind: KindReach, Value: c.Reach(),
 			Placeholder: "email or https:// link", Validate: fieldReachRule})
-	if CarriesCloseReason(a.Status) {
-		// Last, so the fields above sit where they do on every Edit form.
+	return appendCloseReason(fields, a)
+}
+
+func editRoleFields(a store.Application, tracks []string, now func() time.Time, extra ...Field) []Field {
+	if !slices.Contains(tracks, a.Track) {
+		// A Track missing from workspace.json stays selectable, so saving never rewrites it.
+		tracks = append(slices.Clone(tracks), a.Track)
+	}
+	fields := append(roleFields(FormAnswers{Title: a.Title, Company: a.Company, Track: a.Track, URL: a.URL, Closes: a.Closes, Fit: a.Fit}, tracks, now), extra...)
+	for i := range fields {
+		fields[i].Group = fieldGroupRole
+	}
+	return fields
+}
+
+func appendNextStep(fields []Field, a store.Application, now func() time.Time) []Field {
+	var step store.NextStep
+	if a.NextStep != nil {
+		step = *a.NextStep
+	}
+	return append(fields,
+		Field{Key: KeyNextAt, Group: fieldGroupNextStep, Label: LabelNextStep, Kind: KindDateTime, Value: fieldNextStepText(step.At, now()),
+			Placeholder: DateHint, Validate: fieldDateRule("Next step isn't a real date or time", nextStepHelp, now, readFieldDateTime), Echo: fieldDateTimeEcho(now)},
+		Field{Key: KeyNextWhat, Group: fieldGroupNextStep, Label: LabelNextWhat, Value: step.What, Placeholder: "e.g. Phone screen"})
+}
+
+func appendCloseReason(fields []Field, a store.Application) []Field {
+	if store.ClosedStatus(a.Status) {
 		fields = append(fields, Field{Key: KeyCloseReason, Group: fieldGroupClosed, Label: LabelCloseReason, Kind: KindChoice,
 			Value: a.CloseReason, Choices: fieldCloseReasonChoices(a.CloseReason)})
 	}
@@ -332,12 +341,6 @@ func ValidEmail(v string) error {
 		return errFieldEmail
 	}
 	return nil
-}
-
-// CarriesCloseReason reports whether a Status carries a close_reason: Rejected or
-// Withdrawn.
-func CarriesCloseReason(status string) bool {
-	return status == store.StatusRejected || status == store.StatusWithdrawn
 }
 
 // fieldCloseReasonNone is the close reason choice that records none.
@@ -442,26 +445,30 @@ type NextStepChange struct{ To *store.NextStep }
 
 // Changes is the patch that saving the answers over a makes.
 func (v FormAnswers) Changes(a store.Application) EditPatch {
-	var p EditPatch
-	for _, s := range []struct {
-		key      FieldKey
-		was, now string
-	}{
-		{KeyTitle, a.Title, strings.TrimSpace(v.Title)},
-		{KeyCompany, a.Company, strings.TrimSpace(v.Company)},
-		{KeyTrack, a.Track, v.Track},
-		{KeyURL, a.URL, strings.TrimSpace(v.URL)},
-		{KeyCloses, a.Closes, v.Closes},
-		{KeyFit, a.Fit, v.Fit},
-		{KeyResumeOnly, strconv.FormatBool(a.ResumeOnly), v.ResumeOnly},
-	} {
-		if s.now != s.was {
-			if p.Scalars == nil {
-				p.Scalars = map[string]string{}
-			}
-			p.Scalars[string(s.key)] = s.now
-		}
+	p := v.roleChanges(a)
+	p.Contacts = v.contactChanges(a.Contacts)
+	p.setScalar(KeyResumeOnly, strconv.FormatBool(a.ResumeOnly), v.ResumeOnly)
+	return p
+}
+
+func (p *EditPatch) setScalar(key FieldKey, was, value string) {
+	if value == was {
+		return
 	}
+	if p.Scalars == nil {
+		p.Scalars = map[string]string{}
+	}
+	p.Scalars[string(key)] = value
+}
+
+func (v FormAnswers) roleChanges(a store.Application) EditPatch {
+	var p EditPatch
+	p.setScalar(KeyTitle, a.Title, strings.TrimSpace(v.Title))
+	p.setScalar(KeyCompany, a.Company, strings.TrimSpace(v.Company))
+	p.setScalar(KeyTrack, a.Track, v.Track)
+	p.setScalar(KeyURL, a.URL, strings.TrimSpace(v.URL))
+	p.setScalar(KeyCloses, a.Closes, v.Closes)
+	p.setScalar(KeyFit, a.Fit, v.Fit)
 	var was store.NextStep
 	if a.NextStep != nil {
 		was = *a.NextStep
@@ -472,8 +479,7 @@ func (v FormAnswers) Changes(a store.Application) EditPatch {
 			p.NextStep.To = &step
 		}
 	}
-	p.Contacts = v.contactChanges(a.Contacts)
-	if CarriesCloseReason(a.Status) && v.CloseReason != a.CloseReason {
+	if store.ClosedStatus(a.Status) && v.CloseReason != a.CloseReason {
 		p.CloseReason = &v.CloseReason
 	}
 	return p
@@ -545,413 +551,4 @@ func (p EditPatch) Apply(s *store.Store, folder string) error {
 		return s.SetCloseReason(folder, *p.CloseReason)
 	}
 	return nil
-}
-
-// A date field takes the date as the Owner would say it: YYYY-MM-DD, today, tomorrow, a
-// weekday (fri, friday: the next one, never today), +7d or +2w, "30 Nov" or "30/11" (day
-// first, as in Australia). A date with no year is its next occurrence, today counting. The
-// form echoes the parsed date back as the Owner types, and it is saved in the YYYY-MM-DD
-// form. The next step's date takes the same forms plus an optional time: "tomorrow 14:30",
-// "fri 9:00", "+3d 9:00", "30 Nov 10:30", "2026-10-04T10:30". It is saved as YYYY-MM-DD or
-// YYYY-MM-DDTHH:MM, and the Edit form reopens a saved one as it would be typed.
-
-// DateHint is the one list of date forms every date field shows, as its placeholder and in
-// its error, so Closes and the next step never word them differently.
-const DateHint = "tomorrow · fri · +7d · 30 Nov · 2026-12-01"
-
-const nextStepHelp = DateHint + " · with a time: fri 9:00"
-
-const (
-	fieldDateTimeLayout = "2006-01-02T15:04"
-	fieldDateEchoLayout = "Mon 2 Jan 2006"
-	fieldDaysPerWeek    = 7
-)
-
-var (
-	fieldDatePattern  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	fieldDateOffset   = regexp.MustCompile(`^\+(\d{1,3})\s*([dw])$`)
-	fieldDayMonth     = regexp.MustCompile(`^(\d{1,2})[ /-]([a-z]{3,9}|\d{1,2})(?:[ /-](\d{4}))?$`)
-	fieldMonthNames   = []string{"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"}
-	fieldTrailingTime = regexp.MustCompile(`(?i)^(.*?)(?:\s+|t)(\d{1,2}):(\d{2})$`)
-)
-
-// ParseDate reads a typed date against today (now's date), returning it as YYYY-MM-DD. ok
-// is false for an empty or unreadable value.
-func ParseDate(s string, now time.Time) (iso string, ok bool) {
-	iso, ok, _ = readFieldDate(s, now)
-	return iso, ok
-}
-
-// ParseNextStepAt reads a typed date with an optional time against today, returning it as
-// YYYY-MM-DD or YYYY-MM-DDTHH:MM. ok is false for an empty or unreadable value.
-func ParseNextStepAt(s string, now time.Time) (at string, ok bool) {
-	at, ok, _ = readFieldDateTime(s, now)
-	return at, ok
-}
-
-// readFieldDate is ParseDate, with exists false for a value whose shape was right but whose
-// date does not exist (30 Feb), so the error can say so.
-func readFieldDate(s string, now time.Time) (iso string, ok, exists bool) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	today := store.Today(now)
-	switch s {
-	case "":
-		return "", false, true
-	case "today":
-		return today.Format(time.DateOnly), true, true
-	case "tomorrow":
-		return today.AddDate(0, 0, 1).Format(time.DateOnly), true, true
-	}
-	if fieldDatePattern.MatchString(s) {
-		if _, err := time.Parse(time.DateOnly, s); err != nil {
-			return "", false, false
-		}
-		return s, true, true
-	}
-	if d, ok := fieldWeekdayAhead(s, today); ok {
-		return d.Format(time.DateOnly), true, true
-	}
-	if m := fieldDateOffset.FindStringSubmatch(s); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		if m[2] == "w" {
-			n *= fieldDaysPerWeek
-		}
-		return today.AddDate(0, 0, n).Format(time.DateOnly), true, true
-	}
-	m := fieldDayMonth.FindStringSubmatch(s)
-	if m == nil {
-		return "", false, true
-	}
-	d, _ := strconv.Atoi(m[1])
-	mon := 0
-	if n, err := strconv.Atoi(m[2]); err == nil {
-		mon = n
-	} else {
-		for i, name := range fieldMonthNames {
-			if strings.HasPrefix(m[2], name) {
-				mon = i + 1
-			}
-		}
-	}
-	if mon < 1 || mon > 12 || d < 1 {
-		return "", false, true
-	}
-	if m[3] != "" {
-		year, _ := strconv.Atoi(m[3])
-		if t, valid := fieldCalendarDay(year, mon, d); valid {
-			return t.Format(time.DateOnly), true, true
-		}
-		return "", false, false
-	}
-	// No year: the next occurrence, today counting; a 29 Feb waits for a leap year.
-	for year := today.Year(); year <= today.Year()+8; year++ {
-		if t, valid := fieldCalendarDay(year, mon, d); valid && !t.Before(today) {
-			return t.Format(time.DateOnly), true, true
-		}
-	}
-	return "", false, false
-}
-
-// readFieldDateTime splits a trailing time off s and reads the rest as a date. exists is
-// false for a date or time that has the right shape but is not real.
-func readFieldDateTime(s string, now time.Time) (at string, ok, exists bool) {
-	s = strings.TrimSpace(s)
-	clock := ""
-	if m := fieldTrailingTime.FindStringSubmatch(s); m != nil {
-		h, _ := strconv.Atoi(m[2])
-		mi, _ := strconv.Atoi(m[3])
-		if h > 23 || mi > 59 { //nolint:mnd // hours and minutes
-			return "", false, false
-		}
-		s, clock = m[1], fmt.Sprintf("T%02d:%02d", h, mi)
-	}
-	iso, ok, exists := readFieldDate(s, now)
-	if !ok {
-		return "", false, exists
-	}
-	return iso + clock, true, true
-}
-
-// fieldWeekdayAhead reads a weekday name, "fri", "friday" or "next fri", as the next such
-// day after today: on a Friday, "fri" is a week away (today is "today"). Any prefix of the
-// name of three letters or more counts, so "tues" and "thurs" do too.
-func fieldWeekdayAhead(s string, today time.Time) (time.Time, bool) {
-	s = strings.TrimPrefix(s, "next ")
-	if len(s) < 3 { //nolint:mnd // the shortest weekday abbreviation
-		return time.Time{}, false
-	}
-	for wd := time.Sunday; wd <= time.Saturday; wd++ {
-		if strings.HasPrefix(strings.ToLower(wd.String()), s) {
-			ahead := (int(wd) - int(today.Weekday()) + fieldDaysPerWeek) % fieldDaysPerWeek
-			if ahead == 0 {
-				ahead = fieldDaysPerWeek
-			}
-			return today.AddDate(0, 0, ahead), true
-		}
-	}
-	return time.Time{}, false
-}
-
-// fieldCalendarDay is the date year-month-day, and whether it exists (30 Feb does not).
-func fieldCalendarDay(year, month, d int) (time.Time, bool) {
-	t := time.Date(year, time.Month(month), d, 0, 0, 0, 0, time.UTC)
-	return t, t.Day() == d && int(t.Month()) == month
-}
-
-// fieldDateRule is a date field's rule: blank passes; unreadable fails with notReal when
-// the shape was right and help when it was not.
-func fieldDateRule(notReal, help string, now func() time.Time, read func(string, time.Time) (string, bool, bool)) func(string) error {
-	return func(s string) error {
-		if strings.TrimSpace(s) == "" {
-			return nil
-		}
-		if _, ok, exists := read(s, now()); !ok {
-			if !exists {
-				return errors.New(notReal)
-			}
-			return errors.New(help)
-		}
-		return nil
-	}
-}
-
-// fieldDateEcho is the parsed date: "→ Mon 30 Nov 2026". It is empty while the text is not
-// a date yet.
-func fieldDateEcho(now func() time.Time) func(string) string {
-	return func(s string) string {
-		iso, ok := ParseDate(s, now())
-		if !ok {
-			return ""
-		}
-		t, _ := time.Parse(time.DateOnly, iso)
-		return "→ " + t.Format(fieldDateEchoLayout)
-	}
-}
-
-// fieldDateTimeEcho is the parsed date and time: "→ Sat 4 Oct 2026 10:30".
-func fieldDateTimeEcho(now func() time.Time) func(string) string {
-	return func(s string) string {
-		at, ok := ParseNextStepAt(s, now())
-		if !ok {
-			return ""
-		}
-		layout := fieldDateEchoLayout
-		if len(at) > len(time.DateOnly) {
-			layout += " 15:04"
-		}
-		t, err := time.Parse(fieldDateTimeLayout, at)
-		if err != nil {
-			t, _ = time.Parse(time.DateOnly, at)
-		}
-		return "→ " + t.Format(layout)
-	}
-}
-
-// normaliseFieldDate is what a typed date is saved as: its YYYY-MM-DD form, or the text
-// unchanged when it is not one (the field's rule has refused it by then).
-func normaliseFieldDate(s string, now time.Time) string {
-	if iso, ok := ParseDate(s, now); ok {
-		return iso
-	}
-	return strings.TrimSpace(s)
-}
-
-// normaliseFieldDateTime is normaliseFieldDate for the next step's date and time.
-func normaliseFieldDateTime(s string, now time.Time) string {
-	if at, ok := ParseNextStepAt(s, now); ok {
-		return at
-	}
-	return strings.TrimSpace(s)
-}
-
-// fieldNextStepText is a saved next step's date as the Owner would type it, "21 Nov 09:00",
-// for the Edit form to reopen with. It reads back to the same date, so an untouched field
-// saves nothing new: a date that would read as another year says its year ("1 Oct 2026"),
-// and one that is not a date at all is left as saved.
-func fieldNextStepText(at string, now time.Time) string {
-	clock := ""
-	t, err := time.Parse(fieldDateTimeLayout, at)
-	if err == nil {
-		clock = t.Format(" 15:04")
-	} else if t, err = time.Parse(time.DateOnly, at); err != nil {
-		return at
-	}
-	for _, layout := range []string{"2 Jan", "2 Jan 2006"} {
-		if text := t.Format(layout) + clock; normaliseFieldDateTime(text, now) == at {
-			return text
-		}
-	}
-	return at
-}
-
-// The ad's pay and terms, the Owner's expected salary and the visa limits are read and
-// validated by store; what follows is how they are worded and what they add up to.
-
-// TermText is the ad's terms: "contract · 6 months · extension possible".
-func TermText(f store.AdFacts) string {
-	var parts []string
-	if f.EmploymentType != "" {
-		parts = append(parts, f.EmploymentType)
-	}
-	if f.TermMonths != nil {
-		unit := "months"
-		if *f.TermMonths == 1 {
-			unit = "month"
-		}
-		parts = append(parts, fmt.Sprintf("%d %s", *f.TermMonths, unit))
-	}
-	if f.Extension != "" {
-		parts = append(parts, "extension "+f.Extension)
-	}
-	return strings.Join(parts, " · ")
-}
-
-// StatedPay formats the amount, period and currency as advertised.
-func StatedPay(f store.AdFacts) string {
-	if f.PayMin == nil {
-		return ""
-	}
-	stated := "$" + fieldMoney(*f.PayMin)
-	if f.PayMax != nil && *f.PayMax != *f.PayMin {
-		stated += "–" + fieldMoney(*f.PayMax)
-	}
-	if f.PayUnit != "" {
-		stated += "/" + f.PayUnit
-	}
-	if f.Currency != "" {
-		stated += " " + f.Currency
-	}
-	return stated
-}
-
-// PayText is the ad's pay as stated, then the yearly AUD estimate:
-// "$900–1,100/day AUD · ~A$207k–253k/yr", and a warning when the unit looks wrong. fx is
-// workspace.json pay_fx.
-func PayText(f store.AdFacts, fx map[string]float64) (text, warn string) {
-	if f.PayMin == nil {
-		return "", ""
-	}
-	stated := StatedPay(f)
-	est := store.EstimatePay(f, fx)
-	if est.OK {
-		lo, hi := store.RoundThousands(est.MinAUD), store.RoundThousands(est.MaxAUD)
-		yr := fmt.Sprintf("~A$%dk", lo)
-		if hi != lo {
-			yr += fmt.Sprintf("–%dk", hi)
-		}
-		stated += " · " + yr + "/yr"
-	}
-	return stated, est.Mislabel
-}
-
-// fieldDigitGroup is the digits between thousands separators; fieldCentEpsilon is the
-// least fraction fieldMoney shows as cents.
-const (
-	fieldDigitGroup  = 3
-	fieldCentEpsilon = 0.0001
-)
-
-// fieldMoney is an amount with thousands separators, keeping cents only when it has them.
-func fieldMoney(v float64) string {
-	whole := int64(v)
-	s := strconv.FormatInt(whole, 10)
-	for i := len(s) - fieldDigitGroup; i > 0; i -= fieldDigitGroup {
-		s = s[:i] + "," + s[i:]
-	}
-	if frac := v - float64(whole); frac > fieldCentEpsilon {
-		s += strings.TrimPrefix(strconv.FormatFloat(frac, 'f', 2, 64), "0")
-	}
-	return s
-}
-
-// fieldSalaryBasisWords are how a salary_basis reads on screen.
-var fieldSalaryBasisWords = map[string]string{
-	store.SalaryBase:      "base",
-	store.SalaryInclSuper: "incl. super",
-}
-
-// SalaryParts are the expected salary as the Owner gave it: the figure and its basis
-// ("$160,000 incl. super"), then the words typed or picked when they say more than the
-// figure does (`said "$150k – $160k"`). Empty when nothing was recorded.
-func SalaryParts(s store.SalaryExpectation) []string {
-	var figure []string
-	if s.SalaryExpected != nil {
-		figure = append(figure, "$"+fieldMoney(*s.SalaryExpected))
-	}
-	if words := fieldSalaryBasisWords[s.SalaryBasis]; words != "" {
-		figure = append(figure, words)
-	}
-	var parts []string
-	if len(figure) > 0 {
-		parts = append(parts, strings.Join(figure, " "))
-	}
-	if said := strings.TrimSpace(s.SalaryStatedAs); said != "" && !fieldRestatesSalary(said, s.SalaryExpected) {
-		parts = append(parts, `said "`+said+`"`)
-	}
-	return parts
-}
-
-// fieldRestatesSalary reports that said is only the figure again: "160000", "$160,000".
-func fieldRestatesSalary(said string, figure *float64) bool {
-	if figure == nil {
-		return false
-	}
-	n, err := strconv.ParseFloat(strings.NewReplacer("$", "", ",", "", " ", "").Replace(said), 64)
-	return err == nil && n == *figure
-}
-
-// AdBadgeBlurbText is how an ad held only as a snippet reads.
-const AdBadgeBlurbText = "ad summary only"
-
-const (
-	fieldBadgeNoSponsor   = "no sponsorship"
-	fieldBadgeSponsors    = "sponsors visa"
-	fieldBadgeContractFit = "contract fits visa cap"
-)
-
-// AdBadgeTone is how a badge reads: a blocker against the visa, a fit with it, or a
-// neutral note about the ad.
-type AdBadgeTone int
-
-const (
-	AdBadgeBlock AdBadgeTone = iota
-	AdBadgeOK
-	AdBadgeNote
-)
-
-// AdBadge is a short word on what the ad says that matters.
-type AdBadge struct {
-	Text string
-	Tone AdBadgeTone
-}
-
-// AdBadges are a Lead's or Draft's badges against the Owner's visa, blockers first, then
-// what fits it, then notes about the ad: a narrow row cuts from the right, so it drops the
-// least important.
-func AdBadges(a store.Application, visa store.Visa) []AdBadge {
-	if !a.Unsent() {
-		return nil
-	}
-	var out []AdBadge
-	if limit := visa.MaxContractMonths; limit > 0 && a.TermMonths != nil {
-		if *a.TermMonths <= limit {
-			out = append(out, AdBadge{fieldBadgeContractFit, AdBadgeOK})
-		} else {
-			// "12-mo contract > 6-mo visa cap"
-			out = append(out, AdBadge{fmt.Sprintf("%d-mo contract > %d-mo visa cap", *a.TermMonths, limit), AdBadgeBlock})
-		}
-	}
-	if visa.NeedsSponsorship {
-		switch a.Sponsorship {
-		case store.SponsorshipNotOffered:
-			out = append(out, AdBadge{fieldBadgeNoSponsor, AdBadgeBlock})
-		case store.SponsorshipOffered:
-			out = append(out, AdBadge{fieldBadgeSponsors, AdBadgeOK})
-		}
-	}
-	if a.JDCompleteness == store.JDBlurb {
-		out = append(out, AdBadge{AdBadgeBlurbText, AdBadgeNote})
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Tone < out[j].Tone })
-	return out
 }

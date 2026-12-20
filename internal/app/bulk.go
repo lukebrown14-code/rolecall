@@ -46,7 +46,7 @@ var ErrUnsentClose = errors.New("dismiss an unsent Application instead of closin
 
 func outcomeRefusal(a store.Application, status string) error {
 	switch {
-	case CarriesCloseReason(status) && (a.Unsent() || a.Status == store.StatusDismissed) && !a.EverSent():
+	case store.ClosedStatus(status) && (a.Unsent() || a.Status == store.StatusDismissed) && !a.EverSent():
 		return ErrUnsentClose
 	case status == store.StatusDismissed && !a.Unsent():
 		return ErrNotDismissable

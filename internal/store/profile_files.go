@@ -25,8 +25,12 @@ func (s *Store) ProfileFileText(name string) (string, error) {
 // ProfileFiles reads every Profile file that exists: master-profile.md first, then the
 // other Profile files in profileFileNames order. Read-only.
 func (s *Store) ProfileFiles() ([]ProfileFile, error) {
+	return s.profileFiles(append([]string{masterProfileName}, profileFileNames...))
+}
+
+func (s *Store) profileFiles(names []string) ([]ProfileFile, error) {
 	var files []ProfileFile
-	for _, name := range append([]string{masterProfileName}, profileFileNames...) {
+	for _, name := range names {
 		text, err := s.ProfileFileText(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue

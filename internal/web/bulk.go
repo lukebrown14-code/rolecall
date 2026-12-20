@@ -30,7 +30,7 @@ const fieldSeen = "seen"
 const bulkDone = "rolecall:bulk"
 
 // bulkRoutes registers the one dialog for several Applications. It reuses the single Move's
-// parts (templates/move-dialog.html): the targets, the not-Ready confirmation and the list
+// parts (templates/record/move-dialog.html): the targets, the not-Ready confirmation and the list
 // of what is skipped.
 func (a *app) bulkRoutes(r router, t *template.Template) {
 	r.get("/bulk/move", func(w http.ResponseWriter, q *http.Request) { a.bulkDialog(w, q, t) })

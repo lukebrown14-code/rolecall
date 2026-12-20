@@ -47,3 +47,19 @@ func TestCompanyMotif(t *testing.T) {
 		t.Error("example employers should have distinct marks")
 	}
 }
+
+// The list and Add handlers share these templates. A missing definition can
+// leave a blank frame block even when parsing the outer page succeeds.
+func TestListDialogsAndRecordControlsLoadTogether(t *testing.T) {
+	tpl := (&app{}).listTemplates()
+	for _, name := range []string{
+		"queue-add", "add-lead", "add-selected", "bulk-dialog", "today-dashboard",
+		"record-actions", "record-edit", "record-facts", "edit-dialog", "move-dialog",
+		"application-events", "open-in-editor",
+	} {
+		part := tpl.Lookup(name)
+		if part == nil || strings.TrimSpace(part.Tree.Root.String()) == "" {
+			t.Errorf("missing or empty template %q", name)
+		}
+	}
+}

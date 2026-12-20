@@ -1,14 +1,10 @@
 package store
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // The Desktop app's writes to profile/master-profile.md: the Contact table, or one `##`
@@ -20,9 +16,6 @@ import (
 // The section splitter here is the one the Profile screen and the write share, so the
 // directory never lists a heading the write cannot reach: `##` inside fenced code is not a
 // heading, a duplicate heading is reached by position, and CRLF is kept as found.
-//
-// The read and the CV PDF opener sit here too, so the Profile screen reaches profile/ and
-// cv/out/ through the store and never through a link.
 
 // masterProfilePath is the Profile file the Desktop app may write, under the Workspace.
 const masterProfileName = "master-profile.md"
@@ -95,11 +88,7 @@ func (s *Store) readProfileDoc(name string) (ProfileDoc, error) {
 
 // profileRevision is the hex SHA-256 of the file, or "" when it is absent.
 func profileRevision(b []byte) string {
-	if b == nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return string(revisionOf(b))
 }
 
 // readMasterProfileText is the file's text, or os.ErrNotExist when it is missing. A link
@@ -148,45 +137,6 @@ func (s *Store) SetProfileSection(index int, body, was string) (before []byte, w
 	return before, wrote, err
 }
 
-// SetProfileContact replaces the `## Contact` table of master-profile.md, keeping every
-// other byte of the file. Fields not given keep their stored value; an empty one removes
-// its row, and the rows are written in the Contact order (contact.go). A file with no
-// Contact section gets one after its title. was, before and wrote are as for
-// SetProfileSection, and the read, the compare and the write are one change under the
-// Workspace lock.
-func (s *Store) SetProfileContact(fields map[string]string, was string) (before []byte, wrote string, err error) {
-	err = s.exclusively(func(tx *Store) error {
-		text, readErr := tx.readMasterProfileText()
-		if readErr != nil {
-			return readErr
-		}
-		if profileRevision([]byte(text)) != was {
-			return ErrProfileChanged
-		}
-		eol := lineEnding(text)
-		merged := parseContact(section(text, "Contact"))
-		for k, v := range fields {
-			merged[k] = strings.TrimSpace(v)
-		}
-		table := profileBlock(strings.TrimPrefix(contactSection(merged), "## Contact\n"), eol)
-		spans := profileSpans(text)
-		var out string
-		if at := spanIndex(spans, "Contact"); at < 0 {
-			out = insertProfileSection(text, "## Contact"+eol+eol+table, eol)
-		} else {
-			span := spans[at]
-			lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
-			out = text[:span.bodyStart] + lead + table + tail + text[span.bodyEnd:]
-		}
-		if writeErr := tx.writeMasterProfile(out, was); writeErr != nil {
-			return writeErr
-		}
-		before, wrote = []byte(text), profileRevision([]byte(out))
-		return nil
-	})
-	return before, wrote, err
-}
-
 // StartMasterProfile writes the first profile/master-profile.md: the Contact, then every
 // expected section under its heading with its how-to (ProfileSkeleton). A file that
 // exists, or appears while it is being written, is ErrProfileChanged and is never
@@ -196,16 +146,7 @@ func (s *Store) StartMasterProfile(contact map[string]string) error {
 		if tx.settingsDB != nil {
 			return tx.replaceProfile(masterProfileName, []byte(ProfileSkeleton(contact)), "")
 		}
-		absent := func(string) error {
-			p, err := tx.ReadMasterProfile()
-			if err != nil {
-				return err
-			}
-			if p.Exists() {
-				return ErrProfileChanged
-			}
-			return nil
-		}
+		absent := tx.masterProfileUnchanged("")
 		if err := absent(""); err != nil {
 			return err
 		}
@@ -261,11 +202,11 @@ func (s *Store) writeMasterProfile(text, was string) error {
 // before the rename, so a change made meanwhile is never overwritten.
 func (s *Store) masterProfileUnchanged(was string) func(string) error {
 	return func(string) error {
-		now, err := s.readMasterProfileText()
+		now, err := s.ReadMasterProfile()
 		if err != nil {
 			return err
 		}
-		if profileRevision([]byte(now)) != was {
+		if now.Revision() != was {
 			return ErrProfileChanged
 		}
 		return nil
@@ -292,122 +233,6 @@ func insertProfileSection(text, block, eol string) string {
 		parts = append(parts, rest)
 	}
 	return strings.Join(parts, eol+eol) + eol
-}
-
-// spanIndex is the position of a heading among the spans, or -1.
-func spanIndex(spans []profileSpan, heading string) int {
-	for i, span := range spans {
-		if span.heading == heading {
-			return i
-		}
-	}
-	return -1
-}
-
-// profileSpan is one `## ` heading and the bytes of its section: bodyStart is just after
-// the heading line and bodyEnd the next heading line, or the end of the file.
-type profileSpan struct {
-	heading                   string
-	start, bodyStart, bodyEnd int
-}
-
-// profileSpans finds every `## ` heading of text, in file order, ignoring a `##` inside
-// fenced code. A heading line with no name is not a section. The offsets index the raw
-// bytes, so a caller can splice the file and keep every other byte as it is.
-func profileSpans(text string) []profileSpan {
-	var spans []profileSpan
-	fenced, at := false, 0
-	for at < len(text) {
-		end := len(text)
-		if nl := strings.IndexByte(text[at:], '\n'); nl >= 0 {
-			end = at + nl + 1
-		}
-		line := strings.TrimRight(text[at:end], "\r\n")
-		switch {
-		case strings.HasPrefix(line, "```"), strings.HasPrefix(line, "~~~"):
-			fenced = !fenced
-		case !fenced && strings.HasPrefix(line, "## "):
-			if heading := strings.TrimSpace(line[3:]); heading != "" {
-				if n := len(spans); n > 0 {
-					spans[n-1].bodyEnd = at
-				}
-				spans = append(spans, profileSpan{heading: heading, start: at, bodyStart: end})
-			}
-		}
-		at = end
-	}
-	if n := len(spans); n > 0 {
-		spans[n-1].bodyEnd = len(text)
-	}
-	return spans
-}
-
-// ProfileSectionsOf splits the Profile text at its `## ` headings, ignoring `##` inside
-// fenced code, and gives each section its count by the rules in profile.go. A file with no
-// heading is one section holding all of it, as parseSections reads it. The bodies are made
-// safe to draw with DocumentText, so a heading in a hostile document never reaches a page
-// raw.
-func ProfileSectionsOf(text string) []ProfileSection {
-	spans := profileSpans(text)
-	if len(spans) == 0 {
-		return []ProfileSection{newSection("Profile", DocumentText(trimBlankText(text)))}
-	}
-	out := make([]ProfileSection, 0, len(spans))
-	for _, span := range spans {
-		out = append(out, newSection(span.heading, DocumentText(trimBlankText(text[span.bodyStart:span.bodyEnd]))))
-	}
-	return out
-}
-
-// OpenCVPDF opens a CV's built PDF for download, never through a link. A CV with no PDF,
-// or one whose PDF is gone, satisfies os.ErrNotExist. The caller closes it.
-func (s *Store) OpenCVPDF(cv CV) (io.ReadSeekCloser, string, time.Time, error) {
-	if cv.PDF == "" || cv.Name == "" || cv.Name != filepath.Base(cv.Name) || strings.HasPrefix(cv.Name, ".") ||
-		cv.PDF != filepath.Base(cv.PDF) {
-		return nil, "", time.Time{}, os.ErrNotExist
-	}
-	dir, err := realDir(s.root, nil, cvDir, outDir, cv.Name)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errLinkedFolder) {
-		return nil, "", time.Time{}, os.ErrNotExist
-	}
-	if err != nil {
-		return nil, "", time.Time{}, err
-	}
-	f, err := openRegular(filepath.Join(dir, cv.PDF))
-	if err != nil {
-		return nil, "", time.Time{}, err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, "", time.Time{}, err
-	}
-	return f, cv.PDF, info.ModTime(), nil
-}
-
-// openRegular opens a regular file, so a link put in its place is never followed.
-func openRegular(path string) (*os.File, error) {
-	seen, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !seen.Mode().IsRegular() {
-		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	// The very file looked at, so never a link put in its place since.
-	info, err := f.Stat()
-	if err == nil && !os.SameFile(seen, info) {
-		err = &os.PathError{Op: opRead, Path: path, Err: errors.New("changed while it was opened")}
-	}
-	if err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return f, nil
 }
 
 // lineEnding is the line ending text uses: CRLF when its first line ends that way, else LF.
@@ -448,8 +273,7 @@ func blankEdges(s string) (lead, core, tail string) {
 	return strings.Join(lines[:start], ""), strings.Join(lines[start:end], ""), strings.Join(lines[end:], "")
 }
 
-// trimBlankText is s without the blank lines around it and without a trailing line ending,
-// so a section's body reads as parseSections gives it.
+// trimBlankText is s without the blank lines around it and without a trailing line ending.
 func trimBlankText(s string) string {
 	_, core, _ := blankEdges(s)
 	return strings.TrimRight(core, "\r\n")

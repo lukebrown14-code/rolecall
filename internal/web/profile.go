@@ -1,12 +1,9 @@
 package web
 
 import (
-	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,21 +66,6 @@ const profileGone = "That part of the Profile is no longer there. Refresh the pa
 var profileShortHeadings = map[string]string{
 	"Key Skills keyword pool":      "Key Skills",
 	"Facts that are NOT available": "Never claim",
-}
-
-// profileContactFields are the Contact form's fields, in the order the Contact table lists
-// them (store.contactFields). Key is the field's name in the file.
-var profileContactFields = []struct {
-	key, name, id, label string
-	kind                 inputKind
-}{
-	{profileContactName, fieldName, "profile-name", profileContactName, ""},
-	{"Email", "email", "profile-email", "Email", kindEmail},
-	{"Phone", "phone", "profile-phone", "Phone", ""},
-	{labelLocation, "location", "profile-location", labelLocation, ""},
-	{"LinkedIn", "linkedin", "profile-linkedin", "LinkedIn", ""},
-	{"GitHub", "github", "profile-github", "GitHub", ""},
-	{"Work rights", "work_rights", "profile-work-rights", "Work rights", ""},
 }
 
 // profilePage is what the Profile frame draws.
@@ -216,7 +198,7 @@ func profileSelectionOf(v url.Values) profileSelection {
 	case v.Get(profileFileParam) != "":
 		return profileSelection{kind: profileKindFile, name: v.Get(profileFileParam)}
 	case v.Get(profileSectionParam) != "":
-		if n, err := strconv.Atoi(v.Get(profileSectionParam)); err == nil && n >= 0 {
+		if n, ok := profileSectionIndex(v.Get(profileSectionParam)); ok {
 			return profileSelection{kind: profileKindSection, index: n}
 		}
 	}
@@ -226,53 +208,15 @@ func profileSelectionOf(v url.Values) profileSelection {
 // profilePageFor builds the page for one selection. Nothing here is cached: the Workspace
 // is read afresh, so Refresh always shows the file as it is now.
 func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
-	mp, err := a.workspace.ReadMasterProfile()
-	if err != nil {
-		return &profilePage{Error: &errorState{Heading: "Profile could not be read", Problem: a.problem(err), File: profilePath, Rescan: true}}, nil
-	}
 	prof, err := a.workspace.Profile()
 	if err != nil {
 		return &profilePage{Error: &errorState{Heading: "Profile could not be read", Problem: a.problem(err), File: profilePath, Rescan: true}}, nil
 	}
 	page := &profilePage{Rail: a.profileRail()}
-	hasHistory := a.workspace.HasProfileHistory()
-	if hasHistory && v.Get(paramView) == onboardingView {
-		page.View = onboardingView
-		page.Onboarding, err = a.workspace.Onboarding()
-		if err != nil {
-			return nil, err
-		}
+	if err := a.loadProfileHistory(page, v.Get(paramView)); err != nil {
+		return nil, err
 	}
-	if view := v.Get(paramView); hasHistory && (view == "evidence" || view == "private" || view == profileDocumentView || view == "answers") {
-		page.View = view
-		versions, err := a.workspace.ProfileHistory(view)
-		if err != nil {
-			return nil, err
-		}
-		for _, version := range versions {
-			entry := profileVersion{ProfileVersion: version, Markdown: view == profileDocumentView}
-			n := len(page.Records)
-			if n == 0 || page.Records[n-1].Current.Record != version.Record {
-				page.Records = append(page.Records, profileRecord{Current: entry})
-			} else {
-				page.Records[n-1].Prior = append(page.Records[n-1].Prior, entry)
-			}
-		}
-	}
-	if hasHistory {
-		for _, view := range []struct{ key, name string }{
-			{onboardingView, "Start or resume Profile"},
-			{"evidence", "Professional evidence"},
-			{"answers", "Reusable answers"},
-			{"private", "Private context"},
-			{profileDocumentView, "Profile history"},
-		} {
-			page.Views = append(page.Views, profileEntry{
-				Name: view.name, Href: a.profilePick(paramView, view.key), Current: page.View == view.key,
-			})
-		}
-	}
-	if !mp.Exists() {
+	if !prof.Exists {
 		page.Missing = &emptyState{
 			Heading: "No Profile yet",
 			Text:    "Add your name and email to start your Profile. You can add professional details later.",
@@ -282,7 +226,7 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 		return page, nil
 	}
 
-	sections := store.ProfileSectionsOf(string(mp.Bytes()))
+	sections := prof.Sections
 	contactIndex := -1
 	for i, s := range sections {
 		if s.Heading == profileHeadingContact {
@@ -547,213 +491,6 @@ func profileSectionIndex(s string) (int, bool) {
 	return n, true
 }
 
-// profileForm is one edit form: the Contact fields, or one section's Markdown.
-type profileForm struct {
-	Title, Action, Note string
-	Fields              []field
-	// Markdown draws the section's textarea, with Text in it, which may be empty: an empty
-	// section is still written from here.
-	Markdown bool
-	Text     string
-	// Rows is the textarea's height; 0 is the section form's.
-	Rows    int
-	Hidden  []hiddenField
-	Actions dialogActions
-}
-
-// profileSectionForm is GET /profile/section?section=N: one section's Markdown.
-func (a *app) profileSectionForm(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		index, ok := profileSectionIndex(q.URL.Query().Get(profileSectionParam))
-		mp, err := a.workspace.ReadMasterProfile()
-		if !ok || err != nil || !mp.Exists() {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
-		}
-		sections := store.ProfileSectionsOf(string(mp.Bytes()))
-		if index >= len(sections) {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
-		}
-		draw(w, t, "profile-form", a.profileSectionFormView(index, sections[index].Heading, sections[index].Body, mp.Revision(), ""))
-	}
-}
-
-// profileSectionFormView is the section edit form, with what was typed on a refusal.
-func (a *app) profileSectionFormView(index int, heading, text, was, refusal string) profileForm {
-	return profileForm{
-		Title: "Edit " + heading, Action: a.profileHref(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
-		Note: profileEditNote, Markdown: true, Text: text,
-		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
-		Actions: dialogActions{Commit: "Save section", Error: refusal},
-	}
-}
-
-// saveProfileSection is POST /profile/section?section=N. A refusal draws the form again
-// with what was typed.
-func (a *app) saveProfileSection(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		index, ok := profileSectionIndex(q.URL.Query().Get(profileSectionParam))
-		if !ok {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
-		}
-		text, was := q.PostFormValue("text"), q.PostFormValue(profileWas)
-		heading := a.profileHeading(index)
-		var writeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
-			before, wrote, err := a.workspace.SetProfileSection(index, text, was)
-			writeErr = err
-			if err != nil {
-				return "", nil
-			}
-			return "Profile · Section saved", a.profileUndo(before, wrote)
-		})
-		if writeErr != nil {
-			draw(w, t, "profile-form", a.profileSectionFormView(index, heading, text, was, profileRefusal(writeErr)))
-			return
-		}
-		message := "Section saved"
-		if heading != "" {
-			message = heading + " saved"
-		}
-		a.answerProfile(w, t, url.Values{profileSectionParam: {strconv.Itoa(index)}}, feedback{Message: message, Undo: undo})
-	}
-}
-
-// profileHeading is a section's heading as written now, or "" when the file or index is
-// gone.
-func (a *app) profileHeading(index int) string {
-	mp, err := a.workspace.ReadMasterProfile()
-	if err != nil || !mp.Exists() {
-		return ""
-	}
-	sections := store.ProfileSectionsOf(string(mp.Bytes()))
-	if index < 0 || index >= len(sections) {
-		return ""
-	}
-	return sections[index].Heading
-}
-
-// profileContactForm is GET /profile/contact: the Contact fields. With no master-profile.md
-// the fields are empty and saving starts the Profile.
-func (a *app) profileContactForm(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		mp, err := a.workspace.ReadMasterProfile()
-		prof, perr := a.workspace.Profile()
-		if err != nil || perr != nil {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
-		}
-		draw(w, t, "profile-form", a.profileContactFormView(prof.Contact, mp.Revision(), ""))
-	}
-}
-
-// profileContactFormView is the Contact edit form, with what was typed on a refusal.
-func (a *app) profileContactFormView(contact map[string]string, was, refusal string) profileForm {
-	form := profileForm{Title: "Edit Contact", Action: a.path(profileContactFormPath), Note: profileEditNote,
-		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
-		Actions: dialogActions{Commit: "Save Contact", Error: refusal}}
-	for _, f := range profileContactFields {
-		form.Fields = append(form.Fields, field{
-			ID: f.id, Name: f.name, Label: f.label, Value: contact[f.key], Kind: f.kind,
-			Autofocus: f.key == profileContactName && refusal == "",
-		})
-	}
-	return form
-}
-
-// saveProfileContact is POST /profile/contact. A refusal draws the form again with what was
-// typed.
-func (a *app) saveProfileContact(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		was := q.PostFormValue(profileWas)
-		typed := map[string]string{}
-		for _, f := range profileContactFields {
-			typed[f.key] = q.PostFormValue(f.name)
-		}
-		if missing := profileContactRequired(typed); missing != "" {
-			form := a.profileContactFormView(typed, was, "Enter a name and email address.")
-			for i := range form.Fields {
-				if form.Fields[i].Name == missing {
-					form.Fields[i].Error = "Required."
-				}
-			}
-			draw(w, t, "profile-form", form)
-			return
-		}
-		if mp, err := a.workspace.ReadMasterProfile(); err == nil && !mp.Exists() {
-			a.startProfile(w, t, typed, was)
-			return
-		}
-		var writeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
-			before, wrote, err := a.workspace.SetProfileContact(typed, was)
-			writeErr = err
-			if err != nil {
-				return "", nil
-			}
-			return "Profile · Contact saved", a.profileUndo(before, wrote)
-		})
-		if writeErr != nil {
-			draw(w, t, "profile-form", a.profileContactFormView(typed, was, profileRefusal(writeErr)))
-			return
-		}
-		a.answerProfile(w, t, url.Values{}, feedback{Message: "Contact saved", Undo: undo})
-	}
-}
-
-// startProfile writes the first master-profile.md from the Contact form: the Contact and
-// every expected section under its heading with its how-to. Nothing existed, so there is
-// nothing to undo to.
-func (a *app) startProfile(w http.ResponseWriter, t *template.Template, typed map[string]string, was string) {
-	if err := a.workspace.StartMasterProfile(typed); err != nil {
-		draw(w, t, "profile-form", a.profileContactFormView(typed, was, profileRefusal(err)))
-		return
-	}
-	a.answerProfile(w, t, url.Values{}, feedback{Message: "Profile started"})
-}
-
-// profileContactRequired names the first required Contact field that is empty, "" when
-// both are there.
-func profileContactRequired(contact map[string]string) string {
-	if strings.TrimSpace(contact[profileContactName]) == "" {
-		return fieldName
-	}
-	if strings.TrimSpace(contact["Email"]) == "" {
-		return "email"
-	}
-	return ""
-}
-
-// profileUndo takes back a write to master-profile.md.
-func (a *app) profileUndo(before []byte, wrote string) undoFunc {
-	return func() (string, error) {
-		if err := a.workspace.PutMasterProfileBack(before, wrote); err != nil {
-			if errors.Is(err, store.ErrProfileChanged) {
-				return "", lostUndo("Profile · Not undone · the file changed since.")
-			}
-			return "", errors.New("Profile · Not undone · " + a.problem(err))
-		}
-		return "", nil
-	}
-}
-
-// profileRefusal is why a write to master-profile.md was refused, in words.
-func profileRefusal(err error) string {
-	switch {
-	case errors.Is(err, store.ErrProfileChanged):
-		return "profile/master-profile.md changed since you opened this. Check it, then try again. Your text is kept here."
-	case errors.Is(err, store.ErrProfileSection):
-		return "That Profile section is no longer there. Refresh the page and choose it again. Your text is kept here."
-	case errors.Is(err, store.ErrLinked):
-		return "profile/master-profile.md is a link, and rolecall writes only the Workspace's own file."
-	case errors.Is(err, os.ErrNotExist):
-		return "profile/master-profile.md is not there any more."
-	}
-	return "profile/master-profile.md could not be saved: " + store.DisplayText(err.Error()) + ". Your text is kept here."
-}
-
 // answerProfile writes a successful write: the refreshed content and rail out of band, so
 // the dialog closes and the part the write changed is shown, then the message.
 func (a *app) answerProfile(w http.ResponseWriter, t *template.Template, sel url.Values, fb feedback) {
@@ -766,241 +503,9 @@ func (a *app) answerProfile(w http.ResponseWriter, t *template.Template, sel url
 	draw(w, t, "profile-answer", profileAnswer{Page: page, Feedback: fb})
 }
 
-// The attachment belongs to the rail. Leave the selected Profile view and
-// any open editor in place when the general CV changes.
-func (a *app) answerProfileCV(w http.ResponseWriter, t *template.Template, fb feedback) {
-	draw(w, t, "profile-rail", &profilePage{OOB: true, Rail: a.profileRail()})
-	draw(w, t, "feedback", fb)
-}
-
-// profileCVAttach is POST /profile/cv/attach: it keeps a copy of the one file sent as the
-// general CV, in place of the one there.
-func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		was := q.URL.Query().Get(profileWas)
-		filename, part, err := uploadedFile(q)
-		var undo *undoAction
-		if err == nil {
-			undo = a.undoLog.change(func() (string, undoFunc) {
-				_, err = a.session.Attach(store.CVSlot(), filename, part, was)
-				if err != nil {
-					return "", nil
-				}
-				return "General CV · attached", a.profileSessionUndo("the general CV")
-			})
-		}
-		if err != nil {
-			draw(w, t, "feedback", feedback{Message: "Not attached: " + refusedFile(err) + "."})
-			return
-		}
-		message := "General CV attached"
-		if was != "" {
-			message = "General CV replaced"
-		}
-		a.answerProfileCV(w, t, feedback{Message: message, Undo: undo})
-	}
-}
-
-// profileCVRemoveDialog is GET /profile/cv/remove?was=: the question before the copy goes.
-func (a *app) profileCVRemoveDialog(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		v, ok := a.profileCVRemoving(q)
-		if !ok {
-			http.Error(w, gone, http.StatusNotFound)
-			return
-		}
-		draw(w, t, "profile-cv-remove", v)
-	}
-}
-
-// profileCVRemove is POST /profile/cv/remove: it deletes the Workspace's copy.
-func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		v, ok := a.profileCVRemoving(q)
-		if !ok {
-			http.Error(w, gone, http.StatusNotFound)
-			return
-		}
-		was := q.URL.Query().Get(profileWas)
-		var removeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
-			removeErr = a.session.RemoveAttached(store.CVSlot(), was)
-			if removeErr != nil {
-				return "", nil
-			}
-			return "General CV · removed", a.profileSessionUndo("the general CV")
-		})
-		if removeErr != nil {
-			if errors.Is(removeErr, store.ErrAttachedChanged) || errors.Is(removeErr, os.ErrNotExist) {
-				removeErr = store.ErrAttachedChanged
-			}
-			v.Actions.Error = "Not removed: " + refusedFile(removeErr) + "."
-			draw(w, t, "profile-cv-remove", v)
-			return
-		}
-		a.answerProfileCV(w, t, feedback{Message: "General CV removed", Undo: undo})
-	}
-}
-
-// profileCVRemoving is the remove question, or false when there is nothing to remove.
-func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
-	held, err := a.workspace.Attached(store.CVSlot())
-	if err != nil || held == nil {
-		return removeView{}, false
-	}
-	text := held.Name + " will be detached from your Profile. Your original file stays on this device."
-	return removeView{Title: "Remove general CV?", Text: text,
-		Action:  a.profileHref(profileCVRemovePath, profileWas, q.URL.Query().Get(profileWas)),
-		Actions: dialogActions{Commit: "Remove file"}}, true
-}
-
-// profileSessionUndo takes back the Session's last change to the general CV.
-func (a *app) profileSessionUndo(who string) undoFunc {
-	var moved error
-	return func() (string, error) {
-		if moved != nil {
-			return "", moved
-		}
-		res, err := a.session.Undo()
-		if err != nil {
-			return "", errors.New(who + " · rolecall could not put the file back")
-		}
-		for _, u := range res.Items {
-			if u.Changed || u.Gone {
-				moved = lostUndo(who + " · Not undone · the file changed since.")
-				return "", moved
-			}
-		}
-		return "", nil
-	}
-}
-
-// openProfileCVDownload resolves one downloadable CV file from the request query:
-// kind=attached for the general CV attachment, or kind=pdf for a CV's built PDF.
-func (a *app) openProfileCVDownload(q *http.Request) (downloadSource, bool) {
-	query := q.URL.Query()
-	var (
-		src downloadSource
-		err = os.ErrNotExist
-	)
-	switch query.Get("kind") {
-	case kindAttached:
-		var held *store.Attached
-		if f, h, openErr := a.workspace.OpenAttached(store.CVSlot()); openErr == nil {
-			held = h
-			src, err = downloadSource{file: f, name: held.Name, at: held.At}, nil
-		} else {
-			err = openErr
-		}
-	case kindPDF:
-		if cv := profileCVNamed(a.workspaceCVs(), query.Get(profileCVParam)); cv != nil {
-			f, name, at, openErr := a.workspace.OpenCVPDF(*cv)
-			src, err = downloadSource{file: f, name: name, at: at}, openErr
-		}
-	}
-	if err != nil || src.file == nil {
-		return downloadSource{}, false
-	}
-	return src, true
-}
-
-// profileCVDownload is GET /profile/cv/download: it hands out one file as a file, never as
-// a page. kind=attached is the Owner's own copy; kind=pdf names a CV's built PDF.
-func (a *app) profileCVDownload(w http.ResponseWriter, q *http.Request) {
-	src, ok := a.openProfileCVDownload(q)
-	if !ok {
-		http.Error(w, gone, http.StatusNotFound)
-		return
-	}
-	serveAttachment(w, q, src)
-}
-
-// workspaceCVs is the Workspace's CVs, or none when they cannot be read.
-func (a *app) workspaceCVs() []store.CV {
-	cvs, err := a.workspace.CVs()
-	if err != nil {
-		return nil
-	}
-	return cvs
-}
-
-// profileCVRead is GET /profile/cv/read: the general CV's attached file as text, when it
-// is a kind the app can show.
-func (a *app) profileCVRead(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		held, err := a.workspace.Attached(store.CVSlot())
-		if err != nil || held == nil || !readable(held.Name) {
-			http.Error(w, gone, http.StatusNotFound)
-			return
-		}
-		text, _, err := a.workspace.ReadAttachedText(store.CVSlot())
-		if err != nil {
-			http.Error(w, gone, http.StatusNotFound)
-			return
-		}
-		v := readerView{Title: held.Name}
-		if strings.EqualFold(filepath.Ext(held.Name), ".txt") {
-			v.Plain = string(text)
-		} else {
-			v.Doc = document{HTML: prose(text)}
-		}
-		draw(w, t, "profile-read", v)
-	}
-}
-
 // profilePath is the master profile file the Profile screen names, and profileDir the
 // folder the other Profile files are in.
 const (
 	profilePath = "profile/master-profile.md"
 	profileDir  = "profile/"
 )
-
-type profileRecord struct {
-	Current profileVersion
-	Prior   []profileVersion
-}
-
-type profileVersion struct {
-	store.ProfileVersion
-	Markdown bool
-}
-
-type profilePreview struct {
-	HTML    template.HTML
-	Partial bool
-}
-
-// Preview renders a document's opening without parsing the rest of a long revision.
-// The source disclosure holds the complete revision.
-func (v profileVersion) Preview() profilePreview {
-	const maxBytes, maxLines = 1400, 18
-	source := string(frontMatterless([]byte(v.Text)))
-	lines := 0
-	for i, r := range source {
-		if i >= maxBytes || lines >= maxLines {
-			return profilePreview{HTML: prose([]byte(source[:i])), Partial: true}
-		}
-		if r == '\n' {
-			lines++
-		}
-	}
-	return profilePreview{HTML: prose([]byte(source))}
-}
-
-func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		field := q.PostFormValue
-		was, _ := strconv.ParseInt(field("was"), 10, 64)
-		restore, _ := strconv.ParseInt(field("restore"), 10, 64)
-		c := store.ProfileChange{Action: field("action"), Kind: field("kind"), Text: field("text"), Source: field("source"), Application: field("application"), Reason: field("reason"), Was: was, Restore: restore}
-		if err := a.workspace.ChangeProfileRecord(c); err != nil {
-			message := "Check the text, source and Application. Your changes were not saved."
-			if errors.Is(err, store.ErrProfileChanged) {
-				message = "This version is unavailable. Refresh and try again."
-			}
-			draw(w, t, "feedback", feedback{Message: message})
-			return
-		}
-		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated"})
-	}
-}

@@ -73,15 +73,15 @@ func Location(a store.Application) (Screen, View) {
 
 // StatusLocation maps an Application Status to its screen and view.
 func StatusLocation(status string) (Screen, View) {
-	switch status {
-	case store.StatusDismissed:
-		return Leads, ViewDismissed
-	case store.StatusDraft:
-		return Drafts, ViewDrafts
-	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer, store.StatusAccepted:
-		return Pipeline, View(status)
-	case store.StatusRejected, store.StatusWithdrawn:
+	switch {
+	case store.ClosedStatus(status):
 		return Pipeline, ViewClosed
+	case status == store.StatusDismissed:
+		return Leads, ViewDismissed
+	case status == store.StatusDraft:
+		return Drafts, ViewDrafts
+	case store.SentStatus(status):
+		return Pipeline, View(status)
 	default: // Lead, and anything unreadable
 		return Leads, ViewLeads
 	}

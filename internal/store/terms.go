@@ -17,6 +17,22 @@ const (
 // Statuses lists every Status in pipeline order.
 var Statuses = []string{StatusLead, StatusShortlisted, StatusDraft, StatusApplied, StatusInterviewing, StatusOffer, StatusAccepted, StatusRejected, StatusWithdrawn, StatusDismissed}
 
+// ClosedStatus reports whether the status carries a close reason.
+// A dismissed lead can be restored and has no close reason.
+func ClosedStatus(status string) bool {
+	return status == StatusRejected || status == StatusWithdrawn
+}
+
+// SentStatus reports whether reaching this status implies the application was sent.
+func SentStatus(status string) bool {
+	switch status {
+	case StatusApplied, StatusInterviewing, StatusOffer, StatusAccepted:
+		return true
+	default:
+		return ClosedStatus(status)
+	}
+}
+
 // Documents states (SCHEMA.md → Documents state); "" means nothing written yet.
 const (
 	DocsWritten = "Written"

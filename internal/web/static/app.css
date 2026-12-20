@@ -1948,7 +1948,7 @@ input:is([type="radio"], [type="checkbox"]) {
   display: contents;
 }
 
-/* The Add dialog (templates/add.html). */
+/* The Add dialog (templates/lists/add.html). */
 .add-fetch {
   display: flex;
   flex-wrap: wrap;

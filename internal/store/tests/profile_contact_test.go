@@ -65,3 +65,18 @@ func TestSetContactAddsTheSectionAfterTheTitle(t *testing.T) {
 		t.Fatalf("master-profile.md =\n%q\nwant\n%q", got, want)
 	}
 }
+
+func TestSetContactStartsMissingLegacyProfile(t *testing.T) {
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SetContact(map[string]string{"Name": "Alex"}); err != nil {
+		t.Fatal(err)
+	}
+	want := "# Master Profile\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Alex |\n"
+	if got := readMasterProfile(t, s); got != want {
+		t.Fatalf("master-profile.md = %q, want %q", got, want)
+	}
+}

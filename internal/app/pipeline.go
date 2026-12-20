@@ -14,13 +14,14 @@ func Stage(a store.Application) string {
 	if a.Unsent() && a.Documents == store.DocsReady {
 		return "Ready"
 	}
+	if store.ClosedStatus(a.Status) {
+		return "Closed"
+	}
 	switch a.Status {
 	case store.StatusDraft:
 		return "Preparing"
 	case store.StatusInterviewing:
 		return "Interview"
-	case store.StatusRejected, store.StatusWithdrawn:
-		return "Closed"
 	}
 	return a.Status
 }

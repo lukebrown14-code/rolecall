@@ -403,3 +403,25 @@ func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {
 		t.Fatal("init over an existing Workspace should refuse")
 	}
 }
+
+func TestProfileContactIgnoresHeadingsInsideExamples(t *testing.T) {
+	s := fixtureProfileStore(t)
+	example := "# Profile\n\n## Projects\n\n~~~\n## Contact\n| Name | Example |\n~~~\n\n"
+	text := example + "## Contact\n\n| Name | Alex |\n| Email | alex@example.test |\n"
+	writeMasterProfile(t, s, text)
+	p, err := s.Profile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Contact["Name"] != "Alex" || len(p.Sections) != 2 || !reflect.DeepEqual(p.Sections, store.ProfileSectionsOf(text)) {
+		t.Fatalf("reader and editor disagree about sections or contacts: %+v", p)
+	}
+	if err := s.SetContact(map[string]string{"Name": "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	got := readMasterProfile(t, s)
+	fields, missing := store.ContactFields(got)
+	if !strings.HasPrefix(got, example) || fields["Name"] != "Sam" || len(missing) != 0 {
+		t.Fatalf("edit changed the example or lost contact fields: %q", got)
+	}
+}

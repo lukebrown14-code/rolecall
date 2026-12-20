@@ -1,10 +1,6 @@
 package store
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -12,42 +8,6 @@ import (
 // The Desktop app's writes to notes.md. Each says which text it was made against, and is
 // refused when the file holds another by now, so it never writes over what someone else
 // wrote.
-
-const notesFile = "notes.md"
-
-// ErrNotesChanged reports a notes.md that is not the one the caller read.
-var ErrNotesChanged = errors.New("notes.md changed since it was read")
-
-// Notes is notes.md as the Owner wrote it, and the revision that names it. A missing file
-// is no notes and the revision "". It is read as it is, so AddNote can keep every byte.
-type Notes struct {
-	data []byte
-	has  bool
-}
-
-// Revision names this text of notes.md.
-func (n Notes) Revision() string {
-	if !n.has {
-		return ""
-	}
-	sum := sha256.Sum256(n.data)
-	return hex.EncodeToString(sum[:])
-}
-
-// ReadNotes reads notes.md of the Application in folder, never through a link.
-func (s *Store) ReadNotes(folder string) (Notes, error) {
-	if err := s.application(folder); err != nil {
-		return Notes{}, err
-	}
-	b, err := readRegular(filepath.Join(folder, notesFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return Notes{}, nil
-	}
-	if err != nil {
-		return Notes{}, err
-	}
-	return Notes{data: b, has: true}, nil
-}
 
 // AddNote adds a note, under a "## " heading, to the end of notes.md, so every byte already
 // there stays as it is and apart from it. was is

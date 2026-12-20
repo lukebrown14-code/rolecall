@@ -17,7 +17,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Application detail inside the record pane (templates/detail.html): the header's
+// The Application detail inside the record pane (templates/record/detail.html): the header's
 // facts, the reading tabs, the side rail's sent copies, files and people, and the dialogs
 // they open. The open tab is in the address, beside the chosen Application.
 
@@ -78,7 +78,7 @@ type document struct {
 	Empty string
 }
 
-// detailView is what templates/detail.html draws beside recordView.
+// detailView is what templates/record/detail.html draws beside recordView.
 type detailView struct {
 	Facts  string // the header's line of terms and pay
 	Ad     string // opens the ad's facts
@@ -126,6 +126,9 @@ type railPrimary struct {
 
 // primaryOf is the action for r's Status. Files and follow-ups supply their own actions.
 func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpDue bool) *railPrimary {
+	if store.ClosedStatus(r.Status) {
+		return &railPrimary{ID: "record-change-status", Label: "Change status", Dialog: a.dialogHref("/move", id)}
+	}
 	switch r.Status {
 	case store.StatusLead:
 		if d.Tabs.Current == tabJD || d.Tabs.Current == tabFit {
@@ -155,8 +158,6 @@ func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpD
 					Tab: tab + "#application-event-" + strconv.FormatInt(events[i].ID, 10)}
 			}
 		}
-	case store.StatusRejected, store.StatusWithdrawn:
-		return &railPrimary{ID: "record-change-status", Label: "Change status", Dialog: a.dialogHref("/move", id)}
 	case store.StatusDismissed:
 		return &railPrimary{ID: "record-restore", Label: "Restore lead", Dialog: a.dialogHref("/move", id)}
 	}
@@ -465,7 +466,7 @@ func historyOf(r store.Application, env core.Env) []timelineEvent {
 			at = "About " + at
 		}
 		reason := ""
-		if i == len(log)-1 && core.CarriesCloseReason(e.Status) && r.CloseReason != "" {
+		if i == len(log)-1 && store.ClosedStatus(e.Status) && r.CloseReason != "" {
 			reason = closeReason(r)
 		}
 		events = append(events, timelineEvent{At: e.At, Date: at, Label: e.Status, Detail: reason})

@@ -105,7 +105,7 @@ func (a Application) Unsent() bool {
 // to Applied by mistake and undone counts too, since the log keeps both entries.
 func (a Application) EverSent() bool {
 	return slices.ContainsFunc(a.StatusLog, func(e StatusEntry) bool {
-		return e.Status != StatusLead && e.Status != StatusShortlisted && e.Status != StatusDraft && e.Status != StatusDismissed
+		return SentStatus(e.Status)
 	})
 }
 

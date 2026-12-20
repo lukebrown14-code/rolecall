@@ -170,7 +170,7 @@ func timingOf(a store.Application, env core.Env) timing {
 	default:
 		main(a.Status, changed)
 		t.Summary = "No next step booked."
-		if core.CarriesCloseReason(a.Status) {
+		if store.ClosedStatus(a.Status) {
 			t.Summary = "Closed · " + closeReason(a)
 		}
 		if on, ok := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays); ok {
@@ -190,7 +190,7 @@ func timingOf(a store.Application, env core.Env) timing {
 	}
 	// The Applied date shows only while the Application is Applied or later: one moved back
 	// to Draft (or dismissed) was not sent (D2).
-	if sentStatus(a.Status) {
+	if store.SentStatus(a.Status) {
 		if t.Heading == followUpDue && applied != "" {
 			t.Applied = day(applied, env.Now)
 		} else {

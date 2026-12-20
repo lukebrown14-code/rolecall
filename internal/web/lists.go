@@ -3,13 +3,10 @@ package web
 import (
 	"html/template"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"unicode/utf8"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -159,173 +156,19 @@ func (s *listSpec) view(value string) viewChoice {
 	return s.views[0]
 }
 
-// listState is what a list screen's address holds.
-type listState struct {
-	layout                  string // Pipeline presentation
-	columns                 []pipelineField
-	compare                 bool // Pipeline comparison is open with a selected record
-	fields                  core.PipelineFields
-	view, track, sort, text string
-	app                     string // an Application id
-	packet                  bool   // selected from Ready packets, even if also listed by deadline
-	tab                     string // the record's reading tab, "" for the first
-	auto                    bool   // app was not picked by the Owner
-	from                    string // Search all: the screen to go back to
-}
-
-// readState reads an address, keeping only what the screen offers.
-func (s *listSpec) readState(q url.Values) listState {
-	v := s.view(q.Get(paramView))
-	st := listState{view: v.value, text: q.Get(paramText), app: q.Get(paramApp), auto: q.Get(paramList) == "1"}
-	for len(st.text) > maxSearch || !utf8.ValidString(st.text) {
-		_, size := utf8.DecodeLastRuneInString(st.text)
-		st.text = strings.ToValidUTF8(st.text[:len(st.text)-size], "")
-	}
-	if t := q.Get(paramTrack); strings.HasPrefix(t, trackPrefix) {
-		st.track = t
-	}
-	if s == pipelineList {
-		st.layout = pipelineLayout(q.Get(paramLayout))
-		st.columns = pipelineFields(q[paramColumn])
-		st.compare = q.Get(paramCompare) == "1"
-		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
-	}
-	st.packet = s == todayList && v.value == "" && q.Get(paramPacket) == "1"
-	st.tab = readTab(q.Get(paramTab))
-	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
-		st.sort = s.sorts(v)[i].value
-	}
-	if s == searchList {
-		if from := q.Get(paramFrom); from != "" && from != todayList.key && screenKeyed(from) != nil {
-			st.from = from
-		}
-	}
-	return st
-}
-
-// query is the state as an address's query, leaving out what is as it starts.
-func (st listState) query() string {
-	q := url.Values{}
-	set := func(k, v string) {
-		if v != "" {
-			q.Set(k, v)
-		}
-	}
-	set("fit", st.fields.Fit)
-	set("interest", st.fields.Interest)
-	set("salary", st.fields.Salary)
-	set("arrangement", st.fields.Arrangement)
-	set("deadline", st.fields.Deadline)
-	set(paramSource, st.fields.Source)
-	set(paramLayout, st.layout)
-	for _, field := range st.columns {
-		q.Add(paramColumn, field.Key)
-	}
-	if st.compare {
-		set(paramCompare, "1")
-	}
-	set(paramView, st.view)
-	set(paramTrack, st.track)
-	set(paramSort, st.sort)
-	set(paramText, st.text)
-	set(paramApp, st.app)
-	if st.packet {
-		set(paramPacket, "1")
-	}
-	set(paramTab, st.tab)
-	set(paramFrom, st.from)
-	if st.auto && st.app != "" {
-		q.Set(paramList, "1")
-	}
-	return q.Encode()
-}
-
-// address is the screen's full address for a state.
-func (a *app) address(s screen, st listState) string {
-	if q := st.query(); q != "" {
-		return a.path(s.Path) + "?" + q
-	}
-	return a.path(s.Path)
-}
-
-// home is where an Application is listed now: its screen and view in words, and the address
-// that opens it there, chosen and with no filter that could hide it.
-func (a *app) home(r store.Application) link {
-	where, view := core.Location(r)
-	for _, spec := range listSpecs {
-		if spec.list != where || spec.list == "" {
-			continue
-		}
-		for _, v := range spec.views {
-			if v.view != view {
-				continue
-			}
-			label := spec.screen.Name
-			if v.label != label {
-				label += " › " + v.label
-			}
-			return link{Label: label, Href: a.address(spec.screen, listState{view: v.value, app: a.id(r.Folder)})}
-		}
-	}
-	return link{Label: searchScreen.Name, Href: a.address(searchScreen, listState{app: a.id(r.Folder)})}
-}
-
-// screenKeyed is the screen Search all can go back to by that name, or nil.
-func screenKeyed(key string) *screen {
-	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen} {
-		if strings.TrimPrefix(s.Path, "/") == key {
-			return &s
-		}
-	}
-	return nil
-}
-
-// listMemory keeps each list's last filters and chosen Application for this run, so that
-// moving between screens does not lose them. Today and Search all start fresh.
-type listMemory struct {
-	mu      sync.Mutex
-	queries map[string]string // by screen path
-}
-
-func (m *listMemory) set(path, query string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.queries == nil {
-		m.queries = map[string]string{}
-	}
-	m.queries[path] = query
-}
-
-func (m *listMemory) get(path string) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.queries[path]
-}
-
-// href is where the masthead, or a way back, sends the Owner for a screen: a list comes
-// back as it was left.
-func (a *app) href(s screen) string {
-	if q := a.lists.get(s.Path); q != "" {
-		return a.path(s.Path) + "?" + q
-	}
-	return a.path(s.Path)
-}
-
 // listTemplates is everything a list screen draws. The Add dialog redraws the list too, so
 // both use the one set.
 func (a *app) listTemplates() *template.Template {
 	// Parse the frames before the components that fill their blocks.
-	return a.parse("templates/split.html", "templates/list.html", "templates/lists/*.html",
-		"templates/today-dashboard.html", "templates/record.html", "templates/detail.html",
-		"templates/record/*.html", "templates/empty.html", "templates/add.html",
-		"templates/move-dialog.html", "templates/edit.html", "templates/external.html",
-		"templates/bulk.html", "templates/application-events.html")
+	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
+		"templates/empty.html", "templates/lists/*.html", "templates/record/*.html")
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
 	t := a.listTemplates()
+	a.addRoutes(r, t)
 	a.detailRoutes(r, t)
 	r.post(applicationEventsPath, a.saveApplicationEvent(t))
 	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))
@@ -349,111 +192,6 @@ func (a *app) dueToday() int {
 	}
 	env, _ := a.env()
 	return len(core.TodayFor(apps, env).Due)
-}
-
-// entry is one row to draw: an Application and, on Today, why it is there.
-type entry struct {
-	app   store.Application
-	today *core.TodayItem
-}
-
-// listing is what a list screen finds for a state.
-type listing struct {
-	rows, expired, ready, closed []entry
-	counts                       []int // per view of the screen; Search all has none
-	sent, sentClosed             int   // Submitted totals across statuses
-}
-
-// find lists the state's rows and counts every view under the same filters. A count leaves
-// out the rows that cannot be read. Search all's View select names its groups only, as the
-// design has it: with a count, the longest is cut off.
-func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v viewChoice) listing {
-	var out listing
-	switch s {
-	case todayList:
-		var matched []store.Application
-		for _, a := range apps {
-			if q.Matches(a) {
-				matched = append(matched, a)
-				if a.Malformed == nil && core.Stage(a) == string(core.ViewReady) {
-					out.ready = append(out.ready, entry{app: a})
-				}
-			}
-		}
-		today := core.TodayFor(matched, q.Env)
-		entries := func(items []core.TodayItem, kind core.TodayKind) []entry {
-			var out []entry
-			for _, item := range items {
-				if kind == 0 || item.Kind == kind {
-					out = append(out, entry{app: item.App, today: &item})
-				}
-			}
-			core.Reorder(out, func(e entry) store.Application { return e.app }, q.Sort, q.Env)
-			return out
-		}
-		counts := map[core.TodayKind]int{0: len(today.Due)}
-		for i := range today.Due {
-			counts[today.Due[i].Kind]++
-		}
-		for _, c := range s.views {
-			if c.view == core.ViewReady {
-				out.counts = append(out.counts, len(out.ready))
-			} else {
-				out.counts = append(out.counts, counts[c.kind])
-			}
-		}
-		core.Reorder(out.ready, func(e entry) store.Application { return e.app }, q.Sort, q.Env)
-		if v.view == core.ViewReady {
-			out.rows = out.ready
-			break
-		}
-		out.rows = entries(today.Due, v.kind)
-		if v.value == "" {
-			slices.SortStableFunc(out.rows, func(a, b entry) int {
-				return todayGroupOf(*a.today, q.Env.Now) - todayGroupOf(*b.today, q.Env.Now)
-			})
-			out.expired = entries(today.Expired, 0)
-		}
-	case submittedList:
-		q.Screen, q.View, q.People = core.Pipeline, core.ViewAll, true
-		counts := make(map[string]int, len(s.views))
-		for _, a := range x.Rows(q) {
-			if a.Malformed != nil || !sentStatus(a.Status) {
-				continue
-			}
-			closed := core.CarriesCloseReason(a.Status)
-			counts[a.Status]++
-			out.sent++
-			if closed {
-				out.sentClosed++
-			}
-			switch {
-			case v.value == "" && closed:
-				out.closed = append(out.closed, entry{app: a})
-			case v.value == "" || v.label == a.Status:
-				out.rows = append(out.rows, entry{app: a})
-			}
-		}
-		out.counts = append(out.counts, out.sent)
-		for _, c := range s.views[1:] {
-			out.counts = append(out.counts, counts[c.label])
-		}
-	case searchList:
-		for _, a := range x.SearchAll(q, v.group) {
-			out.rows = append(out.rows, entry{app: a})
-		}
-	default:
-		q.Screen = s.list
-		for _, c := range s.views {
-			q.View = c.view
-			out.counts = append(out.counts, x.ReadableCount(q))
-		}
-		q.View = v.view
-		for _, a := range x.Rows(q) {
-			out.rows = append(out.rows, entry{app: a})
-		}
-	}
-	return out
 }
 
 // headView is the queue's head: the title, if the screen has one, the filter and selects.
@@ -541,46 +279,14 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	x := core.NewIndex(apps)
 	found := spec.find(x, apps, q, v)
 
-	// The chosen Application: the address's, while the list holds it, else the first.
 	wanted := a.folderOf(state.app)
-	at := func(rows []entry, folder string) *store.Application {
-		for i := range rows {
-			if rows[i].app.Folder == folder {
-				return &rows[i].app
-			}
-		}
-		return nil
-	}
-	var chosen *store.Application
-	inExpired, inClosed := false, false
-	if state.packet {
-		chosen = at(found.ready, wanted)
-		state.packet = chosen != nil
-	}
-	if wanted != "" && chosen == nil {
-		if chosen = at(found.rows, wanted); chosen == nil {
-			chosen = at(found.expired, wanted)
-			inExpired = chosen != nil
-		}
-		if chosen == nil {
-			chosen = at(found.closed, wanted)
-			inClosed = chosen != nil
-		}
-	}
+	chosen, source := found.selectRecord(wanted, state.packet, state.layout == layoutBoard)
+	state.packet = source == selectedPacket
 	var notice *paneNotice
-	if chosen == nil {
-		if wanted != "" && refreshed {
-			if i := slices.IndexFunc(apps, func(x store.Application) bool { return x.Folder == wanted }); i >= 0 {
-				where := a.home(apps[i])
-				notice = &paneNotice{Text: name(a.id(wanted), apps[i]) + " is no longer in this list · now in", Where: &where}
-			}
-		}
+	if source == selectedDefault {
 		state.auto = true
-		if len(found.rows) > 0 {
-			chosen = &found.rows[0].app
-			if state.layout == layoutBoard {
-				chosen = firstBoardCard(found.rows)
-			}
+		if refreshed && wanted != "" {
+			notice = a.movedNotice(apps, wanted)
 		}
 	}
 	state.app = ""
@@ -626,14 +332,14 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if spec == todayList && v.value == "" {
 		data.TodayGroups = todayQueueGroups(found.rows, data.Rows, env.Now)
 	}
-	data.Closed, data.ClosedOpen = rows(found.closed), inClosed
+	data.Closed, data.ClosedOpen = rows(found.closed), source == selectedClosed
 	if state.layout == layoutBoard {
 		data.Board = a.pipelineBoard(data.Rows)
 	}
 	if spec == pipelineList {
 		data.Table = &pipelineTable{Rows: data.Rows, Fields: state.columns}
 	}
-	data.ExpiredOpen = inExpired || state.text != ""
+	data.ExpiredOpen = source == selectedExpired || state.text != ""
 	data.Foot = a.foot(spec, state, v, found)
 	if len(found.rows)+len(found.closed) == 0 {
 		data.Empty = a.emptyList(spec, state, v, x, all, q, found)

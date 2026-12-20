@@ -171,11 +171,6 @@ type reach struct {
 	implied bool
 }
 
-// sentStatuses are the Statuses only a sent Application has, so each implies Applied.
-var sentStatuses = map[string]bool{
-	store.StatusInterviewing: true, store.StatusOffer: true, store.StatusAccepted: true, store.StatusRejected: true, store.StatusWithdrawn: true,
-}
-
 // Reached is the Statuses an Application reached, in log order, read from its
 // EffectiveLog (an empty one is Lead). A later Status implies the ones it cannot happen
 // without, so the counts agree with the screens: Interviewing, Offer, Rejected and
@@ -203,7 +198,7 @@ func reachedOf(a store.Application) []reach {
 		seen[r.status] = true
 	}
 	for _, e := range log {
-		if sentStatuses[e.Status] && !seen[store.StatusApplied] {
+		if e.Status != store.StatusApplied && !seen[store.StatusApplied] && store.SentStatus(e.Status) {
 			add(reach{status: store.StatusApplied, at: e.At, implied: true})
 		}
 		if (e.Status == store.StatusOffer || e.Status == store.StatusAccepted) && !seen[store.StatusInterviewing] {
@@ -508,7 +503,7 @@ func dropOff(apps []store.Application) ([]DropOff, int) {
 	counts := map[string]int{}
 	unrecorded := 0
 	for _, a := range apps {
-		if a.Status != store.StatusRejected && a.Status != store.StatusWithdrawn {
+		if !store.ClosedStatus(a.Status) {
 			continue
 		}
 		if a.CloseReason == "" {

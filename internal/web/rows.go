@@ -59,7 +59,7 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 	screen, view := core.Location(r)
 	switch spec {
 	case submittedList:
-		if core.CarriesCloseReason(r.Status) {
+		if store.ClosedStatus(r.Status) {
 			row.Note = core.CloseReasonLabel(r.CloseReason)
 			row.Detail = day(core.EntryAt(schedule.LastChange(r)), env.Now)
 		} else {
@@ -289,13 +289,14 @@ const nextStepName = "Next step"
 
 // stepName is what a booked next step is, by the Status it is booked at.
 func stepName(status string) string {
+	if store.ClosedStatus(status) {
+		return "Appointment"
+	}
 	switch status {
 	case store.StatusInterviewing:
 		return labelInterview
 	case store.StatusOffer:
 		return "Decision"
-	case store.StatusRejected, store.StatusWithdrawn:
-		return "Appointment"
 	}
 	return nextStepName
 }
@@ -353,15 +354,4 @@ func unreadableReason(err error) string {
 		return parse.Reason.Error()
 	}
 	return ""
-}
-
-// sentStatus reports a Status past Draft: the Application was sent, so its Applied date is
-// a fact of the record. Lead, Draft and Dismissed are unsent.
-func sentStatus(status string) bool {
-	switch status {
-	case store.StatusApplied, store.StatusInterviewing, store.StatusOffer, store.StatusAccepted,
-		store.StatusRejected, store.StatusWithdrawn:
-		return true
-	}
-	return false
 }
