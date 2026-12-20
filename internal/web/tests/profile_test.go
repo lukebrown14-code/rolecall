@@ -675,3 +675,14 @@ func TestProfileCountsNameTheirUnit(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileContactFormReadsOnlyTheMasterProfile(t *testing.T) {
+	root := profileWorkspace(t, contactMaster, nil)
+	// An unavailable CV directory must not prevent editing the Contact table.
+	writeFile(t, filepath.Join(root, "cv"), "not a directory")
+	s := startLists(t, root)
+	form := s.get("/profile/contact", "")
+	if !strings.Contains(form, "Sam Rivers") || hiddenValue(t, form, "was") == "" {
+		t.Fatal("contact details and their revision should come from the master profile")
+	}
+}
