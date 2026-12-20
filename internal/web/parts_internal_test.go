@@ -72,7 +72,7 @@ func showcase(t *testing.T) map[string]string {
 		pages[name] = w.Body.String()
 	}
 
-	two := meter{Done: 1, Total: 2, Label: "1 of 2 documents ready"}
+	two := meter{Done: 1, Total: 2, Label: "1 of 2 files available"}
 	four := meter{Done: 3, Total: 4, Label: "3 of 4 steps done"}
 	page("queue.html", parse("templates/split.html"), todayScreen, showcaseQueue{
 		splitFrame: splitFrame{Record: "Platform/fern-fig"},
@@ -83,7 +83,7 @@ func showcase(t *testing.T) map[string]string {
 			{ID: "sort", Name: "sort", Label: "Sort", Bare: true, Options: []choice{{"soonest", "Soonest"}, {"company", "Company"}}, Selected: "soonest"},
 		},
 		Rows: []queueRow{
-			{App: "Platform/fern-fig", Href: a.path("/today?app=Platform%2Ffern-fig"), Company: "Fern & Fig", Title: "Infrastructure Engineer", Tag: "Applied", Task: "Follow up", Current: true},
+			{App: "Platform/fern-fig", Href: a.path("/today?app=Platform%2Ffern-fig"), Company: "Fern & Fig", Title: "Infrastructure Engineer", Tag: "Applied", Task: "Follow-up · 26 Nov", Current: true},
 			{App: "SWE/orbit-loom", Href: a.path("/today?app=SWE%2Forbit-loom"), Company: "Orbit Loom", Title: "Staff Software Engineer, Data Infrastructure and Developer Experience", Meter: &two, Note: "Melbourne · Hybrid", Detail: "16 Dec"},
 			{App: "SWE/paper-kite", Href: a.path("/today?app=SWE%2Fpaper-kite"), Company: "Paper Kite", Title: "API Engineer", Tag: "Good fit", Task: "Closes 19 Dec", Detail: "19 Dec"},
 		},
@@ -138,7 +138,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<input type="search" id="q" name="q" value="" placeholder="Company or title" aria-label="Filter Today by company or title"`,
 			`<select id="view" name="view" aria-label="View">`, `<option value="today" selected>Today</option>`,
 			`id="row-Platform/fern-fig" href="/today?app=Platform%2Ffern-fig" aria-current="true"`,
-			`<span class="queue-task">Follow up</span>`, `<span class="meter" role="img" aria-label="1 of 2 documents ready"><i class="filled"></i><i></i><b>1/2</b></span>`,
+			`<span class="queue-task">Follow-up · 26 Nov</span>`, `<span class="meter" role="img" aria-label="1 of 2 files available"><i class="filled"></i><i></i><b>1/2</b></span>`,
 			`<button type="button" id="tab-overview" aria-pressed="true" hx-get="/today?tab=overview" hx-target="#reading"`,
 			`id="tab-jd" aria-pressed="false"`, `>Notes<sup>2</sup></button>`,
 			`hx-select-oob="#row-list,#pane-name,#queue-foot"`, `data-rolecall-app="Platform/fern-fig"`, `data-rolecall-apps`,
@@ -156,7 +156,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<select id="fit" name="fit" aria-invalid="true" aria-describedby="fit-error" autofocus>`,
 			`<div class="report-row">`, `<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
 			`<button type="button" class="button-primary" hx-get="/leads/add" hx-target="#dialog-body"`,
-			`<details class="setup-summary" open>`, `<summary>Set up Rolecall</summary>`, `<code>claude mcp add rolecall -- rolecall mcp</code>`,
+			`<details class="setup-summary">`, `<summary>Set up Rolecall for document tools and AI</summary>`, `<code>claude mcp add rolecall -- rolecall mcp</code>`,
 			`<button type="button" class="button-outline" hx-post="/rescan" hx-swap="none">Rescan</button>`,
 			`Undo last change<small>Fern &amp; Fig · Follow-up recorded</small>`,
 		},

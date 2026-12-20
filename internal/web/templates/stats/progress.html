@@ -1,0 +1,25 @@
+{{define "stats-funnel"}}
+<section class="stats-block">
+<div class="stats-head"><h2>Ever reached</h2></div>
+<p class="stats-caption">Ever reached each Status. “Now” is how many are at it today, so a rung is never below it.{{if .FunnelSkips}} Any Status can be a start, so a bar can outgrow the one above.{{end}}</p>
+<div class="funnel">
+{{- range .Funnel}}
+<div class="rung">
+<b>{{.Status}}</b>
+<span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
+<strong class="rung-count">{{.Ever}}</strong>
+<span class="rung-now">{{.Now}} now</span>
+{{- with .Note}}<small class="rung-note">{{.}}</small>{{end}}
+</div>
+{{- end}}
+</div>
+</section>
+{{end}}
+
+{{define "stats-response"}}
+<section class="stats-block">
+<div class="stats-head"><h2>Response rate</h2><strong class="rate">{{if .Report.Response.OK}}{{.Report.Response.Rate}}%{{else}}—{{end}}</strong></div>
+<p>{{if .Report.Response.OK}}{{.Report.Response.Reached}} of {{.Report.Response.Applied}} eligible Applications reached Interviewing or Offer.{{else}}No eligible Applications yet.{{end}}</p>
+<p class="stats-note">{{.Report.Response.TooNew}} too recent · {{.FollowUpDays}} day window · {{.Report.Counted}} Applications counted</p>
+</section>
+{{end}}

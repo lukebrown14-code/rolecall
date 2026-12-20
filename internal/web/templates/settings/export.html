@@ -1,0 +1,5 @@
+{{define "settings-export"}}
+<p>Download Application data as JSON and CSV, Profile and evidence as Markdown, and copies of your Documents.</p>
+<p>The ZIP contains private data, including contact details, application notes, previous event revisions, reusable answers, evidence and its sources, and sent Documents. Keep it somewhere private.</p>
+<p>{{if hasHost}}<button type="button" class="button-outline" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download ZIP</button>{{else}}<a class="button-outline" href="{{.}}" download>Download ZIP</a>{{end}}</p>
+{{end}}

@@ -2,6 +2,8 @@
 
 **Approved by the owner · 14 December 2026.** This is the desktop design specification. The [approved prototype](design/approved/index.html), [interactive components](design/components/index.html), [decisions](design/DECISIONS.md) and [handoff](design/HANDOFF.md) form the approved design package. Historical specifications under design/explorations are exploration records. The Workspace contract ([SCHEMA.md](docs/reference/SCHEMA.md)) remains in force.
 
+**Work list update · 20 December 2026.** The desktop uses the original queue styling alongside B’s task strip. The dimensions and behaviour below supersede the original work list screenshots. See the [implementation report](design/implementation/REPORT.md).
+
 ## Identity
 
 One job seeker moves between checking a deadline, reading evidence and recording an outcome. Start with the next piece of work. Keep the company prominent, the queue visible and the relevant action near the record. Use the editorial serif for names and sustained reading. Give repeated actions short sans-serif labels. The yellow notch answers “which one?”, cobalt answers “what can I do?” and rules separate unlike tasks. Avoid decorative panels, invented scores, a calendar banner, shortcut hints and agent controls. No outgoing submission action.
@@ -34,14 +36,14 @@ Use installed Liberation Serif → Georgia → serif, Liberation Sans → Arial 
 | Element | Family and weight | Size / line height | Tracking |
 |---|---|---|---|
 | Wordmark | Serif 700 | 2.1rem / normal | −.065em |
-| Company | Serif 400 | 3.25rem / .98, 2.87rem compact, 2.5rem enlarged through 90rem | −.047em |
-| Role | Sans 500 | 1.3rem / 1.18 | −.035em |
+| Company | Serif 400 | 2.87rem / .98 in records | −.047em |
+| Role | Sans 500 | 1.3rem / 1.2 | −.035em |
 | Section | Serif 400, italic for related content | 1.62rem / 1.16 | −.035em |
-| Reading | Serif 400 | 1.14rem / 1.47 Markdown, 1.2rem / 1.4 summary, compact 1.14rem / 1.37 | normal |
+| Reading | Serif 400 | 1.18rem / 1.37 in records | normal |
 | Controls and lists | Sans 400, 600 actions, 700 emphasis | .94rem / 1.35, main tabs 1rem, row names 1.1rem | names −.02em |
 | Metadata | Sans 400, Mono for numbers | .855rem small, .8rem tabular, .76rem bold status | status .07em |
 
-Keep Markdown within 66ch, summaries within 61ch. Paragraphs end with .68em space, lists use 1.32em inset. Preserve heading levels, lists, emphasis, quotes, code and tables. Scroll wide tables and code locally. Show entire names in detail. Ellipsise one-line queue titles with the full title available on selection. Wrap unbroken text, including filenames. Avoid forced truncation of actions and dates.
+Keep record prose within 61ch and other Markdown within 66ch. Paragraphs end with .68em space, lists use 1.32em inset. Preserve heading levels, lists, emphasis, quotes, code and tables. Scroll wide tables and code locally. Show entire names in detail. Keep role titles on one line in the queue, with the full title in the record. Let due tasks wrap. Wrap unbroken text, including filenames. Avoid forced truncation of actions and dates.
 
 Use .25, .5, .75, 1, 1.5 and 2rem for recurring spaces. Use 1px internal rules, 2px section boundaries, square corners, no shadow. Only the status dot is round. SVGs use 1.28em boxes, 24-unit view boxes and 1.6-unit strokes. Slant meter segments −14°. Reserve absolute positioning for the notch, underline and temporary UI.
 
@@ -50,10 +52,10 @@ Use .25, .5, .75, 1, 1.5 and 2rem for recurring spaces. Use 1px internal rules, 
 | Region | Rule |
 |---|---|
 | Shell | Full window, fixed-height header above flexible main. Header 4rem, horizontal padding 2vw. Wordmark → four work destinations → Search all → More. No header date. |
-| Queue | Width max(23rem, 30vw). Fixed filter area and totals around a separately scrolling row list. Only Today has a global count. Use Filter for local scope and Search for global scope. |
-| Record | Independently scrolling spread up to 86rem including padding. Padding and column gap clamp(20px, 2.45vw, 48px). Company and actions span the grid. Reading column takes remaining width. Context column clamps 20vw between 15.8rem and 21rem. |
+| Queue | Width max(23rem, 30vw). Keep separate widths for the Pipeline table and board. Fixed filter area and totals around a separately scrolling row list. Only Today has a global count. Use Filter for local scope and Search for global scope. |
+| Record | Independently scrolling spread up to 86rem including padding. Padding and gap clamp(1rem, 2.1vw, 2rem). Status and actions share a line above the full-width company. Files use 31% with a 15rem minimum. |
 | Compact through 84rem | Header 3.65rem, queue max(23rem, 31vw), gutter 2.1vw. Row vertical padding .68rem instead of .9rem. |
-| Stacked | Through 75rem, or 90rem with larger text, put timing below the role before reading tabs. Documents and people follow reading. Through 57rem, switch between full-height queue and record. The header can scroll. No draggable divider in this reference. |
+| Stacked | Through 75rem, or 90rem with larger text, place the action below the instruction. Documents and people follow reading. Through 33rem stack the task vertically. Through 57rem, switch between full-height queue and record. The header can scroll. No draggable divider in this reference. |
 | Special views | Stats, Profile and Settings use the full content region with an 83rem limit. Focus hides the queue and keeps the current record, field value and selection. |
 
 ## Component contracts
@@ -63,24 +65,25 @@ Use the [showcase](design/components/index.html) to exercise controls and the re
 | Family | Anatomy and placement | Behaviour and accessible state |
 |---|---|---|
 | Navigation | Four equal-height work buttons, separate Search all and More. More opens a 17rem paper panel under the right edge. | Active state uses text and underline. More contains Stats, Profile, Settings and the last undoable action when present. Enter or Space opens. Arrows, Home and End traverse. Escape dismisses and restores focus. |
-| Search and filters | Persistent scope label, native search input, Add, then View, Track and Sort selects. | Filter current list by company or title. Global search includes person. Focus field on entry. Clear filters restores results. Back restores origin subject to Today reset. |
-| Queue row | Full-width button, company, status or meter, title, task or metadata. Notch 8px deep at left. | Hover tints, current uses selection and aria-current. Keyboard activation focuses the relevant action. Blank results explain how to recover. |
+| Search and filters | Persistent scope label, native search input, Add, then View, Track and Sort selects. | Filter current list by company or title. Global search includes person. Focus field on entry. Show Clear filters only for active filters or a changed sort. Restore defaults, the first eligible record and input focus. Back restores origin subject to Today reset. |
+| Queue row | Full-width link, company, status or meter, title, task or metadata. Notch 8px deep at left. | Hover tints, current uses selection and aria-current. Keyboard activation focuses the relevant action. Blank results explain how to recover. |
 | Buttons and links | 2.55em primary, solid and outline actions with .5em × .95em padding. Quiet controls 2.2em. Underline text links with 4px offset. | Main task uses action fill. Add uses ink. Secondary actions use an outline. Hover filled controls to yellow. Press moves 1px unless reduced motion. Disabled controls use native disabled and .52 opacity. Minimum standalone button target 24px. |
 | Reading tabs | Overview, JD, Fit, Gaps, Notes, Activity. 2.85rem controls between rules. | Use native toggle buttons with pressed state and labelled group. Maintain open disclosures and inline fields when switching. JD means job description. |
-| Timing and person | Heading, labelled edit control, value and relevant action. Deadline opens a same-day agenda. | Focus first input, preserve unfinished edits by application, Save or Cancel returns to trigger where available. Explain date parsing before save. Date errors reference the input and restore focus. |
+| Task strip | Above tabs, 2px rule above and 1px below. Use .7rem vertical padding, 1.2rem column gaps and 1rem below. Show the 1.65rem date, labelled edit control, instruction and action. Deadline opens the same-day agenda. | Focus first input, preserve unfinished edits by application, Save or Cancel returns to trigger where available. Explain date parsing before save. Date errors reference the input and restore focus. |
 | Attachments | Label, filename, Attach or Replace, Read where supported, Download, Remove. Meter uses 10 × 13px segments, 9px in rows, 2px gaps plus fraction. | Picker and drop are equivalent. Reject empty and unsupported files. An explicit Resume only choice removes the cover requirement. Read-only submitted records carry a date. Collapse identical working copies. |
-| Dialog | Native modal, title, Close, body, error region and trailing Cancel and commit. Width 38rem, reader 46rem, capped at 95vw × 92dvh. | Keep keyboard focus inside. Escape cancels. Never preselect appointment handling. Highlight selected status with radio and fill. Scroll the dialog if content grows. |
-| Feedback | Inverse message 1rem above bottom centre. Action confirmation includes Undo. | Announce via status. After 4.5s retain named Undo under More. Return to the same view after Undo. If a record no longer matches, select an available result. |
+| Dialog | Native modal, title, Close, body, error region and trailing Cancel and commit. Width 38rem, reader 46rem, capped at 95vw × 92dvh. | Keep keyboard focus inside. Escape cancels. Never preselect appointment handling. Highlight selected status with radio and fill. Scroll long Add and Edit fields between a visible heading and footer. During discard confirmation, make only Keep editing and Discard available. |
+| Feedback | Inverse message 1rem above bottom centre. Action confirmation includes Undo. | Announce via status. After 4.5s retain named Undo under More. Keep Open on Leads available until followed, dismissed or replaced. Return to the same view after Undo. If a record no longer matches, select an available result. |
 | Reports | Label and count flank a 1.4rem segmented strip. Equal segments share a denominator. | Counts are the accessible values. Distinguish ever reached from current status. Give response period, numerator, eligible denominator and exclusion window. Omit animation for counts. |
 
 ### Interaction and content
 
-- Today selects the first due item on each entry. Order follow-ups first, then dated work through day six. Keep expired unsent deadlines in a collapsed group below active results. Store other list context during navigation.
-- Recording a follow-up logs an action already taken. Advance once, name the employer and indicate completion of the group. A reminder is not an application status.
+- Today selects the first due item on each entry. Order follow-ups first, then dated work through day six. Keep expired unsent deadlines in a collapsed group below active results. Show scheduled events and ready packets directly. More from Today holds quieter sections and Pipeline counts. Store other list context during navigation.
+- Pipeline starts a new Board view on the first visible card. Preserve explicit record links. Full board and Full table give the queue the window. Show scroll arrows only while content overflows. Keep the employer pinned in the table.
+- Recording a follow-up logs an action already taken. Enter on a due row focuses Record follow-up. Block repeat activation while saving and keep errors at the action. Advance once, name the employer, focus Undo and indicate completion of the group. Undo returns to the restored due item when it matches the Today view. A reminder is not an application status.
 - Move requires an explicit Keep, Reschedule or Clear choice for any booked appointment. Preserve old and new values in Activity. Keep close reason independent even when the booking survives closure.
 - “I’ve applied” and Move to Applied share a confirmation. The owner identifies files actually sent outside Rolecall. Mark missing files and preserve a separate historical copy. Neither action sends anything.
 - Prefer ordinary Tab, Shift+Tab, Enter, Space and Escape. Avoid custom global shortcuts. Use descriptive names for icon buttons and preserve visible focus after rerendering. The desktop baseline uses pointer and keyboard. Dragging must always have a button alternative.
-- Meter hover scales filled segments to 1.22 over 140ms. More rotates its chevron over 140ms. Reduced motion removes interpolation and press displacement. Keep all state changes understandable without motion.
+- Work list button backgrounds transition over 110ms. Meter hover scales filled segments to 1.22 over 140ms. More rotates its chevron over 140ms. Reduced motion removes interpolation and press displacement. Keep all state changes understandable without motion.
 
 ## Secondary workspaces
 
@@ -127,7 +130,7 @@ Native geometry, quit handling, durable preferences and real OS handoffs are des
 | Background changes | Use polite status announcements for completion. Announce a conflict once. Compare draft and on-disk values, with neither silently overwritten. | Block edits to an unavailable folder. Preserve other readable views. Offer retry or reselect. Keep old settings if reload fails. |
 | Analytics | Publish every quantity as text or table content. Use equal bucket widths and date labels. A zero remains distinguishable from missing data. | Show an explicit zero cohort, unanswered period and excluded count. Omit comparisons when only one Track is selected. |
 
-Follow linear reading order within each pane. A narrow pane switch focuses the filter or detail. More supports keyboard traversal. Use forced-colour system outlines, a text underline on active navigation and explicit control borders. Preserve text labels when SVGs or fills disappear. Screen-reader announcements, voice control, real browser zoom and OS-level focus restoration require manual host verification. The [capability register](design/COVERAGE.md) distinguishes implemented examples from host-only acceptance criteria.
+Follow linear reading order within each pane. Returning to the list focuses its current visible row, with the filter as a fallback. Switching to the record focuses the detail. More supports keyboard traversal. Use forced-colour system outlines, a text underline on active navigation and explicit control borders. Preserve text labels when SVGs or fills disappear. Screen-reader announcements, voice control, real browser zoom and OS-level focus restoration require manual host verification. The [capability register](design/COVERAGE.md) distinguishes implemented examples from host-only acceptance criteria.
 
 ## Change control
 

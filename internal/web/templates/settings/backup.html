@@ -1,0 +1,45 @@
+{{define "settings-backup"}}
+<section class="settings-add">
+<h3>Backup and restore</h3>
+<p>Backups include your private Profile, Applications, files and history. They are unencrypted. Keep the whole folder private. Use the full backup folder when restoring a Workspace.</p>
+<p>Choose a new folder outside the Workspace and any backup you are restoring.</p>
+<form class="backup-form" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
+<fieldset>
+<legend>Backup</legend>
+{{template "backup-path-field" (index . "backup-destination")}}
+<button type="submit" class="button-outline">Save backup</button>
+<p id="backup-result" role="status"></p>
+</fieldset>
+</form>
+<form class="backup-form" hx-post="{{path "/settings/restore"}}" hx-target="#restore-result">
+<fieldset>
+<legend>Restore</legend>
+{{template "backup-path-field" (index . "restore-source")}}
+{{template "backup-path-field" (index . "restore-destination")}}
+<button type="submit" class="button-outline">Restore a copy</button>
+<p id="restore-result" role="status"></p>
+</fieldset>
+</form>
+</section>
+{{end}}
+
+{{define "backup-path-field"}}
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+{{template "backup-path-input" .}}
+<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
+{{if hasHost}}
+<button type="button" class="link" hx-post="{{path "/settings/backup/pick"}}?field={{.ID}}" hx-target="#{{.ID}}-picker-status" hx-disabled-elt="closest fieldset">{{.PickLabel}}</button>
+<small class="backup-pick-status" id="{{.ID}}-picker-status" role="status"></small>
+{{end}}
+</div>
+{{end}}
+
+{{define "backup-path-input"}}
+<input id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-describedby="{{.ID}}-hint" autocomplete="off" required{{if .Picked}} hx-swap-oob="outerHTML" data-draft{{end}}>
+{{end}}
+
+{{define "backup-pick-reply"}}
+{{with .Field}}{{template "backup-path-input" .}}{{end}}
+<span{{if not .Field}} class="error-text"{{end}}>{{.Message}}</span>
+{{end}}

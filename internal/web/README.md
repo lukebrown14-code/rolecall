@@ -4,17 +4,30 @@ Go `html/template` plus htmx. State lives in the Workspace and the URL, never in
 The design authority is [DESIGN.md](../../DESIGN.md); `design/` holds the prototype, which
 is a picture to match, not code to copy.
 
+[Build the visual catalogue](../../design/components/README.md) to inspect the desktop components and their template source.
+
 ## Files
 
 | Path | What it holds |
 |---|---|
-| `templates/layout.html` | The shell: masthead, More, the dialog, the feedback message |
+| `templates/layout.html` | Page shell and content slot |
 | `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Pipeline) |
 | `templates/desk.html` | Frame: full width with a directory (Profile, Settings) |
-| `templates/parts.html`, `parts.go` | Shared fragments and the value each takes |
+| `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
+| `templates/lists/` | Filters, Pipeline table and board |
+| `templates/record/` | Reading tabs, files, people, interviews, edit and move controls |
+| `templates/profile-sections/` | Directory, selected section, CV, editor, history and setup |
+| `templates/settings/` | Rows, editing, backup, restore and export |
+| `templates/stats/` | Report sections |
 | `static/app.css` | Tokens, then every shared style |
 | `static/shell.js` | The only shell script: More, panes, dialog, drafts, errors |
 | `static/events.js` | Live refresh |
+
+The top-level templates compose named components. Register each screen’s template
+patterns in `routes.go` or `listTemplates` in `lists.go`. Parse the frame before
+the components that fill its blocks. Keep template names unique within each set
+except for deliberate block overrides. Keep HTMX targets and swap boundaries
+stable when moving markup.
 
 ## Add a screen
 
@@ -54,22 +67,28 @@ dialog's form or `feedback`.
 |---|---|
 | `queue-head` | `.queue-title-block` (h1, small), then a `form role="search"` with `search` and `.queue-selects` |
 | `queue-rows` | `<ul class="queue-list">` of `queue-row`, or `state` |
-| `queue-foot` | The count and Clear filters |
+| `queue-foot` | Count, Clear filters when active, Select on bulk lists and scroll controls when Pipeline overflows |
 | `record-name` | The chosen record's name, shown in a narrow window |
-| `record` | `.spread`: `.lede` (h1, h2, `.lede-facts`, `.lede-actions`), `section.spread-main`, `section.rail.rail-stacked` of `.rail-block` |
+| `record` | `.spread`: `.lede` (h1, h2, `.lede-facts`, `.lede-actions`), `section.record-task`, `section.spread-main`, `section.rail` of `.rail-block` |
 
 - A row is a link to your screen's full page with that Application chosen. htmx takes
   `#record`, `#row-list`, `#pane-name` and `#queue-foot` from it, so one handler serves all.
 - Set `splitFrame.Record` to the shown Application's id, and `ListFirst` when the URL
   chooses none.
-- Keep the chosen Application and the filters in the URL: use `hx-replace-url` on the
-  filter form, and carry the chosen one as a hidden input.
+- Keep the visible Application and filters in the canonical record URL. The list script
+  remembers an explicit selection across temporary filters, including its tab and packet.
+  The server checks that the selection still belongs to the list before restoring it.
+- Pipeline uses one keyboard scroll region for both layouts. Board starts on the first
+  visible card unless the owner chose an Application. Full view hides the record until a
+  card or row is opened or the owner chooses Show record.
 - Hooks: `data-row-focus` on the record's main action, `data-focus-record` on a button
-  that shows the record alone, `.rail-first` on the block that stays on top when narrow.
+  that shows the record alone. Timing and the primary action precede reading at every width.
+- On Today, `packet=1` selects a ready packet independently of the same application’s
+  deadline row. Only a matching ready application can keep this parameter.
 
-**Desk** (`desk.html`). Define `desk-actions`, `desk-directory` (links, the current one with
-`aria-current="page"`), `desk-main` and `desk-rail` (`.rail-block`s). Stats has no
-directory: define `content` itself, with `.scroll > .workspace`.
+**Desk** (`desk.html`). Define `desk-actions`, `desk-main` and `desk-rail`.
+Settings and Help use the default `desk-directory` with `.Data.Groups`. Profile
+supplies its own directory. Stats defines `content` with `.scroll > .workspace`.
 
 Profile and Settings keep Rescan, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.
 Settings keeps showing the Workspace path (`.Workspace`).

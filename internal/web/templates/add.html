@@ -1,6 +1,6 @@
 {{- /* The Add dialog (W7), its queue button and its answer.
 
-   The button fills the "queue-add" block of templates/list.html, beside the filter. The
+   The button fills the "queue-add" block of templates/lists/filters.html, beside the filter. The
    dialog is served at /leads/add, which Stats already links to, and posts to the same
    address; a refused form comes back as "add-lead" with the typed values kept, a success
    as "add-answer" (feedback, and the Leads list re-drawn with the new Lead selected).
@@ -72,7 +72,7 @@
 {{define "add-answer"}}
 {{- with .Selection}}{{template "add-selected" .}}{{end}}
 {{- if .Open}}
-<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Feedback.Message}}</span><a class="link" href="{{.Open.Href}}">{{.Open.Label}}</a></div></div>
+<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box" data-saved-lead><span>{{.Feedback.Message}}</span><a class="link" href="{{.Open.Href}}">{{.Open.Label}}</a><button type="button" data-dismiss-lead>Dismiss</button></div></div>
 {{- else}}
 {{template "feedback" .Feedback}}
 {{- end}}

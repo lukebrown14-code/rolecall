@@ -141,17 +141,17 @@ func (a *app) routes() http.Handler {
 	a.handoffRoutes(r)
 	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
 	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
-	stats := a.parse("templates/stats.html")
+	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 
 	// Profile (W12): the desk frame, its directory, the section reader and the one write.
 	// It draws "state" for a missing Profile, so it parses empty.html too.
-	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/empty.html")
+	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile-sections/*.html", "templates/empty.html")
 	a.profileRoutes(r, profileT)
 
 	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
 	// groups. The frame is parsed once; every group's form is one of its templates.
-	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings_rest.html")
+	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings/*.html", "templates/settings_rest.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
 	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
@@ -189,8 +189,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/config", a.saveConfig(settingsT))
 	r.post("/settings/backup", a.saveBackup)
 	r.post("/settings/restore", a.restoreBackup)
+	r.post(backupPickPath, a.pickBackupFolder(settingsT))
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
-	r.post("/undo", a.undo(partsT))
 
 	// Help (W14): the Settings frame's own page, reached from its directory.
 	helpT := a.parse("templates/desk.html", "templates/help.html")

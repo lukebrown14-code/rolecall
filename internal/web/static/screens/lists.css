@@ -23,20 +23,38 @@
   margin-bottom: .6rem;
 }
 
-.queue-expired {
+.queue-expired, #more-today {
   margin-top: .45rem;
   border-top: 1px solid var(--gray);
 }
 
-.queue-expired > summary {
+.queue-expired > summary, #more-today > summary {
   padding: 1rem 1.5vw;
   font-weight: 600;
 }
 
-/* In a wide window the record pane says why the list is empty; a narrow one shows only
-   the list. */
+/* Filter recovery stays beside the query. Other empty states use the record on wide screens. */
 .queue-empty {
   display: none;
+}
+
+.queue-empty:has([data-clear-filters]) {
+  display: block;
+  border-top: var(--rule) solid var(--line);
+}
+
+.queue-empty .state {
+  padding: 1rem 1.5vw;
+  overflow-wrap: anywhere;
+}
+
+.queue-empty .state h2 {
+  font: bold 1.07rem var(--sans);
+  letter-spacing: normal;
+}
+
+.queue-empty .state p {
+  color: var(--gray);
 }
 
 .queue-foot a {
@@ -48,45 +66,90 @@
   border-bottom: var(--rule) solid var(--line);
 }
 
-.record-date {
-  margin-top: .25rem;
-  font: 1.75rem var(--serif);
-  letter-spacing: -.04em;
+.record-task {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--task-columns, minmax(9.9rem, max-content) minmax(0, 1fr) auto);
+  align-items: center;
+  gap: .3rem 1.2rem;
+  margin-bottom: 1rem;
+  padding: .7rem 0;
+  border-top: var(--divider) solid;
+  border-bottom: var(--rule) solid var(--line);
   overflow-wrap: anywhere;
 }
 
+.task-date h3 {
+  font-size: 1rem;
+  letter-spacing: normal;
+}
+
+.record-date {
+  display: flex;
+  clear: both;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: .5rem;
+  font: 1.65rem var(--serif);
+  letter-spacing: -.04em;
+}
+
 .record-date small {
-  margin-left: .5rem;
   font: var(--small) var(--sans);
-  letter-spacing: 0;
+  letter-spacing: normal;
+}
+
+.task-description p {
+  font: 1.16rem/1.25 var(--serif);
+}
+
+.task-actions {
+  display: grid;
+  grid-column: var(--task-action-column, auto);
+  justify-self: var(--task-action-align, stretch);
+  gap: .4rem;
+  max-width: 15rem;
+}
+
+.task-actions:empty {
+  display: none;
+}
+
+.follow-up-error:not(:empty) {
+  margin-top: .4rem;
+  color: var(--red);
 }
 
 .record-facts {
-  margin: .65rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem .8rem;
+  margin: 0;
+  font-size: var(--small);
+  color: var(--gray);
 }
 
 .record-facts > div {
   display: flex;
-  justify-content: space-between;
-  gap: .75rem;
-  padding: .4rem 0;
-  border-top: var(--rule) solid var(--line);
+  gap: .35rem;
 }
 
 .record-facts dt {
-  color: var(--gray);
-  white-space: nowrap;
+  flex: none;
 }
 
 .record-facts dd {
   margin: 0;
-  text-align: right;
-  overflow-wrap: anywhere;
 }
 
-/* A next step whose day has passed, or one a closed record still carries (D16). */
-.record-facts dd.struck {
-  text-decoration: line-through;
+@media (max-width: 33rem) {
+  .record-task {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .task-actions {
+    grid-column: 1;
+  }
 }
 
 @media (max-width: 57rem) {
@@ -99,14 +162,43 @@
   }
 }
 
-.queue-selects:has(#pipeline-fit) {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+#pipeline-compare, #pipeline-filters {
+  display: none;
 }
 
-.queue-selects select:has(~ #pipeline-fit),
-.queue-selects select[id^="pipeline-"] {
+#pipeline-extra {
+  display: contents;
+}
+
+.queue-selects:has(#pipeline-fit) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+}
+
+.queue-selects:has(#pipeline-fit) select {
   max-width: 100%;
+}
+
+.pipeline-pan:not([hidden]) {
+  display: flex;
+  gap: .25rem;
+}
+
+.pipeline-pan button {
+  min-width: var(--target);
+  padding: 0 .4rem;
+  border: var(--rule) solid var(--line);
+  font-size: 1rem;
+}
+
+.pipeline-pan [aria-disabled="true"] {
+  color: var(--gray);
+  opacity: .55;
+  cursor: default;
+}
+
+.record-follow-up[aria-busy] button {
+  cursor: progress;
 }
 
 .pipeline {
@@ -122,19 +214,58 @@
   white-space: nowrap;
 }
 
-.pipeline th {
+/* Leave a full record visible below the filters on short windows. */
+@media (max-height: 32rem) {
+  #pipeline-filters {
+    display: inline-block;
+  }
+
+  #list-form:has(#pipeline-filters[aria-expanded="false"]) #pipeline-extra {
+    display: none;
+  }
+
+  .queue-head:has(#pipeline-filters) {
+    max-height: 50%;
+    overflow: auto;
+  }
+}
+
+.queue-rows:has(.pipeline) {
+  scroll-padding-top: 2.75rem;
+}
+
+.pipeline thead th {
   position: sticky;
   top: 0;
-  background: Canvas;
-  color: CanvasText;
+  background: var(--paper);
+  z-index: 2;
+}
+
+.pipeline th:first-child {
+  position: sticky;
+  left: 0;
+  width: clamp(9rem, 38vw, 14rem);
+  min-width: clamp(9rem, 38vw, 14rem);
+  border-right: var(--rule) solid var(--gray);
+}
+
+.pipeline thead th:first-child {
+  z-index: 3;
+}
+
+.pipeline tbody th {
+  padding: .25rem;
+  background: var(--index);
+  font-weight: normal;
   z-index: 1;
 }
 
 .pipeline .queue-row {
   display: inline-grid;
   grid-template-columns: 1fr;
-  padding: .35rem;
-  max-width: 15rem;
+  padding: .5rem .75rem;
+  width: 100%;
+  vertical-align: middle;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -148,6 +279,10 @@
   margin-right: .5rem;
 }
 
+.queue.bulk .pipeline .queue-row {
+  width: calc(100% - 2rem);
+}
+
 .today-dashboard section {
   padding: 0.75rem;
   border-top: 1px solid var(--line);
@@ -158,12 +293,28 @@
   font-size: 1rem;
 }
 
-.today-dashboard p,
-.today-counts {
-  margin: 0;
+/* The packet detail includes a closing date. Keep it visible on narrow rows. */
+.today-dashboard .queue-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.today-dashboard .queue-list > li:first-child {
+  border-top: 0;
+}
+
+.today-dashboard .queue-tag, .today-dashboard time {
+  color: var(--gray);
+  font-weight: normal;
+}
+
+.today-dashboard time {
+  grid-column: 1 / -1;
+  font-size: var(--small);
 }
 
 .today-counts {
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
@@ -171,8 +322,27 @@
   padding: 0;
 }
 
+@media (min-width: 57.01rem) {
+  .queue:has(#pipeline-fit):has(.pipeline) {
+    width: clamp(26rem, 39vw, 40rem);
+  }
+
+  .queue:has(.pipeline, .pipeline-board) #pipeline-compare {
+    display: inline-block;
+  }
+
+  .split:has(#pipeline-compare[aria-expanded="false"]):has(.pipeline, .pipeline-board) .queue {
+    width: 100%;
+    border-right: 0;
+  }
+
+  .split:has(#pipeline-compare[aria-expanded="false"]):has(.pipeline, .pipeline-board) .record {
+    display: none;
+  }
+}
+
 @media (min-width: 74rem) {
-  .queue:has(.pipeline-board) {
+  .queue:has(#pipeline-fit):has(.pipeline-board) {
     width: 48%;
   }
 }

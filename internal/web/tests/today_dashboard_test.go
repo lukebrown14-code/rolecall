@@ -48,12 +48,22 @@ status_log:
 		return between(t, desktop.get("/today"), `id="today-dashboard"`, `<div id="queue-foot"`)
 	}
 	page := desktop.get("/today")
-	says(t, page, "Fictional Follow-up", "Follow up", "Fictional New Lead", "Closes 7 Nov")
+	says(t, page, "Fictional Follow-up", "Follow-up · 1 Nov", "Fictional New Lead", "Closes 7 Nov")
 	says(t, getDashboard(), "Lead · 2", "Ready · 1", "Applied · 1",
 		"app=SWE%2Fready#application-files", "datetime=\"2026-11-01\"",
 		"Upcoming events", "Boundary interview", "2026-11-07T15:00",
 		"Ready packets", "New Leads", "Pipeline counts", "Recent activity", "app=SWE%2Ffern&amp;tab=interviews")
 
+	dashboard := getDashboard()
+	if strings.Index(dashboard, "Boundary interview") > strings.Index(dashboard, "More from Today") {
+		t.Error("upcoming events should be visible without opening More from Today")
+	}
+	packet := desktop.get("/today?app=SWE%2Fready&packet=1")
+	says(t, packet, `packet=1" hx-push-url="true" aria-current="true"`, "Packet ready", "Resume built. Submit outside Rolecall.")
+	if strings.Count(packet, `aria-current="true"`) != 1 || strings.Contains(packet, "data-clear-filters") {
+		t.Error("a packet selection should mark one current row and leave filters at their defaults")
+	}
+	says(t, desktop.get("/today?view=ready"), "Ready packets · 1", "Packet ready", "data-clear-filters")
 	save := func(revision, date, outcome string) {
 		t.Helper()
 		says(t, desktop.post("/record/interviews", form("fern", "event_id", strconv.FormatInt(event.ID, 10),

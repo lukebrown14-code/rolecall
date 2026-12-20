@@ -1,0 +1,36 @@
+{{define "stats-closure"}}
+<section class="stats-block">
+<div class="stats-head"><h2>Closure</h2></div>
+{{- if .Closure.None}}
+<p class="stats-note">No Applications closed or dismissed yet.</p>
+{{- else}}
+<p>Closed {{.Closure.Closed}}: Rejected {{.Closure.Rejected}} · Withdrawn {{.Closure.Withdrawn}}</p>
+<p class="stats-note">Dismissed {{.Closure.Dismissed}}, let go before applying</p>
+{{- if .Closure.Recorded}}
+<h3 class="stats-sub">Dropped off</h3>
+<p class="stats-note">{{range $i, $r := .Closure.Reasons}}{{if $i}} · {{end}}<b>{{$r.Label}}</b> {{$r.Count}}{{end}}{{if .Closure.NoReason}} · no reason {{.Closure.NoReason}}{{end}}</p>
+{{- else}}
+<p class="stats-note">No close reason recorded.</p>
+{{- end}}
+{{- end}}
+</section>
+{{end}}
+
+{{define "stats-insights"}}
+<section class="stats-block">
+<div class="stats-head"><h2>Insights</h2></div>
+{{- if .Insights}}
+<p class="stats-caption">Applications naming each gap in fit.md</p>
+<ul class="insights">
+{{- range .Insights}}
+<li><b>{{.Name}}</b> <span class="insight-count">{{.Count}}</span> <span class="muted">· would unlock {{.Unlocks}}</span></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="stats-note">No gaps recorded yet: assess-fit lists them under ## Gaps in fit.md</p>
+{{- end}}
+{{- if .Unreadable}}
+<p class="stats-note">Not counted: {{.Unreadable}}.</p>
+{{- end}}
+</section>
+{{end}}

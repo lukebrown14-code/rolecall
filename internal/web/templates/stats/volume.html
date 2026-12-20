@@ -1,0 +1,36 @@
+{{define "stats-weeks"}}
+<section class="stats-block">
+<div class="stats-head"><h2>Applied per week</h2></div>
+<div class="weeks">
+{{- range .Weeks}}
+<div class="week" role="img" aria-label="{{.Count}} applied in the week of {{.Start}}">
+<span class="week-count">{{.Count}}</span>
+<span class="week-bar"><i class="w{{.Level}}" aria-hidden="true"></i></span>
+<small class="week-date">{{.Start}}</small>
+</div>
+{{- end}}
+</div>
+<p class="stats-note">{{.ThisWeek}} this week · Peak {{.WeekSummary.Peak}} · {{printf "%.1f" .WeekSummary.Average}} per week</p>
+</section>
+{{end}}
+
+{{define "stats-tracks"}}
+<section class="stats-block">
+<div class="stats-head"><h2>By Track</h2></div>
+{{- if .TrackRows}}
+<table class="tracks">
+<caption class="visually-hidden">Applications and Responses by Track</caption>
+<thead><tr><th scope="col">Track</th><th scope="col">Applied</th><th scope="col">Counted</th><th scope="col">Responses</th><th scope="col">Rate</th></tr></thead>
+<tbody>
+{{- range .TrackRows}}
+<tr><th scope="row">{{.Track}}</th><td>{{.Applied}}</td><td>{{.Judged}}</td><td>{{.Responses}}</td><td>{{.Rate}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+{{- end}}
+{{- if .IdleTracks}}
+<p class="stats-note">{{.IdleTracks}}</p>
+{{- end}}
+<p class="stats-note">Applied: ever reached Applied, as in the funnel. Counted: applied at least {{.FollowUpDays}} days ago, as in the Response rate.</p>
+</section>
+{{end}}

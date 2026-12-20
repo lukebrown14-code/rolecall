@@ -1,0 +1,24 @@
+{{- /* move-targets (moveForm): the Statuses to choose from. */}}
+{{define "move-targets"}}
+<fieldset class="move-targets">
+<legend class="visually-hidden">New Status</legend>
+{{- range .Targets.Likely}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
+{{- with .Targets.Other}}
+<details id="move-other"{{if $.Targets.OtherOpen}} open{{end}}>
+<summary>Other statuses</summary>
+{{- range .}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
+</details>
+{{- end}}
+</fieldset>
+{{- end}}
+
+{{- /* move-option (moveOption) is one radio, left open for autofocus, and move-option-end
+   closes it. */}}
+{{define "move-option"}}
+<label class="option">
+<span><input type="radio" id="move-to-{{.Status}}" name="to" value="{{.Status}}" required{{if .Checked}} checked{{end}} hx-get="{{.Href}}" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace"
+{{- end}}
+{{- define "move-option-end"}}>{{.Label}}</span>
+<span aria-hidden="true">→</span>
+</label>
+{{- end}}

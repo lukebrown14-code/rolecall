@@ -1,0 +1,28 @@
+{{- /* profile-form (profileForm): one edit form. A refused write keeps what was typed. */}}
+{{define "profile-form"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+{{with .Note}}<p class="note">{{.}}</p>{{end}}
+{{- if .Fields}}
+<div class="field-grid">
+{{- range .Fields}}{{template "field" .}}{{end}}
+</div>
+{{- end}}
+{{- if .Markdown}}
+<div class="field">
+<label for="profile-text">Markdown</label>
+<textarea id="profile-text" name="text" rows="{{or .Rows 14}}"{{if .Rows}} class="profile-source" spellcheck="false"{{end}}{{if .Actions.Error}} aria-invalid="true"{{end}}>
+{{.Text}}</textarea>
+</div>
+{{- end}}
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+
+{{define "profile-fields"}}
+<label>Text<textarea name="text" required maxlength="16000">{{with .}}{{.Text}}{{end}}</textarea></label>
+<label>Source<input name="source" required maxlength="1000" value="{{with .}}{{.Source}}{{end}}"></label>
+<label>Related Application (optional)<input name="application" placeholder="Track/folder" value="{{with .}}{{.Application}}{{end}}"></label>
+<label>Reason (optional)<input name="reason" maxlength="1000"></label>
+{{end}}

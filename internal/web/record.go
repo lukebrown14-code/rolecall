@@ -3,6 +3,7 @@ package web
 import (
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
@@ -10,16 +11,15 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// recordFact is one dated line under the record's timing. Struck draws the value through:
-// a next step whose day has passed, or one on a record that is closed (D16).
+// recordFact is one dated line under the record's timing.
 type recordFact struct {
 	Label, Value string
-	Struck       bool
 }
 
 // timing is the date that matters most now, then the rest.
 type timing struct {
 	Heading, Date, When string
+	Summary, Guidance   string
 	Facts               []recordFact
 	// Day is Date as YYYY-MM-DD when it is a deadline or a booked step, whose day can be
 	// opened, else "".
@@ -48,6 +48,7 @@ type recordView struct {
 	Company, Title, Note string
 	Ad                   string // the job ad's address, when it is a web one
 	Timing               timing
+	FollowUpError        string
 	Detail               *detailView // the tabs and the rest of the rail (detail.go)
 }
 
@@ -141,6 +142,9 @@ func timingOf(a store.Application, env core.Env) timing {
 				t.Date = "Unclear"
 			}
 		}
+		if a.Status == store.StatusDraft {
+			t.Summary, t.Guidance = packetSummary(a)
+		}
 		stepLine()
 	case a.Status == store.StatusDismissed:
 		main(store.StatusDismissed, changed)
@@ -151,29 +155,37 @@ func timingOf(a store.Application, env core.Env) timing {
 	case schedule.FollowUpDue(a, env.Now, env.FollowUpDays):
 		on, _ := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays)
 		main(followUpDue, on.Format(time.DateOnly))
+		who := "the hiring team"
+		if len(a.Contacts) > 0 && a.Contacts[0].Name != "" {
+			who = a.Contacts[0].Name
+		}
+		t.Summary = "Follow up with " + who
+		t.Guidance = "Record the follow-up after you’ve made contact."
 	case step != nil && schedule.OpenStatus(a.Status):
 		main(stepName(a.Status), step.Day())
 		t.Day = step.Day()
 		t.Date = join([]string{t.Date, step.Time()})
-		if step.What != "" {
-			t.Facts = append(t.Facts, recordFact{Label: "For", Value: step.What})
-		}
+		t.Summary = step.What
 	default:
 		main(a.Status, changed)
+		t.Summary = "No next step booked."
+		if core.CarriesCloseReason(a.Status) {
+			t.Summary = "Closed · " + closeReason(a)
+		}
 		if on, ok := schedule.FollowUpDueOn(a, env.Now, env.FollowUpDays); ok {
 			fact(followUpDue, on.Format(time.DateOnly))
 		}
 	}
-	// A step that has passed, or one a closed record still carries, stays in view struck
-	// through rather than silently going (D16).
+	// Keep past steps and appointments from closed records legible in the timing facts.
 	if past, closed := struckStep(a, env); past != nil {
+		label := stepName(a.Status)
 		value := join([]string{day(past.Day(), env.Now), past.Time(), past.What})
 		if closed {
 			value += " · closed"
 		} else {
-			value = "was " + value
+			label = "Past " + strings.ToLower(label)
 		}
-		t.Facts = append(t.Facts, recordFact{Label: stepName(a.Status), Value: value, Struck: true})
+		t.Facts = append(t.Facts, recordFact{Label: label, Value: value})
 	}
 	// The Applied date shows only while the Application is Applied or later: one moved back
 	// to Draft (or dismissed) was not sent (D2).
@@ -183,4 +195,21 @@ func timingOf(a store.Application, env core.Env) timing {
 	fact("Followed up", a.FollowedUp)
 	fact("Posted", a.Posted)
 	return t
+}
+
+// Attachments can cover a document without a current build. Only Stage confers Ready.
+func packetSummary(r store.Application) (string, string) {
+	coverage := core.CoverageOf(r)
+	switch {
+	case core.Stage(r) == string(core.ViewReady):
+		built := "Resume built."
+		if coverage.Need() > 1 {
+			built = "Resume and cover letter built."
+		}
+		return "Packet ready", built + " Submit outside Rolecall."
+	case coverage.Have == coverage.Need():
+		return "Files available", "Check the files before sending. Submit outside Rolecall."
+	default:
+		return adWord(missingNames(coverage)) + " needed", "Attach or build the missing files before recording an application."
+	}
 }

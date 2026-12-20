@@ -198,8 +198,8 @@ func TestSetupSummaryIsDismissibleWithoutAConfigKey(t *testing.T) {
 	var calls int32
 	s := emptyRun(t, root, &calls)
 	page := s.page("/today")
-	if !strings.Contains(page, `<details class="setup-summary" open>`) {
-		t.Error("the setup summary is not a collapsible disclosure")
+	if !strings.Contains(page, `<details class="setup-summary">`) {
+		t.Error("optional setup should start collapsed")
 	}
 	if strings.Contains(page, "first_run") || strings.Contains(page, "dismissed") {
 		t.Error("dismissing the summary would need a stored flag")

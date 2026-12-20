@@ -24,7 +24,7 @@ var searchPreferenceCategories = []struct{ Key, Label string }{
 	{store.PreferenceSalary, labelSalary},
 	{store.PreferenceLocation, labelLocation},
 	{store.PreferenceArrangement, "Work arrangement"},
-	{store.PreferenceSources, "Sources"},
+	{store.PreferenceSources, "Sources used for search"},
 	{store.PreferenceSearch, "Search preferences"},
 }
 
@@ -83,20 +83,23 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 		form.Selects = append(form.Selects, selectBox{ID: "minimum_fit", Name: "minimum_fit", Label: "Minimum Fit", Selected: string(effective.Thresholds.MinimumFit), Options: levels},
 			selectBox{ID: "minimum_interest", Name: "minimum_interest", Label: "Minimum Interest", Selected: string(effective.Thresholds.MinimumInterest), Options: append([]choice{{Label: "No minimum"}}, levels...)})
 	case store.PreferenceSalary:
-		add("salary", "Salary constraint", *effective.Salary, "Include currency and pay period where relevant", "")
+		add("salary", "Salary constraint", *effective.Salary, "For example, at least AUD 140,000 per year. Leave blank for no constraint.", "")
 	case store.PreferenceLocation:
 		add("places", "Places", strings.Join(effective.Location.Places, "\n"), "One place per line", kindTextarea)
 		form.Selects = append(form.Selects, selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Selected: effective.Location.Remote,
 			Options: []choice{{Value: store.RemoteInPlaces, Label: "In these places"}, {Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "Exclude remote roles"}}})
 	case store.PreferenceArrangement:
-		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "One per line: on-site, hybrid or remote", kindTextarea)
+		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "Enter on-site, hybrid or remote, one per line. Leave blank for any arrangement.", kindTextarea)
 	case store.PreferenceSources:
-		add("sources", "Sources", strings.Join(*effective.Sources, "\n"), "One name per line. Available: "+strings.Join(prefs.SourceNames, ", "), kindTextarea)
+		add("sources", "Sources used for search", strings.Join(*effective.Sources, "\n"), "Enter one registered name per line. Use Settings › Sources to manage the registry.", kindTextarea)
+		if len(prefs.SourceNames) > 0 {
+			form.Fields[0].Hint += " Registered: " + strings.Join(prefs.SourceNames, ", ") + "."
+		}
 	case store.PreferenceSearch:
-		add("required", "Required", effective.Search.Required, "", kindTextarea)
-		add("prefer", "Prefer", effective.Search.Prefer, "", kindTextarea)
-		add("avoid", "Avoid", effective.Search.Avoid, "", kindTextarea)
-		add("deal_breaker", "Deal-breaker", effective.Search.DealBreaker, "", kindTextarea)
+		add("required", "Required", effective.Search.Required, "A condition every role must meet, such as Australian work rights.", kindTextarea)
+		add("prefer", "Prefer", effective.Search.Prefer, "A positive signal, such as a product team with shared on-call.", kindTextarea)
+		add("avoid", "Avoid", effective.Search.Avoid, "A reason to rank a role lower, such as frequent travel.", kindTextarea)
+		add("deal_breaker", "Deal-breaker", effective.Search.DealBreaker, "A condition that rules out a role, such as mandatory relocation.", kindTextarea)
 	}
 	draw(w, t, "settings-form", form)
 }

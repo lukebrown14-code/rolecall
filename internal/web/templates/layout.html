@@ -18,30 +18,9 @@
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="masthead">
-<div class="wordmark">{{template "icon-logo"}}Rolecall</div>
-<nav class="masthead-nav" aria-label="Work">
-{{- range .Work}}
-<a class="masthead-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
-{{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{end}}</a>
-{{- end}}
-</nav>
-<div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
-{{- with .Search}}
-<a class="masthead-link masthead-search" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}{{.Name}}</a>
-{{- end}}
-<button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
-</header>
+{{template "masthead" .}}
 {{template "handoff-status" .Handoff}}
-{{- /* A native popover: Enter or Space opens it, Escape closes it and gives focus back. */}}
-<div id="more-panel" class="more-panel" popover>
-<nav aria-label="More screens">
-{{- range $i, $screen := .More}}
-<a href="{{path $screen.Path}}"{{if eq $screen.Path $.Screen.Path}} aria-current="page"{{end}}{{if eq $i 0}} autofocus{{end}}>{{$screen.Name}}</a>
-{{- end}}
-</nav>
-{{template "undo-slot" .Undo}}
-</div>
+{{template "more-menu" .}}
 <main id="main" tabindex="-1">
 {{- block "content" .}}
 {{- /* A screen that is not built yet. */}}
@@ -60,19 +39,6 @@
 {{- end}}
 </main>
 <div id="feedback" class="feedback" role="status"></div>
-{{- /* One dialog for every screen: swap a form into #dialog-body and it opens. */}}
-<dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
-<form id="dialog-close" method="dialog"></form>
-<div id="dialog-body" class="dialog-body"></div>
-</dialog>
+{{template "dialog-host" .}}
 </body>
 </html>
-{{- /* due-count (dueCount): beside Today in the masthead. It follows live refresh. */}}
-{{- define "due-count"}}<span class="due-count" hx-get="{{path "/today/count"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML">{{if .}}<sup>{{.}}<span class="visually-hidden"> due</span></sup>{{end}}</span>{{end}}
-
-{{define "reminders"}}{{if .}}
-<button class="masthead-link" type="button" popovertarget="reminder-panel">Reminders ({{len .}})</button>
-<div id="reminder-panel" class="more-panel" popover>
-<nav aria-label="Reminders">{{range .}}<a href="{{.Href}}">{{.Label}}{{if .Unavailable}} · Desktop notification unavailable{{end}}</a>{{end}}</nav>
-</div>
-{{end}}{{end}}

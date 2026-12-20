@@ -152,11 +152,14 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 
 	page := s.get("/bulk/move?pick=SWE%2Facme&pick=SWE%2Fglobex", "")
 	says(t, page, "Move 2 applications", "New status", "Acme", "Globex",
-		`value="Draft" selected`, `<option value="Dismissed"`)
+		`<option value="" disabled selected>Choose a status</option>`, `<option value="Draft">`, `<option value="Dismissed"`)
+	silent(t, page, `class="button-primary"`)
 	if got := bulkPicks(page); !slices.Equal(got, []string{"SWE/acme", "SWE/globex"}) {
 		t.Errorf("the dialog holds %v", got)
 	}
 
+	page = s.get("/bulk/move?pick=SWE%2Facme&pick=SWE%2Fglobex&to=Dismissed", "")
+	says(t, page, `<option value="Dismissed" selected>`, ">Confirm move</button>")
 	answer := s.movedTo("/leads", "Dismissed", seenIn(t, page), "SWE/acme", "SWE/globex")
 	says(t, answer, "Moved 2 applications to Dismissed", "Undo last change",
 		`id="row-list"`, `hx-swap-oob="true"`, `id="queue-foot"`)
@@ -175,6 +178,30 @@ func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
 	}
 	if got := lastStatus(t, root, "SWE/globex"); got != "Lead" {
 		t.Errorf("after Undo Globex is %s", got)
+	}
+}
+
+func TestBulkRejectsAnInvalidOrMissingTarget(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/draft", bulkMeta("Draft", "Acme"), nil})
+	s := startLists(t, root)
+
+	page := s.get("/bulk/move?pick=SWE%2Fdraft&to=Unknown", "")
+	says(t, page, `<option value="" disabled selected>Choose a status</option>`)
+	silent(t, page, `class="button-primary"`)
+	values := url.Values{"pick": {"SWE/draft"}, "seen": {seenIn(t, page)}}
+	for _, target := range []string{"", "Unknown"} {
+		if target != "" {
+			values.Set("to", target)
+		}
+		w := s.bulkRequest("/drafts", "/bulk/move", values)
+		if w.Code != http.StatusOK {
+			t.Fatalf("POST /bulk/move with target %q: status %d", target, w.Code)
+		}
+		says(t, w.Body.String(), "Nothing was changed")
+		silent(t, w.Body.String(), "Undo last change")
+	}
+	if got := lastStatus(t, root, "SWE/draft"); got != "Draft" {
+		t.Errorf("a refused batch wrote: the Draft is %s", got)
 	}
 }
 
@@ -239,27 +266,41 @@ func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
 
 func TestBulkNotReadyIsRefusedThenForced(t *testing.T) {
 	t.Parallel()
+	pdf := "%PDF-1.4\n%%EOF\n"
 	root := workspaceWith(t,
 		record{"SWE/draft", bulkMeta("Draft", "Acme"), map[string]string{"resume.md": "# Sam\n"}},
-		record{"SWE/other", bulkMeta("Draft", "Globex"), nil})
+		record{"SWE/ready", bulkMeta("Draft", "Globex"), map[string]string{"attached/resume/Sam.pdf": pdf, "attached/cover-letter/Let.pdf": pdf}},
+		record{"SWE/sent", bulkMeta("Applied", "Initech"), nil})
 	s := startLists(t, root)
 
-	page := s.get("/bulk/move?pick=SWE%2Fdraft&pick=SWE%2Fother", "")
+	reminder := "Submit each application outside Rolecall before marking it as Applied."
+	query := "/bulk/move?pick=SWE%2Fdraft&pick=SWE%2Fready&pick=SWE%2Fsent"
+	single := s.get("/bulk/move?pick=SWE%2Fready&to=Applied", "")
+	says(t, single, ">Mark 1 application as applied</button>", reminder)
+	silent(t, single, `name="force"`)
+	page := s.get(query+"&to=Applied", "")
+	says(t, page, `<option value="Applied" selected>`, ">Mark 2 applications as applied</button>", reminder,
+		"already Applied", "1 of these has Documents that are not Ready", `name="force"`)
+	other := s.get(query+"&to=Lead", "")
+	says(t, other, `<option value="Lead" selected>`, ">Confirm move</button>")
+	silent(t, other, reminder, "already Applied", `name="force"`)
+
 	seen := seenIn(t, page)
-	answer := s.movedTo("/drafts", "Applied", seen, "SWE/draft", "SWE/other")
-	says(t, answer, "Documents are not Ready", `name="force"`, "autofocus", "Tick the box")
+	answer := s.movedTo("/pipeline", "Applied", seen, "SWE/draft", "SWE/ready", "SWE/sent")
+	says(t, answer, ">Mark 2 applications as applied</button>", reminder,
+		"Documents are not Ready", `name="force"`, "autofocus", "Tick the box")
 	silent(t, answer, "Moved 2")
-	if got := lastStatus(t, root, "SWE/draft"); got != "Draft" {
-		t.Errorf("a refused batch wrote: the Draft is %s", got)
+	for _, id := range []string{"SWE/draft", "SWE/ready"} {
+		if got := lastStatus(t, root, id); got != "Draft" {
+			t.Errorf("a refused batch wrote: %s is %s", id, got)
+		}
 	}
 
-	values := url.Values{"to": {"Applied"}, "seen": {seen}, "force": {"1"}}
-	values.Add("pick", "SWE/draft")
-	values.Add("pick", "SWE/other")
-	if w := s.bulkRequest("/drafts", "/bulk/move", values); w.Code != http.StatusOK {
+	values := url.Values{"to": {"Applied"}, "seen": {seen}, "force": {"1"}, "pick": {"SWE/draft", "SWE/ready", "SWE/sent"}}
+	if w := s.bulkRequest("/pipeline", "/bulk/move", values); w.Code != http.StatusOK {
 		t.Fatalf("the forced batch: status %d", w.Code)
 	} else {
-		says(t, w.Body.String(), "Moved 2 applications to Applied")
+		says(t, w.Body.String(), "Moved 2 applications to Applied", "skipped: already Applied")
 	}
 	if got := lastStatus(t, root, "SWE/draft"); got != "Applied" {
 		t.Errorf("after the yes the Draft is %s", got)

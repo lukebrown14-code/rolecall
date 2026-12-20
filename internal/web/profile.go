@@ -35,6 +35,7 @@ const (
 	profileCVDownloadPath  = "/profile/cv/download"
 	profileCVReadPath      = "/profile/cv/read"
 
+	profileDocumentView = "document"
 	profileSectionParam = "section"
 	profileFileParam    = "file"
 	profileCVParam      = "cv"
@@ -87,7 +88,6 @@ var profileContactFields = []struct {
 
 // profilePage is what the Profile frame draws.
 type profilePage struct {
-	History    bool
 	Onboarding store.Onboarding
 	View       string
 	Records    []profileRecord
@@ -96,7 +96,8 @@ type profilePage struct {
 	// Missing is a Workspace with no master-profile.md: the empty state.
 	Missing *emptyState
 
-	// Sections, Files and CVs are the directory.
+	// Views, Sections, Files and CVs are the directory.
+	Views    []profileEntry
 	Sections []profileEntry
 	Files    []profileEntry
 	CVs      []profileEntry
@@ -107,6 +108,18 @@ type profilePage struct {
 	Rail profileRail
 	// OOB marks the page for the out-of-band swap a POST answers with.
 	OOB bool
+}
+
+// CurrentDestination is the selected entry shown in the narrow directory summary.
+func (p *profilePage) CurrentDestination() string {
+	for _, group := range [][]profileEntry{p.Views, p.Sections, p.Files, p.CVs} {
+		for _, entry := range group {
+			if entry.Current {
+				return entry.Name
+			}
+		}
+	}
+	return ""
 }
 
 // profileEntry is one directory link: a section, another Profile file or a CV.
@@ -222,34 +235,48 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 		return &profilePage{Error: &errorState{Heading: "Profile could not be read", Problem: a.problem(err), File: profilePath, Rescan: true}}, nil
 	}
 	page := &profilePage{Rail: a.profileRail()}
-	page.History = a.workspace.HasProfileHistory()
-	if page.History && v.Get(paramView) == onboardingView {
+	hasHistory := a.workspace.HasProfileHistory()
+	if hasHistory && v.Get(paramView) == onboardingView {
 		page.View = onboardingView
 		page.Onboarding, err = a.workspace.Onboarding()
 		if err != nil {
 			return nil, err
 		}
 	}
-	if view := v.Get(paramView); page.History && (view == "evidence" || view == "private" || view == "document" || view == "answers") {
+	if view := v.Get(paramView); hasHistory && (view == "evidence" || view == "private" || view == profileDocumentView || view == "answers") {
 		page.View = view
 		versions, err := a.workspace.ProfileHistory(view)
-		for _, version := range versions {
-			n := len(page.Records)
-			if n == 0 || page.Records[n-1].Current.Record != version.Record {
-				page.Records = append(page.Records, profileRecord{Current: version})
-			} else {
-				page.Records[n-1].Prior = append(page.Records[n-1].Prior, version)
-			}
-		}
 		if err != nil {
 			return nil, err
+		}
+		for _, version := range versions {
+			entry := profileVersion{ProfileVersion: version, Markdown: view == profileDocumentView}
+			n := len(page.Records)
+			if n == 0 || page.Records[n-1].Current.Record != version.Record {
+				page.Records = append(page.Records, profileRecord{Current: entry})
+			} else {
+				page.Records[n-1].Prior = append(page.Records[n-1].Prior, entry)
+			}
+		}
+	}
+	if hasHistory {
+		for _, view := range []struct{ key, name string }{
+			{onboardingView, "Start or resume Profile"},
+			{"evidence", "Professional evidence"},
+			{"answers", "Reusable answers"},
+			{"private", "Private context"},
+			{profileDocumentView, "Profile history"},
+		} {
+			page.Views = append(page.Views, profileEntry{
+				Name: view.name, Href: a.profilePick(paramView, view.key), Current: page.View == view.key,
+			})
 		}
 	}
 	if !mp.Exists() {
 		page.Missing = &emptyState{
 			Heading: "No Profile yet",
-			Text:    profilePath + " not found. Fill in your Contact to start it, then ask your AI client to write the rest of your Profile.",
-			Primary: &emptyAction{Label: "Fill in Contact", Get: a.path(profileContactFormPath)},
+			Text:    "Add your name and email to start your Profile. You can add professional details later.",
+			Primary: &emptyAction{Label: "Add contact details", Get: a.path(profileContactFormPath)},
 			Actions: []link{{Label: "How to connect your AI client", Href: doctor.MCPDocsURL}},
 		}
 		return page, nil
@@ -264,18 +291,32 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 		}
 	}
 	sel := profileSelectionOf(v)
-	if sel.kind == profileKindSection && sel.index == contactIndex {
+	file, cv := profileFileNamed(prof.Files, sel.name), profileCVNamed(prof.CVs, sel.name)
+	editableFiles := store.EditableProfileFiles()
+	switch {
+	case page.View != "":
+		sel = profileSelection{}
+	case sel.kind == profileKindFile && file != nil:
+		page.Chosen = a.profileFileChosen(*file)
+	case sel.kind == profileKindFile && slices.Contains(editableFiles, sel.name):
+		page.Chosen = a.profileMissingFileChosen(sel.name)
+	case sel.kind == profileKindCV && cv != nil:
+		page.Chosen = a.profileCVChosen(*cv)
+	case sel.kind == profileKindSection && sel.index < len(sections) && sel.index != contactIndex:
+		page.Chosen = a.profileSectionChosen(sel.index, sections[sel.index])
+	default:
 		sel = profileSelection{kind: profileKindContact}
+		page.Chosen = a.profileContactChosen(sections, contactIndex, prof)
 	}
 
-	page.Sections = append(page.Sections, a.profileContactEntry(prof, contactIndex, sel))
+	page.Sections = append(page.Sections, a.profileContactEntry(prof, sel.kind == profileKindContact))
 	for i, s := range sections {
 		if i == contactIndex {
 			continue
 		}
 		page.Sections = append(page.Sections, a.profileSectionEntry(i, s, sel))
 	}
-	for _, name := range store.EditableProfileFiles() {
+	for _, name := range editableFiles {
 		e := profileEntry{Name: name, Href: a.profilePick(profileFileParam, name), Current: sel.kind == profileKindFile && sel.name == name}
 		if profileFileNamed(prof.Files, name) == nil {
 			e.Mark, e.MarkLabel = "○", "Not created yet"
@@ -287,28 +328,13 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 		page.CVs = append(page.CVs, profileEntry{Name: cv.FileName(), Href: a.profilePick(profileCVParam, cv.Name),
 			Current: sel.kind == profileKindCV && sel.name == cv.Name, Mark: mark, MarkLabel: label, Warn: warn})
 	}
-
-	file, cv := profileFileNamed(prof.Files, sel.name), profileCVNamed(prof.CVs, sel.name)
-	switch {
-	case sel.kind == profileKindFile && file != nil:
-		page.Chosen = a.profileFileChosen(*file)
-	case sel.kind == profileKindFile && slices.Contains(store.EditableProfileFiles(), sel.name):
-		page.Chosen = a.profileMissingFileChosen(sel.name)
-	case sel.kind == profileKindCV && cv != nil:
-		page.Chosen = a.profileCVChosen(*cv)
-	case sel.kind == profileKindSection && sel.index >= 0 && sel.index < len(sections):
-		page.Chosen = a.profileSectionChosen(sel.index, sections[sel.index])
-	default:
-		page.Chosen = a.profileContactChosen(sections, contactIndex, prof)
-	}
 	return page, nil
 }
 
 // profileContactEntry is the Contact row, always first: ✓ when Name and Email are both
 // there, ○ with the reason in the content pane when either is missing.
-func (a *app) profileContactEntry(prof store.Profile, index int, sel profileSelection) profileEntry {
-	e := profileEntry{Name: profileHeadingContact, Href: a.path(profileScreen.Path),
-		Current: sel.kind == profileKindContact || (sel.kind == profileKindSection && sel.index == index)}
+func (a *app) profileContactEntry(prof store.Profile, current bool) profileEntry {
+	e := profileEntry{Name: profileHeadingContact, Href: a.path(profileScreen.Path), Current: current}
 	if len(prof.Missing) == 0 {
 		e.Mark, e.MarkLabel = "✓", "Complete"
 	} else {
@@ -629,7 +655,10 @@ func (a *app) profileContactFormView(contact map[string]string, was, refusal str
 		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
 		Actions: dialogActions{Commit: "Save Contact", Error: refusal}}
 	for _, f := range profileContactFields {
-		form.Fields = append(form.Fields, field{ID: f.id, Name: f.name, Label: f.label, Value: contact[f.key], Kind: f.kind})
+		form.Fields = append(form.Fields, field{
+			ID: f.id, Name: f.name, Label: f.label, Value: contact[f.key], Kind: f.kind,
+			Autofocus: f.key == profileContactName && refusal == "",
+		})
 	}
 	return form
 }
@@ -737,6 +766,13 @@ func (a *app) answerProfile(w http.ResponseWriter, t *template.Template, sel url
 	draw(w, t, "profile-answer", profileAnswer{Page: page, Feedback: fb})
 }
 
+// The attachment belongs to the rail. Leave the selected Profile view and
+// any open editor in place when the general CV changes.
+func (a *app) answerProfileCV(w http.ResponseWriter, t *template.Template, fb feedback) {
+	draw(w, t, "profile-rail", &profilePage{OOB: true, Rail: a.profileRail()})
+	draw(w, t, "feedback", fb)
+}
+
 // profileCVAttach is POST /profile/cv/attach: it keeps a copy of the one file sent as the
 // general CV, in place of the one there.
 func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
@@ -761,7 +797,7 @@ func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
 		if was != "" {
 			message = "General CV replaced"
 		}
-		a.answerProfile(w, t, url.Values{}, feedback{Message: message, Undo: undo})
+		a.answerProfileCV(w, t, feedback{Message: message, Undo: undo})
 	}
 }
 
@@ -802,7 +838,7 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 			draw(w, t, "profile-cv-remove", v)
 			return
 		}
-		a.answerProfile(w, t, url.Values{}, feedback{Message: "General CV removed", Undo: undo})
+		a.answerProfileCV(w, t, feedback{Message: "General CV removed", Undo: undo})
 	}
 }
 
@@ -920,8 +956,35 @@ const (
 )
 
 type profileRecord struct {
-	Current store.ProfileVersion
-	Prior   []store.ProfileVersion
+	Current profileVersion
+	Prior   []profileVersion
+}
+
+type profileVersion struct {
+	store.ProfileVersion
+	Markdown bool
+}
+
+type profilePreview struct {
+	HTML    template.HTML
+	Partial bool
+}
+
+// Preview renders a document's opening without parsing the rest of a long revision.
+// The source disclosure holds the complete revision.
+func (v profileVersion) Preview() profilePreview {
+	const maxBytes, maxLines = 1400, 18
+	source := string(frontMatterless([]byte(v.Text)))
+	lines := 0
+	for i, r := range source {
+		if i >= maxBytes || lines >= maxLines {
+			return profilePreview{HTML: prose([]byte(source[:i])), Partial: true}
+		}
+		if r == '\n' {
+			lines++
+		}
+	}
+	return profilePreview{HTML: prose([]byte(source))}
 }
 
 func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {

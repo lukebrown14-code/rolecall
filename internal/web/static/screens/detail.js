@@ -1,9 +1,10 @@
 /* What the Application detail needs a script for: dropping a file on a slot, refusing one
-   that is too large before it is sent, and copying the ad's link.
+   that is too large before it is sent, focusing Attach, and copying the ad's link.
 
    Markup it answers to (templates/detail.html):
      [data-slot]           a Document's place: a file dropped here is picked in its input
      form[data-max-bytes]  an upload, with the largest file it takes
+     [data-attach-target]  moves from the task strip to the named file input
      [data-copy]           copies that text */
 (function () {
   "use strict";
@@ -97,6 +98,16 @@
   });
 
   document.addEventListener("click", function (event) {
+    var jump = event.target.closest("[data-attach-target]");
+    if (jump) {
+      var input = document.getElementById(jump.hash.slice(1));
+      if (input) {
+        event.preventDefault();
+        input.focus({ preventScroll: true });
+        input.closest("label").scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      return;
+    }
     var copy = event.target.closest("[data-copy]");
     if (!copy) {
       return;

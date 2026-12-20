@@ -1,16 +1,26 @@
+{{define "bulk-controls"}}
+<button type="button" class="link" id="bulk-start" data-bulk-start>Select</button>
+<div class="bulk-bar" id="bulk-bar" data-bulk-bar hidden aria-live="polite">
+<button type="button" class="link" data-bulk-all>Select all</button>
+<button type="button" class="button-primary" data-bulk-move hx-get="{{path "/bulk/move"}}" hx-include="#rows" hx-target="#dialog-body">Move (0)</button>
+<button type="button" class="link" data-bulk-cancel>Cancel</button>
+</div>
+{{end}}
+
 {{- /* W6 (bulk.go): the Move dialog for several Applications. It reuses the single Move's
    parts (templates/move-dialog.html): the target select, the not-Ready confirmation and the
    list of what is skipped and why. The selection itself is drawn by the list screens, and
    sent here as hidden picks, one for each id; nothing about it is kept on the server. */ -}}
 
 {{define "bulk-dialog"}}
-<form class="move-form bulk-form" hx-post="{{path "/bulk/move"}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary" hx-disinherit="hx-disabled-elt">
+<form class="move-form bulk-form"{{if .Actions.Commit}} hx-post="{{path "/bulk/move"}}" hx-target="#dialog-body" hx-disabled-elt="find .button-primary, find select" hx-disinherit="hx-disabled-elt"{{end}}>
 {{- template "dialog-head" .Title}}
 {{- range .Picks}}<input type="hidden" name="pick" value="{{.ID}}">{{end}}
 <input type="hidden" name="seen" value="{{.Seen}}">
 <div class="field">
 <label for="bulk-to">New status</label>
-<select id="bulk-to" name="to" hx-get="{{path "/bulk/move"}}" hx-trigger="change" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace">
+<select id="bulk-to" name="to" required{{if not .Target}} autofocus{{end}}{{if .AppliedNote}} aria-describedby="bulk-applied-note"{{end}} hx-get="{{path "/bulk/move"}}" hx-trigger="change" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace">
+<option value="" disabled{{if not .Target}} selected{{end}}>Choose a status</option>
 {{- range .Targets}}<option value="{{.Value}}"{{if eq .Value $.Target}} selected{{end}}>{{.Label}}</option>{{end}}
 </select>
 </div>
@@ -22,6 +32,7 @@
 </li>
 {{- end}}
 </ul>
+{{- with .AppliedNote}}<p class="move-note" id="bulk-applied-note">{{.}}</p>{{end}}
 {{- if .NotReady}}
 <p class="warning">{{.NotReady}}: a current PDF is missing.</p>
 <label class="pick"><input type="checkbox" name="force" value="1"{{if eq .Focus "force"}} autofocus{{end}}>Move them anyway</label>
@@ -29,6 +40,11 @@
 {{- if .Booked}}
 <p class="warning">{{.Booked}}. A bulk move leaves appointments as they are.</p>
 {{- end}}
+{{- if .Actions.Commit}}
 {{- template "dialog-actions" .Actions}}
+{{- else}}
+<p class="error-text" role="alert" data-dialog-error>{{.Actions.Error}}</p>
+<div class="dialog-end"><button type="submit" form="dialog-close">Cancel</button></div>
+{{- end}}
 </form>
 {{- end}}

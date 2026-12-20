@@ -286,11 +286,14 @@ status_log:
 	for _, want := range []string{
 		"contract · 6 months", "$900/day AUD", "via Wattle Talent",
 		"Sam Lake", "Recruiter", `href="mailto:sam@example.test"`,
-		"Interview · 4 Nov · 10:30 · Phone screen",
+		`<h3>Interview</h3>`, `<span>4 Nov · 10:30</span>`, `<p>Phone screen</p>`, `aria-label="Open agenda for 4 Nov · 10:30`,
 	} {
 		if !strings.Contains(record, want) {
 			t.Errorf("the record lacks %q", want)
 		}
+	}
+	if strings.Count(record, "Phone screen") != 1 {
+		t.Error("the appointment should appear once in the task strip")
 	}
 	// A move undone at once never happened.
 	activity := pane(t, s.get("/pipeline?tab=activity", ""))
@@ -398,8 +401,7 @@ status_log:
 	}
 }
 
-// A next step whose day has passed stays, struck through as "was …"; a closed record keeps
-// its step with "· closed" (D16).
+// The task strip keeps past and closed steps readable and names their state in words.
 func TestPastAndClosedNextStepsStayInView(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t,
@@ -410,6 +412,7 @@ next_step: {at: 2026-10-01T10:30, what: Phone screen}
 status_log:
   - {status: Lead, at: 2025-12-01}
   - {status: Applied, at: 2026-01-01}
+  - {status: Interviewing, at: 2026-09-30}
 `, nil},
 		record{"SWE/closed", `title: Backend Engineer
 company: Orbit Labs
@@ -424,13 +427,11 @@ close_reason: salary
 	)
 	s := startLists(t, root)
 	past := between(t, pane(t, s.get("/pipeline?app=SWE%2Fpast", "")), `<dl class="record-facts">`, `</dl>`)
-	if !strings.Contains(past, `class="struck"`) || !strings.Contains(past, "was 1 Oct · 10:30 · Phone screen") {
-		t.Errorf("a past next step is not shown struck through: %s", past)
-	}
+	says(t, past, `<dt>Past interview</dt><dd>1 Oct · 10:30 · Phone screen</dd>`)
+	silent(t, past, `class="struck"`)
 	closed := between(t, pane(t, s.get("/pipeline?view=closed&app=SWE%2Fclosed", "")), `<dl class="record-facts">`, `</dl>`)
-	if !strings.Contains(closed, `class="struck"`) || !strings.Contains(closed, "1 Dec · closed") {
-		t.Errorf("a closed record does not keep its next step with · closed: %s", closed)
-	}
+	says(t, closed, `<dt>Appointment</dt><dd>1 Dec · closed</dd>`)
+	silent(t, closed, `class="struck"`)
 }
 
 // A timeline that spans years gives every stop its year, so two stops on one day of
@@ -477,20 +478,34 @@ func TestUnreadableRecordNamesTheRule(t *testing.T) {
 	}
 }
 
-// A reading tab whose file is gone or empty says so by name rather than falling back to
-// another tab without a word (D21).
+// Each reading tab has its own empty state, even when opened through a saved address.
 func TestReadingTabSaysWhenItsFileIsGone(t *testing.T) {
 	t.Parallel()
 	s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
 	for _, c := range []struct{ tab, gone string }{
 		{"jd", "jd.md is gone"},
 		{"fit", "fit.md is gone"},
-		{"notes", "notes.md is gone"},
 	} {
 		if page := pane(t, s.get("/drafts?tab="+c.tab, "")); !strings.Contains(page, c.gone) {
 			t.Errorf("the %s tab does not say its file is gone: %s", c.tab, page)
 		}
 	}
+}
+
+func TestNotesDistinguishesEmptyFromUnreadable(t *testing.T) {
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
+	s := startLists(t, root)
+	const route = "/drafts?tab=notes"
+	fresh := pane(t, s.get(route, ""))
+	says(t, fresh, "No notes yet.", `id="add-note"`)
+	silent(t, fresh, "notes.md is gone", "Open in editor notes.md")
+	notes := filepath.Join(root, "jobs", "SWE", "fern", "notes.md")
+	writeFile(t, notes, "Ask about on-call.\n")
+	says(t, pane(t, s.get(route, "")), "Ask about on-call.", "Open in editor notes.md")
+	writeFile(t, notes, strings.Repeat("x", (1<<20)+1))
+	unreadable := pane(t, s.get(route, ""))
+	says(t, unreadable, "notes.md is too large to show here.", "Open in editor notes.md")
+	silent(t, unreadable, "No notes yet.")
 }
 
 // The Job ad shows its stored values in words, not their meta.yml spelling (D15).

@@ -1,0 +1,50 @@
+{{define "onboarding"}}
+<section class="profile-onboarding" hx-swap="none">
+<header class="sub"><h2>Build your Profile</h2></header>
+{{if .Name}}
+<section class="profile-step">
+<h3>Review extracted facts from {{.Name}}</h3>
+<p>Correct mistakes and remove anything unverified or private. Only confirmed text becomes professional evidence.</p>
+<p>Keep up to 16,000 bytes. Label separate lines with Role:, Responsibilities:, Outcome:, Skills: or Education: to skip those questions.</p>
+{{if not .Draft}}<p>No readable text extracted. Paste facts from the original below.</p>{{end}}
+<form hx-post="{{path "/profile/onboarding"}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<label>Professional facts<textarea name="text" rows="10" required>{{.Draft}}</textarea></label>
+<div class="cluster cluster-wrap">
+<button class="button-primary" name="action" value="confirm">Confirm facts</button>
+<button name="action" value="discard" formnovalidate>Discard draft and keep original</button>
+</div>
+</form>
+</section>
+{{else}}
+<section class="profile-step">
+<h3>Import a resume</h3>
+<p>Rolecall extracts text and Markdown on this computer. Other formats may need transcription.</p>
+<form hx-post="{{path "/profile/onboarding/import"}}?revision={{.Revision}}" hx-encoding="multipart/form-data">
+<label>Resume (20 MiB maximum)<input name="file" type="file" required accept=".txt,.md,.markdown,.docx,.pdf,.doc,.rtf,.odt"></label>
+<button class="button-outline">Import for review</button></form>
+</section>
+<section class="profile-step">
+{{if .Question}}
+<h3>{{if .Step}}Continue interview{{else}}Start manually or fill gaps{{end}}</h3>
+<p>Rolecall saves each confirmed answer. Skip questions you’ve already covered and return whenever you’re ready.</p>
+<form hx-post="{{path "/profile/onboarding"}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<label>{{.Question}}<textarea name="text" required maxlength="16000"></textarea></label>
+<div class="cluster cluster-wrap">
+<button class="button-primary" name="action" value="answer">Confirm answer</button>
+<button name="action" value="skip" formnovalidate>Skip question</button>
+</div>
+</form>
+{{else}}<h3>Interview complete</h3><p>Add further facts in Professional evidence.</p>{{end}}
+<p><a href="{{path "/profile"}}?view=evidence">Review professional evidence</a></p>
+</section>
+{{end}}
+{{with .Sources}}
+<section class="profile-step">
+<h3>Imported files</h3>
+{{range .}}<p>{{if hasHost}}<button type="button" class="link" hx-post="{{path "/profile/onboarding/source"}}?id={{.ID}}" hx-target="#dialog-body" hx-swap="innerHTML">Download original · {{.Name}}</button>{{else}}<a href="{{path "/profile/onboarding/source"}}?id={{.ID}}" download>Download original · {{.Name}}</a>{{end}}</p>{{end}}
+</section>
+{{end}}
+</section>
+{{end}}

@@ -1,0 +1,49 @@
+{{- /* The dialogs. */}}
+{{define "record-ad"}}
+<div>
+{{- template "dialog-head" .Title}}
+<dl class="ad-facts">
+{{- range .Facts}}
+<div><dt>{{.Label}}</dt><dd>{{.Value}}{{with .Warn}}<small class="error-text">{{.}}</small>{{end}}</dd></div>
+{{- end}}
+<div><dt>Listing address</dt><dd>{{with .Text}}{{.}}{{else}}No URL{{end}}</dd></div>
+</dl>
+{{- if or .URL .Aggregator}}
+<div class="cluster cluster-wrap">
+{{- with .URL}}<a class="button button-outline" href="{{.}}" target="_blank" rel="noopener noreferrer">Open ad</a>
+<button type="button" class="link" data-copy="{{.}}">Copy link</button>{{end}}
+{{- with .Aggregator}}<a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer">Where it was found</a>{{end}}
+</div>
+{{- end}}
+<div class="sub"><h2>Description</h2></div>
+{{- template "record-document" .Description}}
+</div>
+{{- end}}
+
+{{define "record-agenda"}}
+<div class="agenda">
+{{- template "dialog-head" .Title}}
+<p class="muted">{{.Caption}}</p>
+{{- range .Rows}}
+<a class="option{{if .Current}} current{{end}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
+<span class="grow"><strong>{{.Company}}</strong><small>{{.Title}}</small></span>
+<span class="appointment">{{.When}}<small>{{.About}}</small></span>
+{{- template "icon-move"}}
+</a>
+{{- else}}
+<p>No deadlines or next steps.</p>
+{{- end}}
+</div>
+{{- end}}
+
+{{define "record-note"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{- template "dialog-head" "Add note"}}
+<input type="hidden" name="was" value="{{.Was}}">
+<div class="field">
+<label for="note-text">{{.Label}}</label>
+<textarea id="note-text" name="note" rows="6" placeholder="Research, questions or next conversation" autofocus{{if .Invalid}} aria-invalid="true"{{end}}>{{.Value}}</textarea>
+</div>
+{{- template "dialog-actions" .Actions}}
+</form>
+{{- end}}

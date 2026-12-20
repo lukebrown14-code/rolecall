@@ -1,0 +1,59 @@
+{{define "record-fit"}}
+<h2 class="fit-heading">{{.FitHead}}</h2>
+{{- with .Assessment.FitEvidence}}<h3>Evidence</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .Assessment.TransferableSkills}}<h3>Transferable skills</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .Assessment.Gaps}}<h3>Assessment gaps</h3><p class="copy">{{.}}</p>{{end}}
+{{- with .Assessment.Uncertainty}}<h3>Uncertainty</h3><p class="copy">{{.}}</p>{{end}}
+{{- if or .LegacyFit .Doc.HTML .Open}}
+<details class="legacy-fit" id="legacy-fit">
+<summary>Earlier assessment</summary>
+{{- with .LegacyFit}}<p class="muted">Earlier verdict · {{.}}</p>{{end}}
+{{- template "record-document" .Doc}}
+{{- with .Open}}<div class="cluster reading-actions">{{template "open-in-editor" .}}</div>{{end}}
+</details>
+{{- else}}
+{{- template "record-document" .Doc}}
+{{- end}}
+{{- if or .Gap.HTML .Gap.Empty}}
+<div class="sub"><h2>Gaps</h2>{{template "record-goto" (.Goto "gaps" "Read gaps →")}}</div>
+{{- template "record-document" .Gap}}
+{{- end}}
+{{- template "record-interest" .Interest}}
+{{- end}}
+
+{{define "record-overview"}}
+{{- if .Sent}}
+<div class="sub"><h2>Recent activity</h2>{{template "record-goto" (.Goto "activity" "Full history →")}}</div>
+{{- template "record-history" .Recent}}
+{{- else}}
+{{- template "record-document" .Excerpt}}
+<div class="sub"><h2>{{.FitHead}}</h2>{{template "record-goto" (.Goto "fit" "Read fit →")}}</div>
+{{- template "record-document" .Fit}}
+{{- if or .Gap.HTML .Gap.Empty}}<div class="gap">{{template "record-document" .Gap}}</div>{{end}}
+{{- end}}
+<div class="sub"><h2>Latest note</h2><button type="button" class="link small" id="latest-add-note" hx-get="{{.AddNote}}" hx-target="#dialog-body">＋ Note</button></div>
+{{- with .Latest}}
+{{- with .Heading}}<p class="note-date mono">{{.}}</p>{{end}}
+<div class="latest">{{.Body}}</div>
+{{- else}}
+<p class="muted">No notes yet.</p>
+{{- end}}
+{{- end}}
+
+{{- /* A file, or the words that stand for it. */}}
+{{define "record-document"}}
+{{- if .HTML}}{{.HTML}}
+{{- else if .Empty}}<p class="muted">{{.Empty}}</p>
+{{- end}}
+{{- end}}
+
+{{define "record-history"}}
+{{- if .}}
+<ol class="history">{{range .}}<li class="option">{{.}}</li>{{end}}</ol>
+{{- else}}
+<p class="muted">Nothing recorded yet.</p>
+{{- end}}
+{{- end}}
+
+{{- /* A link to another reading tab (gotoLink). */}}
+{{define "record-goto"}}<button type="button" class="link small" id="goto-{{.Tab}}" hx-get="{{.Href}}" hx-target="#record-body" hx-select="#record-body" hx-swap="outerHTML" hx-push-url="true">{{.Label}}</button>{{end}}

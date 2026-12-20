@@ -83,6 +83,9 @@ type moveTargets struct {
 }
 
 func stageTarget(status string) string {
+	if status == store.StatusDraft {
+		return status
+	}
 	if core.CarriesCloseReason(status) {
 		return "Closed · " + status
 	}
@@ -114,41 +117,58 @@ func closeReasonOf(value string) *closeReasonInput {
 	return in
 }
 
-// sentFile is what a move to Applied records for one Document.
-type sentFile struct {
-	Document, File string
-	None           bool
+// sentFiles lists what a move to Applied copies for one kind of file.
+type sentFiles struct {
+	Document string
+	Names    []string
 }
 
 // sentPlan is what a move to Applied would record for one Application. Kept means a sent/
 // is there already and nothing new is copied.
 type sentPlan struct {
-	Company  string
 	Kept     bool
-	Files    []sentFile
+	Files    []sentFiles
 	Missing  string // the Documents with no file, in words
 	NotReady bool   // the Owner is asked first
 }
 
-func sentPlanOf(company string, a store.Application) sentPlan {
-	p := sentPlan{Company: company, Kept: a.HasSent, NotReady: core.NeedsForce(a, store.StatusApplied)}
-	var missing []string
-	for _, d := range core.CoverageOf(a).Documents {
-		var files []string
-		if d.Attached != nil {
-			files = append(files, store.DisplayText(d.Attached.Name))
-		}
-		if d.Built {
-			files = append(files, "built PDF")
-		}
-		f := sentFile{Document: documentLabels[d.Document], File: strings.Join(files, " and "), None: !d.Covered()}
-		if f.None {
-			f.File = "No file"
-			missing = append(missing, documentNames[d.Document])
-		}
-		p.Files = append(p.Files, f)
+func sentPlanOf(a store.Application) sentPlan {
+	p := sentPlan{Kept: a.HasSent, NotReady: core.NeedsForce(a, store.StatusApplied)}
+	if p.Kept {
+		return p
 	}
-	p.Missing = strings.Join(missing, " and ")
+	coverage := core.CoverageOf(a)
+	p.Missing = missingNames(coverage)
+	documents := coverage.Documents
+	if a.ResumeOnly && (a.AttachedCoverLetter != nil || a.CoverLetterBuilt) {
+		documents = append(documents, core.DocumentCoverage{Document: store.AttachedCoverLetter, Attached: a.AttachedCoverLetter})
+	}
+	listed := make(map[string]bool)
+	for i, d := range documents {
+		files := sentFiles{Document: documentLabels[d.Document]}
+		if i >= coverage.Need() {
+			files.Document += " · Optional"
+		}
+		if d.Attached != nil {
+			files.Names = append(files.Names, store.DisplayText(d.Attached.Name)+" · attached")
+		}
+		for _, name := range a.BuiltPDFs(d.Document) {
+			if !listed[name] {
+				files.Names = append(files.Names, store.DisplayText(name)+" · built PDF")
+				listed[name] = true
+			}
+		}
+		p.Files = append(p.Files, files)
+	}
+	other := sentFiles{Document: "Other PDFs"}
+	for _, name := range a.PDFs {
+		if !listed[name] {
+			other.Names = append(other.Names, store.DisplayText(name))
+		}
+	}
+	if len(other.Names) > 0 {
+		p.Files = append(p.Files, other)
+	}
 	return p
 }
 
@@ -228,7 +248,7 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 	}
 	if target == store.StatusApplied {
 		f.Actions.Commit = "Mark as applied"
-		plan := sentPlanOf(company, now)
+		plan := sentPlanOf(now)
 		f.Sent = &plan
 		if !plan.Kept {
 			f.ApplicationID = &field{ID: "move-application-id", Name: fieldApplicationID, Label: "Employer’s application ID · optional",
@@ -428,7 +448,7 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 
 	var result store.MoveResult
 	var err, reasonErr error
-	undo := a.undoLog.changeOf(id, func() (string, undoFunc) {
+	undo := a.undoLog.changeOf(undoTarget{moved: id}, func() (string, undoFunc) {
 		result, err = a.session.Move(shown, to, options)
 		if !result.Wrote {
 			return "", nil
@@ -544,7 +564,7 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 	}
 	var result store.MoveResult
 	var err error
-	undo := a.undoLog.changeOf(id, func() (string, undoFunc) {
+	undo := a.undoLog.changeOf(undoTarget{moved: id}, func() (string, undoFunc) {
 		result, err = a.session.Dismiss(shown)
 		if !result.Wrote {
 			return "", nil
@@ -567,15 +587,16 @@ func (a *app) dismiss(w http.ResponseWriter, r *http.Request, t *template.Templa
 // followedUp is POST /move/followed-up: the Owner followed up today.
 func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Template) {
 	before := a.viewing(r)
-	now, problem := a.current(r.PostFormValue(fieldApp))
+	id := r.PostFormValue(fieldApp)
+	now, problem := a.current(id)
 	if problem != "" {
-		a.answerChange(w, t, before, feedback{Message: problem})
+		a.answerChange(w, t, before, feedback{Message: problem, failedFollowUp: id})
 		return
 	}
 	company := name(a.id(now.Folder), now)
 	var recorded bool
 	var err error
-	undo := a.undoLog.change(func() (string, undoFunc) {
+	undo := a.undoLog.changeOf(undoTarget{followedUp: id}, func() (string, undoFunc) {
 		recorded, err = a.session.RecordFollowUp(now)
 		if !recorded {
 			return "", nil
@@ -584,7 +605,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 	})
 	switch {
 	case err != nil:
-		a.answerChange(w, t, before, feedback{Message: company + " · Follow-up not recorded · " + a.problem(err)})
+		a.answerChange(w, t, before, feedback{failedFollowUp: id, Message: company + " · Follow-up not recorded · " + a.problem(err)})
 	case !recorded:
 		a.answerChange(w, t, before, feedback{Message: company + " · A follow-up is already recorded today."})
 	default:
@@ -731,6 +752,10 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 			}
 		}
 		if err == nil {
+			if fb.failedFollowUp != "" && data.Record == fb.failedFollowUp && data.Pane.CanFollowUp() {
+				data.Pane.FollowUpError = fb.Message
+				answer.Feedback.Message = ""
+			}
 			answer.Page = &page{Screen: before.spec.screen, Data: data, OOB: true}
 			if id := fb.moved; id != "" && slices.Contains(before.rows, id) {
 				answer.Feedback.Where = a.listedElsewhere(id, rowIDs(data))

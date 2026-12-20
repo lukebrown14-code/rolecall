@@ -13,7 +13,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	page := s.get("/settings/help")
-	for _, heading := range []string{"Where things are", "Words", "Glyphs"} {
+	for _, heading := range []string{"Where things are", "Words", "Glyphs", "Document meters"} {
 		if !strings.Contains(page, "<h2>"+heading+"</h2>") {
 			t.Errorf("the Help page has no %s heading", heading)
 		}
@@ -28,6 +28,8 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 			t.Errorf("the Glyphs block has no %q", g)
 		}
 	}
+	says(t, page, "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
+		"Home or End", "Escape", "return to the list", "More still offers Undo last change")
 }
 
 // Help is reachable from the Settings directory, as the design's "Help and commands" row

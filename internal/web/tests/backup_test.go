@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"os/exec"
@@ -8,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
 func TestWorkspaceBackup(t *testing.T) {
@@ -79,7 +82,9 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 	s := openProduction(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, desktop.get("/settings?group=This%20machine"), "/settings/backup", "/settings/restore", "unencrypted")
+	page := desktop.get("/settings?group=This%20machine")
+	says(t, page, "/settings/backup", "/settings/restore", "unencrypted", "Enter a full path")
+	silent(t, page, "Choose backup parent…")
 	backup := filepath.Join(t.TempDir(), "backup")
 	dest := filepath.Join(t.TempDir(), "new workspace")
 	says(t, desktop.post("/settings/backup", url.Values{"destination": {backup}}), "Backup saved")
@@ -197,5 +202,40 @@ func TestWorkspaceBackupSentCopies(t *testing.T) {
 	}
 	if err := s.Backup(filepath.Join(t.TempDir(), "damaged")); err == nil {
 		t.Fatal("backed up a modified submission")
+	}
+}
+
+func TestBackupPickerOnlySuggestsPaths(t *testing.T) {
+	root := restartWorkspace(t)
+	parent := t.TempDir()
+	existing := filepath.Join(parent, "rolecall-backup-2026-11-01")
+	if err := os.Mkdir(existing, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	host := &fakeHost{picks: []folderPick{
+		{path: parent, ok: true}, {path: existing, ok: true}, {path: existing, ok: true},
+		{path: parent, ok: true}, {path: root, ok: true}, {}, {err: errors.New("picker unavailable")},
+	}}
+	now := func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC) }
+	m := signedInMover(t, startWithStore(t, openProduction(t, root), web.WithHost(host), web.WithClock(now)), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	says(t, desktop.get("/settings?group=This%20machine"), "Choose backup parent…", "Choose existing backup…", "Choose restore parent…")
+	pick := func(field string) string {
+		return desktop.post("/settings/backup/pick?field="+field, url.Values{"source": {existing}})
+	}
+	says(t, pick("backup-destination"), existing+"-2", `hx-swap-oob="outerHTML"`, `data-draft`)
+	says(t, pick("restore-source"), `id="restore-source"`, `value="`+existing+`"`)
+	says(t, pick("restore-destination"), "outside the Workspace")
+	restored := filepath.Join(parent, "rolecall-restored-2026-11-01")
+	says(t, pick("restore-destination"), restored)
+	says(t, pick("backup-destination"), "outside the Workspace")
+	if got := pick("restore-source"); got != "" {
+		t.Fatal("cancelling the picker replaced the typed value")
+	}
+	says(t, pick("backup-destination"), "Enter the full path")
+	for _, path := range []string{existing + "-2", restored} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("destination created before explicit submit: %v", err)
+		}
 	}
 }

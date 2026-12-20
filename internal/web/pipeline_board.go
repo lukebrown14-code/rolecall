@@ -60,19 +60,40 @@ type pipelineColumn struct {
 	Rows  []queueRow
 }
 
+const unreadableStage = "Can’t read"
+
+var boardStages = []string{store.StatusLead, store.StatusShortlisted, string(core.ViewPreparing), labelReady,
+	store.StatusApplied, labelInterview, store.StatusOffer, store.StatusAccepted,
+	string(core.ViewClosed), store.StatusDismissed, string(core.ViewFiltered), unreadableStage}
+
+// The default record belongs to the first visible card, even if the table's
+// saved order starts with a later stage. Explicit links keep their selection.
+func firstBoardCard(rows []entry) *store.Application {
+	best, rank := &rows[0].app, len(boardStages)
+	for i := range rows {
+		app := &rows[i].app
+		if app.Malformed == nil {
+			if stage := slices.Index(boardStages, core.Stage(*app)); stage >= 0 && stage < rank {
+				best, rank = app, stage
+				if rank == 0 {
+					break
+				}
+			}
+		}
+	}
+	return best
+}
+
 // The rows are already filtered and sorted. Appending to each column preserves
 // their relative order, including the saved order when no override is selected.
 func (a *app) pipelineBoard(rows []queueRow) []pipelineColumn {
-	const unreadable = "Can’t read"
-	order := []string{store.StatusLead, store.StatusShortlisted, string(core.ViewPreparing), labelReady,
-		store.StatusApplied, labelInterview, store.StatusOffer, store.StatusAccepted,
-		string(core.ViewClosed), store.StatusDismissed, string(core.ViewFiltered), unreadable}
+	order := slices.Clone(boardStages)
 	byStage := make(map[string][]queueRow)
 	for _, row := range rows {
 		if _, seen := byStage[row.Tag]; !seen && !slices.Contains(order, row.Tag) {
 			order = append(order, row.Tag)
 		}
-		if row.Tag != unreadable {
+		if row.Tag != unreadableStage {
 			row.Move = a.path("/move") + "?" + url.Values{fieldApp: {row.App}}.Encode()
 		}
 		byStage[row.Tag] = append(byStage[row.Tag], row)

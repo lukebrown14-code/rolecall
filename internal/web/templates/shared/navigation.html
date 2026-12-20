@@ -1,0 +1,38 @@
+{{define "masthead"}}
+<header class="masthead">
+<div class="wordmark">{{template "icon-logo"}}Rolecall</div>
+<nav class="masthead-nav" aria-label="Work">
+{{- range .Work}}
+<a class="masthead-link" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}
+{{- if eq .Name "Today"}}{{template "due-count" $.DueCount}}{{end}}</a>
+{{- end}}
+</nav>
+<div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
+{{- with .Search}}
+<a class="masthead-link masthead-search" aria-label="{{.Name}}" title="{{.Name}}" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}<span>{{.Name}}</span></a>
+{{- end}}
+<button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
+</header>
+{{end}}
+
+{{define "more-menu"}}
+{{- /* A native popover: Enter or Space opens it, Escape closes it and gives focus back. */}}
+<div id="more-panel" class="more-panel" popover>
+<nav aria-label="More screens">
+{{- range $i, $screen := .More}}
+<a href="{{path $screen.Path}}"{{if eq $screen.Path $.Screen.Path}} aria-current="page"{{end}}{{if eq $i 0}} autofocus{{end}}>{{$screen.Name}}</a>
+{{- end}}
+</nav>
+{{template "undo-slot" .Undo}}
+</div>
+{{end}}
+
+{{- /* due-count (dueCount): beside Today in the masthead. It follows live refresh. */}}
+{{- define "due-count"}}<span class="due-count" hx-get="{{path "/today/count"}}" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-swap="outerHTML">{{if .}}<sup>{{.}}<span class="visually-hidden"> due</span></sup>{{end}}</span>{{end}}
+
+{{define "reminders"}}{{if .}}
+<button class="masthead-link" type="button" popovertarget="reminder-panel">Reminders ({{len .}})</button>
+<div id="reminder-panel" class="more-panel" popover>
+<nav aria-label="Reminders">{{range .}}<a href="{{.Href}}">{{.Label}}{{if .Unavailable}} · Desktop notification unavailable{{end}}</a>{{end}}</nav>
+</div>
+{{end}}{{end}}

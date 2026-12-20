@@ -1,0 +1,52 @@
+{{- /* search (searchField): the queue's Filter box. */}}
+{{- define "search"}}
+<div class="search-field">
+<label for="q">{{.Label}}</label>
+<input type="search" id="q" name="q" value="{{.Value}}" placeholder="{{.Placeholder}}" aria-label="{{.Name}}" autocomplete="off" data-pane-focus>
+</div>
+{{- end}}
+
+{{- /* field (field): a labelled input or textarea, with its hint or error. */}}
+{{- define "field"}}
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+{{- if eq .Kind "textarea"}}
+<textarea id="{{.ID}}" name="{{.Name}}" rows="8" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Autofocus}} autofocus{{end}}>{{.Value}}</textarea>
+{{- else}}
+<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" placeholder="{{.Placeholder}}"{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Autofocus}} autofocus{{end}}>
+{{- end}}
+{{- if .Error}}
+<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
+{{- else if .Hint}}
+<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
+{{- end}}
+</div>
+{{- end}}
+
+{{- /* select (selectBox): a native select, labelled in words or, in the queue, by name only. */}}
+{{- define "select"}}
+{{- if .Bare}}
+<select id="{{.ID}}" name="{{.Name}}" aria-label="{{.Label}}">
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Selected}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select>
+{{- else}}
+<div class="field">
+<label for="{{.ID}}">{{.Label}}</label>
+<select id="{{.ID}}" name="{{.Name}}"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{end}}{{if or .Error .Focus}} autofocus{{end}}>
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Selected}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select>
+{{- if .Error}}
+<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{- /* tabs (tabStrip): reading tabs. A tab swaps Target, which holds the tabs themselves. */}}
+{{- define "tabs"}}
+<div class="tabs" role="group" aria-label="{{.Label}}">
+{{- range .Tabs}}
+<button type="button" id="tab-{{.ID}}" aria-pressed="{{eq .ID $.Current}}" hx-get="{{.Href}}" hx-target="{{$.Target}}" hx-select="{{$.Target}}" hx-swap="outerHTML" hx-push-url="true">{{.Label}}{{if .Count}}<sup>{{.Count}}</sup>{{end}}</button>
+{{- end}}
+</div>
+{{- end}}

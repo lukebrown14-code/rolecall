@@ -1,0 +1,35 @@
+{{- /* profile-main (*profilePage): the content pane, swapped out of band after a write. */}}
+{{define "profile-main"}}<div id="profile-main"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{- if .Error}}{{template "error-state" .Error}}
+{{- else if eq .View "onboarding"}}{{template "onboarding" .Onboarding}}
+{{- else if .View}}{{template "profile-history" .}}
+{{- else if .Missing}}{{template "state" .Missing}}
+{{- else}}{{template "profile-chosen" .Chosen}}{{end}}
+</div>{{end}}
+
+{{- /* profile-chosen (profileChosen): the heading with its Edit action, the Markdown, and
+   the file the selection is in. */}}
+{{define "profile-chosen"}}
+<div class="sub">
+<h2>{{.Name}}</h2>
+{{- with .Edit}}<button type="button" class="button-outline" hx-get="{{.}}" hx-target="#dialog-body" aria-label="{{or $.EditLabel "Edit"}} {{$.Name}}">{{or $.EditLabel "Edit"}}</button>{{end}}
+</div>
+{{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
+{{- if .HTML}}{{.HTML}}
+{{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}{{end}}
+{{- with .Guide}}{{template "profile-guide" .}}{{end}}
+{{- with .PDF}}<p class="profile-pdf">{{if hasHost}}<button type="button" class="link" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Name}}</button>{{else}}<a class="link" href="{{.Download}}" download>{{.Name}}</a>{{end}} <span class="muted">built PDF</span></p>{{end}}
+<small class="origin">{{.Origin}}</small>
+{{end}}
+
+{{- /* profile-guide (*profileGuide): the sections a Contact-only Profile still needs. */}}
+{{define "profile-guide"}}
+<section class="profile-guide" aria-label="The rest of your Profile">
+<p class="muted">{{.Intro}}</p>
+{{- with .Entries}}
+<dl>
+{{- range .}}<dt>{{.Heading}}</dt><dd>{{.How}}</dd>{{end}}
+</dl>
+{{- end}}
+</section>
+{{end}}

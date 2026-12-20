@@ -6,9 +6,11 @@
 {{define "record-timing"}}
 {{- template "record-primary" .}}
 {{- if .CanFollowUp}}
-<form class="record-follow-up" hx-post="{{path "/move/followed-up"}}" hx-swap="none" hx-disabled-elt="find button">
+<form class="record-follow-up" hx-post="{{path "/move/followed-up"}}" hx-swap="none" hx-sync="this:drop">
 <input type="hidden" name="app" value="{{.ID}}">
-<button type="submit" id="record-followed-up" class="{{if .FollowUpIsDue}}button-primary{{else}}button-outline{{end}} button-wide">Record follow-up</button>
+<button type="submit" id="record-followed-up"{{if .FollowUpIsDue}} data-row-focus{{end}} class="{{if .FollowUpIsDue}}button-primary{{else}}button-outline{{end}} button-wide">Record follow-up</button>
+<span class="visually-hidden" role="status"></span>
+<div class="follow-up-error" role="alert">{{.FollowUpError}}</div>
 </form>
 {{- end}}
 {{- end}}
@@ -22,7 +24,7 @@
 <button type="submit" id="record-dismiss">Dismiss</button>
 </form>
 {{- end}}
-<button type="button" class="button-outline" id="record-move" data-row-focus hx-get="{{path "/move"}}?app={{urlquery .ID}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
+<button type="button" class="button-outline" id="record-move" hx-get="{{path "/move"}}?app={{urlquery .ID}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
 {{- end}}
 
 {{- /* move-dialog (moveForm). Choosing another Status draws the dialog again for it, which
@@ -49,91 +51,6 @@
 </form>
 {{- end}}
 
-{{- /* move-targets (moveForm): the Statuses to choose from. */}}
-{{define "move-targets"}}
-<fieldset class="move-targets">
-<legend class="visually-hidden">New Status</legend>
-{{- range .Targets.Likely}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
-{{- with .Targets.Other}}
-<details id="move-other"{{if $.Targets.OtherOpen}} open{{end}}>
-<summary>Other statuses</summary>
-{{- range .}}{{template "move-option" .}}{{if and .Checked (eq $.Focus "target")}} autofocus{{end}}{{template "move-option-end" .}}{{end}}
-</details>
-{{- end}}
-</fieldset>
-{{- end}}
-
-{{- /* move-option (moveOption) is one radio, left open for autofocus, and move-option-end
-   closes it. */}}
-{{define "move-option"}}
-<label class="option">
-<span><input type="radio" id="move-to-{{.Status}}" name="to" value="{{.Status}}" required{{if .Checked}} checked{{end}} hx-get="{{.Href}}" hx-include="closest form" hx-target="#dialog-body" hx-sync="#dialog-body:replace"
-{{- end}}
-{{- define "move-option-end"}}>{{.Label}}</span>
-<span aria-hidden="true">→</span>
-</label>
-{{- end}}
-
-{{- /* move-sent (sentPlan): what a move to Applied records as sent. */}}
-{{define "move-sent"}}
-{{- if .Kept}}
-<p class="warning">A sent copy is already saved. It is kept as it is, and nothing new is copied into it.</p>
-{{- else}}
-<fieldset>
-<legend>Recorded as sent</legend>
-<dl class="move-files">
-{{- range .Files}}<div><dt>{{.Document}}</dt><dd{{if .None}} class="muted"{{end}}>{{.File}}</dd></div>{{end -}}
-</dl>
-<small>Copied into sent/, with the job ad, Fit and drafts there are.</small>
-</fieldset>
-{{- with .Missing}}<p class="warning">Missing {{.}}. Only the files there are will be recorded.</p>{{end}}
-{{- end}}
-{{- end}}
-
-{{- /* move-force (moveForm): the yes to a move that isn't Ready. Never ticked for the
-   Owner. */}}
-{{define "move-force"}}
-<p class="warning">Its Documents are not Ready: a current PDF is missing.</p>
-<label class="pick"><input type="checkbox" name="force" value="1"{{if eq .Focus "force"}} autofocus{{end}}>Mark as Applied anyway</label>
-{{- end}}
-
-{{- /* move-reason (closeReasonInput): why it ended, one of the suggested words or the
-   Owner's own. */}}
-{{define "move-reason"}}
-<div class="field move-block">
-<label for="move-reason">Close reason · optional</label>
-<input id="move-reason" name="close_reason" value="{{.Value}}" list="move-reasons" autocomplete="off">
-<datalist id="move-reasons">{{range .Suggested}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</datalist>
-</div>
-{{- end}}
-
-{{- /* move-appointment (moveForm). The new date shows only once Reschedule is chosen
-   (move.css). */}}
-{{define "move-appointment"}}
-{{- $plan := .Focus}}
-{{- with .Appointment}}
-<fieldset class="move-appointment">
-<legend>Appointment · {{.Label}}</legend>
-<input type="hidden" name="booked" value="{{.Seen}}">
-<div class="cluster cluster-wrap">
-<label class="pick"><input type="radio" name="plan" value="keep"{{if eq .Plan "keep"}} checked{{end}}{{if eq $plan "plan"}} autofocus{{end}}>Keep</label>
-<label class="pick"><input type="radio" name="plan" value="reschedule"{{if eq .Plan "reschedule"}} checked{{end}}>Reschedule</label>
-<label class="pick"><input type="radio" name="plan" value="clear"{{if eq .Plan "clear"}} checked{{end}}>Clear</label>
-</div>
-<div class="move-reschedule">
-<div class="field">
-<label for="{{.At.ID}}">{{.At.Label}}</label>
-<input id="{{.At.ID}}" name="{{.At.Name}}" value="{{.At.Value}}" autocomplete="off" hx-get="{{path "/move/when"}}" hx-trigger="input changed delay:200ms" hx-target="#move-when" hx-swap="innerHTML"
-{{- if .At.Error}} aria-invalid="true" aria-describedby="move-when-error move-when" autofocus{{else}} aria-describedby="move-when-hint move-when"{{end}}>
-{{- if .At.Error}}<span class="error-text" id="move-when-error">{{.At.Error}}</span>{{else}}<small class="field-hint" id="move-when-hint">{{.At.Hint}}</small>{{end}}
-<small class="move-when" id="move-when" role="status">{{.Echo}}</small>
-</div>
-{{- template "field" .What}}
-</div>
-</fieldset>
-{{- end}}
-{{- end}}
-
 {{- /* move-answer (moveAnswer): every element is out of band, so the dialog closes. */}}
 {{define "move-answer"}}
 {{- with .Page}}
@@ -143,5 +60,5 @@
 <strong id="pane-name" hx-swap-oob="true">{{template "record-name" .}}</strong>
 {{- template "queue-selects" .}}
 {{- end}}
-{{- template "feedback" .Feedback}}
+{{- if .Feedback.Message}}{{template "feedback" .Feedback}}{{else}}<div hx-swap-oob="innerHTML:#feedback"></div>{{end}}
 {{- end}}
