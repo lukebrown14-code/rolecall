@@ -13,6 +13,7 @@ import (
 )
 
 func TestTodayDashboard(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "jobs/SWE/new-lead/meta.yml"), `schema: 1
 title: Backend Engineer

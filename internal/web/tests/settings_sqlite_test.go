@@ -65,6 +65,7 @@ func migratedResource(t *testing.T, s *store.Store, uri string, wants ...string)
 }
 
 func TestMigratedSettings(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	const original = `{"tracks":["SWE","Cloud"],"search_area":{"places":["Melbourne"]},"sources":[{"name":"jobs","type":"manual","enabled":false,"notes":"by hand"}],"search_rules":{"max_applicants":{"custom":33},"expiry_warning_days":0},"visa":{"needs_sponsorship":false}}`
 	put(t, filepath.Join(root, "workspace.json"), original)
@@ -92,6 +93,7 @@ func TestMigratedSettings(t *testing.T) {
 }
 
 func TestMigratedProfile(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	const original = "# Owner\r\n## Contact\r\n| Name | Jo |\r\n## Experience\r\nBuilt bridges\r\n"
 	path := filepath.Join(root, "profile")
@@ -131,6 +133,7 @@ func TestMigratedProfile(t *testing.T) {
 }
 
 func TestMigratedRoleAliases(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	const roles = `{"version":1,"roles":[{"id":"eng","category":"Software","priority":"primary","evidence":"work","gaps":"none","track":"SWE","titles":["Engineer","Developer"],"search_terms":["code"]}],"manual_search_sources":["local"]}`
 	path := filepath.Join(root, "jobs", "roles.json")
@@ -158,6 +161,7 @@ func TestMigratedRoleAliases(t *testing.T) {
 }
 
 func TestMigratedOptionalSettings(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":[]}`)
 	importWorkspace(t, root)
@@ -172,6 +176,7 @@ func TestMigratedOptionalSettings(t *testing.T) {
 }
 
 func TestMigratedSettingsRejectInvalidInput(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{`{"tracks":[],"tracks":["SWE"]}`, `{"sources":{"greenhouse":42}}`, `{"sources":[{"name":"bad","type":"unknown"}]}`, `{"tracks":[]} trailing`} {
 		root := restartWorkspace(t)
 		put(t, filepath.Join(root, "workspace.json"), raw)
@@ -182,6 +187,7 @@ func TestMigratedSettingsRejectInvalidInput(t *testing.T) {
 }
 
 func TestMigratedProfileIndependentOfLegacyFiles(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	path := filepath.Join(root, "profile", "master-profile.md")
 	put(t, path, "## Experience\n"+strings.Repeat("Built bridges.\n", 20000))
@@ -200,6 +206,7 @@ func TestMigratedProfileIndependentOfLegacyFiles(t *testing.T) {
 }
 
 func TestPauseTrackFromDesktop(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	s := migratedSettings(t, root)
@@ -212,6 +219,7 @@ func TestPauseTrackFromDesktop(t *testing.T) {
 }
 
 func TestSharedTracksAcrossMigrations(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name          string
 		first, second func(string) error
@@ -259,6 +267,7 @@ func TestSharedTracksAcrossMigrations(t *testing.T) {
 }
 
 func TestEditTrackRolesFromDesktop(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	s := migratedSettings(t, root)
@@ -297,6 +306,7 @@ func TestEditTrackRolesFromDesktop(t *testing.T) {
 }
 
 func TestPausedTrackKeepsApplicationHistoryAcrossDesktopAndMCP(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE","Cloud"],"sources":[]}`)
 	const document = "Resume for Fern Systems"
@@ -349,6 +359,7 @@ func TestPausedTrackKeepsApplicationHistoryAcrossDesktopAndMCP(t *testing.T) {
 }
 
 func TestCombinedWorkspaceUpgradesHistory(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	master := filepath.Join(root, "profile", "master-profile.md")
 	put(t, master, "## Experience\nBuilt bridges\n")

@@ -10,6 +10,7 @@ import (
 )
 
 func TestCoverLetterReadinessAcrossDesktopAndMCP(t *testing.T) {
+	t.Parallel()
 	for _, sqlite := range []bool{false, true} {
 		name := "files"
 		if sqlite {

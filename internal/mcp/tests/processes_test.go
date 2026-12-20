@@ -53,6 +53,7 @@ func tryTool(t *testing.T, session *sdk.ClientSession, tool string, args map[str
 // Each server changes its own key of one Application over and over: no call fails, and neither
 // server ever finds its last value gone.
 func TestTwoServersPatchingOneFileLoseNothing(t *testing.T) {
+	t.Parallel()
 	servers, _, _ := twoServers(t)
 	const rounds = 60
 	var wg sync.WaitGroup
@@ -90,6 +91,7 @@ func TestTwoServersPatchingOneFileLoseNothing(t *testing.T) {
 // Moving an Application from another process while two servers write the same Application
 // without a break: each move works, and its Status entry stays.
 func TestAMoveBesideABusyServerKeepsItsEntry(t *testing.T) {
+	t.Parallel()
 	servers, root, bin := twoServers(t)
 	mover, endMover := stdioSession(t, bin, root)
 	t.Cleanup(endMover)
@@ -133,6 +135,7 @@ func TestAMoveBesideABusyServerKeepsItsEntry(t *testing.T) {
 // One ad captured through two servers at the same moment is one Lead, and the other call
 // is told why.
 func TestTwoServersCapturingOneAdSaveItOnce(t *testing.T) {
+	t.Parallel()
 	servers, root, _ := twoServers(t)
 	for n := range 15 {
 		ad := newLead(map[string]any{"title": fmt.Sprintf("Engineer %d", n), "company": fmt.Sprintf("Birch %d", n), "url": fmt.Sprintf("https://example.test/birch/%d", n)})
@@ -165,6 +168,7 @@ func TestTwoServersCapturingOneAdSaveItOnce(t *testing.T) {
 
 // Migration creates a lock. Reads do not change it or expose it as a finding.
 func TestReadingPreservesTheMigrationLock(t *testing.T) {
+	t.Parallel()
 	servers, root, bin := twoServers(t)
 	before, err := os.Stat(filepath.Join(root, lockFile))
 	if err != nil {

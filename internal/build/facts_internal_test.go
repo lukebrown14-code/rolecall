@@ -53,6 +53,7 @@ func slowDropAddresses(text string) string {
 
 // Which numbers the fact gate sees must not change with how fast it finds them.
 func TestDropAddressesKeepsItsMeaning(t *testing.T) {
+	t.Parallel()
 	pieces := []string{"a", "7", ".", "@", "+", "-", "_", "/", ",", " ", "\n", "é", "日", "\xff", "\x1c", ".com", ".au", ".io", ".dev", "http://", "https://", "x.y@", "99%"}
 	random := rand.New(rand.NewPCG(1, 2))
 	for range 200_000 {
@@ -70,6 +71,7 @@ func TestDropAddressesKeepsItsMeaning(t *testing.T) {
 // One long unbroken run. Read again from each character, any of these takes many minutes;
 // read once, well under a second. The limit is only there to end the test.
 func TestTheFactGateReadsALongRunOnce(t *testing.T) {
+	t.Parallel()
 	const size, limit = 1 << 18, time.Minute
 	gates := Gates{Profile: Profile{Master: "## Facts that are NOT available\n\n- No Kubernetes experience\n"}}
 	long := func(piece string) string { return strings.Repeat(piece, size/len(piece)) }
@@ -89,6 +91,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 		{"a disclaimed term", "no " + strings.Repeat(long("kubernetes,"), 4) + ". Kubernetes", true, "'Kubernetes' is on the profile's"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			done := make(chan []string, 1)
 			go func() { done <- gates.FactErrors(tc.text, tc.letter) }()
 			select {
@@ -105,6 +108,7 @@ func TestTheFactGateReadsALongRunOnce(t *testing.T) {
 
 // A number inside a long unbroken run is checked like any other.
 func TestANumberInALongRunIsChecked(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("a/", 40_000) + "98765/" + strings.Repeat("b/", 40_000)
 	errs := Gates{}.FactErrors(text, false)
 	if len(errs) != 1 || !strings.Contains(errs[0], "number '98765'") {

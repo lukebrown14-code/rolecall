@@ -127,6 +127,7 @@ func ruleWorkspace(t *testing.T) string {
 }
 
 func TestRuleToolAnnotations(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
@@ -154,6 +155,7 @@ func TestRuleToolAnnotations(t *testing.T) {
 }
 
 func TestCheckRulesSeparatesLeadsDraftsAndBorderline(t *testing.T) {
+	t.Parallel()
 	root := ruleWorkspace(t)
 	session := rulesSession(t, root)
 	before := readAll(t, root)
@@ -192,6 +194,7 @@ func equalFiles(a, b map[string]string) bool {
 }
 
 func TestApplyRulesReportsEveryID(t *testing.T) {
+	t.Parallel()
 	root := ruleWorkspace(t)
 	session := rulesSession(t, root)
 	before := readAll(t, root)
@@ -252,6 +255,7 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 }
 
 func TestApplyRulesCarriesOnPastAFailedWrite(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a folder this user cannot write")
 	}
@@ -272,6 +276,7 @@ func TestApplyRulesCarriesOnPastAFailedWrite(t *testing.T) {
 }
 
 func TestRuleToolFailures(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"), `{"blockers":[["(`+secret+`","label"]]}`)
 	session := rulesSession(t, root)
@@ -311,6 +316,7 @@ const driftProfile = `# Master Profile
 `
 
 func TestProfileDrift(t *testing.T) {
+	t.Parallel()
 	const cut = "- Cut build time by 40%\n"
 	const rust = "I have shipped Rust services.\n"
 	removed := strings.ReplaceAll(strings.ReplaceAll(driftProfile, "40%", ""), "by \n", "\n")
@@ -352,6 +358,7 @@ func TestProfileDrift(t *testing.T) {
 }
 
 func TestProfileDriftOfOneApplication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "profile", "master-profile.md"), driftProfile)
 	for name, status := range map[string]string{"one": "Draft", "two": "Draft", "sent": "Applied"} {

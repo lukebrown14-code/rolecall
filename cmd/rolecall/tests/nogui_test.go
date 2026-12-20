@@ -8,6 +8,7 @@ import (
 	"debug/macho"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -16,13 +17,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
-func buildNoGUIRolecall(t *testing.T) string {
-	t.Helper()
-	binary := filepath.Join(t.TempDir(), "rolecall-nogui")
+var cachedNoGUIRolecall = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-nogui-testbin-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	binary := filepath.Join(dir, "rolecall-nogui")
 	cmd := exec.Command("go", "build", "-tags", "nogui", "-o", binary, "..")
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
@@ -33,7 +41,16 @@ func buildNoGUIRolecall(t *testing.T) string {
 	}
 	cmd.Env = append(env, "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("CGO_ENABLED=0 go build -tags nogui failed: %s %v", out, err)
+		return "", fmt.Errorf("CGO_ENABLED=0 go build -tags nogui failed: %s %w", out, err)
+	}
+	return binary, nil
+})
+
+func buildNoGUIRolecall(t *testing.T) string {
+	t.Helper()
+	binary, err := cachedNoGUIRolecall()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return binary
 }

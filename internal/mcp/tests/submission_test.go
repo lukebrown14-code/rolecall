@@ -36,6 +36,7 @@ func browserWorkspace(t *testing.T) (*store.Store, string) {
 	return s, folder
 }
 func TestBrowserSubmission(t *testing.T) {
+	t.Parallel()
 	s, folder := browserWorkspace(t)
 	session := connect(t, mcp.Tools(s, defaultDays))
 	args := map[string]any{"id": "SWE/fern", "action": "prepare"}
@@ -98,6 +99,7 @@ func TestBrowserSubmission(t *testing.T) {
 }
 
 func TestBrowserSubmissionTimeout(t *testing.T) {
+	t.Parallel()
 	s, folder := browserWorkspace(t)
 	packet, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
 	if err != nil {
@@ -147,6 +149,7 @@ func TestBrowserSubmissionTimeout(t *testing.T) {
 }
 
 func TestBrowserSubmissionRejectsUnexpectedFiles(t *testing.T) {
+	t.Parallel()
 	s, folder := browserWorkspace(t)
 	packet, err := s.BrowserSubmission(folder, store.SubmissionRequest{Action: "prepare"})
 	if err != nil {
@@ -161,6 +164,7 @@ func TestBrowserSubmissionRejectsUnexpectedFiles(t *testing.T) {
 }
 
 func TestBrowserSubmissionNeedsFreshResumeAfterRevision(t *testing.T) {
+	t.Parallel()
 	s, folder := browserWorkspace(t)
 	session := connect(t, mcp.Tools(s, defaultDays))
 	const id = "SWE/fern"

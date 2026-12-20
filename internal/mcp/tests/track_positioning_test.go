@@ -11,6 +11,7 @@ import (
 )
 
 func TestTrackSuggestionAppliesOnlyWithApproval(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)

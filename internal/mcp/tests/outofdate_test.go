@@ -26,6 +26,7 @@ type documentsOut struct {
 }
 
 func TestWriteDocumentLeavingAPDFOutOfDate(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	const id = "SWE/docs-ready"
 	folder := inJobs(root, id)

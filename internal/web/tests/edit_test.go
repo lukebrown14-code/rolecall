@@ -172,6 +172,7 @@ func replaced(t *testing.T, text string, pairs ...string) string {
 
 // Every save changes only the lines of what was edited, byte for byte.
 func TestEditChangesOnlyTheEditedLines(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		edit func(e *editing) *editing
 		want []string
@@ -228,6 +229,7 @@ status_log:`}},
 }
 
 func TestEditCloseReason(t *testing.T) {
+	t.Parallel()
 	meta := replaced(t, editMeta, "status: Applied, at: 2026-10-02T00:00:00Z}\n",
 		"status: Applied, at: 2026-10-02T00:00:00Z}\n  - {status: Rejected, at: 2026-10-03T00:00:00Z}\n")
 	m := editStart(t, meta)
@@ -243,12 +245,14 @@ func TestEditCloseReason(t *testing.T) {
 }
 
 func TestEditWithNothingChangedWritesNothing(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	says(t, m.edit("acme").save(), "Nothing changed")
 	m.wantMeta(editMeta)
 }
 
 func TestEditRefusals(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		edit  func(e *editing) *editing
 		field string
@@ -290,6 +294,7 @@ func TestEditRefusals(t *testing.T) {
 
 // A value saved by hand that a rule would refuse does not block another edit.
 func TestEditKeepsAnUntouchedValueItWouldRefuse(t *testing.T) {
+	t.Parallel()
 	meta := replaced(t, editMeta, "closes: 2026-12-01\n", "closes: 2026-12-01\nurl: acme careers page\n")
 	m := editStart(t, meta)
 	says(t, m.edit("acme").set("company", "Globex").save(), "Saved")
@@ -297,6 +302,7 @@ func TestEditKeepsAnUntouchedValueItWouldRefuse(t *testing.T) {
 }
 
 func TestEditAsksWhenMetaChanged(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	path := filepath.Join(m.folder("acme"), "meta.yml")
 	e := m.edit("acme").set("title", "Staff Engineer")
@@ -327,6 +333,7 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 }
 
 func TestEditReloadShowsTheNewerValues(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
 	disk := replaced(t, editMeta, "company: Acme", "company: Initech")
@@ -343,6 +350,7 @@ func TestEditReloadShowsTheNewerValues(t *testing.T) {
 
 // A contact another writer added is kept when the Owner did not touch People.
 func TestEditLeavesAContactAddedMeanwhile(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
 	disk := replaced(t, editMeta, kimLine, kimLine+"\n  - {name: Zed}")
@@ -354,6 +362,7 @@ func TestEditLeavesAContactAddedMeanwhile(t *testing.T) {
 }
 
 func TestEditJobDescription(t *testing.T) {
+	t.Parallel()
 	meta := replaced(t, editMeta, "closes: 2026-12-01\n", "closes: 2026-12-01\nfit: Good\njd_completeness: summary\n")
 	m := editStart(t, meta)
 	jd := filepath.Join(m.folder("acme"), "jd.md")
@@ -398,6 +407,7 @@ func TestEditJobDescription(t *testing.T) {
 // Undo of a new ad puts jd.md and meta.yml back as they were, and leaves sent/, out/ and
 // the kept .previous/ copy alone.
 func TestEditUndoOfTheAd(t *testing.T) {
+	t.Parallel()
 	meta := replaced(t, editMeta, "closes: 2026-12-01\n", "closes: 2026-12-01\njd_completeness: summary\n")
 	m := editStart(t, meta)
 	folder := m.folder("acme")
@@ -420,6 +430,7 @@ func TestEditUndoOfTheAd(t *testing.T) {
 
 // A file changed since the save is never written over: the undo says which, and goes.
 func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
+	t.Parallel()
 	for _, file := range []string{"meta.yml", "jd.md"} {
 		t.Run(file, func(t *testing.T) {
 			m := editStart(t, editMeta)
@@ -441,6 +452,7 @@ func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
 }
 
 func TestEditAdWithNoCompletenessRecordsNone(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	says(t, m.edit("acme").set("jd", "An ad.").save(), "Saved")
 	b, err := os.ReadFile(filepath.Join(m.folder("acme"), "jd.md"))
@@ -451,6 +463,7 @@ func TestEditAdWithNoCompletenessRecordsNone(t *testing.T) {
 }
 
 func TestEditUnreadableShowsWhereAndNoForm(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nfit: SECRETWORD\n")
 	out := m.get("/edit?app=SWE%2Facme")
 	says(t, out, "jobs/SWE/acme/meta.yml", "line 5")
@@ -458,6 +471,7 @@ func TestEditUnreadableShowsWhereAndNoForm(t *testing.T) {
 }
 
 func TestEditEscapesHostileText(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, replaced(t, editMeta, "company: Acme", `company: "<script>alert(1)</script>"`,
 		"name: \"Sam Lee\"", `name: "\"><img src=x onerror=alert(1)>"`))
 	put(t, filepath.Join(m.folder("acme"), "jd.md"), "</textarea><script>alert(2)</script>\n")
@@ -475,6 +489,7 @@ func TestEditEscapesHostileText(t *testing.T) {
 }
 
 func TestPeopleButtonsWriteNothing(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Typed title").person(1, "role", "Engineer")
 	e = e.rows("up", "1")
@@ -489,6 +504,7 @@ func TestPeopleButtonsWriteNothing(t *testing.T) {
 }
 
 func TestRecordOpensEdit(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
 		moveRecord{slug: "closed", company: "Globex", status: "Rejected"},
@@ -513,6 +529,7 @@ func TestRecordOpensEdit(t *testing.T) {
 }
 
 func TestEditEchoesADate(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	says(t, m.get("/edit/when?closes=tomorrow"), "Sat 21 Nov 2026")
 	says(t, m.get("/edit/when?next_step_at=2026-12-01+09%3A00"), "Tue 1 Dec 2026 09:00")
@@ -521,6 +538,7 @@ func TestEditEchoesADate(t *testing.T) {
 // A save waits for another writer of the Workspace, then reads meta.yml again: what that
 // writer put there is asked about, and never written over.
 func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editMeta)
 	path := filepath.Join(m.folder("acme"), "meta.yml")
 	e := m.edit("acme").set("title", "Staff Engineer")

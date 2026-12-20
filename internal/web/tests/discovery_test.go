@@ -8,6 +8,7 @@ import (
 )
 
 func TestDiscovery(t *testing.T) {
+	t.Parallel()
 	productionWorkspaces(t, func(t *testing.T, root string, upgrade bool) {
 		put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Software","Platform","SWE"]}`)
 		if upgrade {
@@ -115,6 +116,7 @@ func TestDiscovery(t *testing.T) {
 }
 
 func TestConcurrentDiscovery(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	args := map[string]any{
 		"ad":         map[string]any{"track": "SWE", "company": "Example Foundry", "title": "Tool Builder", "url": "https://example.test/foundry", "jd_markdown": "Maintain the foundry tools", "jd_completeness": "full"},

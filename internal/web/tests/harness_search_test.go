@@ -7,6 +7,7 @@ import (
 )
 
 func TestHarnessSearchScreensSyntheticResults(t *testing.T) {
+	t.Parallel()
 	productionWorkspaces(t, func(t *testing.T, root string, upgrade bool) {
 		put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
 		if upgrade {

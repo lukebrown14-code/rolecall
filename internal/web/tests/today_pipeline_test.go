@@ -9,6 +9,7 @@ import (
 )
 
 func TestTodayPipelineLinksFollowSavedLayoutAfterLiveReadinessChange(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(folder, "meta.yml"), "schema: 1\ncover_letter_requirement: required\n"+draftMeta)

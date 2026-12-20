@@ -25,9 +25,9 @@ go test -json -coverpkg=./... -coverprofile=cover.out ./... > test.json; python3
 go tool cover -func=cover.out | tail -1
 ```
 
-CI (`.github/workflows/go.yml`) runs these on every branch push and pull request, with
-golangci-lint v2.15.0 as its own step. It also runs `go test ./...` once more with hostile Editor, Plugin, locale and timezone settings, builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), and runs a macOS job
-(`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests). Go tests pin their own environment through
+CI (`.github/workflows/go.yml`) runs these on every push to `main` and pull request (cancelling
+superseded pull request runs), with golangci-lint v2.15.0 in a parallel `lint` job. In parallel, it runs `go test ./...` with hostile Editor, Plugin, locale and timezone settings (reporting coverage and skipped tests), builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), runs the real `typst`/`pandoc` PDF build tests, and runs a macOS matrix
+(`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests on Apple Silicon, plus native x86_64 CGo/AppKit and CLI tests on Intel). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
 
@@ -138,10 +138,10 @@ git switch main && git pull
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-The tag runs `.github/workflows/release.yml`: it first runs the whole CI workflow on the tagged
-commit, then builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`
+The tag runs `.github/workflows/release.yml`: in parallel it runs the whole CI workflow on the tagged
+commit, builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`
 (`arm64`) via `scripts/package-linux.sh` (both the GTK4/WebKitGTK desktop tarballs with the Plugin,
-`.desktop` entry and SVG icon, and the pure-Go `nogui` MCP-only tarballs). The publishing job
+`.desktop` entry and SVG icon, and the pure-Go `nogui` MCP-only tarballs), and builds the universal macOS `.dmg` and `nogui` tarballs via `scripts/package-macos.sh`. Once CI and all builds pass, the publishing job
 collects all build artifacts, generates an SPDX SBOM per archive with syft (pinned), writes
 `checksums.txt`, signs it with keyless cosign (pinned), attests the build provenance, and publishes
 the GitHub Release. Only the `release` job holds a write token and the identity token it signs

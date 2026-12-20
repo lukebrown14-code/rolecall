@@ -170,6 +170,7 @@ func TestFetchAdReadsDeeplyNestedAndHugePages(t *testing.T) {
 		"digits":          {prose + "<p>closing 1-" + strings.Repeat("1", 9*n) + " $" + strings.Repeat("1,", 4*n) + "</p>", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ad, err := fetchPageOf(t, http.Header{"Content-Type": {"text/html"}}, tc.page)
 			var failed *sweep.FetchError
 			if err != nil && (!errors.As(err, &failed) || failed.Kind != "thin_page") {

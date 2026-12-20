@@ -18,6 +18,7 @@ import (
 )
 
 func TestPortableExportBeforeAndAfterRestore(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	const title = `Engineer, "Étoile"`
@@ -150,6 +151,7 @@ func readPortableDownload(t *testing.T, browser signed, page string) map[string]
 }
 
 func TestPortableExportFailurePreservesWorkspace(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	r := startIn(t, root)
 	browser := signed{r, r.signIn()}

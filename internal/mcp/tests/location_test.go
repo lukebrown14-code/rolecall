@@ -11,6 +11,7 @@ import (
 // capture_lead may write where the role is and how it is worked (SCHEMA.md → MCP server),
 // as the ad states them, and get_application returns them.
 func TestCaptureLeadWritesLocationAndWorkArrangement(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
 		"location": " Melbourne, VIC ", "work_arrangement": "hybrid",
@@ -31,6 +32,7 @@ func TestCaptureLeadWritesLocationAndWorkArrangement(t *testing.T) {
 }
 
 func TestCaptureLeadRefusesAWorkArrangementThatIsNotOneOfTheThree(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for _, v := range []string{"onsite", "Remote", "wfh"} {
 		got := refuses(t, session, root, "capture_lead", newLead(map[string]any{"work_arrangement": v}), mcp.Invalid)
@@ -47,6 +49,7 @@ func TestCaptureLeadRefusesAWorkArrangementThatIsNotOneOfTheThree(t *testing.T) 
 // The ad's facts are written when a Lead is captured; update_application, like the other
 // ad facts, does not take them. The Owner edits them in the desktop app.
 func TestUpdateApplicationDoesNotTakeLocationOrWorkArrangement(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	id := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil))).ID
 	for _, field := range []map[string]any{{"location": "Perth, WA"}, {"work_arrangement": "remote"}} {
@@ -57,6 +60,7 @@ func TestUpdateApplicationDoesNotTakeLocationOrWorkArrangement(t *testing.T) {
 // A hand edit that leaves a bad work_arrangement makes the file malformed. The server names
 // the file and the line (never the value), and the line is the key's.
 func TestABadWorkArrangementOnDiskIsReportedAsMalformedWithPathAndKey(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	id := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"work_arrangement": "remote"}))).ID
 	path := inJobs(root, id, "meta.yml")

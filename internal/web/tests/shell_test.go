@@ -47,6 +47,7 @@ func between(t *testing.T, page, from, to string) string {
 // DESIGN.md: wordmark, the four work screens, Search all, then More with the rest and the
 // place for the last undoable change.
 func TestMastheadOrder(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	page := r.page("/today")
 	links := func(part string) []string {
@@ -78,6 +79,7 @@ func TestMastheadOrder(t *testing.T) {
 
 // More is a button, so it marks itself when one of its screens is open.
 func TestMoreMarksItsScreens(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	for _, s := range screens {
 		under := s.name == "Stats" || s.name == "Profile" || s.name == "Settings"
@@ -90,6 +92,7 @@ func TestMoreMarksItsScreens(t *testing.T) {
 // design/COVERAGE.md puts Rescan on Profile (as Refresh) and on Settings. Whoever builds
 // those screens keeps it.
 func TestRescanIsOnProfileAndSettings(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	want := map[string]string{"/profile": "Refresh", "/settings": "Rescan"}
 	for _, s := range screens {
@@ -109,6 +112,7 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 // The shipped pages hold no showcase and no sample record, only what a screen puts there.
 // The screens still to be built say so; the built ones have their own tests.
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all", "Profile"}
 	for _, s := range screens {
@@ -139,6 +143,7 @@ func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 // media query skips a page whose root carries "light" (Settings' theme = "light"), and a
 // page with "dark" takes the same values the media query would.
 func TestShippedTokensAreTheDesigns(t *testing.T) {
+	t.Parallel()
 	design := read(t, "../../../design/tokens.css")
 	light, rest, found := strings.Cut(design, ":root.dark {")
 	dark, after, closed := strings.Cut(rest, "\n}")
@@ -158,6 +163,7 @@ func TestShippedTokensAreTheDesigns(t *testing.T) {
 // Colours live in the tokens and nowhere else: not in the rules under them, and not in a
 // screen's own stylesheet.
 func TestNoColourOutsideTheTokens(t *testing.T) {
+	t.Parallel()
 	rules, _ := tokens(t)
 	sheets := map[string]string{"app.css": rules}
 	screenSheets, err := filepath.Glob("../static/screens/*.css")
@@ -294,6 +300,7 @@ console.log(split.getAttribute("data-pane"), record.focused);
 // CI runs no browser (ADR-0012), so this runs the script itself, where Node happens to be
 // installed.
 func TestShellScript(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
@@ -323,6 +330,7 @@ func TestShellScript(t *testing.T) {
 // A Settings row's columns do not depend on the row's own buttons: a last column sized by
 // `auto` made the value column start at a different place on every row.
 func TestFactRowsShareTheirColumns(t *testing.T) {
+	t.Parallel()
 	css := read(t, "../static/app.css")
 	last := ""
 	for _, m := range regexp.MustCompile(`(?s)\n\s*\.fact \{([^}]*)\}`).FindAllStringSubmatch(css, -1) {

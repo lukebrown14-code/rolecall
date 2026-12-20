@@ -13,6 +13,7 @@ import (
 // AUD-011: a full page load reads the Workspace again, so a change no watcher has
 // reported yet (another writer's commit, an edited file) shows on the next load.
 func TestPageLoadShowsChangesTheWatchersHaveNotReported(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	ws := migratedStore(t, root)

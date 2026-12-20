@@ -63,6 +63,7 @@ func record(t *testing.T, session *sdk.ClientSession, results ...map[string]any)
 
 // The cases of plugin/tests/test_manualsweep.py, and the report that reads the file back.
 func TestRecordedManualSearchesShowInTheNextReport(t *testing.T) {
+	t.Parallel()
 	session, root := manualWorkspace(t)
 	out := record(t, session,
 		map[string]any{"source": "job board", "query": " Analyst ", "location": "New South Wales", "status": "searched", "count": 0},
@@ -139,12 +140,14 @@ func TestRecordedManualSearchesShowInTheNextReport(t *testing.T) {
 }
 
 func TestRecordManualSearchWithoutARegistryTakesTheDefaultHandSearches(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	session := sweepSession(t, root, pluginDir(t))
 	record(t, session, searched(map[string]any{"source": "seek"}), searched(map[string]any{"source": "LinkedIn", "status": "skipped", "count": nil, "note": "no time"}))
 }
 
 func TestRecordManualSearchTakesTheCataloguesFreeTextSources(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write(t, filepath.Join(root, "workspace.json"), `{"sources": [{"name": "Careers", "type": "manual"}]}`)
 	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o700); err != nil {
@@ -156,6 +159,7 @@ func TestRecordManualSearchTakesTheCataloguesFreeTextSources(t *testing.T) {
 }
 
 func TestRecordManualSearchRefusals(t *testing.T) {
+	t.Parallel()
 	session, root := manualWorkspace(t)
 	long := func(n int) string { return strings.Repeat("x", n) }
 	note := func(changes map[string]any) map[string]any {
@@ -200,6 +204,7 @@ func TestRecordManualSearchRefusals(t *testing.T) {
 }
 
 func TestRecordManualSearchKeepsHiddenCharactersOut(t *testing.T) {
+	t.Parallel()
 	session, root := manualWorkspace(t)
 	out := record(t, session, searched(map[string]any{"query": "Ana\u202elyst", "note": "one\ntwo\x1b"}))
 	var saved struct {
@@ -214,6 +219,7 @@ func TestRecordManualSearchKeepsHiddenCharactersOut(t *testing.T) {
 }
 
 func TestRecordManualSearchNeverFollowsASymlink(t *testing.T) {
+	t.Parallel()
 	for _, linked := range []string{"jobs", "jobs/manual-sweeps"} {
 		t.Run(linked, func(t *testing.T) {
 			session, root := manualWorkspace(t)

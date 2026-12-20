@@ -214,6 +214,7 @@ var agentValues = map[string]struct {
 var ownTool = map[string]string{"fit": "set_fit", "jd_completeness": "update_jd"}
 
 func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	all, agent := schemaKeys(t)
 	// Guards on the reading itself: an empty list would prove nothing.
@@ -262,6 +263,7 @@ func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
 }
 
 func TestNoToolButMoveAppendsAStatus(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for _, status := range store.Statuses {
 		entry := []any{map[string]any{"status": status, "at": "2026-12-14T00:00:00Z"}}
@@ -276,6 +278,7 @@ func TestNoToolButMoveAppendsAStatus(t *testing.T) {
 }
 
 func TestOnlyALeadOrDraftIsDismissed(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for id, allowed := range map[string]bool{
 		// status-draft is a Draft now, but its status_log holds an Applied.
@@ -294,6 +297,7 @@ func TestOnlyALeadOrDraftIsDismissed(t *testing.T) {
 }
 
 func TestWriteToolsSayWhatTheyDo(t *testing.T) {
+	t.Parallel()
 	session, _ := workspaceCopy(t)
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
@@ -321,6 +325,7 @@ func TestWriteToolsSayWhatTheyDo(t *testing.T) {
 }
 
 func TestUpdatePatchesAndKeepsEveryOtherByte(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	meta := inJobs(root, "SWE/fern/meta.yml")
 	text := "schema: 1\ntitle: Platform Engineer  # as advertised\ncompany: Fern Systems\ntrack: Platform\ncustom_key:  kept \napplied: 2026-01-01\nposted: 2026-09-04\n# a note\nstatus_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n"
@@ -333,6 +338,7 @@ func TestUpdatePatchesAndKeepsEveryOtherByte(t *testing.T) {
 }
 
 func TestUpdateRefusesValuesAKeyDoesNotTake(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for key, bad := range map[string][]any{
 		"title": {"", "  ", "\u200b", nil, 7}, "company": {"", nil}, "track": {"", "Nursing", "../SWE", nil},
@@ -352,6 +358,7 @@ func TestUpdateRefusesValuesAKeyDoesNotTake(t *testing.T) {
 }
 
 func TestCaptureLeadCreatesTheFolder(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
 		"title": "Backend Engineer\n(Remote)", "closes": "2026-12-31", "posted": "2026-12-10", "applicants": 0, "source": "greenhouse", "recruiter": "Wattle Talent",
@@ -399,6 +406,7 @@ $`)
 }
 
 func TestCaptureLeadRefusesALikelyDuplicate(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	ad := strings.Repeat("Build and run the services behind our hosting platform. ", 10)
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"jd_markdown": ad})))
@@ -414,6 +422,7 @@ func TestCaptureLeadRefusesALikelyDuplicate(t *testing.T) {
 }
 
 func TestCaptureLeadWarnsAboutASearchPage(t *testing.T) {
+	t.Parallel()
 	session, _ := workspaceCopy(t)
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"url": "https://example.test/jobs/search?q=engineer"})))
 	if out.ID == "" || len(out.Warnings) != 1 {
@@ -422,6 +431,7 @@ func TestCaptureLeadWarnsAboutASearchPage(t *testing.T) {
 }
 
 func TestCaptureLeadStaysInsideJobs(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for name, args := range map[string]map[string]any{
 		"a parent track": newLead(map[string]any{"track": "../profile"}), "an absolute track": newLead(map[string]any{"track": "/tmp"}),
@@ -453,6 +463,7 @@ func TestCaptureLeadStaysInsideJobs(t *testing.T) {
 }
 
 func TestSetFitSavesTheReasoningAndTheFit(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	callOK(t, session, "set_fit", map[string]any{"id": "SWE/lead-contract", "fit": "Marginal", "reasoning_markdown": "Close.\n\n## Gaps\n- Go\n"})
 	if got := read(t, inJobs(root, "SWE/lead-contract/fit.md")); got != "Close.\n\n## Gaps\n- Go\n" {
@@ -472,6 +483,7 @@ func TestSetFitSavesTheReasoningAndTheFit(t *testing.T) {
 }
 
 func TestWriteDocumentTakesOnlyItsKinds(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for kind, file := range map[string]string{"resume": "resume.md", "cover-letter": "cover-letter.md", "gaps": "gaps.md",
 		"follow-up": "follow-up.md", "prep": "prep.md", "answers": "answers.md"} {
@@ -518,6 +530,7 @@ func currentStatus(t *testing.T, session *sdk.ClientSession, id string) string {
 }
 
 func TestUnsentApplicationCannotBeClosed(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for _, status := range []string{"Withdrawn", "Rejected"} {
 		got := refuses(t, session, root, "move_application", map[string]any{"id": "SWE/lead-contract", "status": status}, mcp.Refused)
@@ -528,6 +541,7 @@ func TestUnsentApplicationCannotBeClosed(t *testing.T) {
 }
 
 func TestMoveToAppliedFreezesWhatWasSent(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	got := refuses(t, session, root, "move_application", map[string]any{"id": "SWE/status-draft", "status": "Applied"}, mcp.Refused)
 	if !strings.Contains(got.Message, "Resume PDF not built") {
@@ -566,6 +580,7 @@ func writeCalls(id string) map[string]map[string]any {
 }
 
 func TestWritesCheckTheID(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for id, code := range map[string]mcp.Code{
 		"": mcp.Invalid, "SWE": mcp.Invalid, "../profile": mcp.Invalid, "SWE/..": mcp.Invalid, "SWE/../..": mcp.Invalid, "/SWE/orbit": mcp.Invalid,
@@ -579,6 +594,7 @@ func TestWritesCheckTheID(t *testing.T) {
 }
 
 func TestWritesNeverFollowASymlink(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "meta.yml"), read(t, inJobs(root, "SWE/status-draft/meta.yml")))
@@ -643,6 +659,7 @@ func TestWritesNeverFollowASymlink(t *testing.T) {
 }
 
 func TestWriteErrorsNamePathsNotContents(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	write(t, inJobs(root, "SWE/fern/meta.yml"), "title: x\nfit: "+secret+"\n")
 	for tool, args := range writeCalls("SWE/fern") {
@@ -684,6 +701,7 @@ func (f busyFile) Sync() error {
 }
 
 func TestAChangeByAnotherProgramIsNamed(t *testing.T) {
+	t.Parallel()
 	_, root := workspaceCopy(t)
 	s, err := store.OpenWithFileSystem(root, busyFS{inJobs(root, "SWE/fern/meta.yml")})
 	if err != nil {
@@ -706,6 +724,7 @@ func TestAChangeByAnotherProgramIsNamed(t *testing.T) {
 
 // The SDK runs a session's calls at once, so a burst must come out as if made in turn.
 func TestParallelWritesLoseNothing(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	const captures = 8
 	saved := make(chan string, captures)
@@ -753,6 +772,7 @@ func TestParallelWritesLoseNothing(t *testing.T) {
 }
 
 func TestUpdateJDReplacesTheTextAndWhatItHolds(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	type jdOut struct {
 		JDCompleteness string `json:"jd_completeness"`
@@ -793,6 +813,7 @@ func TestUpdateJDReplacesTheTextAndWhatItHolds(t *testing.T) {
 }
 
 func TestMarkdownHasALimit(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	const limit = 1 << 20
 	long := strings.Repeat("a", limit+1)
@@ -819,6 +840,7 @@ func daysAgo(n int) string { return time.Now().AddDate(0, 0, -n).Format(time.Dat
 // The fixture Workspace's rules: 30 days, "1mo ago" discarded, 100 applicants on linkedin,
 // and Australian citizenship as a blocker.
 func TestCaptureLeadAppliesTheSearchRules(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		changes map[string]any
 		// refusal or warning is what the client is told; neither means saved without a word.
@@ -858,6 +880,7 @@ func TestCaptureLeadAppliesTheSearchRules(t *testing.T) {
 }
 
 func TestCaptureLeadRefusesRulesItCannotRead(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	write(t, filepath.Join(root, "workspace.json"), `{"tracks": ["SWE"], "search_rules": {"max_posting_age_days": "`+secret+`"}}`)
 	got := refuses(t, session, root, "capture_lead", newLead(nil), mcp.Malformed)
@@ -867,6 +890,7 @@ func TestCaptureLeadRefusesRulesItCannotRead(t *testing.T) {
 }
 
 func TestCaptureLeadRefusesAListingSavedBefore(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	listing := "https://jobs.example.test/listing/88120"
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"aggregator_url": listing})))
@@ -894,6 +918,7 @@ func TestCaptureLeadRefusesAListingSavedBefore(t *testing.T) {
 // apply_rules decides and writes in one turn with the other write tools: a move lands
 // wholly before it or wholly after it.
 func TestParallelApplyRulesAndMoves(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{"max_posting_age_days":30}}`)
 	const leads = 40
@@ -963,6 +988,7 @@ func TestParallelApplyRulesAndMoves(t *testing.T) {
 }
 
 func TestApplyRulesNeverWritesThroughASymlink(t *testing.T) {
+	t.Parallel()
 	root := ruleWorkspace(t)
 	session := rulesSession(t, root)
 	old := inJobs(root, "SWE/old/meta.yml")

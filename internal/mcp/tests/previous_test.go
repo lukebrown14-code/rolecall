@@ -50,6 +50,7 @@ func keptAt(file string) string {
 }
 
 func TestWhatAToolReplacesIsKeptOnce(t *testing.T) {
+	t.Parallel()
 	for _, c := range replacing {
 		t.Run(c.tool, func(t *testing.T) {
 			session, root := replacingCopy(t)
@@ -99,6 +100,7 @@ func TestWhatAToolReplacesIsKeptOnce(t *testing.T) {
 
 // A first version, or one over a blank file, has nothing to keep.
 func TestANewFileLeavesNoCopy(t *testing.T) {
+	t.Parallel()
 	for _, c := range replacing {
 		t.Run(c.tool, func(t *testing.T) {
 			session, root := replacingCopy(t)
@@ -114,6 +116,7 @@ func TestANewFileLeavesNoCopy(t *testing.T) {
 
 // The copy comes before the write, so one that cannot be made safely refuses it.
 func TestNothingIsReplacedWhenItCannotBeKept(t *testing.T) {
+	t.Parallel()
 	for _, c := range replacing {
 		for name, plant := range map[string]func(dir, name, outside string) error{
 			"a linked folder": func(dir, _, outside string) error { return os.Symlink(outside, dir) },
@@ -149,6 +152,7 @@ func TestNothingIsReplacedWhenItCannotBeKept(t *testing.T) {
 
 // .previous/ is in an Application folder and in cv/, and no reader takes it for part of either.
 func TestNoToolReadsOrFreezesAKeptCopy(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	before := fmtTools(t, session)
 	for _, c := range replacing {
@@ -197,6 +201,7 @@ func fmtTools(t *testing.T, session *sdk.ClientSession) string {
 }
 
 func TestReadCV(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	put(t, inCV(root, "general.md"), "# Alex Quinn\n\x1b[31m")
 	type cvText struct{ Name, Path, Text string }

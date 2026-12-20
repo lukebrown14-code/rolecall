@@ -9,6 +9,7 @@ import (
 )
 
 func TestDesktopInterviewPreparation(t *testing.T) {
+	t.Parallel()
 	productionWorkspaces(t, checkInterviewPreparation)
 }
 

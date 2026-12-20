@@ -26,6 +26,7 @@ func managedWorkspace(t *testing.T) (*store.Store, string) {
 }
 
 func TestManagedDraft(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	writer := s.KeepingPrevious(nil)
 	for _, text := range []string{"first", "second", "third"} {
@@ -56,6 +57,7 @@ func TestManagedDraft(t *testing.T) {
 }
 
 func TestManagedRegeneration(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	restartClient(t, s)("update_application", map[string]any{"id": restartID, "fields": map[string]any{"cover_letter_requirement": "omitted"}})
 	const pdf = "Ada Resume.pdf"
@@ -100,6 +102,7 @@ func TestManagedRegeneration(t *testing.T) {
 }
 
 func TestManagedInterrupt(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
 	if err != nil {
@@ -133,6 +136,7 @@ func TestManagedInterrupt(t *testing.T) {
 }
 
 func TestManagedImport(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "earliest")
@@ -153,6 +157,7 @@ func TestManagedImport(t *testing.T) {
 }
 
 func TestManagedDesktopMCP(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	call := restartClient(t, s)
 	for _, text := range []string{"first", "latest"} {
@@ -197,6 +202,7 @@ func TestManagedDesktopMCP(t *testing.T) {
 }
 
 func TestManagedEditorSaves(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	events := startLiveWithStore(t, s).stream()
 	events.next("refresh")
@@ -211,6 +217,7 @@ func TestManagedEditorSaves(t *testing.T) {
 }
 
 func TestManagedMissingDraft(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	if err := s.WriteDocument(folder, "resume.md", []byte("original")); err != nil {
 		t.Fatal(err)
@@ -228,6 +235,7 @@ func TestManagedMissingDraft(t *testing.T) {
 }
 
 func TestManagedInventory(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	if err := s.WriteDocument(folder, "answers.md", []byte("answer")); err != nil {
 		t.Fatal(err)
@@ -250,6 +258,7 @@ func TestManagedInventory(t *testing.T) {
 }
 
 func TestManagedRenamedExport(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	for _, name := range []string{"First Resume.pdf", "Second Resume.pdf"} {
 		if err := s.WriteDocument(folder, "resume.md", []byte(name)); err != nil {
@@ -266,6 +275,7 @@ func TestManagedRenamedExport(t *testing.T) {
 }
 
 func TestManagedUpgrade(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	writeFile(t, filepath.Join(folder, ".previous/gaps.md"), "previous")
@@ -306,6 +316,7 @@ func attachApplicationFile(t *testing.T, s *store.Store, slot store.Slot, name, 
 }
 
 func TestAttachedPDFHistory(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	s, err := store.OpenWorkspace(root)
@@ -364,6 +375,7 @@ func TestAttachedPDFHistory(t *testing.T) {
 }
 
 func TestAttachedPDFSource(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"upload", "legacy", "upgrade"} {
 		t.Run(mode, func(t *testing.T) {
 			root := restartWorkspace(t)
@@ -455,6 +467,7 @@ func TestAttachedPDFSource(t *testing.T) {
 }
 
 func TestImportedStaleLetterStaysStaleAfterRestore(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	letter := filepath.Join(folder, "attached/cover-letter/letter.pdf")
@@ -494,6 +507,7 @@ func TestImportedStaleLetterStaysStaleAfterRestore(t *testing.T) {
 }
 
 func TestAttachedNonPDFHistory(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	slot, err := store.ApplicationSlot(folder, store.AttachedResume)

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -137,6 +138,7 @@ func TestToolsListHoldsTheTableWithItsAnnotations(t *testing.T) {
 }
 
 func TestAnUnknownEffectIsRefusedWhenTheTableIsBuilt(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		if recover() == nil {
 			t.Error("NewTool accepted the zero Effect")
@@ -146,6 +148,7 @@ func TestAnUnknownEffectIsRefusedWhenTheTableIsBuilt(t *testing.T) {
 }
 
 func TestASuccessfulCallReturnsItsOutput(t *testing.T) {
+	t.Parallel()
 	client := connect(t, []mcp.Tool{echoTool("echo", mcp.ReadOnly, nil)})
 	result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "echo", Arguments: echoInput{Word: "hello"}})
 	if err != nil || result.IsError {
@@ -241,6 +244,7 @@ func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 }
 
 func TestArgumentsThatDoNotFitAreInvalid(t *testing.T) {
+	t.Parallel()
 	ran := false
 	tool := mcp.NewTool("echo", "test only", mcp.ReadOnly, func(_ context.Context, in echoInput) (echoOutput, error) {
 		ran = true
@@ -256,18 +260,32 @@ func TestArgumentsThatDoNotFitAreInvalid(t *testing.T) {
 }
 
 func TestAnUnknownToolIsAProtocolError(t *testing.T) {
+	t.Parallel()
 	_, err := connect(t, nil).CallTool(t.Context(), &sdk.CallToolParams{Name: "nothing"})
 	if err == nil || !strings.Contains(err.Error(), "unknown tool") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-// binary builds rolecall once for the test that asks.
+var cachedBinary = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-mcp-testbin-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "rolecall")
+	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build: %w\n%s", err, out)
+	}
+	return path, nil
+})
+
+// binary builds rolecall once per test binary for the tests that ask.
 func binary(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
+	path, err := cachedBinary()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return path
 }
@@ -351,6 +369,7 @@ func handshake(t *testing.T, cmd *exec.Cmd) {
 }
 
 func TestMCPCommandOverStdio(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	workspace := commandWorkspace(t)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

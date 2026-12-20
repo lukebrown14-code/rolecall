@@ -9,6 +9,7 @@ import (
 
 // A move through the MCP server freezes what the Owner attached, like any other move.
 func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	callOK(t, session, "move_application", map[string]any{"id": "SWE/docs-none", "status": "Applied", "force": true})
 	const file = "attached/resume/Owner Resume Cover Letter.txt"
@@ -22,6 +23,7 @@ func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
 
 // Attached files are the Owner's: no tool writes one.
 func TestNoToolWritesAnAttachedFile(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for _, kind := range []string{"attached", "attached/resume/x.md", "../attached/resume/x.md"} {
 		refuses(t, session, root, "write_document", map[string]any{"id": "SWE/docs-none", "kind": kind, "markdown": "x"}, mcp.Invalid)

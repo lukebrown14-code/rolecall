@@ -19,22 +19,20 @@ var legacyOnly = []string{
 // for. Legacy mode keeps them in meta.yml; the import refuses them.
 var legacyKeys = []string{"legacy_key:", "salary:"}
 
-// SQLiteFixture copies the Workspace at src (fixtures/workspace) to a temporary folder,
+// PrepareSQLiteFixture copies the Workspace at src (fixtures/workspace) into root,
 // minus the records and keys only a legacy Workspace can hold, so that store.OpenWorkspace
 // imports it. A record whose track the Workspace does not name (Unknown) takes its Track
-// folder's name, since the import needs a known Track. It returns the copy's root.
-func SQLiteFixture(t testing.TB, src string) string {
-	t.Helper()
-	root := t.TempDir()
+// folder's name, since the import needs a known Track.
+func PrepareSQLiteFixture(root, src string) error {
 	if err := os.CopyFS(root, os.DirFS(src)); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	for _, folder := range legacyOnly {
 		if err := os.RemoveAll(filepath.Join(root, folder)); err != nil {
-			t.Fatal(err)
+			return err
 		}
 	}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.Name() != "meta.yml" {
 			return err
 		}
@@ -54,7 +52,15 @@ func SQLiteFixture(t testing.TB, src string) string {
 		}
 		return os.WriteFile(path, []byte(strings.Join(kept, "")), 0o600)
 	})
-	if err != nil {
+}
+
+// SQLiteFixture copies the Workspace at src (fixtures/workspace) to a temporary folder,
+// minus the records and keys only a legacy Workspace can hold, so that store.OpenWorkspace
+// imports it. It returns the copy's root.
+func SQLiteFixture(t testing.TB, src string) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := PrepareSQLiteFixture(root, src); err != nil {
 		t.Fatal(err)
 	}
 	return root

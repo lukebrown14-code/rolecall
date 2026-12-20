@@ -124,6 +124,7 @@ func (s signed) movedTo(on, status, seen string, picks ...string) string {
 // The work lists draw one bulk checkbox per row, the Select bar, and the workless screens
 // draw none of it.
 func TestListRowsCarryTheBulkPick(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/lead", bulkMeta("Lead", "Acme"), nil},
 		record{"SWE/other", bulkMeta("Lead", "Globex"), nil})
@@ -143,6 +144,7 @@ func TestListRowsCarryTheBulkPick(t *testing.T) {
 }
 
 func TestBulkDialogNamesEveryRecordAndMovesThem(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/acme", bulkMeta("Lead", "Acme"), nil},
 		record{"SWE/globex", bulkMeta("Lead", "Globex"), nil})
@@ -204,6 +206,7 @@ func TestBulkRejectsAnInvalidOrMissingTarget(t *testing.T) {
 }
 
 func TestBulkDismissTouchesOnlyLeadsAndDrafts(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/lead", bulkMeta("Lead", "Acme"), nil},
 		record{"SWE/draft", bulkMeta("Draft", "Globex"), nil},
@@ -224,6 +227,7 @@ func TestBulkDismissTouchesOnlyLeadsAndDrafts(t *testing.T) {
 }
 
 func TestBulkSkipsWhatIsAlreadyThere(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/one", bulkMeta("Draft", "Acme"), nil},
 		record{"SWE/two", bulkMeta("Draft", "Globex"), nil},
@@ -238,6 +242,7 @@ func TestBulkSkipsWhatIsAlreadyThere(t *testing.T) {
 }
 
 func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/acme", bulkMeta("Lead", "Acme"), nil},
 		record{"SWE/globex", bulkMeta("Lead", "Globex"), nil})
@@ -260,6 +265,7 @@ func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
 }
 
 func TestBulkNotReadyIsRefusedThenForced(t *testing.T) {
+	t.Parallel()
 	pdf := "%PDF-1.4\n%%EOF\n"
 	root := workspaceWith(t,
 		record{"SWE/draft", bulkMeta("Draft", "Acme"), map[string]string{"resume.md": "# Sam\n"}},
@@ -302,6 +308,7 @@ func TestBulkNotReadyIsRefusedThenForced(t *testing.T) {
 }
 
 func TestBulkRefusesAHostileOrMissingID(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/lead", bulkMeta("Lead", "Acme"), nil})
 	s := startLists(t, root)
 
@@ -319,6 +326,7 @@ func TestBulkRefusesAHostileOrMissingID(t *testing.T) {
 }
 
 func TestBulkNeedsThePageToken(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/lead", bulkMeta("Lead", "Acme"), nil})
 	s := startLists(t, root)
 	before := lastStatus(t, root, "SWE/lead")
@@ -334,6 +342,7 @@ func TestBulkNeedsThePageToken(t *testing.T) {
 }
 
 func TestBulkDoubleSubmitWritesOnce(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/acme", bulkMeta("Lead", "Acme"), nil},
 		record{"SWE/globex", bulkMeta("Lead", "Globex"), nil})
@@ -376,6 +385,7 @@ func TestBulkDoubleSubmitWritesOnce(t *testing.T) {
 // A ready Draft's files carry an "I've applied" button that opens the Move dialog at
 // Applied; a Draft with a Document still missing has none, and neither has a Lead.
 func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
+	t.Parallel()
 	pdf := "%PDF-1.4\n%%EOF\n"
 	covered := map[string]string{"attached/resume/Sam.pdf": pdf, "attached/cover-letter/Let.pdf": pdf}
 	root := workspaceWith(t,
@@ -401,6 +411,7 @@ func TestAppliedButtonUnderAReadyDraftsFiles(t *testing.T) {
 // A file change is written and its Undo recorded under one lock, so a move from another tab
 // in that instant cannot slip between them and leave the button naming the wrong change.
 func TestAFileChangeAndAMoveKeepTheUndoHonest(t *testing.T) {
+	t.Parallel()
 	var records []record
 	for i := range 10 {
 		records = append(records, record{fmt.Sprintf("SWE/app%d", i), bulkMeta("Lead", fmt.Sprintf("Co %d", i)), nil})
@@ -473,6 +484,7 @@ func multipartFile(t *testing.T, filename string, content []byte) (string, []byt
 }
 
 func TestPipelineFilteredBulk(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/a", bulkMeta("Draft", "Fern") + "fit: Strong\nsource: board\nwork_arrangement: remote\ncloses: 2027-01-15\npay_min: 90000\n", nil},
 		record{"SWE/b", bulkMeta("Lead", "Orbit"), nil},
@@ -501,6 +513,7 @@ func TestPipelineFilteredBulk(t *testing.T) {
 }
 
 func TestPipelineAcrossTracks(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/one", bulkMeta("Lead", "Acme") + "pay_min: 90000\npay_unit: year\n", nil},
 		record{"Cloud/two", strings.Replace(bulkMeta("Draft", "Bean"), "track: SWE", "track: Cloud", 1) + "pay_min: 150000\npay_unit: year\n", nil})
@@ -514,6 +527,7 @@ func TestPipelineAcrossTracks(t *testing.T) {
 }
 
 func TestPipelineBulkRechecksFilterBeforeWriting(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/a", bulkMeta("Lead", "Fern") + "source: board\n", nil}, record{"SWE/b", bulkMeta("Lead", "Orbit") + "source: other\n", nil})
 	s := startLists(t, root)
 	dialog := s.get("/bulk/move?pick=SWE%2Fa&pick=SWE%2Fb&to=Shortlisted", "")

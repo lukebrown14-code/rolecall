@@ -122,6 +122,7 @@ func fieldError(page, key string) string {
 }
 
 func TestAddDialogRendersInternalAppsFields(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	for _, want := range []string{
@@ -136,6 +137,7 @@ func TestAddDialogRendersInternalAppsFields(t *testing.T) {
 }
 
 func TestQueueAddButtonOpensTheDialog(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	for _, screen := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
 		page := body(t, r.send(http.MethodGet, screen, func(q *http.Request) { q.AddCookie(cookie) }))
@@ -151,6 +153,7 @@ func TestQueueAddButtonOpensTheDialog(t *testing.T) {
 }
 
 func TestAddCreatesTheLeadThroughTheStore(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
@@ -187,6 +190,7 @@ func TestAddCreatesTheLeadThroughTheStore(t *testing.T) {
 }
 
 func TestAddRefusesEachInvalidField(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, field, want string
 		change            func(url.Values)
@@ -234,6 +238,7 @@ func TestAddRefusesEachInvalidField(t *testing.T) {
 }
 
 func TestAddWarnsOnALikelyDuplicateAndAddsAnyway(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
 		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
@@ -295,6 +300,7 @@ const longAd = "We are looking for an engineer to join a fictional team building
 	"This paragraph is long enough that the page is read as an ad rather than a blurb."
 
 func TestAddFetchFillsOnlyEmptyFields(t *testing.T) {
+	t.Parallel()
 	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "2026-12-20T00:00:00Z")), nil
 	})
@@ -323,6 +329,7 @@ func TestAddFetchFillsOnlyEmptyFields(t *testing.T) {
 }
 
 func TestAddFetchFailuresSayWhy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, url, want string
 	}{
@@ -365,6 +372,7 @@ func TestAddFetchFailuresSayWhy(t *testing.T) {
 }
 
 func TestAddEscapesAHostileAd(t *testing.T) {
+	t.Parallel()
 	hostile := "&lt;script&gt;alert(1)&lt;/script&gt; " + longAd
 	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		return stubPage(req, http.StatusOK, "text/html", adPage("Role", "Co", hostile, "")), nil
@@ -384,6 +392,7 @@ func TestAddEscapesAHostileAd(t *testing.T) {
 }
 
 func TestAddDoubleSubmitCreatesOneLead(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
@@ -401,6 +410,7 @@ func TestAddDoubleSubmitCreatesOneLead(t *testing.T) {
 }
 
 func TestAddPostNeedsThePagesToken(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	nonce, _ := addDialog(t, r, cookie)
 	form := validAdd()
@@ -414,6 +424,7 @@ func TestAddPostNeedsThePagesToken(t *testing.T) {
 }
 
 func TestAddSelectsTheNewLeadOnLeads(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
@@ -431,6 +442,7 @@ func TestAddSelectsTheNewLeadOnLeads(t *testing.T) {
 }
 
 func TestAddWithNoTracksAddsTheFirst(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, "") // a fresh Workspace: no workspace.json
 	_, page := addDialog(t, r, cookie)
 	if !strings.Contains(page, `name="track" type="text"`) || !strings.Contains(page, "your first Track") {
@@ -458,6 +470,7 @@ func inputTag(page, id string) string {
 }
 
 func TestAddDialogIsTitledAndOpensOnTheURL(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	if !strings.Contains(page, `<h2 id="dialog-title">Add a Lead</h2>`) {
@@ -474,6 +487,7 @@ func TestAddDialogIsTitledAndOpensOnTheURL(t *testing.T) {
 }
 
 func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
 		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
@@ -499,6 +513,7 @@ func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
 // Escape and Cancel ask "Discard changes?" when the dialog holds a draft (shell.js). A
 // redraw returns the typed values as the form's defaults, so the page marks them.
 func TestAddRedrawMarksTheTypedValuesAsADraft(t *testing.T) {
+	t.Parallel()
 	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "bad.test" {
 			return stubPage(req, http.StatusNotFound, "text/html", "gone"), nil
@@ -552,6 +567,7 @@ func TestAddRedrawMarksTheTypedValuesAsADraft(t *testing.T) {
 }
 
 func TestAddFetchShowsProgressAndDisablesBothButtons(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	fetch := regexp.MustCompile(`<button[^>]*>Fetch the ad</button>`).FindString(page)
@@ -574,6 +590,7 @@ func TestAddFetchShowsProgressAndDisablesBothButtons(t *testing.T) {
 }
 
 func TestAddWarnsOfASavedURLBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
 	var requests int
 	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		requests++
@@ -607,6 +624,7 @@ func TestAddWarnsOfASavedURLBeforeAnyRequest(t *testing.T) {
 }
 
 func TestAddEchoesTheClosesDate(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	closes := inputTag(page, "add-closes")
@@ -648,6 +666,7 @@ func TestAddEchoesTheClosesDate(t *testing.T) {
 }
 
 func TestAddClosesFitsItsPlaceholder(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	// Examples can wrap below the input even when a narrow window clips placeholders.
@@ -657,6 +676,7 @@ func TestAddClosesFitsItsPlaceholder(t *testing.T) {
 }
 
 func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		from     string
 		wantLink bool
@@ -694,6 +714,7 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 }
 
 func TestAddFromAnotherScreenLinkOpensTheLeadOnLeads(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)

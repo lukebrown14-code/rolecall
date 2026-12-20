@@ -16,6 +16,7 @@ import (
 )
 
 func TestWorkspaceBackup(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	s := openProduction(t, root)
 	writer := s.KeepingPrevious(nil)
@@ -53,6 +54,7 @@ func TestWorkspaceBackup(t *testing.T) {
 }
 
 func TestWorkspaceBackupDamage(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	s := openProduction(t, root)
 	backup := filepath.Join(t.TempDir(), "backup")
@@ -75,6 +77,7 @@ func TestWorkspaceBackupDamage(t *testing.T) {
 }
 
 func TestWorkspaceBackupDesktop(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	s := openProduction(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
@@ -96,6 +99,7 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 }
 
 func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	sent := filepath.Join("jobs", restartID, "sent", "resume.md")
@@ -179,6 +183,7 @@ func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
 }
 
 func TestWorkspaceBackupSentCopies(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	sent := filepath.Join("jobs", restartID, "sent", "resume.md")
 	put(t, filepath.Join(root, sent), "submitted")

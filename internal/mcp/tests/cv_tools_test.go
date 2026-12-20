@@ -33,6 +33,7 @@ func mode(t *testing.T, path string) os.FileMode {
 }
 
 func TestWriteCVCreatesAPrivateCV(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	if err := os.RemoveAll(inCV(root)); err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestWriteCVCreatesAPrivateCV(t *testing.T) {
 // cv/ holds what the Owner wrote or imported, so only a call that says so replaces a CV,
 // and no other file there changes.
 func TestWriteCVReplacesOnlyWhenTold(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	writeFile(t, inCV(root, "general.md"), "The Owner's own.\n")
 	writeFile(t, inCV(root, "imported-resume.pdf"), "PDF")
@@ -96,6 +98,7 @@ func TestWriteCVReplacesOnlyWhenTold(t *testing.T) {
 }
 
 func TestWriteCVChecksNameAndText(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	for _, name := range []string{"", "cv/", ".md", "..", "../x", "a/b", "cv/../x", "/tmp/x", `a\b`, ".hidden", "-x", "a b", "x.txt", "out/general/x"} {
 		refuses(t, session, root, "write_cv", map[string]any{"name": name, "markdown": "x", "replace": true}, mcp.Invalid)
@@ -107,6 +110,7 @@ func TestWriteCVChecksNameAndText(t *testing.T) {
 }
 
 func TestWriteCVNeverFollowsASymlink(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	outside := t.TempDir()
 	writeFile(t, filepath.Join(outside, "secret.md"), secret)
