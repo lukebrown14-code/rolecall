@@ -32,7 +32,7 @@ ADR-0010 kept a Lite TUI beside the Desktop app, and ADR-0011 gave the Owner an 
 ## Consequences
 
 - ADR-0010 and ADR-0011 are marked superseded in place where these decisions change them. Their other decisions stand: `internal/store` is the only code that writes the Workspace, the Desktop app is Go and HTMX, and MCP is the contract with the Harness.
-- GLOSSARY.md loses **Lite TUI** and rewords **Handoff**. SCHEMA.md names the Desktop app and the MCP server as writers. `docs/mcp.md` is no longer a draft and drops "Opening the Harness". `docs/spec.md` specifies the terminal app until sign-off.
+- GLOSSARY.md loses **Lite TUI** and rewords **Handoff**. SCHEMA.md names the Desktop app and the MCP server as writers. `docs/reference/mcp.md` is no longer a draft and drops "Opening the Harness". `docs/reference/spec.md` specifies the terminal app until sign-off.
 - The Desktop app draws no row for `config.toml`'s `harness`, `plugin` and `downloads` keys and leaves an existing value alone, so the TUI keeps working until sign-off.
   *Superseded by ADR-0014 for `downloads`: the Desktop app draws the Downloads row in the native window and writes `downloads` in `config.toml`.*
 - State when this was recorded: `jd.md` is edited in the Edit form, `master-profile.md` by Contact and section, and the three other Profile files as whole files. `notes.md` has an Add note dialog and opens in the Owner's Editor; a built-in editor for the whole file is still to build.

@@ -10,15 +10,15 @@ following the Plugin's skills, does the AI work (capturing Leads, assessing Fit,
 tailored documents, running Sweeps, and building PDFs) through typed MCP tools rather than
 editing Workspace files directly.
 
-- Decisions in [docs/adr/](adr/) cover the process boundary (ADR-0003), private Workspace data
+- Decisions in [docs/adr/](../adr) cover the process boundary (ADR-0003), private Workspace data
   (ADR-0005), Desktop and MCP (ADR-0010–ADR-0014), SQLite and recovery (ADR-0016), and attached
   PDFs and the opt-in Harness handoff (ADR-0017).
-- Data contract: [`SCHEMA.md`](../SCHEMA.md). Terms: [`GLOSSARY.md`](../GLOSSARY.md).
-- Desktop visual and interaction contract: [`DESIGN.md`](../DESIGN.md).
-- MCP tool and resource contract: [`docs/mcp.md`](mcp.md).
-- Usage and setup: [`README.md`](../README.md) and [`docs/harnesses.md`](harnesses.md).
+- Data contract: [`SCHEMA.md`](SCHEMA.md). Terms: [`GLOSSARY.md`](../../GLOSSARY.md).
+- Desktop visual and interaction contract: [`DESIGN.md`](../../DESIGN.md).
+- MCP tool and resource contract: [`docs/reference/mcp.md`](mcp.md).
+- Usage and setup: [`README.md`](../../README.md) and [`docs/harnesses.md`](../harnesses.md).
 - Early release history, porting notes, one-time migration and acceptance lists:
-  [`history.md`](history.md).
+  [`history.md`](../archive/history.md).
 
 ## Roadmap
 
@@ -62,7 +62,7 @@ rolecall/                                      <workspace>/  (private data)
 │  └─ writing-rules.md
 ├─ fixtures/workspace/ (test fixture Workspace)
 ├─ examples/workspace/ (fictional showcase Workspace for README and bug reports)
-├─ DESIGN.md · SCHEMA.md · GLOSSARY.md · docs/adr/ · docs/mcp.md
+├─ DESIGN.md · SCHEMA.md · GLOSSARY.md · docs/adr/ · docs/reference/mcp.md
 └─ .github/workflows/  (go test, golangci-lint, pytest, ruff, personal-data guard)
 ```
 
@@ -80,7 +80,7 @@ rolecall/                                      <workspace>/  (private data)
   (ADR-0014), with browser mode kept behind the hidden `--browser` flag (`[--dir PATH] [--no-open]`)
   for troubleshooting, browser preview and design checks. No keyboard shortcuts, no command
   palette and no Build button (ADR-0013). An opt-in Harness handoff opens supported tasks through
-  a configured adapter (ADR-0017). Visual layout and interaction rules live in [`DESIGN.md`](../DESIGN.md).
+  a configured adapter (ADR-0017). Visual layout and interaction rules live in [`DESIGN.md`](../../DESIGN.md).
 - **CLI surface (`cmd/rolecall`):** `rolecall [--dir PATH]` launches the native Desktop app
   (auto-creating `~/rolecall` on first run). The headless commands `rolecall mcp [--dir PATH]`,
   `rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]`, `rolecall doctor [--fix] [--dir PATH]`
@@ -89,11 +89,11 @@ rolecall/                                      <workspace>/  (private data)
   `init`, `move` and `now` subcommands are removed and print a short pointer to their replacement
   before exiting non-zero.
 - **MCP server (`internal/mcp`):** `rolecall mcp`, a stdio server over the same core. The only
-  way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/mcp.md`](mcp.md).
+  way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/reference/mcp.md`](mcp.md).
 - **Storage and locking (`internal/store`):** Desktop and MCP share `rolecall.sqlite` for structured
   records. SQLite transactions protect structured changes, and the Workspace lock coordinates
   managed file writes. Legacy Workspaces import once and keep `.rolecall-original/` for migration
-  recovery. Full backups preserve both the database and managed files. See [`SCHEMA.md`](../SCHEMA.md).
+  recovery. Full backups preserve both the database and managed files. See [`SCHEMA.md`](SCHEMA.md).
 - **Process boundary (`internal/process`):** the only package that starts external programs
   (ADR-0003). Shared packages (`internal/app`, `internal/store`, `internal/web`, `internal/mcp`,
   `internal/watch`, etc.) never import a terminal UI toolkit.
@@ -101,7 +101,7 @@ rolecall/                                      <workspace>/  (private data)
   Server-Sent Events notify open Desktop views. Rescan forces a full reload.
 - **Config (`internal/config`):** `$XDG_CONFIG_HOME/rolecall/config.toml` (when absolute), else
   `~/.config/rolecall/config.toml` (`--dir` overrides `workspace`). Keys and behaviour are
-  specified in [`SCHEMA.md`](../SCHEMA.md#configtoml-machine-settings-outside-the-workspace).
+  specified in [`SCHEMA.md`](SCHEMA.md#configtoml-machine-settings-outside-the-workspace).
 
 ### Stats screen
 
@@ -178,7 +178,7 @@ Groups Settings by where they are stored (`SCHEMA.md`):
   Downloads folder (when supported by the host), Rescan and Help.
 - **Recovery:** Desktop reports migration errors without importing invalid legacy records.
   A published Workspace with a missing or unsupported database needs a complete backup restored
-  to a new folder. See [ADR-0016](adr/0016-sqlite-workspace.md).
+  to a new folder. See [ADR-0016](../adr/0016-sqlite-workspace.md).
 
 ## Plugin workflows
 
@@ -209,4 +209,4 @@ Automated:
 - Go `build` and `sweep`: PDF build gates and pipeline on `fixtures/workspace` (with `pandoc`, `typst` and `pdftotext` stubbed, plus real builds when installed) and Source collection/checks.
 - Go architecture guards: `scripts/check-go.sh` (`gofmt`, `go vet`, `golangci-lint`, ADR-0003 process boundary) and import tests preventing shared packages from importing a terminal UI toolkit.
 - Python: the remaining Plugin scripts' tests (`pytest`) on `fixtures/workspace` and `fixtures/conformance.json`, plus `ruff` lint and `scripts/check-personal-data.py`.
-- CI runs all checks; see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+- CI runs all checks; see [`CONTRIBUTING.md`](../../CONTRIBUTING.md).

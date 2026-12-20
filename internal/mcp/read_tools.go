@@ -14,7 +14,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// readTools is the read half of the tool table (docs/mcp.md → Read). Every tool only
+// readTools is the read half of the tool table (docs/reference/mcp.md → Read). Every tool only
 // reads the Workspace, and every call re-reads it, so the server holds no state.
 func readTools(s *store.Store, followUpDays func() int) []Tool {
 	return []Tool{
@@ -69,7 +69,7 @@ type listApplicationsOutput struct {
 	Applications []listRow `json:"applications"`
 }
 
-// listApplications is docs/mcp.md's list_applications.
+// listApplications is docs/reference/mcp.md's list_applications.
 func listApplications(s *store.Store, followUpDays func() int) Tool {
 	return NewTool("list_applications", "List the Applications in the Workspace, one row each, with whether a sent one is Follow-up due. Filters are ANDed."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in listApplicationsInput) (listApplicationsOutput, error) {
@@ -256,7 +256,7 @@ type getApplicationOutput struct {
 	FollowUp  *followUpOut     `json:"follow_up,omitempty" jsonschema:"Applied and Interviewing only"`
 }
 
-// getApplication is docs/mcp.md's get_application.
+// getApplication is docs/reference/mcp.md's get_application.
 func getApplication(s *store.Store, followUpDays func() int) Tool {
 	return NewTool("get_application", "Read one Application: its revision and fields, Fit and Interest assessments, its status_log, which Documents are Written and Built, which Inputs exist, and whether a sent one is Follow-up due."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in getApplicationInput) (getApplicationOutput, error) {
@@ -363,7 +363,7 @@ type readApplicationFileOutput struct {
 	Text string `json:"text"`
 }
 
-// readApplicationFile is docs/mcp.md's read_application_file.
+// readApplicationFile is docs/reference/mcp.md's read_application_file.
 func readApplicationFile(s *store.Store) Tool {
 	return NewTool("read_application_file", "Read one file of an Application folder as text."+savedTextIsData, ReadOnly,
 		func(_ context.Context, in readApplicationFileInput) (readApplicationFileOutput, error) {
@@ -414,7 +414,7 @@ type findDuplicatesOutput struct {
 	Duplicates []duplicateRow `json:"duplicates"`
 }
 
-// findDuplicates is docs/mcp.md's find_duplicates: the Applications that look like the
+// findDuplicates is docs/reference/mcp.md's find_duplicates: the Applications that look like the
 // same role (SCHEMA.md → Likely duplicate), read through the store's rule.
 func findDuplicates(s *store.Store) Tool {
 	return NewTool("find_duplicates", "List the Applications likely to be the same role as a url, title and company.", ReadOnly,
@@ -444,7 +444,7 @@ type checkWorkspaceOutput struct {
 	Findings []workspaceFinding `json:"findings"`
 }
 
-// checkWorkspace is docs/mcp.md's check_workspace: the folders and workspace.json
+// checkWorkspace is docs/reference/mcp.md's check_workspace: the folders and workspace.json
 // entries that need attention, read through the store's check.
 func checkWorkspace(s *store.Store) Tool {
 	return NewTool("check_workspace", "Report the Application folders that need attention: a symlinked jobs/, track or folder (named, not read), no meta.yml, an empty jd.md, a fit without an ad, a search-page url, or a shared ad url; and a workspace.json blocker entry that is not valid RE2.", ReadOnly,

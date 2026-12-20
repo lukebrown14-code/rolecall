@@ -22,14 +22,14 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools := []Tool{}
 	// Every tool that writes takes its turn on this one writer, the builds too.
 	w := writerFor(s)
-	// Read tools (docs/mcp.md → Read): list, get, read a file, find duplicates and check
+	// Read tools (docs/reference/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
 	tools = append(tools, readTools(s, followUpDays)...)
 	if s.HasDocumentHistory() {
 		tools = append(tools, documentHistory(s))
 		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
 	}
-	// Write tools (docs/mcp.md): capture, update, Fit, Documents and Status. permissions.go
+	// Write tools (docs/reference/mcp.md): capture, update, Fit, Documents and Status. permissions.go
 	// says what they may write.
 	tools = append(tools, writeTools(w)...)
 	tools = append(tools, applicationEventTools(s, w)...)
@@ -44,11 +44,11 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, conversationTools(w)...)
 	}
 	tools = append(tools, importTool(w))
-	// CVs (docs/mcp.md → Read, Write): read_cv and write_cv.
+	// CVs (docs/reference/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
-	// Search rules and drift (docs/mcp.md → Search, Write): check, apply and drift.
+	// Search rules and drift (docs/reference/mcp.md → Search, Write): check, apply and drift.
 	tools = append(tools, rulesTools(s, w)...)
-	// Listings (docs/mcp.md → Search): check_listings.
+	// Listings (docs/reference/mcp.md → Search): check_listings.
 	tools = append(tools, listingTools(w, o.fetcher)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)

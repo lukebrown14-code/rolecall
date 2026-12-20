@@ -57,7 +57,7 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 		"Plugin path — Set plugin in /xdg/rolecall/config.toml or ROLECALL_PLUGIN",
 		"MCP server",
 		// The one action for documents or a Sweep is to ask the AI client, with how to
-		// connect it (docs/mcp.md and the doctor's MCP check).
+		// connect it (docs/reference/mcp.md and the doctor's MCP check).
 		"<code>claude mcp add rolecall -- rolecall mcp</code>",
 		doctor.MCPDocsURL,
 		"ask your AI client",

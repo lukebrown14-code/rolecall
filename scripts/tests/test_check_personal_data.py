@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 
-SCRIPT = Path(__file__).with_name("check-personal-data.py")
+SCRIPT = Path(__file__).resolve().parent.parent / "check-personal-data.py"
 spec = importlib.util.spec_from_file_location("personal_data", SCRIPT)
 scanner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scanner)

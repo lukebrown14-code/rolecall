@@ -1,13 +1,13 @@
 # Desktop parity, part 2: Stats, Profile, Settings, Live refresh, Keys, Empty states
 
-Task R5 of `phase-1-mcp-and-desktop`. This file **continues `docs/desktop-parity.md`** (R4: the list
+Task R5 of `phase-1-mcp-and-desktop`. This file **continues `docs/archive/desktop-parity.md`** (R4: the list
 screens and Application work, its own PR). It is a separate file so the two reviews do not conflict.
 Nothing in the code was changed.
 
-- **Reviewed:** `Rewrite/MCP_Desktop` at `cca482d`, 2026-12-14. Fresh read of the code, `docs/spec.md`,
+- **Reviewed:** `Rewrite/MCP_Desktop` at `cca482d`, 2026-12-14. Fresh read of the code, `docs/reference/spec.md`,
   the ADRs, `GLOSSARY.md`, `SCHEMA.md` and the approved design.
-- **Design authority:** `docs/design/desktop.md` (named in ADR-0010) **does not exist**. The approved design is
-  [`DESIGN.md`](../DESIGN.md) with `design/` (decisions, capability register, reference screenshots). See fix-up F17.
+- **Design authority:** `design/explorations/desktop.md` (named in ADR-0010) **does not exist**. The approved design is
+  [`DESIGN.md`](../../DESIGN.md) with `design/` (decisions, capability register, reference screenshots). See fix-up F17.
 - **How it was run:** `rolecall serve --no-open` on temp copies of `fixtures/workspace` and of a fresh
   `rolecall init` Workspace, with a throwaway `HOME`. Headless Chromium (Playwright) at 1440x900, 1280x800,
   800x640 and 640x400, light and dark. The TUI ran in tmux at 150x45 and 120x36 on separate copies. No real
@@ -45,7 +45,7 @@ do not line up.
 
 ## 1. Stats screen
 
-Spec: `docs/spec.md` "Stats screen (`4`)". Page: `internal/web/stats.go`, `templates/stats.html`.
+Spec: `docs/reference/spec.md` "Stats screen (`4`)". Page: `internal/web/stats.go`, `templates/stats.html`.
 
 | # | TUI feature | Status | Notes |
 |---|---|---|---|
@@ -219,7 +219,7 @@ and 621 on four rows at 1440x900. `.fact` is a three-column grid per row (`app.c
 | W3 | Tracking and other `.fact` rows: value columns do not line up. | `static/app.css:1012` |
 | W4 | "Drop a file here" on the general CV does nothing: `detail.js` (the drop handler) is not loaded on Profile, and a `dragover` is not cancelled, so a dropped file would replace the page. DESIGN: "Picker and drop are equivalent". | `templates/profile.html`, `static/screens/detail.js` |
 | W5 | Saving a Source that has no `access` key writes `access: unknown` (the form's default). Small, but it adds a key the Owner never set. | `settings_sources.go` |
-| W6 | Stale text: `settings.go:16` and `templates/settings.html:3` say four groups "keep the honest placeholder until W13b"; they are built. ADR-0010 names the missing `docs/design/desktop.md`. | as stated |
+| W6 | Stale text: `settings.go:16` and `templates/settings.html:3` say four groups "keep the honest placeholder until W13b"; they are built. ADR-0010 names the missing `design/explorations/desktop.md`. | as stated |
 | W7 | Directory counts have no unit word, on screen or in the accessible name. | `templates/profile.html` |
 | W8 | Closing the tab with an unsaved dialog draws no warning (no `beforeunload`). DESIGN allows only the browser's generic one, so this is a gap, not a breach. | `static/shell.js` |
 | W9 | Empty Stats "Add a Lead" is `button-solid`; the design's is primary blue. | `templates/stats.html` |
@@ -263,7 +263,7 @@ Each is one task. "Done when" always includes a test that fails without the chan
 | F14 | Name the unit in Profile counts (W7) | `templates/profile.html`, `profile.go` | Accessible name reads "Experience, 2 entries". |
 | F15 | Stop adding `access: unknown` on a Source save (W5) | `settings_sources.go`, test | A Source saved with no `access` still has none. |
 | F16 | Clear stale text and fix the Stats empty button (W6, W9) | `settings.go`, `templates/settings.html`, `templates/stats.html` | The W13b comments are gone; the empty Stats button matches the design. |
-| F17 | Point ADR-0010 at the real design file (W6) | `docs/adr/0010-desktop-app-and-lite-tui.md` | It names `DESIGN.md` and `design/`, or `docs/design/desktop.md` exists as a pointer. |
+| F17 | Point ADR-0010 at the real design file (W6) | `docs/adr/0010-desktop-app-and-lite-tui.md` | It names `DESIGN.md` and `design/`, or `design/explorations/desktop.md` exists as a pointer. |
 
 ## 11. Not covered
 

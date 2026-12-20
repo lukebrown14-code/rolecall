@@ -17,7 +17,7 @@ import (
 // reader cannot drift apart.
 func schemaExample(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile("../../../SCHEMA.md")
+	b, err := os.ReadFile("../../../docs/reference/SCHEMA.md")
 	if err != nil {
 		t.Fatal(err)
 	}

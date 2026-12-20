@@ -2,7 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 
-SCRIPT = Path(__file__).with_name("test-report.py")
+SCRIPT = Path(__file__).resolve().parent.parent / "test-report.py"
 spec = importlib.util.spec_from_file_location("test_report", SCRIPT)
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)

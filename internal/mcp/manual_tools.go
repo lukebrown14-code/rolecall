@@ -17,7 +17,7 @@ type recordManualSearchOutput struct {
 	Recorded int    `json:"recorded" jsonschema:"how many results were saved"`
 }
 
-// recordManualSearch is docs/mcp.md's record_manual_search. It takes its turn with the
+// recordManualSearch is docs/reference/mcp.md's record_manual_search. It takes its turn with the
 // other writes.
 func recordManualSearch(w *writer) Tool {
 	return writeTool(w, "record_manual_search", "Record how this run's searches by hand went, for the Sources run_sweep cannot fetch: the next report shows when each was last searched. "+

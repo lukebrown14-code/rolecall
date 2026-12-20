@@ -95,7 +95,7 @@ func builtOf(root string, r build.Result) builtOutput {
 	return out
 }
 
-// buildDocuments is docs/mcp.md's build_documents. It is Destructive because a Lead
+// buildDocuments is docs/reference/mcp.md's build_documents. It is Destructive because a Lead
 // becomes a Draft.
 func buildDocuments(b builds) Tool {
 	return NewTool("build_documents", "Build an Application's Resume and Cover letter to PDF in out/, after every gate passes. A Lead becomes a Draft. "+
@@ -135,7 +135,7 @@ type buildCVOutput struct {
 	builtOutput
 }
 
-// buildCV is docs/mcp.md's build_cv. A CV has no Status. Its links are not checked, so it
+// buildCV is docs/reference/mcp.md's build_cv. A CV has no Status. Its links are not checked, so it
 // fetches nothing today; it is marked as reaching the web with build_documents, which is
 // also what MCP assumes of a tool that does not say.
 func buildCV(b builds) Tool {

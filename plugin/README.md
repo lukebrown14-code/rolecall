@@ -74,7 +74,7 @@ the capture guide calls before saving with `capture_lead`, and the Add form's Fe
 desktop app. It reads the raw page from a
 public http or https address (size and time capped), follows a known aggregator listing (Jora,
 Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the listing as
-`aggregator_url`, and saves nothing ([docs/mcp.md](../docs/mcp.md)).
+`aggregator_url`, and saves nothing ([docs/reference/mcp.md](../docs/reference/mcp.md)).
 
 ## One-time migration from the dashboard era
 
@@ -91,7 +91,7 @@ It writes `meta.yml` through the shared validating writer, keeps the `jd.md` bod
 moves the dashboard-era files to a read-only `jobs/_archive/` with a `README.md` notice. Nothing
 is deleted, and a rerun skips folders that have `schema` (it adds a missing archive notice).
 Unmappable Fit values are reported for the Owner to set. The full mapping is in
-[docs/history.md](../docs/history.md#migration-one-time-migratepy).
+[docs/archive/history.md](../docs/archive/history.md#migration-one-time-migratepy).
 
 ## Building documents
 
@@ -126,7 +126,7 @@ set while it is, a search-page `url` and a `url` another has. Doctor also checks
 
 The skills read `profile/form-answers.yml` (SCHEMA.md) through the MCP resource
 `rolecall://profile/form-answers`, which checks the file and returns `answers` and `warnings`
-(`docs/mcp.md`). A blank or absent key is unknown.
+(`docs/reference/mcp.md`). A blank or absent key is unknown.
 
 ## Tone layering
 

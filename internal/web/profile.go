@@ -15,7 +15,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Profile screen (DESIGN.md, "Secondary workspaces"; docs/spec.md, "Profile screen"):
+// The Profile screen (DESIGN.md, "Secondary workspaces"; docs/reference/spec.md, "Profile screen"):
 // the desk frame with a directory of the `##` sections of profile/master-profile.md, the
 // other Profile files and the CVs; the chosen one rendered with the shared Markdown
 // renderer; and the general CV's attachment controls in the rail. It is the one screen

@@ -16,7 +16,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Stats screen (docs/spec.md "Stats screen", DESIGN.md "Secondary workspaces" and
+// The Stats screen (docs/reference/spec.md "Stats screen", DESIGN.md "Secondary workspaces" and
 // "Reports"): server-drawn HTML and CSS, with no chart library and no script of its own.
 // Every figure comes from internal/reporting and internal/schedule; this file lays them
 // out and counts nothing itself. The Track filter is kept in the URL as ?track=, and live

@@ -382,7 +382,7 @@ func TestReadApplicationFileReadsTheNamedFile(t *testing.T) {
 	if got := failureOf(t, callTool(t, session, "read_application_file", map[string]any{"id": "SWE/docs-none", "file": "notes"})); got.Code != mcp.NotFound {
 		t.Errorf("missing file: %+v", got)
 	}
-	// Only the names docs/mcp.md lists are accepted.
+	// Only the names docs/reference/mcp.md lists are accepted.
 	for _, bad := range []string{"meta.yml", "meta", "../meta.yml", "", "out/resume.pdf"} {
 		if got := failureOf(t, callTool(t, session, "read_application_file", map[string]any{"id": "SWE/docs-written", "file": bad})); got.Code != mcp.Invalid {
 			t.Errorf("file %q: %+v, want invalid", bad, got)
@@ -713,7 +713,7 @@ func TestFormAnswersResourceRefusesABrokenFileWithoutQuotingIt(t *testing.T) {
 	wantResourceErrorCode(t, err, "malformed")
 }
 
-// wantResourceErrorCode checks a failed resource read carries docs/mcp.md's code where a
+// wantResourceErrorCode checks a failed resource read carries docs/reference/mcp.md's code where a
 // client can read it: in the error's data, and at the start of its message.
 func wantResourceErrorCode(t *testing.T, err error, code string) {
 	t.Helper()

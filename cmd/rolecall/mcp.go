@@ -14,7 +14,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 )
 
-// mcpCommand is `rolecall mcp [--dir PATH]`: an MCP server over stdio (docs/mcp.md), which
+// mcpCommand is `rolecall mcp [--dir PATH]`: an MCP server over stdio (docs/reference/mcp.md), which
 // an MCP client starts as a child process. It runs until the client closes stdin or a signal
 // stops it, which cancels the calls under way. stdout carries only protocol messages, so
 // everything else goes to stderr.

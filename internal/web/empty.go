@@ -154,7 +154,7 @@ func (a *app) unreadable(r store.Application) *errorState {
 // a slow PATH or a network-mounted Plugin folder must not hold a page load.
 const setupTimeout = 2 * time.Second
 
-// mcpConnect is how an MCP client starts the server (docs/mcp.md). The desktop builds no
+// mcpConnect is how an MCP client starts the server (docs/reference/mcp.md). The desktop builds no
 // document and runs no Sweep itself: the Owner asks their AI client.
 const mcpConnect = "claude mcp add rolecall -- rolecall mcp"
 

@@ -1,7 +1,7 @@
 # History
 
 How Rolecall got to its current shape. Everything here has shipped; the current behaviour is in
-[`spec.md`](spec.md), and the data contract in [`../SCHEMA.md`](../SCHEMA.md). These sections
+[`spec.md`](../reference/spec.md), and the data contract in [`SCHEMA.md`](../reference/SCHEMA.md). These sections
 were moved out of the spec so it describes what the app does now.
 
 ## Porting the dashboard-era files (v0.1)

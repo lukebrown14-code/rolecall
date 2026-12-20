@@ -28,7 +28,7 @@ Allow the Owner to configure a compatible adapter and explicitly launch a
 supported task for a selected Application. Desktop sends only task and
 identifier metadata and shows intervention status. The Harness runs the task
 and interacts with the Owner. MCP remains the only Harness interface to
-Workspace data. See the [handoff contract](../mcp.md#opt-in-desktop-handoff).
+Workspace data. See the [handoff contract](../reference/mcp.md#opt-in-desktop-handoff).
 
 ## Consequences
 

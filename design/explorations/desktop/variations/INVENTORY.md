@@ -1,6 +1,6 @@
 # Independent review · quick · desktop only
 
-Review C1 and C2 in the same order with the same evidence and the design-review rubric. Read variations/BRIEF.md, BRIEF.md and BASELINE.md in docs/design/desktop. Use only each concept's source and unannotated screenshots plus your own local tests. No rationales or other assessments. Start each journey afresh. Inspect workspace.png, compact.png, detail.png, edit.png, move.png, stats.png dark.png and signature.png. Try the file URLs in Chromium with Node Playwright at 1280 × 800 and inspect the 1440 × 900 renders too. No production integration is expected. Separate simulation limits from observed design problems. Score half steps 1–10 UI and UX independently or both null with reason.
+Review C1 and C2 in the same order with the same evidence and the design-review rubric. Read variations/BRIEF.md, BRIEF.md and BASELINE.md in design/explorations/desktop. Use only each concept's source and unannotated screenshots plus your own local tests. No rationales or other assessments. Start each journey afresh. Inspect workspace.png, compact.png, detail.png, edit.png, move.png, stats.png dark.png and signature.png. Try the file URLs in Chromium with Node Playwright at 1280 × 800 and inspect the 1440 × 900 renders too. No production integration is expected. Separate simulation limits from observed design problems. Score half steps 1–10 UI and UX independently or both null with reason.
 
 | ID | Item | Evidence and check |
 | --- | --- | --- |
