@@ -12,7 +12,7 @@ Workspace through MCP and the Rolecall skill.
 You read and edit the results in the Desktop app, `rolecall`. The client and app can run independently.
 
 **Install a build that has `rolecall mcp`.** The install script and `go install ...@latest` give
-v0.7.4, which predates MCP. [Build from source](../README.md#build-from-source) until a
+v0.7.4, which predates MCP. [Build from source](install.md#build-from-source) until a
 release includes them.
 
 ## Find the Plugin

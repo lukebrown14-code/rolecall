@@ -1,0 +1,79 @@
+# Back up, restore and upgrade
+
+## Back up or restore a Workspace
+
+In **Settings → This machine**, enter the full path of a new folder outside
+the Workspace and choose **Save backup**. Finish external editor changes first.
+Keep the entire folder private. It contains unencrypted records, private Profile
+content, managed files, submitted copies and version history. Transfer hidden
+files too, and preserve modification times for PDF freshness checks. Machine
+settings, Git history and the original migration recovery folder stay behind.
+CSV, JSON and calendar exports cannot restore a Workspace.
+
+Choose **Restore a copy** with the backup folder and a new destination.
+If Desktop cannot open, use the same recovery operation from a terminal.
+
+```sh
+rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
+rolecall --dir ~/rolecall-recovered
+```
+
+Restore checks file contents and database integrity before publishing the new
+folder. It leaves the current Workspace and default location unchanged.
+Only restore trusted backups. Checksums detect damage but do not prove origin.
+
+## Upgrade, pin a version and roll back
+
+Treat an upgrade as one-way and keep a copy so you can go back. Rolling back means restoring data
+that an older release can read. Installing the older binary does not do that.
+
+### Before you upgrade
+
+1. Quit Rolecall and any AI client running `rolecall mcp`, so no older writer is running when the new
+   release imports or upgrades the Workspace.
+2. Save a backup (see [Back up a Workspace](#back-up-or-restore-a-workspace)) and keep that folder. It is your rollback point.
+3. If you still have a Workspace from before v1 (it has `workspace.json` and no `rolecall.sqlite`),
+   also copy the whole folder, hidden files included (`cp -a ~/rolecall ~/rolecall-before-v1`). The
+   first v1 start imports it once. Backups saved by v1 hold `rolecall.sqlite`, which releases up to
+   v0.7.4 cannot read.
+
+### What an older release does with a newer Workspace
+
+- **Workspace versions:** `rolecall.sqlite` records a Workspace version. v1 releases before the
+  schema ladder (ADR-0018) wrote version 1. Releases with the ladder write version 2, and a writer
+  (the Desktop app or `rolecall mcp`) upgrades a version 1 database the first time it opens it.
+  Upgrades only move forward.
+- **An older release opening a newer database** is refused before anything is written:
+  `rolecall.sqlite was written by a newer Rolecall (Workspace version N; this Rolecall reads up to
+  version M). Install that Rolecall again, or restore a backup made with this one`. A v1 release from
+  before the ladder reports `incomplete or unsupported Workspace version` instead.
+- **`doctor` and `export` on a database that still needs upgrading** never upgrade it. They stop with
+  `rolecall.sqlite is from an older Rolecall (Workspace version N; this Rolecall uses version M). Open
+  the Workspace once in Rolecall to upgrade it, then retry`.
+- **v0.7.4 and earlier (before the SQLite Workspace):** these releases have no code that reads
+  `rolecall.sqlite`. Pointed at a migrated Workspace, they read only the old files, which Rolecall
+  stops updating at the import (see [SCHEMA.md](../SCHEMA.md)). Status changes, new Applications and
+  Profile edits made since then are not there, and anything you add is never read back by v1.
+  Managed Documents under `jobs/` are still ordinary files, so later edits to them are visible.
+
+### Roll back
+
+Keep the current Workspace folder as it is. It is the only place the newest edits live.
+
+1. Quit Rolecall and any AI client running `rolecall mcp`.
+2. Install the release you want, such as
+   `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VERSION=v0.7.4 sh`,
+   and check it with `rolecall --version`.
+3. Make a separate copy of the data that release can read. Never reuse the current folder.
+   - **Back to a v1 release:** `rolecall restore ~/backups/before-upgrade ~/rolecall-rollback`.
+     Restore refuses a folder that already exists and checks the backup before it publishes it.
+     Use the release that saved the backup, since only that one is known to read it.
+   - **Back to v0.7.4 or earlier:** copy `~/rolecall-before-v1`, the copy you made before the first
+     v1 start. Failing that, copy the contents of the Workspace's `.rolecall-original/` folder
+     (the records and files as they were at the import) into a new folder.
+4. Start the old release on the copy: `rolecall --dir ~/rolecall-rollback`. Check that your
+   Applications are there. Edits made after the backup or the import are not in the copy. Copy them
+   over by hand from the retained Workspace if you need them.
+5. When you upgrade again, open the retained Workspace, not the copy. Two folders that both received
+   edits are two histories, and Rolecall never merges old records into a live database.
+
