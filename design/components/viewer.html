@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Rolecall · Component catalogue</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --paper: #fffef8;
+      --ink: #20211d;
+      --muted: #63655e;
+      --rule: #d8d7ca;
+      --blue: #253ac9;
+      --yellow: #ffe24a;
+    }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: transparent;
+      border: 1px solid var(--rule);
+      padding: 7px 11px;
+      border-radius: 4px;
+      min-width: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover {
+      background: #ecece2;
+    }
+    button[aria-pressed='true'] {
+      background: var(--ink);
+      color: white;
+      border-color: var(--ink);
+    }
+    :focus-visible {
+      outline: 3px solid var(--blue);
+      outline-offset: 1px;
+    }
+    header,
+    .bar,
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid var(--ink);
+      padding: 12px 22px;
+      gap: 14px;
+    }
+    header strong {
+      font:
+        bold 26px Georgia,
+        serif;
+    }
+    header strong:before {
+      content: '';
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--yellow);
+      box-shadow: inset 0 0 0 4px var(--ink);
+      margin-right: 7px;
+    }
+    header small {
+      margin-left: auto;
+    }
+    small,
+    .hint,
+    #where {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    #layout {
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      height: calc(100dvh - 55px);
+    }
+    aside,
+    main,
+    nav {
+      min-height: 0;
+      min-width: 0;
+    }
+    aside {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--rule);
+    }
+    .filters {
+      display: grid;
+      gap: 10px;
+      padding: 17px;
+      border-bottom: 1px solid var(--rule);
+    }
+    #filter {
+      width: 100%;
+    }
+    nav,
+    main {
+      overflow: auto;
+      scrollbar-gutter: stable;
+    }
+    nav {
+      padding: 0 7px 24px 12px;
+    }
+    nav button {
+      display: block;
+      text-align: left;
+      width: 100%;
+      padding: 6px 10px;
+      border: none;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+    }
+    nav [aria-current='true'] {
+      background: var(--yellow);
+      font-weight: 650;
+    }
+    nav small {
+      display: block;
+      font-size: 12px;
+    }
+    h2,
+    #group {
+      margin: 20px 10px 6px;
+      color: var(--blue);
+      font: 600 12px/1.5 system-ui;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    #group {
+      margin: 0;
+    }
+    main {
+      padding: clamp(14px, 2.6vw, 45px);
+    }
+    .bar {
+      justify-content: space-between;
+    }
+    h1 {
+      font:
+        normal clamp(28px, 3vw, 46px)/1.14 Georgia,
+        serif;
+      letter-spacing: -0.025em;
+      margin: 8px 0 18px;
+      overflow-wrap: anywhere;
+    }
+    #stage {
+      background-color: #f1f0e7;
+      background-image: radial-gradient(#d3d2c6 0.8px, transparent 0.9px);
+      background-size: 12px 12px;
+      border: 1px solid var(--rule);
+      padding: 18px;
+      margin: 14px 0;
+      display: grid;
+      place-items: center;
+      min-height: 235px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #crop {
+      position: relative;
+      overflow: hidden;
+      background: white;
+      box-shadow: 0 2px 8px #2e31181a;
+    }
+    img {
+      position: absolute;
+      display: block;
+    }
+    #marker {
+      position: absolute;
+      box-shadow:
+        inset 0 0 0 2px var(--blue),
+        0 0 0 9999px #0c101b47;
+      pointer-events: none;
+    }
+    #source {
+      color: var(--blue);
+      text-align: left;
+      overflow-wrap: anywhere;
+      border: none;
+      padding: 3px 0;
+    }
+    #code {
+      font:
+        13px/1.65 ui-monospace,
+        monospace;
+      background: #f4f3eb;
+      overflow: auto;
+      max-height: 62vh;
+      padding: 12px 0;
+      border-block: 1px solid var(--rule);
+      tab-size: 2;
+    }
+    #code div {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 0 15px 0 55px;
+      position: relative;
+    }
+    #code div:before {
+      content: attr(data-line);
+      color: var(--muted);
+      position: absolute;
+      left: 8px;
+      width: 33px;
+      text-align: right;
+    }
+    #code .target {
+      background: #ffea7e;
+    }
+    @media (max-width: 760px) {
+      header {
+        padding: 10px 14px;
+        gap: 6px 12px;
+      }
+      header small {
+        margin: 0;
+        width: 100%;
+      }
+      #layout {
+        display: block;
+        height: auto;
+      }
+      aside {
+        border: 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      .filters {
+        grid-template-columns: 1fr 1fr;
+        padding: 10px;
+        gap: 7px;
+      }
+      .filters .controls {
+        grid-column: 1/-1;
+      }
+      nav {
+        max-height: 140px;
+        padding-bottom: 8px;
+      }
+      h2 {
+        margin-top: 8px;
+      }
+      main {
+        overflow: visible;
+      }
+      #stage {
+        padding: 7px;
+        min-height: 120px;
+      }
+      #where {
+        width: 100%;
+      }
+    }
+  </style>
+  <header><strong>Rolecall</strong> Component catalogue <small id="counts"></small></header>
+  <div id="layout">
+    <aside>
+      <div class="filters">
+        <div class="controls"><button id="visual">Examples</button><button id="files">Templates</button></div>
+        <input type="search" id="filter" aria-label="Find components" placeholder="Find a component" />
+        <select aria-label="Filter group" id="family"></select>
+      </div>
+      <nav id="list" aria-label="Results"></nav>
+    </aside>
+    <main>
+      <div class="bar">
+        <span id="group"></span>
+        <div class="controls">
+          <small id="position"></small><button id="back" aria-label="Previous result">←</button
+          ><button id="next" aria-label="Next result">→</button>
+        </div>
+      </div>
+      <h1 id="title" aria-live="polite"></h1>
+      <div id="detail">
+        <div id="example">
+          <div class="bar">
+            <div class="controls">
+              <button id="context">In context</button><button id="part">Isolate</button>
+            </div>
+            <span id="where"></span>
+          </div>
+          <div id="stage">
+            <div id="crop">
+              <img id="shot" alt="" />
+              <div id="marker"></div>
+            </div>
+          </div>
+          <div class="bar"><small id="size"></small><small id="selector"></small></div>
+        </div>
+        <p><button id="source" aria-controls="code"></button></p>
+        <div id="code" tabindex="0" aria-label="Template source" hidden></div>
+      </div>
+    </main>
+  </div>
+  <script type="application/json" id="data">
+    <!--DATA-->
+  </script>
+  <script>
+    const byId = (id) => document.getElementById(id)
+    const { entries, templates, sources, frames } = JSON.parse(byId('data').textContent)
+    const family = byId('family'),
+      filter = byId('filter'),
+      list = byId('list'),
+      code = byId('code')
+    byId('counts').textContent =
+      entries.length +
+      ' examples · ' +
+      Object.keys(frames).length +
+      ' screens · ' +
+      Object.keys(sources).length +
+      ' files'
+    let all,
+      results,
+      chosen,
+      isolated = false
+    function mode(items) {
+      all = items
+      byId('visual').setAttribute('aria-pressed', items === entries)
+      byId('files').setAttribute('aria-pressed', items === templates)
+      family.replaceChildren(new Option('All groups', ''))
+      for (const group of new Set(all.map((item) => item.group))) family.add(new Option(group, group))
+      filter.value = ''
+      search()
+    }
+    function search() {
+      const terms = filter.value.toLowerCase().trim().split(/\s+/)
+      results = all.filter((item) => {
+        const text = [item.title, item.name, item.file, item.group, item.selector, frames[item.key]?.label]
+          .join(' ')
+          .toLowerCase()
+        return (!family.value || item.group === family.value) && terms.every((t) => text.includes(t))
+      })
+      list.replaceChildren()
+      let group
+      results.forEach((item, i) => {
+        if (group !== item.group) {
+          const heading = document.createElement('h2')
+          heading.textContent = group = item.group
+          list.append(heading)
+        }
+        const button = document.createElement('button')
+        button.textContent = item.title
+        if (item.group === 'Definitions') {
+          const file = document.createElement('small')
+          file.textContent = item.file
+          button.append(file)
+        }
+        button.onclick = () => show(i)
+        list.append(button)
+      })
+      list.scrollTop = 0
+      show(0)
+    }
+    function zoom() {
+      const item = results[chosen]
+      if (!item?.box) return
+      const frame = frames[item.key]
+      const [x, y, w, h] = item.box
+      const [left, top, width, height] = isolated ? item.box : [0, 0, frame.width, frame.height]
+      const crop = byId('crop'),
+        marker = byId('marker')
+      const available =
+        byId('stage').clientWidth - 2 * parseFloat(getComputedStyle(byId('stage')).paddingLeft)
+      const scale = Math.min(available / width, Math.max(320, innerHeight * 0.65) / height, isolated ? 2 : 1)
+      crop.style.width = scale * width + 'px'
+      crop.style.height = scale * height + 'px'
+      Object.assign(byId('shot').style, {
+        width: frame.width * scale + 'px',
+        left: -left * scale + 'px',
+        top: -top * scale + 'px',
+      })
+      Object.assign(marker.style, {
+        left: x * scale + 'px',
+        top: y * scale + 'px',
+        width: w * scale + 'px',
+        height: h * scale + 'px',
+      })
+      marker.hidden = isolated
+      byId('context').setAttribute('aria-pressed', !isolated)
+      byId('part').setAttribute('aria-pressed', isolated)
+    }
+    function source(open) {
+      const item = results[chosen]
+      code.hidden = !open
+      byId('source').setAttribute('aria-expanded', open)
+      byId('source').textContent =
+        (open ? '▾ ' : '▸ ') +
+        'internal/web/templates/' +
+        item.file +
+        ':' +
+        item.line +
+        (item.name ? ' · ' + item.name : '')
+      if (!open) return
+      code.replaceChildren()
+      sources[item.file].split('\n').forEach((line, i) => {
+        const row = document.createElement('div')
+        row.dataset.line = i + 1
+        row.textContent = line || ' '
+        if (i + 1 === item.line) row.className = 'target'
+        code.append(row)
+      })
+      code.scrollTop =
+        code.querySelector('.target').getBoundingClientRect().top -
+        code.getBoundingClientRect().top +
+        code.scrollTop -
+        35
+    }
+    function show(index) {
+      chosen = index
+      const item = results[index]
+      byId('back').disabled = index <= 0
+      byId('next').disabled = index >= results.length - 1
+      byId('position').textContent = item ? index + 1 + ' / ' + results.length : '0 results'
+      byId('detail').hidden = !item
+      byId('title').textContent = item?.title || 'No matches'
+      byId('group').textContent = item?.group || 'Try a different term or group'
+      if (!item) return
+      const buttons = list.querySelectorAll('button')
+      list.querySelector('[aria-current]')?.removeAttribute('aria-current')
+      const current = buttons[index]
+      current.setAttribute('aria-current', 'true')
+      const r = current.getBoundingClientRect(),
+        bounds = list.getBoundingClientRect()
+      if (r.top < bounds.top || r.bottom > bounds.bottom)
+        list.scrollTop += r.top - bounds.top - bounds.height / 2
+      byId('example').hidden = !item.box
+      if (item.box) {
+        const frame = frames[item.key]
+        byId('shot').src = frame.image
+        byId('shot').alt = item.title + ' in ' + frame.label
+        byId('where').textContent = frame.label + ' · /' + frame.route
+        byId('selector').textContent = item.selector
+        byId('size').textContent =
+          item.box[2] +
+          ' × ' +
+          item.box[3] +
+          ' px visible · ' +
+          frame.width +
+          ' × ' +
+          frame.height +
+          ' window'
+        zoom()
+      }
+      source(!item.box)
+      document.querySelector('main').scrollTop = 0
+    }
+    byId('visual').onclick = () => mode(entries)
+    byId('files').onclick = () => mode(templates)
+    byId('back').onclick = () => show(chosen - 1)
+    byId('next').onclick = () => show(chosen + 1)
+    byId('part').onclick = () => {
+      isolated = true
+      zoom()
+    }
+    byId('context').onclick = () => {
+      isolated = false
+      zoom()
+    }
+    byId('source').onclick = () => source(code.hidden)
+    filter.oninput = family.onchange = search
+    window.addEventListener('resize', zoom)
+    document.addEventListener('keydown', (event) => {
+      if (event.target.matches('input,select,#code') || event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key === 'ArrowRight') byId('next').click()
+      if (event.key === 'ArrowLeft') byId('back').click()
+    })
+    mode(entries)
+  </script>
+</html>

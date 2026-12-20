@@ -4,6 +4,8 @@ Go `html/template` plus htmx. State lives in the Workspace and the URL, never in
 The design authority is [DESIGN.md](../../DESIGN.md); `design/` holds the prototype, which
 is a picture to match, not code to copy.
 
+[Build the visual catalogue](../../design/components/README.md) to inspect the desktop components and their template source.
+
 ## Files
 
 | Path | What it holds |
