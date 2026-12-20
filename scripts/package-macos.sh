@@ -185,10 +185,10 @@ build_app() {
   lipo -create -output "$contents/MacOS/rolecall" "$work/rolecall-arm64" "$work/rolecall-amd64"
   chmod 755 "$contents/MacOS/rolecall"
   archs=$(lipo -archs "$contents/MacOS/rolecall")
-  case " $archs " in
-    *" arm64 "*" x86_64 "* | *" x86_64 "*" arm64 "*) ;;
-    *) fail "binary is not Universal (lipo reports: $archs)" ;;
-  esac
+  # Check each architecture on its own: lipo lists them in either order, separated by one
+  # space, so a single pattern needing a space on both sides of each name never matches.
+  case " $archs " in *" arm64 "*) ;; *) fail "binary is not Universal (lipo reports: $archs)" ;; esac
+  case " $archs " in *" x86_64 "*) ;; *) fail "binary is not Universal (lipo reports: $archs)" ;; esac
 
   write_info_plist "$contents/Info.plist"
   make_icns "$contents/Resources/AppIcon.icns"
