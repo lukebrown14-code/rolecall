@@ -17,6 +17,12 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 - Checks: `scripts/check-go.sh` (also CI and the pre-commit hook; enable hooks with `git config core.hooksPath .githooks`). The full CI list, including the personal-data guard and Python plugin checks, is in `CONTRIBUTING.md`.
 - Review standards: `docs/reference/CODING_STANDARDS.md`.
 
+## Workflow and approvals
+
+- Branch from `main` and open a pull request to `main`. Never push to `main` directly, and never bypass the hook or CI with `--no-verify`.
+- Pushing a `v*` tag publishes a release to users. Create or push a tag, edit a GitHub Release, or change repository settings only when the user asks for that exact action. The release steps are in `CONTRIBUTING.md`.
+- GitHub blocks direct pushes, force-pushes and deletion on `main`, and moving or deleting a `v*` tag. It does not yet block a merge with failing checks, so wait for CI to pass.
+
 ## Architecture
 
 - One binary, two front ends over one Workspace. `rolecall` serves an HTMX UI (`internal/web`) on localhost inside a native window (`internal/desktop`); `rolecall mcp` is the stdio MCP server an AI client starts (`internal/mcp`). Both read and write through `internal/store` (SQLite plus managed files) and lock the Workspace while writing.

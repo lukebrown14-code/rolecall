@@ -131,12 +131,22 @@ The repository holds no personal data
 
 ## Releasing (maintainers)
 
-Merge to `main`, then tag it. There is no release branch.
+Merge to `main`, then tag it. There is no release branch. Pushing a tag publishes to users:
+`install.sh` installs the latest GitHub Release, so treat the tag push as the production decision.
+
+Rolecall is in initial development (0.x). Read every change since the last tag, then bump the
+minor version for a feature or a breaking change (such as a Workspace file change that needs a
+migration) and the patch version for fixes only. Docs, tests or CI alone need no release.
 
 ```sh
 git switch main && git pull
+git log --oneline "$(git describe --tags --abbrev=0)"..HEAD   # what this release ships
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
+
+The first job, `tag`, runs `scripts/check-release-tag.sh`: it fails the release unless the tag is
+`vMAJOR.MINOR.PATCH` (optionally `-rc.N`) and points at a commit on `main`. Run it locally before
+pushing the tag: `scripts/check-release-tag.sh vX.Y.Z`.
 
 The tag runs `.github/workflows/release.yml`: it first runs the whole CI workflow on the tagged
 commit, then builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`
@@ -147,6 +157,17 @@ collects all build artifacts, generates an SPDX SBOM per archive with syft (pinn
 the GitHub Release. Only the `release` job holds a write token and the identity token it signs
 with. Check it in a fresh shell:
 `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | sh`.
+
+### Recovering from a bad release
+
+Never move or delete a published tag, and never replace a released file: users verify them by
+checksum and signature. Instead:
+
+1. Stop new installs of the bad version: `gh release edit vX.Y.Z --prerelease`. `install.sh` then
+   installs the previous release, and a user can pin one with `ROLECALL_VERSION=vX.Y.W`.
+2. Fix forward on a branch, merge, and release the next patch version.
+3. If the bad version changed Workspace files, an older build may not read them. Tell users to
+   restore the backup they saved before upgrading ([backup-and-upgrade](docs/backup-and-upgrade.md)).
 
 ### Workflow Actions
 
