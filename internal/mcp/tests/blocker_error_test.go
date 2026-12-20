@@ -11,6 +11,7 @@ import (
 // A custom blocker that RE2 refuses (a lookahead, here) stops every tool that reads
 // blockers. The message names the entry and says why, and never quotes the pattern.
 func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
+	t.Parallel()
 	broken := `{"tracks":["SWE"],"blockers":["fine",["COBOL(?!` + secret + `)","needs cobol"]]}`
 	const reason = "entry 2 is not valid RE2: no lookahead, lookbehind, backreferences, \\Z or repeat count over 1000"
 
@@ -48,6 +49,7 @@ func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
 }
 
 func TestCheckWorkspaceReportsTheBadBlockerEntry(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	before := decode[checkOut](t, callTool(t, session, "check_workspace", map[string]any{}))
 

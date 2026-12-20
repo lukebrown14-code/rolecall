@@ -14,6 +14,7 @@ import (
 )
 
 func TestTrackSearchPreferencesAcrossDesktopAndMCP(t *testing.T) {
+	t.Parallel()
 	productionWorkspaces(t, checkSearchPreferences)
 }
 

@@ -101,6 +101,7 @@ func undoSeq(t *testing.T, page string) string {
 }
 
 func TestSettingsDirectoryAndGroups(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	page := s.get("/settings")
 	for _, name := range []string{"Appearance", "Search", "Rules", "Sources", "Documents", "Tracking", "This machine"} {
@@ -154,6 +155,7 @@ func TestSettingsDirectoryAndGroups(t *testing.T) {
 }
 
 func TestSettingsSearchWrites(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	if out := s.post("/settings/search/places", url.Values{"places": {"Sydney, APAC"}}); !strings.Contains(out, "Saved Search area") {
 		t.Errorf("saving Places said %q", out)
@@ -179,6 +181,7 @@ func TestSettingsSearchWrites(t *testing.T) {
 }
 
 func TestSettingsRuleWritesAndRefusals(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	if out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}); !strings.Contains(out, "Saved Max posting age: 45 days") {
 		t.Errorf("saving a rule said %q", out)
@@ -231,6 +234,7 @@ func TestSettingsRuleWritesAndRefusals(t *testing.T) {
 }
 
 func TestSettingsSourceWrites(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	add := url.Values{"old": {""}, "name": {"Jora"}, "type": {"manual"}, "platform": {""}, "targets": {""}, "url": {""}, "access": {"unknown"}}
 	if out := s.post("/settings/source/save", add); !strings.Contains(out, "Added Source Jora") {
@@ -281,6 +285,7 @@ func TestSettingsSourceWrites(t *testing.T) {
 
 // An edit is undone with the Source's own fields back, the name included.
 func TestSettingsSourceEditUndo(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	edit := url.Values{"old": {"company-careers"}, "name": {"careers"}, "type": {"manual"}, "platform": {""},
 		"targets": {""}, "url": {"https://example.test/new"}, "access": {"unknown"}}
@@ -300,6 +305,7 @@ func TestSettingsSourceEditUndo(t *testing.T) {
 }
 
 func TestSettingsChangedFileRefused(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	form := s.get("/settings/search/places")
 	rev := hiddenValue(t, form, "rev")
@@ -325,6 +331,7 @@ func TestSettingsChangedFileRefused(t *testing.T) {
 }
 
 func TestSettingsUndo(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}})
 	n := undoSeq(t, out)
@@ -346,6 +353,7 @@ func TestSettingsUndo(t *testing.T) {
 
 // Undo must not overwrite a newer change: an older page's button is refused.
 func TestSettingsUndoRefusesToOverwriteANewerChange(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	old := undoSeq(t, s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}))
 	s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"50"}})
@@ -358,6 +366,7 @@ func TestSettingsUndoRefusesToOverwriteANewerChange(t *testing.T) {
 }
 
 func TestSettingsParseErrorShowsFileAndLine(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	const bad = "{\n  \"tracks\": [\"SWE\",],\n  \"schema\": 1\n}\n"
 	s.write(bad)
@@ -378,6 +387,7 @@ func TestSettingsParseErrorShowsFileAndLine(t *testing.T) {
 }
 
 func TestSettingsSourceCheckRefusesLocalAddresses(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	add := url.Values{"old": {""}, "name": {"local"}, "type": {"browser"}, "platform": {""}, "targets": {""},
 		"url": {"http://127.0.0.1:9/"}, "access": {"unknown"}}
@@ -401,6 +411,7 @@ func (s stubTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestSettingsSourceCheckReportsAReadableSource(t *testing.T) {
+	t.Parallel()
 	const board = `{"jobs":[{"title":"Engineer","company_name":"Acme","absolute_url":"https://example.test/1","location":{"name":"Sydney"},"content":"<p>x</p>"},` +
 		`{"title":"Designer","company_name":"Acme","absolute_url":"https://example.test/2","location":{"name":"Sydney"},"content":"<p>y</p>"}]}`
 	s := settingsStart(t, web.WithFetcher(sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return stubTransport{body: board} }}))
@@ -413,6 +424,7 @@ func TestSettingsSourceCheckReportsAReadableSource(t *testing.T) {
 // A Source with no access key is saved without one: the form's default is not a choice the
 // Owner made.
 func TestSettingsSourceSaveAddsNoAccessKeyTheOwnerNeverSet(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	form := s.get("/settings/source/edit?name=company-careers")
 	if !strings.Contains(form, `<option value="" selected>not set</option>`) {

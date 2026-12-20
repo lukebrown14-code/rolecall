@@ -72,6 +72,7 @@ func attachAt(t *testing.T, s signed, document string) string {
 }
 
 func TestAttachReplaceRemoveAndUndo(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	slot := filepath.Join(root, "jobs", "SWE", "fern", "attached", "resume")
 	held := func() (string, string) {
@@ -145,6 +146,7 @@ func TestAttachReplaceRemoveAndUndo(t *testing.T) {
 }
 
 func TestUploadsThatAreRefused(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s := startLists(t, root)
 	to := attachAt(t, s, "resume")
@@ -184,6 +186,7 @@ func TestUploadsThatAreRefused(t *testing.T) {
 }
 
 func TestDownloadsAreFilesAndOnlyListedOnes(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", `title: Platform Engineer
 company: Fern Systems
 track: SWE
@@ -259,6 +262,7 @@ status_log:
 }
 
 func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	elsewhere := t.TempDir()
 	writeFile(t, filepath.Join(elsewhere, "meta.yml"), "schema: 1\n"+draftMeta)

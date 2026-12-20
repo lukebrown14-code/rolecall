@@ -15,6 +15,7 @@ import (
 )
 
 func TestOnboardingReview(t *testing.T) {
+	t.Parallel()
 	d, s := evidenceWorkspace(t, "")
 	const raw = "Experience\r\n- Led 17 builds\r\n"
 	page := signed{d.run, d.cookie}.upload(d.base+"/profile/onboarding/import?revision=0", "original.txt", []byte(raw))
@@ -55,6 +56,7 @@ func onboardingCall(t *testing.T, s *store.Store, args map[string]any, refused b
 }
 
 func TestOnboardingManualResume(t *testing.T) {
+	t.Parallel()
 	d, _ := evidenceWorkspace(t, "")
 	says(t, d.get("/profile?view=onboarding"), "Start manually", "employer")
 	says(t, d.post("/profile/onboarding", url.Values{"action": {"answer"}, "revision": {"0"}, "text": {"Engineer at Fern, 2020–2024"}}), "responsibilities")
@@ -73,6 +75,7 @@ func TestOnboardingManualResume(t *testing.T) {
 }
 
 func TestOnboardingIncompleteResume(t *testing.T) {
+	t.Parallel()
 	d, s := evidenceWorkspace(t, "")
 	original := "Role: Developer at Fern, 2021–2023\nResponsibilities: Maintained site"
 	args := map[string]any{"action": "import", "revision": 0, "name": "early.md", "original": base64.StdEncoding.EncodeToString([]byte(original))}
@@ -98,12 +101,14 @@ func TestOnboardingPDF(t *testing.T) {
 }
 
 func TestOnboardingAnswerCoversMultipleTopics(t *testing.T) {
+	t.Parallel()
 	d, _ := evidenceWorkspace(t, "")
 	page := d.post("/profile/onboarding", url.Values{"action": {"answer"}, "revision": {"0"}, "text": {"Engineer at Fern, 2021–2023\nResponsibilities: Maintained site\nOutcome: "}})
 	says(t, page, "What outcome")
 }
 
 func TestOnboardingEarlierProfileDatabase(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))

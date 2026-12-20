@@ -27,6 +27,7 @@ func importRows(t *testing.T, session *sdk.ClientSession, confirm bool, rows ...
 }
 
 func TestImportPreviewsAndPreservesHistoricalApplication(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	row := map[string]any{
 		"title": "Quality Analyst", "company": "Paper Kite", "track": "SWE",
@@ -77,6 +78,7 @@ func TestImportPreviewsAndPreservesHistoricalApplication(t *testing.T) {
 }
 
 func TestImportDuplicateDecisionsMatchSavedApplications(t *testing.T) {
+	t.Parallel()
 	first := map[string]any{
 		"title": "Quality Analyst (Contract)", "company": "Paper Kite Pty Ltd", "track": "SWE",
 		"url": "https://example.test/job/123?utm_source=tracker",
@@ -110,6 +112,7 @@ func TestImportDuplicateDecisionsMatchSavedApplications(t *testing.T) {
 }
 
 func TestImportRefusesUnmappedStatusBeforeWriting(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	before := tree(t, root)
 	rows := []map[string]any{
@@ -123,6 +126,7 @@ func TestImportRefusesUnmappedStatusBeforeWriting(t *testing.T) {
 }
 
 func TestSearchGuidanceReadsMCPResources(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	catalogue := `{"roles":[]}`
 	report := "# Sweep candidates\n\nAn ad.\n"
@@ -137,6 +141,7 @@ func TestSearchGuidanceReadsMCPResources(t *testing.T) {
 }
 
 func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(inJobs(root), 0o700); err != nil {
 		t.Fatal(err)
@@ -161,6 +166,7 @@ func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 }
 
 func TestSweepAndMCPResourceRefuseLinkedCatalogue(t *testing.T) {
+	t.Parallel()
 	web := serveRecorded(t, nil, nil) // refused before fetching
 	const uri = "rolecall://search/roles"
 	for _, linked := range []string{"file", "directory"} {

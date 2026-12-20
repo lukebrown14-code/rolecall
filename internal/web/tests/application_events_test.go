@@ -12,6 +12,7 @@ import (
 )
 
 func TestApplicationEvents(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	var secondRoundID string
@@ -93,6 +94,7 @@ func eventOutput[T any](t *testing.T, content any) T {
 }
 
 func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))

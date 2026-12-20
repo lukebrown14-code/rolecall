@@ -32,6 +32,7 @@ func TestReminderSettings(t *testing.T) {
 }
 
 func TestReminderChanges(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	ws := migratedStore(t, root)
@@ -90,6 +91,7 @@ func TestReminderChanges(t *testing.T) {
 }
 
 func TestReminderDates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ label, extra string }{
 		{"Deadline", "closes: 2026-12-22\n"},
 		{"Follow-up", "  - {status: Applied, at: 2026-12-08, approx: true}\n"},
@@ -122,6 +124,7 @@ func TestReminderDates(t *testing.T) {
 }
 
 func TestReminderTimingChoices(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	ws := openProduction(t, root)
 	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)

@@ -94,6 +94,7 @@ func dueIDs(rows map[string]*followUp) []string {
 }
 
 func TestListAndGetSayWhatIsFollowUpDue(t *testing.T) {
+	t.Parallel()
 	session := followUpSession(t, followUpWorkspace(t), 14)
 	want := map[string]*followUp{
 		"SWE/due":       {Due: true, DueOn: ago(6), From: ago(20), Since: "last change"},
@@ -147,6 +148,7 @@ func show(f *followUp) string {
 // `rolecall mcp` reads follow_up_days from config.toml as the Desktop app does: again on
 // each call, and keeping what it had while the file does not parse.
 func TestMCPCommandReadsFollowUpDaysFromConfig(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	root := followUpWorkspace(t)
 	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)

@@ -16,6 +16,7 @@ import (
 )
 
 func TestRecoveryBrowserAttempt(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	const chosen = "%PDF-1.7\nchosen\n%%EOF"
@@ -62,6 +63,7 @@ func TestRecoveryBrowserAttempt(t *testing.T) {
 }
 
 func TestRecoveryInterruptedDocument(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	ws := openProduction(t, root)
@@ -118,6 +120,7 @@ func TestRecoveryInterruptedDocument(t *testing.T) {
 }
 
 func TestRecoveryPopulatedWorkspace(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(root, "profile/master-profile.md"), "## Experience\nBuilt bridges\n")
@@ -202,6 +205,7 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 
 // A crash can leave sent/ published while the attempt still needs confirmation.
 func TestRecoveryPublishedBrowserAttempt(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	const resume = "%PDF-1.7\nchosen\n%%EOF"

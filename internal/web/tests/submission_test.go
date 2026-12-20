@@ -9,6 +9,7 @@ import (
 )
 
 func TestBrowserSubmissionReviewInDesktop(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(folder, "attached/resume/Selected.pdf"), "%PDF-1.7\nselected\n%%EOF")
@@ -32,6 +33,7 @@ func TestBrowserSubmissionReviewInDesktop(t *testing.T) {
 }
 
 func TestConcurrentApprovalAfterUpgrade(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(folder, "out/Resume.pdf"), "%PDF-1.7\nresume\n%%EOF")

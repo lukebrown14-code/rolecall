@@ -83,6 +83,7 @@ var longAd = strings.Repeat("Plan the fictional sailings. ", 30)
 // fetch_ad sends an address the model wrote to a host it chose, so it is not read-only:
 // a client that asks before any other tool asks before this one. It changes nothing.
 func TestFetchAdIsOpenWorldAndNotReadOnly(t *testing.T) {
+	t.Parallel()
 	session, _ := fetchSession(t)
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
@@ -99,6 +100,7 @@ func TestFetchAdIsOpenWorldAndNotReadOnly(t *testing.T) {
 }
 
 func TestFetchAdReturnsTheAdAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	web := serveWeb(map[string]webPage{
 		"https://jobs.example.test/1": htmlPage(`<script type="application/ld+json">{"@type":"JobPosting",
 			"title":"Harbour Planner","hiringOrganization":{"name":"Example Ferries"},
@@ -127,6 +129,7 @@ func TestFetchAdReturnsTheAdAndWritesNothing(t *testing.T) {
 }
 
 func TestFetchAdFollowsAListingAndSaysWhenItCannot(t *testing.T) {
+	t.Parallel()
 	const listing = "https://www.adzuna.com.au/details/1"
 	link := `<a href="https://boards.greenhouse.io/exampleco/jobs/1?token=abc">Apply on company site</a>`
 	web := serveWeb(map[string]webPage{
@@ -153,6 +156,7 @@ func TestFetchAdFollowsAListingAndSaysWhenItCannot(t *testing.T) {
 // is the employer's, so the listing is kept as aggregator_url and nothing calls the text a
 // listing site's copy.
 func TestFetchAdKeepsTheListingWhenItRedirectsToTheEmployer(t *testing.T) {
+	t.Parallel()
 	const listing = "https://www.adzuna.com.au/details/1"
 	const employer = "https://jobs.example.test/ad/1"
 	web := served(func(*http.Transport) http.RoundTripper {
@@ -179,6 +183,7 @@ func TestFetchAdKeepsTheListingWhenItRedirectsToTheEmployer(t *testing.T) {
 }
 
 func TestFetchAdWarnsAboutShortUnclearAndVeryLongText(t *testing.T) {
+	t.Parallel()
 	web := serveWeb(map[string]webPage{
 		"https://example.test/short": htmlPage("<p>Closing date: soon. " + strings.Repeat("Sail. ", 80) + "</p>"),
 		"https://example.test/long":  htmlPage("<p>" + strings.Repeat("Sail. ", 30_000) + "</p>"),
@@ -196,6 +201,7 @@ func TestFetchAdWarnsAboutShortUnclearAndVeryLongText(t *testing.T) {
 }
 
 func TestFetchAdFailures(t *testing.T) {
+	t.Parallel()
 	web := serveWeb(map[string]webPage{
 		"https://example.test/blocked?token=hidden": {status: http.StatusForbidden, body: secret},
 		"https://example.test/broken":               {status: http.StatusInternalServerError, body: secret},
@@ -229,6 +235,7 @@ func TestFetchAdFailures(t *testing.T) {
 
 // The real transport: a server on this machine is refused before it is reached.
 func TestFetchAdRefusesThisMachine(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("the local server was reached")
 	}))
@@ -241,6 +248,7 @@ func TestFetchAdRefusesThisMachine(t *testing.T) {
 }
 
 func TestFetchAdStopsWhenTheCallIsCancelled(t *testing.T) {
+	t.Parallel()
 	started, stopped := make(chan struct{}), make(chan struct{})
 	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -271,6 +279,7 @@ func TestFetchAdStopsWhenTheCallIsCancelled(t *testing.T) {
 // Owner's data out to a host the model chose. It is refused before any request, and the
 // message does not repeat it.
 func TestFetchAdRefusesAnOverlongAddress(t *testing.T) {
+	t.Parallel()
 	reached := map[string]bool{}
 	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -308,6 +317,7 @@ func TestFetchAdRefusesAnOverlongAddress(t *testing.T) {
 // Each fetch_ad call leaves one record: the host the model chose, when, and how it ended.
 // Never the path, the query string or the page, which may hold what it was meant to carry.
 func TestFetchAdLeavesARecordOfEachCall(t *testing.T) {
+	t.Parallel()
 	web := serveWeb(map[string]webPage{"https://jobs.example.test/1?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
 	var mu sync.Mutex
 	var records []mcp.FetchRecord

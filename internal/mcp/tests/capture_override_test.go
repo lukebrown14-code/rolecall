@@ -14,6 +14,7 @@ import (
 
 // The fixture Workspace's age limit is 30 days.
 func TestCaptureLeadSavesAnywayOnlyWhenTold(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil)))
 	// The same ad again, and past the age limit: both refusals apply.
@@ -61,6 +62,7 @@ func TestCaptureLeadSavesAnywayOnlyWhenTold(t *testing.T) {
 }
 
 func TestCaptureLeadOverrideAlone(t *testing.T) {
+	t.Parallel()
 	listing := "https://jobs.example.test/listing/88120"
 	for name, tc := range map[string]struct {
 		changes map[string]any
@@ -133,6 +135,7 @@ func ruleReasons(t *testing.T, session *sdk.ClientSession, id string) []string {
 // One Lead that breaks every rule check_rules has a filter_reason for. Taking the key away
 // again shows that only it holds them back.
 func TestNoRuleDismissesAnAdSavedAnyway(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil)))
 	saved := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
@@ -168,6 +171,7 @@ func TestNoRuleDismissesAnAdSavedAnyway(t *testing.T) {
 
 // filter_overruled follows from an override that was used; no client writes it itself.
 func TestClientsCannotSetFilterOverruled(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	if _, taken := inputsOf(t, "capture_lead")["filter_overruled"]; taken {
 		t.Error("capture_lead takes filter_overruled")
@@ -220,6 +224,7 @@ func inputsOf(t *testing.T, tool string) map[string]string {
 }
 
 func TestCaptureLeadOverridesAreTheOwnersCall(t *testing.T) {
+	t.Parallel()
 	arguments := inputsOf(t, "capture_lead")
 	for _, name := range []string{"allow_duplicate", "ignore_search_rules"} {
 		if !strings.Contains(arguments[name], "only when the Owner asked for this ad to be saved anyway") {
@@ -232,6 +237,7 @@ func TestCaptureLeadOverridesAreTheOwnersCall(t *testing.T) {
 // read from capture_lead's schema and from agentValues, which the Agent row holds
 // update_application to, so a new one fails here until get_application returns it.
 func TestGetApplicationReturnsEveryWritableKey(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	// No Search rules, and any Track name.
 	write(t, root+"/workspace.json", `{"schema": 1}`)

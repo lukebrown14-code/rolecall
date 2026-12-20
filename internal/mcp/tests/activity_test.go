@@ -63,6 +63,7 @@ func activity(t *testing.T, root string) []map[string]string {
 // tool, the Application, how it ended and why. Reads leave none, and no record holds what
 // the client sent or what the Workspace holds.
 func TestWriteToolsLeaveAnActivityRecord(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	secret := "Fictional secret ad text 4821"
 	before := time.Now().UTC().Add(-time.Second)
@@ -104,6 +105,7 @@ func TestWriteToolsLeaveAnActivityRecord(t *testing.T) {
 // fetch_ad's record goes to the activity log unless a test takes it: the host the model
 // named, never the path or query string that could carry what it was talked into sending.
 func TestFetchAdRecordsItsHostInTheActivityLog(t *testing.T) {
+	t.Parallel()
 	web := serveWeb(map[string]webPage{"https://jobs.example.test/1?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
 	_, root := workspaceCopy(t)
 	s, err := store.Open(root)

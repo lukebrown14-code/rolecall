@@ -90,6 +90,7 @@ func recorded(before, state string) string {
 }
 
 func TestCheckListingsIsAnIdempotentOpenWorldWrite(t *testing.T) {
+	t.Parallel()
 	listed, err := fixtureSession(t).ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +109,7 @@ func TestCheckListingsIsAnIdempotentOpenWorldWrite(t *testing.T) {
 // The old recheck test: what was found is recorded, and the Search rules then offer the
 // pulled ads for dismissal and leave the live one.
 func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
+	t.Parallel()
 	ad := "<p>" + longAd + "</p>"
 	web := serveWeb(map[string]webPage{
 		adOf("filled"): htmlPage("<p>This position has been filled.</p>"),
@@ -168,6 +170,7 @@ func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 
 // What the old recheck could not tell, a login page it called live included, writes nothing.
 func TestCheckListingsWritesNothingWhenItCannotTell(t *testing.T) {
+	t.Parallel()
 	web := serveWeb(map[string]webPage{
 		adOf("forbidden"): {status: http.StatusForbidden, body: secret},
 		adOf("login"):     htmlPage("<title>Sign in</title><p>" + longAd + secret + "</p>"),
@@ -198,6 +201,7 @@ func TestCheckListingsWritesNothingWhenItCannotTell(t *testing.T) {
 }
 
 func TestCheckListingsChecksOnlyLeadsWithAnAdAddress(t *testing.T) {
+	t.Parallel()
 	var asked atomic.Int32
 	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -291,6 +295,7 @@ func finish(t *testing.T, done <-chan answered) checkListingsOut {
 // Other tools write while the ads are being fetched, and what they changed is not written
 // over: only a Lead with the url that was fetched is recorded.
 func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
+	t.Parallel()
 	web, arrived, release := holdAds()
 	root := listingWorkspace(t, "kept", "relinked", "dismissed", "removed")
 	session := listingSession(t, root, web)
@@ -329,6 +334,7 @@ func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
 }
 
 func TestCheckListingsRunsOneAtATime(t *testing.T) {
+	t.Parallel()
 	web, arrived, release := holdAds()
 	root := listingWorkspace(t, "first", "second")
 	session := listingSession(t, root, web)
@@ -347,6 +353,7 @@ func TestCheckListingsRunsOneAtATime(t *testing.T) {
 
 // A cancelled call stops fetching and keeps what it had already found.
 func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
+	t.Parallel()
 	started, stopped := make(chan struct{}), make(chan struct{})
 	web := served(func(*http.Transport) http.RoundTripper {
 		return roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -390,6 +397,7 @@ func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
 }
 
 func TestUpdateApplicationRefusesTheListingKeys(t *testing.T) {
+	t.Parallel()
 	root := listingWorkspace(t, "lead")
 	session := rulesSession(t, root)
 	for _, fields := range []map[string]any{{"listing": "gone"}, {"listing_checked": "2026-01-02"}} {
@@ -399,6 +407,7 @@ func TestUpdateApplicationRefusesTheListingKeys(t *testing.T) {
 
 // The built server, with its real transport: an ad on this machine is never asked for.
 func TestCheckListingsInTheBinaryRefusesThisMachine(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("the local server was reached")
 	}))

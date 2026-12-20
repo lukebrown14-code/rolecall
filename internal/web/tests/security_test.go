@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -54,11 +56,39 @@ type run struct {
 	handler http.Handler
 }
 
+var importedFixture = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-web-fixture-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	if err := testenv.PrepareSQLiteFixture(dir, fixture); err != nil {
+		return "", err
+	}
+	workspace, err := store.OpenWorkspace(dir)
+	if err != nil {
+		return "", err
+	}
+	if err := workspace.Close(); err != nil {
+		return "", err
+	}
+	_ = os.Remove(filepath.Join(dir, ".rolecall-lock"))
+	return dir, nil
+})
+
 // start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
 // one. startIn(t, fixture) serves the legacy files in place.
 func start(t *testing.T) *run {
 	t.Helper()
-	workspace, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixture))
+	template, err := importedFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +170,7 @@ func body(t *testing.T, res *http.Response) string {
 }
 
 func TestListensOnLoopbackWithAFreshPortAndToken(t *testing.T) {
+	t.Parallel()
 	a, b := start(t), start(t)
 	for _, r := range []*run{a, b} {
 		host, port, err := net.SplitHostPort(r.host)
@@ -156,6 +187,7 @@ func TestListensOnLoopbackWithAFreshPortAndToken(t *testing.T) {
 }
 
 func TestTokenIsSwappedForASessionCookie(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	res := r.send(http.MethodGet, "/?t="+r.token, nil)
 	// Not a redirect: a browser withholds the cookie from one when a file or another site
@@ -194,6 +226,7 @@ func TestTokenIsSwappedForASessionCookie(t *testing.T) {
 // The sign-in page names its own icon, so a browser asks for nothing that 404s and logs
 // a console error before the page moves on.
 func TestSignInPageNamesAnIconThatIsServed(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	b := body(t, r.send(http.MethodGet, "/?t="+r.token, nil))
 	match := regexp.MustCompile(`<link rel="icon" href="([^"]+)">`).FindStringSubmatch(b)
@@ -218,6 +251,7 @@ func movesTo(page string) string {
 // The path is this run's own secret: the cookie goes nowhere else, so nothing may tell it
 // to a caller who does not have it.
 func TestNothingIsServedOutsideTheRandomPath(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	name := strings.TrimPrefix(r.base, "/")
@@ -255,6 +289,7 @@ func TestNothingIsServedOutsideTheRandomPath(t *testing.T) {
 
 // The link's token may be a near miss someone pasted, so an answer never repeats it.
 func TestAWrongLinkIsNotRepeated(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	res := r.send(http.MethodGet, "/?t=WRONGTOKEN", nil)
 	if res.StatusCode != http.StatusUnauthorized || res.Header.Get("Location") != "" || strings.Contains(body(t, res), "WRONGTOKEN") {
@@ -263,6 +298,7 @@ func TestAWrongLinkIsNotRepeated(t *testing.T) {
 }
 
 func TestRejectsAWrongHost(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	_, port, _ := net.SplitHostPort(r.host)
@@ -280,6 +316,7 @@ func TestRejectsAWrongHost(t *testing.T) {
 }
 
 func TestRejectsAMissingOrWrongToken(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	other := start(t)
 	for name, target := range map[string]string{
@@ -450,6 +487,7 @@ func TestWindowURLWorksOnceWithoutHandoffFile(t *testing.T) {
 // once. A second use is refused with a page that says how to get another, and asking for
 // another replaces any the Owner has not used.
 func TestPrintedLinkWorksOnce(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	first := r.send(http.MethodGet, "/?t="+r.token, nil)
 	if first.StatusCode != http.StatusOK || len(first.Cookies()) != 1 {
@@ -484,6 +522,7 @@ func TestPrintedLinkWorksOnce(t *testing.T) {
 // A server on another port of 127.0.0.1 can set a cookie this one receives; it must not
 // sign the Owner out.
 func TestAnotherServersCookieDoesNotSignOut(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	res := r.send(http.MethodGet, "/leads", func(q *http.Request) {
@@ -496,6 +535,7 @@ func TestAnotherServersCookieDoesNotSignOut(t *testing.T) {
 }
 
 func TestPostNeedsThisOriginAndThePagesToken(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
@@ -549,6 +589,7 @@ func TestPostNeedsThisOriginAndThePagesToken(t *testing.T) {
 
 // A GET passes without an Origin or a token, so a change must not answer one.
 func TestRescanIsOnlyAPost(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -560,6 +601,7 @@ func TestRescanIsOnlyAPost(t *testing.T) {
 }
 
 func TestRejectsOtherMethods(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodTrace} {
@@ -572,6 +614,7 @@ func TestRejectsOtherMethods(t *testing.T) {
 
 // Every answer carries the headers, refusals included.
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	// Change this only with a reason to loosen or tighten what a page may do.
 	const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
 		"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -604,6 +647,7 @@ func TestSecurityHeaders(t *testing.T) {
 // htmx runs no code or script from markup, asks no other server, and stores no page. It
 // settles no style attribute, which the Content-Security-Policy would refuse.
 func TestHtmxSettings(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
@@ -627,6 +671,7 @@ func TestHtmxSettings(t *testing.T) {
 
 // Text from the Workspace is text on the page, whatever it holds.
 func TestWorkspaceTextIsEscaped(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), `<img src=x onerror=alert(1)>"'&`)
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
@@ -640,6 +685,7 @@ func TestWorkspaceTextIsEscaped(t *testing.T) {
 }
 
 func TestNavAndEmbeddedFiles(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
 	get := func(target string) (int, string) {
@@ -706,12 +752,25 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	}
 }
 
-// build compiles the command once for the tests that run it.
+var cachedBuild = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-web-testbin-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	binary := filepath.Join(dir, "rolecall")
+	if out, err := exec.Command("go", "build", "-o", binary, "../../../cmd/rolecall").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build: %s %w", out, err)
+	}
+	return binary, nil
+})
+
+// build compiles the command once per test binary for the tests that run it.
 func build(t *testing.T) string {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "../../../cmd/rolecall").CombinedOutput(); err != nil {
-		t.Fatalf("build: %s %v", out, err)
+	binary, err := cachedBuild()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return binary
 }
@@ -837,6 +896,7 @@ const useTheLink = "open the link above yourself"
 // The command itself: a real listener, the printed link, the browser program and the
 // signals that stop it.
 func TestServeCommand(t *testing.T) {
+	t.Parallel()
 	binary := build(t)
 	t.Run("opens the browser", func(t *testing.T) {
 		openers, given := recorder(t)

@@ -224,6 +224,7 @@ func writeApplication(t *testing.T, root, id string) {
 // The required end-to-end test: a meta.yml written in a temp Workspace arrives as a
 // changed event naming its Application, with no file contents in it.
 func TestEventsStreamsAMetaYmlWrite(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	stream := l.stream()
 	stream.next("refresh") // a fresh page is told to refresh everything first
@@ -241,6 +242,7 @@ func TestEventsStreamsAMetaYmlWrite(t *testing.T) {
 
 // A document write counts as a change to its Application.
 func TestEventsCountADocumentWriteAsItsApplication(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	stream := l.stream()
 	stream.next("refresh")
@@ -262,6 +264,7 @@ func TestEventsCountADocumentWriteAsItsApplication(t *testing.T) {
 // A removed Application is reported too, so a page can drop its row: the id comes from the
 // watched path, not from a file that is now gone.
 func TestEventsReportARemovedApplication(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	stream := l.stream()
 	stream.next("refresh")
@@ -278,6 +281,7 @@ func TestEventsReportARemovedApplication(t *testing.T) {
 
 // One watcher, fanned out: two open pages both see the change; neither steals it.
 func TestEventsFanOutToEveryPage(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	a, b := l.stream(), l.stream()
 	a.next("refresh")
@@ -294,6 +298,7 @@ func TestEventsFanOutToEveryPage(t *testing.T) {
 
 // A page that connects (or reconnects) is told to refresh everything before any change.
 func TestEventsRefreshOnEveryConnect(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	l.stream().next("refresh")
 	// A second connection stands in for a reconnect: it must not wait for a change.
@@ -302,6 +307,7 @@ func TestEventsRefreshOnEveryConnect(t *testing.T) {
 
 // An idle stream is held open with a keep-alive comment, inside its own write deadline.
 func TestEventsKeepAlive(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	stream := l.stream()
 	stream.waitFor("a keep-alive comment", func(e sseEvent) bool {
@@ -312,6 +318,7 @@ func TestEventsKeepAlive(t *testing.T) {
 // Rescan (POST /rescan) reloads the page that pressed it and tells every other open page
 // to refresh everything.
 func TestRescanRefreshesEveryPage(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	stream := l.stream()
 	stream.next("refresh")
@@ -331,6 +338,7 @@ func TestRescanRefreshesEveryPage(t *testing.T) {
 // The shell wires the mechanism: our own EventSource client on every page, and the Rescan
 // control, with no inline script and the CSP untouched.
 func TestShellCarriesLiveRefresh(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	page := body(t, l.get("/settings"))
 	path := strings.TrimPrefix(l.base, l.origin)
@@ -352,6 +360,7 @@ func TestShellCarriesLiveRefresh(t *testing.T) {
 
 // The stream is refused before it opens, like every page.
 func TestEventsNeedsASession(t *testing.T) {
+	t.Parallel()
 	r := start(t)
 	// If it did open, the request ending would end it.
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -365,6 +374,7 @@ func TestEventsNeedsASession(t *testing.T) {
 // Stopping ends each stream itself. If it did not, Shutdown would wait for the page, then
 // cut the connection, which the page sees as an unexpected end.
 func TestStoppingEndsOpenStreams(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	stream := l.stream()
 	stream.next("refresh")
@@ -391,6 +401,7 @@ func TestStoppingEndsOpenStreams(t *testing.T) {
 // Any server on 127.0.0.1 can fill the browser's cookies for this host, and the browser
 // sends them all here. Chromium keeps at most 180 for one host, of 4 KB each.
 func TestPlantedCookiesDoNotLockTheOwnerOut(t *testing.T) {
+	t.Parallel()
 	l := startLive(t)
 	const cookies, size = 180, 4096
 	planted := strings.Repeat("; x="+strings.Repeat("x", size-len("x=")), cookies)
@@ -449,6 +460,7 @@ console.log(steps.join(" "), source.address, refreshed);
 // tab that shows again opens one that refreshes it. CI runs no browser (ADR-0012), so this
 // runs the script itself, where Node happens to be installed.
 func TestOnlyAShowingTabHoldsAStream(t *testing.T) {
+	t.Parallel()
 	js, err := os.ReadFile("../static/events.js")
 	if err != nil {
 		t.Fatal(err)

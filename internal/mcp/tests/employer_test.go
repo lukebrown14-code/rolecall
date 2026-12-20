@@ -18,6 +18,7 @@ import (
 // Run the compiled test binary interactively with ROLECALL_SIMULATOR=1.
 // Only the test operator has stdin. The employer cannot grant approval.
 func TestSimulatedEmployer(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ROLECALL_SIMULATOR") != "1" {
 		t.Skip("interactive Harness browser test")
 	}

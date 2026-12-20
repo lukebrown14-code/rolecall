@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -44,11 +45,39 @@ func fixtureSession(t *testing.T) *sdk.ClientSession {
 	return newSession(t, fixtureStore(t), pluginDir(t))
 }
 
+var importedFixture = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-mcp-fixture-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	if err := testenv.PrepareSQLiteFixture(dir, fixtures); err != nil {
+		return "", err
+	}
+	s, err := store.OpenWorkspace(dir)
+	if err != nil {
+		return "", err
+	}
+	if err := s.Close(); err != nil {
+		return "", err
+	}
+	_ = os.Remove(filepath.Join(dir, ".rolecall-lock"))
+	return dir, nil
+})
+
 // fixtureStore opens a copy of the fixture as a SQLite Workspace, as `rolecall mcp` opens
 // one. legacyFixtureStore reads the legacy files in place.
 func fixtureStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixtures))
+	template, err := importedFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +249,7 @@ type checkOut struct {
 }
 
 func TestReadToolsAreListedReadOnly(t *testing.T) {
+	t.Parallel()
 	listed, err := fixtureSession(t).ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -280,6 +310,7 @@ func TestListApplicationsReportsEveryApplication(t *testing.T) {
 }
 
 func TestListApplicationsFilters(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	ids := func(in map[string]any) []string {
 		t.Helper()
@@ -312,6 +343,7 @@ func TestListApplicationsFilters(t *testing.T) {
 }
 
 func TestGetApplicationReportsTheRecord(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	got := decode[getOut](t, callTool(t, session, "get_application", map[string]any{"id": "SWE/docs-ready"}))
 	if got.ID != "SWE/docs-ready" || got.Malformed {
@@ -360,6 +392,7 @@ func TestGetApplicationReportsTheRecord(t *testing.T) {
 }
 
 func TestReadApplicationFileReadsTheNamedFile(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	for _, tc := range []struct{ file, want string }{
 		{"gaps", "# Gaps"},
@@ -391,6 +424,7 @@ func TestReadApplicationFileReadsTheNamedFile(t *testing.T) {
 }
 
 func TestFindDuplicatesUsesTheStoreRule(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	byURL := decode[duplicateOut](t, callTool(t, session, "find_duplicates", map[string]any{"url": "https://example.test/shared"}))
 	if len(byURL.Duplicates) != 6 {
@@ -440,6 +474,7 @@ func TestCheckWorkspaceMatchesCheckJobs(t *testing.T) {
 
 // A symlinked jobs/ is a finding naming it, like a symlinked track.
 func TestCheckWorkspaceNamesASymlinkedJobsFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(root, "jobs")); err != nil {
@@ -459,6 +494,7 @@ func TestCheckWorkspaceNamesASymlinkedJobsFolder(t *testing.T) {
 
 // TestApplicationIDIsHostile checks that a client-supplied id cannot escape jobs/.
 func TestApplicationIDIsHostile(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	for _, id := range []string{
 		"", "/etc/passwd", "SWE/../docs-ready", "SWE\\docs-ready", "SWE//docs-ready",
@@ -474,6 +510,7 @@ func TestApplicationIDIsHostile(t *testing.T) {
 // TestSymlinksOutOfTheWorkspaceAreRefused builds a Workspace whose Application folder and
 // meta.yml are symlinks leading outside it.
 func TestSymlinksOutOfTheWorkspaceAreRefused(t *testing.T) {
+	t.Parallel()
 	const secret = "ZEBRA-SYMLINK-SECRET"
 	root := t.TempDir()
 	outside := t.TempDir()
@@ -516,6 +553,7 @@ func TestSymlinksOutOfTheWorkspaceAreRefused(t *testing.T) {
 // TestALinkedFileOutOfTheWorkspaceIsRefused puts a symlink to an outside file inside a
 // readable Application folder.
 func TestALinkedFileOutOfTheWorkspaceIsRefused(t *testing.T) {
+	t.Parallel()
 	const secret = "ZEBRA-LINKED-FILE-SECRET"
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.txt")
@@ -549,6 +587,7 @@ func TestALinkedFileOutOfTheWorkspaceIsRefused(t *testing.T) {
 // TestMalformedMetaIsFlaggedAndQuotesNothing serves a Workspace with one malformed
 // meta.yml holding a secret and one readable Application.
 func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {
+	t.Parallel()
 	const secret = "ZEBRA-MALFORMED-SECRET"
 	root := t.TempDir()
 	write := func(name, body string) {
@@ -613,6 +652,7 @@ func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {
 }
 
 func TestResourcesAreListedAndRead(t *testing.T) {
+	t.Parallel()
 	session := fixtureSession(t)
 	listed, err := session.ListResources(t.Context(), nil)
 	if err != nil {
@@ -666,6 +706,7 @@ func formAnswersSession(t *testing.T, text string) *sdk.ClientSession {
 // TestFormAnswersResource reads a clean file as checked answers with no warnings, and
 // reports a missing one as not_found.
 func TestFormAnswersResource(t *testing.T) {
+	t.Parallel()
 	session := formAnswersSession(t, "schema: 1\nidentity: {legal_first: Alex}\nwork_rights: {needs_sponsorship: true}\n")
 	got := readResource(t, session, "rolecall://profile/form-answers")
 	want := `{"answers":{"identity":{"legal_first":"Alex"},"schema":1,"unknown_policy":"ask","work_rights":{"needs_sponsorship":true}},"warnings":[]}`
@@ -687,6 +728,7 @@ func TestFormAnswersResource(t *testing.T) {
 
 // An unknown key is reported in warnings, naming its line, and left out of the answers.
 func TestFormAnswersResourceWarnsAboutAnUnknownKey(t *testing.T) {
+	t.Parallel()
 	session := formAnswersSession(t, "identity: {legal_first: Alex}\nnickname: Al\n")
 
 	got := readResource(t, session, "rolecall://profile/form-answers")
@@ -698,6 +740,7 @@ func TestFormAnswersResourceWarnsAboutAnUnknownKey(t *testing.T) {
 
 // A broken file is a malformed error naming the path and line, and never quotes the file.
 func TestFormAnswersResourceRefusesABrokenFileWithoutQuotingIt(t *testing.T) {
+	t.Parallel()
 	session := formAnswersSession(t, "identity: {legal_first: Alex}\nconsents: {privacy_statement: sure-thing}\n")
 
 	_, err := session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://profile/form-answers"})
@@ -733,6 +776,7 @@ func wantResourceErrorCode(t *testing.T, err error, code string) {
 }
 
 func TestWritingRulesWithoutAPluginIsAClearError(t *testing.T) {
+	t.Parallel()
 	_, err := newSession(t, fixtureStore(t), "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://writing-rules"})
 	if err == nil || !strings.Contains(err.Error(), "Plugin") {
 		t.Errorf("err = %v, want one saying the Plugin is missing", err)
@@ -819,6 +863,7 @@ func equalSnapshots(a, b map[string]string) bool {
 // TestReadToolsOverStdio runs the built binary over real stdio and calls every tool and
 // resource once, checking stdout carries only protocol messages.
 func TestReadToolsOverStdio(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	workspace := commandWorkspace(t)
 	session, closeSession := stdioSession(t, bin, workspace)

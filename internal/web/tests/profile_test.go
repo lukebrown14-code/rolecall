@@ -85,6 +85,7 @@ func sectionForm(t *testing.T, s signed, index string) (string, string) {
 }
 
 func TestProfileDirectoryListsSectionsCountsAndFiles(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"profile/projects.md": "# Projects\n\n## One\n\nbody\n",
 	})
@@ -157,6 +158,7 @@ func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
 }
 
 func TestProfileMissingShowsTheEmptyState(t *testing.T) {
+	t.Parallel()
 	s := startLists(t, workspaceWith(t))
 	page := s.get("/profile", "")
 	for _, want := range []string{"No Profile yet", "Add your name and email", "Add contact details"} {
@@ -170,6 +172,7 @@ func TestProfileMissingShowsTheEmptyState(t *testing.T) {
 }
 
 func TestProfileContactMarkAndWarning(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, "# Me\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Email | sam@example.test |\n", nil)
 	s := startLists(t, root)
 	page := s.get("/profile", "")
@@ -182,6 +185,7 @@ func TestProfileContactMarkAndWarning(t *testing.T) {
 }
 
 func TestProfileSectionEditKeepsEveryOtherByte(t *testing.T) {
+	t.Parallel()
 	master := "# Me\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Sam |\n| Email | sam@example.test |\n\n## Experience\n\n### One\n\n### Two\n"
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
@@ -202,6 +206,7 @@ func TestProfileSectionEditKeepsEveryOtherByte(t *testing.T) {
 }
 
 func TestProfileContactEditKeepsEveryOtherByte(t *testing.T) {
+	t.Parallel()
 	master := "# Me\n\nIntro.\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Old |\n| GitHub | github.com/old |\n| Website | old.test |\n\n## Experience\n\n- Job\n"
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
@@ -224,6 +229,7 @@ func TestProfileContactEditKeepsEveryOtherByte(t *testing.T) {
 }
 
 func TestProfileEditRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, nil)
 	s := startLists(t, root)
 	action, was := sectionForm(t, s, "1")
@@ -241,6 +247,7 @@ func TestProfileEditRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
 }
 
 func TestProfileEditTargetsDuplicateAndFencedHeadings(t *testing.T) {
+	t.Parallel()
 	master := "# Me\n\n## Summary\n\nFirst.\n\n## Notes\n\n```\n## Not a section\n```\n\n## Summary\n\nSecond.\n"
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
@@ -263,6 +270,7 @@ func TestProfileEditTargetsDuplicateAndFencedHeadings(t *testing.T) {
 }
 
 func TestProfileContactWithOddMarkdown(t *testing.T) {
+	t.Parallel()
 	master := "# Me\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | **Sam Rivers** |\n| Email | `sam@example.test` |\n| Work rights | Citizen *(never printed)* |\n| Visa | 417 |\n"
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
@@ -282,6 +290,7 @@ func TestProfileContactWithOddMarkdown(t *testing.T) {
 }
 
 func TestProfileContactFormRequiresNameAndEmail(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, nil)
 	s := startLists(t, root)
 	form := s.get("/profile/contact", "")
@@ -300,6 +309,7 @@ func TestProfileContactFormRequiresNameAndEmail(t *testing.T) {
 }
 
 func TestProfileWriteRefusesASymlink(t *testing.T) {
+	t.Parallel()
 	// The file itself is a link.
 	outside := filepath.Join(t.TempDir(), "master-profile.md")
 	writeFile(t, outside, contactMaster)
@@ -333,6 +343,7 @@ func TestProfileWriteRefusesASymlink(t *testing.T) {
 }
 
 func TestProfileHostileMarkdownIsEscaped(t *testing.T) {
+	t.Parallel()
 	master := "# Me\n\n## Summary\n\n<script>alert(1)</script>\n\n[click](javascript:alert(1))\n"
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
@@ -346,6 +357,7 @@ func TestProfileHostileMarkdownIsEscaped(t *testing.T) {
 }
 
 func TestProfileCVListPDFAndDownload(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"cv/general.md":                 "# Sam\n\n## Summary\n\nbody\n",
 		"cv/out/general/Sam Resume.pdf": "%PDF built",
@@ -370,6 +382,7 @@ func TestProfileCVListPDFAndDownload(t *testing.T) {
 }
 
 func TestProfileCVAttachReplaceRemoveAndUndo(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, nil)
 	slot := filepath.Join(root, "cv", "attached")
 	held := func() (string, string) {
@@ -419,6 +432,7 @@ func TestProfileCVAttachReplaceRemoveAndUndo(t *testing.T) {
 }
 
 func TestProfileCVDownloadRulesAndHostileNames(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"cv/general.md":                 "# Sam\n",
 		"cv/out/general/Sam Resume.pdf": "%PDF",
@@ -464,6 +478,7 @@ func assertDownload(t *testing.T, res *http.Response, name, body, content string
 }
 
 func TestProfileCVAttachRefusesUnsupported(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, nil)
 	s := startLists(t, root)
 	page := s.get("/profile", "")
@@ -478,6 +493,7 @@ func TestProfileCVAttachRefusesUnsupported(t *testing.T) {
 }
 
 func TestProfileFileHasNoSectionEditorAndCVIsReadOnly(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"profile/projects.md": "# Projects\n\n## One\n\nbody\n",
 		"cv/general.md":       "# Sam\n\n## Summary\n\nbody\n",
@@ -499,6 +515,7 @@ func TestProfileFileHasNoSectionEditorAndCVIsReadOnly(t *testing.T) {
 }
 
 func TestProfileCVDownloadUsesTheCVsOwnName(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"cv/general.md":                 "# Sam\n",
 		"cv/out/general/Sam Resume.pdf": "%PDF",
@@ -518,6 +535,7 @@ func TestProfileCVDownloadUsesTheCVsOwnName(t *testing.T) {
 const starterMaster = "# Master Profile\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n\n## Experience\n\n<!-- One ### heading per job. -->\n\n## Summary\n\n<!-- Two or three sentences. -->\n"
 
 func TestProfileEmptySectionCanBeEditedAndUndone(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, starterMaster, nil)
 	s := startLists(t, root)
 	form := s.get("/profile/section?section=1", "")
@@ -540,6 +558,7 @@ func TestProfileEmptySectionCanBeEditedAndUndone(t *testing.T) {
 }
 
 func TestProfileEmptySectionsAndContactSayWhatToDo(t *testing.T) {
+	t.Parallel()
 	s := startLists(t, profileWorkspace(t, starterMaster, nil))
 	contact := s.get("/profile", "")
 	if !strings.Contains(contact, "No Contact details yet") || strings.Contains(contact, "<th>Field</th>") {
@@ -557,6 +576,7 @@ func TestProfileEmptySectionsAndContactSayWhatToDo(t *testing.T) {
 }
 
 func TestProfileOriginNamesTheFileNotAPreview(t *testing.T) {
+	t.Parallel()
 	s := startLists(t, profileWorkspace(t, contactMaster, nil))
 	for _, target := range []string{"/profile", "/profile?section=1"} {
 		page := s.get(target, "")
@@ -570,6 +590,7 @@ func TestProfileOriginNamesTheFileNotAPreview(t *testing.T) {
 }
 
 func TestProfileWithOnlyAContactListsTheExpectedSections(t *testing.T) {
+	t.Parallel()
 	onlyContact := "# Me\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Sam |\n| Email | sam@example.test |\n"
 	s := startLists(t, profileWorkspace(t, onlyContact, nil))
 	page := s.get("/profile", "")
@@ -587,6 +608,7 @@ func TestProfileWithOnlyAContactListsTheExpectedSections(t *testing.T) {
 }
 
 func TestProfileMissingOffersTheContactFormAndStartsTheProfile(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t)
 	s := startLists(t, root)
 	page := s.get("/profile", "")
@@ -617,6 +639,7 @@ func TestProfileMissingOffersTheContactFormAndStartsTheProfile(t *testing.T) {
 }
 
 func TestProfileStartRefusesAFileThatAppearedMeanwhile(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t)
 	s := startLists(t, root)
 	form := s.get("/profile/contact", "")
@@ -633,6 +656,7 @@ func TestProfileStartRefusesAFileThatAppearedMeanwhile(t *testing.T) {
 
 // A directory count names what it counts, for the accessible name.
 func TestProfileCountsNameTheirUnit(t *testing.T) {
+	t.Parallel()
 	s := startLists(t, profileWorkspace(t, contactMaster, nil))
 	dir := between(t, s.get("/profile", ""), `<nav class="directory"`, `</nav>`)
 	for _, want := range []string{

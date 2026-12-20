@@ -10,6 +10,7 @@ import (
 )
 
 func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, root+"/workspace.json", `{"tracks":["SWE"]}`)
 	putApplication(t, root, "status-interviewing", "", "Interviewing")

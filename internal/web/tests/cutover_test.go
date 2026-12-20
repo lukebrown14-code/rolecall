@@ -29,6 +29,7 @@ func openProduction(t *testing.T, root string) *store.Store {
 }
 
 func TestCutoverRestart(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	meta := restartFile(t, root, restartMeta)
 	const original = `{"tracks":["SWE"],"sources":[{"type":"manual","name":"jobs","notes":"by hand"}]}`
@@ -50,6 +51,7 @@ func TestCutoverRestart(t *testing.T) {
 }
 
 func TestCutoverHeadless(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	original := restartFile(t, root, restartMeta)
 	cmd := exec.CommandContext(t.Context(), build(t), "mcp", "--dir", root)
@@ -105,6 +107,7 @@ func TestCutoverHeadless(t *testing.T) {
 }
 
 func TestCutoverRetry(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	original := restartFile(t, root, restartMeta)
 	// Settings succeeded on the private copy when Application import fails.
@@ -133,6 +136,7 @@ func TestCutoverRetry(t *testing.T) {
 }
 
 func TestCutoverInterrupted(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	legacy, err := store.Open(root)
 	if err != nil {
@@ -167,6 +171,7 @@ func TestCutoverInterrupted(t *testing.T) {
 }
 
 func TestCutoverBuildInputs(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	ws := openProduction(t, root)
 	m := signedInMover(t, startWithStore(t, ws), root)
@@ -182,6 +187,7 @@ func TestCutoverBuildInputs(t *testing.T) {
 }
 
 func TestCutoverProfileRefresh(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	live := startLiveWithStore(t, openProduction(t, root))
 	stream := live.stream()
@@ -196,6 +202,7 @@ func TestCutoverProfileRefresh(t *testing.T) {
 }
 
 func TestCutoverOldFormAfterRevert(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
 	old := m.edit("fern").set("title", "Draft")
@@ -207,6 +214,7 @@ func TestCutoverOldFormAfterRevert(t *testing.T) {
 }
 
 func TestCutoverDoesNotReplaceLostStarterDatabase(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
@@ -225,6 +233,7 @@ func TestCutoverDoesNotReplaceLostStarterDatabase(t *testing.T) {
 }
 
 func TestProductionWorkspaceCapabilities(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"starter", "migration", "upgrade"} {
 		t.Run(kind, func(t *testing.T) {
 			var root string
@@ -282,6 +291,7 @@ func TestProductionWorkspaceCapabilities(t *testing.T) {
 }
 
 func TestCutoverDocumentSettingsSharedWithHarness(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	const original = `{"tracks":["SWE"],"templatePreset":"large_text"}`
 	put(t, filepath.Join(root, "workspace.json"), original)

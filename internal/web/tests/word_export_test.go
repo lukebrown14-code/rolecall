@@ -14,6 +14,7 @@ import (
 )
 
 func TestWordExportSelectedVersion(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	call := restartClient(t, s)
 	const old = "## Experience\n\nBuilt **R&D** tools for café teams.\n\n- First project\n"
@@ -96,6 +97,7 @@ func wordDocument(t *testing.T, data string) string {
 }
 
 func TestWordExportWorkingDocumentAndFailure(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	const letter = "---\nheadline: Internal metadata\n---\n\nDear Fern,\n\nI would welcome an interview.\n"
 	restartClient(t, s)("write_document", map[string]any{"id": restartID, "kind": "cover-letter", "markdown": letter})
@@ -146,6 +148,7 @@ func TestWordExportWorkingDocumentAndFailure(t *testing.T) {
 }
 
 func TestWordExportsWithPunctuatedApplicationName(t *testing.T) {
+	t.Parallel()
 	s, folder := managedWorkspace(t)
 	call := restartClient(t, s)
 	call("update_application", map[string]any{"id": restartID, "fields": map[string]any{
