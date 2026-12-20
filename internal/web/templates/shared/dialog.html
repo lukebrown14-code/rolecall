@@ -1,0 +1,33 @@
+{{define "dialog-host"}}
+{{- /* One dialog for every screen: swap a form into #dialog-body and it opens. */}}
+<dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
+<form id="dialog-close" method="dialog"></form>
+<div id="dialog-body" class="dialog-body"></div>
+</dialog>
+{{end}}
+
+{{- /* dialog-head (string): the dialog's title and Close. */}}
+{{- define "dialog-head"}}
+<div class="dialog-head">
+<h2 id="dialog-title">{{.}}</h2>
+<button type="submit" form="dialog-close" aria-label="Close">✕</button>
+</div>
+{{- end}}
+
+{{- /* dialog-actions (dialogActions): the error, the discard question, Cancel and the one
+   commit button. It goes at the end of the screen's own form. */}}
+{{- define "dialog-actions"}}
+<p class="error-text" role="alert" data-dialog-error>{{.Error}}</p>
+<div class="dialog-discard" data-discard{{if .Error}} data-draft{{end}} hidden>
+<strong>Discard changes?</strong>
+<p>Your edits have not been saved.</p>
+<div class="dialog-end">
+<button type="button" class="button-outline" data-keep-editing>Keep editing</button>
+<button type="submit" form="dialog-close" class="button-solid" data-discard-confirm>Discard</button>
+</div>
+</div>
+<div class="dialog-end">
+<button type="submit" form="dialog-close">Cancel</button>
+<button type="submit" class="button-primary">{{.Commit}}</button>
+</div>
+{{- end}}

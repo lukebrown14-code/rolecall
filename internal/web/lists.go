@@ -288,8 +288,10 @@ func (a *app) href(s screen) string {
 // listTemplates is everything a list screen draws. The Add dialog redraws the list too, so
 // both use the one set.
 func (a *app) listTemplates() *template.Template {
-	return a.parse("templates/split.html", "templates/list.html", "templates/today-dashboard.html", "templates/record.html",
-		"templates/detail.html", "templates/empty.html", "templates/add.html",
+	// Parse the frames before the components that fill their blocks.
+	return a.parse("templates/split.html", "templates/list.html", "templates/lists/*.html",
+		"templates/today-dashboard.html", "templates/record.html", "templates/detail.html",
+		"templates/record/*.html", "templates/empty.html", "templates/add.html",
 		"templates/move-dialog.html", "templates/edit.html", "templates/external.html",
 		"templates/bulk.html", "templates/application-events.html")
 }

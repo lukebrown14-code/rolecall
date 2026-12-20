@@ -1,0 +1,37 @@
+{{define "application-event-form"}}
+<form class="event-form" hx-post="{{path "/record/interviews"}}" hx-include="#application-events > input[name='app']" hx-target="#application-events" hx-swap="outerHTML" hx-disabled-elt="find button">
+<input type="hidden" name="event_id" value="{{.ID}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<label class="field">Kind
+<select name="kind">
+<option value="interview" {{if eq .Details.Kind "interview"}}selected{{end}}>Interview</option>
+<option value="assessment" {{if eq .Details.Kind "assessment"}}selected{{end}}>Assessment</option>
+<option value="other" {{if eq .Details.Kind "other"}}selected{{end}}>Other</option>
+</select>
+</label>
+<label class="field">Title <input name="title" required value="{{.Details.Title}}"></label>
+<fieldset>
+<legend>Schedule</legend>
+<div class="event-times">
+<label class="field">Date <input type="date" name="date" value="{{.Schedule.Day}}"></label>
+<label class="field">Time <input type="time" name="time" value="{{.Schedule.Time}}"></label>
+</div>
+</fieldset>
+<fieldset>
+<legend>Deadline</legend>
+<div class="event-times">
+<label class="field">Deadline date <input type="date" name="deadline_date" value="{{.Deadline.Day}}"></label>
+<label class="field">Deadline time <input type="time" name="deadline_time" value="{{.Deadline.Time}}"></label>
+</div>
+</fieldset>
+<label class="field">Place or link <input name="place" value="{{.Details.Place}}"></label>
+<label class="field">Contacts <textarea name="contacts" rows="2">{{.Details.Contacts}}</textarea></label>
+<fieldset class="event-follow-up">
+<legend>Follow-up</legend>
+<label class="field">Outcome <input name="outcome" value="{{.Details.Outcome}}"></label>
+<label class="field">Next step <input name="next_step" value="{{.Details.NextStep}}"></label>
+<label class="field">Notes <textarea name="notes" rows="3">{{.Details.Notes}}</textarea></label>
+</fieldset>
+<div><button type="submit" class="button-primary">Save event</button></div>
+</form>
+{{end}}

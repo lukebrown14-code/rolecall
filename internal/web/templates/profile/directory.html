@@ -1,0 +1,29 @@
+{{- /* profile-directory (*profilePage): the managed views, sections, other Profile files, then
+   the CVs. */}}
+{{define "profile-directory"}}
+{{if or .Views .Sections .Files .CVs}}
+<div class="profile-directory-wide">
+{{range .Views}}<a class="profile-entry" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+{{- range .Sections}}{{template "profile-entry" .}}{{end}}
+{{- with .Files}}<p class="directory-label">Profile files</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
+{{- with .CVs}}<p class="directory-label">CVs</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
+</div>
+<details id="profile-directory" class="profile-directory-compact">
+<summary><span class="profile-directory-summary"><strong>Profile sections</strong>{{with .CurrentDestination}}<span class="profile-directory-current">{{.}}</span>{{end}}</span></summary>
+<div class="profile-directory-groups">
+{{with .Sections}}<div><p class="directory-label">Profile details</p><div class="profile-directory-links">{{range .}}{{template "profile-entry" .}}{{end}}</div></div>{{end}}
+{{with .Views}}<div><p class="directory-label">Setup and evidence</p><div class="profile-directory-links">{{range .}}{{template "profile-entry" .}}{{end}}</div></div>{{end}}
+{{with .Files}}<div><p class="directory-label">Profile files</p><div class="profile-directory-links">{{range .}}{{template "profile-entry" .}}{{end}}</div></div>{{end}}
+{{with .CVs}}<div><p class="directory-label">CVs</p><div class="profile-directory-links">{{range .}}{{template "profile-entry" .}}{{end}}</div></div>{{end}}
+</div>
+</details>
+{{end}}
+{{end}}
+
+{{- /* profile-entry (profileEntry): a directory link, with its count or mark. */}}
+{{define "profile-entry"}}
+<a class="profile-entry" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>
+<span class="profile-entry-name">{{.Name}}</span>
+<span class="profile-entry-mark{{if .Warn}} warn{{end}}">{{if .Mark}}{{.Mark}}{{else if .Kind}}{{.Count}}{{end}}{{with .MarkLabel}}<span class="visually-hidden"> {{.}}</span>{{end}}</span>
+</a>
+{{end}}

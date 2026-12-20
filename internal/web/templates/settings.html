@@ -1,15 +1,8 @@
-{{- /* Settings: the desk frame with a directory of groups (DESIGN.md, "Secondary
-   workspaces"). Search, Rules and Sources are built here; the other groups are in
-   settings_rest.html. */ -}}
+{{- /* Settings composes the shared desk with the selected group and its Workspace details. */ -}}
 
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/settings.css"}}">{{end}}
 
 {{define "desk-actions"}}{{template "rescan" .Screen.Rescan}}{{end}}
-
-{{define "desk-directory"}}
-{{- range .Data.Groups}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>
-{{- end}}
-{{end}}
 
 {{define "desk-main"}}{{template "settings-main" .Data}}{{end}}
 
@@ -28,116 +21,15 @@
 {{- else}}
 <div class="sub"><h2>{{.Group}}</h2></div>
 {{- with .ExportURL}}
-<p>Download Application data as JSON and CSV, Profile and evidence as Markdown, and copies of your Documents.</p>
-<p>The ZIP contains private data, including contact details, application notes, previous event revisions, reusable answers, evidence and its sources, and sent Documents. Keep it somewhere private.</p>
-<p>{{if hasHost}}<button type="button" class="button-outline" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download ZIP</button>{{else}}<a class="button-outline" href="{{.}}" download>Download ZIP</a>{{end}}</p>
+{{template "settings-export" .}}
 {{- end}}
 {{- with .Empty}}<p class="muted">{{.}}</p>{{end}}
 {{- template "settings-rows" .Rows}}
 {{if eq .Group "This machine"}}
-<section class="settings-add">
-<h3>Backup and restore</h3>
-<p>Backups include your private Profile, Applications, files and history. They are unencrypted. Keep the whole folder private. Use the full backup folder when restoring a Workspace.</p>
-<p>Choose a new folder outside the Workspace and any backup you are restoring.</p>
-<form class="backup-form" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
-<fieldset>
-<legend>Backup</legend>
-{{template "backup-path-field" (index .BackupPaths "backup-destination")}}
-<button type="submit" class="button-outline">Save backup</button>
-<p id="backup-result" role="status"></p>
-</fieldset>
-</form>
-<form class="backup-form" hx-post="{{path "/settings/restore"}}" hx-target="#restore-result">
-<fieldset>
-<legend>Restore</legend>
-{{template "backup-path-field" (index .BackupPaths "restore-source")}}
-{{template "backup-path-field" (index .BackupPaths "restore-destination")}}
-<button type="submit" class="button-outline">Restore a copy</button>
-<p id="restore-result" role="status"></p>
-</fieldset>
-</form>
-</section>
+{{template "settings-backup" .BackupPaths}}
 {{end}}
 {{- with .Add}}{{template "settings-add" .}}{{end}}
 {{- end}}
-{{end}}
-
-{{define "backup-path-field"}}
-<div class="field">
-<label for="{{.ID}}">{{.Label}}</label>
-{{template "backup-path-input" .}}
-<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
-{{if hasHost}}
-<button type="button" class="link" hx-post="{{path "/settings/backup/pick"}}?field={{.ID}}" hx-target="#{{.ID}}-picker-status" hx-disabled-elt="closest fieldset">{{.PickLabel}}</button>
-<small class="backup-pick-status" id="{{.ID}}-picker-status" role="status"></small>
-{{end}}
-</div>
-{{end}}
-
-{{define "backup-path-input"}}
-<input id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-describedby="{{.ID}}-hint" autocomplete="off" required{{if .Picked}} hx-swap-oob="outerHTML" data-draft{{end}}>
-{{end}}
-
-{{define "backup-pick-reply"}}
-{{with .Field}}{{template "backup-path-input" .}}{{end}}
-<span{{if not .Field}} class="error-text"{{end}}>{{.Message}}</span>
-{{end}}
-
-{{- /* settings-row (settingRow): its label, its value with unit, where the value comes
-   from, and its own local actions. */}}
-{{define "settings-row"}}
-{{- $row := .}}
-<div class="fact">
-<strong>{{.Label}}</strong>
-<div><span>{{.ValueText}}</span>
-{{- with .Origin}}<small>{{.}}</small>{{end}}
-{{- with .Detail}}<small>{{.}}</small>{{end}}
-{{- with .Access}}<small><b>Access</b> · {{.}}</small>{{end}}
-{{- if .ReadOnly}}{{with .Reason}}<small class="origin">{{.}}</small>{{end}}{{end}}
-{{- with .Warning}}<small class="error-text">{{.}}</small>{{end}}
-</div>
-{{- if or .Actions .MoreActions .Remove}}
-<div class="settings-row-actions">
-{{- with .Actions}}<div class="cluster fact-actions">{{range .}}{{template "settings-action" ($row.NamedAction .)}}{{end}}</div>{{end}}
-{{- with .MoreActions}}
-<details class="settings-more">
-<summary aria-label="Search and role settings · {{$row.Label}}">Search and role settings</summary>
-<div class="cluster fact-actions">{{range .}}{{template "settings-action" ($row.NamedAction .)}}{{end}}</div>
-</details>
-{{- end}}
-{{- with .Remove}}<div class="settings-remove">{{template "settings-action" ($row.NamedAction .)}}</div>{{end}}
-</div>
-{{- else}}<span></span>{{end}}
-</div>
-{{end}}
-
-{{- /* settings-action (rowAction): a dialog it opens, or a POST it sends with the row's
-   identity in a hidden field. A POST carries no revision: it is an immediate action, not a
-   form with a draft. */}}
-{{define "settings-action"}}
-{{- if .Post}}<form class="row-action" hx-post="{{.Href}}" hx-target="#settings-main" hx-swap="none"{{if .Indicator}} hx-indicator="#{{.Indicator}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="link" aria-label="{{.AccessibleName}}">{{.Label}}</button></form>{{if .Progress}}<span class="settings-progress" id="{{.Indicator}}" role="status">{{.Progress}}</span>{{end}}
-{{- else}}<button type="button" class="link" aria-label="{{.AccessibleName}}" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button>{{end}}
-{{end}}
-
-{{define "settings-add"}}
-<div class="settings-add"><button type="button" class="button-outline" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button></div>
-{{end}}
-
-{{- /* settings-form (settingsForm): one dialog form. A refused value keeps what was typed
-   and says how to fix it; a conflict shows the value now on disk beside the Owner's. */}}
-{{define "settings-form"}}
-<form hx-post="{{.Action}}" hx-target="#dialog-body">
-{{template "dialog-head" .Title}}
-{{template "settings-rest-note" .}}
-{{with .Conflict}}<p class="warning" role="alert">{{.}}</p>{{end}}
-<div class="field-grid">
-{{- range .Fields}}{{template "field" .}}{{end}}
-{{- range .Selects}}{{template "select" .}}{{end}}
-</div>
-{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-{{template "dialog-actions" .Actions}}
-{{if .Reset}}<button type="submit" name="reset" value="true" formnovalidate>Reset to global defaults</button>{{end}}
-</form>
 {{end}}
 
 {{- /* settings-answer (settingsAnswer): a POST's success. Every element is out of band, so

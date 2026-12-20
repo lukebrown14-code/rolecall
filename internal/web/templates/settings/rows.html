@@ -1,0 +1,48 @@
+{{- /* settings-rows ([]settingRow): the group's rows, each with its optional section
+   heading. Tracking draws a heading above its Follow-up row. */}}
+{{define "settings-rows"}}
+{{- range .}}
+{{- with .Section}}<div class="sub"><h2>{{.}}</h2></div>{{end}}
+{{- with .AddAction}}{{template "settings-add" .}}{{else}}{{template "settings-row" .}}{{end}}
+{{- end}}
+{{end}}
+
+{{- /* settings-row (settingRow): its label, its value with unit, where the value comes
+   from, and its own local actions. */}}
+{{define "settings-row"}}
+{{- $row := .}}
+<div class="fact">
+<strong>{{.Label}}</strong>
+<div><span>{{.ValueText}}</span>
+{{- with .Origin}}<small>{{.}}</small>{{end}}
+{{- with .Detail}}<small>{{.}}</small>{{end}}
+{{- with .Access}}<small><b>Access</b> · {{.}}</small>{{end}}
+{{- if .ReadOnly}}{{with .Reason}}<small class="origin">{{.}}</small>{{end}}{{end}}
+{{- with .Warning}}<small class="error-text">{{.}}</small>{{end}}
+</div>
+{{- if or .Actions .MoreActions .Remove}}
+<div class="settings-row-actions">
+{{- with .Actions}}<div class="cluster fact-actions">{{range .}}{{template "settings-action" ($row.NamedAction .)}}{{end}}</div>{{end}}
+{{- with .MoreActions}}
+<details class="settings-more">
+<summary aria-label="Search and role settings · {{$row.Label}}">Search and role settings</summary>
+<div class="cluster fact-actions">{{range .}}{{template "settings-action" ($row.NamedAction .)}}{{end}}</div>
+</details>
+{{- end}}
+{{- with .Remove}}<div class="settings-remove">{{template "settings-action" ($row.NamedAction .)}}</div>{{end}}
+</div>
+{{- else}}<span></span>{{end}}
+</div>
+{{end}}
+
+{{- /* settings-action (rowAction): a dialog it opens, or a POST it sends with the row's
+   identity in a hidden field. A POST carries no revision: it is an immediate action, not a
+   form with a draft. */}}
+{{define "settings-action"}}
+{{- if .Post}}<form class="row-action" hx-post="{{.Href}}" hx-target="#settings-main" hx-swap="none"{{if .Indicator}} hx-indicator="#{{.Indicator}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="link" aria-label="{{.AccessibleName}}">{{.Label}}</button></form>{{if .Progress}}<span class="settings-progress" id="{{.Indicator}}" role="status">{{.Progress}}</span>{{end}}
+{{- else}}<button type="button" class="link" aria-label="{{.AccessibleName}}" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button>{{end}}
+{{end}}
+
+{{define "settings-add"}}
+<div class="settings-add"><button type="button" class="button-outline" hx-get="{{.Href}}" hx-target="#dialog-body">{{.Label}}</button></div>
+{{end}}

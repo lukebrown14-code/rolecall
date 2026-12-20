@@ -1,6 +1,6 @@
 package web
 
-// The values the shared parts in templates/parts.html take. A screen fills them; the
+// The values the shared parts in templates/parts.html and templates/shared/ take. A screen fills them; the
 // parts draw them. Every Href is an address built with app.path.
 
 // link is a text link.

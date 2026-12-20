@@ -1,0 +1,19 @@
+{{- /* undo-slot (*undoAction): the last change that can be undone, under More. */}}
+{{- define "undo-slot"}}<div id="more-undo" class="more-undo"{{if not .}} hidden{{end}}>{{with .}}{{template "undo-button" .}}{{end}}</div>{{end}}
+
+{{- define "undo-button"}}<button type="button" hx-post="{{.Href}}" hx-swap="none">Undo last change<small>{{.Label}}</small></button>{{end}}
+
+{{- /* feedback (feedback): the message a write answers with. It fills the live region and,
+   when the change can be undone, the slot under More. */}}
+{{- define "feedback"}}
+<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Message}}{{with .Where}} · now in <a href="{{.Href}}">{{.Label}}</a>{{end}}</span>
+{{- with .Action}}<button type="button" hx-post="{{.Href}}" hx-swap="none"{{with .AriaLabel}} aria-label="{{.}}"{{end}}>{{.Label}}</button>{{end -}}
+{{- with .Undo}}<button type="button" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo {{.Label}}">Undo</button>{{end -}}
+</div></div>
+{{- with .Undo}}
+<div hx-swap-oob="outerHTML:#more-undo">{{template "undo-slot" .}}</div>
+{{- end}}
+{{- end}}
+
+{{- /* undo-clear: takes the button under More away, in answer to a POST. */}}
+{{- define "undo-clear"}}<div hx-swap-oob="outerHTML:#more-undo">{{template "undo-slot" false}}</div>{{end}}

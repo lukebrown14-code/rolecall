@@ -1,0 +1,17 @@
+{{define "record-people"}}
+<div class="rail-block people">
+{{- template "record-people-edit" $}}
+<h3>People</h3>
+{{- range .Detail.People}}
+<div class="person">
+<div>{{.Name}}</div>
+{{- with .Detail}}<small>{{.}}</small>{{end}}
+{{- if .Href}}<small><a href="{{.Href}}" target="_blank" rel="noopener noreferrer">{{.Reach}}</a></small>
+{{- else}}{{with .Reach}}<small>{{.}}</small>{{end}}
+{{- end}}
+</div>
+{{- else}}
+<p class="muted">No one recorded.</p>
+{{- end}}
+</div>
+{{end}}

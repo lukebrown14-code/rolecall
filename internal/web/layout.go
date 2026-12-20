@@ -24,7 +24,7 @@ const (
 // its placeholder content. Call it once, when the route is registered: templates are
 // embedded, so one that fails to parse is a bug.
 func (a *app) parse(files ...string) *template.Template {
-	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/handoff-status.html"}, files...)
+	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/shared/*.html", "templates/handoff-status.html"}, files...)
 	return template.Must(template.New("layout.html").Funcs(template.FuncMap{
 		"path":    a.path,
 		"hasHost": a.hasHost,

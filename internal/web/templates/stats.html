@@ -36,111 +36,23 @@
 {{- else}}
 <div class="stats-grid">
 <div class="stats-col">
-<section class="stats-block">
-<div class="stats-head"><h2>Ever reached</h2></div>
-<p class="stats-caption">Ever reached each Status. “Now” is how many are at it today, so a rung is never below it.{{if .Data.FunnelSkips}} Any Status can be a start, so a bar can outgrow the one above.{{end}}</p>
-<div class="funnel">
-{{- range .Data.Funnel}}
-<div class="rung">
-<b>{{.Status}}</b>
-<span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
-<strong class="rung-count">{{.Ever}}</strong>
-<span class="rung-now">{{.Now}} now</span>
-{{- with .Note}}<small class="rung-note">{{.}}</small>{{end}}
-</div>
-{{- end}}
-</div>
-</section>
-<section class="stats-block">
-<div class="stats-head"><h2>Response rate</h2><strong class="rate">{{if .Data.Report.Response.OK}}{{.Data.Report.Response.Rate}}%{{else}}—{{end}}</strong></div>
-<p>{{if .Data.Report.Response.OK}}{{.Data.Report.Response.Reached}} of {{.Data.Report.Response.Applied}} eligible Applications reached Interviewing or Offer.{{else}}No eligible Applications yet.{{end}}</p>
-<p class="stats-note">{{.Data.Report.Response.TooNew}} too recent · {{.Data.FollowUpDays}} day window · {{.Data.Report.Counted}} Applications counted</p>
-</section>
+{{template "stats-funnel" .Data}}
+{{template "stats-response" .Data}}
 </div>
 <div class="stats-col">
-<section class="stats-block">
-<div class="stats-head"><h2>Applied per week</h2></div>
-<div class="weeks">
-{{- range .Data.Weeks}}
-<div class="week" role="img" aria-label="{{.Count}} applied in the week of {{.Start}}">
-<span class="week-count">{{.Count}}</span>
-<span class="week-bar"><i class="w{{.Level}}" aria-hidden="true"></i></span>
-<small class="week-date">{{.Start}}</small>
-</div>
-{{- end}}
-</div>
-<p class="stats-note">{{.Data.ThisWeek}} this week · Peak {{.Data.WeekSummary.Peak}} · {{printf "%.1f" .Data.WeekSummary.Average}} per week</p>
-</section>
+{{template "stats-weeks" .Data}}
 {{- if .Data.ByTrack}}
-<section class="stats-block">
-<div class="stats-head"><h2>By Track</h2></div>
-{{- if .Data.TrackRows}}
-<table class="tracks">
-<caption class="visually-hidden">Applications and Responses by Track</caption>
-<thead><tr><th scope="col">Track</th><th scope="col">Applied</th><th scope="col">Counted</th><th scope="col">Responses</th><th scope="col">Rate</th></tr></thead>
-<tbody>
-{{- range .Data.TrackRows}}
-<tr><th scope="row">{{.Track}}</th><td>{{.Applied}}</td><td>{{.Judged}}</td><td>{{.Responses}}</td><td>{{.Rate}}</td></tr>
-{{- end}}
-</tbody>
-</table>
-{{- end}}
-{{- if .Data.IdleTracks}}
-<p class="stats-note">{{.Data.IdleTracks}}</p>
-{{- end}}
-<p class="stats-note">Applied: ever reached Applied, as in the funnel. Counted: applied at least {{.Data.FollowUpDays}} days ago, as in the Response rate.</p>
-</section>
+{{template "stats-tracks" .Data}}
 {{- end}}
 </div>
 </div>
-<section class="stats-block stats-wide">
-<div class="stats-head"><h2>Now</h2><a class="link" href="{{path "/today"}}">Open Today</a></div>
-{{- if .Data.Now.Phrases}}
-<p class="stats-statement">{{range $i, $p := .Data.Now.Phrases}}{{if $i}} <span class="muted">·</span> {{end}}<a href="{{$p.Href}}">{{$p.Text}}</a>{{end}}</p>
-<ul class="now-list">
-{{- range .Data.Now.Rows}}
-<li><a class="now-row" href="{{.Href}}" title="{{.Title}}"><strong>{{.Company}}</strong><span class="now-task">{{.Task}}</span></a></li>
-{{- end}}
-</ul>
-{{- else}}
-<p class="stats-note">Nothing wants doing today.</p>
-{{- end}}
-</section>
+{{template "stats-now" .Data}}
 <div class="stats-grid">
 <div class="stats-col">
-<section class="stats-block">
-<div class="stats-head"><h2>Closure</h2></div>
-{{- if .Data.Closure.None}}
-<p class="stats-note">No Applications closed or dismissed yet.</p>
-{{- else}}
-<p>Closed {{.Data.Closure.Closed}}: Rejected {{.Data.Closure.Rejected}} · Withdrawn {{.Data.Closure.Withdrawn}}</p>
-<p class="stats-note">Dismissed {{.Data.Closure.Dismissed}}, let go before applying</p>
-{{- if .Data.Closure.Recorded}}
-<h3 class="stats-sub">Dropped off</h3>
-<p class="stats-note">{{range $i, $r := .Data.Closure.Reasons}}{{if $i}} · {{end}}<b>{{$r.Label}}</b> {{$r.Count}}{{end}}{{if .Data.Closure.NoReason}} · no reason {{.Data.Closure.NoReason}}{{end}}</p>
-{{- else}}
-<p class="stats-note">No close reason recorded.</p>
-{{- end}}
-{{- end}}
-</section>
+{{template "stats-closure" .Data}}
 </div>
 <div class="stats-col">
-<section class="stats-block">
-<div class="stats-head"><h2>Insights</h2></div>
-{{- if .Data.Insights}}
-<p class="stats-caption">Applications naming each gap in fit.md</p>
-<ul class="insights">
-{{- range .Data.Insights}}
-<li><b>{{.Name}}</b> <span class="insight-count">{{.Count}}</span> <span class="muted">· would unlock {{.Unlocks}}</span></li>
-{{- end}}
-</ul>
-{{- else}}
-<p class="stats-note">No gaps recorded yet: assess-fit lists them under ## Gaps in fit.md</p>
-{{- end}}
-{{- if .Data.Unreadable}}
-<p class="stats-note">Not counted: {{.Data.Unreadable}}.</p>
-{{- end}}
-</section>
+{{template "stats-insights" .Data}}
 </div>
 </div>
 {{- end}}

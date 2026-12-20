@@ -11,6 +11,21 @@
 {{- with .Notice}}<p class="record-notice" role="status">{{.Text}}{{with .Where}} <a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}</p>{{end}}
 {{- if .App}}
 <div class="spread">
+{{template "record-heading" .}}
+{{template "record-task" .}}
+<section class="spread-main">{{block "record-main" .}}{{end}}</section>
+<section class="rail" aria-label="Application tools">
+{{- block "record-rail" .}}{{end}}
+</section>
+</div>
+{{- else if .Broken}}{{template "error-state" .Broken}}
+{{- else if .Empty}}{{template "state" .Empty}}
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{define "record-heading"}}
 <div class="lede">
 <div class="caps"><i class="dot"></i>{{.Status}} <span class="muted">/</span> {{.Track}}</div>
 <div class="lede-actions">
@@ -31,6 +46,9 @@
 {{- end}}
 </section>
 </div>
+{{end}}
+
+{{define "record-task"}}
 <section class="record-task" aria-label="Application task">
 <div class="task-date">
 {{- block "record-timing-edit" .}}{{end}}
@@ -50,14 +68,4 @@
 </div>
 <div class="task-actions">{{block "record-timing" .}}{{end}}</div>
 </section>
-<section class="spread-main">{{block "record-main" .}}{{end}}</section>
-<section class="rail" aria-label="Application tools">
-{{- block "record-rail" .}}{{end}}
-</section>
-</div>
-{{- else if .Broken}}{{template "error-state" .Broken}}
-{{- else if .Empty}}{{template "state" .Empty}}
-{{- end}}
-</div>
-{{- end}}
-{{- end}}
+{{end}}

@@ -8,13 +8,24 @@ is a picture to match, not code to copy.
 
 | Path | What it holds |
 |---|---|
-| `templates/layout.html` | The shell: masthead, More, the dialog, the feedback message |
+| `templates/layout.html` | Page shell and content slot |
 | `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Pipeline) |
 | `templates/desk.html` | Frame: full width with a directory (Profile, Settings) |
-| `templates/parts.html`, `parts.go` | Shared fragments and the value each takes |
+| `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
+| `templates/lists/` | Filters, Pipeline table and board |
+| `templates/record/` | Reading tabs, files, people, interviews, edit and move controls |
+| `templates/profile/` | Directory, selected section, CV, editor, history and setup |
+| `templates/settings/` | Rows, editing, backup, restore and export |
+| `templates/stats/` | Report sections |
 | `static/app.css` | Tokens, then every shared style |
 | `static/shell.js` | The only shell script: More, panes, dialog, drafts, errors |
 | `static/events.js` | Live refresh |
+
+The top-level templates compose named components. Register each screen’s template
+patterns in `routes.go` or `listTemplates` in `lists.go`. Parse the frame before
+the components that fill its blocks. Keep template names unique within each set
+except for deliberate block overrides. Keep HTMX targets and swap boundaries
+stable when moving markup.
 
 ## Add a screen
 
@@ -73,9 +84,9 @@ dialog's form or `feedback`.
 - On Today, `packet=1` selects a ready packet independently of the same application’s
   deadline row. Only a matching ready application can keep this parameter.
 
-**Desk** (`desk.html`). Define `desk-actions`, `desk-directory` (links, the current one with
-`aria-current="page"`), `desk-main` and `desk-rail` (`.rail-block`s). Stats has no
-directory: define `content` itself, with `.scroll > .workspace`.
+**Desk** (`desk.html`). Define `desk-actions`, `desk-main` and `desk-rail`.
+Settings and Help use the default `desk-directory` with `.Data.Groups`. Profile
+supplies its own directory. Stats defines `content` with `.scroll > .workspace`.
 
 Profile and Settings keep Rescan, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.
 Settings keeps showing the Workspace path (`.Workspace`).

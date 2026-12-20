@@ -1,0 +1,51 @@
+{{- /* profile-rail (*profilePage): the attachments panel and what Refresh does. */}}
+{{define "profile-rail"}}<div id="profile-rail"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<div class="rail-block">
+<h3>Attachments</h3>
+{{template "profile-slot" .Rail}}
+</div>
+<div class="rail-block">
+<h3>profile/</h3>
+<p class="muted">Profile changes refresh automatically. While editing evidence, use Refresh when you are ready to reload.</p>
+</div>
+</div>{{end}}
+
+{{- /* profile-slot (profileRail): the general CV's one file. */}}
+{{define "profile-slot"}}
+<div class="profile-file" data-slot="cv">
+<div class="cluster cluster-between">
+<strong>General CV</strong>
+<form class="profile-attach" hx-post="{{.Upload}}" hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none" data-max-bytes="{{.MaxBytes}}">
+<label class="{{if .Attached}}link small{{else}}button button-outline profile-attach-new{{end}}">{{if .Attached}}Replace{{else}}＋ Attach{{end}}
+<input type="file" class="visually-hidden" id="profile-cv-file" name="file" accept="{{.Accept}}" aria-label="{{if .Attached}}Replace{{else}}Attach{{end}} the general CV">
+</label>
+</form>
+</div>
+{{- if .Attached}}
+<div class="profile-filename"><span>{{.Attached.Name}}</span></div>
+<div class="cluster cluster-wrap">
+{{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Attached.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the general CV">Download</button>{{else}}<a class="link small" href="{{.Attached.Download}}" download aria-label="Download the general CV">Download</a>{{end}}
+<button type="button" class="link small" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>
+</div>
+{{- else}}<small class="profile-drop">Drop a file here</small>{{end}}
+</div>
+{{end}}
+
+{{- /* profile-cv-remove (removeView): the question before the general CV's copy goes. */}}
+{{define "profile-cv-remove"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+<p>{{.Text}}</p>
+{{template "dialog-actions" .Actions}}
+</form>
+{{end}}
+
+{{- /* profile-read (readerView): the general CV's attached file as text. */}}
+{{define "profile-read"}}
+<div>
+{{template "dialog-head" .Title}}
+{{- if .Plain}}<div class="prose plain" hx-disable>{{.Plain}}</div>
+{{- else}}{{.Doc.HTML}}{{end}}
+</div>
+{{end}}

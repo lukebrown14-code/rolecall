@@ -1,0 +1,18 @@
+{{define "pipeline-table"}}
+<table class="pipeline" aria-label="Applications">
+<thead><tr><th>Application</th><th>Stage</th><th>Track</th><th>Fit</th><th>Interest</th><th>Salary</th><th>Arrangement</th><th>Deadline</th><th>Source</th></tr></thead>
+<tbody>
+{{range .}}
+{{template "pipeline-row" .}}
+{{end}}
+</tbody></table>
+{{end}}
+
+{{define "pipeline-row"}}
+<tr>
+<th scope="row">{{template "queue-pick" .}}
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></th>
+<td>{{.Tag}}{{if and .Detail (ne .Detail "–")}}<small>{{.Detail}}</small>{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
+<td>{{.Track}}</td><td>{{.Fit}}</td><td>{{.Interest}}</td><td>{{or .Salary "–"}}</td><td>{{or .Arrangement "–"}}</td><td>{{or .Deadline "–"}}</td><td>{{or .Source "–"}}</td>
+</tr>
+{{end}}

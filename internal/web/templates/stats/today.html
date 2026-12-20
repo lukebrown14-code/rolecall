@@ -1,0 +1,15 @@
+{{define "stats-now"}}
+<section class="stats-block stats-wide">
+<div class="stats-head"><h2>Now</h2><a class="link" href="{{path "/today"}}">Open Today</a></div>
+{{- if .Now.Phrases}}
+<p class="stats-statement">{{range $i, $p := .Now.Phrases}}{{if $i}} <span class="muted">·</span> {{end}}<a href="{{$p.Href}}">{{$p.Text}}</a>{{end}}</p>
+<ul class="now-list">
+{{- range .Now.Rows}}
+<li><a class="now-row" href="{{.Href}}" title="{{.Title}}"><strong>{{.Company}}</strong><span class="now-task">{{.Task}}</span></a></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="stats-note">Nothing wants doing today.</p>
+{{- end}}
+</section>
+{{end}}
