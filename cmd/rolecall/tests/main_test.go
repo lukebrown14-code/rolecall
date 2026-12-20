@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // A dashboard-era SHORTLIST.md is never read, so doctor names it and the migration.
@@ -23,7 +23,7 @@ func TestCLIDoctorWarnsAboutLegacyShortlist(t *testing.T) {
 	binary := buildRolecall(t)
 	workspace := filepath.Join(t.TempDir(), "ws")
 	home := t.TempDir()
-	if _, err := app.CreateWorkspace(home, workspace, app.CreateWorkspaceOptions{}); err != nil {
+	if _, err := tracker.CreateWorkspace(home, workspace, tracker.CreateWorkspaceOptions{}); err != nil {
 		t.Fatalf("CreateWorkspace failed: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(workspace, "jobs", "SHORTLIST.md"), []byte("# Shortlist\n"), 0o600); err != nil {
@@ -522,7 +522,7 @@ func TestCLIDoctorFixMakesTheWorkspacePrivate(t *testing.T) {
 	binary := buildRolecall(t)
 	workspace := filepath.Join(t.TempDir(), "ws")
 	home := t.TempDir()
-	if _, err := app.CreateWorkspace(home, workspace, app.CreateWorkspaceOptions{}); err != nil {
+	if _, err := tracker.CreateWorkspace(home, workspace, tracker.CreateWorkspaceOptions{}); err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)
 	}
 	run := func(args ...string) string {
@@ -559,7 +559,7 @@ func TestCLIDoctorFixIgnoresTheLockAndKeptCopies(t *testing.T) {
 	binary := buildRolecall(t)
 	workspace := filepath.Join(t.TempDir(), "ws")
 	home := t.TempDir()
-	if _, err := app.CreateWorkspace(home, workspace, app.CreateWorkspaceOptions{}); err != nil {
+	if _, err := tracker.CreateWorkspace(home, workspace, tracker.CreateWorkspaceOptions{}); err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)
 	}
 	run := func(args ...string) string {

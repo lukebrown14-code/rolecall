@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lukebrown14-code/rolecall/internal/build"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -49,8 +49,8 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	builder := build.Builder{Store: s, Plugin: plugin}
-	if _, err := builder.Application(t.Context(), folder, build.Options{}); err != nil {
+	builder := documents.Builder{Store: s, Plugin: plugin}
+	if _, err := builder.Application(t.Context(), folder, documents.Options{}); err != nil {
 		t.Fatalf("the Build failed: %v", err)
 	}
 

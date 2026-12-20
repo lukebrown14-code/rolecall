@@ -1,0 +1,15 @@
+{{- /* The actions that leave the browser (external.go). The ad link lives in templates/application/detail.html;
+   copying it is our own static script. Every Editor button is a token-checked POST answering with
+   "feedback", and names a file by kind, never by a path: the server refuses any other. */ -}}
+
+{{- /* open-in-editor (*editorButton): open one file of the Application in the Owner's Editor.
+   Nothing is drawn when there is no file to open. */}}
+{{- define "open-in-editor"}}
+{{- with .}}<button type="button" class="link small" hx-post="{{.Href}}" hx-swap="none" aria-label="{{.Label}} {{.Name}}">{{.Label}}</button>{{end}}
+{{- end}}
+
+{{- /* edit-file (fileLink): the quiet "Open in editor" beside Read and Download, or nothing
+   when the file cannot be opened. */}}
+{{- define "edit-file"}}
+{{- with .Open}}<button type="button" class="link small" hx-post="{{.}}" hx-swap="none">Open in editor</button>{{end}}
+{{- end}}

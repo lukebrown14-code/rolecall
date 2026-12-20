@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/build"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
@@ -255,5 +255,5 @@ func driftFolder(s *store.Store, id string) (string, *Error) {
 
 // factErrors is the Build's fact gate over one Document.
 func factErrors(master, projects, text string, letter bool) []string {
-	return build.Gates{Profile: build.Profile{Master: master, Projects: projects}}.FactErrors(text, letter)
+	return documents.Gates{Profile: documents.Profile{Master: master, Projects: projects}}.FactErrors(text, letter)
 }

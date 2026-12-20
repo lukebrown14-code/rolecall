@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/web"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 type stubDesktopHost struct {
@@ -38,7 +38,7 @@ func (h *stubDesktopHost) Reload() error              { h.reloads++; return nil 
 
 var postTokenRe = regexp.MustCompile(`"X-Rolecall-Token":"([0-9a-f]{64})"`)
 
-func signInServer(t *testing.T, s *web.Server) (host, base string, cookie *http.Cookie) {
+func signInServer(t *testing.T, s *screens.Server) (host, base string, cookie *http.Cookie) {
 	t.Helper()
 	t.Cleanup(func() {
 		ended, cancel := context.WithCancel(context.Background())
@@ -60,7 +60,7 @@ func signInServer(t *testing.T, s *web.Server) (host, base string, cookie *http.
 	return u.Host, strings.TrimSuffix(u.Path, "/"), res.Cookies()[0]
 }
 
-func fetchServer(t *testing.T, s *web.Server, method, host, target string, cookie *http.Cookie, token string) (*http.Response, string) {
+func fetchServer(t *testing.T, s *screens.Server, method, host, target string, cookie *http.Cookie, token string) (*http.Response, string) {
 	t.Helper()
 	req := httptest.NewRequest(method, target, nil)
 	req.Host = host
@@ -83,7 +83,7 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", "")
 
-	s, err := startDesktopServer(home, "", web.WithHost(&stubDesktopHost{}))
+	s, err := startDesktopServer(home, "", screens.WithHost(&stubDesktopHost{}))
 	if err != nil {
 		t.Fatalf("startDesktopServer: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 	if s.WorkspaceRoot() != starter {
 		t.Fatalf("WorkspaceRoot = %q, want %q", s.WorkspaceRoot(), starter)
 	}
-	if !app.IsWorkspace(starter) {
+	if !tracker.IsWorkspace(starter) {
 		t.Fatal("starter Workspace missing rolecall.sqlite")
 	}
 	if _, err := os.Stat(filepath.Join(starter, ".git")); err != nil {
@@ -126,7 +126,7 @@ func TestFirstRunNonEmptyDefaultFolderShowsRecoveryAndLeavesItUntouched(t *testi
 		t.Fatal(err)
 	}
 
-	s, err := startDesktopServer(home, "", web.WithHost(&stubDesktopHost{}))
+	s, err := startDesktopServer(home, "", screens.WithHost(&stubDesktopHost{}))
 	if err != nil {
 		t.Fatalf("startDesktopServer: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestDesktopLaunchBrokenConfigRecoveryAndRetry(t *testing.T) {
 	}
 
 	h := &stubDesktopHost{}
-	s, err := startDesktopServer(home, "", web.WithHost(h))
+	s, err := startDesktopServer(home, "", screens.WithHost(h))
 	if err != nil {
 		t.Fatalf("startDesktopServer: %v", err)
 	}
@@ -227,7 +227,7 @@ func TestDesktopLaunchMigratesLegacyWorkspaceAfterRepair(t *testing.T) {
 	if err := os.WriteFile(settings, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := startDesktopServer(home, root, web.WithHost(&stubDesktopHost{}))
+	s, err := startDesktopServer(home, root, screens.WithHost(&stubDesktopHost{}))
 	if err != nil {
 		t.Fatal(err)
 	}

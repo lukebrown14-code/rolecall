@@ -129,7 +129,7 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui -o "$out/rolecall-darwin-arm64" ./cmd/rolecall
       - name: Test nogui build
         run: |
-          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/window/... ./cmd/rolecall
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
@@ -185,7 +185,7 @@ jobs:
         run: |
           status=0
           CGO_ENABLED=0 go test -tags nogui -count=1 -json \
-            ./internal/build/... ./internal/store/tests -run 'Build|Template|Typst' > test.json || status=$?
+            ./internal/documents/... ./internal/store/tests -run 'Build|Template|Typst' > test.json || status=$?
           python3 scripts/test-report.py --fail-on-skip test.json || status=1
           exit "$status"
 
@@ -202,7 +202,7 @@ jobs:
             packages: "./..."
           - runner: macos-15-intel
             archs: "amd64"
-            packages: "./internal/desktop/... ./cmd/rolecall/..."
+            packages: "./internal/desktop/window/... ./cmd/rolecall/..."
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -246,7 +246,7 @@ jobs:
             echo "unexpected GUI framework link in nogui binary"
             exit 1
           fi
-          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/... ./cmd/rolecall
+          CGO_ENABLED=0 go test -tags nogui ./internal/desktop/window/... ./cmd/rolecall
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
   python:

@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/process"
-	"github.com/lukebrown14-code/rolecall/internal/web"
 )
 
 const (
@@ -15,7 +15,7 @@ const (
 	reminderCommandTimeout = 5 * time.Second
 )
 
-func runReminders(ctx context.Context, server *web.Server) {
+func runReminders(ctx context.Context, server *screens.Server) {
 	ticker := time.NewTicker(reminderPollInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {

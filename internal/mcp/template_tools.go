@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/lukebrown14-code/rolecall/internal/build"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -42,7 +42,7 @@ func setTemplatePreset(w *writer, plugin string) Tool {
 				return out, &Error{Code: Invalid, Reason: err.Error()}
 			}
 			if in.Preset == store.TemplateLargeText {
-				if err := build.CheckLargeTextTemplate(plugin); err != nil {
+				if err := documents.CheckLargeTextTemplate(plugin); err != nil {
 					return out, buildError("", err)
 				}
 			}

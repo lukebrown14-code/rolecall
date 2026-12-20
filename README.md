@@ -127,7 +127,7 @@ The skill only reads and writes your Workspace through `rolecall mcp`. It asks b
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues through the [security policy](SECURITY.md). Found a bug or want a feature? [Open an issue](https://github.com/lukebrown14-code/rolecall/issues).
+[Find code by feature](internal/README.md) or read the [contributing guide](CONTRIBUTING.md). Report security issues through the [security policy](SECURITY.md). Found a bug or want a feature? [Open an issue](https://github.com/lukebrown14-code/rolecall/issues).
 
 ## License
 

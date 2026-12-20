@@ -33,7 +33,7 @@ editing Workspace files directly.
 | v0.6 | documents and checks | Template overrides and ATS-safe templates, the ATS check (dates, headings, Key Skills order, characters, hyphens, fonts), CVs, drift and URL checks on unsent drafts, `rolecall move`, capture that follows aggregators to the employer's ad |
 | v0.7 | first run, navigation, data | first-run fixes, `doctor` summary, Profile skeleton from `init`, bulk actions, flexible date input, `next_step`, `contacts`, `close_reason`, `rolecall now`, `rolecall export`, structured fetch failures, `import-applications`, `interview-prep` and `answer-questions` skills, one-vocabulary pass (#188: Pipeline, Closed, one Document set), structural personal-data guard |
 | v1 | SQLite Workspace | shared database for structured records, verified one-time migration, and full Workspace backup and restore |
-| Desktop + MCP | one front end + typed agent contract | Go + HTMX Desktop app (`internal/web`) over shared core (`internal/app`, `internal/store`, `internal/schedule`, `internal/reporting`, `internal/build`, `internal/sweep`, `internal/watch`), stdio MCP server (`rolecall mcp`, `internal/mcp`), Workspace lock (`.rolecall-lock`), native desktop window (ADR-0010–ADR-0014) |
+| Desktop + MCP | one front end + typed agent contract | Go + HTMX Desktop app (`internal/desktop/screens`) over shared core (`internal/tracker`, `internal/store`, `internal/schedule`, `internal/reporting`, `internal/documents`, `internal/sweep`, `internal/watch`), stdio MCP server (`rolecall mcp`, `internal/mcp`), Workspace lock (`.rolecall-lock`), native desktop window (ADR-0010–ADR-0014) |
 
 ## Repositories
 
@@ -41,9 +41,11 @@ editing Workspace files directly.
 rolecall/                                      <workspace>/  (private data)
 ├─ cmd/rolecall/       CLI, Desktop & MCP      ├─ rolecall.sqlite
 ├─ internal/
-│  ├─ app/             shared list, form, move ├─ profile/   (managed Profile files)
-│  ├─ build/           Typst/Pandoc PDF build  ├─ cv/        (general.md, attached/, out/)
-│  ├─ config/          config.toml load/patch  └─ jobs/<track>/<slug>/
+│  ├─ config/          config.toml load/patch  ├─ profile/   (managed Profile files)
+│  ├─ desktop/                                ├─ cv/        (general.md, attached/, out/)
+│  │  ├─ screens/      HTML and HTMX           └─ jobs/<track>/<slug>/
+│  │  └─ window/       native window
+│  ├─ documents/       Typst/Pandoc PDF build
 │  ├─ doctor/          setup & privacy checks
 │  ├─ mcp/             stdio MCP server
 │  ├─ process/         process launch boundary
@@ -51,8 +53,8 @@ rolecall/                                      <workspace>/  (private data)
 │  ├─ schedule/        Follow-up, deadlines, Now
 │  ├─ store/           SQLite, managed files, migration, locking
 │  ├─ sweep/           Source fetch & check
-│  ├─ watch/           fsnotify Workspace watcher
-│  └─ web/             Desktop app (HTML + HTMX)
+│  ├─ tracker/         lists, forms, moves and undo
+│  └─ watch/           fsnotify Workspace watcher
 ├─ plugin/
 │  ├─ .claude-plugin/plugin.json
 │  ├─ skills/rolecall/  SKILL.md and references/ for individual workflows
@@ -74,7 +76,7 @@ rolecall/                                      <workspace>/  (private data)
 
 ### Stack and boundaries
 
-- **Desktop app (`internal/web`):** Go `html/template` + HTMX over a loopback server on
+- **Desktop app (`internal/desktop/screens`):** Go `html/template` + HTMX over a loopback server on
   `127.0.0.1:0` behind a per-run secret path, strict `Host`/`Origin` checks, `HttpOnly;
   SameSite=Strict` cookie and strict CSP (ADR-0012). Runs in a native window via `rolecall`
   (ADR-0014), with browser mode kept behind the hidden `--browser` flag (`[--dir PATH] [--no-open]`)
@@ -95,7 +97,7 @@ rolecall/                                      <workspace>/  (private data)
   managed file writes. Legacy Workspaces import once and keep `.rolecall-original/` for migration
   recovery. Full backups preserve both the database and managed files. See [`SCHEMA.md`](SCHEMA.md).
 - **Process boundary (`internal/process`):** the only package that starts external programs
-  (ADR-0003). Shared packages (`internal/app`, `internal/store`, `internal/web`, `internal/mcp`,
+  (ADR-0003). Shared packages (`internal/tracker`, `internal/store`, `internal/desktop/screens`, `internal/mcp`,
   `internal/watch`, etc.) never import a terminal UI toolkit.
 - **Live refresh:** watches managed file changes with `internal/watch` and observes SQLite commits.
   Server-Sent Events notify open Desktop views. Rescan forces a full reload.
@@ -203,10 +205,10 @@ Workflow-driven Status changes require the Owner’s explicit request, except St
 
 Automated:
 - Go `store`: parse and patch round-trips against `fixtures/workspace/` and `fixtures/conformance.json` (unknown keys and comments preserved byte for byte; malformed files refused; atomic write; Workspace locking).
-- Go `app`, `schedule`, `reporting`: list/view/sort/filter rules, form validation, move/undo logic, follow-up and deadline calculations, and Stats reports.
-- Go `web`: Desktop app forms, actions, live refresh, security gate, Profile, Settings, Stats and empty states exercised through their HTTP routes (`net/http/httptest`) on fixture Workspace copies with stand-ins for external programs.
+- Go `tracker`, `schedule`, `reporting`: list/view/sort/filter rules, form validation, move/undo logic, follow-up and deadline calculations, and Stats reports.
+- Go `desktop/screens`: Desktop app forms, actions, live refresh, security gate, Profile, Settings, Stats and empty states exercised through their HTTP routes (`net/http/httptest`) on fixture Workspace copies with stand-ins for external programs.
 - Go `mcp`: stdio MCP server tools, resources, permissions and `.previous/` backups.
-- Go `build` and `sweep`: PDF build gates and pipeline on `fixtures/workspace` (with `pandoc`, `typst` and `pdftotext` stubbed, plus real builds when installed) and Source collection/checks.
+- Go `documents` and `sweep`: PDF build gates and pipeline on `fixtures/workspace` (with `pandoc`, `typst` and `pdftotext` stubbed, plus real builds when installed) and Source collection/checks.
 - Go architecture guards: `scripts/check-go.sh` (`gofmt`, `go vet`, `golangci-lint`, ADR-0003 process boundary) and import tests preventing shared packages from importing a terminal UI toolkit.
 - Python: the remaining Plugin scripts' tests (`pytest`) on `fixtures/workspace` and `fixtures/conformance.json`, plus `ruff` lint and `scripts/check-personal-data.py`.
 - CI runs all checks; see [`CONTRIBUTING.md`](../../CONTRIBUTING.md).

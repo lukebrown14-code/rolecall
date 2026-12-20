@@ -1,0 +1,32 @@
+{{- /* The queue and record frame. A screen that uses it defines "queue-head", "queue-rows",
+   "queue-foot", "record" and "record-name", and its data embeds splitFrame (parts.go).
+
+   The queue and the record scroll by themselves. A row is a plain link to the screen's
+   address with that Application chosen; htmx then swaps the record and the rows in place,
+   so the queue keeps its scroll. Live refresh re-reads the current address (hx-get="")
+   and swaps inside the scrolling panes, never the panes themselves. The queue's foot
+   holds counts, so both swaps bring it along. hx-disinherit keeps the record's own
+   buttons from inheriting the live refresh's target, select and swap. */ -}}
+{{define "content"}}
+<div class="split" data-screen="{{slice .Screen.Path 1}}" data-pane="{{if .Data.ListFirst}}list{{else}}record{{end}}">
+<div class="pane-switch">
+<button type="button" class="link" data-pane-switch><span class="when-record">← {{if eq .Screen.Name "Pipeline"}}Back to Pipeline{{else}}{{.Screen.Name}} list{{end}}</span><span class="when-list">View record →</span></button>
+<strong id="pane-name">{{template "record-name" .}}</strong>
+</div>
+<aside class="queue" aria-label="Applications">
+<div class="queue-head">{{template "queue-head" .}}</div>
+<div id="rows" class="queue-rows"{{if eq .Screen.Name "Pipeline"}} role="region" aria-label="Pipeline applications" tabindex="0"{{end}} hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
+{{template "row-list" .}}
+</div>
+<div id="queue-results" class="visually-hidden" role="status"></div>
+<div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
+</aside>
+<article id="record" class="record" tabindex="-1">
+{{template "record-body" .}}
+</article>
+</div>
+{{end}}
+{{- /* row-list and record-body are drawn alone too, out of band (OOB), when a POST changes
+   what the list holds (application_move.go). The record then takes focus. */}}
+{{define "row-list"}}<div id="row-list" hx-boost="true" hx-target="#record" hx-select="#record" hx-swap="outerHTML" hx-select-oob="#row-list,#pane-name,#queue-foot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "queue-rows" .}}</div>{{end}}
+{{define "record-body"}}<div id="record-body" tabindex="-1" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap"{{if .OOB}} hx-swap-oob="true" autofocus{{end}}>{{template "record" .}}</div>{{end}}

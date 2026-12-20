@@ -8,20 +8,22 @@ import (
 
 	// The check below runs the go command, which the test cache does not see into. These
 	// imports make the cached result stale when any of the checked packages changes.
-	_ "github.com/lukebrown14-code/rolecall/internal/app"
-	_ "github.com/lukebrown14-code/rolecall/internal/build"
+	_ "github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	_ "github.com/lukebrown14-code/rolecall/internal/doctor"
+	_ "github.com/lukebrown14-code/rolecall/internal/documents"
 	_ "github.com/lukebrown14-code/rolecall/internal/mcp"
 	_ "github.com/lukebrown14-code/rolecall/internal/store"
 	_ "github.com/lukebrown14-code/rolecall/internal/sweep"
+	_ "github.com/lukebrown14-code/rolecall/internal/tracker"
 	_ "github.com/lukebrown14-code/rolecall/internal/watch"
-	_ "github.com/lukebrown14-code/rolecall/internal/web"
 )
+
+var sharedPackages = []string{"process", "tracker", "documents", "doctor", "store", "sweep", "mcp", "desktop/screens", "watch"}
 
 // Shared packages must not pull a terminal UI library into the Desktop app or the MCP server.
 func TestSharedPackagesDoNotImportBubbleTea(t *testing.T) {
 	const internal = "github.com/lukebrown14-code/rolecall/internal/"
-	for _, pkg := range []string{"process", "app", "build", "doctor", "store", "sweep", "mcp", "web", "watch"} {
+	for _, pkg := range sharedPackages {
 		t.Run(pkg, func(t *testing.T) {
 			out, err := exec.Command("go", "list", "-deps", internal+pkg).CombinedOutput()
 			if err != nil {
@@ -40,7 +42,7 @@ func TestSharedPackagesDoNotImportBubbleTea(t *testing.T) {
 // in the package that only a test binary may switch, so none of them links "testing".
 func TestSharedPackagesDoNotImportTesting(t *testing.T) {
 	const internal = "github.com/lukebrown14-code/rolecall/internal/"
-	for _, pkg := range []string{"process", "app", "build", "doctor", "store", "sweep", "mcp", "web", "watch"} {
+	for _, pkg := range sharedPackages {
 		t.Run(pkg, func(t *testing.T) {
 			out, err := exec.Command("go", "list", "-deps", internal+pkg).CombinedOutput()
 			if err != nil {

@@ -13,4 +13,4 @@ Judgement calls for review. Mechanical rules live in `scripts/check-go.sh` and C
 
 Public API tests live in each package's `tests/` folder with their `testdata/` fixtures.
 Tests that need private implementation details stay beside the source. Run `go test ./...`
-for the full suite or `go test ./internal/web/...` for the desktop app.
+for the full suite or `go test ./internal/desktop/screens/...` for the desktop app.

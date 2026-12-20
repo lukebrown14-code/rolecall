@@ -1,0 +1,310 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/desktop/window"
+	"github.com/lukebrown14-code/rolecall/internal/doctor"
+	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
+)
+
+const defaultStarterDir = "rolecall"
+
+var _ screens.Host = (*window.Window)(nil)
+
+// listenDesktop opens the Workspace and binds the loopback Desktop app server.
+func listenDesktop(dir string) (*screens.Server, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	workspace, cfg, err := openWorkspaceConfig(home, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
+	// follow a change in Settings at once; the value read here is only the first one.
+	return listenWorkspace(workspace,
+		screens.WithFollowUpDays(cfg.FollowUpDays),
+		screens.WithMachine(screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+			return config.Load(home, workspace.Root())
+		}}),
+		// What the first-run summary checks, when the Workspace holds no Applications.
+		screens.WithSetup(doctor.Setup{
+			Workspace: workspace.Root(), Plugin: cfg.Plugin,
+			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
+			ConfigPath: config.Path(home),
+		}, nil))
+}
+
+// resolveDesktopLaunch decides whether the native Desktop app opens a Workspace directly
+// (auto-creating ~/rolecall on first run when config.toml has no workspace) or opens the
+// in-window recovery view instead of failing to start.
+func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *screens.Recovery, error) {
+	cfg, err := config.Load(home, dir)
+	var fe *config.FileError
+	switch {
+	case errors.As(err, &fe):
+		if dir != "" {
+			ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
+			if valErr == nil {
+				return ws, cfg, nil, nil
+			}
+			return nil, cfg, &screens.Recovery{
+				Kind:         screens.RecoveryMissingWorkspace,
+				Home:         home,
+				Path:         cfg.Workspace,
+				Detail:       valErr.Error(),
+				ConfigBroken: true,
+			}, nil
+		}
+		return nil, cfg, &screens.Recovery{
+			Kind:         screens.RecoveryBrokenConfig,
+			Home:         home,
+			Path:         fe.Path,
+			Detail:       fe.Reason,
+			Line:         fe.Line,
+			Column:       fe.Column,
+			ConfigBroken: true,
+		}, nil
+	case errors.Is(err, config.ErrNoWorkspace):
+		starter := filepath.Join(home, defaultStarterDir)
+		opts := tracker.CreateWorkspaceOptions{Switch: tracker.IsWorkspace(starter)}
+		res, createErr := tracker.CreateWorkspace(home, starter, opts)
+		if createErr != nil {
+			return nil, cfg, &screens.Recovery{
+				Kind:   screens.RecoveryDefaultConflict,
+				Home:   home,
+				Path:   starter,
+				Detail: createErr.Error(),
+			}, nil
+		}
+		loaded, loadErr := config.Load(home, "")
+		if loadErr == nil {
+			cfg = loaded
+		} else {
+			cfg.Workspace = res.Root
+		}
+		ws, openErr := store.OpenWorkspace(res.Root)
+		if openErr != nil {
+			return nil, cfg, &screens.Recovery{
+				Kind:   screens.RecoveryMissingWorkspace,
+				Home:   home,
+				Path:   res.Root,
+				Detail: openErr.Error(),
+			}, nil
+		}
+		return ws, cfg, nil, nil
+	case err != nil:
+		return nil, cfg, &screens.Recovery{
+			Kind:         screens.RecoveryBrokenConfig,
+			Home:         home,
+			Path:         config.Path(home),
+			Detail:       err.Error(),
+			ConfigBroken: true,
+		}, nil
+	}
+
+	ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
+	if valErr != nil {
+		return nil, cfg, &screens.Recovery{
+			Kind:   screens.RecoveryMissingWorkspace,
+			Home:   home,
+			Path:   cfg.Workspace,
+			Detail: valErr.Error(),
+		}, nil
+	}
+	return ws, cfg, nil, nil
+}
+
+// startDesktopServer resolves first-run creation or recovery and binds the loopback server.
+func startDesktopServer(home, dir string, options ...screens.Option) (*screens.Server, error) {
+	ws, cfg, rec, err := resolveDesktopLaunch(home, dir)
+	if err != nil {
+		return nil, err
+	}
+	cfgPath := config.Path(home)
+	baseOpts := []screens.Option{
+		screens.WithFollowUpDays(cfg.FollowUpDays),
+		screens.WithMachine(screens.Machine{Path: cfgPath, Read: func() (config.Config, error) {
+			return config.Load(home, "")
+		}}),
+		screens.WithSetup(doctor.Setup{
+			Workspace: cfg.Workspace, Plugin: cfg.Plugin,
+			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
+			ConfigPath: cfgPath,
+		}, nil),
+	}
+	allOpts := append(baseOpts, options...)
+	if rec != nil {
+		var retry func() (*store.Store, *screens.Recovery, error)
+		retry = func() (*store.Store, *screens.Recovery, error) {
+			nextWS, _, nextRec, launchErr := resolveDesktopLaunch(home, dir)
+			if launchErr != nil {
+				return nil, nil, launchErr
+			}
+			if nextRec != nil {
+				nextRec.Retry = retry
+				return nil, nextRec, nil
+			}
+			return nextWS, nil, nil
+		}
+		rec.Retry = retry
+		return screens.ListenRecovery(*rec, allOpts...)
+	}
+	return listenWorkspace(ws, allOpts...)
+}
+
+// A successful Listen transfers ownership of the Store to the server.
+func listenWorkspace(ws *store.Store, options ...screens.Option) (*screens.Server, error) {
+	server, err := screens.Listen(ws, options...)
+	if err != nil {
+		_ = ws.Close()
+	}
+	return server, err
+}
+
+// desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
+// in-process loopback server, signed in with a single-use in-memory token (ADR-0014).
+func desktopCommand(dir string) error {
+	if !window.BuiltWithGUI() {
+		return window.ErrNoGUI
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	win := window.New()
+	// The window opens in the configured appearance. A config.toml that cannot be read
+	// leaves it following the system, as Load's defaults do.
+	if cfg, _ := config.Load(home, ""); cfg.Theme != "" {
+		_ = win.SetAppearance(cfg.Theme)
+	}
+	server, err := startDesktopServer(home, dir, screens.WithHost(win))
+	if err != nil {
+		return err
+	}
+	ctx, stop := untilStopped()
+	defer stop()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	go runReminders(runCtx, server)
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- server.Serve(runCtx)
+		cancel()
+	}()
+
+	winErr := win.Run(runCtx, window.Options{
+		URL:   server.WindowURL(),
+		Title: window.DefaultTitle,
+	})
+	cancel()
+	err = <-serveErr
+	if winErr != nil {
+		return winErr
+	}
+	return err
+}
+
+// browserCommand is `rolecall --browser [--dir PATH] [--no-open]`: the Desktop app in
+// the browser as a hidden fallback (ADR-0014). It runs until Ctrl+C. The printed link signs
+// in once; each line read from stdin (Enter) prints a new one.
+func browserCommand(dir string, noOpen bool, stdin io.Reader, stdout, stderr io.Writer) error {
+	server, err := listenDesktop(dir)
+	if err != nil {
+		return err
+	}
+	ctx, stop := untilStopped()
+	defer stop()
+	go runReminders(ctx, server)
+	if _, err := fmt.Fprintf(stdout, "Rolecall is at %s\nThe link signs in once. Press Enter for a new one, or Ctrl+C to stop.\n",
+		server.URL()); err != nil {
+		server.Close()
+		return err
+	}
+	go printNewLinks(stdin, stdout, server)
+	if !noOpen {
+		// Written before Serve, which removes it when the run ends.
+		page, err := server.BrowserFile()
+		if err != nil {
+			cannotOpen(stderr, err)
+			return server.Serve(ctx)
+		}
+		// A browser in a sandbox cannot read the page, and no error says so.
+		if _, err := fmt.Fprintln(stdout, "If your browser shows nothing or an error, open the link above yourself."); err != nil {
+			server.Close()
+			return err
+		}
+		// In the background: some openers run for as long as the browser does.
+		go func() {
+			if err := openBrowser(page); err != nil {
+				cannotOpen(stderr, err)
+			}
+		}()
+	}
+	return server.Serve(ctx)
+}
+
+// printNewLinks prints a new sign-in link for each line read from stdin, until it ends.
+func printNewLinks(stdin io.Reader, stdout io.Writer, server *screens.Server) {
+	lines := bufio.NewScanner(stdin)
+	for lines.Scan() {
+		if _, err := fmt.Fprintf(stdout, "New sign-in link: %s\n", server.URL()); err != nil {
+			return
+		}
+	}
+}
+
+// untilStopped is a context that ends when a signal asks the command to stop, so that it
+// can clear up first.
+func untilStopped() (context.Context, context.CancelFunc) {
+	stopSignals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // nohup ignores it, to keep running
+		stopSignals = append(stopSignals, syscall.SIGHUP) // closing the terminal
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals...)
+	// Once stopping has begun, a second Ctrl+C ends the process at once.
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
+}
+
+func cannotOpen(stderr io.Writer, err error) {
+	_, _ = fmt.Fprintf(stderr, "Could not open a browser (%v). Open the link above yourself.\n", err)
+}
+
+// openBrowser opens a page on disk in the default browser. It takes a file and not a
+// link, because every user of the machine can read a program's arguments.
+func openBrowser(page string) error {
+	opener := "xdg-open"
+	switch {
+	case runtime.GOOS == "darwin":
+		opener = "open"
+	case process.IsWSL() && process.OnPath("wslview"):
+		opener = "wslview"
+	}
+	status, err := process.Run(opener, page)
+	if err != nil {
+		return err
+	}
+	if status != 0 {
+		return fmt.Errorf("%s exited with status %d", opener, status)
+	}
+	return nil
+}

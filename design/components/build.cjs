@@ -2,7 +2,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const groups = require('./examples.cjs')
-const root = path.resolve(__dirname, '../../internal/web/templates')
+const root = path.resolve(__dirname, '../../internal/desktop/screens/templates')
 const folder = process.env.ROLECALL_SHOTS
 if (!folder) throw Error('Set ROLECALL_SHOTS to the catalogue capture folder')
 const sources = {}
