@@ -3,16 +3,19 @@ package main_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // A dashboard-era SHORTLIST.md is never read, so doctor names it and the migration.
@@ -37,10 +40,7 @@ func TestCLIDoctorWarnsAboutLegacyShortlist(t *testing.T) {
 }
 
 func TestCLI(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
-		t.Fatalf("%s %v", out, err)
-	}
+	binary := buildRolecall(t)
 	home := t.TempDir()
 	cmd := exec.Command(binary, "--browser")
 	cmd.Env = append(os.Environ(), "HOME="+home, "GOCACHE="+filepath.Join(t.TempDir(), "cache"))
@@ -184,10 +184,7 @@ func TestCLIDoctorWithoutConfigRunsChecksAndPointsToDesktopLaunch(t *testing.T) 
 
 // A configured Workspace that is not on disk is reported on one line that names the config file.
 func TestCLIMissingWorkspaceNamesConfigPath(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
-		t.Fatalf("%s %v", out, err)
-	}
+	binary := buildRolecall(t)
 	home := t.TempDir()
 	config := filepath.Join(home, ".config/rolecall/config.toml")
 	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
@@ -280,10 +277,7 @@ func TestCLIDoctorWarnsAboutFollowUpDaysOutOfRange(t *testing.T) {
 // The app opens with an invalid workspace.json (TestInvalidWorkspaceFileStillStarts), so
 // doctor is where it fails: it names the file and the reason, and never a value.
 func TestCLIDoctorReportsMalformedWorkspaceWithoutValues(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
-		t.Fatalf("build failed: %s %v", out, err)
-	}
+	binary := buildRolecall(t)
 	home := t.TempDir()
 	config := filepath.Join(home, ".config/rolecall/config.toml")
 	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
@@ -391,11 +385,24 @@ func TestCLIDoctorRejectsWorkspaceThatCannotBeOpened(t *testing.T) {
 	}
 }
 
+var cachedRolecall = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-cli-testbin-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	binary := filepath.Join(dir, "rolecall")
+	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build: %s %w", out, err)
+	}
+	return binary, nil
+})
+
 func buildRolecall(t *testing.T) string {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "..").CombinedOutput(); err != nil {
-		t.Fatalf("build: %s %v", out, err)
+	binary, err := cachedRolecall()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return binary
 }

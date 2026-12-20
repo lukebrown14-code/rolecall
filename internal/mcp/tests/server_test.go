@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -262,12 +263,25 @@ func TestAnUnknownToolIsAProtocolError(t *testing.T) {
 	}
 }
 
-// binary builds rolecall once for the test that asks.
+var cachedBinary = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-mcp-testbin-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "rolecall")
+	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build: %w\n%s", err, out)
+	}
+	return path, nil
+})
+
+// binary builds rolecall once per test binary for the tests that ask.
 func binary(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
+	path, err := cachedBinary()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return path
 }

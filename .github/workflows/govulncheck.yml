@@ -18,7 +18,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          cache: false
       # The native window links GTK4 and WebKitGTK; govulncheck loads those packages too.
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev

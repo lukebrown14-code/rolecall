@@ -1,22 +1,26 @@
 name: CI
 on:
-  # Branch pushes only: a tag push runs these same jobs through release.yml.
+  # main pushes only: pull_request covers branch pushes on open PRs without running twice,
+  # and a tag push runs these same jobs through release.yml.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+  workflow_dispatch:
   # release.yml calls this workflow as its gate, so a release runs every CI check.
   workflow_call:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
-  go:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          cache: false
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -30,10 +34,36 @@ jobs:
         with:
           version: v2.15.0
       - run: scripts/check-go.sh
+      # A finding fails the job. govulncheck.yml repeats this weekly; keep the version in step.
+      - name: Scan dependencies for known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Install GTK4 and WebKitGTK 6.0 development libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go test -race ./...
-      # Tests pin their own environment (internal/testenv); a developer shell with these
-      # set must not change a result. This is also the one pass that reports statement
-      # coverage and lists every skipped test (see the job summary); skips do not fail it.
+
+  # Tests pin their own environment (internal/testenv); a developer shell with these
+  # set must not change a result. Running in parallel with `go` keeps statement coverage
+  # and the skipped-test summary off the critical path; skips do not fail it.
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Install GTK4 and WebKitGTK 6.0 development libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.x"
       - name: Test under a hostile environment, with coverage and a skipped-test list
         run: |
           status=0
@@ -49,9 +79,15 @@ jobs:
           VISUAL: code
           ROLECALL_PLUGIN: /nonexistent
           TZ: Pacific/Kiritimati
-      # A finding fails the job. govulncheck.yml repeats this weekly; keep the version in step.
-      - name: Scan dependencies for known vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...
+
+  # Pure-Go MCP-only builds need no GTK or WebKit packages installed.
+  nogui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
       - name: Build and verify nogui (MCP-only) binary
         run: |
           out=$(mktemp -d)
@@ -90,26 +126,33 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.x"
+      - name: Cache pinned typst and pandoc binaries
+        id: cache-tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/rolecall-build-tools/bin
+          key: build-tools-${{ runner.os }}-typst-${{ env.TYPST_VERSION }}-${{ env.TYPST_SHA256 }}-pandoc-${{ env.PANDOC_VERSION }}-${{ env.PANDOC_SHA256 }}
       - name: Install typst, pandoc and poppler (pdftotext)
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils
-          bin="$RUNNER_TEMP/tools/bin"
-          dl="$RUNNER_TEMP/tools/dl"
-          mkdir -p "$bin" "$dl"
-          cd "$dl"
-          curl -fsSLO "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
-          curl -fsSLO "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
-          printf '%s  %s\n' \
-            "$TYPST_SHA256" typst-x86_64-unknown-linux-musl.tar.xz \
-            "$PANDOC_SHA256" "pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" | sha256sum -c -
-          tar -xJf typst-x86_64-unknown-linux-musl.tar.xz
-          tar -xzf "pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
-          install -m 755 typst-x86_64-unknown-linux-musl/typst "$bin/typst"
-          install -m 755 "pandoc-${PANDOC_VERSION}/bin/pandoc" "$bin/pandoc"
+          bin="$HOME/.cache/rolecall-build-tools/bin"
+          if [ "${{ steps.cache-tools.outputs.cache-hit }}" != "true" ]; then
+            dl="$RUNNER_TEMP/tools/dl"
+            mkdir -p "$bin" "$dl"
+            cd "$dl"
+            curl -fsSLO "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
+            curl -fsSLO "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
+            printf '%s  %s\n' \
+              "$TYPST_SHA256" typst-x86_64-unknown-linux-musl.tar.xz \
+              "$PANDOC_SHA256" "pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz" | sha256sum -c -
+            tar -xJf typst-x86_64-unknown-linux-musl.tar.xz
+            tar -xzf "pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
+            install -m 755 typst-x86_64-unknown-linux-musl/typst "$bin/typst"
+            install -m 755 "pandoc-${PANDOC_VERSION}/bin/pandoc" "$bin/pandoc"
+          fi
           echo "$bin" >> "$GITHUB_PATH"
       - name: Print tool versions
         run: |
@@ -138,7 +181,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          cache: false
       - run: scripts/check-go.sh
       - name: Build the native window for Apple Silicon and Intel
         run: |
@@ -185,6 +227,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.x"
+          cache: "pip"
+          cache-dependency-path: .github/workflows/go.yml
       # Pin these so a newer release cannot change the rules mid-branch.
       - run: python3 -m pip install pytest==9.2.0 ruff==0.15.0
       - run: ruff check plugin

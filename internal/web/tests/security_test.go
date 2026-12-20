@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -54,11 +56,39 @@ type run struct {
 	handler http.Handler
 }
 
+var importedFixture = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-web-fixture-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	if err := testenv.PrepareSQLiteFixture(dir, fixture); err != nil {
+		return "", err
+	}
+	workspace, err := store.OpenWorkspace(dir)
+	if err != nil {
+		return "", err
+	}
+	if err := workspace.Close(); err != nil {
+		return "", err
+	}
+	_ = os.Remove(filepath.Join(dir, ".rolecall-lock"))
+	return dir, nil
+})
+
 // start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
 // one. startIn(t, fixture) serves the legacy files in place.
 func start(t *testing.T) *run {
 	t.Helper()
-	workspace, err := store.OpenWorkspace(testenv.SQLiteFixture(t, fixture))
+	template, err := importedFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,12 +736,25 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 	}
 }
 
-// build compiles the command once for the tests that run it.
+var cachedBuild = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "rolecall-web-testbin-*")
+	if err != nil {
+		return "", err
+	}
+	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
+	binary := filepath.Join(dir, "rolecall")
+	if out, err := exec.Command("go", "build", "-o", binary, "../../../cmd/rolecall").CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build: %s %w", out, err)
+	}
+	return binary, nil
+})
+
+// build compiles the command once per test binary for the tests that run it.
 func build(t *testing.T) string {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "rolecall")
-	if out, err := exec.Command("go", "build", "-o", binary, "../../../cmd/rolecall").CombinedOutput(); err != nil {
-		t.Fatalf("build: %s %v", out, err)
+	binary, err := cachedBuild()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return binary
 }

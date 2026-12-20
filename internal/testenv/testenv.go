@@ -6,11 +6,36 @@ package testenv
 
 import (
 	"os"
+	"sync"
 	"testing"
 )
 
 // Unset lists the settings that could select a developer's own Editor, Plugin or config.
 var Unset = []string{"VISUAL", "EDITOR", "ROLECALL_PLUGIN", "ROLECALL_HANDOFF_ADAPTER", "XDG_CONFIG_HOME"}
+
+var (
+	cleanupMu sync.Mutex
+	cleanups  []func()
+)
+
+// RegisterCleanup schedules fn to run after the test binary's tests finish in Main,
+// before the process exits. Use it for package-scoped temporary folders shared across
+// tests via sync.OnceValues.
+func RegisterCleanup(fn func()) {
+	cleanupMu.Lock()
+	cleanups = append(cleanups, fn)
+	cleanupMu.Unlock()
+}
+
+func runCleanups() {
+	cleanupMu.Lock()
+	fns := cleanups
+	cleanups = nil
+	cleanupMu.Unlock()
+	for i := len(fns) - 1; i >= 0; i-- {
+		fns[i]()
+	}
+}
 
 // Hermetic clears Unset in this process, and so in every child started with
 // os.Environ(). It panics if the environment cannot be changed, since every test after it
@@ -23,8 +48,10 @@ func Hermetic() {
 	}
 }
 
-// Main is a TestMain body: Hermetic, then the package's tests.
+// Main is a TestMain body: Hermetic, the package's tests, then any package cleanups.
 func Main(m *testing.M) {
 	Hermetic()
-	os.Exit(m.Run())
+	code := m.Run()
+	runCleanups()
+	os.Exit(code)
 }
