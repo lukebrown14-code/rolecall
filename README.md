@@ -91,9 +91,22 @@ Your AI client starts `rolecall mcp` itself. Add it with one command, for exampl
 claude mcp add rolecall -- rolecall mcp
 ```
 
-Then ask in plain language, such as "add this job ad as a Lead" or "draft a cover letter for the Acme role". The client asks before it moves an application or replaces your text.
-
 [docs/harnesses.md](docs/harnesses.md) has the command for Codex, Gemini CLI and opencode, and how to install the Rolecall Plugin.
+
+### What the Rolecall skill can do
+
+The Plugin adds a Rolecall skill to your AI client. Ask in plain language, or run `/rolecall:rolecall` in Claude Code.
+
+| Stage | You can ask… |
+| --- | --- |
+| Set up | "Help me build my Profile from my CV." · "Bring over the jobs from my old tracker spreadsheet." |
+| Find jobs | "Find platform engineering jobs around Melbourne." · "Save this job ad." · "What other roles could I target?" |
+| Decide | "How well do I meet the requirements for the Acme role?" · "What should I strengthen in my resume?" |
+| Apply | "Tailor my resume for Acme and build a PDF." · "Help me answer these application form questions." · "Apply for this role in my browser." |
+| Follow through | "Which applications should I chase this week?" · "Draft a follow-up to Acme." · "Help me prepare for tomorrow's interview." |
+| Remember | "Remember that I led 12 projects." · "Record the salary I gave Acme." |
+
+The skill only reads and writes your Workspace through `rolecall mcp`. It asks before it moves an application, replaces your text or makes other destructive changes, and it submits an application in your browser only after you approve that one application.
 
 ## Privacy
 
