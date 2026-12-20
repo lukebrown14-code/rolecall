@@ -16,6 +16,7 @@ var screens = []struct{ name, path string }{
 	{"Today", "/today"},
 	{"Leads", "/leads"},
 	{"Drafts", "/drafts"},
+	{"Submitted", "/submitted"},
 	{"Pipeline", "/pipeline"},
 	{"Search all", "/search"},
 	{"Stats", "/stats"},
@@ -44,7 +45,7 @@ func between(t *testing.T, page, from, to string) string {
 	return inside
 }
 
-// DESIGN.md: wordmark, the four work screens, Search all, then More with the rest and the
+// The compact design puts the wordmark before the work screens, Search all, and More with the
 // place for the last undoable change.
 func TestMastheadOrder(t *testing.T) {
 	t.Parallel()
@@ -58,7 +59,7 @@ func TestMastheadOrder(t *testing.T) {
 		return paths
 	}
 	masthead := between(t, page, `<header class="masthead">`, `</header>`)
-	if got, want := links(masthead), []string{"/today", "/leads", "/drafts", "/pipeline", "/search"}; !slices.Equal(got, want) {
+	if got, want := links(masthead), []string{"/today", "/leads", "/drafts", "/submitted", "/pipeline", "/search"}; !slices.Equal(got, want) {
 		t.Errorf("the masthead links %v, want %v", got, want)
 	}
 	for _, mark := range []string{"Rolecall", "/today", "/search", `popovertarget="more-panel"`} {
@@ -114,7 +115,7 @@ func TestRescanIsOnProfileAndSettings(t *testing.T) {
 func TestShellPagesAreHonestPlaceholders(t *testing.T) {
 	t.Parallel()
 	r := start(t)
-	built := []string{"Today", "Leads", "Drafts", "Pipeline", "Search all", "Profile"}
+	built := []string{"Today", "Leads", "Drafts", "Submitted", "Pipeline", "Search all", "Profile"}
 	for _, s := range screens {
 		if s.name == "Stats" || s.name == "Settings" {
 			continue
@@ -288,7 +289,7 @@ console.log(pressed.join(" "));
 // A narrow window switches panes, and takes focus with it.
 const filter = element({}), record = element({});
 ids.record = record;
-const split = element({ querySelector: (s) => s === "[data-pane-focus]" ? filter : null });
+const split = element({ dataset: { screen: "leads" }, querySelector: (s) => s === "[data-pane-focus]" ? filter : null });
 split.setAttribute("data-pane", "record");
 const press = () => listeners.click({ target: { closest: (s) => s === ".split" ? split : s === "[data-pane-switch]" ? {} : null } });
 press();

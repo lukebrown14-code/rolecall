@@ -134,7 +134,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 	pages := showcase(t)
 	for page, wants := range map[string][]string{
 		"queue.html": {
-			`<div class="split" data-pane="record">`, `data-pane-switch`, `class="search-field"`,
+			`<div class="split" data-screen="today" data-pane="record">`, `data-pane-switch`, `class="search-field"`,
 			`<input type="search" id="q" name="q" value="" placeholder="Company or title" aria-label="Filter Today by company or title"`,
 			`<select id="view" name="view" aria-label="View">`, `<option value="today" selected>Today</option>`,
 			`id="row-Platform/fern-fig" href="/today?app=Platform%2Ffern-fig" aria-current="true"`,

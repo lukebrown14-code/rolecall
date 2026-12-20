@@ -1,14 +1,14 @@
 {{- /* Status changes on a record (move.go): the buttons beside Focus, the Move dialog and what
    a change answers with. templates/move.html is the sign-in page, not this. */ -}}
 
-{{- /* record-timing (recordView): the follow-up, under the dates that ask for it. The POSTs
+{{- /* record-timing (recordView): the follow-up beside the date. The POSTs
    here and below answer out of band, so they swap nothing. */}}
 {{define "record-timing"}}
 {{- template "record-primary" .}}
 {{- if .CanFollowUp}}
 <form class="record-follow-up" hx-post="{{path "/move/followed-up"}}" hx-swap="none" hx-sync="this:drop">
 <input type="hidden" name="app" value="{{.ID}}">
-<button type="submit" id="record-followed-up"{{if .FollowUpIsDue}} data-row-focus{{end}} class="{{if .FollowUpIsDue}}button-primary{{else}}button-outline{{end}} button-wide">Record follow-up</button>
+<button type="submit" id="record-followed-up"{{if .FollowUpIsDue}} data-row-focus aria-describedby="task-due task-guidance"{{end}} class="{{if .FollowUpIsDue}}button-primary{{else}}button-outline{{end}} button-wide">Record follow-up</button>
 <span class="visually-hidden" role="status"></span>
 <div class="follow-up-error" role="alert">{{.FollowUpError}}</div>
 </form>
@@ -24,7 +24,7 @@
 <button type="submit" id="record-dismiss">Dismiss</button>
 </form>
 {{- end}}
-<button type="button" class="button-outline" id="record-move" hx-get="{{path "/move"}}?app={{urlquery .ID}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
+<button type="button" id="record-move" hx-get="{{path "/move"}}?app={{urlquery .ID}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
 {{- end}}
 
 {{- /* move-dialog (moveForm). Choosing another Status draws the dialog again for it, which
@@ -59,6 +59,7 @@
 <div id="queue-foot" class="queue-foot" hx-swap-oob="true">{{template "queue-foot" .}}</div>
 <strong id="pane-name" hx-swap-oob="true">{{template "record-name" .}}</strong>
 {{- template "queue-selects" .}}
+{{- template "submitted-summary" .Data.Head}}
 {{- end}}
 {{- if .Feedback.Message}}{{template "feedback" .Feedback}}{{else}}<div hx-swap-oob="innerHTML:#feedback"></div>{{end}}
 {{- end}}

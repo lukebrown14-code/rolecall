@@ -3,9 +3,13 @@ package web_test
 import (
 	"html"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // The task strip's primary action, one for the Status the record is in, as the design's
@@ -146,8 +150,7 @@ func TestRailPrimaryForAClosedOrDismissedRecordChangesItsStatus(t *testing.T) {
 	}
 }
 
-// What would need the AI client is not offered: an Interviewing record has no primary of its
-// own, and no record offers Build or Prepare for interview.
+// An Interviewing record without a scheduled event has no preparation action.
 func TestRailOmitsWhatNeedsAnAIClient(t *testing.T) {
 	t.Parallel()
 	s, _ := railWorkspace(t)
@@ -164,14 +167,45 @@ func TestRailOmitsWhatNeedsAnAIClient(t *testing.T) {
 	}
 }
 
+func TestInterviewPreparationActionOpensTheScheduledEvent(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	put(t, filepath.Join(root, "jobs/SWE/interview/meta.yml"), bulkMeta("Interviewing", "Interco"))
+	ws := openProduction(t, root)
+	event, err := ws.SaveApplicationEvent("SWE/interview", 0, 0, store.EventDetails{
+		Kind: "interview", Title: "Scheduled interview", At: time.Now().AddDate(0, 0, 1).Format(time.DateOnly),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := signedInMover(t, startWithStore(t, ws), root)
+	page := s.get("/submitted?app=SWE%2Finterview")
+	says(t, pane(t, page), `id="record-prepare"`, "tab=interviews#application-event-", "Prepare for interview")
+	tab := s.get("/submitted?app=SWE%2Finterview&tab=interviews")
+	says(t, pane(t, tab), "Scheduled interview", "Private preparation", "Add preparation")
+	silent(t, pane(t, tab), `id="record-prepare"`)
+	if _, err := ws.SaveApplicationEvent("SWE/interview", event.ID, event.Revision, store.EventDetails{
+		Kind: "interview", Title: "Scheduled interview", At: event.At, Outcome: "Completed",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	silent(t, pane(t, s.get("/submitted?app=SWE%2Finterview")), `id="record-prepare"`)
+}
+
 func TestTaskStaysAboveReadingTabs(t *testing.T) {
 	s, _ := railWorkspace(t)
 	for _, tab := range []string{"overview", "activity"} {
 		record := pane(t, s.get("/pipeline?app=SWE%2Fdue&tab="+tab, ""))
 		task := between(t, record, `<section class="record-task"`, "</section>")
-		says(t, task, "Follow up with the hiring team", "Record the follow-up after", `id="record-followed-up"`, "data-row-focus")
-		if strings.Count(record, "Follow up with") != 1 || strings.Index(record, task) > strings.Index(record, `class="reading"`) {
-			t.Error("expected a single follow-up instruction before the reading column")
+		says(t, task, "Follow up with the hiring team", "Record the follow-up after",
+			`id="record-followed-up"`, "data-row-focus", `aria-describedby="task-due task-guidance"`,
+			`id="task-guidance" class="task-guidance visually-hidden"`)
+		header := between(t, record, `<div class="lede">`, `<div class="record-tabs"`)
+		says(t, header, `data-status="Applied"`, `id="ad-facts"`, task)
+		tabs := between(t, record, `<div class="record-tabs"`, `<section class="spread-main">`)
+		says(t, tabs, `hx-select-oob="#row-list,#selects,#queue-foot"`, `id="tab-`+tab+`" aria-pressed="true"`)
+		if strings.Count(record, "Follow up with") != 1 {
+			t.Error("expected a single follow-up instruction in the record header")
 		}
 	}
 	record := pane(t, s.get("/drafts?app=SWE%2Fdraft", ""))

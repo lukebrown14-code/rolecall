@@ -12,7 +12,7 @@
 {{define "profile-chosen"}}
 <div class="sub">
 <h2>{{.Name}}</h2>
-{{- with .Edit}}<button type="button" class="button-outline" hx-get="{{.}}" hx-target="#dialog-body" aria-label="{{or $.EditLabel "Edit"}} {{$.Name}}">{{or $.EditLabel "Edit"}}</button>{{end}}
+{{- with .Edit}}<button type="button" class="button-outline profile-edit" hx-get="{{.}}" hx-target="#dialog-body" aria-label="{{or $.EditLabel "Edit"}} {{$.Name}}">{{template "icon-edit"}}{{or $.EditLabel "Edit"}}</button>{{end}}
 </div>
 {{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
 {{- if .HTML}}{{.HTML}}

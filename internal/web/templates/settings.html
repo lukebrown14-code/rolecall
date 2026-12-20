@@ -6,9 +6,11 @@
 
 {{define "desk-main"}}{{template "settings-main" .Data}}{{end}}
 
+{{define "desk-rail-label"}}Workspace information{{end}}
+
 {{define "desk-rail"}}
-<div class="rail-block"><h3>{{.Data.Rail.File}}</h3><p>{{.Data.Rail.Note}}</p></div>
-<div class="rail-block"><h3>Workspace</h3><p class="mono">{{.Data.Workspace}}</p></div>
+<div class="rail-block settings-context"><h2>{{.Data.Rail.File}}</h2><p>{{.Data.Rail.Note}}</p></div>
+<div class="rail-block settings-context"><h2>Workspace</h2><p class="mono">{{.Data.Workspace}}</p></div>
 {{end}}
 
 {{- /* settings-main (*settingsPage): the current group. A live refresh re-reads it, and a

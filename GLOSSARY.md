@@ -31,7 +31,7 @@ _Avoid_: dashboard, web app (for this)
 
 ### Screens
 
-The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Pipeline and Search all, with Stats, Profile and Settings under More.
+The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Submitted, Pipeline and Search all, with Stats, Profile and Settings under More.
 
 **Today**:
 The screen of what needs attention now: Applications with a Follow-up due, a deadline close by, or a Next step booked.
@@ -41,6 +41,9 @@ The screen of Leads, with views for Dismissed and Filtered Applications.
 
 **Drafts**:
 The screen of Drafts, with a Deadlines view.
+
+**Submitted**:
+The screen for sent Applications by current Status. Applied, Interviewing, Offer and Accepted appear first. Rejected and Withdrawn sit in Closed, folded by default. Applied is the narrower view for Applications awaiting a response. Submitted adds no Status.
 
 **Pipeline**:
 One table across Tracks. Active Applications appear by default. Include inactive adds Closed, Dismissed and Filtered records. The stages are Lead, Shortlisted, Preparing, Ready, Applied, Interview, Offer, Accepted and Closed. Preparing and Interview display the recorded Draft and Interviewing statuses. Ready reflects current Documents on an unsent Application and never replaces a sent Status.

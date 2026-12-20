@@ -6,7 +6,7 @@
      #chosen, #chosen-auto  what the filter form carries of the chosen Application
      [data-focus-entry]     put the cursor in the search when the page opens
      [data-clear-filters]   restore the default list and focus the search
-     #expired, #more-today  each Today group that stays as the Owner left it */
+     #expired, #more-today, #closed  queue disclosures */
 (function () {
   "use strict";
 
@@ -14,12 +14,29 @@
     return document.getElementById(id);
   }
 
+  var pipeline = document.querySelector('.split[data-screen="pipeline"]');
+
   // Live refresh re-reads the location bar's address, so it must name the Application on
   // screen, or a change could swap another in under the Owner.
   function showAddress(hash) {
     var pane = document.querySelector("#record-body [data-url]");
     var url = pane && pane.getAttribute("data-url");
-    if (url && url !== window.location.pathname + window.location.search) {
+    if (!url) {
+      return;
+    }
+    var address = new URL(url, window.location.href);
+    if (pipeline) {
+      if (pipeline.dataset.pane === "list" && address.searchParams.has("app") && !address.searchParams.has("list")) {
+        address.searchParams.set("compare", "1");
+      } else {
+        address.searchParams.delete("compare");
+      }
+      address.searchParams.sort();
+      if (url.includes("compare=") || address.searchParams.has("compare")) {
+        url = address.pathname + address.search;
+      }
+    }
+    if (url !== window.location.pathname + window.location.search) {
       window.history.replaceState(window.history.state, "", url + (hash || ""));
     }
   }
@@ -27,14 +44,23 @@
   // Keep the explicit choice through a temporary filter, even when its result is
   // empty. The server still checks that the record belongs to the restored list.
   var choice;
+  var foldingClosed = false;
   document.addEventListener("htmx:configRequest", function (event) {
     if (event.detail.elt.id !== "list-form") {
       return;
     }
     var params = event.detail.parameters;
+    if (foldingClosed) {
+      choice = null;
+      delete params.app;
+      delete params.tab;
+      delete params.list;
+      event.detail.foldedClosed = true;
+      return;
+    }
     // Switching layout should show the first item in its own reading order.
     // An explicit selection, including one behind a filter, still wins.
-    if (params.list && event.detail.triggeringEvent.target.id === "layout") {
+    if (params.list && event.detail.triggeringEvent.target.name === "layout") {
       delete params.app;
     }
     var address = new URLSearchParams(window.location.search);
@@ -73,15 +99,28 @@
         return byId(id) && byId(id).open;
       });
     }
+    if (request.elt.id !== "list-form") {
+      request.closedOpen = byId("closed") && byId("closed").open;
+    }
+    request.columnsOpen = byId("pipeline-columns") && byId("pipeline-columns").open;
+    if (request.columnsOpen && document.activeElement.matches("#pipeline-columns input")) {
+      request.columnFocus = document.activeElement.id;
+    }
   });
 
   // Publish the new address as soon as the record swaps. A refresh may arrive
   // before htmx finishes settling the new controls.
-  document.addEventListener("htmx:afterSwap", function () {
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var request = event.detail.requestConfig;
+    if (pipeline && request.elt.matches(".queue-row")) {
+      pipeline.dataset.pane = "record";
+    }
+    // Restore only the replaced queue. A later record refresh must not reopen Closed.
+    if (request.closedOpen && event.target.matches("#rows, #row-list") && byId("closed")) {
+      byId("closed").open = true;
+    }
     showAddress();
-    if (byId("pipeline-compare")) {
-      var layout = document.querySelector(".pipeline-board, .pipeline");
-      showRecord(!layout || byId("pipeline-compare").getAttribute("aria-expanded") === "true");
+    if (pipeline) {
       updatePan();
     }
   });
@@ -93,12 +132,23 @@
         byId(id).open = true;
       }
     });
+    var closed = byId("closed");
     if (request.elt.id === "list-form" && event.target.id === "row-list") {
-      if (request.triggeringEvent.target.id === "layout") {
-        if (byId("chosen-auto")) {
+      if (request.foldedClosed) {
+        (closed ? closed.querySelector("summary") : byId("view")).focus();
+      }
+      if (request.columnsOpen && byId("pipeline-columns") && !byId("layout-board").checked) {
+        byId("pipeline-columns").open = true;
+        if (request.columnFocus && byId(request.columnFocus) && document.activeElement === document.body) {
+          byId(request.columnFocus).focus({ preventScroll: true });
+        }
+      }
+      if (request.triggeringEvent.target.name === "layout") {
+        if (!restorePipelineScroll()) {
           byId("rows").scrollTo(0, 0);
-        } else {
-          revealSelection();
+          if (!byId("chosen-auto")) {
+            revealSelection();
+          }
         }
       }
       var count = document.querySelector("#queue-foot > span");
@@ -110,7 +160,21 @@
         tab.focus();
       }
     }
+    if (pipeline && pipeline.dataset.pane === "list" && request.elt.matches(".move-form") && !byId("dialog").open) {
+      var menu = byId("board-menu-" + request.elt.elements.app.value);
+      (menu ? menu.querySelector("summary") : byId("rows")).focus();
+    }
   });
+
+  document.addEventListener("toggle", function (event) {
+    var closed = event.target;
+    if (closed.id === "closed" && closed.isConnected && !closed.open &&
+        closed.querySelector('.queue-row[aria-current="true"]') && window.htmx) {
+      foldingClosed = true;
+      window.htmx.trigger(byId("list-form"), "submit");
+      foldingClosed = false;
+    }
+  }, true);
 
   document.addEventListener("rolecall:follow-up-restored", function () {
     var button = byId("record-followed-up");
@@ -158,11 +222,66 @@
     }
   });
 
-  function showRecord(visible) {
-    var button = byId("pipeline-compare");
-    button.setAttribute("aria-expanded", String(visible));
-    var label = document.querySelector(".pipeline-board") ? "Full board" : "Full table";
-    button.textContent = visible ? label : "Show record";
+  // A menu belongs to its trigger. Do not dismiss a dialog opened by Move.
+  if (pipeline) {
+    var openMenus = "#pipeline-columns[open], .pipeline-card-menu[open]";
+    document.addEventListener("click", function (event) {
+      pipeline.querySelectorAll(openMenus).forEach(function (menu) {
+        if (!menu.contains(event.target) && !event.target.closest("dialog")) {
+          menu.open = false;
+        }
+      });
+    });
+    pipeline.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") {
+        return;
+      }
+      var menu = event.target.closest(openMenus);
+      if (menu) {
+        event.preventDefault();
+        menu.open = false;
+        menu.querySelector("summary").focus();
+      }
+    });
+  }
+
+  function pipelineScrollKey() {
+    var query = new URLSearchParams(window.location.search);
+    ["app", "list", "tab", "compare"].forEach(function (key) { query.delete(key); });
+    query.set("layout", query.get("layout") || "table");
+    query.sort();
+    return query.toString();
+  }
+
+  function rememberPipelineScroll() {
+    if (!pipeline || pipeline.dataset.pane !== "list") {
+      return;
+    }
+    var rows = byId("rows");
+    var key = pipelineScrollKey();
+    var layout = new URLSearchParams(key).get("layout");
+    try {
+      window.sessionStorage.setItem("rolecall-pipeline-scroll-" + layout, JSON.stringify({
+        key: key, top: rows.scrollTop, left: rows.scrollLeft
+      }));
+    } catch (_) {
+      // The comparison can still be opened without browser storage.
+    }
+  }
+
+  function restorePipelineScroll() {
+    var key = pipelineScrollKey();
+    var layout = new URLSearchParams(key).get("layout");
+    try {
+      var saved = JSON.parse(window.sessionStorage.getItem("rolecall-pipeline-scroll-" + layout));
+      if (saved && saved.key === key) {
+        byId("rows").scrollTo(saved.left, saved.top);
+        return true;
+      }
+    } catch (_) {
+      // Storage may be disabled.
+    }
+    return false;
   }
 
   function updatePan() {
@@ -188,22 +307,27 @@
     if (event.target.closest(".queue-row")) {
       choice = null;
     }
-    var button = event.target.closest("#pipeline-compare, #pipeline-filters");
+    var button = event.target.closest("#pipeline-filters");
     if (button) {
       var expand = button.getAttribute("aria-expanded") !== "true";
-      if (button.id === "pipeline-compare") {
-        showRecord(expand);
-      } else {
-        button.setAttribute("aria-expanded", String(expand));
-        button.textContent = expand ? "Fewer filters" : "More filters";
-      }
+      button.setAttribute("aria-expanded", String(expand));
+      button.setAttribute("aria-label", expand ? "Fewer filters" : "More filters");
+      button.title = button.getAttribute("aria-label");
+      return;
+    }
+    if (pipeline && event.target.closest("[data-pane-switch]")) {
+      window.requestAnimationFrame(function () {
+        showAddress(window.location.hash);
+        updatePan();
+        if (!restorePipelineScroll()) {
+          revealSelection();
+        }
+      });
       return;
     }
     var row = event.target.closest('.queue-row[id^="row-"]');
     if (row && byId("chosen")) {
-      if (byId("pipeline-compare")) {
-        showRecord(true);
-      }
+      rememberPipelineScroll();
       // The form carries the chosen Application at once, before the record arrives.
       byId("chosen").value = row.id.slice("row-".length);
       var auto = byId("chosen-auto");
@@ -226,13 +350,18 @@
   });
 
   showAddress(window.location.hash);
-  if (byId("pipeline-compare")) {
+  if (pipeline) {
     var rows = byId("rows");
-    rows.addEventListener("scroll", updatePan);
+    rows.addEventListener("scroll", function () {
+      rememberPipelineScroll();
+      updatePan();
+    });
     new ResizeObserver(updatePan).observe(rows);
     updatePan();
-  }
-  if (!byId("chosen-auto") || !document.querySelector(".pipeline-board")) {
+    if (pipeline.dataset.pane === "list") {
+      restorePipelineScroll();
+    }
+  } else {
     revealSelection();
   }
   var entry = document.querySelector("[data-focus-entry] input[type=search]");

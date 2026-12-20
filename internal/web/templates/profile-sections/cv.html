@@ -1,12 +1,12 @@
 {{- /* profile-rail (*profilePage): the attachments panel and what Refresh does. */}}
 {{define "profile-rail"}}<div id="profile-rail"{{if .OOB}} hx-swap-oob="true"{{end}}>
 <div class="rail-block">
-<h3>Attachments</h3>
+<h2>Attachments</h2>
 {{template "profile-slot" .Rail}}
 </div>
 <div class="rail-block">
-<h3>profile/</h3>
-<p class="muted">Profile changes refresh automatically. While editing evidence, use Refresh when you are ready to reload.</p>
+<h2>Profile folder</h2>
+<p class="muted">Changes in <code>profile/</code> appear here automatically. Use Refresh to reload while editing evidence.</p>
 </div>
 </div>{{end}}
 

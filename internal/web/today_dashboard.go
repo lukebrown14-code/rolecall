@@ -13,14 +13,55 @@ import (
 )
 
 type todayAction struct {
-	Title, Href, Detail, At string
-	Packet                  string // Today address for an in-place selection
-	Current                 bool
+	Company, Title, Href, Detail, At, When string
+	Packet                                 string // Today address for an in-place selection
+	Current                                bool
 }
 
 type todaySection struct {
 	Heading string
 	Actions []todayAction
+}
+
+type todayQueueGroup struct {
+	Heading string
+	Rows    []queueRow
+}
+
+const (
+	todayGroupFollowUps = iota
+	todayGroupDue
+	todayGroupTomorrow
+	todayGroupLater
+)
+
+func todayGroupOf(item core.TodayItem, now time.Time) int {
+	if item.Kind == core.TodayFollowUp {
+		return todayGroupFollowUps
+	}
+	today := store.Today(now)
+	switch {
+	case item.Day.Equal(today):
+		return todayGroupDue
+	case item.Day.Equal(today.AddDate(0, 0, 1)):
+		return todayGroupTomorrow
+	default:
+		return todayGroupLater
+	}
+}
+
+func todayQueueGroups(entries []entry, rows []queueRow, now time.Time) []todayQueueGroup {
+	groups := []todayQueueGroup{
+		{Heading: "Follow-ups due"},
+		{Heading: "Due today"},
+		{Heading: "Tomorrow"},
+		{Heading: "Later this week"},
+	}
+	for i, e := range entries {
+		group := todayGroupOf(*e.today, now)
+		groups[group].Rows = append(groups[group].Rows, rows[i])
+	}
+	return slices.DeleteFunc(groups, func(g todayQueueGroup) bool { return len(g.Rows) == 0 })
 }
 
 type todayDashboard struct {
@@ -42,7 +83,7 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 			detail = join([]string{detail, date})
 		}
 		ready.Actions = append(ready.Actions, todayAction{
-			Title: name(picked.app, app), Detail: detail, Href: a.home(app).Href + "#application-files",
+			Company: name(picked.app, app), Detail: detail, Href: a.home(app).Href + "#application-files",
 			Packet: a.address(todayScreen, picked), Current: state.packet && state.app == picked.app,
 		})
 	}
@@ -57,24 +98,26 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 			continue
 		}
 		href := a.home(app).Href
-		action := todayAction{Title: name(a.id(app.Folder), app), Href: href, Detail: join([]string{app.Title, app.Status})}
+		action := todayAction{Company: name(a.id(app.Folder), app), Href: href, Detail: join([]string{app.Title, app.Status})}
 		if app.Status == store.StatusLead && len(app.StatusLog) > 0 {
 			if day, ok := store.LocalDay(app.StatusLog[0].At, now.Location()); ok && withinTodayWeek(day, now) {
 				lead := action
-				lead.At = day.Format(time.DateOnly)
+				lead.At, lead.When = day.Format(time.DateOnly), core.ShortDate(day, now)
 				leads.Actions = append(leads.Actions, lead)
 			}
 		}
 		for _, change := range schedule.EffectiveLog(app) {
 			if day, ok := store.LocalDay(change.At, now.Location()); ok && withinTodayWeek(day, now) {
 				activity := action
-				activity.Detail, activity.At = change.Status, day.Format(time.DateOnly)
+				activity.Detail = change.Status
+				activity.At, activity.When = day.Format(time.DateOnly), core.ShortDate(day, now)
 				recent.Actions = append(recent.Actions, activity)
 			}
 		}
 		if day, ok := store.LocalDay(app.FollowedUp, now.Location()); ok && withinTodayWeek(day, now) {
 			followed := action
-			followed.Detail, followed.At = "Followed up", day.Format(time.DateOnly)
+			followed.Detail = "Followed up"
+			followed.At, followed.When = day.Format(time.DateOnly), core.ShortDate(day, now)
 			recent.Actions = append(recent.Actions, followed)
 		}
 		if app.Status != store.StatusDismissed && a.workspace.SupportsApplicationEvents() {
@@ -129,7 +172,7 @@ func todayEvents(app store.Application, events []store.ApplicationEvent, href st
 			continue
 		}
 		appendDate := func(at, detail string) {
-			_, days, ok := schedule.DaysFrom(at, now)
+			date, days, ok := schedule.DaysFrom(at, now)
 			if !ok || days < 0 || days > core.TodayThrough {
 				return
 			}
@@ -138,8 +181,10 @@ func todayEvents(app store.Application, events []store.ApplicationEvent, href st
 				return
 			}
 			actions = append(actions, todayAction{
-				Title: event.Title, Href: href + "&tab=interviews#application-event-" + strconv.FormatInt(event.ID, 10),
+				Company: app.CompanyLabel(),
+				Title:   event.Title, Href: href + "&tab=interviews#application-event-" + strconv.FormatInt(event.ID, 10),
 				Detail: app.CompanyLabel() + " · " + detail, At: at,
+				When: join([]string{core.ShortDate(date, now), step.Time()}),
 			})
 		}
 		appendDate(event.At, "Scheduled")

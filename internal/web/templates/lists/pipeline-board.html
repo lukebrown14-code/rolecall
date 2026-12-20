@@ -2,7 +2,10 @@
 <div class="pipeline-board" role="region" aria-label="Pipeline board">
 {{- range .}}
 <section class="pipeline-column">
-<h2>{{.Stage}}</h2>
+<div class="pipeline-lane-heading">
+<h2 data-status="{{.Stage}}">{{.Stage}}</h2>
+<span>{{len .Rows}}</span>
+</div>
 <ul>
 {{- range .Rows}}
 {{template "pipeline-card" .}}
@@ -16,10 +19,18 @@
 {{define "pipeline-card"}}
 <li class="pipeline-card">
 {{template "queue-pick" .}}
-<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}><strong>{{.Company}}</strong><span>{{.Title}}</span></a>
-<small>{{.Track}}{{with .Detail}}{{if ne . "–"}} · {{.}}{{end}}{{end}}{{with .Note}} · {{.}}{{end}}</small>
+{{template "pipeline-application" .}}
 {{- if .Move}}
-<button type="button" class="link" id="board-move-{{.App}}" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button>
+<details class="pipeline-card-menu" id="board-menu-{{.App}}">
+<summary aria-label="Actions for {{.Company}}"><span aria-hidden="true">···</span></summary>
+<div><button type="button" class="link" id="board-move-{{.App}}" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button></div>
+</details>
+{{- end}}
+{{- if or .Task .When}}
+<div class="pipeline-card-facts">
+{{- with .Task}}<div>{{.}}</div>{{end}}
+{{- template "pipeline-when" .When}}
+</div>
 {{- end}}
 </li>
 {{end}}

@@ -1,17 +1,39 @@
 /* Rolecall approved desktop reference. Canonical values shared by both local entries. */
 :root {
   color-scheme: light;
-  --paper: #fffdf6;
-  --index: #f5f2e7;
-  --ink: #1b201e;
-  --gray: #5f6263;
-  --line: #cfcec5;
-  --blue: #273fd0;
-  --hover: #e6e8f6;
+  --paper: #fffefa;
+  --index: #f5f5ee;
+  --ink: #252824;
+  --gray: #646962;
+  --line: #e4e5df;
+  --blue: #284acb;
+  --hover: #e8ecfb;
   --red: #aa2911;
-  --acid: #ffdc32;
-  --on-selection: #15181e;
-  --selection-muted: #373727;
+  --acid: #ffed9f;
+  --on-selection: #252824;
+  --selection-muted: #484329;
+  --sent: #2946ab;
+  --sent-wash: #eef2fe;
+  --interview: #285b4a;
+  --interview-wash: #eaf3ee;
+  --offer: #805718;
+  --offer-wash: #faf0dd;
+  --neutral: #535850;
+  --neutral-wash: #eeefe9;
+  --preparing: #685694;
+  --preparing-wash: #eeebf7;
+  --mark-ink: #354162;
+  --mark-paper: #fffefa;
+  --mark-sand: #ebe6dc;
+  --mark-earth: #554b3b;
+  --mark-sage: #dce9df;
+  --mark-mint: #dcece8;
+  --mark-iris: #e7e4f3;
+  --edge: #dbddd5;
+  --selection-edge: #eed474;
+  --control-shadow: 0 1px 3px #30290912, 0 0 0 1px #3e361210;
+  --overlay-shadow: 0 12px 36px #28241620, 0 2px 6px #28241612;
+  --sheet-shadow: 0 2px 4px #393a2211, 0 8px 22px #393a2204, inset 0 0 0 1px #3a361719;
   --backdrop: #10131962;
   --focus: var(--blue);
   --link: var(--blue);
@@ -19,12 +41,12 @@
   --selection: var(--acid);
   --feedback: var(--ink);
   --serif: "Liberation Serif", Georgia, serif;
-  --sans: "Liberation Sans", Arial, sans-serif;
+  --sans: "Hanken Grotesk", "Liberation Sans", Arial, sans-serif;
   --mono: "Liberation Mono", monospace;
   --company: 3.25rem;
-  --body: .94rem;
+  --body: 1rem;
   --reading: 1.14rem;
-  --small: .855rem;
+  --small: .875rem;
   --unit: .25rem;
   --gap: .75rem;
   --space: 1rem;
@@ -34,7 +56,11 @@
   --target: 24px;
   --control: 2.55em;
   --icon: 1.28em;
-  --head: 4rem;
+  --head: 4.75rem;
+  --radius-small: .44rem;
+  --radius-control: .56rem;
+  --radius-row: .7rem;
+  --radius-sheet: 1.06rem;
   --pad: clamp(20px,2.45vw,48px);
   --w: max(23rem,30vw);
   --rail: clamp(15.8rem,20vw,21rem);
@@ -44,19 +70,45 @@
 }
 :root.dark {
   color-scheme: dark;
-  --paper: #202320;
-  --index: #191c19;
-  --ink: #f6f4e9;
-  --gray: #b9bab6;
-  --line: #46494b;
-  --blue: #a7b5ff;
-  --hover: #303c50;
+  --paper: #222528;
+  --index: #17191b;
+  --ink: #f3f1e9;
+  --gray: #b1b5b4;
+  --line: #383c40;
+  --blue: #a1b6ff;
+  --hover: #30394e;
   --red: #ffa58e;
+  --sent: #aec1ff;
+  --sent-wash: #303c58;
+  --interview: #82d3b0;
+  --interview-wash: #243f37;
+  --offer: #ebbf79;
+  --offer-wash: #483b27;
+  --neutral: #c5c9c8;
+  --neutral-wash: #3a3d40;
+  --preparing: #c6b4ff;
+  --preparing-wash: #403452;
+  --mark-ink: #3c4c70;
+  --mark-paper: #edf1ff;
+  --mark-sand: #403931;
+  --mark-earth: #e5d6bc;
+  --mark-sage: #293f35;
+  --mark-mint: #224442;
+  --mark-iris: #403852;
+  --edge: #41464a;
+  --acid: #413b28;
+  --selection-edge: #63573a;
+  --on-selection: #fff1bf;
+  --selection-muted: #e6d9ad;
+  --control-shadow: inset 0 0 0 1px #ffffff10, 0 1px 3px #0003;
+  --overlay-shadow: 0 16px 48px #0005, 0 2px 8px #0002;
+  --sheet-shadow: inset 0 0 0 1px #ffffff0c, 0 3px 15px #0002;
 }
 :root.large {font-size:120%}
 @media(max-width:84rem){
-  :root {--head:3.65rem;--pad:2.1vw;--w:max(23rem,31vw);--company:2.87rem;--row-y:.68rem}
+  :root {--pad:2.1vw;--w:max(23rem,31vw);--company:2.87rem;--row-y:.68rem}
 }
+@media(max-width:57rem){:root{--head:3.65rem}}
 @media(prefers-reduced-motion:reduce){:root{--motion:0s}}
 /* Secondary views and selection mode */
 :root {

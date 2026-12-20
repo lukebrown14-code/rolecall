@@ -104,9 +104,9 @@
       split.setAttribute("data-pane", list ? "list" : "record");
       var current = split.querySelector('.queue-row[aria-current="true"]');
       var entry = current && current.getClientRects().length ? current : split.querySelector("[data-pane-focus]");
-      (list ? entry || byId("rows") : byId("record")).focus();
+      (list ? entry || byId("rows") : byId("record")).focus({preventScroll: split.dataset.screen === "pipeline"});
     }
-    if (event.target.closest(".queue-row")) {
+    if (event.target.closest(".queue-row") && split.dataset.screen !== "pipeline") {
       split.setAttribute("data-pane", "record");
     }
     var focus = event.target.closest("[data-focus-record]");
@@ -169,7 +169,7 @@
       return;
     }
     var keyboard = request.triggeringEvent && request.triggeringEvent.detail === 0;
-    if (keyboard || window.matchMedia(NARROW).matches) {
+    if (keyboard || window.matchMedia(NARROW).matches || record.closest('[data-screen="pipeline"]')) {
       (record.querySelector("[data-row-focus]") || byId("record-move") || record).focus();
     }
   });

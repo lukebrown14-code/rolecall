@@ -1,5 +1,7 @@
 # Desktop design handoff
 
+**Compact desktop · 20 December 2026.** See the [compact desktop guide](compact/README.md) and [offline examples](compact/index.html) for the approved direction. For the current implementation, see the [live component viewer](components/README.md). The package below records the earlier baseline.
+
 **Desktop design approved · 14 December 2026.** The selected baseline is [C1 Navigation](explorations/desktop/concepts/C1-nav/index.html). The [decision log](DECISIONS.md) records the approved choices and their rationale. No production work is authorised by this document.
 
 ## Inspect offline

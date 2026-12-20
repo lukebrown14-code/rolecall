@@ -1,15 +1,16 @@
 {{define "submitted-files"}}
 <div class="rail-block submitted">
-<h3>Submitted files</h3>
-<small>{{.Date}}</small>
+<div class="cluster cluster-between cluster-wrap submitted-heading"><h3>Submitted files</h3><small>Read only</small></div>
+{{- with .Date}}<small class="sent-date">Sent {{.}}</small>{{end}}
 {{- range .Rows}}
 <div class="file">
-<div class="cluster cluster-between cluster-wrap"><strong>{{.Label}}</strong>
-<span class="cluster">
-{{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
-{{- if hasHost}}<button type="button" class="link small" hx-post="{{.File.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.File.Name}}, submitted">Download</button>{{else}}<a class="link small" href="{{.File.Download}}" download aria-label="Download {{.File.Name}}, submitted">Download</a>{{end}}</span>
+<div class="submitted-file-line">
+<strong title="{{.File.Name}}">{{if eq .Label "Cover letter"}}{{template "icon-record-mail"}}{{else}}{{template "icon-doc"}}{{end}}{{.Label}}</strong>
+<span class="submitted-file-actions">
+{{- if .File.Read}}<button type="button" class="link small" hx-get="{{.File.Read}}" hx-target="#dialog-body" title="{{.File.Name}}">Read</button>{{end}}
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.File.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.File.Name}}, submitted" title="Download {{.File.Name}}">{{template "icon-record-download"}}</button>{{else}}<a class="link small" href="{{.File.Download}}" download aria-label="Download {{.File.Name}}, submitted" title="Download {{.File.Name}}">{{template "icon-record-download"}}</a>{{end}}</span>
 </div>
-<div class="filename">{{.File.Name}}</div>
+{{- if .ShowName}}<div class="filename" title="{{.File.Name}}">{{.File.Name}}</div>{{end}}
 </div>
 {{- else}}
 <p class="muted">No files recorded.</p>
@@ -21,7 +22,7 @@
 <div class="rail-block files" id="application-files" tabindex="-1">
 {{- if .Collapsed}}
 <details id="working-files">
-<summary>Working files {{template "meter" .Meter}} <small>Same as submitted</small></summary>
+<summary><span>Working files</span><small>Same as submitted</small></summary>
 {{- template "record-slots" .}}
 </details>
 {{- else}}
@@ -67,7 +68,7 @@
 <div class="filename">{{template "icon-doc"}}<span>{{.Name}}</span></div>
 {{- if hasHost}}<button type="button" class="link small" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the built {{$label}} PDF">Download built PDF</button>{{else}}<a class="link small" href="{{.Download}}" download aria-label="Download the built {{$label}} PDF">Download built PDF</a>{{end}}
 {{- end}}
-<small class="drop-hint">Drop a file here{{if not .PDFs}} · No PDF built yet; your AI client builds it{{end}}</small>
+{{- if not .PDFs}}<small class="drop-hint">Drop a file here · No PDF built yet; your AI client builds it</small>{{end}}
 {{- end}}
 </div>
 {{- end}}

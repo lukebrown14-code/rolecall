@@ -1,5 +1,11 @@
 # Desktop decision log
 
+## Compact desktop · 20 December 2026
+
+The owner approved the [compact design direction](compact/README.md) for the Desktop app. Keep the warm queue and editorial company name. Move routine follow-up into the facts line to give Overview more room. Add Submitted between Drafts and Pipeline, with Closed collapsed at the bottom. Pipeline opens as a table.
+
+The [offline examples](compact/index.html) use separate [tokens](compact/tokens.css). The Desktop app uses the shared [desktop tokens](tokens.css). The work list entries below describe earlier versions.
+
 ## Work lists · 20 December 2026
 
 The owner requested the previous left-hand style. Restore the original queue width, filter spacing, row typography and Today headings. Keep the record task strip, keyboard behaviour and Pipeline comparison controls.

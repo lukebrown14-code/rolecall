@@ -18,9 +18,9 @@ type recordFact struct {
 
 // timing is the date that matters most now, then the rest.
 type timing struct {
-	Heading, Date, When string
-	Summary, Guidance   string
-	Facts               []recordFact
+	Heading, Date, When, Applied string
+	Summary, Guidance            string
+	Facts                        []recordFact
 	// Day is Date as YYYY-MM-DD when it is a deadline or a booked step, whose day can be
 	// opened, else "".
 	Day string
@@ -50,6 +50,7 @@ type recordView struct {
 	Timing               timing
 	FollowUpError        string
 	Detail               *detailView // the tabs and the rest of the rail (detail.go)
+	HideFocus            bool        // Pipeline already opens the record separately
 }
 
 // record is the pane for one Application.
@@ -62,7 +63,7 @@ func (a *app) record(r store.Application, env core.Env) recordView {
 		return recordView{ID: a.id(r.Folder), Broken: b}
 	}
 	v := recordView{App: &r, ID: a.id(r.Folder), Status: r.Status, Track: core.TrackLabel(r.Track),
-		Company: r.CompanyLabel(), Title: r.Title, Ad: webAddress(r.URL), Timing: timingOf(r, env)}
+		Company: r.Company, Title: r.Title, Ad: webAddress(r.URL), Timing: timingOf(r, env)}
 	if r.Filtered() {
 		v.Note = "Filtered · " + core.FilterReasonLabel(r.FilterReason)
 	}
@@ -190,7 +191,11 @@ func timingOf(a store.Application, env core.Env) timing {
 	// The Applied date shows only while the Application is Applied or later: one moved back
 	// to Draft (or dismissed) was not sent (D2).
 	if sentStatus(a.Status) {
-		fact("Applied", applied)
+		if t.Heading == followUpDue && applied != "" {
+			t.Applied = day(applied, env.Now)
+		} else {
+			fact("Applied", applied)
+		}
 	}
 	fact("Followed up", a.FollowedUp)
 	fact("Posted", a.Posted)

@@ -3,10 +3,12 @@ package web
 import (
 	"bytes"
 	"embed"
+	"hash/fnv"
 	"html/template"
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 //go:embed templates
@@ -26,9 +28,44 @@ const (
 func (a *app) parse(files ...string) *template.Template {
 	files = append([]string{"templates/layout.html", "templates/parts.html", "templates/shared/*.html", "templates/handoff-status.html"}, files...)
 	return template.Must(template.New("layout.html").Funcs(template.FuncMap{
-		"path":    a.path,
-		"hasHost": a.hasHost,
+		"path":         a.path,
+		"companyMark":  companyMark,
+		"companyMotif": companyMotif,
+		"hasHost":      a.hasHost,
 	}).ParseFS(templateFiles, files...))
+}
+
+// Derive a decorative mark locally so sorting, filtering and recruiter changes
+// never alter an employer's appearance or require a network lookup.
+func companyMotif(company string) string {
+	name, _, _ := strings.Cut(company, " via ")
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(name))))
+	motifs := [...]string{"ink", "sand", "iris", "peak", "leaf", "sand", "sky", "arc"}
+	return motifs[h.Sum32()%uint32(len(motifs))]
+}
+
+const maxInitials = 2
+
+// companyMark gives an employer the same monogram across views, without a logo lookup.
+func companyMark(company string) string {
+	name, _, _ := strings.Cut(company, " via ")
+	var letters []rune
+	for _, word := range strings.Fields(name) {
+		for _, r := range word {
+			if unicode.IsLetter(r) || unicode.IsNumber(r) {
+				letters = append(letters, unicode.ToUpper(r))
+				break
+			}
+		}
+		if len(letters) == maxInitials {
+			break
+		}
+	}
+	if len(letters) == 0 {
+		return "·"
+	}
+	return string(letters)
 }
 
 // page is what the layout draws. Data is the screen's own, for its "content".

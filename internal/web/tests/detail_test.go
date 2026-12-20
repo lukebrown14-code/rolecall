@@ -283,10 +283,17 @@ status_log:
 `, nil})
 	s := startLists(t, root)
 	record := pane(t, s.get("/pipeline", ""))
+	says(t, record, "<h1>Fern Systems</h1>", ">Description</button>")
+	utilities := between(t, record, `<div class="rail-block record-utilities">`, "</details>")
+	says(t, utilities, `<details class="people">`, "<summary>People</summary>", `href="mailto:sam@example.test"`, `id="edit-people"`)
+	says(t, record, `class="link record-handoff"`, "Harness handoff")
+	if strings.Count(record, "via Wattle Talent") != 1 {
+		t.Error("the record should name the recruiter once")
+	}
 	for _, want := range []string{
 		"contract · 6 months", "$900/day AUD", "via Wattle Talent",
 		"Sam Lake", "Recruiter", `href="mailto:sam@example.test"`,
-		`<h3>Interview</h3>`, `<span>4 Nov · 10:30</span>`, `<p>Phone screen</p>`, `aria-label="Open agenda for 4 Nov · 10:30`,
+		`<span class="task-label">Interview</span>`, `<span>4 Nov · 10:30</span>`, `<p class="task-summary">Phone screen</p>`, `aria-label="Open agenda for 4 Nov · 10:30`,
 	} {
 		if !strings.Contains(record, want) {
 			t.Errorf("the record lacks %q", want)
@@ -392,13 +399,9 @@ status_log:
   - {status: Draft, at: 2026-01-01}
 `
 	draft := startLists(t, workspaceWith(t, record{"SWE/back", back, nil}))
-	if page := pane(t, draft.get("/drafts", "")); strings.Contains(page, "<dt>Applied</dt>") {
-		t.Error("a Draft moved back from Applied still shows an Applied fact")
-	}
+	silent(t, pane(t, draft.get("/drafts", "")), `class="record-date applied-date"`, "<dt>Applied</dt>")
 	sent := startLists(t, workspaceWith(t, record{"SWE/sent", strings.Replace(back, "status: Draft", "status: Applied", 1), nil}))
-	if page := pane(t, sent.get("/pipeline", "")); !strings.Contains(page, "<dt>Applied</dt>") {
-		t.Error("a sent record does not show its Applied date")
-	}
+	says(t, pane(t, sent.get("/pipeline", "")), `class="record-date applied-date"`, ">Applied 1 Jan 2025</p>")
 }
 
 // The task strip keeps past and closed steps readable and names their state in words.

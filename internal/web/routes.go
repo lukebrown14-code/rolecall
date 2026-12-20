@@ -87,17 +87,18 @@ type screen struct {
 
 // The screens, named as in GLOSSARY.md and DESIGN.md.
 var (
-	todayScreen    = screen{Name: "Today", Path: "/today"}
-	leadsScreen    = screen{Name: "Leads", Path: "/leads"}
-	draftsScreen   = screen{Name: "Drafts", Path: "/drafts"}
-	pipelineScreen = screen{Name: "Pipeline", Path: "/pipeline"}
-	searchScreen   = screen{Name: "Search all", Path: "/search"}
-	statsScreen    = screen{Name: "Stats", Path: "/stats"}
-	profileScreen  = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
-	settingsScreen = screen{Name: "Settings", Path: "/settings", Rescan: "Rescan"}
+	todayScreen     = screen{Name: "Today", Path: "/today"}
+	leadsScreen     = screen{Name: "Leads", Path: "/leads"}
+	draftsScreen    = screen{Name: "Drafts", Path: "/drafts"}
+	submittedScreen = screen{Name: "Submitted", Path: "/submitted"}
+	pipelineScreen  = screen{Name: "Pipeline", Path: "/pipeline"}
+	searchScreen    = screen{Name: "Search all", Path: "/search"}
+	statsScreen     = screen{Name: "Stats", Path: "/stats"}
+	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
+	settingsScreen  = screen{Name: "Settings", Path: "/settings", Rescan: "Rescan"}
 
 	// The masthead's two groups; Search all stands between them.
-	workScreens = []screen{todayScreen, leadsScreen, draftsScreen, pipelineScreen}
+	workScreens = []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen}
 	moreScreens = []screen{statsScreen, profileScreen, settingsScreen}
 )
 
@@ -139,7 +140,7 @@ func (a *app) routes() http.Handler {
 
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
-	a.listRoutes(r) // Today, Leads, Drafts, Pipeline and Search all
+	a.listRoutes(r) // Today, Leads, Drafts, Submitted, Pipeline and Search all
 	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })

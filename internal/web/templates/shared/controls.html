@@ -1,6 +1,7 @@
 {{- /* search (searchField): the queue's Filter box. */}}
 {{- define "search"}}
 <div class="search-field">
+{{template "icon-search"}}
 <label for="q">{{.Label}}</label>
 <input type="search" id="q" name="q" value="{{.Value}}" placeholder="{{.Placeholder}}" aria-label="{{.Name}}" autocomplete="off" data-pane-focus>
 </div>

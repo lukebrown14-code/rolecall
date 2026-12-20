@@ -11,13 +11,61 @@ import (
 )
 
 const (
-	paramLayout = "layout"
-	layoutBoard = "board"
-	layoutTable = "table"
+	paramLayout  = "layout"
+	paramColumn  = "column"
+	paramCompare = "compare"
+	layoutBoard  = "board"
+	layoutTable  = "table"
 
 	pipelineLayoutCookie   = "rolecall_pipeline_layout"
 	pipelineLayoutLifetime = 365 * 24 * time.Hour
 )
+
+type pipelineField struct {
+	Key, Label string
+}
+
+var pipelineOptional = []pipelineField{
+	{paramTrack, wordTrack}, {"interest", "Interest"}, {"salary", "Salary"},
+	{"arrangement", "Arrangement"}, {"deadline", "Deadline"}, {paramSource, "Source"},
+}
+
+type pipelineTable struct {
+	Rows   []queueRow
+	Fields []pipelineField
+}
+
+func pipelineFields(keys []string) []pipelineField {
+	var fields []pipelineField
+	for _, field := range pipelineOptional {
+		if slices.Contains(keys, field.Key) {
+			fields = append(fields, field)
+		}
+	}
+	return fields
+}
+
+func (t pipelineTable) HasColumn(key string) bool {
+	return slices.ContainsFunc(t.Fields, func(f pipelineField) bool { return f.Key == key })
+}
+
+func (r queueRow) Column(key string) string {
+	switch key {
+	case paramTrack:
+		return r.Track
+	case "interest":
+		return r.Interest
+	case "salary":
+		return r.Salary
+	case "arrangement":
+		return r.Arrangement
+	case "deadline":
+		return r.Deadline
+	case paramSource:
+		return r.Source
+	}
+	return ""
+}
 
 func pipelineLayout(value string) string {
 	switch value {

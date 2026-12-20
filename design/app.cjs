@@ -22,12 +22,15 @@ const screens = [
   ['today', 'today', 'Today'],
   ['leads', 'leads', 'Leads'],
   ['drafts', 'drafts', 'Drafts'],
-  ['pipeline', 'pipeline', 'Pipeline'],
+  ['submitted', 'submitted', 'Submitted'],
+  ['pipeline', 'pipeline?layout=table', 'Pipeline'],
+  ['board', 'pipeline?layout=board', 'Pipeline'],
   ['search-all', 'search', 'Search all'],
   ['record', 'today', null],
   ['stats', 'stats', 'Stats'],
   ['profile', 'profile', 'Profile'],
   ['settings', 'settings', 'Settings'],
+  ['help', 'settings/help', 'Help'],
 ]
 
 ;(async () => {
@@ -66,6 +69,35 @@ const screens = [
         await page.goto(new URL(route, base).href, {waitUntil: 'load'})
         leaving = false
         await page.waitForLoadState('networkidle').catch(() => {})
+        await page.evaluate(() => document.fonts.ready)
+        assert.equal(await page.evaluate(() => getComputedStyle(document.body).fontSize), '16px')
+        if (name === 'pipeline' || name === 'board') {
+          assert(!await page.locator('#record').isVisible(), 'Pipeline starts in full-width comparison')
+          if (name === 'pipeline') {
+            const headers = await page.locator('.pipeline thead th:visible').allTextContents()
+            assert.deepEqual(headers.map(h => h.trim()), ['Application', 'Stage', 'Fit', 'Next step', 'When'])
+          } else {
+            await page.locator('.pipeline-card').first().waitFor()
+          }
+        }
+        if (name === 'submitted') {
+          // The compact reference fixes these proportions at 1280 × 800.
+          const dimensions = await page.evaluate(() =>
+            ['.masthead', '.queue', '#record', '.company-mark', '.spread > .rail', '.queue-list .queue-row'].map(selector => {
+              const {width, height, right} = document.querySelector(selector).getBoundingClientRect()
+              return {width, height, right}
+            }))
+          const [header, queue, sheet, mark, rail, firstRow] = dimensions
+          assert.equal(header.height, 76)
+          assert.equal(Math.round(queue.width), 395)
+          assert.equal(Math.round(1280 - sheet.right), 18)
+          assert.equal(Math.round(rail.width), 326)
+          assert.equal(Math.round(firstRow.height), 88)
+          assert.equal(mark.width, 36)
+          assert.equal(mark.height, 36)
+          assert.equal(await page.locator('#closed').evaluate(el => el.open), false)
+          assert.equal(await page.locator('.queue-row[aria-current]').count(), 1)
+        }
         if (h1) {
           assert.equal(await page.locator('h1').first().innerText(), h1)
         } else {

@@ -8,9 +8,9 @@
    holds counts, so both swaps bring it along. hx-disinherit keeps the record's own
    buttons from inheriting the live refresh's target, select and swap. */ -}}
 {{define "content"}}
-<div class="split" data-pane="{{if .Data.ListFirst}}list{{else}}record{{end}}">
+<div class="split" data-screen="{{slice .Screen.Path 1}}" data-pane="{{if .Data.ListFirst}}list{{else}}record{{end}}">
 <div class="pane-switch">
-<button type="button" class="link" data-pane-switch><span class="when-record">← {{.Screen.Name}} list</span><span class="when-list">View record →</span></button>
+<button type="button" class="link" data-pane-switch><span class="when-record">← {{if eq .Screen.Name "Pipeline"}}Back to Pipeline{{else}}{{.Screen.Name}} list{{end}}</span><span class="when-list">View record →</span></button>
 <strong id="pane-name">{{template "record-name" .}}</strong>
 </div>
 <aside class="queue" aria-label="Applications">

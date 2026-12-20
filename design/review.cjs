@@ -65,53 +65,94 @@ async function followUp(page) {
   assert.equal(new URL(page.url()).searchParams.get('app'), id)
 }
 
+async function submitted(page, go) {
+  await go('submitted?sort=company')
+  const closed = page.locator('#closed')
+  assert(!await closed.evaluate(el => el.open))
+  await closed.locator('summary').press('Enter')
+  const last = closed.locator('.queue-row').last()
+  const selected = await last.getAttribute('id')
+  await last.press('Enter')
+  await closed.locator('.queue-row[aria-current=true]').waitFor()
+  await page.locator('#record:not(.htmx-settling) #tab-activity').press('Enter')
+  await page.locator('#tab-activity[aria-pressed=true]').waitFor()
+  const top = await page.locator('#rows').evaluate(el => el.scrollTop)
+  await page.locator('.masthead-search').click()
+  await page.locator('.queue-back').click()
+  await page.locator('#tab-activity[aria-pressed=true]').waitFor()
+  assert.equal(await closed.locator('.queue-row[aria-current=true]').getAttribute('id'), selected)
+  assert.equal(await page.locator('#sort').inputValue(), 'company')
+  await page.waitForFunction(y => document.getElementById('rows').scrollTop === y, top)
+  await closed.locator('summary').press('Enter')
+  await page.locator('#row-list > .queue-list .queue-row[aria-current=true]').waitFor()
+  await page.locator("#closed:not([open]) > summary:focus").waitFor()
+}
+
 async function pipeline(page, go) {
+  const rows = page.locator('#rows')
+  const back = page.locator('[data-pane-switch]')
   for (const [width, height] of [[1440, 900], [800, 640], [640, 400], [390, 844]]) {
     await page.setViewportSize({width, height})
-    const rows = page.locator('#rows')
-    if (width === 1440) {
-      await go('pipeline?layout=table')
-      await page.locator('#layout').selectOption({label: 'Board'})
-      await page.locator('.pipeline-board').waitFor()
-    } else {
-      await go('pipeline?layout=board')
-    }
-    assert.equal(await rows.evaluate(e => e.scrollLeft), 0)
-    assert.equal(await page.locator('.pipeline-card .queue-row').first().getAttribute('aria-current'), 'true')
-    await page.locator('[data-pan="1"]').press('Enter')
-    await page.waitForFunction(() => document.querySelector('#rows').scrollLeft > 0)
-    if (width === 1440) {
-      const expand = page.getByRole('button', {name: 'Full board'})
-      await expand.press('Enter')
-      assert(!await page.locator('#record').isVisible())
-      assert(await rows.evaluate(e => e.clientWidth >= e.scrollWidth))
-      await page.locator('.pipeline-card .queue-row').first().press('Enter')
-      await page.locator('#record:visible').waitFor()
-    }
     await go('pipeline?layout=table')
+    assert(!await page.locator('#record').isVisible())
+    const headers = page.locator('.pipeline thead th')
+    assert.deepEqual(await headers.allTextContents(), ['Application', 'Stage', 'Fit', 'Next step', 'When'])
+    if (width === 1440) {
+      assert(await rows.evaluate(e => e.clientWidth >= e.scrollWidth))
+      await page.locator('#pipeline-columns summary').press('Enter')
+      await page.locator('#pipeline-column-source').press('Space')
+      await headers.filter({hasText: 'Source'}).waitFor()
+      await page.locator('#pipeline-column-source:focus').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('#pipeline-columns:not([open]) summary:focus').waitFor()
+      await page.locator('.pipeline tbody .queue-row').nth(1).press('Enter')
+      await page.locator('#record:visible').waitFor()
+      await back.press('Enter')
+      await page.locator('.pipeline:visible').waitFor()
+      assert.equal(await headers.last().innerText(), 'Source')
+      assert(await page.locator('#pipeline-column-source').isChecked())
+    }
     if (width === 640) {
       await page.locator('#pipeline-filters').press('Enter')
       assert(await page.locator('#pipeline-fit').isVisible())
       await page.locator('#pipeline-filters').press('Enter')
       assert(!await page.locator('#pipeline-fit').isVisible())
     }
-    await rows.focus()
-    await page.keyboard.press('ArrowRight')
-    await page.waitForFunction(() => document.querySelector('#rows').scrollLeft > 0)
-    await rows.evaluate(e => { e.scrollLeft = e.scrollWidth })
-    const [name, source, pane] = await Promise.all([
-      page.locator('.pipeline tbody tr:first-child .queue-row').boundingBox(),
-      page.locator('.pipeline tbody tr:first-child td:last-child').boundingBox(),
-      rows.boundingBox()
-    ])
-    assert(name.x >= pane.x && name.x + name.width <= source.x, 'Company remains beside Source at ' + width)
-    assert(name.y >= pane.y && name.y + name.height <= pane.y + pane.height, 'First record fits at ' + width)
+    if (await rows.evaluate(e => e.scrollWidth > e.clientWidth + 1)) {
+      await rows.focus()
+      await page.keyboard.press('ArrowRight')
+      await page.waitForFunction(() => document.querySelector('#rows').scrollLeft > 0)
+      await rows.evaluate(e => { e.scrollLeft = e.scrollWidth })
+      const [name, last, pane] = await Promise.all([
+        page.locator('.pipeline tbody tr:first-child .queue-row').boundingBox(),
+        page.locator('.pipeline tbody tr:first-child td:last-child').boundingBox(),
+        rows.boundingBox()
+      ])
+      assert(name.x >= pane.x && name.x + name.width <= last.x + 1, 'Company stays beside When at ' + width)
+      assert(name.y >= pane.y && name.y + name.height <= pane.y + pane.height, 'First row fits at ' + width)
+    }
+    await page.locator('#layout-board').press('Space')
+    await page.locator('#rows #row-list:not(.htmx-settling) .pipeline-board').waitFor()
+    if (width === 1440) assert.equal(await rows.evaluate(e => e.scrollLeft), 0)
+    if (await rows.evaluate(e => e.scrollWidth > e.clientWidth + 1)) {
+      await page.locator('[data-pan="1"]').press('Enter')
+      await page.waitForFunction(() => document.querySelector('#rows').scrollLeft > 0)
+    }
     if (width === 1440) {
-      await page.locator('#pipeline-compare').press('Enter')
-      assert.equal(await page.locator('#record').isVisible(), false)
-      assert.equal(await rows.evaluate(e => e.clientWidth >= e.scrollWidth), true)
-      await page.locator('#pipeline-compare').press('Enter')
-      assert.equal(await page.locator('#record').isVisible(), true)
+      const menu = page.locator('.pipeline-card summary').first()
+      await menu.press('Enter')
+      await page.keyboard.press('Escape')
+      assert.equal(await page.locator('.pipeline-card details[open]').count(), 0)
+      await menu.press('Enter')
+      await page.locator('.pipeline-card details[open] button').first().press('Enter')
+      await page.locator('#dialog[open]').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.pipeline-card .queue-row').first().press('Enter')
+      await page.locator('#record:visible').waitFor()
+      await back.press('Enter')
+      await page.locator('.pipeline-board:visible').waitFor()
+      await go('pipeline')
+      assert(await page.locator('#layout-board').isChecked())
     }
   }
 }
@@ -185,11 +226,12 @@ async function recovery(page, go) {
 
 async function check(page, go) {
   await go('today')
-  // At 1440 px the original work list is 30vw wide, with single-line role titles.
+  // At 1440 px the compact work list caps at 26rem, with single-line role titles.
   const queue = page.locator('.queue')
-  assert.equal((await queue.boundingBox()).width, 432)
+  assert.equal((await queue.boundingBox()).width, 416)
   assert.equal(await queue.locator('.queue-title').first().evaluate(e => getComputedStyle(e).whiteSpace), 'nowrap')
   await followUp(page)
+  await submitted(page, go)
   await go('leads')
   await page.locator('#record-review').press('Enter')
   await page.locator('#tab-jd:focus').waitFor()

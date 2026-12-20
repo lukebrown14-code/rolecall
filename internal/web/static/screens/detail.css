@@ -3,8 +3,116 @@
 
 /* Header */
 
-.lede-facts .link {
-  margin-right: .25em;
+.spread .lede {
+  row-gap: .4rem;
+}
+
+.record-status {
+  color: var(--status-accent);
+}
+
+.spread .lede-title {
+  margin-top: .8rem;
+}
+
+.lede-role {
+  margin-top: .2rem;
+}
+
+.lede-role .link {
+  color: var(--gray);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.lede-role .link svg {
+  width: .9rem;
+  height: .9rem;
+}
+
+.lede-title .lede-facts {
+  margin-top: .2rem;
+  color: var(--gray);
+  font-size: .875rem;
+  line-height: 1.4;
+}
+
+.lede-actions #record-move {
+  padding-inline: .8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--control-shadow);
+}
+
+.split .record-task {
+  column-gap: 1.2rem;
+  margin-top: .38rem;
+}
+
+.task-date,
+.task-contact {
+  color: var(--gray);
+}
+
+.task-date > svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: none;
+}
+
+.task-contact {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.task-contact .edit-pencil {
+  float: none;
+  min-height: var(--target);
+}
+
+.contact-initials {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--offer-wash);
+  color: var(--offer);
+  font-size: .75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.record-task:has(#task-due) .task-description:has(.task-contact) .task-summary {
+  display: none;
+}
+
+.record-follow-up #record-followed-up {
+  border-color: var(--sent-wash);
+  box-shadow: var(--control-shadow);
+}
+
+.record-follow-up #record-followed-up:not([aria-disabled])::before {
+  width: .7rem;
+  height: .36rem;
+  border-bottom: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  transform: rotate(-45deg) translateY(-.1rem);
+  content: "";
+}
+
+.record-tabs .tabs {
+  gap: 0 clamp(.95rem, 2.5vw, 2rem);
+}
+
+.record-tabs .tabs button:not([aria-pressed="true"]):not(:hover) {
+  color: var(--gray);
+}
+
+.record-tabs .tabs button[aria-pressed="true"] {
+  background: transparent;
 }
 
 /* The record's main date, when its day can be opened. */
@@ -26,21 +134,16 @@ button.record-date {
   height: 1rem;
 }
 
-/* The task strip already separates the record from the reading column. */
-.reading .tabs {
-  border-top: 0;
-  margin-bottom: .85rem;
+.record-page:has(.record-status:is([data-status="Lead"], [data-status="Shortlisted"])) .spread {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.reading .tabs + .sub {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.reading .history + .sub {
-  margin-top: 0;
-  border-top: 0;
+.record-page:has(.record-status:is([data-status="Lead"], [data-status="Shortlisted"])) .spread > .rail {
+  border-inline: 0;
+  border-top: var(--rule) solid var(--line);
+  margin-top: .95rem;
+  padding-top: 1.1rem;
+  padding-inline: 0;
 }
 
 .reading :is(.prose, .copy) {
@@ -85,6 +188,45 @@ button.record-date {
   list-style: none;
 }
 
+.overview .sub .link,
+.submitted-file-actions .link {
+  color: var(--action);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.overview .sub .link svg,
+.submitted-file-line svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.overview .recent-history {
+  margin-block: 1.25rem 1.35rem;
+  padding-inline-start: .38rem;
+}
+
+.overview .recent-history li {
+  display: grid;
+  grid-template-columns: minmax(0, 3.7rem) minmax(0, 1fr);
+  align-items: baseline;
+  gap: .35rem .65rem;
+  padding-block: .25rem .8rem;
+  overflow-wrap: anywhere;
+}
+
+.overview .recent-history p {
+  margin-block-start: .2rem;
+  font-size: .875rem;
+}
+
+.history-date {
+  color: var(--gray);
+  font-size: .9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Files and people in the rail */
 
 .rail .file {
@@ -104,6 +246,85 @@ button.record-date {
 .submitted > small {
   display: block;
   margin: .4rem 0;
+}
+
+.submitted > .sent-date {
+  margin-bottom: .6rem;
+  font-size: .9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.submitted .file {
+  padding-block: .55rem;
+}
+
+.submitted .filename {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: .08rem;
+  font-size: .875rem;
+  line-height: 1.35;
+}
+
+.submitted-file-line,
+.submitted-file-actions,
+.submitted-file-line strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .55rem;
+}
+
+.submitted-file-line {
+  justify-content: space-between;
+  min-height: 1.9rem;
+}
+
+.submitted-file-actions {
+  margin-inline-start: auto;
+}
+
+.spread > .rail > .submitted + .files {
+  border-top: 0;
+  margin-top: -.75rem;
+}
+
+.submitted + .files:has(> #working-files) {
+  padding-top: 0;
+}
+
+.files details > summary {
+  font-weight: 500;
+}
+
+#working-files > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .1rem .65rem;
+  list-style: none;
+}
+
+#working-files > summary::before {
+  content: "";
+  border-right: 1px solid currentColor;
+  border-top: 1px solid currentColor;
+  width: .34em;
+  height: .34em;
+  align-self: center;
+  margin-inline: .1rem;
+  transform: rotate(45deg);
+}
+
+#working-files[open] > summary::before {
+  transform: rotate(135deg);
+}
+
+#working-files > summary small {
+  color: var(--gray);
+  margin-inline: auto 0;
 }
 
 .attach label {
@@ -178,8 +399,41 @@ button.record-date {
   text-align: left;
 }
 
+.record-utilities {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: .2rem 1rem;
+  color: var(--gray);
+  font-size: .875rem;
+}
+
+.record-utilities .people {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
+.record-utilities .people[open] {
+  flex-basis: 100%;
+}
+
+.record-utilities .people > summary {
+  padding-block: .15rem;
+  font-weight: 500;
+}
+
+.record-utilities .record-handoff {
+  margin-inline-start: auto;
+  color: var(--gray);
+  font-size: inherit;
+}
+
 .person {
+  color: var(--ink);
   margin-top: .5rem;
+  overflow-wrap: anywhere;
 }
 
 .person small {

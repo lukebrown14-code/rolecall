@@ -2,16 +2,18 @@
    uses it defines "desk-actions", "desk-main" and "desk-rail". Stats has
    no directory: it writes its own "content" inside .scroll and .workspace. */ -}}
 {{define "content"}}
-<div class="scroll">
+<div class="scroll workspace-scroll">
 <div class="workspace">
 <div class="desk-head">
-<h1>{{.Screen.Name}}</h1>
+<h1>{{block "desk-title" .}}{{.Screen.Name}}{{end}}</h1>
 <div class="cluster cluster-wrap">{{template "desk-actions" .}}</div>
 </div>
 <div class="desk"{{if eq .Screen.Name "Profile"}} data-rolecall-profile hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="[data-rolecall-profile]" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap"{{end}}>
 <nav class="directory" aria-label="{{.Screen.Name}} sections">{{template "desk-directory" .}}</nav>
-<section>{{template "desk-main" .}}</section>
-<section class="rail">{{template "desk-rail" .}}</section>
+<div class="desk-sheet">
+<div class="desk-main">{{template "desk-main" .}}</div>
+<aside class="rail" aria-label="{{block "desk-rail-label" .}}Related information{{end}}">{{template "desk-rail" .}}</aside>
+</div>
 </div>
 </div>
 </div>

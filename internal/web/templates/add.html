@@ -1,6 +1,6 @@
 {{- /* The Add dialog (W7), its queue button and its answer.
 
-   The button fills the "queue-add" block of templates/lists/filters.html, beside the filter. The
+   The button fills the "queue-add" block of templates/lists/filters.html, beside the queue heading. The
    dialog is served at /leads/add, which Stats already links to, and posts to the same
    address; a refused form comes back as "add-lead" with the typed values kept, a success
    as "add-answer" (feedback, and the Leads list re-drawn with the new Lead selected).
@@ -87,5 +87,5 @@
 <div id="record-body" tabindex="-1" hx-swap-oob="outerHTML" hx-get="" hx-trigger="rolecall:refresh"{{if .Data.Record}} data-rolecall-app="{{.Data.Record}}"{{else}} data-rolecall-apps{{end}} hx-target="this" hx-select="#record-body" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">{{template "record" $page}}</div>
 <strong id="pane-name" hx-swap-oob="outerHTML">{{template "record-name" $page}}</strong>
 <div id="queue-foot" class="queue-foot" hx-swap-oob="outerHTML">{{template "queue-foot" $page}}</div>
-<div class="queue-selects" id="selects" hx-swap-oob="innerHTML">{{template "select" .Data.Head.View}}{{template "select" .Data.Head.Track}}{{template "select" .Data.Head.Sort}}<input type="hidden" name="app" id="chosen" value="{{.Data.Head.Chosen}}">{{if .Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}</div>
+{{template "queue-selects" $page}}
 {{- end}}

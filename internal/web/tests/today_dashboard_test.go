@@ -30,6 +30,13 @@ track: SWE
 status_log:
   - {status: Applied, at: 2026-10-17T13:01:00Z}
 `)
+	for _, lead := range []struct{ slug, date string }{
+		{"due-today", "2026-11-01"}, {"due-tomorrow", "2026-11-02"},
+	} {
+		put(t, filepath.Join(root, "jobs/SWE", lead.slug, "meta.yml"),
+			"schema: 1\ntitle: Backend Engineer\ncompany: Example Deadline\ntrack: SWE\ncloses: "+lead.date+
+				"\nstatus_log:\n  - {status: Lead, at: 2026-10-24T13:00:00Z}\n")
+	}
 	ready := filepath.Join(root, "jobs/SWE/ready")
 	put(t, filepath.Join(ready, "meta.yml"), "schema: 1\nresume_only: true\n"+draftMeta)
 	put(t, filepath.Join(ready, "resume.md"), "# Fictional resume")
@@ -49,7 +56,15 @@ status_log:
 	}
 	page := desktop.get("/today")
 	says(t, page, "Fictional Follow-up", "Follow-up · 1 Nov", "Fictional New Lead", "Closes 7 Nov")
-	says(t, getDashboard(), "Lead · 2", "Ready · 1", "Applied · 1",
+	says(t, page, "<h1>Today</h1>", "Sunday, 1 November 2026")
+	for _, group := range []struct{ label, slug string }{
+		{"Follow-ups due", "follow-up"}, {"Due today", "due-today"},
+		{"Tomorrow", "due-tomorrow"}, {"Later this week", "new-lead"},
+	} {
+		markup := between(t, page, "<h2>"+group.label+" · ", "</section>")
+		says(t, markup, `id="row-SWE/`+group.slug+`"`)
+	}
+	says(t, getDashboard(), "Lead · 4", "Ready · 1", "Applied · 1",
 		"app=SWE%2Fready#application-files", "datetime=\"2026-11-01\"",
 		"Upcoming events", "Boundary interview", "2026-11-07T15:00",
 		"Ready packets", "New Leads", "Pipeline counts", "Recent activity", "app=SWE%2Ffern&amp;tab=interviews")

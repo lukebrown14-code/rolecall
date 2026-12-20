@@ -15,7 +15,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The list screens: Today, Leads, Drafts, Pipeline and Search all. All that one shows is
+// The list screens: Today, Leads, Drafts, Submitted, Pipeline and Search all. All that one shows is
 // in its address: view, track, sort, q and app, with packet=1 for a Ready packet on Today,
 // list=1 for automatic selection (a narrow window then shows the list) and from on
 // Search all. The domain rules in internal/app determine membership and order.
@@ -24,6 +24,7 @@ import (
 const (
 	paramView   = "view"
 	paramTrack  = "track"
+	paramSource = "source"
 	paramSort   = "sort"
 	paramText   = "q"
 	paramApp    = "app"
@@ -81,6 +82,15 @@ var (
 		{label: draftsScreen.Name, view: core.ViewDrafts},
 		{value: "deadlines", label: "Deadlines", view: core.ViewDeadlines},
 	}}
+	submittedList = &listSpec{screen: submittedScreen, key: "submitted", views: []viewChoice{
+		{label: "All statuses"},
+		{value: "applied", label: store.StatusApplied},
+		{value: "interviewing", label: store.StatusInterviewing},
+		{value: "offer", label: store.StatusOffer},
+		{value: "accepted", label: store.StatusAccepted},
+		{value: "rejected", label: store.StatusRejected},
+		{value: "withdrawn", label: store.StatusWithdrawn},
+	}}
 	pipelineList = &listSpec{screen: pipelineScreen, key: "pipeline", list: core.Pipeline, views: []viewChoice{
 		{label: "Active", view: core.ViewCombined},
 		{value: "inactive", label: "Include inactive", view: core.ViewIncludingInactive},
@@ -97,13 +107,13 @@ var (
 	}}
 	searchList = &listSpec{screen: searchScreen, key: "search", views: searchViews()}
 
-	listSpecs = []*listSpec{todayList, leadsList, draftsList, pipelineList, searchList}
+	listSpecs = []*listSpec{todayList, leadsList, draftsList, submittedList, pipelineList, searchList}
 )
 
 // supportsBulk reports that a screen takes the bulk selection: the work lists whose rows
 // are one kind of work, not Today (several kinds) or Search all.
 func (s *listSpec) supportsBulk() bool {
-	return s == leadsList || s == draftsList || s == pipelineList
+	return s == leadsList || s == draftsList || s == submittedList || s == pipelineList
 }
 
 // searchViews is every Status, then each of internal/app's groups.
@@ -126,7 +136,13 @@ func (s *listSpec) sorts(v viewChoice) []sortChoice {
 	if s == todayList {
 		return append([]sortChoice{{"", "Soonest", core.SortDeadline}}, rest...)
 	}
+	if s == submittedList {
+		return []sortChoice{{"", nextStepName, core.SortSoonest}, {"saved", "Saved order", core.SortDeadline}, {"company", "Company", core.SortCompany}}
+	}
 	out := append([]sortChoice{{"", "Saved order", core.SortDeadline}, {"soonest", "Soonest", core.SortSoonest}}, rest...)
+	if s == pipelineList {
+		out[1].label = nextStepName
+	}
 	if s == leadsList && v.view == core.ViewLeads {
 		out = append(out, sortChoice{"newest", "Newest added", core.SortNewest})
 	}
@@ -146,6 +162,8 @@ func (s *listSpec) view(value string) viewChoice {
 // listState is what a list screen's address holds.
 type listState struct {
 	layout                  string // Pipeline presentation
+	columns                 []pipelineField
+	compare                 bool // Pipeline comparison is open with a selected record
 	fields                  core.PipelineFields
 	view, track, sort, text string
 	app                     string // an Application id
@@ -168,7 +186,9 @@ func (s *listSpec) readState(q url.Values) listState {
 	}
 	if s == pipelineList {
 		st.layout = pipelineLayout(q.Get(paramLayout))
-		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get("source")}
+		st.columns = pipelineFields(q[paramColumn])
+		st.compare = q.Get(paramCompare) == "1"
+		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
 	}
 	st.packet = s == todayList && v.value == "" && q.Get(paramPacket) == "1"
 	st.tab = readTab(q.Get(paramTab))
@@ -196,8 +216,14 @@ func (st listState) query() string {
 	set("salary", st.fields.Salary)
 	set("arrangement", st.fields.Arrangement)
 	set("deadline", st.fields.Deadline)
-	set("source", st.fields.Source)
+	set(paramSource, st.fields.Source)
 	set(paramLayout, st.layout)
+	for _, field := range st.columns {
+		q.Add(paramColumn, field.Key)
+	}
+	if st.compare {
+		set(paramCompare, "1")
+	}
 	set(paramView, st.view)
 	set(paramTrack, st.track)
 	set(paramSort, st.sort)
@@ -246,7 +272,7 @@ func (a *app) home(r store.Application) link {
 
 // screenKeyed is the screen Search all can go back to by that name, or nil.
 func screenKeyed(key string) *screen {
-	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen} {
+	for _, s := range []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen, statsScreen, profileScreen, settingsScreen} {
 		if strings.TrimPrefix(s.Path, "/") == key {
 			return &s
 		}
@@ -333,8 +359,9 @@ type entry struct {
 
 // listing is what a list screen finds for a state.
 type listing struct {
-	rows, expired, ready []entry
-	counts               []int // per view of the screen; Search all has none
+	rows, expired, ready, closed []entry
+	counts                       []int // per view of the screen; Search all has none
+	sent, sentClosed             int   // Submitted totals across statuses
 }
 
 // find lists the state's rows and counts every view under the same filters. A count leaves
@@ -378,7 +405,34 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 		}
 		out.rows = entries(today.Due, v.kind)
 		if v.value == "" {
+			slices.SortStableFunc(out.rows, func(a, b entry) int {
+				return todayGroupOf(*a.today, q.Env.Now) - todayGroupOf(*b.today, q.Env.Now)
+			})
 			out.expired = entries(today.Expired, 0)
+		}
+	case submittedList:
+		q.Screen, q.View, q.People = core.Pipeline, core.ViewAll, true
+		counts := make(map[string]int, len(s.views))
+		for _, a := range x.Rows(q) {
+			if a.Malformed != nil || !sentStatus(a.Status) {
+				continue
+			}
+			closed := core.CarriesCloseReason(a.Status)
+			counts[a.Status]++
+			out.sent++
+			if closed {
+				out.sentClosed++
+			}
+			switch {
+			case v.value == "" && closed:
+				out.closed = append(out.closed, entry{app: a})
+			case v.value == "" || v.label == a.Status:
+				out.rows = append(out.rows, entry{app: a})
+			}
+		}
+		out.counts = append(out.counts, out.sent)
+		for _, c := range s.views[1:] {
+			out.counts = append(out.counts, counts[c.label])
 		}
 	case searchList:
 		for _, a := range x.SearchAll(q, v.group) {
@@ -402,12 +456,14 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 type headView struct {
 	Filters           []selectBox
 	Layout            *selectBox
+	ColumnOptions     []pipelineField
 	Path, Title, Sub  string
-	Heading           string // the screen's name, where no visible title says it
+	SubmittedSummary  string
 	Back              *link
 	Search            searchField
 	View, Track, Sort selectBox
 	Chosen, From, Tab string
+	Auto              bool
 	Focus             bool // put the cursor in the search when the page opens
 }
 
@@ -427,9 +483,13 @@ type listPageData struct {
 	Name        string // the chosen Application's, for a narrow window
 	Head        headView
 	Rows        []queueRow
+	TodayGroups []todayQueueGroup
 	Board       []pipelineColumn
+	Table       *pipelineTable
 	Expired     []queueRow
 	ExpiredOpen bool
+	Closed      []queueRow
+	ClosedOpen  bool
 	Empty       *emptyState
 	Foot        footView
 	Pane        recordView
@@ -488,7 +548,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		return nil
 	}
 	var chosen *store.Application
-	inExpired := false
+	inExpired, inClosed := false, false
 	if state.packet {
 		chosen = at(found.ready, wanted)
 		state.packet = chosen != nil
@@ -497,6 +557,10 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		if chosen = at(found.rows, wanted); chosen == nil {
 			chosen = at(found.expired, wanted)
 			inExpired = chosen != nil
+		}
+		if chosen == nil {
+			chosen = at(found.closed, wanted)
+			inClosed = chosen != nil
 		}
 	}
 	var notice *paneNotice
@@ -522,7 +586,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	canonical := a.address(spec.screen, state)
 
 	data := listPageData{
-		splitFrame: splitFrame{Record: state.app, ListFirst: state.app == "" || state.auto},
+		splitFrame: splitFrame{Record: state.app, ListFirst: state.app == "" || state.auto || state.compare},
 		Name:       spec.screen.Name,
 		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
 	}
@@ -535,6 +599,11 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if spec == pipelineList {
 		data.Head.Filters = pipelineFilters(all, state.fields)
 	}
+	if spec == submittedList {
+		data.Head.SubmittedSummary = strconv.Itoa(found.sent) + " sent · " +
+			strconv.Itoa(found.sent-found.sentClosed) + " active · " +
+			strconv.Itoa(found.sentClosed) + " closed"
+	}
 	rows := func(entries []entry) []queueRow {
 		var out []queueRow
 		for _, e := range entries {
@@ -542,25 +611,34 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			row := a.row(e, spec, v, env, ws)
 			picked := state
 			picked.app, picked.auto, picked.packet = id, false, false
-			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked), !state.packet && id == state.app, spec.supportsBulk()
+			picked.compare = false
+			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked),
+				!state.packet && id == state.app && (spec != pipelineList || !state.auto), spec.supportsBulk()
 			out = append(out, row)
 		}
 		return out
 	}
 	data.Rows, data.Expired = rows(found.rows), rows(found.expired)
+	if spec == todayList && v.value == "" {
+		data.TodayGroups = todayQueueGroups(found.rows, data.Rows, env.Now)
+	}
+	data.Closed, data.ClosedOpen = rows(found.closed), inClosed
 	if state.layout == layoutBoard {
 		data.Board = a.pipelineBoard(data.Rows)
 	}
+	if spec == pipelineList {
+		data.Table = &pipelineTable{Rows: data.Rows, Fields: state.columns}
+	}
 	data.ExpiredOpen = inExpired || state.text != ""
 	data.Foot = a.foot(spec, state, v, found)
-	if len(found.rows) == 0 {
+	if len(found.rows)+len(found.closed) == 0 {
 		data.Empty = a.emptyList(spec, state, v, x, all, q, found)
 	}
 	if chosen != nil {
 		data.Name = name(state.app, *chosen)
 		data.Pane = a.record(*chosen, env)
 		if spec == pipelineList {
-			data.Pane.Status = core.Stage(*chosen)
+			data.Pane.HideFocus = true
 		}
 		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state, data.Pane.Timing)
 	} else {
@@ -571,6 +649,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		if data.Dashboard != nil && data.Dashboard.HasActions() {
 			empty = &emptyState{Heading: "Choose an application", Text: "Open an item in Today to see its details."}
 		}
+		if len(found.closed) > 0 {
+			empty = &emptyState{Heading: "Choose an application", Text: "Open Closed to review submitted applications."}
+		}
 		data.Pane = recordView{Empty: empty}
 	}
 	data.Pane.URL, data.Pane.Notice = canonical, notice
@@ -578,6 +659,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if spec != todayList && spec != searchList {
 		// Navigation restores the browser’s layout preference, even if an old tab refreshed last.
 		state.layout = ""
+		if spec == pipelineList {
+			state.compare = true
+		}
 		a.lists.set(spec.screen.Path, state.query())
 	}
 	return data
@@ -616,14 +700,15 @@ func name(id string, a store.Application) string {
 
 func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, sorts []sortChoice, tracks []string, counts []int) headView {
 	h := headView{
-		Path:    a.path(spec.screen.Path),
-		Heading: spec.screen.Name,
-		Chosen:  state.app,
-		From:    state.from,
-		Tab:     state.tab,
-		Search:  searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
-		View:    selectBox{ID: paramView, Name: paramView, Label: "View", Bare: true, Selected: v.value},
-		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Bare: true, Selected: state.track,
+		Path:   a.path(spec.screen.Path),
+		Title:  spec.screen.Name,
+		Chosen: state.app,
+		Auto:   state.auto && state.app != "",
+		From:   state.from,
+		Tab:    state.tab,
+		Search: searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
+		View:   selectBox{ID: paramView, Name: paramView, Label: "View", Bare: true, Selected: v.value},
+		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Bare: true, Selected: state.track,
 			Options: []choice{{Label: "All Tracks"}}},
 		Sort: selectBox{ID: "sort", Name: paramSort, Label: "Sort", Bare: true, Selected: state.sort},
 	}
@@ -644,13 +729,17 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		h.Sort.Options = append(h.Sort.Options, choice{Value: c.value, Label: c.label})
 	}
 	switch spec {
+	case submittedList:
+		h.View.Label = "Submitted status"
+		h.Search = searchField{Label: "Filter", Name: "Filter Submitted by company, title or person", Value: state.text, Placeholder: "Company, title or person"}
 	case pipelineList:
+		h.ColumnOptions = pipelineOptional
 		h.Layout = &selectBox{ID: paramLayout, Name: paramLayout, Label: "Layout", Bare: true, Selected: orTable(state.layout),
 			Options: []choice{{Value: layoutTable, Label: "Table"}, {Value: layoutBoard, Label: "Board"}}}
 	case todayList:
-		h.Title, h.Sub = env.Now.Format("Monday, 2 Jan"), "Follow-ups due and the next seven days"
+		h.Sub = env.Now.Format("Monday, 2 January 2006")
+		h.View.Label = "Tasks"
 	case searchList:
-		h.Heading, h.Title = "", searchScreen.Name
 		h.Search = searchField{Label: "Search", Name: "Search all applications by company, title or person", Value: state.text, Placeholder: "Company, title or person"}
 		back := screenKeyed(state.from)
 		if back == nil {
@@ -675,11 +764,11 @@ func (state listState) filtered() bool {
 }
 
 func (state listState) cleared() listState {
-	return listState{layout: state.layout, from: state.from}
+	return listState{layout: state.layout, columns: state.columns, compare: state.compare, from: state.from}
 }
 
 func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {
-	f := footView{Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired) > 0}
+	f := footView{Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired)+len(found.closed) > 0}
 	if state.filtered() {
 		f.Clear = a.address(spec.screen, state.cleared())
 	}
@@ -698,6 +787,13 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 		f.Count = strconv.Itoa(listed) + " active"
 		if v.value == "" {
 			f.Count += " · " + strconv.Itoa(len(found.expired)) + " expired"
+		}
+		return f
+	}
+	if spec == submittedList {
+		f.Count = plural(listed+len(found.closed), "application", "applications")
+		if v.value != "" {
+			f.Count = strconv.Itoa(listed) + " of " + plural(found.sent, "application", "applications")
 		}
 		return f
 	}

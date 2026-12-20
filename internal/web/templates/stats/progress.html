@@ -1,18 +1,26 @@
 {{define "stats-funnel"}}
 <section class="stats-block">
-<div class="stats-head"><h2>Ever reached</h2></div>
-<p class="stats-caption">Ever reached each Status. “Now” is how many are at it today, so a rung is never below it.{{if .FunnelSkips}} Any Status can be a start, so a bar can outgrow the one above.{{end}}</p>
-<div class="funnel">
+<div class="stats-head"><h2>Progress by Status</h2></div>
+<table class="funnel">
+<caption class="visually-hidden">Applications by Status</caption>
+<thead><tr><th scope="col">Status</th><th scope="col">Ever reached</th><th scope="col">Current</th></tr></thead>
+<tbody>
 {{- range .Funnel}}
-<div class="rung">
-<b>{{.Status}}</b>
-<span class="strip" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
+<tr class="rung">
+<th scope="row">{{.Status}}</th>
+<td>
+<div class="rung-ever">
+<span class="strip" data-status="{{.Status}}" aria-hidden="true">{{range .Segments}}<i{{if not .}} class="off"{{end}}></i>{{end}}</span>
 <strong class="rung-count">{{.Ever}}</strong>
-<span class="rung-now">{{.Now}} now</span>
+</div>
 {{- with .Note}}<small class="rung-note">{{.}}</small>{{end}}
-</div>
+</td>
+<td class="rung-now">{{.Now}}</td>
+</tr>
 {{- end}}
-</div>
+</tbody>
+</table>
+<p class="stats-caption">Current counts each Application at its present Status.{{if .FunnelSkips}} An Application can start at any Status, so a bar can outgrow the one above.{{end}}</p>
 </section>
 {{end}}
 
