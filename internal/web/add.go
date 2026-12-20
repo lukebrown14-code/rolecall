@@ -56,7 +56,7 @@ const (
 var addKeys = []core.FieldKey{core.KeyURL, core.KeyTitle, core.KeyCompany, core.KeyTrack, core.KeyCloses, core.KeyFit,
 	core.KeyLocation, core.KeyWorkArrangement, core.KeyCoverLetterRequirement}
 
-// addView is what templates/add.html draws: the form, and what the last fetch or save said.
+// addView is what templates/lists/add.html draws: the form, and what the last fetch or save said.
 type addView struct {
 	Action, Fetch string
 	Nonce, From   string
@@ -126,9 +126,8 @@ type addAnswer struct {
 }
 
 // addRoutes registers the Add dialog: its form (GET), its fetch (POST) and its create
-// (POST). Templates are embedded, so a failure to parse is a bug.
-func (a *app) addRoutes(r router) {
-	t := a.listTemplates()
+// (POST). A successful add can redraw the list using the same templates.
+func (a *app) addRoutes(r router, t *template.Template) {
 	submits := &addSubmits{}
 	r.get(addPath, func(w http.ResponseWriter, req *http.Request) {
 		draw(w, t, "add-lead", a.buildAddView(addInput{}, rand.Text(), a.addOrigin(req.Header.Get("HX-Current-URL"))))

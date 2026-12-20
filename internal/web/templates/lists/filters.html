@@ -2,7 +2,7 @@
 {{- with .Data.Head}}
 <div class="queue-title-block">
 {{- with .Back}}<a class="link queue-back" href="{{.Href}}">{{.Label}}</a>{{end}}
-{{- if not (or .Layout .SubmittedSummary)}}{{block "queue-add" .}}{{end}}{{end}}
+{{- if not (or .Layout .SubmittedSummary)}}{{template "queue-add" .}}{{end}}
 <h1>{{.Title}}</h1>
 {{- with .Sub}}<small>{{.}}</small>{{end}}
 {{- template "submitted-summary" .}}

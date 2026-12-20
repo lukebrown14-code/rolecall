@@ -1,7 +1,7 @@
 /* What the Application detail needs a script for: dropping a file on a slot, refusing one
    that is too large before it is sent, focusing Attach, and copying the ad's link.
 
-   Markup it answers to (templates/detail.html):
+   Markup it answers to (templates/record/detail.html):
      [data-slot]           a Document's place: a file dropped here is picked in its input
      form[data-max-bytes]  an upload, with the largest file it takes
      [data-attach-target]  moves from the task strip to the named file input

@@ -19,7 +19,7 @@ import (
 )
 
 // The actions that leave the browser: opening a file in the Owner's Editor, and the ad
-// link. The link itself is drawn by templates/detail.html, and copying it is our own static
+// link. The link itself is drawn by templates/record/detail.html, and copying it is our own static
 // script (static/screens/detail.js). Nothing here writes a file: the Editor writes what the
 // Owner types, and the Desktop app never builds a document. Every address that opens a file
 // is a token-checked POST, and a file is named by kind, never by a path from the browser.

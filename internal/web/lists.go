@@ -160,17 +160,15 @@ func (s *listSpec) view(value string) viewChoice {
 // both use the one set.
 func (a *app) listTemplates() *template.Template {
 	// Parse the frames before the components that fill their blocks.
-	return a.parse("templates/split.html", "templates/list.html", "templates/lists/*.html",
-		"templates/today-dashboard.html", "templates/record.html", "templates/detail.html",
-		"templates/record/*.html", "templates/empty.html", "templates/add.html",
-		"templates/move-dialog.html", "templates/edit.html", "templates/external.html",
-		"templates/bulk.html", "templates/application-events.html")
+	return a.parse("templates/split.html", "templates/list.html", "templates/record.html",
+		"templates/empty.html", "templates/lists/*.html", "templates/record/*.html")
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
 	t := a.listTemplates()
+	a.addRoutes(r, t)
 	a.detailRoutes(r, t)
 	r.post(applicationEventsPath, a.saveApplicationEvent(t))
 	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))

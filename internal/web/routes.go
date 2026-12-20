@@ -141,11 +141,10 @@ func (a *app) routes() http.Handler {
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
 	a.listRoutes(r) // Today, Leads, Drafts, Submitted, Pipeline and Search all
-	a.addRoutes(r)  // the Add dialog, opened from the queue and from Stats
 	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 
-	// Profile (W12): the desk frame, its directory, the section reader and the one write.
+	// Profile shares the desk frame with Settings.
 	// It draws "state" for a missing Profile, so it parses empty.html too.
 	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile-sections/*.html", "templates/empty.html")
 	a.profileRoutes(r, profileT)

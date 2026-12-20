@@ -11,10 +11,10 @@ is a picture to match, not code to copy.
 | Path | What it holds |
 |---|---|
 | `templates/layout.html` | Page shell and content slot |
-| `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Pipeline) |
+| `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Submitted, Pipeline and Search all) |
 | `templates/desk.html` | Frame: full width with a directory (Profile, Settings) |
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
-| `templates/lists/` | Filters, Pipeline table and board |
+| `templates/lists/` | Add and bulk dialogs, Today dashboard, filters, Pipeline table and board |
 | `templates/record/` | Reading tabs, files, people, interviews, edit and move controls |
 | `templates/profile-sections/` | Directory, selected section, CV, editor, history and setup |
 | `templates/settings/` | Rows, editing, backup, restore and export |
@@ -29,35 +29,26 @@ the components that fill its blocks. Keep template names unique within each set
 except for deliberate block overrides. Keep HTMX targets and swap boundaries
 stable when moving markup.
 
-## Add a screen
+## Where to make a change
 
-One screen, one set of files, so parallel work does not collide:
-`leads.go`, `templates/leads.html`, `static/screens/leads.css`, `tests/leads_test.go`.
+| Feature | Go files | Templates |
+|---|---|---|
+| List routes and page assembly | `lists.go` | `list.html` and `lists/` |
+| List filters and selection | `list_state.go`, `list_rows.go`, `list_selection.go` | `lists/filters.html` |
+| Application details and actions | `record.go`, `detail.go`, `edit.go`, `move.go` | `record.html` and `record/` |
+| Profile | `profile.go`, `profile_edit.go`, `profile_file.go`, `profile_cv.go`, `profile_history.go` | `profile.html` and `profile-sections/` |
+| Downloads | `downloads.go`, `downloads_copy.go`, `downloads_batch.go` | `downloads.html` |
 
-1. In `routes.go`, replace your screen's `placeholder` line and add its other routes below.
+Add a partial to its feature folder. The screen loads every HTML file there.
+The list and Add routes share one parsed template set because adding a lead
+can redraw the queue. Keep the page and frame at the top level.
 
-   ```go
-   t := a.parse("templates/split.html", "templates/leads.html") // once, at registration
-   r.get(leadsScreen.Path, func(w http.ResponseWriter, q *http.Request) {
-       a.render(w, t, leadsScreen, a.leadsPage(q.URL.Query()))
-   })
-   r.post("/leads/add", a.addLead)
-   ```
+Register a new screen in `routes.go` and exercise its routes in `tests/`.
+Use the shared styles in `static/app.css` first. Screen-specific CSS goes
+in `static/screens/` and uses the shared colour tokens.
 
-2. Define the templates your frame asks for.
-3. Only if the screen needs styles of its own, add its CSS file and link it:
-
-   ```
-   {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/leads.css"}}">{{end}}
-   ```
-
-   Colours come from `var(--…)` tokens only; a test fails otherwise. A style a second
-   screen needs moves to `app.css`.
-
-4. Remove your screen from `TestShellPagesAreHonestPlaceholders` (`tests/shell_test.go`).
-
-`render` draws a whole page. `draw(w, t, "name", data)` draws one template of `t`, for a
-dialog's form or `feedback`.
+`render` draws a whole page. Use `draw(w, t, "name", data)` for one named
+template, such as a dialog form or feedback.
 
 ## Frames
 

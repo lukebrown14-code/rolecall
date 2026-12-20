@@ -17,7 +17,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Application detail inside the record pane (templates/detail.html): the header's
+// The Application detail inside the record pane (templates/record/detail.html): the header's
 // facts, the reading tabs, the side rail's sent copies, files and people, and the dialogs
 // they open. The open tab is in the address, beside the chosen Application.
 
@@ -78,7 +78,7 @@ type document struct {
 	Empty string
 }
 
-// detailView is what templates/detail.html draws beside recordView.
+// detailView is what templates/record/detail.html draws beside recordView.
 type detailView struct {
 	Facts  string // the header's line of terms and pay
 	Ad     string // opens the ad's facts
