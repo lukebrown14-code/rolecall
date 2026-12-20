@@ -128,6 +128,7 @@ func pane(t *testing.T, page string) string {
 }
 
 func TestReadingTabsFollowTheFilesAndTheAddress(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/fern", draftMeta, map[string]string{"gaps.md": "No Rust yet.\n", "resume.md": "# Sam\n", "cover-letter.md": "  \n"}},
 		record{"SWE/orbit", strings.Replace(draftMeta, "Fern Systems", "Orbit Labs", 1), map[string]string{"gaps.md": "\n"}},
@@ -203,6 +204,7 @@ post
 `
 
 func TestWorkspaceMarkdownCannotActOrFetch(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"jd.md": hostileMarkdown}})
 	s := startLists(t, root)
 	for _, target := range []string{"/drafts?tab=jd", "/drafts"} {
@@ -233,6 +235,7 @@ func TestWorkspaceMarkdownCannotActOrFetch(t *testing.T) {
 }
 
 func TestLinkedDocumentsAreNotRead(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	secret := filepath.Join(t.TempDir(), "secret.md")
 	writeFile(t, secret, "TOP SECRET\n")
@@ -257,6 +260,7 @@ func TestLinkedDocumentsAreNotRead(t *testing.T) {
 }
 
 func TestHeaderTimelineAndRail(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", `title: Platform Engineer
 company: Fern Systems
 track: SWE
@@ -316,6 +320,7 @@ status_log:
 }
 
 func TestAddNoteKeepsWhatWasThere(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"notes.md": "Old thought.\n"}})
 	notes := filepath.Join(root, "jobs", "SWE", "fern", "notes.md")
 	read := func() string {
@@ -374,6 +379,7 @@ func TestDetailDrawsOnEveryListScreen(t *testing.T) {
 // The Applied date is a fact only while the Application is Applied or later: one moved
 // back to Draft was not sent (D2).
 func TestAppliedDateShowsOnlyOnceSent(t *testing.T) {
+	t.Parallel()
 	const back = `title: Platform Engineer
 company: Fern Systems
 track: SWE
@@ -395,6 +401,7 @@ status_log:
 // A next step whose day has passed stays, struck through as "was …"; a closed record keeps
 // its step with "· closed" (D16).
 func TestPastAndClosedNextStepsStayInView(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/past", `title: Platform Engineer
 company: Fern Systems
@@ -429,6 +436,7 @@ close_reason: salary
 // A timeline that spans years gives every stop its year, so two stops on one day of
 // different years never read alike (D3).
 func TestActivitySpansYears(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/old", `title: Platform Engineer
 company: Fern Systems
@@ -455,6 +463,7 @@ status_log:
 // An unreadable record names the rule the failing line broke, and never the file's text
 // (D19).
 func TestUnreadableRecordNamesTheRule(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/broken", "title: Broken\ncompany: Example\n  unexpected: nesting\n", nil})
 	s := startLists(t, root)
 	page := s.get("/leads?app=SWE%2Fbroken", "")
@@ -471,6 +480,7 @@ func TestUnreadableRecordNamesTheRule(t *testing.T) {
 // A reading tab whose file is gone or empty says so by name rather than falling back to
 // another tab without a word (D21).
 func TestReadingTabSaysWhenItsFileIsGone(t *testing.T) {
+	t.Parallel()
 	s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
 	for _, c := range []struct{ tab, gone string }{
 		{"jd", "jd.md is gone"},
@@ -485,6 +495,7 @@ func TestReadingTabSaysWhenItsFileIsGone(t *testing.T) {
 
 // The Job ad shows its stored values in words, not their meta.yml spelling (D15).
 func TestJobAdValuesAreWords(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/ad", `title: Platform Engineer
 company: Fern Systems
 track: SWE
@@ -513,6 +524,7 @@ status_log:
 // The record's actions keep Focus on their own row, and the Job ad labels are bold: both
 // are laid out in CSS, so this guards the rules that carry them (fix-up 15).
 func TestRecordActionsAndAdLabelsAreStyled(t *testing.T) {
+	t.Parallel()
 	lede := between(t, read(t, "../static/app.css"), "\n.lede {", "}")
 	if !strings.Contains(lede, "grid-template-columns: minmax(0, 1fr) auto") {
 		t.Errorf("the lede does not give the actions their own width: %s", lede)

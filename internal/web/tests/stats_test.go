@@ -472,6 +472,7 @@ func TestStatsLayoutOrder(t *testing.T) {
 
 // A Workspace with no Applications says so and offers Add.
 func TestStatsEmptyWorkspace(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o755); err != nil {
 		t.Fatal(err)
@@ -492,6 +493,7 @@ func TestStatsEmptyWorkspace(t *testing.T) {
 // Text from the Workspace is text on the page, whatever it holds: company names and titles
 // are untrusted, and html/template escapes them.
 func TestStatsEscapesWorkspaceText(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
@@ -520,6 +522,7 @@ func TestStatsEscapesWorkspaceText(t *testing.T) {
 // An empty denominator shows a dash, not a zero: a Workspace with nothing applied has no
 // Response rate to give.
 func TestStatsEmptyDenominatorIsADash(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "jobs", "SWE", "lead"), 0o755); err != nil {
 		t.Fatal(err)

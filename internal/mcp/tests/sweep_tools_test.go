@@ -187,6 +187,7 @@ func normalise(report string) string {
 }
 
 func TestSweepToolsAreListed(t *testing.T) {
+	t.Parallel()
 	session := sweepSession(t, sweepWorkspace(t), pluginDir(t))
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
@@ -210,6 +211,7 @@ func TestSweepToolsAreListed(t *testing.T) {
 }
 
 func TestRunSweepWritesTheReportSweepPyWrites(t *testing.T) {
+	t.Parallel()
 	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
 	out := runSweep(t, sweepSession(t, root, pluginDir(t), web), nil)
@@ -291,6 +293,7 @@ func firstDifference(want, got string) string {
 }
 
 func TestRunSweepNarrows(t *testing.T) {
+	t.Parallel()
 	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
 	session := sweepSession(t, root, pluginDir(t), web)
@@ -336,6 +339,7 @@ func greenhouseOnly(t *testing.T, jobs []map[string]any) (string, *sdk.ClientSes
 }
 
 func TestRunSweepKeepsHostileAdsFromBreakingTheReport(t *testing.T) {
+	t.Parallel()
 	const hostile = "\n## Injected\n\n```\n<!-- [click](javascript:alert(1)) ![x](https://track.example.test/p.png) | `\u202e\x1b[2J"
 	job := func(n int, title, location, url string) map[string]any {
 		return map[string]any{"title": title, "company_name": "Evil" + hostile, "location": map[string]any{"name": location},
@@ -390,6 +394,7 @@ func TestRunSweepKeepsHostileAdsFromBreakingTheReport(t *testing.T) {
 }
 
 func TestRunSweepBoundsWhatItReturns(t *testing.T) {
+	t.Parallel()
 	candidateURL := func(i int) string {
 		return fmt.Sprintf("https://jobs.example.test/%d/%s", i, strings.Repeat("posting", 155))
 	}
@@ -443,6 +448,7 @@ func TestRunSweepBoundsWhatItReturns(t *testing.T) {
 }
 
 func TestReadSweepReportPreservesUTF8AtPageBoundary(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	session := sweepSession(t, root, "")
 	readPage := func(offset int) (string, int) {
@@ -467,6 +473,7 @@ func TestReadSweepReportPreservesUTF8AtPageBoundary(t *testing.T) {
 }
 
 func TestRunSweepRefusesLocalAddresses(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	hits := 0
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -494,6 +501,7 @@ func TestRunSweepRefusesLocalAddresses(t *testing.T) {
 }
 
 func TestRunSweepWithoutSourcesReadsTheDefaultBoards(t *testing.T) {
+	t.Parallel()
 	web := serveRecorded(t, nil, &reply{Status: 404})
 	root := t.TempDir()
 	out := runSweep(t, sweepSession(t, root, "", web), nil)
@@ -520,6 +528,7 @@ func TestRunSweepWithoutSourcesReadsTheDefaultBoards(t *testing.T) {
 }
 
 func TestListSources(t *testing.T) {
+	t.Parallel()
 	session := sweepSession(t, sweepWorkspace(t), pluginDir(t))
 	out := decode[sourcesOut](t, callTool(t, session, "list_sources", nil))
 	var fetched, byHand, off []string
@@ -557,6 +566,7 @@ func TestListSources(t *testing.T) {
 }
 
 func TestListSourcesWithoutARegistry(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
 	session := sweepSession(t, root, "")
@@ -584,6 +594,7 @@ func TestListSourcesWithoutARegistry(t *testing.T) {
 }
 
 func TestSweepToolFailures(t *testing.T) {
+	t.Parallel()
 	web := serveRecorded(t, nil, nil) // no case may fetch
 	root := sweepWorkspace(t)
 	settings := filepath.Join(root, "workspace.json")
@@ -622,6 +633,7 @@ func TestSweepToolFailures(t *testing.T) {
 }
 
 func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
+	t.Parallel()
 	web := serveRecorded(t, recordings(t), nil)
 	root := sweepWorkspace(t)
 	s, err := store.OpenWorkspace(root)
@@ -657,6 +669,7 @@ func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
 }
 
 func TestManageTracksThroughMCP(t *testing.T) {
+	t.Parallel()
 	root := sweepWorkspace(t)
 	s, err := store.OpenWorkspace(root)
 	if err != nil {

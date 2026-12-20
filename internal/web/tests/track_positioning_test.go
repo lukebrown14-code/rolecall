@@ -6,6 +6,7 @@ import (
 )
 
 func TestTrackPositioningFromDesktop(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	s := migratedSettings(t, root)

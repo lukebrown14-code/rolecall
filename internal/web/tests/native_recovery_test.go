@@ -146,6 +146,7 @@ func TestRecoveryDefaultConflictLeavesFolderUntouched(t *testing.T) {
 }
 
 func TestRecoveryMissingAndInvalidWorkspaceNamesPath(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	missingPath := filepath.Join(home, "missing-ws")
 	r := startRecovery(t, web.Recovery{
@@ -503,6 +504,7 @@ func TestRecoveryRetryBindsAfterFixingConfig(t *testing.T) {
 }
 
 func TestRecoveryHidesNativePickerButtonsWithoutHost(t *testing.T) {
+	t.Parallel()
 	r := startRecovery(t, web.Recovery{
 		Kind:   web.RecoveryMissingWorkspace,
 		Home:   t.TempDir(),
@@ -518,6 +520,7 @@ func TestRecoveryHidesNativePickerButtonsWithoutHost(t *testing.T) {
 }
 
 func TestRecoveryPassesSecurityChecks(t *testing.T) {
+	t.Parallel()
 	r := startRecovery(t, web.Recovery{
 		Kind:   web.RecoveryMissingWorkspace,
 		Home:   t.TempDir(),
@@ -621,6 +624,7 @@ func TestRecoveryPassesSecurityChecks(t *testing.T) {
 }
 
 func TestServerSwitchWorkspaceSwapsLiveBetweenWorkspaces(t *testing.T) {
+	t.Parallel()
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 	wsB := newNamedWorkspace(t, "ws-b", "Beta Labs")
 
@@ -650,6 +654,7 @@ func TestServerSwitchWorkspaceSwapsLiveBetweenWorkspaces(t *testing.T) {
 }
 
 func TestWorkspaceFolderValidationLeavesLegacyFilesUntilOpen(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	inspected, err := web.ValidateWorkspaceFolder(root)
 	if err != nil {

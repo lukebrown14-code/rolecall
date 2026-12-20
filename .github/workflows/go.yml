@@ -45,6 +45,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+      - name: Cache race-instrumented Go build objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/go-build
+          key: gocache-race-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: |
+            gocache-race-${{ runner.os }}-
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go test -race ./...
@@ -59,6 +66,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+      - name: Cache coverage-instrumented Go build objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/go-build
+          key: gocache-coverage-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: |
+            gocache-coverage-${{ runner.os }}-
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -88,6 +102,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+      - name: Cache cross-platform nogui Go build objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/go-build
+          key: gocache-nogui-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: |
+            gocache-nogui-${{ runner.os }}-
       - name: Build and verify nogui (MCP-only) binary
         run: |
           out=$(mktemp -d)
@@ -168,25 +189,33 @@ jobs:
           python3 scripts/test-report.py --fail-on-skip test.json || status=1
           exit "$status"
 
-  # The AppKit + WKWebView shell (ADR-0014). One runner per architecture, so the tests run
-  # natively on both; each runner also builds the other architecture.
+  # The AppKit + WKWebView shell (ADR-0014). Apple Silicon builds both architectures and runs
+  # the full Go suite; the slower Intel runner verifies native x86_64 CGo/AppKit and CLI packages.
   macos:
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
+        include:
+          - runner: macos-15
+            archs: "arm64 amd64"
+            packages: "./..."
+          - runner: macos-15-intel
+            archs: "amd64"
+            packages: "./internal/desktop/... ./cmd/rolecall/..."
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - run: scripts/check-go.sh
-      - name: Build the native window for Apple Silicon and Intel
+      - if: matrix.runner == 'macos-15'
+        run: scripts/check-go.sh
+      - name: Build the native window (${{ matrix.archs }})
         run: |
           out=$(mktemp -d)
           trap 'rm -rf "$out"' EXIT
-          for arch in arm64 amd64; do
+          for arch in ${{ matrix.archs }}; do
             CGO_ENABLED=1 GOARCH="$arch" go build -o "$out/rolecall-$arch" ./cmd/rolecall
             want=$arch
             [ "$arch" = amd64 ] && want=x86_64
@@ -203,7 +232,7 @@ jobs:
               fi
             done
           done
-      - run: go test ./...
+      - run: go test ${{ matrix.packages }}
       - name: Smoke test the native reminder command
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
         env:

@@ -87,6 +87,7 @@ func (h *fakeHost) Reload() error {
 }
 
 func TestFakeHostRecordsCallsAndScriptedPicks(t *testing.T) {
+	t.Parallel()
 	pickErr := errors.New("picker unavailable")
 	h := &fakeHost{
 		picks: []folderPick{

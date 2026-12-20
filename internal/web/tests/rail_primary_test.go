@@ -40,6 +40,7 @@ func railWorkspace(t *testing.T) (signed, string) {
 }
 
 func TestRailPrimaryForALeadReadsThenStartsTheDraft(t *testing.T) {
+	t.Parallel()
 	s, root := railWorkspace(t)
 
 	// Overview: read the opportunity first. It goes to the JD tab and writes nothing.
@@ -85,6 +86,7 @@ func seenValue(t *testing.T, dialog string) string {
 }
 
 func TestRailPrimaryForASentApplicationIsTheNextStep(t *testing.T) {
+	t.Parallel()
 	s, _ := railWorkspace(t)
 	for _, c := range []struct{ at, id, label string }{
 		{"/pipeline?app=SWE%2Fbooked", "record-next-step", "Edit next step"},
@@ -102,6 +104,7 @@ func TestRailPrimaryForASentApplicationIsTheNextStep(t *testing.T) {
 }
 
 func TestRailKeepsTheFollowUpAndIveAppliedWhereTheyWere(t *testing.T) {
+	t.Parallel()
 	s, _ := railWorkspace(t)
 
 	// Due: the follow-up is the one primary; there is no second filled button beside it.
@@ -124,6 +127,7 @@ func TestRailKeepsTheFollowUpAndIveAppliedWhereTheyWere(t *testing.T) {
 }
 
 func TestRailPrimaryForAClosedOrDismissedRecordChangesItsStatus(t *testing.T) {
+	t.Parallel()
 	s, _ := railWorkspace(t)
 	for _, c := range []struct{ at, id, label string }{
 		{"/pipeline?app=SWE%2Frejected&view=closed", "record-change-status", "Change status"},
@@ -144,6 +148,7 @@ func TestRailPrimaryForAClosedOrDismissedRecordChangesItsStatus(t *testing.T) {
 // What would need the AI client is not offered: an Interviewing record has no primary of its
 // own, and no record offers Build or Prepare for interview.
 func TestRailOmitsWhatNeedsAnAIClient(t *testing.T) {
+	t.Parallel()
 	s, _ := railWorkspace(t)
 	page := s.get("/pipeline?app=SWE%2Finterview", "")
 	if got := primariesIn(t, page); len(got) != 0 {

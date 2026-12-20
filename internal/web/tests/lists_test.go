@@ -288,6 +288,7 @@ func meta(company, status string, lines ...string) string {
 }
 
 func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead", `url: "javascript:alert(1)"`))
@@ -363,6 +364,7 @@ func TestListsKeepTheirFiltersBetweenScreens(t *testing.T) {
 }
 
 func TestLiveRefreshReadsAgainAndSaysWhyTheRecordChanged(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	acme := filepath.Join(root, "jobs", "SWE", "acme", "meta.yml")
 	write(t, acme, meta("Acme Example", "Lead"))
@@ -394,6 +396,7 @@ func TestLiveRefreshReadsAgainAndSaysWhyTheRecordChanged(t *testing.T) {
 
 // Stats links to /<screen>?app=<id>: each of those addresses shows that Application.
 func TestEveryStatsLinkSelectsItsApplication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	add := func(name, status string, lines ...string) {
 		write(t, filepath.Join(root, "jobs", "SWE", name, "meta.yml"), meta(name, status, lines...))

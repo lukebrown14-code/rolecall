@@ -69,6 +69,7 @@ func editAddress(t *testing.T, page, want string) string {
 const odd = `SWE/- Lead "Dev"`
 
 func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{odd, draftMeta, map[string]string{
 		"jd.md":                        "Platform engineer.\n",
 		"attached/resume/-odd name.md": "# x\n",
@@ -128,6 +129,7 @@ func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
 // A terminal Editor has no route on the desktop: Open in editor says to choose a windowed
 // one and names the file, and starts nothing even when a terminal launcher is installed.
 func TestOpenInEditorSaysWhenTheEditorIsATerminalOne(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s, e := externalStart(t, root, "nano", "nano", "xdg-terminal-exec")
 	answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"fit.md"}})
@@ -144,6 +146,7 @@ func TestOpenInEditorSaysWhenTheEditorIsATerminalOne(t *testing.T) {
 }
 
 func TestOpenInEditorOpensMetaAtTheErrorsLine(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/cedar", "company: Cedar Lake\n  bad: indent\n", nil})
 	s, e := externalStart(t, root, "code", "code")
 	page := s.get("/leads?app=SWE%2Fcedar", "")
@@ -168,6 +171,7 @@ func TestOpenInEditorOpensMetaAtTheErrorsLine(t *testing.T) {
 }
 
 func TestOpenInEditorRefusesWhatItCannotOpen(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"notes.md": "mine\n"}})
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	writeFile(t, outside, "OUTSIDE")
@@ -199,6 +203,7 @@ func TestOpenInEditorRefusesWhatItCannotOpen(t *testing.T) {
 }
 
 func TestOpenInEditorNeedsThePagesToken(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s, e := externalStart(t, root, "code", "code")
 	target := s.base + "/files/edit?" + url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"jd.md"}}.Encode()
@@ -216,6 +221,7 @@ func TestOpenInEditorNeedsThePagesToken(t *testing.T) {
 }
 
 func TestOpenInEditorSaysWhenTheEditorIsNotInstalled(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	s, e := externalStart(t, root, "no-such-editor") // installed is empty
 	answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"jd.md"}})
@@ -228,6 +234,7 @@ func TestOpenInEditorSaysWhenTheEditorIsNotInstalled(t *testing.T) {
 }
 
 func TestOpenInEditorLoadsNotesIntoTheEditor(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil}) // no notes.md yet
 	s, e := externalStart(t, root, "code", "code")
 	answer := editPost(t, s, url.Values{"app": {"SWE/fern"}, "kind": {"page"}, "name": {"notes.md"}})
@@ -255,6 +262,7 @@ func commandText(e *recordingEditor) []string {
 }
 
 func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t,
 		record{"SWE/fern", draftMeta, nil}, // url: https://example.test/fern
 		record{"SWE/script", strings.Replace(draftMeta, "https://example.test/fern", "javascript:alert(1)", 1), nil},

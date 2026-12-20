@@ -27,6 +27,7 @@ func addMetaOf(t *testing.T, root string) string {
 }
 
 func TestAddShowsLocationWorkArrangementAndCoverLetter(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
 	for _, want := range []string{
@@ -57,6 +58,7 @@ func TestAddShowsLocationWorkArrangementAndCoverLetter(t *testing.T) {
 }
 
 func TestAddWritesLocationWorkArrangementAndCoverLetter(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
@@ -78,6 +80,7 @@ func TestAddWritesLocationWorkArrangementAndCoverLetter(t *testing.T) {
 }
 
 func TestAddLeavesTheNewKeysOutWhenTheyAreEmpty(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
@@ -98,6 +101,7 @@ func TestAddLeavesTheNewKeysOutWhenTheyAreEmpty(t *testing.T) {
 }
 
 func TestAddRefusesAWorkArrangementItDoesNotOffer(t *testing.T) {
+	t.Parallel()
 	r, cookie, root := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
@@ -125,6 +129,7 @@ func TestAddRefusesAWorkArrangementItDoesNotOffer(t *testing.T) {
 }
 
 func TestAddKeepsTheNewFieldsAcrossAFetchAndMarksThemAsADraft(t *testing.T) {
+	t.Parallel()
 	fetch := addStubFetch(func(req *http.Request) (*http.Response, error) {
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
 	})
@@ -149,6 +154,7 @@ func TestAddKeepsTheNewFieldsAcrossAFetchAndMarksThemAsADraft(t *testing.T) {
 }
 
 func TestAddWithTheDefaultRequirementIsNotADraftAndStaysAccepted(t *testing.T) {
+	t.Parallel()
 	r, cookie, _ := addServer(t, addWS)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)

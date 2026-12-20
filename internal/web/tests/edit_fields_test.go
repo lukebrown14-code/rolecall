@@ -14,6 +14,7 @@ var editWhere = strings.Replace(editMeta, "closes: 2026-12-01\n",
 	"closes: 2026-12-01\nlocation: Melbourne   # from the ad\nwork_arrangement: hybrid\n", 1)
 
 func TestEditShowsLocationAndWorkArrangementInTheRoleGroup(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editWhere)
 	e := m.edit("acme")
 	if e.form.Get("location") != "Melbourne" || e.form.Get("work_arrangement") != "hybrid" {
@@ -43,6 +44,7 @@ func TestEditShowsLocationAndWorkArrangementInTheRoleGroup(t *testing.T) {
 
 // Every save changes only the lines of what was edited; Undo puts every byte back.
 func TestEditSavesLocationAndWorkArrangementAndUndoRestoresThem(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		from string
 		edit func(e *editing) *editing
@@ -69,6 +71,7 @@ func TestEditSavesLocationAndWorkArrangementAndUndoRestoresThem(t *testing.T) {
 }
 
 func TestEditWithLocationAndWorkArrangementUntouchedWritesNothing(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editWhere)
 	says(t, m.edit("acme").set("company", "Globex").save(), "Saved")
 	m.wantMeta(replaced(t, editWhere, "company: Acme", `company: "Globex"`))
@@ -80,6 +83,7 @@ func TestEditWithLocationAndWorkArrangementUntouchedWritesNothing(t *testing.T) 
 
 // A refused value keeps what was typed, marks its field, and writes nothing.
 func TestEditRefusesAWorkArrangementAndKeepsEverythingTyped(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editWhere)
 	e := m.edit("acme").set("company", "Globex", "location", "Brisbane", "work_arrangement", "office")
 	out := e.save()
@@ -100,6 +104,7 @@ func TestEditRefusesAWorkArrangementAndKeepsEverythingTyped(t *testing.T) {
 }
 
 func TestEditEscapesAHostileLocation(t *testing.T) {
+	t.Parallel()
 	m := editStart(t, editWhere)
 	out := m.edit("acme").set("location", `"><script>alert(1)</script>`, "work_arrangement", "office").save()
 	if strings.Contains(out, "<script>alert(1)") {

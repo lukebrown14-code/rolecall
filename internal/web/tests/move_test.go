@@ -219,6 +219,7 @@ func offeredTargets(page string) (out []string) {
 var readyFiles = []string{"out/Ada Resume Role.pdf", "out/Ada Role Cover Letter.pdf", "resume.md", "jd.md"}
 
 func TestRecordOffersItsActions(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
 		moveRecord{slug: "applied", company: "Globex", status: "Applied"},
@@ -246,6 +247,7 @@ func TestRecordOffersItsActions(t *testing.T) {
 }
 
 func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "draft", company: "Acme", status: "Draft", files: []string{"attached/resume/Ada.pdf"}},
 		moveRecord{slug: "ready", company: "Hooli", status: "Draft", files: readyFiles},
@@ -290,6 +292,7 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 }
 
 func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "draft", company: "Acme", status: "Draft", files: []string{"resume.md", "jd.md", "attached/resume/Ada.pdf"}})
 
 	page := m.move("draft", "Applied", "application_id", "REQ-42")
@@ -318,6 +321,7 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 }
 
 func TestMoveToAppliedKeepsAnEarlierSentCopy(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "ready", company: "Hooli", status: "Draft",
 		files: append([]string{"sent/old.txt"}, readyFiles...)})
 
@@ -333,6 +337,7 @@ func TestMoveToAppliedKeepsAnEarlierSentCopy(t *testing.T) {
 }
 
 func TestMoveRecordsAndUndoesACloseReason(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "applied", company: "Globex", status: "Applied"})
 
 	page := m.move("applied", "Rejected", "close_reason", "after-screen")
@@ -352,6 +357,7 @@ func TestMoveRecordsAndUndoesACloseReason(t *testing.T) {
 }
 
 func TestMoveRefusals(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "applied", company: "Globex", status: "Applied"},
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
@@ -388,6 +394,7 @@ func TestMoveRefusals(t *testing.T) {
 }
 
 func TestMoveNeedsThePageToken(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
 		moveRecord{slug: "applied", company: "Globex", status: "Applied"})
@@ -420,6 +427,7 @@ func (m *mover) elsewhere(slug, status string) {
 // The Move dialog carries the Status it showed, and a move of one changed since is refused
 // as a bulk move's is: nothing is written over the other program's move.
 func TestAStaleMoveIsRefused(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
 		moveRecord{slug: "same", company: "Globex", status: "Lead"},
@@ -460,6 +468,7 @@ func TestAStaleMoveIsRefused(t *testing.T) {
 // Dismiss carries the Status the record showed: a Lead made a Draft elsewhere could still be
 // dismissed, but not by a button drawn for the Lead.
 func TestAStaleDismissIsRefused(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead"})
 
 	actions := between(t, m.get("/leads?app=SWE%2Flead"), `<div class="lede-actions">`, `data-focus-record`)
@@ -487,6 +496,7 @@ func TestAStaleDismissIsRefused(t *testing.T) {
 // what is there now, keeping the other program's change, and a close reason the Owner left as
 // the dialog showed it is not written over the newer one.
 func TestAMoveKeepsWhatChangedInMetaYml(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "kept", company: "Acme", status: "Rejected", lines: []string{"close_reason: salary"}},
 		moveRecord{slug: "typed", company: "Globex", status: "Rejected", lines: []string{"close_reason: salary"}},
@@ -520,6 +530,7 @@ func TestAMoveKeepsWhatChangedInMetaYml(t *testing.T) {
 
 // A refused stale move takes no Undo slot: the change before it can still be undone.
 func TestUndoAfterAStaleRefusal(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "one", company: "Acme", status: "Lead"},
 		moveRecord{slug: "two", company: "Globex", status: "Lead"})
@@ -546,6 +557,7 @@ func where(page string) []string {
 // A move or Undo that takes the record out of the list on screen says where it went and
 // links to it there; one that leaves it in the list does not.
 func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"},
 		moveRecord{slug: "draft", company: "Globex", status: "Draft", files: readyFiles},
@@ -579,6 +591,7 @@ func TestAMoveSaysWhereTheRecordWent(t *testing.T) {
 }
 
 func TestADoubleSubmitWritesOnce(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "move", company: "Acme", status: "Draft", files: readyFiles},
 		moveRecord{slug: "dismiss", company: "Globex", status: "Lead"},
@@ -633,6 +646,7 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 }
 
 func TestFollowUpAndDismissAreUndone(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "applied", company: "Globex", status: "Applied", lines: []string{"followed_up: 2026-10-05"}},
 		moveRecord{slug: "lead", company: "Acme", status: "Lead"})
@@ -656,6 +670,7 @@ func TestFollowUpAndDismissAreUndone(t *testing.T) {
 }
 
 func TestUndoRefusesAStaleButton(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "one", company: "Acme", status: "Lead"},
 		moveRecord{slug: "two", company: "Globex", status: "Lead"})
@@ -672,6 +687,7 @@ func TestUndoRefusesAStaleButton(t *testing.T) {
 }
 
 func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "moved", company: "Acme", status: "Lead"},
 		moveRecord{slug: "noted", company: "Globex", status: "Lead"},
@@ -714,6 +730,7 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 }
 
 func TestMoveAsksAboutAnAppointment(t *testing.T) {
+	t.Parallel()
 	const booked = `next_step: {at: 2026-12-03T10:30, what: "Phone screen"}`
 	start := func() *mover {
 		return moveStart(t, moveRecord{slug: "role", company: "Relay", status: "Interviewing", lines: []string{booked}})
@@ -761,6 +778,7 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 }
 
 func TestDismissAsksWhenAnAppointmentIsBooked(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t, moveRecord{slug: "lead", company: "Acme", status: "Lead", lines: []string{"next_step: {at: 2026-12-03}"}})
 	w := m.request("/move/dismiss", "", m.token, m.shown("lead"))
 	if w.Header().Get("HX-Retarget") != "#dialog-body" || w.Header().Get("HX-Reswap") != "innerHTML" {
@@ -774,6 +792,7 @@ func TestDismissAsksWhenAnAppointmentIsBooked(t *testing.T) {
 var selected = regexp.MustCompile(`id="record-body"[^>]*?data-rolecall-app="([^"]*)"`)
 
 func TestAChangeChoosesTheNextRow(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "a", company: "Alpha Co", status: "Lead"},
 		moveRecord{slug: "b", company: "Beta Co", status: "Lead"},

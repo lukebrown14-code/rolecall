@@ -138,6 +138,7 @@ func TestToolsListHoldsTheTableWithItsAnnotations(t *testing.T) {
 }
 
 func TestAnUnknownEffectIsRefusedWhenTheTableIsBuilt(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		if recover() == nil {
 			t.Error("NewTool accepted the zero Effect")
@@ -147,6 +148,7 @@ func TestAnUnknownEffectIsRefusedWhenTheTableIsBuilt(t *testing.T) {
 }
 
 func TestASuccessfulCallReturnsItsOutput(t *testing.T) {
+	t.Parallel()
 	client := connect(t, []mcp.Tool{echoTool("echo", mcp.ReadOnly, nil)})
 	result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: "echo", Arguments: echoInput{Word: "hello"}})
 	if err != nil || result.IsError {
@@ -242,6 +244,7 @@ func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 }
 
 func TestArgumentsThatDoNotFitAreInvalid(t *testing.T) {
+	t.Parallel()
 	ran := false
 	tool := mcp.NewTool("echo", "test only", mcp.ReadOnly, func(_ context.Context, in echoInput) (echoOutput, error) {
 		ran = true
@@ -257,6 +260,7 @@ func TestArgumentsThatDoNotFitAreInvalid(t *testing.T) {
 }
 
 func TestAnUnknownToolIsAProtocolError(t *testing.T) {
+	t.Parallel()
 	_, err := connect(t, nil).CallTool(t.Context(), &sdk.CallToolParams{Name: "nothing"})
 	if err == nil || !strings.Contains(err.Error(), "unknown tool") {
 		t.Fatalf("err = %v", err)
@@ -365,6 +369,7 @@ func handshake(t *testing.T, cmd *exec.Cmd) {
 }
 
 func TestMCPCommandOverStdio(t *testing.T) {
+	t.Parallel()
 	bin := binary(t)
 	workspace := commandWorkspace(t)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

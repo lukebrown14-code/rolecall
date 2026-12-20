@@ -27,7 +27,7 @@ go tool cover -func=cover.out | tail -1
 
 CI (`.github/workflows/go.yml`) runs these on every push to `main` and pull request (cancelling
 superseded pull request runs), with golangci-lint v2.15.0 in a parallel `lint` job. In parallel, it runs `go test ./...` with hostile Editor, Plugin, locale and timezone settings (reporting coverage and skipped tests), builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), runs the real `typst`/`pandoc` PDF build tests, and runs a macOS matrix
-(`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests). Go tests pin their own environment through
+(`scripts/check-go.sh`, `go test ./...`, and the `nogui` build and tests on Apple Silicon, plus native x86_64 CGo/AppKit and CLI tests on Intel). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
 `testenv.Main` from its `TestMain`, and a test of one of those modes sets the variable itself.
 

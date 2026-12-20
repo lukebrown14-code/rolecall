@@ -43,6 +43,7 @@ func restartFile(t *testing.T, root, path string) string {
 // The imported record projects its Status history as the legacy file does: the first
 // Applied entry is the applied date and the last entry the last change.
 func TestImportedHistoryProjection(t *testing.T) {
+	t.Parallel()
 	history := "  - {status: Applied, at: 2026-09-25, approx: true}\n" +
 		"  - {status: Applied, at: 2026-09-26T10:00:00Z}\n" +
 		"  - {status: Lead, at: 2026-09-27T10:00:00Z}\n"
@@ -144,6 +145,7 @@ func importWorkspace(t *testing.T, root string) {
 }
 
 func TestApplicationsRestart(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	put(t, filepath.Join(root, restartMeta), "invalid legacy data\n")
@@ -153,6 +155,7 @@ func TestApplicationsRestart(t *testing.T) {
 // A Workspace from before the Cover letter requirement (version 1, no column) gains it on
 // the first open, with the stored resume_only choice carried over.
 func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	meta := filepath.Join(root, restartMeta)
 	original := restartFile(t, root, restartMeta)
@@ -215,6 +218,7 @@ func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *
 }
 
 func TestApplicationsArchive(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs/_archive/old")
 	contact := strings.TrimSpace(restartFile(t, "../../../fixtures/application-edits", "archived-contact.txt"))
@@ -236,6 +240,7 @@ func TestApplicationsArchive(t *testing.T) {
 }
 
 func TestApplicationsEdit(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs", restartID)
 	meta := restartFile(t, root, restartMeta) + restartFile(t, "../../../fixtures/application-edits", "contact-update.yml")
@@ -269,6 +274,7 @@ func TestApplicationsEdit(t *testing.T) {
 }
 
 func TestApplicationsSent(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(dir, "meta.yml"), restartFile(t, root, restartMeta)+"  - {status: Applied, at: 2026-10-01}\n")
@@ -295,6 +301,7 @@ func TestApplicationsSent(t *testing.T) {
 }
 
 func TestApplicationsIncomplete(t *testing.T) {
+	t.Parallel()
 	for name, extra := range map[string]string{
 		"invalid":          "  - {status: Invalid, at: 2026-10-01}\n",
 		"unknown":          "custom: kept\n",
@@ -333,6 +340,7 @@ func TestApplicationsIncomplete(t *testing.T) {
 }
 
 func TestApplicationsCapture(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	importWorkspace(t, root)
 	ws := migratedStore(t, root)
@@ -367,6 +375,7 @@ func TestApplicationsCapture(t *testing.T) {
 }
 
 func TestApplicationsDismissed(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	dir := filepath.Join(root, "jobs", restartID)
 	put(t, filepath.Join(dir, "meta.yml"), restartFile(t, root, restartMeta)+"  - {status: Dismissed, at: 2026-10-01}\nfilter_reason: expired\n")
@@ -389,6 +398,7 @@ func TestApplicationsDismissed(t *testing.T) {
 }
 
 func TestApplicationsRelocated(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Platform","SWE"]}`)
 	importWorkspace(t, root)
@@ -422,6 +432,7 @@ func TestApplicationsRelocated(t *testing.T) {
 }
 
 func TestApplicationsBadIdentity(t *testing.T) {
+	t.Parallel()
 	if filepath.Separator == '\\' {
 		t.Skip("backslash is a path separator")
 	}
@@ -433,6 +444,7 @@ func TestApplicationsBadIdentity(t *testing.T) {
 }
 
 func TestMigrationKeepsTrackOrderErrorPrivate(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	path := filepath.Join(root, "workspace.json")
 	put(t, path, `{"tracks":["SWE","PrivateTrack"]}`)

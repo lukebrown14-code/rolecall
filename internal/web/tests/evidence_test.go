@@ -31,6 +31,7 @@ func evidenceWorkspace(t *testing.T, answers string) (*settings, *store.Store) {
 }
 
 func TestEvidenceCapture(t *testing.T) {
+	t.Parallel()
 	d, s := evidenceWorkspace(t, "")
 	a, b := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
@@ -62,6 +63,7 @@ func TestEvidenceCapture(t *testing.T) {
 }
 
 func TestEvidenceOwnerHistory(t *testing.T) {
+	t.Parallel()
 	d, s := evidenceWorkspace(t, "")
 	const route = "/profile/history"
 	for kind, text := range map[string]string{"private": "Family budget 89%", "evidence": "Built 14 homes"} {
@@ -109,6 +111,7 @@ func TestEvidenceOwnerHistory(t *testing.T) {
 }
 
 func TestProfileDocumentHistory(t *testing.T) {
+	t.Parallel()
 	d, s := evidenceWorkspace(t, "")
 	doc, err := s.ReadMasterProfile()
 	if err != nil {
@@ -129,10 +132,12 @@ func TestProfileDocumentHistory(t *testing.T) {
 }
 
 func TestConversationCaptureAndDesktopReversal(t *testing.T) {
+	t.Parallel()
 	testConversationCapture(t, "")
 }
 
 func TestConversationCapturePreservesPreviousAnswers(t *testing.T) {
+	t.Parallel()
 	testConversationCapture(t, "schema: 1\nflexible_work: # Owner left this open\nwork_rights: {notice: Four weeks, needs_sponsorship: false}\nconsents: {privacy_statement: decline}\n")
 }
 

@@ -18,6 +18,7 @@ func pipelineIDs(page string) (ids []string) {
 }
 
 func TestPipelineBoardSharesFiltersOrderAndRemembersLayout(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "alpha", company: "Aster", status: "Draft", lines: []string{"fit: Strong"}},
 		moveRecord{slug: "zulu", company: "Azalea", status: "Draft", lines: []string{"fit: Strong"}},
@@ -83,6 +84,7 @@ func TestPipelineBoardSharesFiltersOrderAndRemembersLayout(t *testing.T) {
 }
 
 func TestPipelineBoardUsesTheSharedMoveDialog(t *testing.T) {
+	t.Parallel()
 	m := moveStart(t,
 		moveRecord{slug: "draft", company: "Aster", status: "Draft"},
 		moveRecord{slug: "ready", company: "Fern", status: "Draft", files: readyFiles},
@@ -116,6 +118,7 @@ func TestPipelineBoardUsesTheSharedMoveDialog(t *testing.T) {
 }
 
 func TestPipelineBoardRefreshesAfterMCPMove(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	live := startLiveWithStore(t, openProduction(t, root))
 	stream := live.stream()

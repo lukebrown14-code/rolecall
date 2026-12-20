@@ -110,6 +110,7 @@ func link(t *testing.T, to, at string) {
 }
 
 func TestRunSweepRefusesALinkedReportBeforeItFetches(t *testing.T) {
+	t.Parallel()
 	for name, lay := range map[string]func(t *testing.T, root, outside string){
 		"jobs leads outside": func(t *testing.T, root, outside string) { link(t, outside, filepath.Join(root, "jobs")) },
 		"jobs leads to another folder of the Workspace": func(t *testing.T, root, _ string) {
@@ -142,6 +143,7 @@ func TestRunSweepRefusesALinkedReportBeforeItFetches(t *testing.T) {
 }
 
 func TestRunSweepRefusesAReportLinkedWhileItFetched(t *testing.T) {
+	t.Parallel()
 	var root string
 	outside := t.TempDir()
 	root, s, web := oneBoard(t, func(r *http.Request) (*http.Response, error) {
@@ -157,6 +159,7 @@ func TestRunSweepRefusesAReportLinkedWhileItFetched(t *testing.T) {
 }
 
 func TestABoardsErrorTextIsEscapedInTheReport(t *testing.T) {
+	t.Parallel()
 	hostile := "<img src=x> [click](https://track.example.test/p) `code` | extra \U000e0041\n## Injected"
 	body, err := json.Marshal(map[string]string{"error": hostile})
 	if err != nil {
@@ -203,6 +206,7 @@ func watched(t *testing.T, tools []mcp.Tool) (session *sdk.ClientSession, arrive
 }
 
 func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
+	t.Parallel()
 	_, root := workspaceCopy(t)
 	files := holdRename("resume.md")
 	s, err := store.OpenWithFileSystem(root, files)
@@ -241,6 +245,7 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 }
 
 func TestSweepsRunOneAtATime(t *testing.T) {
+	t.Parallel()
 	fetching, release := make(chan struct{}, 8), make(chan struct{})
 	_, s, web := oneBoard(t, func(r *http.Request) (*http.Response, error) {
 		fetching <- struct{}{}
@@ -273,6 +278,7 @@ func TestSweepsRunOneAtATime(t *testing.T) {
 // Moving a sent Application back to Lead first is no way round the rule that only a Lead
 // or a Draft is dismissed, through either tool that dismisses.
 func TestASentApplicationIsNeverDismissed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{"max_posting_age_days":30}}`)
 	for _, status := range []string{"Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"} {
@@ -313,6 +319,7 @@ func TestASentApplicationIsNeverDismissed(t *testing.T) {
 }
 
 func TestTextValuesHaveALimit(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	update := func(key, value string) map[string]any {
 		return map[string]any{"id": "SWE/orbit", "fields": map[string]any{key: value}}
@@ -357,6 +364,7 @@ func TestTextValuesHaveALimit(t *testing.T) {
 }
 
 func TestNoToolOpensTheArchive(t *testing.T) {
+	t.Parallel()
 	session, root := workspaceCopy(t)
 	if err := os.MkdirAll(inJobs(root, "_archive/old"), 0o700); err != nil {
 		t.Fatal(err)
@@ -379,6 +387,7 @@ func TestNoToolOpensTheArchive(t *testing.T) {
 }
 
 func TestAProfileResourceRefusesALinkOutside(t *testing.T) {
+	t.Parallel()
 	_, root := workspaceCopy(t)
 	outside := filepath.Join(t.TempDir(), "theirs.yml")
 	write(t, outside, secret)

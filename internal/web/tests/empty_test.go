@@ -79,6 +79,7 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 
 // doctor runs only for the summary: once per run, and never on a page that shows none.
 func TestSetupSummaryRunsDoctorOnceAndNotWithoutApplications(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var calls int32
 	s := emptyRun(t, root, &calls)
@@ -104,6 +105,7 @@ func TestSetupSummaryRunsDoctorOnceAndNotWithoutApplications(t *testing.T) {
 
 // Each empty view says why and offers a next action.
 func TestEachEmptyViewSaysWhy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "sent", "meta.yml"), meta("Sent Example", "Applied"))
 	s := emptyRun(t, root, new(int32))
@@ -128,6 +130,7 @@ func TestEachEmptyViewSaysWhy(t *testing.T) {
 
 // A filter or search with no match is the design's wording, with Clear filters.
 func TestFilterWithNoMatchOffersClearFilters(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
 	s := emptyRun(t, root, new(int32))
@@ -144,6 +147,7 @@ func TestFilterWithNoMatchOffersClearFilters(t *testing.T) {
 // Today's own empty states are the design's: up to date, or no upcoming tasks with
 // expired deadlines below.
 func TestTodayEmptyStates(t *testing.T) {
+	t.Parallel()
 	quiet := t.TempDir()
 	write(t, filepath.Join(quiet, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
 	if page := emptyRun(t, quiet, new(int32)).page("/today"); !strings.Contains(page, "You’re up to date") ||
@@ -189,6 +193,7 @@ func TestUnreadableRecordShowsPathAndLineOnly(t *testing.T) {
 // The setup summary is a disclosure the Owner can collapse: dismissing it needs no config
 // key.
 func TestSetupSummaryIsDismissibleWithoutAConfigKey(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var calls int32
 	s := emptyRun(t, root, &calls)
@@ -208,6 +213,7 @@ func TestSetupSummaryIsDismissibleWithoutAConfigKey(t *testing.T) {
 // In a SQLite Workspace the record is a database row: the unreadable state names the
 // Application folder, not a meta.yml, and offers no editor for a file nothing reads.
 func TestUnreadableSQLiteRecordNamesNoFile(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	ws := openProduction(t, root)
 	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))

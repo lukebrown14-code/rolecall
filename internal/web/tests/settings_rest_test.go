@@ -288,6 +288,7 @@ func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {
 // Compact rows are a real rule, not only a class: the list rows draw with the compact
 // padding token when the root says dense.
 func TestSettingsDensityChangesListRows(t *testing.T) {
+	t.Parallel()
 	if css := read(t, "../static/screens/lists.css"); !strings.Contains(css, ".dense .queue-row") || !strings.Contains(css, "--row-compact") {
 		t.Errorf("lists.css has no compact-row rule:\n%s", css)
 	}
@@ -535,6 +536,7 @@ func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 
 // A group with nothing in it says what goes there, not only offers Add.
 func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
+	t.Parallel()
 	root := workspaceWith(t)
 	writeFile(t, filepath.Join(root, "workspace.json"), `{"tracks":[],"sources":[]}`)
 	s := startLists(t, root)

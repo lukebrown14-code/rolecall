@@ -44,6 +44,7 @@ func profileFile(t *testing.T, root, name string) string {
 }
 
 func TestProfileFilesEachHaveAnEditButtonAndTheCVsAndMasterDoNotGainOne(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"cv/general.md": "# Sam\n"}
 	for _, name := range profileFileNames[:2] {
 		files["profile/"+name] = "# " + name + "\n"
@@ -74,6 +75,7 @@ func TestProfileFilesEachHaveAnEditButtonAndTheCVsAndMasterDoNotGainOne(t *testi
 }
 
 func TestProfileFileEditorHoldsTheWholeFileWithDiscardAndCancel(t *testing.T) {
+	t.Parallel()
 	text := "\n\n# Projects  \n\n\ttabbed <b>&amp;</b>\n\n\n"
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": text})
 	s := startLists(t, root)
@@ -97,6 +99,7 @@ func TestProfileFileEditorHoldsTheWholeFileWithDiscardAndCancel(t *testing.T) {
 }
 
 func TestProfileFileSaveIsByteExactAndUndoRestoresTheExactBytes(t *testing.T) {
+	t.Parallel()
 	for name, was := range map[string]string{
 		"LF":       "# Projects\n\nOld.\n",
 		"CRLF":     "# Projects\r\n\r\nOld.\r\n",
@@ -139,6 +142,7 @@ func TestProfileFileSaveIsByteExactAndUndoRestoresTheExactBytes(t *testing.T) {
 }
 
 func TestProfileFileSaveOfTheSameTextWritesNothing(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "a\nb\n"})
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
@@ -152,6 +156,7 @@ func TestProfileFileSaveOfTheSameTextWritesNothing(t *testing.T) {
 }
 
 func TestProfileFileUndoRefusesAFileThatChangedSince(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "one\n"})
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
@@ -167,6 +172,7 @@ func TestProfileFileUndoRefusesAFileThatChangedSince(t *testing.T) {
 }
 
 func TestProfileFileSaveRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": projectsFile})
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
@@ -197,6 +203,7 @@ func TestProfileFileSaveRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
 }
 
 func TestProfileFileEditorOnlyReachesTheThreeFilesByName(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"cv/general.md": "# Sam\n", "profile/form-answers.yml": "schema: 1\n", "profile/other.md": "keep\n",
 	})
@@ -242,6 +249,7 @@ func TestProfileFileEditorOnlyReachesTheThreeFilesByName(t *testing.T) {
 }
 
 func TestProfileFileEditorRefusesALinkAndNamesThePath(t *testing.T) {
+	t.Parallel()
 	outside := filepath.Join(t.TempDir(), "elsewhere.md")
 	writeFile(t, outside, "not yours\n")
 	root := profileWorkspace(t, contactMaster, nil)
@@ -267,6 +275,7 @@ func TestProfileFileEditorRefusesALinkAndNamesThePath(t *testing.T) {
 }
 
 func TestProfileFileEditorCreatesAMissingFileAndUndoRemovesIt(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, nil)
 	s := startLists(t, root)
 	action, rev, page := fileForm(t, s, "writing-preferences.md")
@@ -290,6 +299,7 @@ func TestProfileFileEditorCreatesAMissingFileAndUndoRemovesIt(t *testing.T) {
 }
 
 func TestProfileFileEditorRefusesWhatItCannotKeepExactly(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{
 		"profile/projects.md": "a\r\nb\nc\n", "profile/writing-preferences.md": "a\xffb\n",
 	})
@@ -312,6 +322,7 @@ func TestProfileFileEditorRefusesWhatItCannotKeepExactly(t *testing.T) {
 }
 
 func TestProfileFileSaveWithNoTextOrAnOversizedBodyWritesNothing(t *testing.T) {
+	t.Parallel()
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "keep\n"})
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
@@ -337,6 +348,7 @@ func TestProfileFileSaveWithNoTextOrAnOversizedBodyWritesNothing(t *testing.T) {
 }
 
 func TestProfileFileHostileContentIsEscapedEverywhere(t *testing.T) {
+	t.Parallel()
 	hostile := "# <script>alert(1)</script>\n\n</textarea><img src=x onerror=alert(2)>\n\n[x](javascript:alert(3))\n"
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": hostile})
 	s := startLists(t, root)

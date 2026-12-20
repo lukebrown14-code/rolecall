@@ -10,6 +10,7 @@ import (
 // directory. Its words and glyphs come from help.go's tables, never from the template.
 
 func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	page := s.get("/settings/help")
 	for _, heading := range []string{"Where things are", "Words", "Glyphs"} {
@@ -32,6 +33,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 // Help is reachable from the Settings directory, as the design's "Help and commands" row
 // has it.
 func TestHelpIsReachableFromTheSettingsDirectory(t *testing.T) {
+	t.Parallel()
 	s := settingsStart(t)
 	page := s.get("/settings")
 	nav := between(t, page, `<nav class="directory"`, `</nav>`)
@@ -46,6 +48,7 @@ func TestHelpIsReachableFromTheSettingsDirectory(t *testing.T) {
 
 // The page's words and glyphs come from help.go's tables: the template holds none of them.
 func TestHelpContentComesFromTheServerTable(t *testing.T) {
+	t.Parallel()
 	body := read(t, "../templates/help.html")
 	for _, literal := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered",
 		"Harness", "✓", "○", "—", "⚠"} {
@@ -57,6 +60,7 @@ func TestHelpContentComesFromTheServerTable(t *testing.T) {
 
 // No colour outside app.css: the page's own stylesheet and template use tokens only.
 func TestHelpHasNoColourLiterals(t *testing.T) {
+	t.Parallel()
 	colour := regexp.MustCompile(`#[0-9A-Fa-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix|light-dark)\(`)
 	for _, name := range []string{"../templates/help.html", "../static/screens/help.css", "../help.go"} {
 		if found := colour.FindString(read(t, name)); found != "" {

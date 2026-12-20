@@ -69,6 +69,7 @@ func expectAssessmentText(t *testing.T, got string, want ...string) {
 }
 
 func TestLegacyFitAssessmentSurvivesMigration(t *testing.T) {
+	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
 	expectAssessmentText(t, desktop.get("/drafts?app=SWE%2Ffern&tab=fit", ""),
 		"Fit · High", "Strong", "Original reasoning", "Predicted Interest", "Unassessed")
@@ -98,6 +99,7 @@ func assessmentRevision(t *testing.T, client *sdk.ClientSession, id string) stri
 }
 
 func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
+	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
 	id := map[string]any{"id": "SWE/fern"}
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
@@ -133,6 +135,7 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 }
 
 func TestInterestCanBeAssessedWhileFitStaysUnassessed(t *testing.T) {
+	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
 	assessmentCall(t, client, "set_role_assessment", map[string]any{
 		"id": "SWE/orbit", "expected_revision": assessmentRevision(t, client, "SWE/orbit"), "predicted_interest": "Low", "uncertainty": "Requirements are unclear",
@@ -144,6 +147,7 @@ func TestInterestCanBeAssessedWhileFitStaysUnassessed(t *testing.T) {
 }
 
 func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
+	t.Parallel()
 	desktop, client := assessmentWorkspace(t)
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Shortlisted"})
 	page := desktop.get("/pipeline?view=shortlisted&fit=High", "")
@@ -155,6 +159,7 @@ func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
 }
 
 func TestReassessmentRequiresCurrentRevision(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	put(t, root+"/jobs/"+restartID+"/jd.md", "Build tools")
 	first, second := preferenceClient(t, root), preferenceClient(t, root)
@@ -175,6 +180,7 @@ func TestReassessmentRequiresCurrentRevision(t *testing.T) {
 }
 
 func TestReassessmentRejectsReplacedFullAd(t *testing.T) {
+	t.Parallel()
 	root := restartWorkspace(t)
 	s := openProduction(t, root)
 	folder := root + "/jobs/" + restartID
