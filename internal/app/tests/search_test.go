@@ -69,7 +69,7 @@ func TestSortsKeepUnreadableLastAndTheViewsOrderBetweenEquals(t *testing.T) {
 		}),
 	}
 	rows := func(s app.Sort) []string {
-		return folders(app.Rows(apps, app.Query{Env: env, Screen: app.Leads, View: app.ViewLeads, Sort: s}))
+		return folders(app.NewIndex(apps).Rows(app.Query{Env: env, Screen: app.Leads, View: app.ViewLeads, Sort: s}))
 	}
 	for name, c := range map[string]struct {
 		sort app.Sort
@@ -93,8 +93,8 @@ func TestPipelineFollowUpsView(t *testing.T) {
 	if want := []string{"applied-due"}; !slices.Equal(got, want) {
 		t.Errorf("follow-ups = %v, want %v", got, want)
 	}
-	if x.Count(q) != len(got) {
-		t.Errorf("Count = %d, want %d", x.Count(q), len(got))
+	if x.ReadableCount(q) != len(got) {
+		t.Errorf("ReadableCount = %d, want %d", x.ReadableCount(q), len(got))
 	}
 	if slices.Contains(app.Views(app.Pipeline), app.ViewFollowUps) {
 		t.Error("ViewFollowUps joined Views(Pipeline)")

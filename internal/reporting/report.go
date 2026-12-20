@@ -101,7 +101,7 @@ type WeeksSummary struct {
 	Average float64
 }
 
-// SummariseWeeks is the summary of a week series (see AppliedWeeks and StatsReport.Weeks).
+// SummariseWeeks is the summary of the weekly counts in StatsReport.Weeks.
 func SummariseWeeks(weeks []Week) WeeksSummary {
 	var s WeeksSummary
 	for _, w := range weeks {
@@ -346,7 +346,7 @@ func Build(apps []store.Application, now time.Time, followUpDays ...int) StatsRe
 	report.Closed = report.Rejected + report.Withdrawn
 
 	report.DropOff, report.Unrecorded = dropOff(tracked)
-	report.Weeks = weeksOf(paths, now, StatsWeeks)
+	report.Weeks = weeksOf(paths, now)
 	report.Tracks = tracksOf(tracked, paths, now, days)
 	return report
 }
@@ -386,30 +386,16 @@ func weekStart(t time.Time, loc *time.Location) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
 }
 
-// AppliedWeeks is the last n Monday-start weeks, current week last, each with how many
-// Applications were applied that week (local time, by the logged Applied date; an
-// undone Applied does not count). Malformed Applications are left out. Stats draws 12;
-// the tab bar draws the same series over fewer weeks.
-func AppliedWeeks(apps []store.Application, now time.Time, n int) []Week {
-	var paths []path
-	for _, a := range apps {
-		if a.Malformed == nil {
-			paths = append(paths, pathOf(a))
-		}
-	}
-	return weeksOf(paths, now, n)
-}
-
-// weeksOf returns the last n Monday-start weeks, current week last, with Applied
+// weeksOf returns the last StatsWeeks Monday-start weeks, current week last, with Applied
 // counts. An Applied outside the window, or only implied by a later Status (it has no
 // date of its own), is ignored.
-func weeksOf(paths []path, now time.Time, n int) []Week {
+func weeksOf(paths []path, now time.Time) []Week {
 	loc := now.Location()
 	current := weekStart(now, loc)
-	out := make([]Week, n)
-	index := make(map[time.Time]int, n)
+	out := make([]Week, StatsWeeks)
+	index := make(map[time.Time]int, StatsWeeks)
 	for i := range out {
-		start := current.AddDate(0, 0, -(n-1-i)*daysPerWeek)
+		start := current.AddDate(0, 0, -(StatsWeeks-1-i)*daysPerWeek)
 		out[i] = Week{Start: start}
 		index[start] = i
 	}

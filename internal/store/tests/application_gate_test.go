@@ -33,9 +33,6 @@ func TestApplicationGateRefusesFolderWithoutMetadata(t *testing.T) {
 	if err := s.RecordSent(folder); err == nil {
 		t.Fatal("RecordSent accepted a folder without meta.yml")
 	}
-	if err := s.CopyPDF(folder, "x.pdf", t.TempDir(), false); err == nil {
-		t.Fatal("CopyPDF accepted a folder without meta.yml")
-	}
 	if err := s.Patch(folder, map[string]string{"fit": "Good"}); err == nil {
 		t.Fatal("Patch accepted a folder without meta.yml")
 	}
@@ -64,9 +61,6 @@ func TestApplicationGateRefusesMalformedFolder(t *testing.T) {
 	if err := s.RecordSent(folder); err == nil {
 		t.Fatal("RecordSent accepted a malformed Application")
 	}
-	if err := s.CopyPDF(folder, "x.pdf", t.TempDir(), false); err == nil {
-		t.Fatal("CopyPDF accepted a malformed Application")
-	}
 }
 
 // Every write routed through the injected filesystem fails when the filesystem does.
@@ -81,9 +75,6 @@ func TestFailureInjectionCoversEveryWrite(t *testing.T) {
 			}},
 			{"ensure notes", func(t *testing.T, s *store.Store, root string) error {
 				return s.EnsureNotes(filepath.Join(root, "jobs/SWE/orbit"))
-			}},
-			{"copy pdf", func(t *testing.T, s *store.Store, root string) error {
-				return s.CopyPDF(filepath.Join(root, "jobs/SWE/orbit"), "Resume.pdf", t.TempDir(), false)
 			}},
 			{"record sent", func(t *testing.T, s *store.Store, root string) error {
 				return s.RecordSent(filepath.Join(root, "jobs/SWE/orbit"))

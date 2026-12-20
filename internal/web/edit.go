@@ -219,7 +219,7 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 	}
 
 	tracks, _ := a.workspace.Tracks()
-	for _, f := range core.DesktopEditFields(now, tracks, a.clock) {
+	for _, f := range core.EditFields(now, tracks, a.clock) {
 		out := editFieldOf(f)
 		out.Error = errs[f.Key]
 		out.Focus = focus == out.Name && out.Error == ""
@@ -349,7 +349,7 @@ func (a *app) editPeopleOf(now store.Application, id string, s editState, errs m
 
 // editWhen is GET /edit/when?closes=… or ?next_step_at=…: the date as understood.
 func (a *app) editWhen(w http.ResponseWriter, r *http.Request) {
-	for _, f := range core.DesktopEditFields(store.Application{}, nil, a.clock) {
+	for _, f := range core.EditFields(store.Application{}, nil, a.clock) {
 		if f.Echo == nil || !r.URL.Query().Has(string(f.Key)) {
 			continue
 		}
@@ -544,7 +544,7 @@ func (a *app) editChanges(now store.Application, form core.EditForm, status, ad 
 	}
 	tracks, _ := a.workspace.Tracks()
 	flat := strings.NewReplacer("\r", "", "\n", "").Replace
-	for _, f := range core.DesktopEditFields(now, tracks, a.clock) {
+	for _, f := range core.EditFields(now, tracks, a.clock) {
 		was, ok := form.Opened[f.Key]
 		if !ok || flat(was) == flat(f.Value) {
 			continue

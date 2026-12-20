@@ -9,21 +9,10 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Desktop app's Add and Edit declare Location and Work arrangement; the base forms
-// (AddFields and EditFields) do not include them.
 func TestDesktopFormsDeclareLocationAndWorkArrangement(t *testing.T) {
 	tracks := []string{"SWE"}
-	for _, f := range [][]app.Field{app.AddFields(tracks, fieldClock), app.EditFields(store.Application{Track: "SWE"}, tracks, fieldClock)} {
-		if slices.ContainsFunc(f, func(f app.Field) bool { return f.Key == app.KeyLocation || f.Key == app.KeyWorkArrangement }) {
-			t.Error("the base form gained a location field")
-		}
-	}
-	add := app.DesktopAddFields(tracks, fieldClock)
-	if got := fieldLayout(add)[len(add)-3:]; !reflect.DeepEqual(got, []string{"location/Location/", "work_arrangement/Work arrangement/", "cover_letter_requirement/Cover letter requirement/"}) {
-		t.Errorf("Add ends with %q", got)
-	}
 	saved := store.Application{Track: "SWE", AdFacts: store.AdFacts{Location: "Melbourne, VIC", WorkArrangement: store.WorkHybrid}}
-	edit := app.DesktopEditFields(saved, tracks, fieldClock)
+	edit := app.EditFields(saved, tracks, fieldClock)
 	where, how := fieldByKey(t, edit, app.KeyLocation), fieldByKey(t, edit, app.KeyWorkArrangement)
 	if where.Group != "Role" || how.Group != "Role" || where.Value != "Melbourne, VIC" || how.Value != store.WorkHybrid {
 		t.Errorf("Edit fields: %+v, %+v", where, how)
@@ -56,21 +45,6 @@ func TestAddAnswersCarryLocationAndWorkArrangementToTheStore(t *testing.T) {
 	if create.Location != "" || create.WorkArrangement != "" {
 		t.Errorf("CreateFields = %+v", create)
 	}
-}
-
-func editFormOf(a store.Application, typed map[app.FieldKey]string) app.EditForm {
-	opened := map[app.FieldKey]string{}
-	for _, f := range app.DesktopEditFields(a, []string{"SWE"}, fieldClock) {
-		opened[f.Key] = f.Value
-	}
-	sent := map[app.FieldKey]string{}
-	for k, v := range opened {
-		sent[k] = v
-	}
-	for k, v := range typed {
-		sent[k] = v
-	}
-	return app.EditForm{Opened: opened, Typed: sent}
 }
 
 func TestEditPlanCarriesLocationAndWorkArrangement(t *testing.T) {

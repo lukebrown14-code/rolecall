@@ -552,9 +552,8 @@ type moveApplicationOutput struct {
 	Warning   string `json:"warning,omitempty"`
 }
 
-// moveApplication is docs/reference/mcp.md's move_application: `rolecall move`, except that only a
-// Lead or a Draft that was never sent can be Dismissed. There is no undo tool, so like that command each call
-// is an app.Session of its own.
+// moveApplication starts a separate session for each call. MCP has no undo tool,
+// so dismissal is limited to Leads and Drafts that have never been sent.
 func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput, error) {
 	var out moveApplicationOutput
 	if !slices.Contains(store.Statuses, in.Status) {

@@ -9,6 +9,25 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+func editFormOf(a store.Application, typed map[app.FieldKey]string) app.EditForm {
+	opened := map[app.FieldKey]string{}
+	for _, f := range app.EditFields(a, []string{"SWE"}, fieldClock) {
+		opened[f.Key] = f.Value
+	}
+	sent := map[app.FieldKey]string{}
+	for k, v := range opened {
+		sent[k] = v
+	}
+	for k, v := range typed {
+		sent[k] = v
+	}
+	form := app.EditForm{Opened: opened, Typed: sent, PeopleWas: app.ContactsRevision(a.Contacts)}
+	for _, c := range a.Contacts {
+		form.People = append(form.People, app.PersonInput{Was: c, Name: c.Name, Role: c.Role, Reach: c.Reach()})
+	}
+	return form
+}
+
 func TestEditPlanUsesOneDayForRelativeDates(t *testing.T) {
 	saved := store.Application{Track: "SWE", Status: store.StatusLead}
 	form := editFormOf(saved, map[app.FieldKey]string{app.KeyCloses: "tomorrow", app.KeyNextAt: "tomorrow"})
@@ -31,7 +50,6 @@ func TestEditPlanUsesOneDayForRelativeDates(t *testing.T) {
 func TestEditPlanPreservesConcurrentAndUnknownValues(t *testing.T) {
 	saved := store.Application{Title: "Engineer", Track: "SWE", Status: store.StatusLead}
 	form := editFormOf(saved, map[app.FieldKey]string{app.KeyTitle: "Senior Engineer"})
-	form.PeopleWas = app.ContactsRevision(nil)
 	saved.Track = "New track"
 	saved.WorkArrangement = "custom"
 	saved.NextStep = &store.NextStep{At: "2026-11-25", What: "Call"}

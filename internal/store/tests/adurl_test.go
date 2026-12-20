@@ -57,3 +57,25 @@ func TestLikelyDuplicatesMatchesTheAdURL(t *testing.T) {
 		}
 	}
 }
+
+func TestWebURLAcceptsOnlyHTTPAndHTTPSLinks(t *testing.T) {
+	for _, raw := range []string{"https://boards.example.test/acme/backend", "  http://example.test/a?b=1&c=2 \n", "HTTPS://example.test/a"} {
+		if store.WebURL(raw) == nil {
+			t.Errorf("WebURL refused %q", raw)
+		}
+	}
+	for name, links := range map[string][]string{
+		"file":       {"file:///etc/passwd", "file://example.test/share"},
+		"javascript": {"javascript:alert(1)", "javascript://example.test/%0aalert(1)", "JavaScript:alert(1)"},
+		"another":    {"data:text/html,x", "mailto:alex@example.test", "ftp://example.test/a"},
+		"no scheme":  {"", "boards.example.test/acme", "//example.test/a", "/etc/passwd"},
+		"no host":    {"http://", "https:///acme/backend", "https:example.test", "https://alex@"},
+		"not a URL":  {"http://exa mple.test", "http://[::1"},
+	} {
+		for _, raw := range links {
+			if got := store.WebURL(raw); got != nil {
+				t.Errorf("%s: WebURL(%q) = %q, want it refused", name, raw, got)
+			}
+		}
+	}
+}

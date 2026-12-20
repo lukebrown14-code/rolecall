@@ -447,12 +447,10 @@ func statsApplicationID(root, folder string) string {
 // for the same dialog rather than keeping a second one.
 func (a *app) statsAddHref() string { return a.path("/leads/add") }
 
-// statsFollowUpDays is the Owner's Follow-up period, or reporting's default when none was
-// set. reporting.Build and schedule.NowFor must read the same number, so the Desktop app,
-// MCP server and `rolecall now` never count differently.
+// statsFollowUpDays keeps the Today and Stats views on the same follow-up period.
 func (a *app) statsFollowUpDays() int {
 	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
-	// at once; the value serve read at start is the fallback when there is no machine.
+	// at once; the value read at startup is the fallback when there is no machine.
 	if days := a.liveFollowUpDays(); days > 0 {
 		return days
 	}

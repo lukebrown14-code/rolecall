@@ -19,7 +19,7 @@ func posted(day string) func(*store.Application) {
 // so a rule that is dropped or reversed changes the result.
 func ordered(t *testing.T, q app.Query, rows []store.Application, want ...string) {
 	t.Helper()
-	if got := names(app.Rows(rows, q)); !slices.Equal(got, want) {
+	if got := names(app.NewIndex(rows).Rows(q)); !slices.Equal(got, want) {
 		t.Errorf("%s › %s: got %v, want %v", q.Screen, q.View, got, want)
 	}
 }
@@ -75,7 +75,7 @@ func TestElsewhereDoesNotCountAll(t *testing.T) {
 	rows := func(s app.Screen, v app.View) []store.Application {
 		q := query(s, v)
 		q.Search = "offer"
-		return app.Rows(sample(), q)
+		return app.NewIndex(sample()).Rows(q)
 	}
 	for _, c := range []struct {
 		here app.Screen

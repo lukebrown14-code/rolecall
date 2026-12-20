@@ -1,9 +1,6 @@
-// Package schedule holds the rules derived from an Application's dates: Follow-up due and
-// the next-step hold, close dates and posting expiry, and Now, what wants doing today. The
-// Desktop app, MCP server and CLI read them here, so Today, Pipeline, Stats and
-// `rolecall now` can never count differently, and plugin/scripts/meta.py and adfacts.py
-// mirror them against fixtures/conformance.json. Every function is pure: the clock comes
-// in as now, and the Owner's time zone is now's own.
+// Package schedule derives deadlines, next steps and follow-ups for the Desktop app
+// and MCP. The Plugin checks the same rules against fixtures/conformance.json.
+// Callers pass the current time in the Owner's time zone.
 package schedule
 
 import (

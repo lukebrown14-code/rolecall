@@ -39,9 +39,7 @@ func FollowedUpLater(a store.Application, loc *time.Location) bool {
 	return true
 }
 
-// FollowUpDue reports whether a sent Application's last change is at least the
-// follow-up period: the whole-day rule the row's ⚑ flag and the Stats screen share, so
-// the flag and the reasoning can never disagree. The time of day never matters.
+// FollowUpDue reports whether a follow-up is due on the Owner's local date.
 func FollowUpDue(a store.Application, now time.Time, days int) bool {
 	_, ok := FollowUpDaysPast(a, now, days)
 	return ok
@@ -49,10 +47,8 @@ func FollowUpDue(a store.Application, now time.Time, days int) bool {
 
 // FollowUpDaysPast is how many whole days past its follow-up date a sent Application is
 // (0 on the day it falls due), and whether it is Follow-up due at all. The follow-up date
-// is follow_up_days after FollowUpFrom, so l clears the flag until it falls due again. A
-// next step booked for today or later holds the flag: something is already arranged, so
-// nothing is due until it passes. Every Follow-up due reader (the row's ⚑, sorting, NEXT,
-// Stats → Now, `rolecall now`) comes through here, so the hold is the same everywhere.
+// is follow_up_days after FollowUpFrom. A next step booked for today or later
+// holds the flag until it passes.
 func FollowUpDaysPast(a store.Application, now time.Time, days int) (int, bool) {
 	on, ok := FollowUpDueOn(a, now, days)
 	if !ok {
@@ -83,15 +79,4 @@ func NextStepBooked(a store.Application, now time.Time) bool {
 	}
 	_, days, ok := DaysFrom(a.NextStep.Day(), now)
 	return ok && days >= 0
-}
-
-// QuietDays is how many whole days a sent Application has been quiet: the days since
-// FollowUpFrom, the same day FollowUpDaysPast counts from. ok is false when neither date
-// can be read.
-func QuietDays(a store.Application, now time.Time) (int, bool) {
-	from, ok := FollowUpFrom(a, now.Location())
-	if !ok {
-		return 0, false
-	}
-	return max(DaysBetween(from, store.Today(now)), 0), true
 }

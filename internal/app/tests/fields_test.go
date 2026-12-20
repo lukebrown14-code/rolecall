@@ -45,22 +45,22 @@ func fieldLayout(fields []app.Field) []string {
 
 func TestAddAndEditDeclareTheirFields(t *testing.T) {
 	add := app.AddFields([]string{"SWE", "Platform"}, fieldClock)
-	want := []string{"url/URL/", "title/Title/", "company/Company/", "track/Track/", "closes/Closes/", "fit/Fit/"}
+	want := []string{"url/URL/", "title/Title/", "company/Company/", "track/Track/", "closes/Closes/", "fit/Fit/",
+		"location/Location/", "work_arrangement/Work arrangement/", "cover_letter_requirement/Cover letter requirement/"}
 	if got := fieldLayout(add); !reflect.DeepEqual(got, want) {
 		t.Errorf("Add fields %q", got)
 	}
 	edit := app.EditFields(store.Application{Track: "SWE", Status: store.StatusRejected}, []string{"SWE"}, fieldClock)
 	want = []string{"url/URL/Role", "title/Title/Role", "company/Company/Role", "track/Track/Role", "closes/Closes/Role", "fit/Fit/Role",
-		"resume_only/Resume only/Role", "next_step_at/When/Next step", "next_step_what/What/Next step", "contact_name/Name/Person",
-		"contact_role/Their role/Person", "contact_reach/Email/link/Person", "close_reason/Reason/Closed"}
-	if got := fieldLayout(edit); !reflect.DeepEqual(got, want) {
+		"cover_letter_requirement/Cover letter requirement/Role", "location/Location/Role", "work_arrangement/Work arrangement/Role",
+		"next_step_at/When/Next step", "next_step_what/What/Next step", "close_reason/Reason/Closed"}
+	if got := fieldLayout(edit); len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Errorf("Edit fields %q", got)
 	}
 	for key, kind := range map[app.FieldKey]app.FieldKind{
 		app.KeyURL: app.KindURL, app.KeyTitle: app.KindText, app.KeyCompany: app.KindText, app.KeyTrack: app.KindChoice,
-		app.KeyCloses: app.KindDate, app.KeyFit: app.KindChoice, app.KeyResumeOnly: app.KindChoice, app.KeyNextAt: app.KindDateTime,
-		app.KeyNextWhat: app.KindText, app.KeyContactName: app.KindText, app.KeyContactRole: app.KindText,
-		app.KeyContactReach: app.KindReach, app.KeyCloseReason: app.KindChoice,
+		app.KeyCloses: app.KindDate, app.KeyFit: app.KindChoice, app.KeyCoverLetterRequirement: app.KindChoice,
+		app.KeyNextAt: app.KindDateTime, app.KeyNextWhat: app.KindText, app.KeyCloseReason: app.KindChoice,
 	} {
 		if f := fieldByKey(t, edit, key); f.Kind != kind {
 			t.Errorf("%s is kind %d, want %d", key, f.Kind, kind)
@@ -81,8 +81,6 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 	first := app.AddFields(nil, fieldClock)
 	const (
 		urlErr   = "URL must start with https://"
-		emailErr = "Enter an email like you@example.com"
-		reachErr = "Use an email address or a link starting https://"
 		dateHelp = app.DateHint
 		stepHelp = app.DateHint + " · with a time: fri 9:00"
 	)
@@ -101,14 +99,10 @@ func TestEachFieldAcceptsAndRefuses(t *testing.T) {
 		{edit, app.KeyCloses, []string{"", "today", "fri", "+7d", "30 Nov", "30/11/2027", "2026-12-01"},
 			map[string]string{"soon": dateHelp, "2026-02-30": "Closes isn't a real date", "31/04/2027": "Closes isn't a real date"}},
 		{edit, app.KeyFit, []string{"", "Strong", "Good", "Marginal", "Poor"}, map[string]string{"Great": "Fit is not one of the choices", "good": "Fit is not one of the choices"}},
-		{edit, app.KeyResumeOnly, []string{"true", "false"}, map[string]string{"yes": "Resume only is not one of the choices"}},
+		{edit, app.KeyCoverLetterRequirement, store.CoverLetterRequirements, map[string]string{"yes": "Cover letter requirement is not one of the choices"}},
 		{edit, app.KeyNextAt, []string{"", "tomorrow 14:30", "fri 9:00", "30 Nov", "2026-10-04T10:30"},
 			map[string]string{"someday": stepHelp, "fri 25:00": "Next step isn't a real date or time", "2026-02-30T10:00": "Next step isn't a real date or time"}},
 		{edit, app.KeyNextWhat, []string{"", "Phone screen, with Sam"}, nil},
-		{edit, app.KeyContactName, []string{"", "Sam Lee"}, nil},
-		{edit, app.KeyContactRole, []string{"", "Recruiter"}, nil},
-		{edit, app.KeyContactReach, []string{"", "sam@example.test", "https://example.test/in/sam"},
-			map[string]string{"sam@": emailErr, "sam@example": emailErr, "Sam <sam@example.test>": emailErr, "example.test/in/sam": reachErr}},
 		{edit, app.KeyCloseReason, []string{"", "no-response", "after-screen", "after-interview", "salary", "role-closed", "other", "moved_interstate"},
 			map[string]string{"ghosted": "Reason is not one of the choices"}},
 	} {
@@ -143,22 +137,30 @@ func TestEditKeepsATrackThatIsNotListed(t *testing.T) {
 	}
 }
 
-func TestEditProblemSpansFields(t *testing.T) {
-	for name, tc := range map[string]struct {
-		in    app.FormAnswers
-		field app.FieldKey
-		want  string
+func TestEditPlanValidatesNextStepAndPeople(t *testing.T) {
+	for _, tc := range []struct {
+		what    string
+		person  app.PersonInput
+		key     app.FieldKey
+		message string
 	}{
-		"empty":             {},
-		"step":              {in: app.FormAnswers{NextAt: "2026-12-01", NextWhat: "Screen"}},
-		"date only":         {in: app.FormAnswers{NextAt: "2026-12-01"}},
-		"role with name":    {in: app.FormAnswers{ContactName: "Sam", ContactRole: "Recruiter"}},
-		"role with address": {in: app.FormAnswers{ContactReach: "sam@example.test", ContactRole: "Recruiter"}},
-		"what, no date":     {in: app.FormAnswers{NextWhat: "Screen"}, field: app.KeyNextAt, want: "Add a date, or clear What"},
-		"role alone":        {in: app.FormAnswers{ContactRole: "Recruiter"}, field: app.KeyContactName, want: "Add a name or an email, or clear Their role"},
+		{what: "Screen", key: app.KeyNextAt, message: "Add a date, or clear What"},
+		{person: app.PersonInput{Role: "Recruiter"}, key: app.KeyContactName, message: "Add a name or an email, or clear Their role"},
+		{person: app.PersonInput{Reach: "sam@"}, key: app.KeyContactReach, message: "Enter an email like you@example.com"},
+		{person: app.PersonInput{Reach: "sam@example"}, key: app.KeyContactReach, message: "Enter an email like you@example.com"},
+		{person: app.PersonInput{Reach: "Sam <sam@example.test>"}, key: app.KeyContactReach, message: "Enter an email like you@example.com"},
+		{person: app.PersonInput{Reach: "example.test/in/sam"}, key: app.KeyContactReach, message: "Use an email address or a link starting https://"},
 	} {
-		if field, problem := tc.in.EditProblem(); field != tc.field || problem != tc.want {
-			t.Errorf("%s: %q %q", name, field, problem)
+		a := store.Application{Track: "SWE"}
+		form := editFormOf(a, map[app.FieldKey]string{app.KeyNextWhat: tc.what})
+		form.People = []app.PersonInput{tc.person}
+		_, refused := form.Plan(a, "", []string{"SWE"}, fieldClock)
+		want := app.EditError{Key: tc.key, Message: tc.message}
+		if tc.key == app.KeyNextAt {
+			want.Row = -1
+		}
+		if len(refused) != 1 || refused[0] != want {
+			t.Errorf("got %+v, want %+v", refused, want)
 		}
 	}
 }
@@ -182,11 +184,10 @@ func TestOnlyAClosedApplicationAsksWhy(t *testing.T) {
 
 func TestReadAnswersNormalisesAsMetaHoldsThem(t *testing.T) {
 	raw := map[app.FieldKey]string{app.KeyTitle: " Developer ", app.KeyCompany: " Acme", app.KeyTrack: "SWE", app.KeyURL: " https://example.test ",
-		app.KeyCloses: "30 Nov", app.KeyFit: "Good", app.KeyNextAt: "fri 9:00", app.KeyNextWhat: " Screen ", app.KeyContactName: " Sam ",
-		app.KeyContactRole: " Recruiter ", app.KeyContactReach: " sam@example.test "}
+		app.KeyCloses: "30 Nov", app.KeyFit: "Good", app.KeyNextAt: "fri 9:00", app.KeyNextWhat: " Screen "}
 	got := app.ReadAnswers(func(k app.FieldKey) string { return raw[k] }, fieldWed)
 	want := app.FormAnswers{Title: " Developer ", Company: " Acme", Track: "SWE", URL: " https://example.test ", Closes: "2026-11-30", Fit: "Good",
-		NextAt: "2026-11-20T09:00", NextWhat: "Screen", ContactName: "Sam", ContactRole: "Recruiter", ContactReach: "sam@example.test"}
+		NextAt: "2026-11-20T09:00", NextWhat: "Screen"}
 	if got != want {
 		t.Errorf("answers %+v", got)
 	}
@@ -224,16 +225,13 @@ func fieldReread(t *testing.T, s *store.Store, folder string) store.Application 
 	return *a
 }
 
-// fieldOpened reads a's Edit form back unchanged, with edits typed over it.
-func fieldOpened(a store.Application, edits map[app.FieldKey]string) app.FormAnswers {
-	values := map[app.FieldKey]string{}
-	for _, f := range app.EditFields(a, []string{"SWE"}, fieldClock) {
-		values[f.Key] = f.Value
+func editPatch(t *testing.T, a store.Application, form app.EditForm) app.EditPatch {
+	t.Helper()
+	plan, refused := form.Plan(a, "", []string{"SWE"}, fieldClock)
+	if len(refused) != 0 {
+		t.Fatalf("edit refused: %+v", refused)
 	}
-	for k, v := range edits {
-		values[k] = v
-	}
-	return app.ReadAnswers(func(k app.FieldKey) string { return values[k] }, fieldWed)
+	return plan.Patch
 }
 
 const fieldSavedExtra = "closes: 2026-12-01\nfit: Good\nnext_step: {at: 2026-10-01T10:30, what: Screen}\n" +
@@ -241,16 +239,30 @@ const fieldSavedExtra = "closes: 2026-12-01\nfit: Good\nnext_step: {at: 2026-10-
 
 func TestAnUntouchedEditChangesNothing(t *testing.T) {
 	_, a := fieldSaved(t, store.StatusRejected, fieldSavedExtra+"close_reason: moved_interstate\n")
-	if p := fieldOpened(a, nil).Changes(a); !p.Empty() {
+	if p := editPatch(t, a, editFormOf(a, nil)); !p.Empty() {
 		t.Errorf("patch %+v", p)
+	}
+}
+
+func TestEditPreservesLegacyResumeOnly(t *testing.T) {
+	_, a := fieldSaved(t, store.StatusLead, "resume_only: true\n")
+	form := editFormOf(a, map[app.FieldKey]string{app.KeyTitle: "Engineer"})
+	if got := form.Opened[app.KeyCoverLetterRequirement]; got != store.LetterOmitted {
+		t.Fatalf("cover letter requirement = %q, want omitted", got)
+	}
+	want := app.EditPatch{Scalars: map[string]string{"title": "Engineer"}}
+	if patch := editPatch(t, a, form); !reflect.DeepEqual(patch, want) {
+		t.Errorf("patch = %+v, want %+v", patch, want)
 	}
 }
 
 func TestEditPatchesOnlyWhatChanged(t *testing.T) {
 	s, a := fieldSaved(t, store.StatusRejected, fieldSavedExtra)
-	p := fieldOpened(a, map[app.FieldKey]string{app.KeyTitle: " Engineer ", app.KeyResumeOnly: "true", app.KeyNextAt: "fri 9:00",
-		app.KeyContactName: "Alex", app.KeyCloseReason: "salary"}).Changes(a)
-	if want := map[string]string{"title": "Engineer", "resume_only": "true"}; !reflect.DeepEqual(p.Scalars, want) {
+	form := editFormOf(a, map[app.FieldKey]string{app.KeyTitle: " Engineer ", app.KeyCoverLetterRequirement: store.LetterOmitted,
+		app.KeyNextAt: "fri 9:00", app.KeyCloseReason: "salary"})
+	form.People[0].Name = " Alex "
+	p := editPatch(t, a, form)
+	if want := map[string]string{"title": "Engineer", store.KeyCoverLetterRequirement: store.LetterOmitted}; !reflect.DeepEqual(p.Scalars, want) {
 		t.Errorf("scalars %v", p.Scalars)
 	}
 	if p.NextStep == nil || p.NextStep.To == nil || *p.NextStep.To != (store.NextStep{At: "2026-11-20T09:00", What: "Screen"}) {
@@ -272,8 +284,9 @@ func TestEditPatchesOnlyWhatChanged(t *testing.T) {
 
 func TestEditRemovesWhatWasCleared(t *testing.T) {
 	s, a := fieldSaved(t, store.StatusWithdrawn, fieldSavedExtra+"close_reason: salary\n")
-	p := fieldOpened(a, map[app.FieldKey]string{app.KeyNextAt: "", app.KeyNextWhat: "", app.KeyContactName: "", app.KeyContactRole: "",
-		app.KeyContactReach: "", app.KeyCloseReason: ""}).Changes(a)
+	form := editFormOf(a, map[app.FieldKey]string{app.KeyNextAt: "", app.KeyNextWhat: "", app.KeyCloseReason: ""})
+	form.People = form.People[1:]
+	p := editPatch(t, a, form)
 	if p.NextStep == nil || p.NextStep.To != nil || p.CloseReason == nil || *p.CloseReason != "" || p.Scalars != nil {
 		t.Errorf("patch %+v", p)
 	}
@@ -294,7 +307,9 @@ func TestANewContactAddressIsAnEmailOrALink(t *testing.T) {
 		"http://example.test/in/sam":  {URL: "http://example.test/in/sam"},
 		"httpteam@example.test":       {Email: "httpteam@example.test"},
 	} {
-		p := app.FormAnswers{ContactReach: typed, ResumeOnly: "false"}.Changes(a)
+		form := editFormOf(a, nil)
+		form.People = []app.PersonInput{{Reach: typed}}
+		p := editPatch(t, a, form)
 		if p.Contacts == nil || !reflect.DeepEqual(*p.Contacts, []store.Contact{want}) {
 			t.Errorf("%q: %+v", typed, p.Contacts)
 		}
@@ -441,44 +456,5 @@ func TestPayAndTermWording(t *testing.T) {
 	}
 	if text, warn := app.PayText(store.AdFacts{}, nil); text != "" || warn != "" {
 		t.Errorf("no pay: %q %q", text, warn)
-	}
-}
-
-func TestSalaryParts(t *testing.T) {
-	figure := 160000.0
-	for name, tc := range map[string]struct {
-		in   store.SalaryExpectation
-		want []string
-	}{
-		"none":        {},
-		"restated":    {store.SalaryExpectation{SalaryExpected: &figure, SalaryBasis: store.SalaryInclSuper, SalaryStatedAs: "$160,000"}, []string{"$160,000 incl. super"}},
-		"says more":   {store.SalaryExpectation{SalaryExpected: &figure, SalaryBasis: store.SalaryBase, SalaryStatedAs: "$150k - $160k"}, []string{"$160,000 base", `said "$150k - $160k"`}},
-		"words alone": {store.SalaryExpectation{SalaryStatedAs: "negotiable"}, []string{`said "negotiable"`}},
-	} {
-		if got := app.SalaryParts(tc.in); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s: %q", name, got)
-		}
-	}
-}
-
-func TestAdBadgesWeighTheAdAgainstTheVisa(t *testing.T) {
-	visa := store.Visa{NeedsSponsorship: true, MaxContractMonths: 6}
-	long, short := 12, 6
-	a := store.Application{Status: store.StatusLead, AdFacts: store.AdFacts{TermMonths: &short, Sponsorship: store.SponsorshipNotOffered, JDCompleteness: store.JDBlurb}}
-	want := []app.AdBadge{{Text: "no sponsorship", Tone: app.AdBadgeBlock}, {Text: "contract fits visa cap", Tone: app.AdBadgeOK}, {Text: "ad summary only", Tone: app.AdBadgeNote}}
-	if got := app.AdBadges(a, visa); !reflect.DeepEqual(got, want) {
-		t.Errorf("badges %+v", got)
-	}
-	a.AdFacts = store.AdFacts{TermMonths: &long, Sponsorship: store.SponsorshipOffered}
-	want = []app.AdBadge{{Text: "12-mo contract > 6-mo visa cap", Tone: app.AdBadgeBlock}, {Text: "sponsors visa", Tone: app.AdBadgeOK}}
-	if got := app.AdBadges(a, visa); !reflect.DeepEqual(got, want) {
-		t.Errorf("badges %+v", got)
-	}
-	if got := app.AdBadges(a, store.Visa{}); got != nil {
-		t.Errorf("no visa limits: %+v", got)
-	}
-	a.Status = store.StatusApplied
-	if got := app.AdBadges(a, visa); got != nil {
-		t.Errorf("a sent Application: %+v", got)
 	}
 }

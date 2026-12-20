@@ -15,7 +15,6 @@ Usage:  python3 meta.py [--data <workspace>]
 
 import argparse
 import json
-import shlex
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -309,10 +308,10 @@ def main(argv=None):
         elif args.command == "append-status":
             if _unsent_apply(args):
                 raise MetaError(
-                    "not moved, append-status keeps no copy of what was sent. Run "
-                    f"`rolecall move --dir {shlex.quote(str(Path(workspace).resolve()))} "
-                    f"{shlex.quote(str(Path(args.folder).resolve()))} Applied`, which saves "
-                    "sent/ (add --force before the folder if the PDFs are not built). Pass "
+                    "not moved, append-status keeps no copy of what was sent. Open this "
+                    "Workspace in Rolecall Desktop and move the Application to Applied, or "
+                    "use the MCP move_application tool with id set to Track/slug and status "
+                    "set to Applied. Both save sent/. Build the PDFs first if needed. Pass "
                     "--without-sent only when there is nothing to keep"
                 )
             if _keeps_earlier_sent(args):

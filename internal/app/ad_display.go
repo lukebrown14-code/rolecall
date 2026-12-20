@@ -2,15 +2,11 @@ package app
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
-
-// The ad's pay and terms, the Owner's expected salary and the visa limits are read and
-// validated by store; what follows is how they are worded and what they add up to.
 
 // TermText is the ad's terms: "contract · 6 months · extension possible".
 func TermText(f store.AdFacts) string {
@@ -95,88 +91,5 @@ var fieldSalaryBasisWords = map[string]string{
 	store.SalaryInclSuper: "incl. super",
 }
 
-// SalaryParts are the expected salary as the Owner gave it: the figure and its basis
-// ("$160,000 incl. super"), then the words typed or picked when they say more than the
-// figure does (`said "$150k – $160k"`). Empty when nothing was recorded.
-func SalaryParts(s store.SalaryExpectation) []string {
-	var figure []string
-	if s.SalaryExpected != nil {
-		figure = append(figure, "$"+fieldMoney(*s.SalaryExpected))
-	}
-	if words := fieldSalaryBasisWords[s.SalaryBasis]; words != "" {
-		figure = append(figure, words)
-	}
-	var parts []string
-	if len(figure) > 0 {
-		parts = append(parts, strings.Join(figure, " "))
-	}
-	if said := strings.TrimSpace(s.SalaryStatedAs); said != "" && !fieldRestatesSalary(said, s.SalaryExpected) {
-		parts = append(parts, `said "`+said+`"`)
-	}
-	return parts
-}
-
-// fieldRestatesSalary reports that said is only the figure again: "160000", "$160,000".
-func fieldRestatesSalary(said string, figure *float64) bool {
-	if figure == nil {
-		return false
-	}
-	n, err := strconv.ParseFloat(strings.NewReplacer("$", "", ",", "", " ", "").Replace(said), 64)
-	return err == nil && n == *figure
-}
-
 // AdBadgeBlurbText is how an ad held only as a snippet reads.
 const AdBadgeBlurbText = "ad summary only"
-
-const (
-	fieldBadgeNoSponsor   = "no sponsorship"
-	fieldBadgeSponsors    = "sponsors visa"
-	fieldBadgeContractFit = "contract fits visa cap"
-)
-
-// AdBadgeTone is how a badge reads: a blocker against the visa, a fit with it, or a
-// neutral note about the ad.
-type AdBadgeTone int
-
-const (
-	AdBadgeBlock AdBadgeTone = iota
-	AdBadgeOK
-	AdBadgeNote
-)
-
-// AdBadge is a short word on what the ad says that matters.
-type AdBadge struct {
-	Text string
-	Tone AdBadgeTone
-}
-
-// AdBadges are a Lead's or Draft's badges against the Owner's visa, blockers first, then
-// what fits it, then notes about the ad: a narrow row cuts from the right, so it drops the
-// least important.
-func AdBadges(a store.Application, visa store.Visa) []AdBadge {
-	if !a.Unsent() {
-		return nil
-	}
-	var out []AdBadge
-	if limit := visa.MaxContractMonths; limit > 0 && a.TermMonths != nil {
-		if *a.TermMonths <= limit {
-			out = append(out, AdBadge{fieldBadgeContractFit, AdBadgeOK})
-		} else {
-			// "12-mo contract > 6-mo visa cap"
-			out = append(out, AdBadge{fmt.Sprintf("%d-mo contract > %d-mo visa cap", *a.TermMonths, limit), AdBadgeBlock})
-		}
-	}
-	if visa.NeedsSponsorship {
-		switch a.Sponsorship {
-		case store.SponsorshipNotOffered:
-			out = append(out, AdBadge{fieldBadgeNoSponsor, AdBadgeBlock})
-		case store.SponsorshipOffered:
-			out = append(out, AdBadge{fieldBadgeSponsors, AdBadgeOK})
-		}
-	}
-	if a.JDCompleteness == store.JDBlurb {
-		out = append(out, AdBadge{AdBadgeBlurbText, AdBadgeNote})
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Tone < out[j].Tone })
-	return out
-}

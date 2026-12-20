@@ -14,8 +14,6 @@ import (
 // unlocked are the exported functions that write without the Workspace lock, each with a
 // reason. Nothing else may.
 var unlocked = map[string]bool{
-	"CopyPDF":   true, // writes where the Owner says, not in the Workspace
-	"CopyCVPDF": true,
 	// Takes its database snapshot under the lock, then copies to a new folder outside the
 	// Workspace without it.
 	"Backup":        true,

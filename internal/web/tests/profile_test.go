@@ -537,7 +537,7 @@ func TestProfileCVDownloadUsesTheCVsOwnName(t *testing.T) {
 	}
 }
 
-// starterMaster is what `rolecall init` writes: every section holds only its how-to comment.
+// starterMaster is the Profile in a new Workspace. Every section holds only its how-to comment.
 const starterMaster = "# Master Profile\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n\n## Experience\n\n<!-- One ### heading per job. -->\n\n## Summary\n\n<!-- Two or three sentences. -->\n"
 
 func TestProfileEmptySectionCanBeEditedAndUndone(t *testing.T) {
