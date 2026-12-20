@@ -501,7 +501,7 @@ func peopleOf(r store.Application) []personView {
 			p.Detail = ""
 		}
 		parts := strings.Fields(p.Name)
-		for _, part := range parts[:min(2, len(parts))] {
+		for _, part := range parts[:min(maxInitials, len(parts))] {
 			initial, _ := utf8.DecodeRuneInString(part)
 			p.Initials += string(initial)
 		}

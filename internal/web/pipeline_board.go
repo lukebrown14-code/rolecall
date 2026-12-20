@@ -26,8 +26,8 @@ type pipelineField struct {
 }
 
 var pipelineOptional = []pipelineField{
-	{"track", "Track"}, {"interest", "Interest"}, {"salary", "Salary"},
-	{"arrangement", "Arrangement"}, {"deadline", "Deadline"}, {"source", "Source"},
+	{paramTrack, wordTrack}, {"interest", "Interest"}, {"salary", "Salary"},
+	{"arrangement", "Arrangement"}, {"deadline", "Deadline"}, {paramSource, "Source"},
 }
 
 type pipelineTable struct {
@@ -51,7 +51,7 @@ func (t pipelineTable) HasColumn(key string) bool {
 
 func (r queueRow) Column(key string) string {
 	switch key {
-	case "track":
+	case paramTrack:
 		return r.Track
 	case "interest":
 		return r.Interest
@@ -61,7 +61,7 @@ func (r queueRow) Column(key string) string {
 		return r.Arrangement
 	case "deadline":
 		return r.Deadline
-	case "source":
+	case paramSource:
 		return r.Source
 	}
 	return ""

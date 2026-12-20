@@ -251,7 +251,7 @@ func (a *app) editViewOf(now store.Application, s editState) editView {
 				continue
 			}
 			v.Role = append(v.Role, out)
-		case "Next step":
+		case nextStepName:
 			v.Step = append(v.Step, out)
 		case labelClosed:
 			v.Closed = append(v.Closed, out)

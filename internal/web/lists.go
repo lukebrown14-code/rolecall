@@ -24,6 +24,7 @@ import (
 const (
 	paramView   = "view"
 	paramTrack  = "track"
+	paramSource = "source"
 	paramSort   = "sort"
 	paramText   = "q"
 	paramApp    = "app"
@@ -136,11 +137,11 @@ func (s *listSpec) sorts(v viewChoice) []sortChoice {
 		return append([]sortChoice{{"", "Soonest", core.SortDeadline}}, rest...)
 	}
 	if s == submittedList {
-		return []sortChoice{{"", "Next step", core.SortSoonest}, {"saved", "Saved order", core.SortDeadline}, {"company", "Company", core.SortCompany}}
+		return []sortChoice{{"", nextStepName, core.SortSoonest}, {"saved", "Saved order", core.SortDeadline}, {"company", "Company", core.SortCompany}}
 	}
 	out := append([]sortChoice{{"", "Saved order", core.SortDeadline}, {"soonest", "Soonest", core.SortSoonest}}, rest...)
 	if s == pipelineList {
-		out[1].label = "Next step"
+		out[1].label = nextStepName
 	}
 	if s == leadsList && v.view == core.ViewLeads {
 		out = append(out, sortChoice{"newest", "Newest added", core.SortNewest})
@@ -187,7 +188,7 @@ func (s *listSpec) readState(q url.Values) listState {
 		st.layout = pipelineLayout(q.Get(paramLayout))
 		st.columns = pipelineFields(q[paramColumn])
 		st.compare = q.Get(paramCompare) == "1"
-		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get("source")}
+		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get(paramSource)}
 	}
 	st.packet = s == todayList && v.value == "" && q.Get(paramPacket) == "1"
 	st.tab = readTab(q.Get(paramTab))
@@ -215,7 +216,7 @@ func (st listState) query() string {
 	set("salary", st.fields.Salary)
 	set("arrangement", st.fields.Arrangement)
 	set("deadline", st.fields.Deadline)
-	set("source", st.fields.Source)
+	set(paramSource, st.fields.Source)
 	set(paramLayout, st.layout)
 	for _, field := range st.columns {
 		q.Add(paramColumn, field.Key)
@@ -707,7 +708,7 @@ func (a *app) head(spec *listSpec, state listState, env core.Env, v viewChoice, 
 		Tab:    state.tab,
 		Search: searchField{Label: "Filter", Name: "Filter " + spec.screen.Name + " by company or title", Value: state.text, Placeholder: "Company or title"},
 		View:   selectBox{ID: paramView, Name: paramView, Label: "View", Bare: true, Selected: v.value},
-		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Bare: true, Selected: state.track,
+		Track: selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Bare: true, Selected: state.track,
 			Options: []choice{{Label: "All Tracks"}}},
 		Sort: selectBox{ID: "sort", Name: paramSort, Label: "Sort", Bare: true, Selected: state.sort},
 	}

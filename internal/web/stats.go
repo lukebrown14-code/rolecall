@@ -195,7 +195,7 @@ func (a *app) statsView(q url.Values, fresh bool) statsView {
 	summary := reporting.SummariseWeeks(report.Weeks)
 
 	view := statsView{
-		Track:        selectBox{ID: paramTrack, Name: paramTrack, Label: "Track", Options: options, Selected: chosen, Bare: true},
+		Track:        selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Options: options, Selected: chosen, Bare: true},
 		TrackName:    chosen,
 		AddHref:      a.statsAddHref(),
 		Empty:        report.Counted == 0,
@@ -392,7 +392,7 @@ func (a *app) statsNowRow(x store.Application, task string) statsNowRow {
 // statsNextStep names a next step as its row shows it: what the Owner does next, then when
 // ("Phone screen · 3 Dec · 10am").
 func statsNextStep(ns *store.NextStep, now time.Time) string {
-	what := "Next step"
+	what := nextStepName
 	if ns != nil && ns.What != "" {
 		what = ns.What
 	}

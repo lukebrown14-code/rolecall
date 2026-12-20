@@ -29,14 +29,14 @@ var searchPreferenceCategories = []struct{ Key, Label string }{
 }
 
 func (a *app) searchPreferenceAction(track, category, label string) rowAction {
-	query := url.Values{"track": {track}, "category": {category}}
+	query := url.Values{paramTrack: {track}, "category": {category}}
 	return rowAction{Label: label, Href: a.path(searchPreferencesPath) + "?" + query.Encode()}
 }
 
 func (a *app) searchPreferencesHandler(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
-		a.drawSearchPreferenceForm(w, t, query.Get("track"), query.Get("category"), "")
+		a.drawSearchPreferenceForm(w, t, query.Get(paramTrack), query.Get("category"), "")
 	}
 }
 
@@ -56,7 +56,7 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 
 	title := searchPreferenceCategories[i].Label
 	form := settingsForm{Title: title, Action: a.path(searchPreferencesPath),
-		Hidden:  []hiddenField{{Name: "category", Value: category}, {Name: "track", Value: track}, {Name: hiddenRevision, Value: string(prefs.Revision)}},
+		Hidden:  []hiddenField{{Name: "category", Value: category}, {Name: paramTrack, Value: track}, {Name: hiddenRevision, Value: string(prefs.Revision)}},
 		Actions: dialogActions{Commit: "Save " + strings.ToLower(title)}, Conflict: problem,
 	}
 	if track == "" {
@@ -106,7 +106,7 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 
 func (a *app) saveSearchPreferences(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		track, category := r.FormValue("track"), r.FormValue("category")
+		track, category := r.FormValue(paramTrack), r.FormValue("category")
 		revision := store.Revision(r.FormValue(hiddenRevision))
 		if revision == "" {
 			a.formError(w, t, nil, store.ErrWorkspaceChanged)

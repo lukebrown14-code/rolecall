@@ -47,7 +47,7 @@ type helpMeter struct {
 // helpWhere describes one thing the Owner can do in each line.
 var helpWhere = []helpTerm{
 	{"Search", "Filter searches this list. Search all includes people."},
-	{"Submitted", "Choose Applied for Applications awaiting a response. Open Closed for Rejected and Withdrawn."},
+	{submittedScreen.Name, "Choose Applied for Applications awaiting a response. Open Closed for Rejected and Withdrawn."},
 	{"Pipeline", "Switch between Table and Board to compare Applications. Choose Include inactive to see closed, dismissed and filtered records."},
 	{"Bulk actions", "Use Select to move visible records together."},
 	{"Schedule", "Open a date for that day’s schedule."},
@@ -63,7 +63,7 @@ var helpWords = []helpTerm{
 	{"Status", "where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed"},
 	{"Lead", "worth a look, not committed to"},
 	{"Draft", "committed to, not yet sent"},
-	{"Submitted", "sent Applications at their current Status"},
+	{submittedScreen.Name, "sent Applications at their current Status"},
 	{"Closed", "Rejected or Withdrawn"},
 	{wordTrack, "a kind of role, such as SWE"},
 	{labelReady, "its Documents built to send"},

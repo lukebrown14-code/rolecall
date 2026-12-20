@@ -45,6 +45,8 @@ func companyMotif(company string) string {
 	return motifs[h.Sum32()%uint32(len(motifs))]
 }
 
+const maxInitials = 2
+
 // companyMark gives an employer the same monogram across views, without a logo lookup.
 func companyMark(company string) string {
 	name, _, _ := strings.Cut(company, " via ")
@@ -56,7 +58,7 @@ func companyMark(company string) string {
 				break
 			}
 		}
-		if len(letters) == 2 {
+		if len(letters) == maxInitials {
 			break
 		}
 	}
