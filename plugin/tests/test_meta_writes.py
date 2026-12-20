@@ -519,7 +519,9 @@ def test_append_applied_refuses_to_skip_the_sent_copy(tmp_path):
     result = append_applied(workspace, folder)
 
     assert result.returncode == 1
-    assert "rolecall move" in result.stderr and "--without-sent" in result.stderr
+    assert "rolecall move" not in result.stderr
+    assert "Rolecall Desktop" in result.stderr and "move_application" in result.stderr
+    assert "save sent/" in result.stderr and "--without-sent" in result.stderr
     assert (folder / "meta.yml").read_bytes() == before
 
 

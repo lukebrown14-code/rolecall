@@ -82,20 +82,6 @@ func Start(c *exec.Cmd) error {
 	return nil
 }
 
-// Output runs a program to completion and returns what it printed and its exit status.
-// A program that could not be run at all is an error.
-func Output(name string, args ...string) (stdout, stderr string, status int, err error) {
-	c := Command(name, args...)
-	var out, errOut bytes.Buffer
-	c.Stdout, c.Stderr = &out, &errOut
-	err = c.Run()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return out.String(), errOut.String(), exit.ExitCode(), nil
-	}
-	return out.String(), errOut.String(), 0, err
-}
-
 // Run runs a program to completion and returns its exit status, discarding what it prints:
 // for a program that can run for long and print without end. A program that could not be
 // run at all is an error.

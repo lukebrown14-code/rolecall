@@ -73,12 +73,9 @@ func query(s app.Screen, v app.View) app.Query { return app.Query{Screen: s, Vie
 
 func check(t *testing.T, q app.Query, want ...string) {
 	t.Helper()
-	got := names(app.Rows(sample(), q))
+	got := names(app.NewIndex(sample()).Rows(q))
 	if !slices.Equal(got, want) {
 		t.Errorf("%s › %s: got %v, want %v", q.Screen, q.View, got, want)
-	}
-	if n := app.NewIndex(sample()).Count(q); n != len(want) {
-		t.Errorf("%s › %s: Count %d, want %d", q.Screen, q.View, n, len(want))
 	}
 }
 
@@ -139,23 +136,9 @@ func TestSearch(t *testing.T) {
 	for search, want := range map[string]bool{"SWE/broken": true, "partial": false, "jobs": false} {
 		q := query(app.Leads, app.ViewLeads)
 		q.Search = search
-		if got := len(app.Rows([]store.Application{broken}, q)) == 1; got != want || q.Matches(broken) != want {
+		if got := len(app.NewIndex([]store.Application{broken}).Rows(q)) == 1; got != want || q.Matches(broken) != want {
 			t.Errorf("search %q: listed %v, Matches %v, want %v", search, got, q.Matches(broken), want)
 		}
-	}
-}
-
-func TestViewCounts(t *testing.T) {
-	q := query(app.Leads, "")
-	q.Track = app.OnTrack("Platform")
-	got := app.NewIndex(sample()).ViewCounts(q)
-	want := []app.ViewCount{
-		{View: app.ViewLeads, Shown: 1, Total: 5},
-		{View: app.ViewDismissed, Total: 1},
-		{View: app.ViewFiltered, Total: 1},
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -190,41 +173,7 @@ func TestLocation(t *testing.T) {
 	}
 }
 
-func TestCloseDate(t *testing.T) {
-	for _, c := range []struct {
-		closes, words string
-		urgency       app.Urgency
-	}{
-		{"", "", app.UrgencyNone},
-		{"soonish", "closes soonish", app.UrgencyLater},
-		{"2026-06-14", "expired 14 Jun", app.UrgencyPast},
-		{"2025-12-31", "expired 31 Dec 2025", app.UrgencyPast},
-		{"2026-06-15", "closes today", app.UrgencyUrgent},
-		{"2026-06-17", "closes in 2d", app.UrgencyUrgent},
-		{"2026-06-18", "closes in 3d (soon)", app.UrgencySoon},
-		{"2026-06-22", "closes in 7d (soon)", app.UrgencySoon},
-		{"2026-06-23", "closes in 8d", app.UrgencyLater},
-	} {
-		words, urgency := app.CloseDate(c.closes, now)
-		if words != c.words || urgency != c.urgency {
-			t.Errorf("%q: got %q %v, want %q %v", c.closes, words, urgency, c.words, c.urgency)
-		}
-	}
-}
-
-func TestAges(t *testing.T) {
-	for n, want := range map[int]string{13: "13d", 14: "2w", 60: "2mo", 729: "24mo", 730: "2y"} {
-		if got := app.Span(n); got != want {
-			t.Errorf("Span(%d) = %q, want %q", n, got, want)
-		}
-	}
-	for date, want := range map[string]string{
-		"2026-06-15": "today", "2026-06-19": "in 4d", "2026-06-12": "3d ago", "2026-01-02": "Jan 2026",
-	} {
-		if got, _ := app.Ago(date, now); got != want {
-			t.Errorf("Ago(%s) = %q, want %q", date, got, want)
-		}
-	}
+func TestPostingAgeAndWarning(t *testing.T) {
 	a := role("aged", store.StatusLead, "2026-06-01", func(a *store.Application) { a.Posted = "2026-05-18" })
 	if got := app.PostedAge(a, now); got != "28d" {
 		t.Errorf("PostedAge = %q", got)
@@ -236,9 +185,6 @@ func TestAges(t *testing.T) {
 		if got := app.AgeWarning(a, env.Rules, now); got != want {
 			t.Errorf("AgeWarning of an ad posted %s = %q, want %q", posted, got, want)
 		}
-	}
-	if app.FollowUpLate(7) || !app.FollowUpLate(8) {
-		t.Error("FollowUpLate turns after a week")
 	}
 }
 
@@ -263,8 +209,8 @@ func TestReadableCountsMatchDisplayedRows(t *testing.T) {
 						readable++
 					}
 				}
-				if got := x.ReadableCount(query); got != readable || x.Count(query) != len(rows) {
-					t.Errorf("%s %s search %q: got %d readable of %d, want %d of %d", screen, view, query.Search, got, x.Count(query), readable, len(rows))
+				if got := x.ReadableCount(query); got != readable {
+					t.Errorf("%s %s search %q: got %d readable, want %d of %d", screen, view, query.Search, got, readable, len(rows))
 				}
 			}
 		}
@@ -276,7 +222,7 @@ func TestCountingDoesNotAllocateListsAsMatchesGrow(t *testing.T) {
 	allocations := func(n int) float64 {
 		x := app.NewIndex(make([]store.Application, n))
 		return testing.AllocsPerRun(10, func() {
-			if x.ReadableCount(q) != n || x.Count(q) != n {
+			if x.ReadableCount(q) != n {
 				t.Fatal("missing rows")
 			}
 		})

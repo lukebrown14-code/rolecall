@@ -1,11 +1,8 @@
-// Package app is what Rolecall's front ends share above the Workspace: the list rows,
-// their views, filters and order, what their dates say, the forms' fields and the actions
-// taken on them, such as a move and its undo. It imports nothing of the terminal, and it
-// changes Applications only through store.
+// Package app defines list views, filters, sorting, forms and actions for Rolecall.
+// It changes Applications only through store.
 package app
 
 import (
-	"fmt"
 	"slices"
 	"sort"
 	"strconv"
@@ -48,9 +45,6 @@ type Query struct {
 	// Application's contacts, as Search all does.
 	People bool
 }
-
-// Rows is q's list in display order.
-func Rows(apps []store.Application, q Query) []store.Application { return NewIndex(apps).Rows(q) }
 
 // Index answers many Queries of one set of Applications, lower-casing their search text
 // once. The Applications must not change while it is in use, and one goroutine uses it.
@@ -98,14 +92,9 @@ func offered(s Screen, v View) bool {
 	return slices.Contains(Views(s), v) || (s == Pipeline && v == ViewFollowUps)
 }
 
-// Count includes all matching rows, even malformed records.
-func (x *Index) Count(q Query) int { return x.count(q, false) }
-
 // ReadableCount is the number shown beside a view. Only the selected
 // view needs rows for display, so counting never copies or orders them.
-func (x *Index) ReadableCount(q Query) int { return x.count(q, true) }
-
-func (x *Index) count(q Query, readableOnly bool) int {
+func (x *Index) ReadableCount(q Query) int {
 	if !offered(q.Screen, q.View) {
 		return 0
 	}
@@ -113,35 +102,17 @@ func (x *Index) count(q Query, readableOnly bool) int {
 	if parts := Parts(q.View); parts != nil {
 		for _, v := range parts {
 			q.View = v
-			n += x.count(q, readableOnly)
+			n += x.ReadableCount(q)
 		}
 		return n
 	}
 	match := x.viewMatcher(q)
 	for i := range x.apps {
-		if (!readableOnly || x.apps[i].Malformed == nil) && match(i) {
+		if x.apps[i].Malformed == nil && match(i) {
 			n++
 		}
 	}
 	return n
-}
-
-// ViewCount is one view's size: under the Track and text filters, and without them.
-type ViewCount struct {
-	View         View
-	Shown, Total int
-}
-
-// ViewCounts is the size of every view of q's screen.
-func (x *Index) ViewCounts(q Query) []ViewCount {
-	var out []ViewCount
-	for _, v := range Views(q.Screen) {
-		q.View = v
-		all := q
-		all.Track, all.Search = TrackFilter{}, ""
-		out = append(out, ViewCount{View: v, Shown: x.Count(q), Total: x.Count(all)})
-	}
-	return out
 }
 
 // list is the Applications of a view that is not made of Parts, in the order scanned.
@@ -360,59 +331,6 @@ func Expired(a store.Application, rules store.SearchRules, now time.Time) bool {
 	return BeforeApplied(v) && schedule.Passed(a, rules, now)
 }
 
-// Dates: relative while recent, a month and year once older than monthYearAfter days.
-const (
-	daysPerWeek   = 7
-	daysPerMonth  = 30
-	daysPerYear   = 365
-	weeksUntil    = 14 // relative dates switch from days to weeks here…
-	monthsUntil   = 60 // …from weeks to months here…
-	yearsFrom     = 2 * daysPerYear
-	heatHighAfter = 7 // days past its follow-up date after which a Follow-up is long overdue
-)
-
-const (
-	// MonthYearAfter is the age in days past which a date reads as its month and year:
-	// "~21mo ago" reads as "Jan 2025" past about three months.
-	MonthYearAfter = 90
-	// UrgentDays is how close, in days, a date is urgent.
-	UrgentDays = 2
-)
-
-// Span is a distance in days as the list words it: "4d", "3w", "2mo", and from two
-// years "2y", so a long-quiet Application never reads "82mo".
-func Span(n int) string {
-	switch {
-	case n < weeksUntil:
-		return fmt.Sprintf("%dd", n)
-	case n < monthsUntil:
-		return fmt.Sprintf("%dw", n/daysPerWeek)
-	case n < yearsFrom:
-		return fmt.Sprintf("%dmo", n/daysPerMonth)
-	}
-	return fmt.Sprintf("%dy", n/daysPerYear)
-}
-
-// Ago renders a date relative to today: "today", "in 4d", "3d ago", "2w ago", "2mo ago",
-// and past about three months the month itself, "Jan 2025", which reads better than
-// "21mo ago". It also returns the days from today, negative in the past.
-func Ago(date string, now time.Time) (string, int) {
-	t, days, ok := schedule.DaysFrom(date, now)
-	if !ok {
-		return date, 0
-	}
-	n := max(days, -days)
-	switch {
-	case days == 0:
-		return "today", 0
-	case n >= MonthYearAfter:
-		return t.Format("Jan 2006"), days
-	case days > 0:
-		return "in " + Span(n), days
-	}
-	return Span(n) + " ago", days
-}
-
 // ShortDate is "3 Sep", with the year when it is not this year's.
 func ShortDate(t, now time.Time) string {
 	if t.Year() == now.Year() {
@@ -420,46 +338,6 @@ func ShortDate(t, now time.Time) string {
 	}
 	return t.Format("2 Jan 2006")
 }
-
-// Urgency is how pressing a date is.
-type Urgency int
-
-const (
-	UrgencyNone   Urgency = iota // no date
-	UrgencyLater                 // more than schedule.SoonDays away
-	UrgencySoon                  // within schedule.SoonDays
-	UrgencyUrgent                // within two days
-	UrgencyPast                  // passed
-)
-
-// CloseDate is a close date in words, with its urgency: "closes in 6d (soon)", "closes in
-// 2d", "closes today", "expired 3 Sep": the ad's close date, worded apart from a closed
-// (Rejected or Withdrawn) Application. An urgent date's mark is the front end's to add.
-func CloseDate(closes string, now time.Time) (string, Urgency) {
-	if closes == "" {
-		return "", UrgencyNone
-	}
-	t, days, ok := schedule.DaysFrom(closes, now)
-	switch {
-	case !ok:
-		return "closes " + closes, UrgencyLater
-	case days < 0:
-		return "expired " + ShortDate(t, now), UrgencyPast
-	case days == 0:
-		return "closes today", UrgencyUrgent
-	}
-	r, _ := Ago(closes, now)
-	switch {
-	case days <= UrgentDays:
-		return "closes " + r, UrgencyUrgent
-	case days <= schedule.SoonDays:
-		return "closes " + r + " (soon)", UrgencySoon
-	}
-	return "closes " + r, UrgencyLater
-}
-
-// FollowUpLate reports a Follow-up long overdue: more than a week past its date.
-func FollowUpLate(daysPast int) bool { return daysPast > heatHighAfter }
 
 // PostedAge is a posting age as a row shows it, "12d", or "" when the ad has no date.
 func PostedAge(a store.Application, now time.Time) string {

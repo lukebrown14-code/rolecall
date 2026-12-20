@@ -11,7 +11,7 @@ type ProfileGuideEntry struct{ Heading, How string }
 
 // ProfileGuide is the sections of profile/master-profile.md after Contact, in file order,
 // with a line each on how to write them without a Harness. It is the one source of the
-// starter file `rolecall init` writes and of the guide a fresh Profile screen shows.
+// starter file for a new Workspace and of the guide a fresh Profile screen shows.
 var ProfileGuide = []ProfileGuideEntry{
 	{"Headlines (approved per track)", "A table with the columns Track and Headline: the one-line job title shown under your name for each Track. Only titles you have held or are happy to be called."},
 	{"Experience", "One ### heading per job (employer, place). Under it: Dates, Canonical title, then a bullet for each thing you did, with real numbers where you have them."},

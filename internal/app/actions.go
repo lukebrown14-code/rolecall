@@ -22,14 +22,11 @@ import (
 type Command struct {
 	Name string
 	Args []string
-	Dir  string // the start folder; empty means the caller's own
 }
 
 // Cmd is c ready for a runner of internal/process.
 func (c Command) Cmd() *exec.Cmd {
-	cmd := process.Command(c.Name, c.Args...)
-	cmd.Dir = c.Dir
-	return cmd
+	return process.Command(c.Name, c.Args...)
 }
 
 // actionShell runs the actions that need a shell. What the Owner or a file names reaches
@@ -105,18 +102,6 @@ func fetchReason(err error) string {
 	return FetchGenericReason
 }
 
-// Source check.
-
-// CheckSource checks one Source of the Workspace's registry through the Sweep's guarded
-// transport (internal/sweep). It waits on the network, so a front end calls it off its own
-// loop. Production passes the zero sweep.Fetcher.
-func CheckSource(ctx context.Context, web sweep.Fetcher, s *store.Store, name string) (SourceCheck, error) {
-	return web.CheckSource(ctx, s, name)
-}
-
-// SourceCheck is what checking one Source found.
-type SourceCheck = sweep.SourceCheck
-
 // Open in the Editor.
 
 // EditFile opens path in the Owner's Editor (config.ResolveEditor of configured), at line
@@ -177,14 +162,6 @@ func editorLineArgs(editor string, line int) (before, after string) {
 		return " -g", fmt.Sprintf(":%d", line)
 	}
 	return "", ""
-}
-
-// CommandOnPath reports whether the executable of a command line can be found: the first
-// word, with surrounding quotes honored, looked up on PATH (or used directly when it
-// contains a slash). Flags and later arguments are not checked.
-func CommandOnPath(command string) bool {
-	exe := FirstShellWord(command)
-	return exe != "" && process.OnPath(exe)
 }
 
 // FirstShellWord returns the first shell word of command, unquoting '...' and "..." and
@@ -268,17 +245,4 @@ func WSLDesktopCommand(path string, hasWslview, hasXdgOpen bool) Command {
 	default:
 		return Command{Name: actionShell, Args: []string{"-c", `explorer.exe "$1"; [ $? -le 1 ]`, "rolecall-open", path}}
 	}
-}
-
-// Links. An Application's link is the url in its meta.yml: the job ad. Only http and https
-// links are acted on: meta.yml is written by the Harness too, and the desktop launcher
-// would open anything else it names, such as a local file or an app.
-
-// WebLink is the Application's ad URL when it is an http or https link.
-func WebLink(a store.Application) (string, bool) {
-	raw := strings.TrimSpace(a.URL)
-	if store.WebURL(raw) == nil {
-		return "", false
-	}
-	return raw, true
 }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/mail"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,8 +19,7 @@ import (
 // FieldKey names a field of the Add and Edit forms.
 type FieldKey string
 
-// The Add and Edit fields: the meta.yml key where a field writes one, else the part of
-// next_step or of the first of contacts that it edits.
+// Field keys name a stored value or part of a next step or Person.
 const (
 	KeyURL                    FieldKey = "url"
 	KeyTitle                  FieldKey = "title"
@@ -29,7 +27,6 @@ const (
 	KeyTrack                  FieldKey = "track"
 	KeyCloses                 FieldKey = "closes"
 	KeyFit                    FieldKey = "fit"
-	KeyResumeOnly             FieldKey = "resume_only"
 	KeyCoverLetterRequirement FieldKey = store.KeyCoverLetterRequirement
 	KeyNextAt                 FieldKey = "next_step_at"
 	KeyNextWhat               FieldKey = "next_step_what"
@@ -37,42 +34,27 @@ const (
 	KeyContactRole            FieldKey = "contact_role"
 	KeyContactReach           FieldKey = "contact_reach"
 	KeyCloseReason            FieldKey = "close_reason"
+	KeyLocation               FieldKey = "location"
+	KeyWorkArrangement        FieldKey = "work_arrangement"
 )
 
-// The desktop Add and Edit fields for where the role is and how it is worked
-// (SCHEMA.md → location, work_arrangement).
 const (
-	KeyLocation        FieldKey = "location"
-	KeyWorkArrangement FieldKey = "work_arrangement"
-)
-
-// The fields' labels. The next step's and the first contact's sit under their group's
-// heading, so they need not repeat it: "Their role" is never read as the job's.
-const (
-	LabelURL          = "URL"
-	LabelTitle        = "Title"
-	LabelCompany      = "Company"
-	LabelTrack        = "Track"
-	LabelCloses       = "Closes"
-	LabelFit          = "Fit"
-	LabelResumeOnly   = "Resume only"
-	LabelNextStep     = "When"
-	LabelNextWhat     = "What"
-	LabelContact      = "Name"
-	LabelContactRole  = "Their role"
-	LabelContactReach = "Email/link"
-	LabelCloseReason  = "Reason"
-	// The Desktop app's extra fields, worded as the design words them.
+	LabelURL             = "URL"
+	LabelTitle           = "Title"
+	LabelCompany         = "Company"
+	LabelTrack           = "Track"
+	LabelCloses          = "Closes"
+	LabelFit             = "Fit"
+	LabelNextStep        = "When"
+	LabelNextWhat        = "What"
+	LabelCloseReason     = "Reason"
 	LabelLocation        = "Location"
 	LabelWorkArrangement = "Work arrangement"
 )
 
-// The Edit form's groups, named as the card's sections they edit. An Application's contacts
-// are People (Person here), never Contact, which is the Owner's own (GLOSSARY.md).
 const (
 	fieldGroupRole     = "Role"
 	fieldGroupNextStep = "Next step"
-	fieldGroupContact  = "Person"
 	fieldGroupClosed   = "Closed"
 )
 
@@ -85,7 +67,6 @@ const (
 	KindDate               // a date in any of the DateHint forms
 	KindDateTime           // the same, with an optional time
 	KindChoice             // one of Choices
-	KindReach              // an email address or a web link
 )
 
 // FieldChoice is one value of a choice field and how it reads on screen.
@@ -169,12 +150,6 @@ func workArrangementField(value string) Field {
 	return f
 }
 
-// resumeOnlyField is the TUI's legacy Resume only choice.
-func resumeOnlyField(on bool) Field {
-	return Field{Key: KeyResumeOnly, Label: LabelResumeOnly, Kind: KindChoice, Value: strconv.FormatBool(on),
-		Choices: []FieldChoice{{Value: "false", Label: "No"}, {Value: "true", Label: "Yes"}}}
-}
-
 func coverLetterField(value string) Field {
 	return Field{Key: KeyCoverLetterRequirement, Label: "Cover letter requirement", Kind: KindChoice, Value: value,
 		Choices: []FieldChoice{
@@ -185,11 +160,6 @@ func coverLetterField(value string) Field {
 		}}
 }
 
-// DesktopAddFields adds location, work arrangement and the Cover letter requirement.
-func DesktopAddFields(tracks []string, now func() time.Time) []Field {
-	return append(AddFields(tracks, now), locationField(""), workArrangementField(""), coverLetterField(store.LetterOmitted))
-}
-
 // AddFields are the Add form's fields. With no Tracks yet, as in a fresh Workspace, the
 // Track is typed in rather than chosen.
 func AddFields(tracks []string, now func() time.Time) []Field {
@@ -197,32 +167,16 @@ func AddFields(tracks []string, now func() time.Time) []Field {
 	if len(tracks) > 0 {
 		v.Track = tracks[0]
 	}
-	return roleFields(v, tracks, now)
+	return append(roleFields(v, tracks, now), locationField(""), workArrangementField(""), coverLetterField(store.LetterOmitted))
 }
 
-// EditFields are the Edit form's fields, filled from a: the role itself, then the next
-// step, the first contact and, on a Rejected or Withdrawn Application, why it closed.
-func EditFields(a store.Application, tracks []string, now func() time.Time) []Field {
-	fields := editRoleFields(a, tracks, now, resumeOnlyField(a.ResumeOnly))
-	fields = appendNextStep(fields, a, now)
-	var c store.Contact
-	if len(a.Contacts) > 0 {
-		c = a.Contacts[0]
-	}
-	fields = append(fields,
-		Field{Key: KeyContactName, Group: fieldGroupContact, Label: LabelContact, Value: c.Name, Placeholder: "their name"},
-		Field{Key: KeyContactRole, Group: fieldGroupContact, Label: LabelContactRole, Value: c.Role, Placeholder: "e.g. Recruiter"},
-		Field{Key: KeyContactReach, Group: fieldGroupContact, Label: LabelContactReach, Kind: KindReach, Value: c.Reach(),
-			Placeholder: "email or https:// link", Validate: fieldReachRule})
-	return appendCloseReason(fields, a)
-}
-
-func editRoleFields(a store.Application, tracks []string, now func() time.Time, extra ...Field) []Field {
+func editRoleFields(a store.Application, tracks []string, now func() time.Time) []Field {
 	if !slices.Contains(tracks, a.Track) {
 		// A Track missing from workspace.json stays selectable, so saving never rewrites it.
 		tracks = append(slices.Clone(tracks), a.Track)
 	}
-	fields := append(roleFields(FormAnswers{Title: a.Title, Company: a.Company, Track: a.Track, URL: a.URL, Closes: a.Closes, Fit: a.Fit}, tracks, now), extra...)
+	fields := append(roleFields(FormAnswers{Title: a.Title, Company: a.Company, Track: a.Track, URL: a.URL, Closes: a.Closes, Fit: a.Fit}, tracks, now),
+		coverLetterField(a.LetterRequirement()), locationField(a.Location), workArrangementField(a.WorkArrangement))
 	for i := range fields {
 		fields[i].Group = fieldGroupRole
 	}
@@ -275,10 +229,7 @@ func roleFields(v FormAnswers, tracks []string, now func() time.Time) []Field {
 	return []Field{link, title, company, track, closes, fit}
 }
 
-// fieldURLRule accepts an empty URL or a web address, so a title typed into the URL field is
-// caught when the field is left rather than saved as a link w and c would open. orig, the
-// value the form opened with, is always accepted: Edit never refuses a saved URL it did
-// not change.
+// fieldURLRule accepts a blank or web URL. An unchanged saved URL never blocks an edit.
 func fieldURLRule(orig string) func(string) error {
 	return func(s string) error {
 		s = strings.TrimSpace(s)
@@ -301,9 +252,8 @@ func fieldFirstTrackRule(s string) error {
 	return nil
 }
 
-// fieldReachRule accepts an email address or a web link; blank is left to EditProblem. A
-// value with an @ is meant as an email, so it is checked as one, in the same words as
-// the Contact form's Email.
+// fieldReachRule checks a Person’s email or link. An empty address is allowed
+// because the row can also identify a Person by name.
 func fieldReachRule(s string) error {
 	s = strings.TrimSpace(s)
 	switch {
@@ -387,13 +337,9 @@ func fieldCloseReasonChoices(saved string) []FieldChoice {
 
 // FormAnswers are an Add or Edit form's answers, with dates as meta.yml holds them.
 type FormAnswers struct {
-	Title, Company, Track, URL, Closes, Fit, ResumeOnly string
-	// Location and WorkArrangement are the Desktop app's two extra fields; "" on a form
-	// without them.
+	Title, Company, Track, URL, Closes, Fit           string
 	Location, WorkArrangement, CoverLetterRequirement string
-	// The Edit form's next step and first contact.
-	NextAt, NextWhat, ContactName, ContactRole, ContactReach string
-	CloseReason                                              string
+	NextAt, NextWhat, CloseReason                     string
 }
 
 // ReadAnswers reads a form's answers; value returns what was entered in a field, "" for one
@@ -401,9 +347,8 @@ type FormAnswers struct {
 func ReadAnswers(value func(FieldKey) string, now time.Time) FormAnswers {
 	trimmed := func(k FieldKey) string { return strings.TrimSpace(value(k)) }
 	return FormAnswers{Title: value(KeyTitle), Company: value(KeyCompany), Track: value(KeyTrack), URL: value(KeyURL),
-		Closes: normaliseFieldDate(value(KeyCloses), now), Fit: value(KeyFit), ResumeOnly: value(KeyResumeOnly),
-		NextAt: normaliseFieldDateTime(value(KeyNextAt), now), NextWhat: trimmed(KeyNextWhat), ContactName: trimmed(KeyContactName),
-		ContactRole: trimmed(KeyContactRole), ContactReach: trimmed(KeyContactReach),
+		Closes: normaliseFieldDate(value(KeyCloses), now), Fit: value(KeyFit),
+		NextAt: normaliseFieldDateTime(value(KeyNextAt), now), NextWhat: trimmed(KeyNextWhat),
 		CloseReason: value(KeyCloseReason),
 		Location:    trimmed(KeyLocation), WorkArrangement: value(KeyWorkArrangement), CoverLetterRequirement: value(KeyCoverLetterRequirement)}
 }
@@ -413,19 +358,6 @@ func (v FormAnswers) CreateFields() store.CreateFields {
 	return store.CreateFields{Title: strings.TrimSpace(v.Title), Company: strings.TrimSpace(v.Company), Track: strings.TrimSpace(v.Track),
 		URL: strings.TrimSpace(v.URL), Closes: v.Closes, Fit: v.Fit,
 		Location: strings.TrimSpace(v.Location), WorkArrangement: v.WorkArrangement, CoverLetterRequirement: v.CoverLetterRequirement}
-}
-
-// EditProblem is a rule of the Edit form that spans fields, as the field and why: a next
-// step needs its date, and a contact its name or a way to reach it. problem is "" when the
-// answers are fine.
-func (v FormAnswers) EditProblem() (field FieldKey, problem string) {
-	switch {
-	case v.NextWhat != "" && v.NextAt == "":
-		return KeyNextAt, "Add a date, or clear What"
-	case v.ContactRole != "" && v.ContactName == "" && v.ContactReach == "":
-		return KeyContactName, "Add a name or an email, or clear Their role"
-	}
-	return "", ""
 }
 
 // EditPatch is what an Edit changes on an Application: only what differs from what is
@@ -442,14 +374,6 @@ type EditPatch struct {
 
 // NextStepChange sets next_step to To, or removes it when To is nil.
 type NextStepChange struct{ To *store.NextStep }
-
-// Changes is the patch that saving the answers over a makes.
-func (v FormAnswers) Changes(a store.Application) EditPatch {
-	p := v.roleChanges(a)
-	p.Contacts = v.contactChanges(a.Contacts)
-	p.setScalar(KeyResumeOnly, strconv.FormatBool(a.ResumeOnly), v.ResumeOnly)
-	return p
-}
 
 func (p *EditPatch) setScalar(key FieldKey, was, value string) {
 	if value == was {
@@ -483,44 +407,6 @@ func (v FormAnswers) roleChanges(a store.Application) EditPatch {
 		p.CloseReason = &v.CloseReason
 	}
 	return p
-}
-
-// contactChanges is the new contacts list, or nil when the first contact's fields say what
-// is saved. The first is the saved one with the typed name and role, its address replaced
-// only when it was changed (so a contact with both an email and a link keeps both).
-func (v FormAnswers) contactChanges(saved []store.Contact) *[]store.Contact {
-	var was store.Contact
-	if len(saved) > 0 {
-		was = saved[0]
-	}
-	c := editedContact(was, v.ContactName, v.ContactRole, v.ContactReach)
-	if c == was {
-		return nil
-	}
-	var list []store.Contact
-	if c != (store.Contact{}) {
-		list = append(list, c)
-	}
-	if len(saved) > 1 {
-		list = append(list, saved[1:]...)
-	}
-	return &list
-}
-
-// editedContact is was with the name, role and address a form holds. The address is
-// replaced only when it was changed, so a contact with both an email and a link keeps both.
-func editedContact(was store.Contact, name, role, reach string) store.Contact {
-	c := was
-	c.Name, c.Role = name, role
-	if reach != c.Reach() {
-		c.Email, c.URL = "", ""
-		if isReachLink(reach) {
-			c.URL = reach
-		} else {
-			c.Email = reach
-		}
-	}
-	return c
 }
 
 // Empty reports that the patch changes nothing.

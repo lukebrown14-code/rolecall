@@ -320,26 +320,3 @@ func TestStatsLeavesUndoneMovesOut(t *testing.T) {
 		t.Errorf("EffectiveLog(undone) = %+v, want the first Draft only", log)
 	}
 }
-
-// The tab bar draws the same Applied series as Stats, so the two never disagree.
-func TestAppliedWeeksMatchesStats(t *testing.T) {
-	s, err := store.Open("../../../fixtures/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
-	apps, err := s.Scan()
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	stats := reporting.Build(apps, now).Weeks
-	got := reporting.AppliedWeeks(apps, now, 8)
-	if len(got) != 8 {
-		t.Fatalf("got %d weeks, want 8", len(got))
-	}
-	for i, w := range got {
-		if want := stats[len(stats)-8+i]; w != want {
-			t.Fatalf("week %d = %+v, Stats has %+v", i, w, want)
-		}
-	}
-}

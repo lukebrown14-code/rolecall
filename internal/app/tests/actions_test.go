@@ -17,8 +17,8 @@ import (
 )
 
 func TestActionCommandBecomesAnUnstartedProcess(t *testing.T) {
-	c := app.Command{Name: "/bin/sh", Args: []string{"-c", "true"}, Dir: "/somewhere"}.Cmd()
-	if !reflect.DeepEqual(c.Args, []string{"/bin/sh", "-c", "true"}) || c.Dir != "/somewhere" || c.Process != nil {
+	c := app.Command{Name: "/bin/sh", Args: []string{"-c", "true"}}.Cmd()
+	if !reflect.DeepEqual(c.Args, []string{"/bin/sh", "-c", "true"}) || c.Process != nil {
 		t.Fatalf("args %q, dir %q, process %v", c.Args, c.Dir, c.Process)
 	}
 }
@@ -57,32 +57,6 @@ func TestActionEditorGetsTheHostilePathAsOneArgument(t *testing.T) {
 	}
 	if got := string(out); got != path+"\x00" {
 		t.Fatalf("the Editor got %q, want %q", got, path)
-	}
-}
-
-func TestActionWebLink(t *testing.T) {
-	for raw, want := range map[string]string{
-		"https://boards.example.test/acme/backend": "https://boards.example.test/acme/backend",
-		"  http://example.test/a?b=1&c=2 \n":       "http://example.test/a?b=1&c=2",
-		"HTTPS://example.test/a":                   "HTTPS://example.test/a",
-	} {
-		if got, ok := app.WebLink(store.Application{URL: raw}); !ok || got != want {
-			t.Errorf("WebLink(%q) = %q, %v; want %q", raw, got, ok, want)
-		}
-	}
-	for name, links := range map[string][]string{
-		"file":       {"file:///etc/passwd", "file://example.test/share"},
-		"javascript": {"javascript:alert(1)", "javascript://example.test/%0aalert(1)", "JavaScript:alert(1)"},
-		"another":    {"data:text/html,x", "mailto:alex@example.test", "ftp://example.test/a"},
-		"no scheme":  {"", "boards.example.test/acme", "//example.test/a", "/etc/passwd"},
-		"no host":    {"http://", "https:///acme/backend", "https:example.test", "https://alex@"},
-		"not a URL":  {"http://exa mple.test", "http://[::1"},
-	} {
-		for _, raw := range links {
-			if got, ok := app.WebLink(store.Application{URL: raw}); ok || got != "" {
-				t.Errorf("%s: WebLink(%q) = %q, %v; want it refused", name, raw, got, ok)
-			}
-		}
 	}
 }
 
@@ -144,7 +118,7 @@ func TestActionEditNotesAndConfigCreateTheFileFirst(t *testing.T) {
 	}
 }
 
-func TestActionCommandOnPath(t *testing.T) {
+func TestFirstShellWord(t *testing.T) {
 	for command, want := range map[string]string{
 		"vim -u NONE":            "vim",
 		`  "/a b/ed" --wait`:     "/a b/ed",
@@ -159,9 +133,6 @@ func TestActionCommandOnPath(t *testing.T) {
 		if got := app.FirstShellWord(command); got != want {
 			t.Errorf("FirstShellWord(%q) = %q, want %q", command, got, want)
 		}
-	}
-	if !app.CommandOnPath("'/bin/sh' -c x") || app.CommandOnPath("rolecall-no-such-program") || app.CommandOnPath("") {
-		t.Error("CommandOnPath disagrees with PATH")
 	}
 }
 

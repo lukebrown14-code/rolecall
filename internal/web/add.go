@@ -141,7 +141,7 @@ func (a *app) addRoutes(r router, t *template.Template) {
 // saving it writes; this only draws them, filling empty fields from the fetch.
 func (a *app) buildAddView(in addInput, nonce, from string) addView {
 	tracks, _ := a.workspace.Tracks()
-	fields := core.DesktopAddFields(tracks, a.clock)
+	fields := core.AddFields(tracks, a.clock)
 	if in.typed != nil {
 		for i := range fields {
 			if v, ok := in.typed[fields[i].Key]; ok {
@@ -416,7 +416,7 @@ func (a *app) createLead(create store.CreateFields) (string, error) {
 // addFieldsFrom is internal/app's Add fields with the request's typed values over them.
 func (a *app) addFieldsFrom(typed map[core.FieldKey]string) []core.Field {
 	tracks, _ := a.workspace.Tracks()
-	fields := core.DesktopAddFields(tracks, a.clock)
+	fields := core.AddFields(tracks, a.clock)
 	for i := range fields {
 		if v, ok := typed[fields[i].Key]; ok {
 			fields[i].Value = v

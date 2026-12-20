@@ -13,13 +13,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Desktop app's Edit: every field of EditFields, the ad's facts, pay and the Owner's
-// salary answer, the whole People list and the ad's text. A save writes only what the Owner
-// changed in the form, over the Application as it is now, so a change another writer made
-// to anything else is kept.
-
-// The Edit fields EditFields does not have. KeyAd is jd.md, the ad's text; every other is
-// the meta.yml key it writes.
+// KeyAd names the ad text in jd.md. Other listing fields use their meta.yml keys.
 const (
 	KeySource         FieldKey = "source"
 	KeyRecruiter      FieldKey = "recruiter"
@@ -38,7 +32,6 @@ const (
 	KeyAd             FieldKey = "jd"
 )
 
-// The groups of the fields EditFields does not have.
 const (
 	fieldGroupListing = "Listing"
 	fieldGroupPay     = "Pay"
@@ -49,10 +42,9 @@ const (
 var factKeys = []FieldKey{KeyCoverLetterRequirement, KeyLocation, KeyWorkArrangement, KeySource, KeyRecruiter, KeyEmploymentType, KeyTermMonths, KeyExtension, KeySponsorship,
 	KeyPayMin, KeyPayMax, KeyPayUnit, KeyCurrency, KeySalaryExpected, KeySalaryBasis, KeySalaryStatedAs, KeyJDCompleteness}
 
-// DesktopEditFields uses the full People list in place of single-contact fields.
-func DesktopEditFields(a store.Application, tracks []string, now func() time.Time) []Field {
-	fields := editRoleFields(a, tracks, now, coverLetterField(a.LetterRequirement()),
-		locationField(a.Location), workArrangementField(a.WorkArrangement))
+// EditFields builds the Edit form. People are handled separately as repeatable rows.
+func EditFields(a store.Application, tracks []string, now func() time.Time) []Field {
+	fields := editRoleFields(a, tracks, now)
 	fields = appendNextStep(fields, a, now)
 	fields = appendCloseReason(fields, a)
 	text := func(k FieldKey, group, label, value, placeholder string) Field {
@@ -157,12 +149,22 @@ func (p PersonInput) contact() store.Contact {
 		}
 		return strings.TrimSpace(typed)
 	}
-	return editedContact(p.Was, part(p.Name, p.Was.Name), part(p.Role, p.Was.Role), part(p.Reach, p.Was.Reach()))
+	c := p.Was
+	c.Name, c.Role = part(p.Name, c.Name), part(p.Role, c.Role)
+	// An unchanged address preserves both the email and link if both were saved.
+	if reach := part(p.Reach, c.Reach()); reach != c.Reach() {
+		c.Email, c.URL = "", ""
+		if isReachLink(reach) {
+			c.URL = reach
+		} else {
+			c.Email = reach
+		}
+	}
+	return c
 }
 
 // problem is why a changed row cannot be saved, as the part of it and why.
-func (p PersonInput) problem() (FieldKey, string) {
-	c := p.contact()
+func (p PersonInput) problem(c store.Contact) (FieldKey, string) {
 	if c == p.Was {
 		return "", ""
 	}
@@ -279,7 +281,7 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 	current := map[FieldKey]string{}
 	values := map[FieldKey]string{}
 	now.JDCompleteness = strings.TrimSpace(now.JDCompleteness)
-	for _, field := range DesktopEditFields(now, tracks, func() time.Time { return at }) {
+	for _, field := range EditFields(now, tracks, func() time.Time { return at }) {
 		current[field.Key] = field.Value
 		values[field.Key] = field.Value
 		if !f.changed(field.Key) {
@@ -311,8 +313,8 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 	}
 	if !f.changed(KeyNextAt) && !f.changed(KeyNextWhat) {
 		patch.NextStep = nil
-	} else if key, problem := answers.EditProblem(); key == KeyNextAt {
-		refuse(key, -1, problem)
+	} else if answers.NextWhat != "" && answers.NextAt == "" {
+		refuse(KeyNextAt, -1, "Add a date, or clear What")
 	}
 	if !f.changed(KeyCloseReason) {
 		patch.CloseReason = nil
@@ -336,10 +338,11 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 
 	list := []store.Contact{}
 	for i, row := range f.People {
-		if key, problem := row.problem(); problem != "" {
+		c := row.contact()
+		if key, problem := row.problem(c); problem != "" {
 			refuse(key, i, problem)
 		}
-		if c := row.contact(); c.Name != "" || c.Email != "" || c.URL != "" {
+		if c.Name != "" || c.Email != "" || c.URL != "" {
 			list = append(list, c)
 		}
 	}

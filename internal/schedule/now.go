@@ -8,16 +8,12 @@ import (
 )
 
 // Now is what wants doing today: the Follow-up due Applications, the next steps coming
-// up, and the Leads and Drafts closing soon. Stats → Now draws it and `rolecall now`
-// prints it, so the two can never count differently.
+// up, and the Leads and Drafts closing soon.
 type Now struct {
 	FollowUps []store.Application
 	NextSteps []store.Application // soonest first
 	Closing   []store.Application // soonest first
 }
-
-// Empty reports that nothing is due.
-func (n Now) Empty() bool { return len(n.FollowUps)+len(n.NextSteps)+len(n.Closing) == 0 }
 
 // OpenStatus is a Status whose next step still matters: not closed, not dismissed.
 func OpenStatus(status string) bool {

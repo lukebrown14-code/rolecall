@@ -359,7 +359,7 @@ func TestProfileToleratesCRLFAndPipesInValues(t *testing.T) {
 	}
 }
 
-// The starter Profile `rolecall init` writes has the Contact table and every expected
+// A new Workspace’s starter Profile has the Contact table and every expected
 // section under its heading; the how-to comments are hints, not content, and filling the
 // Contact later leaves them in place.
 func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {

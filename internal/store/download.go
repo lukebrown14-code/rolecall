@@ -1,40 +1,61 @@
 package store
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
-// CopyPDF copies out/<name> of the Application folder into dir under the same name,
-// creating dir if needed. If a file of that name already exists in dir it returns an
-// error satisfying errors.Is(err, os.ErrExist) and leaves it untouched, unless
-// overwrite is set.
-func (s *Store) CopyPDF(folder, name, dir string, overwrite bool) error {
-	if err := s.applicationRecord(folder); err != nil {
-		return err
+// OpenCVPDF opens a CV's built PDF for download, never through a link. A CV with no PDF,
+// or one whose PDF is gone, satisfies os.ErrNotExist. The caller closes it.
+func (s *Store) OpenCVPDF(cv CV) (io.ReadSeekCloser, string, time.Time, error) {
+	if cv.PDF == "" || cv.Name == "" || cv.Name != filepath.Base(cv.Name) || strings.HasPrefix(cv.Name, ".") ||
+		cv.PDF != filepath.Base(cv.PDF) {
+		return nil, "", time.Time{}, os.ErrNotExist
 	}
-	return s.copyInto(filepath.Join(folder, "out", name), dir, overwrite)
+	dir, err := realDir(s.root, nil, cvDir, outDir, cv.Name)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errLinkedFolder) {
+		return nil, "", time.Time{}, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	f, err := openRegular(filepath.Join(dir, cv.PDF))
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, "", time.Time{}, err
+	}
+	return f, cv.PDF, info.ModTime(), nil
 }
 
-// copyInto copies the file at src into dir under its own name, creating dir if needed,
-// with CopyPDF's rule for a name that is already taken.
-func (s *Store) copyInto(src, dir string, overwrite bool) error {
-	data, err := os.ReadFile(src)
+// openRegular opens a regular file, so a link put in its place is never followed.
+func openRegular(path string) (*os.File, error) {
+	seen, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	name := filepath.Base(src)
-	if err := s.fs().MkdirAll(dir, sharedDirMode); err != nil {
-		return err
+	if !seen.Mode().IsRegular() {
+		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
 	}
-	dest := filepath.Join(dir, name)
-	if !overwrite {
-		if _, err := os.Stat(dest); err == nil {
-			return &os.PathError{Op: "open", Path: dest, Err: os.ErrExist}
-		} else if !os.IsNotExist(err) {
-			return err
-		}
-		return s.atomicWrite(dest, data, sharedFileMode)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	return s.writePreservingMode(dest, data, sharedFileMode)
+	// The very file looked at, so never a link put in its place since.
+	info, err := f.Stat()
+	if err == nil && !os.SameFile(seen, info) {
+		err = &os.PathError{Op: opRead, Path: path, Err: errors.New("changed while it was opened")}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }

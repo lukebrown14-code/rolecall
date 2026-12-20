@@ -129,9 +129,8 @@ func optInt(p *int) string {
 	return fmt.Sprint(*p)
 }
 
-// Follow-up due (the ⚑, NEXT, sorting, Stats → Now, `rolecall now`) reads the shared
-// vectors as meta.py follow-up does. The clock is the vector's own, in its own zone, so
-// the result never depends on the machine's TZ.
+// The Plugin and Go read the same follow-up cases. Each case supplies its own
+// clock and time zone so the result is independent of the machine's settings.
 func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 	c := readDerivedConformance(t)
 	root := t.TempDir()

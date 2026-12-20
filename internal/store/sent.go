@@ -27,7 +27,7 @@ type MoveResult struct {
 // ErrNoNewSent reports an application ID that no sent/ would record.
 var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move makes no new sent/, and an existing one is never rewritten")
 
-// Move is a move to a Status as the app and `rolecall move` make it. Moving to Applied
+// Move changes an Application’s Status for the Desktop app and MCP. Moving to Applied
 // first freezes sent/ (when there is none), then appends the entry, so a failed copy
 // moves nothing and a retry starts clean; if the append then fails, the sent/ this move
 // made is removed again. An Application already at status is left as it is, sent/ and

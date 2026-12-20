@@ -3,6 +3,7 @@ package store_test
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -137,15 +138,16 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 		t.Errorf("zeta = %+v, want no PDF", z)
 	}
 
-	downloads := filepath.Join(t.TempDir(), "Downloads")
-	if err := s.CopyCVPDF(cvs[0], downloads, false); err != nil {
+	pdf, name, _, err := s.OpenCVPDF(cvs[0])
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CopyCVPDF(cvs[0], downloads, false); !errors.Is(err, os.ErrExist) {
-		t.Errorf("second copy err = %v, want ErrExist", err)
+	defer pdf.Close()
+	if data, err := io.ReadAll(pdf); err != nil || name != cvs[0].PDF || string(data) != "%PDF" {
+		t.Errorf("opened %q, content %q, err %v", name, data, err)
 	}
-	if err := s.CopyCVPDF(cvs[2], downloads, false); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("copy of an unbuilt CV err = %v, want ErrNotExist", err)
+	if _, _, _, err := s.OpenCVPDF(cvs[2]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("opening an unbuilt CV returned %v, want ErrNotExist", err)
 	}
 }
 

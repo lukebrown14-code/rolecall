@@ -23,14 +23,14 @@ var ignoreSpellings = map[string][]string{
 	previousDir + "/": {previousDir, previousDir + "/", "**/" + previousDir, "**/" + previousDir + "/"},
 }
 
-// newGitignore is the .gitignore `rolecall init` writes.
+// newGitignore is the .gitignore for a new Workspace.
 func newGitignore() string {
 	return "# Rolecall: the Workspace lock and the copies of replaced text are not source.\n" +
 		strings.Join(ignoredLines, "\n") + "\n"
 }
 
 // IgnoreLockAndKept makes the Workspace's .gitignore ignore the lock file and .previous/,
-// for a Workspace made before `rolecall init` wrote them, and returns the lines it added.
+// and returns the lines it added to an older Workspace.
 // It only appends: what the Owner wrote stays as it is, and a line they wrote in another
 // spelling counts. A .gitignore that is a link is refused (ErrLinked).
 func (s *Store) IgnoreLockAndKept() ([]string, error) {
