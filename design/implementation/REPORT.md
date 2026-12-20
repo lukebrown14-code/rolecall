@@ -1,12 +1,12 @@
 # Desktop work lists · 19 December 2026
 
-The owner approved B’s record with C’s compact queue. See the [desktop specification](../../DESIGN.md), [decisions](../DECISIONS.md) and [implementation plan](../IMPLEMENTATION.md). The implementation uses the existing Go, HTMX and CSS stack. It adds no dependency, workspace field or migration.
+The final version pairs B’s record with the original queue styling after the owner reviewed the compact queue. See the [desktop specification](../../DESIGN.md), [decisions](../DECISIONS.md) and [implementation plan](../IMPLEMENTATION.md). The implementation uses the existing Go, HTMX and CSS stack. It adds no dependency, workspace field or migration.
 
 ## What changed
 
 | Area | Result | Implementation |
 | --- | --- | --- |
-| Work lists | At 1280px the queue uses 346px including its rule, leaving about 51px more for the record. Roles and dated follow-ups use the full row width. The compact preference still tightens rows. | [Shared CSS](../../internal/web/static/app.css), [list CSS](../../internal/web/static/screens/lists.css), [rows](../../internal/web/rows.go) |
+| Work lists | The queue retains its original width and typography. The updated filters, selection and keyboard behaviour remain in place. The compact preference still tightens rows. | [Shared CSS](../../internal/web/static/app.css), [list CSS](../../internal/web/static/screens/lists.css), [rows](../../internal/web/rows.go) |
 | Today | Upcoming events and ready packets remain visible. More from Today groups quiet sections. A ready packet can open in place, even when the same application has an expired deadline. Its plain link still opens the files. | [Selection](../../internal/web/lists.go), [dashboard](../../internal/web/today_dashboard.go), [dashboard template](../../internal/web/templates/today-dashboard.html) |
 | Record | The employer has its own line. The date, contact, context and action stay together above every tab. The files column follows reading on smaller screens. Pipeline keeps its table and board layouts. | [Record](../../internal/web/templates/record.html), [timing](../../internal/web/record.go), [detail](../../internal/web/templates/detail.html) |
 | Recovery | Clear filters resets the query, view, Track and sort. Enter focuses the task. Saving blocks duplicate input. A failure stays near retry. Success focuses the named Undo. Undo returns to the restored Today record when it matches the view. | [List interactions](../../internal/web/static/screens/lists.js), [shell](../../internal/web/static/shell.js), [follow-up](../../internal/web/move.go), [Undo](../../internal/web/undo.go) |

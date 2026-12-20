@@ -146,7 +146,7 @@ func (a *app) routes() http.Handler {
 
 	// Profile (W12): the desk frame, its directory, the section reader and the one write.
 	// It draws "state" for a missing Profile, so it parses empty.html too.
-	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile/*.html", "templates/empty.html")
+	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile-sections/*.html", "templates/empty.html")
 	a.profileRoutes(r, profileT)
 
 	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources

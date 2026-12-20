@@ -16,7 +16,7 @@ is a picture to match, not code to copy.
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
 | `templates/lists/` | Filters, Pipeline table and board |
 | `templates/record/` | Reading tabs, files, people, interviews, edit and move controls |
-| `templates/profile/` | Directory, selected section, CV, editor, history and setup |
+| `templates/profile-sections/` | Directory, selected section, CV, editor, history and setup |
 | `templates/settings/` | Rows, editing, backup, restore and export |
 | `templates/stats/` | Report sections |
 | `static/app.css` | Tokens, then every shared style |
