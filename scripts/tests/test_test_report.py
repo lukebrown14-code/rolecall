@@ -7,7 +7,7 @@ spec = importlib.util.spec_from_file_location("test_report", SCRIPT)
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
 
-PKG = "github.com/lukebrown14-code/rolecall/internal/build/tests"
+PKG = "github.com/lukebrown14-code/rolecall/internal/documents/tests"
 
 
 def write(tmp_path, events):

@@ -12,7 +12,7 @@ import (
 
 // FactCheck is every reason a Document's text breaks the fact rules, given the text of
 // profile/master-profile.md and profile/projects.md; letter marks a Cover letter. The
-// store takes it from its caller, as the fact rules are the Build gates' (internal/build),
+// store takes it from its caller, as the fact rules are the Build gates' (internal/documents),
 // which imports the store.
 type FactCheck func(master, projects, text string, letter bool) []string
 

@@ -1,0 +1,92 @@
+{{- /* The Application detail inside the record pane (application_detail.go, application_files.go): it fills the
+   blocks of application.html with recordView.Detail, a detailView, and draws the dialogs the
+   record opens. A tab is in the address, so it swaps the record and brings the rows and
+   the filter form along, which carry the tab to the next Application. */ -}}
+
+{{define "record-ad-control"}}
+{{- with .Detail}}
+<button type="button" class="link" id="ad-facts" hx-get="{{.Ad}}" hx-target="#dialog-body" aria-haspopup="dialog">Job ad {{template "icon-record-external"}}</button>
+{{- end}}
+{{- end}}
+
+{{define "record-facts"}}
+{{- with .Detail}}
+{{- if or .Facts $.Note}}
+<div class="lede-facts">{{.Facts}}{{if and .Facts $.Note}} · {{end}}{{$.Note}}</div>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{define "record-contact"}}
+{{- with .Detail}}
+{{- with .People}}
+{{- with index . 0}}
+{{- if .Name}}<div class="task-contact">
+<span class="contact-initials" aria-hidden="true">{{.Initials}}</span>
+<span>{{.Name}}{{with .Detail}} · {{.}}{{end}}</span>
+<button type="button" class="edit-pencil" id="edit-task-contact" hx-get="{{path "/edit"}}?app={{urlquery $.ID}}&focus=people" hx-target="#dialog-body" hx-disinherit="*" aria-haspopup="dialog" aria-label="Edit contact">{{template "icon-edit"}}</button>
+</div>{{end}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{- /* The status action opens a tab or dialog. Follow-up has its own form. */}}
+{{define "record-primary"}}
+{{- with .Detail}}
+{{- if .Files.Applied}}<button type="button" class="button-primary button-wide" id="record-applied" data-row-focus aria-haspopup="dialog" hx-get="{{.Files.Applied}}" hx-target="#dialog-body">I’ve applied</button>
+{{- else}}
+{{- range .Files.Missing}}<a class="button button-outline" href="{{.Href}}" data-attach-target data-row-focus>{{.Label}}</a>{{end}}
+{{- end}}
+{{- with .Primary}}
+{{- if .Tab}}<button type="button" class="button-primary button-wide" id="{{.ID}}" data-row-focus hx-get="{{.Tab}}" hx-target="#record-body" hx-select="#record-body" hx-select-oob="#row-list,#selects,#queue-foot" hx-swap="outerHTML" hx-push-url="true">{{.Label}}</button>
+{{- else}}<button type="button" class="button-primary button-wide" id="{{.ID}}" data-row-focus hx-get="{{.Dialog}}" hx-target="#dialog-body" aria-haspopup="dialog">{{.Label}}</button>{{end}}
+{{- end}}{{end}}
+{{- end}}
+
+{{define "record-date"}}
+{{- if and .Detail .Detail.Agenda}}
+<button type="button" class="record-date deadline" id="agenda" hx-get="{{.Detail.Agenda}}" hx-target="#dialog-body" aria-haspopup="dialog" aria-label="Open agenda for {{.Timing.Date}}{{with .Timing.When}}, {{.}}{{end}}"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}{{template "icon-move"}}</button>
+{{- else}}
+<p class="record-date"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}</p>
+{{- end}}
+{{- end}}
+
+{{define "record-tabs"}}
+{{- with .Detail}}
+<div class="record-tabs" hx-select-oob="#row-list,#selects,#queue-foot">{{template "tabs" .Tabs}}</div>
+{{- end}}
+{{- end}}
+
+{{define "record-main"}}
+{{- with .Detail}}
+<div class="reading" hx-select-oob="#row-list,#selects,#queue-foot">
+{{- if eq .Tabs.Current "overview"}}{{template "record-overview" .}}
+{{- else if eq .Tabs.Current "activity"}}{{template "record-history" .History}}
+{{- else if eq .Tabs.Current "interviews"}}{{template "application-events" .Events}}
+{{- else if eq .Tabs.Current "fit"}}{{template "record-fit" .}}
+{{- else}}
+{{- if eq .Tabs.Current "notes"}}
+<div class="notes-add"><button type="button" class="button-outline" id="add-note" hx-get="{{.AddNote}}" hx-target="#dialog-body">＋ Add note</button></div>
+{{- end}}
+{{- template "record-document" .Doc}}
+{{- with .Open}}<div class="cluster reading-actions">{{template "open-in-editor" .}}</div>{{end}}
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{define "record-rail"}}
+{{- with .Detail}}
+{{- with .Submitted}}
+{{template "submitted-files" .}}
+{{- end}}
+{{- with .Files}}
+{{template "working-files" .}}
+{{- end}}
+<div class="rail-block record-utilities">
+{{template "record-people" $}}
+<a class="link record-handoff" href="{{.Handoff}}">Harness handoff</a>
+</div>
+{{- end}}
+{{- end}}

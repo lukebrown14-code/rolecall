@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // readTools is the read half of the tool table (docs/reference/mcp.md → Read). Every tool only
@@ -83,9 +83,9 @@ func listApplications(s *store.Store, followUpDays func() int) Tool {
 			if err != nil {
 				return out, err
 			}
-			q := app.Query{Search: in.Query, Env: app.Env{Root: s.Root()}}
+			q := tracker.Query{Search: in.Query, Env: tracker.Env{Root: s.Root()}}
 			if in.Track != "" {
-				q.Track = app.OnTrack(in.Track)
+				q.Track = tracker.OnTrack(in.Track)
 			}
 			now, days := time.Now(), followUpDays()
 			for _, a := range apps {

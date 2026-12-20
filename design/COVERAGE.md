@@ -56,4 +56,4 @@ Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contrac
 
 The sample deliberately uses 14 December 2026, a five-record November cohort, a seven-day threshold and finite fictional facts. It approximates starts, age and deadlines. Production must consume [scheduling](../internal/schedule/), [reporting](../internal/reporting/) and [store](../internal/store/) results. No browser script defines product business rules. Retain existing core capabilities through actual parity validation.
 
-Implementation references include [application logic](../internal/app/), [desktop server](../internal/web/) and [file monitoring](../internal/watch/).
+Implementation references include [application logic](../internal/tracker/), [desktop server](../internal/desktop/screens/) and [file monitoring](../internal/watch/).

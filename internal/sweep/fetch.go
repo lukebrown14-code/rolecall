@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/lukebrown14-code/rolecall/internal/build"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 )
 
 const (
@@ -145,7 +145,7 @@ func (o FetchOptions) withDefaults() FetchOptions {
 // holds a user name or password is refused, and no Referer is sent on. Every failure is a
 // *FetchError.
 //
-// Unlike httpfetch.py it connects only to public addresses (build.PublicTransport): the
+// Unlike httpfetch.py it connects only to public addresses (documents.PublicTransport): the
 // address is checked as each connection is dialled, after the name is resolved, so a
 // loopback, private or link-local one is refused however it was reached, a redirect or a
 // DNS name included. No proxy is used, which would resolve names out of the check's sight.
@@ -234,19 +234,19 @@ func IsWebPage(contentType string) bool {
 }
 
 // transport is a fresh guarded transport that does not request gzip, since urllib does not.
-// It tells each host to the record in the request's context (build.WithHostRecord).
+// It tells each host to the record in the request's context (documents.WithHostRecord).
 func (f Fetcher) transport() http.RoundTripper {
-	guarded := build.PublicTransport()
+	guarded := documents.PublicTransport()
 	guarded.DisableCompression = true
 	if f.Wrap != nil {
-		return build.RecordHosts(f.Wrap(guarded))
+		return documents.RecordHosts(f.Wrap(guarded))
 	}
-	return build.RecordHosts(guarded)
+	return documents.RecordHosts(guarded)
 }
 
 // transportError turns a client error into the same one-word kind httpfetch uses.
 func transportError(raw string, opts FetchOptions, err error) error {
-	if errors.Is(err, build.ErrNotPublic) {
+	if errors.Is(err, documents.ErrNotPublic) {
 		return &FetchError{
 			Message: fmt.Sprintf("%s -- not fetched: a local network address", raw),
 			Kind:    kindLocal,

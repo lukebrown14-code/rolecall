@@ -21,7 +21,7 @@ against a copy of `fixtures/restart-workspace` and checks it signs in, loads Tod
 styles and runs its scripts. It opens a real window, so it needs its own build tag:
 
 ```sh
-go test -tags desktopsmoke -run TestNativeWindowLoadsTheSignedInPage ./internal/desktop/tests
+go test -tags desktopsmoke -run TestNativeWindowLoadsTheSignedInPage ./internal/desktop/window/tests
 ```
 
 It skips without a display. The checklist below covers what it does not: the compositor,

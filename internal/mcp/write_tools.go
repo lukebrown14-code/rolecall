@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // writer is the write half of the tool table (docs/reference/mcp.md). permissions.go says what each
@@ -573,7 +573,7 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 	if e := ownPath(w.store.Root(), filepath.Join(a.Folder, "out"), fs.ModeDir); e != nil && in.Status == store.StatusApplied {
 		return out, e // its PDFs are copied into sent/
 	}
-	session := app.NewSession(w.store, nil)
+	session := tracker.NewSession(w.store, nil)
 	var moved store.MoveResult
 	if in.Status == store.StatusDismissed {
 		// Moving a sent Application back to Lead first does not make it unsent.
@@ -582,7 +582,7 @@ func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput
 		}
 		moved, err = session.Dismiss(a)
 	} else {
-		moved, err = session.Move(a, in.Status, app.MoveOptions{Force: in.Force, ApplicationID: reference})
+		moved, err = session.Move(a, in.Status, tracker.MoveOptions{Force: in.Force, ApplicationID: reference})
 	}
 	if err != nil {
 		return out, about(a.Folder, err)

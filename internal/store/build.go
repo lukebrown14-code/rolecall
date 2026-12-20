@@ -1,6 +1,6 @@
 package store
 
-// What the Build (internal/build) reads from a Workspace and writes back to it.
+// What the Build (internal/documents) reads from a Workspace and writes back to it.
 
 import (
 	"encoding/json"

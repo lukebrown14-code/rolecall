@@ -1,0 +1,183 @@
+package screens_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	rolemcp "github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestDesktopHandoffShowsInterventionAndCommittedWork(t *testing.T) {
+	s, root := startHandoff(t, "complete")
+	target, values := handoffForm(t, s)
+	s.form(target, values)
+	waitForHandoff(t, s, "Harness needs an answer")
+	page := s.get("/pipeline", "")
+	status := between(t, page, `<div id="handoff-status"`, `</div>`)
+	if !strings.Contains(status, "Harness needs an answer") {
+		t.Fatal("intervention was not shown away from the selected Application")
+	}
+	back := address(t, status, "href", "app=SWE%2Ffern")
+	if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Fern Systems") {
+		t.Fatal("intervention link did not return to Fern Systems")
+	}
+	res, _ := s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode()))
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("repeated handoff while waiting: status %d", res.StatusCode)
+	}
+	writeFile(t, filepath.Join(root, "owner-answered"), "yes")
+	waitForHandoff(t, s, "Harness finished")
+	if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Updated through MCP") {
+		t.Fatal("Desktop did not show the committed MCP result")
+	}
+	res, _ = s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode()))
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("repeated handoff after completion: status %d", res.StatusCode)
+	}
+}
+
+func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
+	for _, adapter := range []string{"", filepath.Join(t.TempDir(), "missing-adapter")} {
+		t.Setenv("ROLECALL_HANDOFF_ADAPTER", adapter)
+		s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
+		page := s.get("/drafts?app=SWE%2Ffern", "")
+		href := address(t, pane(t, page), "href", "/handoff?")
+		_, handoff := s.fetch(href)
+		if !strings.Contains(handoff, "Harness unavailable") || strings.Contains(handoff, "Start handoff") {
+			t.Fatal("unavailable Harness offered a launch instead of manual instructions")
+		}
+		back := address(t, handoff, "href", "/drafts?app=SWE%2Ffern")
+		if _, record := s.fetch(back); !strings.Contains(pane(t, record), "Fern Systems") {
+			t.Fatal("manual path did not return to the Application")
+		}
+		res, _ := s.post(href, "application/x-www-form-urlencoded", strings.NewReader("version=0&task=assess-fit"))
+		if res.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("unavailable handoff POST: status %d", res.StatusCode)
+		}
+	}
+}
+
+func TestDesktopHandoffInterruptedLeavesCommittedResultAndNeverRetries(t *testing.T) {
+	s, root := startHandoff(t, "interrupt-after-commit")
+	target, values := handoffForm(t, s)
+	writeFile(t, filepath.Join(root, "owner-answered"), "yes")
+	s.form(target, values)
+	waitForHandoff(t, s, "Handoff interrupted")
+	page := s.get("/drafts?app=SWE%2Ffern", "")
+	if !strings.Contains(pane(t, page), "Updated through MCP") {
+		t.Fatal("interruption hid a committed result")
+	}
+	res, _ := s.post(target, "application/x-www-form-urlencoded", strings.NewReader(values.Encode()))
+	if res.StatusCode != http.StatusConflict {
+		t.Fatalf("repeated interrupted handoff: status %d", res.StatusCode)
+	}
+	_, fresh := handoffForm(t, s)
+	if fresh.Get("version") == values.Get("version") {
+		t.Fatal("starting over should require a new form")
+	}
+}
+
+func startHandoff(t *testing.T, mode string) (signed, string) {
+	t.Helper()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ROLECALL_HANDOFF_ADAPTER", bin)
+	t.Setenv("ROLECALL_TEST_HANDOFF", mode)
+	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
+	r := startIn(t, root, screens.WithWatchWindow(10*time.Millisecond))
+	return signed{r, r.signIn()}, root
+}
+
+func handoffForm(t *testing.T, s signed) (string, url.Values) {
+	t.Helper()
+	page := s.get("/drafts?app=SWE%2Ffern", "")
+	_, handoff := s.fetch(address(t, pane(t, page), "href", "/handoff?"))
+	match := regexp.MustCompile(`name="version" value="([^"]+)"`).FindStringSubmatch(handoff)
+	if match == nil {
+		t.Fatal("missing handoff form")
+	}
+	return address(t, handoff, "hx-post", "/handoff?"), url.Values{"version": {match[1]}, "task": {"assess-fit"}}
+}
+
+func waitForHandoff(t *testing.T, s signed, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(s.get("/handoff/status", ""), want) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("handoff status did not show %q", want)
+}
+
+// The child acts as a compatible Harness. Its only Application write is through MCP.
+func simulateHandoff() error {
+	var request struct {
+		Workspace, Application, Task string
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil {
+		return err
+	}
+	if request.Application != "SWE/fern" || request.Task != "assess-fit" {
+		return fmt.Errorf("wrong Application or task")
+	}
+	events := json.NewEncoder(os.Stdout)
+	if err := events.Encode(map[string]string{"event": "answer"}); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		if _, err := os.Stat(filepath.Join(request.Workspace, "owner-answered")); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	workspace, err := store.Open(request.Workspace)
+	if err != nil {
+		return err
+	}
+	clientSide, serverSide := sdk.NewInMemoryTransports()
+	server, err := rolemcp.NewServer("test", rolemcp.Tools(workspace, func() int { return 14 })).Connect(ctx, serverSide, nil)
+	if err != nil {
+		return err
+	}
+	defer server.Close()
+	client, err := sdk.NewClient(&sdk.Implementation{Name: "test-harness", Version: "1"}, nil).Connect(ctx, clientSide, nil)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	result, err := client.CallTool(ctx, &sdk.CallToolParams{Name: "update_application", Arguments: map[string]any{
+		"id": request.Application, "fields": map[string]any{"title": "Updated through MCP"},
+	}})
+	if err != nil {
+		return err
+	}
+	if result.IsError {
+		return fmt.Errorf("MCP rejected update")
+	}
+	if os.Getenv("ROLECALL_TEST_HANDOFF") == "interrupt-after-commit" {
+		return fmt.Errorf("simulated process interruption after MCP commit")
+	}
+	return events.Encode(map[string]string{"event": "completed"})
+}

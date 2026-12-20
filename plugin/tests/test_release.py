@@ -58,9 +58,9 @@ def test_stage_plugin_copies_every_tracked_plugin_file(tmp_path):
 
 
 def test_linux_desktop_entry_matches_wayland_app_id():
-    desktop_go = (ROOT / "internal" / "desktop" / "desktop.go").read_text()
-    match = re.search(r'AppID\s*=\s*"([^"]+)"', desktop_go)
-    assert match, "AppID constant not found in internal/desktop/desktop.go"
+    window_go = (ROOT / "internal" / "desktop" / "window" / "window.go").read_text()
+    match = re.search(r'AppID\s*=\s*"([^"]+)"', window_go)
+    assert match, "AppID constant not found in internal/desktop/window/window.go"
     app_id = match.group(1)
 
     desktop_file = ROOT / "packaging" / "linux" / f"{app_id}.desktop"
@@ -81,7 +81,7 @@ def test_linux_desktop_entry_matches_wayland_app_id():
     assert entries.get("StartupWMClass") == app_id
     assert entries.get("Terminal") == "false"
 
-    source_icon = (ROOT / "internal" / "web" / "static" / "icon.svg").read_bytes()
+    source_icon = (ROOT / "internal" / "desktop" / "screens" / "static" / "icon.svg").read_bytes()
     assert icon_file.read_bytes() == source_icon
 
 

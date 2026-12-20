@@ -21,7 +21,7 @@ import (
 //
 // Locks are taken in this order, and never the other way round:
 //
-//  1. a front end's own: app.Session's, and the turn of the MCP server's write tools;
+//  1. a front end's own: tracker.Session's, and the turn of the MCP server's write tools;
 //  2. the Workspace lock: this process's turn, then the file;
 //  3. attachMu.
 //

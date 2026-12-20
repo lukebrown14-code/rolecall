@@ -10,7 +10,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lukebrown14-code/rolecall/internal/build"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -95,7 +95,7 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			var contacted hostSet
 			if effect == RecordsWeb || effect == DestructiveWeb {
-				ctx = build.WithHostRecord(ctx, contacted.add)
+				ctx = documents.WithHostRecord(ctx, contacted.add)
 			}
 			out, err := run(ctx, in)
 			var shown *Error

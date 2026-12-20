@@ -31,7 +31,7 @@ Use a 3px focus ring inset 2px. Filled primary buttons use paper inset 5px. Sele
 
 ### Type and rhythm
 
-Use installed Liberation Serif → Georgia → serif, Hanken Grotesk → Liberation Sans → Arial → sans-serif and Liberation Mono → monospace. The app bundles three weights of [Hanken Grotesk](internal/web/static/fonts/OFL.txt). Confirm availability, embedding rights and fallback line breaks on each desktop platform before shipping. Set the base to 100% of the user default, normally 16px. Larger text uses 120%. Allow window zoom independently.
+Use installed Liberation Serif → Georgia → serif, Hanken Grotesk → Liberation Sans → Arial → sans-serif and Liberation Mono → monospace. The app bundles three weights of [Hanken Grotesk](internal/desktop/screens/static/fonts/OFL.txt). Confirm availability, embedding rights and fallback line breaks on each desktop platform before shipping. Set the base to 100% of the user default, normally 16px. Larger text uses 120%. Allow window zoom independently.
 
 | Element | Family and weight | Size / line height | Tracking |
 |---|---|---|---|

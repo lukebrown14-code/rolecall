@@ -44,7 +44,7 @@ Three tests keep it honest, all on a temporary copy:
 | --- | --- |
 | `TestShowcaseWorkspace` (`internal/store/tests`) | a Status goes missing, a sent Application loses its PDFs, or the malformed example is fixed by accident |
 | `TestShowcasePythonReaderAgrees` (`internal/store/tests`) | the Plugin's `meta.py` reads an Application differently from the Go store |
-| `internal/build/tests/showcase_test.go` | a gate would now refuse one of its resumes, letters or its CV, so the checked-in PDFs no longer match a rebuild |
+| `internal/documents/tests/showcase_test.go` | a gate would now refuse one of its resumes, letters or its CV, so the checked-in PDFs no longer match a rebuild |
 
 ## Rebuild the PDFs
 

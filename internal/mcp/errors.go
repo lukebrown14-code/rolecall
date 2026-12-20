@@ -12,8 +12,8 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // Code is one of the stable error codes of docs/reference/mcp.md.
@@ -119,8 +119,8 @@ func toError(err error) *Error {
 	var tracks *store.TrackListError
 	var path *fs.PathError
 	var link *os.LinkError
-	var notReady *app.NotReadyError
-	var changed *app.ChangedError
+	var notReady *tracker.NotReadyError
+	var changed *tracker.ChangedError
 	var rules *store.RulesError
 	var answers *store.FormAnswersError
 	switch {
@@ -138,9 +138,9 @@ func toError(err error) *Error {
 		return &Error{Code: Refused, Reason: store.ErrSubmission.Error()}
 	case errors.Is(err, store.ErrNoNewSent):
 		return &Error{Code: Refused, Reason: "this move saves no new sent/, so there is nowhere to record application_id. Move without it"}
-	case errors.Is(err, app.ErrUnsentClose):
-		return &Error{Code: Refused, Reason: app.ErrUnsentClose.Error()}
-	case errors.Is(err, app.ErrNotDismissable):
+	case errors.Is(err, tracker.ErrUnsentClose):
+		return &Error{Code: Refused, Reason: tracker.ErrUnsentClose.Error()}
+	case errors.Is(err, tracker.ErrNotDismissable):
 		return &Error{Code: Refused, Reason: "only a Lead or a Draft can be Dismissed"}
 	case errors.As(err, &notReady):
 		return &Error{Code: Refused, Reason: "the Documents are not Ready (" + notReady.Missing + "). Build them first, or pass force when the Owner says to move it anyway"}

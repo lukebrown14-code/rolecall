@@ -38,7 +38,7 @@ generates a fictional Workspace of 500 Applications (`testenv.GenerateWorkspace`
 Run them before and after a store or screen change, and compare with `benchstat`:
 
 ```sh
-go test -run '^$' -bench . -count 6 ./internal/store/tests ./internal/web/tests > new.txt
+go test -run '^$' -bench . -count 6 ./internal/store/tests ./internal/desktop/screens/tests > new.txt
 ```
 
 Baseline on an Apple M2 (Linux, btrfs), 500 Applications:
@@ -182,10 +182,17 @@ Contributions are released under the MIT licence ([LICENSE](LICENSE)).
 
 ## Source layout
 
+[Find code by feature](internal/README.md) links each task to the relevant files and tests.
+
 | Path | Holds |
 |---|---|
 | `cmd/rolecall/` | the command-line entry point |
-| `internal/` | `config`, `doctor`, `process`, `reporting`, `store`, `web`, `mcp` |
+| [`internal/desktop/screens/`](internal/desktop/screens/) | desktop pages, templates, styles and interactions |
+| [`internal/desktop/window/`](internal/desktop/window/) | native window and operating system integration |
+| [`internal/tracker/`](internal/tracker/) | shared list, form, move and undo rules |
+| [`internal/store/`](internal/store/) | Workspace database and files |
+| [`internal/documents/`](internal/documents/) | PDF generation and checks |
+| [`internal/mcp/`](internal/mcp/) | AI tools and resources |
 | `plugin/` | the Harness plugin |
 | `fixtures/` | shared fictional Workspaces |
 | `scripts/` | the development checks |

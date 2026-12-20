@@ -2,8 +2,12 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -95,4 +99,130 @@ func (s *Store) readCV(name string) (CV, error) {
 	}
 	cv.Stale = cv.PDF != "" && info.ModTime().After(built)
 	return cv, nil
+}
+
+// cvName is what may name a CV file.
+var cvName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
+// CVName is the CV that "general", "general.md" or "cv/general.md" asks for: the <name> of
+// cv/<name>.md. ok is false when it names no CV.
+func CVName(name string) (stem string, ok bool) {
+	stem = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(name), cvDir+"/"), ".md")
+	return stem, cvName.MatchString(stem)
+}
+
+// ErrCVExists reports a CV that WriteCV was not told to replace.
+var ErrCVExists = errors.New("the CV already exists")
+
+// CVSpellingError reports a CV asked for in other capitals than its file has. Where the
+// disk ignores case, writing it would write that file.
+type CVSpellingError struct {
+	// Name is the CV as its file spells it.
+	Name string
+}
+
+func (e *CVSpellingError) Error() string { return "the CV is spelled " + e.Name }
+
+// WriteCV writes cv/<name>.md, private to the Owner, and reports whether it replaced one.
+// cv/ also holds what the Owner wrote or imported, so a file already there is replaced
+// only when replace is set, and only a regular file is. No other file in cv/ is touched
+// but the copy KeepingPrevious makes.
+func (s *Store) WriteCV(name string, data []byte, replace bool) (replaced bool, err error) {
+	return writing(s, func(s *Store) (bool, error) { return s.writeCV(name, data, replace) })
+}
+
+func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, err error) {
+	if !cvName.MatchString(name) {
+		return false, fmt.Errorf("invalid CV name %q", name)
+	}
+	dir := filepath.Join(s.root, cvDir)
+	if err := s.fs().MkdirAll(dir, privateDirMode); err != nil {
+		return false, err
+	}
+	if _, err := s.inside(dir); err != nil {
+		return false, err
+	}
+	file := name + ".md"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if entry.Name() != file && strings.EqualFold(entry.Name(), file) {
+			return false, &CVSpellingError{Name: strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))}
+		}
+	}
+	path := filepath.Join(dir, file)
+	// Looked at again just before the rename, so a file that appeared meanwhile is kept.
+	err = s.replace(path, data, privateFileMode, func() error {
+		info, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			replaced = false
+			return nil
+		case err != nil:
+			return err
+		case !replace:
+			return ErrCVExists
+		case !info.Mode().IsRegular():
+			return &os.PathError{Op: opWrite, Path: path, Err: errors.New("is not a regular file")}
+		}
+		replaced = true
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return replaced, nil
+}
+
+// OpenCVPDF opens a CV's built PDF for download, never through a link. A CV with no PDF,
+// or one whose PDF is gone, satisfies os.ErrNotExist. The caller closes it.
+func (s *Store) OpenCVPDF(cv CV) (io.ReadSeekCloser, string, time.Time, error) {
+	if cv.PDF == "" || cv.Name == "" || cv.Name != filepath.Base(cv.Name) || strings.HasPrefix(cv.Name, ".") ||
+		cv.PDF != filepath.Base(cv.PDF) {
+		return nil, "", time.Time{}, os.ErrNotExist
+	}
+	dir, err := realDir(s.root, nil, cvDir, outDir, cv.Name)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errLinkedFolder) {
+		return nil, "", time.Time{}, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	f, err := openRegular(filepath.Join(dir, cv.PDF))
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, "", time.Time{}, err
+	}
+	return f, cv.PDF, info.ModTime(), nil
+}
+
+// openRegular opens a regular file, so a link put in its place is never followed.
+func openRegular(path string) (*os.File, error) {
+	seen, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !seen.Mode().IsRegular() {
+		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	// The very file looked at, so never a link put in its place since.
+	info, err := f.Stat()
+	if err == nil && !os.SameFile(seen, info) {
+		err = &os.PathError{Op: opRead, Path: path, Err: errors.New("changed while it was opened")}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }

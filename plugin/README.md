@@ -155,5 +155,5 @@ Python identifier, so shared code never lives in a script with a hyphen in its n
 ## Tests
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-checks). The Go build tests stub `pandoc`,
-`typst` and `pdftotext` (`internal/testenv`); `internal/build/tests` builds the real Templates
+`typst` and `pdftotext` (`internal/testenv`); `internal/documents/tests` builds the real Templates
 when the tools are installed and skips otherwise.

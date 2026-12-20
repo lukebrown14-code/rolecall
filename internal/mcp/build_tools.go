@@ -9,20 +9,20 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lukebrown14-code/rolecall/internal/build"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // BuildTools serves PDF builds and Template settings for the installed Plugin.
 // Builds share the Workspace writers' turn while they read and publish.
 func BuildTools(s *store.Store, plugin string) []Tool {
-	b := builds{Builder: build.Builder{Store: s, Plugin: plugin, Writers: writerFor(s).turn}, slots: make(buildSlots, maxBuilds)}
+	b := builds{Builder: documents.Builder{Store: s, Plugin: plugin, Writers: writerFor(s).turn}, slots: make(buildSlots, maxBuilds)}
 	return inWorkspace(s, []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)})
 }
 
 // builds is the Builder both tools share, and the turns their builds take on it.
 type builds struct {
-	build.Builder
+	documents.Builder
 	slots buildSlots
 }
 
@@ -77,7 +77,7 @@ type builtOutput struct {
 	GateResults []string `json:"gate_results" jsonschema:"the lines the build reports: gates passed, warnings and page counts"`
 }
 
-func builtOf(root string, r build.Result) builtOutput {
+func builtOf(root string, r documents.Result) builtOutput {
 	out := builtOutput{PDFs: []string{}, GateResults: []string{}}
 	// The Build names the PDFs by absolute path.
 	if abs, err := store.Absolute(root); err == nil {
@@ -116,7 +116,7 @@ func buildDocuments(b builds) Tool {
 			if e := ownPath(b.Store.Root(), filepath.Join(folder, "out"), fs.ModeDir); e != nil {
 				return out, e
 			}
-			result, err := b.Application(ctx, folder, build.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
+			result, err := b.Application(ctx, folder, documents.Options{SkipURLCheck: in.SkipURLCheck, ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {
 				return out, buildError(folder, err)
 			}
@@ -148,7 +148,7 @@ func buildCV(b builds) Tool {
 				return out, err
 			}
 			defer release()
-			result, err := b.CVWithOptions(ctx, in.Name, in.Headline, build.Options{ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
+			result, err := b.CVWithOptions(ctx, in.Name, in.Headline, documents.Options{ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {
 				return out, buildError("", err)
 			}
@@ -157,20 +157,20 @@ func buildCV(b builds) Tool {
 }
 
 // buildCodes are the error codes for what stopped a Build.
-var buildCodes = map[build.Kind]Code{
-	build.GateFailed:     GateFailed,
-	build.ExternalFailed: ExternalFailed,
-	build.NotFound:       NotFound,
-	build.Invalid:        Invalid,
-	build.Malformed:      Malformed,
-	build.Changed:        Refused,
+var buildCodes = map[documents.Kind]Code{
+	documents.GateFailed:     GateFailed,
+	documents.ExternalFailed: ExternalFailed,
+	documents.NotFound:       NotFound,
+	documents.Invalid:        Invalid,
+	documents.Malformed:      Malformed,
+	documents.Changed:        Refused,
 }
 
 // buildError is a failed Build as a client sees it: the gate's own words, never what
 // pandoc or typst printed, which quotes the document (ADR-0005). folder is the
 // Application's, or "".
 func buildError(folder string, err error) error {
-	var failure *build.Failure
+	var failure *documents.Failure
 	var path *fs.PathError
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -179,9 +179,9 @@ func buildError(folder string, err error) error {
 		return &Error{Code: Invalid, Path: path.Path, Reason: store.ErrOutsideWorkspace.Error()}
 	case !errors.As(err, &failure):
 		return err
-	case failure.Kind == build.Malformed:
+	case failure.Kind == documents.Malformed:
 		return &Error{Code: Malformed, Path: filepath.Join(folder, "meta.yml"), Reason: "is malformed and was not touched"}
-	case failure.Kind == build.ExternalFailed && failure.Err != nil && failure.Detail == "" && !errors.Is(err, context.DeadlineExceeded):
+	case failure.Kind == documents.ExternalFailed && failure.Err != nil && failure.Detail == "" && !errors.Is(err, context.DeadlineExceeded):
 		return toError(failure.Err)
 	}
 	reason := strings.TrimSuffix(strings.TrimSpace(failure.Message), ":")

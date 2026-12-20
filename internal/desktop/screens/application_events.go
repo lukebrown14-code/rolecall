@@ -1,0 +1,139 @@
+package screens
+
+import (
+	"errors"
+	"html/template"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+)
+
+const applicationEventsPath = "/record/interviews"
+
+type eventForm struct {
+	ID, Revision int64
+	Details      store.EventDetails
+}
+
+func (f eventForm) Schedule() store.NextStep { return store.NextStep{At: f.Details.At} }
+func (f eventForm) Deadline() store.NextStep { return store.NextStep{At: f.Details.Deadline} }
+
+type applicationEventsView struct {
+	AppID            string
+	Events           []store.ApplicationEvent
+	Draft            *eventForm
+	Problem          string
+	Saved            bool
+	Loaded           bool
+	Preparations     map[int64]eventPreparationView
+	PreparationSaved bool
+}
+
+func (v applicationEventsView) Form(event store.ApplicationEvent) eventForm {
+	if v.Draft != nil && v.Draft.ID == event.ID {
+		return *v.Draft
+	}
+	return eventForm{ID: event.ID, Revision: event.Revision, Details: event.EventDetails}
+}
+
+func (v applicationEventsView) NewForm() eventForm {
+	return v.Form(store.ApplicationEvent{})
+}
+
+func (a *app) applicationEvents(id string) applicationEventsView {
+	view := applicationEventsView{AppID: id}
+	events, err := a.workspace.ApplicationEvents(id)
+	if err != nil {
+		view.Problem = "Could not load events. Reload the Application and try again."
+		return view
+	}
+	view.Events, view.Loaded = events, true
+	view.Preparations = make(map[int64]eventPreparationView, len(events))
+	now := time.Now()
+	for _, event := range events {
+		preparation := eventPreparationView{ID: event.ID, Revision: event.Revision, CanPrepare: event.CanPrepare(now)}
+		versions, err := a.workspace.InterviewPreparations(id, event.ID)
+		switch {
+		case err != nil:
+			preparation.Problem = "Could not load preparation. Reload the Application and try again."
+		case len(versions) > 0:
+			preparation.Latest, preparation.Previous = &versions[0], versions[1:]
+		}
+		view.Preparations[event.ID] = preparation
+	}
+	return view
+}
+
+func (a *app) saveApplicationEvent(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.workspace.SupportsApplicationEvents() {
+			http.NotFound(w, r)
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "Could not read the event form.", http.StatusBadRequest)
+			return
+		}
+		id := r.PostForm.Get("app")
+		if folder, err := a.workspace.ResolveApplicationID(id); err != nil || a.workspace.ArchivedApplication(folder) {
+			http.Error(w, gone, http.StatusNotFound)
+			return
+		}
+		form, err := readEventForm(r.PostForm)
+		if err != nil {
+			http.Error(w, "Could not read the event revision.", http.StatusBadRequest)
+			return
+		}
+		_, err = a.workspace.SaveApplicationEvent(id, form.ID, form.Revision, form.Details)
+		view := a.applicationEvents(id)
+		if view.Loaded {
+			var input *store.EventInputError
+			switch {
+			case err == nil:
+				view.Saved = true
+			case errors.As(err, &input):
+				view.Problem, view.Draft = input.Reason, &form
+			case errors.Is(err, store.ErrApplicationEventConflict), errors.Is(err, store.ErrApplicationEventMissing):
+				view.Problem = err.Error()
+			default:
+				view.Problem, view.Draft = "Could not save the event. Try again.", &form
+			}
+		}
+		draw(w, t, "application-events", view)
+	}
+}
+
+func readEventForm(values url.Values) (eventForm, error) {
+	var form eventForm
+	var err error
+	if text := values.Get("event_id"); text != "" {
+		form.ID, err = strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return form, err
+		}
+	}
+	if text := values.Get("revision"); text != "" {
+		form.Revision, err = strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return form, err
+		}
+	}
+	form.Details = store.EventDetails{
+		Kind: values.Get("kind"), Title: values.Get("title"),
+		At: eventDateTime(values.Get("date"), values.Get("time")), Place: values.Get("place"),
+		Contacts: values.Get("contacts"), Notes: values.Get("notes"),
+		Deadline: eventDateTime(values.Get("deadline_date"), values.Get("deadline_time")),
+		Outcome:  values.Get("outcome"), NextStep: values.Get("next_step"),
+	}
+	return form, nil
+}
+
+func eventDateTime(date, clock string) string {
+	if clock == "" {
+		return date
+	}
+	return date + "T" + clock
+}

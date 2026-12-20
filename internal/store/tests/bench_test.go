@@ -11,7 +11,7 @@ import (
 )
 
 // benchApplications is the generated Workspace's size for the benchmarks (AUD-033). Run
-// them with: go test -run '^$' -bench . ./internal/store/tests ./internal/web/tests
+// them with: go test -run '^$' -bench . ./internal/store/tests ./internal/desktop/screens/tests
 const benchApplications = 500
 
 func benchStore(b *testing.B) *store.Store {

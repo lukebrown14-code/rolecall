@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lukebrown14-code/rolecall/internal/app"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // writeConfig puts a config.toml under a fresh HOME and returns the HOME.
@@ -47,7 +47,7 @@ func TestDoctorFailsForAMissingWorkspaceAndPassesForAnInitializedOne(t *testing.
 		t.Fatal("doctor should fail for a Workspace that does not exist")
 	}
 	workspace := filepath.Join(t.TempDir(), "ws")
-	if _, err := app.CreateWorkspace(home, workspace, app.CreateWorkspaceOptions{}); err != nil {
+	if _, err := tracker.CreateWorkspace(home, workspace, tracker.CreateWorkspaceOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := runDoctor(workspace, false); err != nil {

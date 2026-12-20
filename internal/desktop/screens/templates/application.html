@@ -1,0 +1,82 @@
+{{- /* The record pane of a list screen (recordView, application.go): the heading, Status,
+   Track, dates and the job ad's link.
+
+   To add to it, define "record-tabs", "record-main" (the reading column), "record-rail"
+   (files and people), "record-timing" (an action beside the facts) or
+   "record-actions" (buttons before Focus) in a template
+   parsed after this one (lists.go). Each takes the recordView: .App is the Application and .ID its id. */ -}}
+{{define "record"}}
+{{- with .Data.Pane}}
+<div class="record-page" data-url="{{.URL}}">
+{{- with .Notice}}<p class="record-notice" role="status">{{.Text}}{{with .Where}} <a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}</p>{{end}}
+{{- if .App}}
+<div class="spread">
+{{template "record-heading" .}}
+{{block "record-tabs" .}}{{end}}
+<section class="spread-main">{{block "record-main" .}}{{end}}</section>
+<section class="rail" aria-label="Application tools">
+{{- block "record-rail" .}}{{end}}
+</section>
+</div>
+{{- else if .Broken}}{{template "error-state" .Broken}}
+{{- else if .Empty}}{{template "state" .Empty}}
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{define "record-heading"}}
+<div class="lede">
+<div class="record-labels"><span class="record-status" data-status="{{.Status}}"><i class="dot" aria-hidden="true"></i>{{.Status}}</span> <span class="muted">{{.Track}}</span></div>
+<div class="lede-actions">
+{{- block "record-edit" .}}{{end}}
+{{- block "record-actions" .}}{{end}}
+{{- if not .HideFocus}}<button type="button" id="focus-record" data-focus-record aria-label="Hide queue" title="Hide queue" aria-controls="rows" aria-expanded="true">{{template "icon-expand"}}{{template "icon-contract"}}</button>{{end}}
+</div>
+<div class="lede-title">
+<h1>{{.Company}}</h1>
+<div class="lede-role">
+<h2>{{.Title}}</h2>
+{{- block "record-ad-control" .}}
+{{- with .Ad}}<a class="link" href="{{.}}" target="_blank" rel="noopener noreferrer">Job ad</a>{{end}}
+{{- end}}
+</div>
+{{- block "record-facts" .}}
+{{- with .Note}}<div class="lede-facts">{{.}}</div>{{end}}
+{{- end}}
+</div>
+{{template "record-task" .}}
+</div>
+{{end}}
+
+{{define "record-task"}}
+<section class="record-task" aria-label="Application task">
+<div class="task-date">
+{{template "icon-record-calendar"}}
+{{- if .Timing.Applied}}
+<p class="record-date applied-date" title="{{.Timing.Heading}} {{.Timing.Date}}{{with .Timing.When}} · {{.}}{{end}}">Applied {{.Timing.Applied}}</p>
+{{- else}}
+<span class="task-label">{{.Timing.Heading}}</span>
+{{- block "record-date" .}}
+<p class="record-date"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}</p>
+{{- end}}
+{{- end}}
+{{- block "record-timing-edit" .}}{{end}}
+</div>
+<div class="task-description">
+{{- block "record-contact" .}}{{end}}
+{{- with .Timing.Summary}}<p class="task-summary">{{.}}</p>{{end}}
+{{- with .Timing.Facts}}
+<dl class="record-facts">
+{{- range .}}
+{{- if not (and (eq .Label $.Timing.Heading) (eq .Value $.Timing.Date))}}
+<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>
+{{- end}}
+{{- end}}
+</dl>
+{{- end}}</div>
+<div class="task-actions">{{block "record-timing" .}}{{end}}</div>
+{{- if .FollowUpIsDue}}<span id="task-due" class="visually-hidden">{{.Timing.Heading}} {{.Timing.Date}}{{with .Timing.When}} · {{.}}{{end}}</span>{{end}}
+{{- with .Timing.Guidance}}<small id="task-guidance" class="task-guidance{{if $.FollowUpIsDue}} visually-hidden{{end}}">{{.}}</small>{{end}}
+</section>
+{{end}}

@@ -1,0 +1,31 @@
+# Find code by feature
+
+For an **Application edit**, start with the [screen handler](desktop/screens/application_edit.go)
+and [form template](desktop/screens/templates/application/edit.html). The [edit plan](tracker/edit_plan.go)
+decides what changes. The [store](store/record_edit.go) saves it. The [route tests](desktop/screens/tests/application_edit_test.go)
+exercise the whole flow.
+
+| I want to change… | Start here | Also see |
+| --- | --- | --- |
+| What a screen shows | [Desktop screens](desktop/screens/README.md) | [Routes](desktop/screens/routes.go) and [shared controls](desktop/screens/templates/shared/) |
+| How the native window opens | [Window](desktop/window/window.go) | [Launch code](../cmd/rolecall/desktop.go) |
+| Which Applications appear in a list | [List rules](tracker/rows.go) | [Screen rows and selection](desktop/screens/list_rows.go) |
+| Moving an Application or undoing a move | [Move rules](tracker/move.go) and [undo](tracker/undo.go) | [Desktop](desktop/screens/application_move.go) and [MCP](mcp/write_tools.go) |
+| Profiles and CVs | [Profile screen](desktop/screens/profile.go) | [Profile files](store/profile_files.go) and [CV files](store/cv.go) |
+| Settings | [Settings screen](desktop/screens/settings.go) | [Workspace settings](store/settings.go) and [local configuration](config/) |
+| PDF output | [Document pipeline](documents/pipeline.go) | [Templates](../plugin/templates/) and [build tests](documents/tests/) |
+| Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
+| Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
+| Workspace creation, migration or backup | [Setup](store/workspace_init.go), [migration](store/cutover.go) and [backup](store/backup.go) | [Recovery screen](desktop/screens/recovery.go) |
+| Live refresh | [Filesystem watcher](watch/watch.go) | [Server events](desktop/screens/live_refresh.go) and [browser updates](desktop/screens/static/live-refresh.js) |
+| AI tools | [MCP tool registration](mcp/tools.go) | [Plugin workflows](../plugin/skills/rolecall/) and [tool reference](../docs/reference/mcp.md) |
+
+## Naming and tests
+
+Use the feature first in filenames so related code sorts together. For example,
+`application_edit.go`, `tests/application_edit_test.go` and `templates/application/edit.html`
+belong to the same screen. Use underscores in Go filenames and hyphens in HTML, CSS and JavaScript filenames.
+
+Public behaviour tests live in each package’s `tests/` folder. Tests that need private
+Go names use `*_internal_test.go` beside the implementation. From the repository root,
+run `go test ./internal/desktop/screens/...` to include both kinds of screen tests.
