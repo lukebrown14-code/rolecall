@@ -92,7 +92,7 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 
 // CheckCapture is the Search rules a Lead breaks before it is saved, by the keys and ad
 // Capture would save: CheckRules' findings, apart from the duplicate one, which
-// LikelyDuplicates and SavedFromListing answer. It writes nothing.
+// DuplicateCheck answers. It writes nothing.
 func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
 	return s.captureFindings(compile, keys, jd, now, false)
 }
