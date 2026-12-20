@@ -70,3 +70,14 @@ func TestPipelineBuildKeepsSentStage(t *testing.T) {
 		}
 	}
 }
+
+func TestSentStatusMatchesKnownHistory(t *testing.T) {
+	for _, status := range store.Statuses {
+		want := status != store.StatusLead && status != store.StatusShortlisted &&
+			status != store.StatusDraft && status != store.StatusDismissed
+		a := store.Application{StatusLog: []store.StatusEntry{{Status: status}, {Status: store.StatusLead}}}
+		if store.SentStatus(status) != want || a.EverSent() != want {
+			t.Errorf("%s sent = %t, history = %t, want %t", status, store.SentStatus(status), a.EverSent(), want)
+		}
+	}
+}

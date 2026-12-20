@@ -88,7 +88,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 		allEvents, _ = a.workspace.AllApplicationEvents()
 	}
 	for _, app := range apps {
-		if app.Malformed != nil || app.Filtered() || app.Status == store.StatusDismissed || app.Status == store.StatusRejected || app.Status == store.StatusWithdrawn || a.workspace.ArchivedApplication(app.Folder) {
+		if app.Malformed != nil || app.Filtered() || !schedule.OpenStatus(app.Status) || a.workspace.ArchivedApplication(app.Folder) {
 			continue
 		}
 		if group, ok := core.DeadlineGroupOf(app, settings.Rules, now); ok && group == core.DeadlineLive {

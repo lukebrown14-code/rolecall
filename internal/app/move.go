@@ -268,7 +268,7 @@ func (s *Session) moveIn(tx *store.Store, a store.Application, status string, o 
 	if now.Filtered() && status != store.StatusDismissed {
 		u.filterReason, u.filterNote = now.FilterReason, now.FilterNote
 	}
-	if CarriesCloseReason(now.Status) {
+	if store.ClosedStatus(now.Status) {
 		u.closeReason = now.CloseReason
 	}
 	if o.NextStep != nil {
@@ -299,7 +299,7 @@ func (s *Session) SetCloseReason(apps []store.Application, reason string) (writt
 				return nil
 			case now.Malformed != nil:
 				return now.Malformed
-			case !CarriesCloseReason(now.Status):
+			case !store.ClosedStatus(now.Status):
 				return nil
 			}
 			if err := tx.SetCloseReason(a.Folder, reason); err != nil {

@@ -86,7 +86,7 @@ func stageTarget(status string) string {
 	if status == store.StatusDraft {
 		return status
 	}
-	if core.CarriesCloseReason(status) {
+	if store.ClosedStatus(status) {
 		return "Closed · " + status
 	}
 	return core.Stage(store.Application{Status: status})
@@ -240,7 +240,7 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 	}
 	f := moveForm{Title: "Move " + company, App: id, Current: now.Status, Target: target, Seen: seenAt(id, now.Status),
 		Targets: targetsOf(likely, other, target, a.path("/move")), Actions: dialogActions{Commit: "Move to " + target, Error: refusal}}
-	if f.ReasonSeen = values.Get(fieldReasonSeen); !values.Has(fieldReasonSeen) && core.CarriesCloseReason(now.Status) {
+	if f.ReasonSeen = values.Get(fieldReasonSeen); !values.Has(fieldReasonSeen) && store.ClosedStatus(now.Status) {
 		f.ReasonSeen = now.CloseReason
 	}
 	if refusal == "" {
@@ -255,9 +255,9 @@ func (a *app) moveFormFor(now store.Application, values url.Values, refusal stri
 				Value: values.Get(fieldApplicationID)}
 		}
 	}
-	if core.CarriesCloseReason(target) {
+	if store.ClosedStatus(target) {
 		reason := values.Get(fieldCloseReason)
-		if !values.Has(fieldCloseReason) && core.CarriesCloseReason(now.Status) {
+		if !values.Has(fieldCloseReason) && store.ClosedStatus(now.Status) {
 			reason = now.CloseReason
 		}
 		f.Reason = closeReasonOf(reason)
@@ -453,9 +453,9 @@ func (a *app) move(w http.ResponseWriter, r *http.Request, t *template.Template)
 		if !result.Wrote {
 			return "", nil
 		}
-		if core.CarriesCloseReason(to) && r.PostForm.Has(fieldCloseReason) {
+		if store.ClosedStatus(to) && r.PostForm.Has(fieldCloseReason) {
 			was := ""
-			if core.CarriesCloseReason(now.Status) {
+			if store.ClosedStatus(now.Status) {
 				was = now.CloseReason
 			}
 			// A reason left as the dialog showed it is not the Owner's to write: one changed

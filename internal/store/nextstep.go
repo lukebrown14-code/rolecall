@@ -114,11 +114,6 @@ func insertBeforeLog(lines, add []string) []string {
 	return slices.Insert(lines, i, add...)
 }
 
-// closedWithReason is the Statuses a close_reason belongs to.
-func closedWithReason(status string) bool {
-	return status == StatusRejected || status == StatusWithdrawn
-}
-
 // SetCloseReason records why an Application ended (no-response, after-screen,
 // after-interview, salary, role-closed, other, or the Owner's own words), or removes the
 // key when reason is blank. Only that line changes.

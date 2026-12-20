@@ -178,7 +178,7 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 		return fieldChange{
 			status: status, at: at,
 			overrule:   was.Status == StatusDismissed && was.FilterReason != "",
-			clearClose: !closedWithReason(status),
+			clearClose: !ClosedStatus(status),
 		}
 	}))
 }

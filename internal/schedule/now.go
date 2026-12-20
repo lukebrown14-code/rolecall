@@ -21,7 +21,7 @@ func (n Now) Empty() bool { return len(n.FollowUps)+len(n.NextSteps)+len(n.Closi
 
 // OpenStatus is a Status whose next step still matters: not closed, not dismissed.
 func OpenStatus(status string) bool {
-	return status != store.StatusRejected && status != store.StatusWithdrawn && status != store.StatusDismissed
+	return status != store.StatusDismissed && !store.ClosedStatus(status)
 }
 
 // NowFor works out Now from the Applications as of now. followUpDays is the follow-up

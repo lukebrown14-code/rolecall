@@ -170,7 +170,7 @@ func trackBreakdown(track string, use int, apps []store.Application) string {
 		switch {
 		case x.Malformed != nil:
 			unreadable++
-		case x.Status == store.StatusRejected, x.Status == store.StatusWithdrawn:
+		case store.ClosedStatus(x.Status):
 			closed++
 		case x.Status == store.StatusDismissed:
 			dismissed++

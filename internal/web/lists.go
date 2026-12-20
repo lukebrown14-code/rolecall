@@ -418,10 +418,10 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 		q.Screen, q.View, q.People = core.Pipeline, core.ViewAll, true
 		counts := make(map[string]int, len(s.views))
 		for _, a := range x.Rows(q) {
-			if a.Malformed != nil || !sentStatus(a.Status) {
+			if a.Malformed != nil || !store.SentStatus(a.Status) {
 				continue
 			}
-			closed := core.CarriesCloseReason(a.Status)
+			closed := store.ClosedStatus(a.Status)
 			counts[a.Status]++
 			out.sent++
 			if closed {

@@ -241,7 +241,7 @@ func appendNextStep(fields []Field, a store.Application, now func() time.Time) [
 }
 
 func appendCloseReason(fields []Field, a store.Application) []Field {
-	if CarriesCloseReason(a.Status) {
+	if store.ClosedStatus(a.Status) {
 		fields = append(fields, Field{Key: KeyCloseReason, Group: fieldGroupClosed, Label: LabelCloseReason, Kind: KindChoice,
 			Value: a.CloseReason, Choices: fieldCloseReasonChoices(a.CloseReason)})
 	}
@@ -341,12 +341,6 @@ func ValidEmail(v string) error {
 		return errFieldEmail
 	}
 	return nil
-}
-
-// CarriesCloseReason reports whether a Status carries a close_reason: Rejected or
-// Withdrawn.
-func CarriesCloseReason(status string) bool {
-	return status == store.StatusRejected || status == store.StatusWithdrawn
 }
 
 // fieldCloseReasonNone is the close reason choice that records none.
@@ -485,7 +479,7 @@ func (v FormAnswers) roleChanges(a store.Application) EditPatch {
 			p.NextStep.To = &step
 		}
 	}
-	if CarriesCloseReason(a.Status) && v.CloseReason != a.CloseReason {
+	if store.ClosedStatus(a.Status) && v.CloseReason != a.CloseReason {
 		p.CloseReason = &v.CloseReason
 	}
 	return p

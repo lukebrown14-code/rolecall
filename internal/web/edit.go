@@ -65,7 +65,7 @@ func (v recordView) TimingEdit() string {
 		return ""
 	case v.App.Unsent():
 		return string(core.KeyCloses)
-	case core.CarriesCloseReason(v.App.Status):
+	case store.ClosedStatus(v.App.Status):
 		return string(core.KeyCloseReason)
 	}
 	return string(core.KeyNextAt)
@@ -493,7 +493,7 @@ func (s editSave) message(form core.EditForm) string {
 	if _, changedFit := s.plan.Patch.Scalars[string(core.KeyFit)]; s.plan.Ad != nil && !changedFit && fit != "" {
 		message += " · " + fit + " fit was judged on the earlier ad: ask your AI client to assess it again"
 	}
-	if reason := form.Typed[core.KeyCloseReason]; reason != form.Opened[core.KeyCloseReason] && !core.CarriesCloseReason(s.now.Status) {
+	if reason := form.Typed[core.KeyCloseReason]; reason != form.Opened[core.KeyCloseReason] && !store.ClosedStatus(s.now.Status) {
 		message += " · close reason not saved: the Status is " + s.now.Status
 	}
 	return message
