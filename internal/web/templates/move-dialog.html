@@ -6,9 +6,11 @@
 {{define "record-timing"}}
 {{- template "record-primary" .}}
 {{- if .CanFollowUp}}
-<form class="record-follow-up" hx-post="{{path "/move/followed-up"}}" hx-swap="none" hx-disabled-elt="find button">
+<form class="record-follow-up" hx-post="{{path "/move/followed-up"}}" hx-swap="none" hx-sync="this:drop">
 <input type="hidden" name="app" value="{{.ID}}">
-<button type="submit" id="record-followed-up" class="{{if .FollowUpIsDue}}button-primary{{else}}button-outline{{end}} button-wide">Record follow-up</button>
+<button type="submit" id="record-followed-up"{{if .FollowUpIsDue}} data-row-focus{{end}} class="{{if .FollowUpIsDue}}button-primary{{else}}button-outline{{end}} button-wide">Record follow-up</button>
+<span class="visually-hidden" role="status"></span>
+<div class="follow-up-error" role="alert">{{.FollowUpError}}</div>
 </form>
 {{- end}}
 {{- end}}
@@ -22,7 +24,7 @@
 <button type="submit" id="record-dismiss">Dismiss</button>
 </form>
 {{- end}}
-<button type="button" class="button-outline" id="record-move" data-row-focus hx-get="{{path "/move"}}?app={{urlquery .ID}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
+<button type="button" class="button-outline" id="record-move" hx-get="{{path "/move"}}?app={{urlquery .ID}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
 {{- end}}
 
 {{- /* move-dialog (moveForm). Choosing another Status draws the dialog again for it, which
@@ -82,9 +84,9 @@
 <fieldset>
 <legend>Recorded as sent</legend>
 <dl class="move-files">
-{{- range .Files}}<div><dt>{{.Document}}</dt><dd{{if .None}} class="muted"{{end}}>{{.File}}</dd></div>{{end -}}
+{{- range .Files}}<div><dt>{{.Document}}</dt><dd>{{range .Names}}<span>{{.}}</span>{{else}}<span class="muted">No attachment or built PDF</span>{{end}}</dd></div>{{end -}}
 </dl>
-<small>Copied into sent/, with the job ad, Fit and drafts there are.</small>
+<small>Rolecall keeps a read-only copy alongside the job ad, Fit and any drafts.</small>
 </fieldset>
 {{- with .Missing}}<p class="warning">Missing {{.}}. Only the files there are will be recorded.</p>{{end}}
 {{- end}}
@@ -143,5 +145,5 @@
 <strong id="pane-name" hx-swap-oob="true">{{template "record-name" .}}</strong>
 {{- template "queue-selects" .}}
 {{- end}}
-{{- template "feedback" .Feedback}}
+{{- if .Feedback.Message}}{{template "feedback" .Feedback}}{{else}}<div hx-swap-oob="innerHTML:#feedback"></div>{{end}}
 {{- end}}

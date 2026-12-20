@@ -1,5 +1,15 @@
 # Desktop decision log
 
+## Work lists · 20 December 2026
+
+The owner requested the previous left-hand style. Restore the original queue width, filter spacing, row typography and Today headings. Keep the record task strip, keyboard behaviour and Pipeline comparison controls.
+
+## Work lists · 19 December 2026
+
+The owner chose B’s record with C’s compact queue and approved implementation. The task stays above the reading tabs. The queue gives more width to a role by placing it below the employer and stage. Due dates remain visible beside the task. Keep scheduled events visible and group less urgent sections under More from Today. The existing Pipeline table and board retain their layouts. See the [implementation report](implementation/REPORT.md).
+
+## Original baseline
+
 **Approved · 14 December 2026.** The owner approved the comprehensive C1 desktop design after reviewing the consolidated package. This covers the [reference](approved/index.html) and the design decisions below. Production changes, storage and architecture require separate decisions.
 
 | Area | Choice | Evidence | Why and cost | Status |

@@ -197,8 +197,9 @@ func statsCheckWeeks(t *testing.T, page string, want reporting.StatsReport) {
 	t.Helper()
 	counts := statsMatches(page, `<span class="week-count">(\d+)</span>`)
 	dates := statsMatches(page, `<small class="week-date">([^<]+)</small>`)
-	if len(counts) != len(want.Weeks) || len(dates) != len(want.Weeks) {
-		t.Fatalf("the page draws %d weeks with %d dates, reporting has %d", len(counts), len(dates), len(want.Weeks))
+	labels := statsMatches(page, `<div class="week" role="img" aria-label="(\d+) applied in the week of ([^"]+)">`)
+	if len(counts) != len(want.Weeks) || len(dates) != len(want.Weeks) || len(labels) != len(want.Weeks) {
+		t.Fatalf("the page draws %d weeks with %d dates and %d accessible labels, reporting has %d", len(counts), len(dates), len(labels), len(want.Weeks))
 	}
 	for i, week := range want.Weeks {
 		if statsInt(t, counts[i][1]) != week.Count {
@@ -206,6 +207,9 @@ func statsCheckWeeks(t *testing.T, page string, want reporting.StatsReport) {
 		}
 		if got, want := dates[i][1], week.Start.Format("2 Jan"); got != want {
 			t.Errorf("week %d is dated %s, want %s", i, got, want)
+		}
+		if labels[i][1] != counts[i][1] || labels[i][2] != dates[i][1] {
+			t.Errorf("week %d accessible label does not match its date and count", i)
 		}
 	}
 	summary := reporting.SummariseWeeks(want.Weeks)

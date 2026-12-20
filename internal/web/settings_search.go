@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -50,6 +51,40 @@ func (a *app) searchRows(ws store.WorkspaceSettings) []settingRow {
 		{Label: "Blockers", Value: strconv.Itoa(ws.Blockers), Origin: originOf(ws.Blockers > 0), ReadOnly: true,
 			Reason: "read-only · signals that rule a role out"},
 	}
+}
+
+// globalPreferenceRows shows effective values from the same snapshot as the edit forms.
+// Places and Remote roles already have their own rows.
+func (a *app) globalPreferenceRows(prefs store.SearchPreferences) []settingRow {
+	effective := prefs.Effective
+	interest := "any Interest"
+	if minimum := effective.Thresholds.MinimumInterest; minimum != "" {
+		interest = "minimum Interest " + minimum.String()
+	}
+	criteria := []string{}
+	for _, rule := range []struct{ Value, Label string }{
+		{effective.Search.Required, "Required"}, {effective.Search.Prefer, "Prefer"},
+		{effective.Search.Avoid, "Avoid"}, {effective.Search.DealBreaker, "Deal-breaker"},
+	} {
+		if rule.Value != "" {
+			criteria = append(criteria, rule.Label)
+		}
+	}
+	values := map[string]string{
+		store.PreferenceThresholds:  "Minimum Fit " + effective.Thresholds.MinimumFit.String() + " · " + interest,
+		store.PreferenceSalary:      cmp.Or(*effective.Salary, "No salary constraint"),
+		store.PreferenceArrangement: cmp.Or(strings.Join(*effective.Arrangement, ", "), "Any arrangement"),
+		store.PreferenceSources:     cmp.Or(strings.Join(*effective.Sources, ", "), "No Sources selected"),
+		store.PreferenceSearch:      cmp.Or(strings.Join(criteria, ", "), "No criteria set"),
+	}
+	var rows []settingRow
+	for _, category := range searchPreferenceCategories {
+		if category.Key != store.PreferenceLocation {
+			rows = append(rows, settingRow{Label: category.Label, Value: values[category.Key], Origin: "Workspace default",
+				Actions: []rowAction{a.searchPreferenceAction("", category.Key, "Edit")}})
+		}
+	}
+	return rows
 }
 
 // ruleRows are the Rules group's rows: each Search rule, then the visa limits.

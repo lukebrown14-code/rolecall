@@ -62,7 +62,7 @@
 <div class="stats-head"><h2>Applied per week</h2></div>
 <div class="weeks">
 {{- range .Data.Weeks}}
-<div class="week">
+<div class="week" role="img" aria-label="{{.Count}} applied in the week of {{.Start}}">
 <span class="week-count">{{.Count}}</span>
 <span class="week-bar"><i class="w{{.Level}}" aria-hidden="true"></i></span>
 <small class="week-date">{{.Start}}</small>

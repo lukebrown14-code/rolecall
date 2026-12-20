@@ -28,7 +28,7 @@
 </nav>
 <div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
 {{- with .Search}}
-<a class="masthead-link masthead-search" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}{{.Name}}</a>
+<a class="masthead-link masthead-search" aria-label="{{.Name}}" title="{{.Name}}" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}<span>{{.Name}}</span></a>
 {{- end}}
 <button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
 </header>

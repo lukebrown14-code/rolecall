@@ -35,6 +35,10 @@
 {{- end}}
 <form id="list-form" role="search" method="get" action="{{.Path}}" hx-get="{{.Path}}" hx-target="#row-list" hx-select="#row-list" hx-select-oob="#record-body,#pane-name,#queue-foot" hx-swap="outerHTML" hx-sync="this:replace" hx-trigger="input changed delay:150ms from:#q, search from:#q, change from:#selects, submit"{{if .Focus}} data-focus-entry{{end}}>
 {{- template "search" .Search}}
+{{- if .Layout}}
+<button type="button" class="link" id="pipeline-compare" aria-controls="record" aria-expanded="true">Full {{if $.Data.Board}}board{{else}}table{{end}}</button>
+<button type="button" class="link" id="pipeline-filters" aria-controls="pipeline-extra" aria-expanded="false">More filters</button>
+{{- end}}
 {{- block "queue-add" .}}{{end}}
 {{- template "queue-selects" $}}
 {{- with .From}}<input type="hidden" name="from" value="{{.}}">{{end}}
@@ -50,7 +54,7 @@
 {{- template "select" .View}}
 {{- template "select" .Track}}
 {{- template "select" .Sort}}
-{{- range .Filters}}{{template "select" .}}{{end}}
+{{- with .Filters}}<div id="pipeline-extra">{{range .}}{{template "select" .}}{{end}}</div>{{end}}
 <input type="hidden" name="app" id="chosen" value="{{.Chosen}}">
 {{- if $.Data.ListFirst}}<input type="hidden" name="list" id="chosen-auto" value="1">{{end}}
 {{- with .Tab}}<input type="hidden" name="tab" value="{{.}}">{{end}}
@@ -61,7 +65,7 @@
 {{- define "queue-rows"}}
 {{- with .Data}}
 {{- if .Board}}
-<div class="pipeline-board" role="region" aria-label="Pipeline board" tabindex="0">
+<div class="pipeline-board" role="region" aria-label="Pipeline board">
 {{- range .Board}}
 <section class="pipeline-column">
 <h2>{{.Stage}}</h2>
@@ -86,8 +90,8 @@
 <tbody>
 {{range .Rows}}
 <tr>
-<td><input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
-<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></td>
+<th scope="row"><input type="checkbox" class="queue-pick" data-bulk-pick id="pick-{{.App}}" name="pick" value="{{.App}}" aria-label="Select {{.Company}}">
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></th>
 <td>{{.Tag}}{{if and .Detail (ne .Detail "–")}}<small>{{.Detail}}</small>{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
 <td>{{.Track}}</td><td>{{.Fit}}</td><td>{{.Interest}}</td><td>{{or .Salary "–"}}</td><td>{{or .Arrangement "–"}}</td><td>{{or .Deadline "–"}}</td><td>{{or .Source "–"}}</td>
 </tr>
@@ -118,8 +122,14 @@
 {{- define "queue-foot"}}
 {{- with .Data.Foot}}
 <span>{{.Count}}</span>
+{{- if $.Data.Head.Layout}}
+<div class="pipeline-pan" hidden>
+<button type="button" data-pan="-1" aria-controls="rows" aria-label="Scroll left" title="Scroll left">←</button>
+<button type="button" data-pan="1" aria-controls="rows" aria-label="Scroll right" title="Scroll right">→</button>
+</div>
+{{- end}}
 {{- range .Notes}}<span class="muted">{{.}}</span>{{end}}
-<a class="link" href="{{.Clear}}" data-clear-filters>Clear filters</a>
+{{- with .Clear}}<a class="link" href="{{.}}" data-clear-filters>Clear filters</a>{{end}}
 {{- if .Bulk}}
 <button type="button" class="link" id="bulk-start" data-bulk-start>Select</button>
 <div class="bulk-bar" id="bulk-bar" data-bulk-bar hidden aria-live="polite">

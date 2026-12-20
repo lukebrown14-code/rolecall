@@ -191,7 +191,8 @@ func (a *app) roleParts(fields []core.Field, errs map[core.FieldKey]string) []ad
 	parts = append(parts, addPart{Select: &fit})
 	closesField := fieldByKey(fields, core.KeyCloses)
 	closes := addText{field: addWebField(closesField, errs[core.KeyCloses]), EchoHref: a.path(addClosesPath)}
-	if closesField.Echo != nil {
+	closes.Placeholder, closes.Hint = "e.g. tomorrow", core.DateHint
+	if closesField.Echo != nil && closes.Error == "" {
 		closes.Echoed = closesField.Echo(closesField.Value)
 	}
 	parts = append(parts, addPart{Text: &closes})
@@ -358,7 +359,7 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 	fields := a.addFieldsFrom(typed)
 	value := addValue(r)
 	if errs := addFieldErrors(fields, value); len(errs) > 0 {
-		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: errs, dialog: firstError(fields, errs)}, nonce, from))
+		draw(w, t, "add-lead", a.buildAddView(addInput{typed: typed, ad: ad, errs: errs}, nonce, from))
 		return
 	}
 	answers := core.ReadAnswers(value, a.clock())
@@ -423,17 +424,6 @@ func (a *app) addFieldsFrom(typed map[core.FieldKey]string) []core.Field {
 		}
 	}
 	return fields
-}
-
-// firstError is the first field refusal, in the form's field order, for the dialog's one
-// summary line.
-func firstError(fields []core.Field, errs map[core.FieldKey]string) string {
-	for _, f := range fields {
-		if msg := errs[f.Key]; msg != "" {
-			return msg
-		}
-	}
-	return ""
 }
 
 // addWarningFor is the Likely duplicate warning: a link to each saved Application on the

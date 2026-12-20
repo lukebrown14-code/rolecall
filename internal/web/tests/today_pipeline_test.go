@@ -54,7 +54,7 @@ func TestTodayPipelineLinksFollowSavedLayoutAfterLiveReadinessChange(t *testing.
 	wantFern(follow(before, "/pipeline?view=preparing"))
 	board := body(t, live.get("/pipeline?layout=board&view=preparing"))
 	wantFern(board)
-	says(t, board, `aria-label="Pipeline board" tabindex="0"`, `<a class="queue-row" id="row-SWE/fern" href="`,
+	says(t, board, `aria-label="Pipeline applications" tabindex="0"`, `aria-label="Pipeline board"`, `>Full board</button>`, `<a class="queue-row" id="row-SWE/fern" href="`,
 		`<button type="button"`, `aria-haspopup="dialog" aria-label="Move Fern Systems"`)
 	says(t, follow(before, "/pipeline?view=preparing"), `aria-label="Pipeline board"`)
 

@@ -108,21 +108,20 @@ type bulkForm struct {
 	// a row that moved while it was open.
 	Seen string
 	// NotReady and Booked are whole sentences about the batch, "" when they do not apply.
-	NotReady string
-	Booked   string
-	Focus    string
-	Actions  dialogActions
+	NotReady    string
+	Booked      string
+	AppliedNote string
+	Focus       string
+	Actions     dialogActions
 }
 
-// bulkFormFor draws the batch dialog for sel, at target, with refusal as what the last try
-// said. Every pick is marked with what becomes of it: a move, or the reason it is skipped.
-func (a *app) bulkFormFor(sel bulkSelection, target, refusal string) bulkForm {
+// bulkFormFor draws the batch dialog and previews a move after the Owner chooses a target.
+func (a *app) bulkFormFor(sel bulkSelection, target string) bulkForm {
 	targets := core.BulkTargets(sel.Apps)
-	chosen := target
-	if !slices.Contains(targets, chosen) {
-		chosen = targets[0]
+	if !slices.Contains(targets, target) {
+		target = ""
 	}
-	form := bulkForm{Target: chosen, Picks: sel.Picks, Seen: bulkSeen(sel.Picks), Actions: dialogActions{Commit: "Confirm move", Error: refusal}}
+	form := bulkForm{Target: target, Picks: sel.Picks, Seen: bulkSeen(sel.Picks)}
 	for _, t := range targets {
 		form.Targets = append(form.Targets, choice{Value: t, Label: stageTarget(t)})
 	}
@@ -132,15 +131,28 @@ func (a *app) bulkFormFor(sel bulkSelection, target, refusal string) bulkForm {
 		if p.Why != "" {
 			continue
 		}
-		p.Why = core.SkipWhy(p.app, chosen)
+		if target != "" || p.app.Malformed != nil {
+			p.Why = core.SkipWhy(p.app, target)
+		}
 		if schedule.NextStepBooked(p.app, a.clock()) {
 			p.Booked = true
 			booked++
 		}
 	}
 	form.Title = "Move " + plural(len(sel.Picks), "application", "applications")
-	if n := core.PlanBulk(sel.Apps, chosen).NotReady; n > 0 {
-		form.NotReady = plural(n, "of these has Documents that are not Ready", "of these have Documents that are not Ready")
+	if target == store.StatusApplied {
+		plan := core.PlanBulk(sel.Apps, target)
+		if n := len(plan.Apps); n > 0 {
+			form.AppliedNote = "Submit each application outside Rolecall before marking it as Applied."
+			form.Actions.Commit = "Mark " + plural(n, "application", "applications") + " as applied"
+		} else {
+			form.AppliedNote = "No selected applications can move to Applied."
+		}
+		if n := plan.NotReady; n > 0 {
+			form.NotReady = plural(n, "of these has Documents that are not Ready", "of these have Documents that are not Ready")
+		}
+	} else if target != "" {
+		form.Actions.Commit = "Confirm move"
 	}
 	if booked > 0 {
 		form.Booked = plural(booked, "of these has a booked appointment", "of these have booked appointments")
@@ -159,7 +171,7 @@ func (a *app) bulkDialog(w http.ResponseWriter, r *http.Request, t *template.Tem
 		draw(w, t, "feedback", feedback{Message: "Nothing was changed · " + strings.Join(bulkReasons(sel.Picks), ", ") + "."})
 		return
 	}
-	draw(w, t, "bulk-dialog", a.bulkFormFor(sel, r.URL.Query().Get(fieldTo), ""))
+	draw(w, t, "bulk-dialog", a.bulkFormFor(sel, r.URL.Query().Get(fieldTo)))
 }
 
 // bulkMove is POST /bulk/move: the chosen Status, with the ids the dialog held. Each id is
@@ -212,7 +224,7 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 		return label, a.bulkUndo(label)
 	})
 
-	form := a.bulkFormFor(asRead, to, "")
+	form := a.bulkFormFor(asRead, to)
 	var notReady *core.NotReadyError
 	switch {
 	case errors.As(moveErr, &notReady):

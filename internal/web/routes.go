@@ -189,8 +189,8 @@ func (a *app) routes() http.Handler {
 	r.post("/settings/config", a.saveConfig(settingsT))
 	r.post("/settings/backup", a.saveBackup)
 	r.post("/settings/restore", a.restoreBackup)
+	r.post(backupPickPath, a.pickBackupFolder(settingsT))
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
-	r.post("/undo", a.undo(partsT))
 
 	// Help (W14): the Settings frame's own page, reached from its directory.
 	helpT := a.parse("templates/desk.html", "templates/help.html")

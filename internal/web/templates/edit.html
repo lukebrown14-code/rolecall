@@ -45,6 +45,7 @@
 {{define "edit-dialog"}}
 <form class="edit-form" hx-post="{{.Action}}" hx-target="#dialog-body">
 {{- template "dialog-head" .Title}}
+<div class="stack">
 {{- with .Conflict}}
 <div class="warning edit-changed" role="alert">
 <p><strong>Application changed since you opened this.</strong> Nothing was saved.</p>
@@ -64,7 +65,6 @@
 </div>
 </div>
 {{- end}}
-<div class="stack">
 <div class="field-grid">
 {{- range .Top}}{{template "edit-kept" .}}{{end}}
 </div>

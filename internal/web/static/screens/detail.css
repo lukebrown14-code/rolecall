@@ -10,9 +10,10 @@
 /* The record's main date, when its day can be opened. */
 .deadline {
   justify-content: start;
-  width: 100%;
+  min-height: var(--target);
+  max-width: 100%;
   padding: 0;
-  gap: .58rem;
+  gap: .2rem .5rem;
   text-align: left;
 }
 
@@ -20,18 +21,49 @@ button.record-date {
   font-weight: 400;
 }
 
-.deadline small {
-  margin-left: 0;
-}
-
 .deadline svg {
-  margin-left: auto;
+  width: 1rem;
+  height: 1rem;
 }
 
-/* Reading */
+/* The task strip already separates the record from the reading column. */
+.reading .tabs {
+  border-top: 0;
+  margin-bottom: .85rem;
+}
+
+.reading .tabs + .sub {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.reading .history + .sub {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.reading :is(.prose, .copy) {
+  max-width: 61ch;
+  font-size: 1.18rem;
+  line-height: 1.37;
+}
 
 .fit-heading, .notes-add {
   margin-bottom: .9rem;
+}
+
+.legacy-fit {
+  padding-block: .5rem;
+  border-top: var(--rule) solid var(--line);
+}
+
+.legacy-fit > summary {
+  font-weight: 600;
+}
+
+.legacy-fit[open] > summary {
+  margin-bottom: .75rem;
 }
 
 .gap {
@@ -88,7 +120,7 @@ button.record-date {
   background: var(--hover);
 }
 
-.attach label:has(input:focus-visible) {
+.attach label:focus-within {
   outline: var(--ring) solid var(--focus);
   outline-offset: -2px;
 }
@@ -252,6 +284,7 @@ button.record-date {
 }
 
 .event-form,
+.event-follow-up,
 .event-times {
   display: grid;
   gap: .75rem;
@@ -262,17 +295,11 @@ button.record-date {
 }
 
 .event-times {
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
 }
 
-.event-form label {
-  display: grid;
-  gap: .25rem;
-}
-
-.event-form :is(input, select, textarea) {
-  min-width: 0;
-  width: 100%;
+.event-form fieldset {
+  margin-top: .25rem;
 }
 
 .event-facts dd {

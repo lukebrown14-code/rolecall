@@ -34,7 +34,7 @@ type field struct {
 	ID, Name, Label, Value   string
 	Kind                     inputKind
 	Placeholder, Hint, Error string
-	Required                 bool
+	Required, Autofocus      bool
 }
 
 // choice is one option of a selectBox.
@@ -48,6 +48,7 @@ type selectBox struct {
 	Selected        string
 	Error           string
 	Bare            bool
+	Focus           bool
 }
 
 // readingTab is one of a tabStrip. ID is unique on the page.
@@ -147,7 +148,8 @@ type feedback struct {
 	Where *link
 	// moved is the Application a change moved, so answerChange can tell whether it left
 	// the list and fill Where.
-	moved string
+	moved          string
+	failedFollowUp string // show the failure beside this record’s retry button
 }
 
 // emptyState is a screen or pane with nothing to show. Primary is the one action the
@@ -155,6 +157,7 @@ type feedback struct {
 // Setup is the read-only internal/doctor summary shown on first run, or nil.
 type emptyState struct {
 	Heading, Text string
+	Clear         string
 	Primary       *emptyAction
 	Actions       []link
 	Setup         *setupSummary

@@ -2,7 +2,7 @@
    Track, dates and the job ad's link.
 
    To add to it, define "record-main" (the reading column, for the tabs), "record-rail"
-   (rail blocks under the timing), "record-timing" (an action on the timing block) or
+   (files and people), "record-timing" (an action on the timing block) or
    "record-actions" (buttons before Focus) in a template
    parsed after this one (lists.go). Each takes the recordView: .App is the Application and .ID its id. */ -}}
 {{define "record"}}
@@ -12,8 +12,13 @@
 {{- if .App}}
 <div class="spread">
 <div class="lede">
-<section>
 <div class="caps"><i class="dot"></i>{{.Status}} <span class="muted">/</span> {{.Track}}</div>
+<div class="lede-actions">
+{{- block "record-edit" .}}{{end}}
+{{- block "record-actions" .}}{{end}}
+<button type="button" id="focus-record" data-focus-record aria-label="Hide queue" title="Hide queue" aria-controls="rows" aria-expanded="true">{{template "icon-expand"}}{{template "icon-contract"}}</button>
+</div>
+<section>
 <h1>{{.Company}}</h1>
 <h2>{{.Title}}</h2>
 {{- block "record-facts" .}}
@@ -25,27 +30,28 @@
 {{- end}}
 {{- end}}
 </section>
-<div class="lede-actions">
-{{- block "record-edit" .}}{{end}}
-{{- block "record-actions" .}}{{end}}
-<button type="button" id="focus-record" data-focus-record aria-label="Toggle focus" title="Toggle focus" aria-pressed="false">{{template "icon-expand"}}</button>
 </div>
-</div>
-<section class="spread-main">{{block "record-main" .}}{{end}}</section>
-<section class="rail rail-stacked" aria-label="Application tools">
-<div class="rail-block rail-first">
+<section class="record-task" aria-label="Application task">
+<div class="task-date">
 {{- block "record-timing-edit" .}}{{end}}
 <h3>{{.Timing.Heading}}</h3>
 {{- block "record-date" .}}
 <p class="record-date"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}</p>
 {{- end}}
+</div>
+<div class="task-description">
+{{- with .Timing.Summary}}<p>{{.}}</p>{{end}}
+{{- with .Timing.Guidance}}<small>{{.}}</small>{{end}}
 {{- with .Timing.Facts}}
 <dl class="record-facts">
-{{- range .}}<div><dt>{{.Label}}</dt><dd{{if .Struck}} class="struck"{{end}}>{{.Value}}</dd></div>{{end -}}
+{{- range .}}<div><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end -}}
 </dl>
 {{- end}}
-{{- block "record-timing" .}}{{end}}
 </div>
+<div class="task-actions">{{block "record-timing" .}}{{end}}</div>
+</section>
+<section class="spread-main">{{block "record-main" .}}{{end}}</section>
+<section class="rail" aria-label="Application tools">
 {{- block "record-rail" .}}{{end}}
 </section>
 </div>

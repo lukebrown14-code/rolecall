@@ -78,7 +78,19 @@
     items[next].focus();
   });
 
+  function queueToggle(button) {
+    var visible = !button.closest(".split.focused");
+    button.setAttribute("aria-expanded", String(visible));
+    button.title = visible ? "Hide queue" : "Show queue";
+    button.setAttribute("aria-label", button.title);
+  }
+
   document.addEventListener("click", function (event) {
+    if (event.target.closest("[data-dismiss-lead]")) {
+      byId("feedback").replaceChildren();
+      (document.querySelector(".queue-add button") || byId("main")).focus();
+      return;
+    }
     var split = event.target.closest(".split");
     var keep = event.target.closest("[data-keep-editing]");
     if (keep) {
@@ -90,14 +102,17 @@
     if (event.target.closest("[data-pane-switch]")) {
       var list = split.getAttribute("data-pane") !== "list";
       split.setAttribute("data-pane", list ? "list" : "record");
-      (list ? split.querySelector("[data-pane-focus]") || byId("rows") : byId("record")).focus();
+      var current = split.querySelector('.queue-row[aria-current="true"]');
+      var entry = current && current.getClientRects().length ? current : split.querySelector("[data-pane-focus]");
+      (list ? entry || byId("rows") : byId("record")).focus();
     }
     if (event.target.closest(".queue-row")) {
       split.setAttribute("data-pane", "record");
     }
     var focus = event.target.closest("[data-focus-record]");
     if (focus) {
-      focus.setAttribute("aria-pressed", String(split.classList.toggle("focused")));
+      split.classList.toggle("focused");
+      queueToggle(focus);
     }
   });
 
@@ -131,19 +146,31 @@
   });
 
   document.addEventListener("htmx:afterSettle", function (event) {
-    all(document, "[data-focus-record]").forEach(function (button) {
-      button.setAttribute("aria-pressed", String(button.closest(".split.focused") !== null));
-    });
+    all(document, "[data-focus-record]").forEach(queueToggle);
+    if (event.detail.target.id === "dialog-body" && event.detail.requestConfig.elt.matches(".add-form")) {
+      var link = document.querySelector("[data-saved-lead] a");
+      if (link && !byId("dialog").open) {
+        link.focus();
+      }
+    }
     // A row chosen by keyboard, or in a window that then hides the queue, takes focus to
     // the record's main action.
     var request = event.detail.requestConfig;
     var record = byId("record");
+    if (request && request.elt.matches(".record-follow-up")) {
+      var undo = document.querySelector("#feedback button[aria-label]");
+      var retry = byId("record-followed-up");
+      if (undo || retry) {
+        (undo || retry).focus();
+      }
+      return;
+    }
     if (!record || !request || !request.elt.classList.contains("queue-row")) {
       return;
     }
     var keyboard = request.triggeringEvent && request.triggeringEvent.detail === 0;
     if (keyboard || window.matchMedia(NARROW).matches) {
-      (record.querySelector("[data-row-focus]") || record).focus({ preventScroll: true });
+      (record.querySelector("[data-row-focus]") || byId("record-move") || record).focus();
     }
   });
 
@@ -153,14 +180,26 @@
     if (!question || !hasDraft(dialog)) {
       return false;
     }
+    if (question.hidden) {
+      question.returnFocus = document.activeElement;
+      question.siblings = Array.from(question.parentElement.children).filter(function (element) {
+        return element !== question && !element.inert;
+      });
+      question.siblings.forEach(function (element) { element.inert = true; });
+    }
     question.hidden = false;
     question.querySelector("[data-keep-editing]").focus();
     return true;
   }
 
   function keepEditing(dialog) {
-    dialog.querySelector("[data-discard]").hidden = true;
-    var field = dialog.querySelector("input, textarea, select");
+    var question = dialog.querySelector("[data-discard]");
+    question.hidden = true;
+    question.siblings.forEach(function (element) { element.inert = false; });
+    var field = question.returnFocus;
+    if (!field || !field.matches("input, textarea, select")) {
+      field = dialog.querySelector("input:not([type=hidden]), textarea, select");
+    }
     if (field) {
       field.focus();
     }
@@ -188,7 +227,12 @@
   }
 
   // A refused or unanswered request is said out loud, in the dialog if one is open.
-  function say(message) {
+  function say(event, message) {
+    var form = event.detail.requestConfig.elt;
+    if (form.isConnected && form.matches(".record-follow-up")) {
+      form.querySelector(".follow-up-error").textContent = message;
+      return;
+    }
     var open = byId("dialog");
     var error = open && open.open && open.querySelector("[data-dialog-error]");
     if (error) {
@@ -203,9 +247,9 @@
 
   document.addEventListener("htmx:responseError", function (event) {
     var answer = (event.detail.xhr.responseText || "").trim();
-    say(answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.");
+    say(event, answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.");
   });
-  document.addEventListener("htmx:sendError", function () {
-    say("Rolecall is not answering. Check that the Rolecall app is still running.");
+  document.addEventListener("htmx:sendError", function (event) {
+    say(event, "Rolecall is not answering. Check that the Rolecall app is still running.");
   });
 })();

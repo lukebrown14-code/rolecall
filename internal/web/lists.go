@@ -16,19 +16,21 @@ import (
 )
 
 // The list screens: Today, Leads, Drafts, Pipeline and Search all. All that one shows is
-// in its address: view, track, sort, q and app, then list=1 when the Owner did not pick
-// that Application (a narrow window then shows the list), and from on Search all. Which
-// Applications a view holds, and their order, are internal/app's.
+// in its address: view, track, sort, q and app, with packet=1 for a Ready packet on Today,
+// list=1 for automatic selection (a narrow window then shows the list) and from on
+// Search all. The domain rules in internal/app determine membership and order.
 
 // The address parameters.
 const (
-	paramView  = "view"
-	paramTrack = "track"
-	paramSort  = "sort"
-	paramText  = "q"
-	paramApp   = "app"
-	paramList  = "list"
-	paramFrom  = "from"
+	paramView   = "view"
+	paramTrack  = "track"
+	paramSort   = "sort"
+	paramText   = "q"
+	paramApp    = "app"
+	paramPacket = "packet"
+	viewReady   = "ready"
+	paramList   = "list"
+	paramFrom   = "from"
 
 	// trackPrefix marks a chosen Track, so that none reads as All and "t:" as No track.
 	trackPrefix = "t:"
@@ -68,6 +70,7 @@ var (
 		{value: "closing", label: "Closing soon", kind: core.TodayClosing},
 		{value: "appointments", label: "Appointments", kind: core.TodayStep},
 		{value: "follow-ups", label: followUpDue, kind: core.TodayFollowUp},
+		{value: viewReady, label: "Ready packets", view: core.ViewReady},
 	}}
 	leadsList = &listSpec{screen: leadsScreen, key: "leads", list: core.Leads, views: []viewChoice{
 		{label: leadsScreen.Name, view: core.ViewLeads},
@@ -84,7 +87,7 @@ var (
 		{value: "lead", label: "Lead", view: core.ViewLead},
 		{value: "shortlisted", label: "Shortlisted", view: core.ViewShortlisted},
 		{value: "preparing", label: "Preparing", view: core.ViewPreparing},
-		{value: "ready", label: labelReady, view: core.ViewReady},
+		{value: viewReady, label: labelReady, view: core.ViewReady},
 		{value: "applied", label: "Applied", view: core.ViewApplied},
 		{value: "interviewing", label: labelInterview, view: core.ViewInterviewing},
 		{value: "offer", label: "Offer", view: core.ViewOffer},
@@ -146,6 +149,7 @@ type listState struct {
 	fields                  core.PipelineFields
 	view, track, sort, text string
 	app                     string // an Application id
+	packet                  bool   // selected from Ready packets, even if also listed by deadline
 	tab                     string // the record's reading tab, "" for the first
 	auto                    bool   // app was not picked by the Owner
 	from                    string // Search all: the screen to go back to
@@ -166,6 +170,7 @@ func (s *listSpec) readState(q url.Values) listState {
 		st.layout = pipelineLayout(q.Get(paramLayout))
 		st.fields = core.PipelineFields{Fit: q.Get("fit"), Interest: q.Get("interest"), Salary: q.Get("salary"), Arrangement: q.Get("arrangement"), Deadline: q.Get("deadline"), Source: q.Get("source")}
 	}
+	st.packet = s == todayList && v.value == "" && q.Get(paramPacket) == "1"
 	st.tab = readTab(q.Get(paramTab))
 	if i := slices.IndexFunc(s.sorts(v), func(c sortChoice) bool { return c.value == q.Get(paramSort) }); i >= 0 {
 		st.sort = s.sorts(v)[i].value
@@ -198,6 +203,9 @@ func (st listState) query() string {
 	set(paramSort, st.sort)
 	set(paramText, st.text)
 	set(paramApp, st.app)
+	if st.packet {
+		set(paramPacket, "1")
+	}
 	set(paramTab, st.tab)
 	set(paramFrom, st.from)
 	if st.auto && st.app != "" {
@@ -294,6 +302,7 @@ func (a *app) listRoutes(r router) {
 	r.post(applicationEventsPath, a.saveApplicationEvent(t))
 	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))
 	a.moveRoutes(r, t)
+	r.post("/undo", a.undo(t))
 	a.editRoutes(r, t)
 	a.bulkRoutes(r, t)
 	for _, spec := range listSpecs {
@@ -322,8 +331,8 @@ type entry struct {
 
 // listing is what a list screen finds for a state.
 type listing struct {
-	rows, expired []entry
-	counts        []int // per view of the screen; Search all has none
+	rows, expired, ready []entry
+	counts               []int // per view of the screen; Search all has none
 }
 
 // find lists the state's rows and counts every view under the same filters. A count leaves
@@ -337,6 +346,9 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 		for _, a := range apps {
 			if q.Matches(a) {
 				matched = append(matched, a)
+				if a.Malformed == nil && core.Stage(a) == string(core.ViewReady) {
+					out.ready = append(out.ready, entry{app: a})
+				}
 			}
 		}
 		today := core.TodayFor(matched, q.Env)
@@ -351,10 +363,19 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 			return out
 		}
 		for _, c := range s.views {
-			out.counts = append(out.counts, len(entries(today.Due, c.kind)))
+			if c.view == core.ViewReady {
+				out.counts = append(out.counts, len(out.ready))
+			} else {
+				out.counts = append(out.counts, len(entries(today.Due, c.kind)))
+			}
+		}
+		core.Reorder(out.ready, func(e entry) store.Application { return e.app }, q.Sort, q.Env)
+		if v.view == core.ViewReady {
+			out.rows = out.ready
+			break
 		}
 		out.rows = entries(today.Due, v.kind)
-		if v.kind == 0 {
+		if v.value == "" {
 			out.expired = entries(today.Expired, 0)
 		}
 	case searchList:
@@ -392,7 +413,7 @@ type headView struct {
 type footView struct {
 	Count string
 	Notes []string
-	Clear string // the address without the Track and text filters
+	Clear string // the default list address when filters are active
 	// Bulk draws the Select control and its bar, for a work list with rows (bulk.js).
 	Bulk bool
 }
@@ -466,7 +487,11 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	}
 	var chosen *store.Application
 	inExpired := false
-	if wanted != "" {
+	if state.packet {
+		chosen = at(found.ready, wanted)
+		state.packet = chosen != nil
+	}
+	if wanted != "" && chosen == nil {
 		if chosen = at(found.rows, wanted); chosen == nil {
 			chosen = at(found.expired, wanted)
 			inExpired = chosen != nil
@@ -483,6 +508,9 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		state.auto = true
 		if len(found.rows) > 0 {
 			chosen = &found.rows[0].app
+			if state.layout == layoutBoard {
+				chosen = firstBoardCard(found.rows)
+			}
 		}
 	}
 	state.app = ""
@@ -496,9 +524,11 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		Name:       spec.screen.Name,
 		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
 	}
-	if spec == todayList && v.kind == 0 && len(apps) > 0 {
-		dashboard := a.todayDashboard(apps, x, q, state.track)
-		data.Dashboard = &dashboard
+	if spec == todayList && v.value == "" && len(apps) > 0 {
+		dashboard := a.todayDashboard(apps, x, q, state, found.ready)
+		if !state.filtered() || dashboard.HasActions() || len(found.rows)+len(found.expired) > 0 {
+			data.Dashboard = &dashboard
+		}
 	}
 	if spec == pipelineList {
 		data.Head.Filters = pipelineFilters(all, state.fields)
@@ -509,8 +539,8 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			id := a.id(e.app.Folder)
 			row := a.row(e, spec, v, env, ws)
 			picked := state
-			picked.app, picked.auto = id, false
-			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked), id == state.app, spec.supportsBulk()
+			picked.app, picked.auto, picked.packet = id, false, false
+			row.App, row.Href, row.Current, row.Pick = id, a.address(spec.screen, picked), !state.packet && id == state.app, spec.supportsBulk()
 			out = append(out, row)
 		}
 		return out
@@ -530,9 +560,12 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		if spec == pipelineList {
 			data.Pane.Status = core.Stage(*chosen)
 		}
-		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state)
+		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state, data.Pane.Timing)
 	} else {
 		empty := data.Empty
+		if empty != nil && empty.Clear != "" && len(found.expired) == 0 {
+			empty = &emptyState{Heading: "No application selected", Text: "Choose an application from the queue."}
+		}
 		if data.Dashboard != nil && data.Dashboard.HasActions() {
 			empty = &emptyState{Heading: "Choose an application", Text: "Open an item in Today to see its details."}
 		}
@@ -635,15 +668,19 @@ func plural(n int, one, many string) string {
 	return strconv.Itoa(n) + " " + many
 }
 
+func (state listState) filtered() bool {
+	return state.view != "" || state.track != "" || state.text != "" || state.sort != "" || state.fields != (core.PipelineFields{})
+}
+
+func (state listState) cleared() listState {
+	return listState{layout: state.layout, from: state.from}
+}
+
 func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing) footView {
-	cleared := state
-	cleared.fields = core.PipelineFields{}
-	if spec == pipelineList {
-		cleared.view = ""
+	f := footView{Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired) > 0}
+	if state.filtered() {
+		f.Clear = a.address(spec.screen, state.cleared())
 	}
-	cleared.track, cleared.text, cleared.auto = "", "", false
-	f := footView{Clear: a.address(spec.screen, cleared),
-		Bulk: spec.supportsBulk() && len(found.rows)+len(found.expired) > 0}
 	listed, unreadable, complete := 0, 0, 0
 	for _, e := range found.rows {
 		if e.app.Malformed != nil {
@@ -657,7 +694,7 @@ func (a *app) foot(spec *listSpec, state listState, v viewChoice, found listing)
 	}
 	if spec == todayList {
 		f.Count = strconv.Itoa(listed) + " active"
-		if v.kind == 0 {
+		if v.value == "" {
 			f.Count += " · " + strconv.Itoa(len(found.expired)) + " expired"
 		}
 		return f

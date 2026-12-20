@@ -14,6 +14,8 @@ import (
 
 type todayAction struct {
 	Title, Href, Detail, At string
+	Packet                  string // Today address for an in-place selection
+	Current                 bool
 }
 
 type todaySection struct {
@@ -22,15 +24,28 @@ type todaySection struct {
 }
 
 type todayDashboard struct {
-	Sections []todaySection
-	Counts   []link
+	Visible, More []todaySection
+	Counts        []link
 }
 
-func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core.Query, track string) todayDashboard {
+func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core.Query, state listState, packets []entry) todayDashboard {
 	events := todaySection{Heading: "Upcoming events"}
 	ready := todaySection{Heading: "Ready packets"}
 	leads := todaySection{Heading: "New Leads"}
 	recent := todaySection{Heading: "Recent activity"}
+	for _, entry := range packets {
+		app := entry.app
+		picked := state
+		picked.app, picked.auto, picked.packet = a.id(app.Folder), false, true
+		detail := app.Title
+		if date := closing(app, q.Env); date != none {
+			detail = join([]string{detail, date})
+		}
+		ready.Actions = append(ready.Actions, todayAction{
+			Title: name(picked.app, app), Detail: detail, Href: a.home(app).Href + "#application-files",
+			Packet: a.address(todayScreen, picked), Current: state.packet && state.app == picked.app,
+		})
+	}
 	now := q.Env.Now
 	var allEvents map[string][]store.ApplicationEvent
 	if a.workspace.SupportsApplicationEvents() {
@@ -43,11 +58,6 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 		}
 		href := a.home(app).Href
 		action := todayAction{Title: name(a.id(app.Folder), app), Href: href, Detail: join([]string{app.Title, app.Status})}
-		if core.Stage(app) == string(core.ViewReady) {
-			packet := action
-			packet.Href += "#application-files"
-			ready.Actions = append(ready.Actions, packet)
-		}
 		if app.Status == store.StatusLead && len(app.StatusLog) > 0 {
 			if day, ok := store.LocalDay(app.StatusLog[0].At, now.Location()); ok && withinTodayWeek(day, now) {
 				lead := action
@@ -76,7 +86,17 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 		slices.Reverse(section.Actions)
 		slices.SortStableFunc(section.Actions, func(a, b todayAction) int { return cmp.Compare(b.At, a.At) })
 	}
-	result := todayDashboard{Sections: []todaySection{events, ready, leads, recent}}
+	var result todayDashboard
+	for _, section := range []todaySection{events, ready} {
+		if len(section.Actions) > 0 {
+			result.Visible = append(result.Visible, section)
+		}
+	}
+	for _, section := range []todaySection{leads, recent} {
+		if len(section.Actions) > 0 {
+			result.More = append(result.More, section)
+		}
+	}
 	q.Screen = core.Pipeline
 	for _, view := range pipelineList.views {
 		switch view.view {
@@ -87,14 +107,14 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 		count := index.Count(q) - index.Unreadable(q)
 		result.Counts = append(result.Counts, link{
 			Label: view.label + " · " + strconv.Itoa(count),
-			Href:  a.address(pipelineScreen, listState{view: view.value, text: q.Search, track: track}),
+			Href:  a.address(pipelineScreen, listState{view: view.value, text: q.Search, track: state.track}),
 		})
 	}
 	return result
 }
 
 func (d todayDashboard) HasActions() bool {
-	return slices.ContainsFunc(d.Sections, func(section todaySection) bool { return len(section.Actions) > 0 })
+	return len(d.Visible) > 0 || len(d.More) > 0
 }
 
 func withinTodayWeek(day, now time.Time) bool {

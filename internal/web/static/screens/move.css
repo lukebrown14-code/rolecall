@@ -4,10 +4,6 @@
   margin: 0;
 }
 
-.record-follow-up button {
-  margin-top: 1rem;
-}
-
 .move-form > p,
 .move-block {
   margin-bottom: .75rem;
@@ -47,6 +43,10 @@
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.move-files dd span {
+  display: block;
 }
 
 /* The new date waits for Reschedule. */

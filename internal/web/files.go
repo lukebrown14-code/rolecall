@@ -67,6 +67,7 @@ type filesView struct {
 	// Applied opens the Move dialog at Applied, under a Draft whose files are all there
 	// (the design's "I've applied"). Empty for any other Application.
 	Applied string
+	Missing []link // directs a Draft to each needed attachment slot
 }
 
 // submittedView is what was sent, from sent/.
@@ -171,6 +172,9 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	}
 	for _, d := range coverage.Documents {
 		v.Slots = append(v.Slots, slot(d.Document, documentLabels[d.Document], d.Attached))
+		if r.Status == store.StatusDraft && !d.Covered() {
+			v.Missing = append(v.Missing, link{Label: "Go to " + documentNames[d.Document], Href: "#attach-" + d.Document})
+		}
 	}
 	if r.Status == store.StatusDraft && coverage.Have == coverage.Need() {
 		v.Applied = a.dialogHref("/move", id, "to", store.StatusApplied)
@@ -190,7 +194,9 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	}
 	if sent != nil {
 		v.Title = "Working files"
-		v.Collapsed = a.sameAsSent(r, sent)
+		// Only attachments can be compared with their saved bytes. Keep mixed
+		// sets open so an unverified PDF or missing slot is never called a match.
+		v.Collapsed = !slices.ContainsFunc(v.Slots, func(slot slotView) bool { return slot.Attached == nil }) && a.sameAsSent(r, sent)
 	}
 	for _, name := range markdownFiles {
 		text, problem := a.readingText(r.Folder, name)

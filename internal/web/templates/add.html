@@ -72,7 +72,7 @@
 {{define "add-answer"}}
 {{- with .Selection}}{{template "add-selected" .}}{{end}}
 {{- if .Open}}
-<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box"><span>{{.Feedback.Message}}</span><a class="link" href="{{.Open.Href}}">{{.Open.Label}}</a></div></div>
+<div hx-swap-oob="innerHTML:#feedback"><div class="feedback-box" data-saved-lead><span>{{.Feedback.Message}}</span><a class="link" href="{{.Open.Href}}">{{.Open.Label}}</a><button type="button" data-dismiss-lead>Dismiss</button></div></div>
 {{- else}}
 {{template "feedback" .Feedback}}
 {{- end}}

@@ -54,18 +54,24 @@ dialog's form or `feedback`.
 |---|---|
 | `queue-head` | `.queue-title-block` (h1, small), then a `form role="search"` with `search` and `.queue-selects` |
 | `queue-rows` | `<ul class="queue-list">` of `queue-row`, or `state` |
-| `queue-foot` | The count and Clear filters |
+| `queue-foot` | Count, Clear filters when active, Select on bulk lists and scroll controls when Pipeline overflows |
 | `record-name` | The chosen record's name, shown in a narrow window |
-| `record` | `.spread`: `.lede` (h1, h2, `.lede-facts`, `.lede-actions`), `section.spread-main`, `section.rail.rail-stacked` of `.rail-block` |
+| `record` | `.spread`: `.lede` (h1, h2, `.lede-facts`, `.lede-actions`), `section.record-task`, `section.spread-main`, `section.rail` of `.rail-block` |
 
 - A row is a link to your screen's full page with that Application chosen. htmx takes
   `#record`, `#row-list`, `#pane-name` and `#queue-foot` from it, so one handler serves all.
 - Set `splitFrame.Record` to the shown Application's id, and `ListFirst` when the URL
   chooses none.
-- Keep the chosen Application and the filters in the URL: use `hx-replace-url` on the
-  filter form, and carry the chosen one as a hidden input.
+- Keep the visible Application and filters in the canonical record URL. The list script
+  remembers an explicit selection across temporary filters, including its tab and packet.
+  The server checks that the selection still belongs to the list before restoring it.
+- Pipeline uses one keyboard scroll region for both layouts. Board starts on the first
+  visible card unless the owner chose an Application. Full view hides the record until a
+  card or row is opened or the owner chooses Show record.
 - Hooks: `data-row-focus` on the record's main action, `data-focus-record` on a button
-  that shows the record alone, `.rail-first` on the block that stays on top when narrow.
+  that shows the record alone. Timing and the primary action precede reading at every width.
+- On Today, `packet=1` selects a ready packet independently of the same application’s
+  deadline row. Only a matching ready application can keep this parameter.
 
 **Desk** (`desk.html`). Define `desk-actions`, `desk-directory` (links, the current one with
 `aria-current="page"`), `desk-main` and `desk-rail` (`.rail-block`s). Stats has no

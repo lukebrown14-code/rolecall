@@ -128,6 +128,25 @@ func TestProfileDocumentHistory(t *testing.T) {
 	}
 }
 
+func TestProfileHistoryPreviewIsBoundedAndEscaped(t *testing.T) {
+	d, s := evidenceWorkspace(t, "")
+	doc, err := s.ReadMasterProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tail = "End of the full revision"
+	source := "### Selected facts\n\n**Built bridges**\n\n<img src=x onerror=alert(1)>\n\n[Unsafe](javascript:alert(1))\n\n" +
+		strings.Repeat("Another short detail.\n\n", 30) + tail
+	says(t, d.post("/profile/section?section=0", url.Values{"was": {doc.Revision()}, "text": {source}}), "Experience saved")
+	page := d.get("/profile?view=document")
+	preview := between(t, page, `<div class="version-preview">`, `<details class="version-source">`)
+	raw := between(t, page, `<pre class="version-text">`, "</pre>")
+	says(t, preview, `class="prose" hx-disable`, "<strong>Built bridges</strong>", "&lt;img", "Unsafe", "Preview of the beginning")
+	silent(t, preview, "<img", "href=\"javascript:", tail)
+	says(t, raw, "**Built bridges**", "&lt;img", tail)
+	silent(t, raw, "<img", "<strong>")
+}
+
 func TestConversationCaptureAndDesktopReversal(t *testing.T) {
 	testConversationCapture(t, "")
 }

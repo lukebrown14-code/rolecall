@@ -32,6 +32,10 @@
 <dl class="help-terms">
 {{- range .Glyphs}}<div class="help-term"><dt class="help-mark">{{.Mark}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
 </dl>
+<div class="sub"><h2>Document meters</h2></div>
+<dl class="help-terms help-meters">
+{{- range .Meters}}<div class="help-term"><dt>{{template "meter" .Meter}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
+</dl>
 {{end}}
 
 {{- /* help-rail (*helpPage): what this page is. */}}

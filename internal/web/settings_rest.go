@@ -444,10 +444,11 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 	rows := make([]settingRow, 0, len(tracks)+1)
 	for i, t := range tracks {
 		actions := []rowAction{a.trackRenameAction(t)}
+		var more []rowAction
 		if i > 0 {
 			actions = append(actions, a.trackMoveAction(t))
 		}
-		actions = append(actions, a.trackRemoveAction(t, counts[t] > 0))
+		remove := a.trackRemoveAction(t, counts[t] > 0)
 		value := plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps)
 		if paused != nil && a.workspace.ManagesTrackDiscovery() {
 			label := "Pause search"
@@ -458,18 +459,18 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 			actions = append(actions, rowAction{Label: label, Post: true, Field: fieldName, Value: t,
 				Href: a.path("/settings/track/state") + "?paused=" + strconv.FormatBool(!paused[t])})
 			for _, category := range searchPreferenceCategories {
-				actions = append(actions, a.searchPreferenceAction(t, category.Key, category.Label))
+				more = append(more, a.searchPreferenceAction(t, category.Key, category.Label))
 			}
 			roleURL := a.path(trackRolePath) + "?name=" + urlQueryEscape(t)
-			actions = append(actions, rowAction{Label: "Add role", Href: roleURL})
-			actions = append(actions, rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + urlQueryEscape(t)})
+			more = append(more, rowAction{Label: "Add role", Href: roleURL},
+				rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + urlQueryEscape(t)})
 			for _, role := range roles {
 				if role.Track == t && len(role.Titles) > 0 {
-					actions = append(actions, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})
+					more = append(more, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})
 				}
 			}
 		}
-		rows = append(rows, settingRow{Label: t, Value: value, Actions: actions})
+		rows = append(rows, settingRow{Label: t, Value: value, Actions: actions, MoreActions: more, Remove: &remove})
 	}
 	for _, t := range offListTracks(tracks, counts) {
 		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + " · not listed",
@@ -989,6 +990,7 @@ func (a *app) undoTracks(was []string) func() error {
 // stay absent in both modes. Existing values in config.toml are left untouched by every
 // other row's save.
 func (a *app) machineSettings(page *settingsPage) {
+	page.BackupPaths = backupPathFields
 	cfg, err := a.machineConfig()
 	if err != nil {
 		page.Error = a.configProblem()
@@ -1321,7 +1323,7 @@ func (a *app) configForm(set configSetting, value, errMsg, conflict string) sett
 	form := settingsForm{Title: "Edit " + set.Label, Action: a.path("/settings/config"),
 		Hidden: []hiddenField{{Name: fieldKey, Value: set.Key}}, Actions: dialogActions{Commit: "Save " + set.Label}, Conflict: conflict}
 	if len(set.Choices) > 0 {
-		box := selectBox{ID: fieldValue, Name: fieldValue, Label: set.Label, Options: set.Choices, Selected: value}
+		box := selectBox{ID: fieldValue, Name: fieldValue, Label: set.Label, Options: set.Choices, Selected: value, Focus: set.Key == cfgKeyTheme}
 		if errMsg != "" {
 			box.Error = errMsg
 		}
