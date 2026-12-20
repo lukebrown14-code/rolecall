@@ -1,10 +1,6 @@
 package store
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -40,38 +36,25 @@ type Profile struct {
 // them. Anything else in profile/ is the Owner's business and is not listed.
 var profileFileNames = []string{"projects.md", "writing-preferences.md", "phrasing-bank.md"}
 
-// requiredContact is the order the Profile screen reports missing fields in.
-var requiredContact = []string{"Name", "Email"}
-
 // minCommaListItems is the shortest comma list: one comma joins two items.
 const minCommaListItems = 2
-
-var (
-	// A trailing italic aside on a cell is a note to the human, not the value.
-	contactNote = regexp.MustCompile(`\s*\*\([^)\n]*\)\*\s*$`)
-	// Bold, italic and code wrappers are presentation, so the value is inside.
-	contactMarkup = regexp.MustCompile("\\*\\*([^*\\n]+)\\*\\*|\\*([^*\\n]+)\\*|`([^`\\n]+)`")
-)
 
 // Profile reads profile/master-profile.md: its Contact, its `##` sections, and the
 // other Profile files that exist. A missing file or section has no fields, so the
 // required ones are reported missing, not an error.
 func (s *Store) Profile() (Profile, error) {
-	b, err := s.profileBytes(masterProfileName)
-	exists := true
-	if errors.Is(err, os.ErrNotExist) {
-		b, exists = nil, false
-	} else if err != nil {
+	doc, err := s.ReadMasterProfile()
+	if err != nil {
 		return Profile{}, err
 	}
-	// The Profile is read for the screen, so its text is made safe to draw here, once.
-	b = []byte(DocumentText(string(b)))
-	contact := parseContact(section(string(b), "Contact"))
+	text := string(doc.Bytes())
+	spans := profileSpans(text)
+	contact := profileContact(text, spans)
 	var sections []ProfileSection
-	if exists {
-		sections = parseSections(string(b))
+	if doc.Exists() {
+		sections = profileSections(text, spans)
 	}
-	files, err := s.profileFiles()
+	files, err := s.profileFiles(profileFileNames)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -79,50 +62,70 @@ func (s *Store) Profile() (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return Profile{Exists: exists, Contact: contact, Missing: missingContact(contact), Sections: sections, Files: files, CVs: cvs}, nil
+	return Profile{Exists: doc.Exists(), Contact: contact, Missing: missingContact(contact), Sections: sections, Files: files, CVs: cvs}, nil
 }
 
-// profileFiles reads the other Profile files, skipping the ones that do not exist: a
-// file the Owner never made is simply absent from the list.
-func (s *Store) profileFiles() ([]ProfileFile, error) {
-	var files []ProfileFile
-	for _, name := range profileFileNames {
-		path := filepath.Join("profile", name)
-		b, err := s.profileBytes(name)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return nil, err
+// spanIndex is the position of a heading among the spans, or -1.
+func spanIndex(spans []profileSpan, heading string) int {
+	for i, span := range spans {
+		if span.heading == heading {
+			return i
 		}
-		files = append(files, ProfileFile{Name: name, Path: path, Body: DocumentText(string(b))})
 	}
-	return files, nil
+	return -1
 }
 
-// parseSections splits the Profile at its `##` headings. Text before the first heading
-// is the title, not a section; a file with no headings is one section holding it all.
-// `###` is a subheading inside a section, so only `## ` starts one.
-func parseSections(text string) []ProfileSection {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	var out []ProfileSection
-	heading, start := "", 0
-	flush := func(end int) {
-		if heading != "" {
-			out = append(out, newSection(heading, trimBlank(lines[start:end])))
+// profileSpan is one `## ` heading and the bytes of its section: bodyStart is just after
+// the heading line and bodyEnd the next heading line, or the end of the file.
+type profileSpan struct {
+	heading                   string
+	start, bodyStart, bodyEnd int
+}
+
+// profileSpans finds every `## ` heading of text, in file order, ignoring a `##` inside
+// fenced code. A heading line with no name is not a section. The offsets index the raw
+// bytes, so a caller can splice the file and keep every other byte as it is.
+func profileSpans(text string) []profileSpan {
+	var spans []profileSpan
+	fenced, at := false, 0
+	for at < len(text) {
+		end := len(text)
+		if nl := strings.IndexByte(text[at:], '\n'); nl >= 0 {
+			end = at + nl + 1
 		}
-	}
-	for i, line := range lines {
-		if rest, ok := strings.CutPrefix(line, "## "); ok {
-			flush(i)
-			heading, start = strings.TrimSpace(rest), i+1
+		line := strings.TrimRight(text[at:end], "\r\n")
+		switch {
+		case strings.HasPrefix(line, "```"), strings.HasPrefix(line, "~~~"):
+			fenced = !fenced
+		case !fenced && strings.HasPrefix(line, "## "):
+			if heading := strings.TrimSpace(line[3:]); heading != "" {
+				if n := len(spans); n > 0 {
+					spans[n-1].bodyEnd = at
+				}
+				spans = append(spans, profileSpan{heading: heading, start: at, bodyStart: end})
+			}
 		}
+		at = end
 	}
-	flush(len(lines))
-	if len(out) == 0 {
-		// A free-form Profile is still readable: one section with everything in it,
-		// title included, because there is no heading to separate it.
-		return []ProfileSection{newSection("Profile", trimBlank(lines))}
+	if n := len(spans); n > 0 {
+		spans[n-1].bodyEnd = len(text)
+	}
+	return spans
+}
+
+// ProfileSectionsOf returns the same sections that the editor can change.
+// A free-form profile with no headings is one section.
+func ProfileSectionsOf(text string) []ProfileSection {
+	return profileSections(text, profileSpans(text))
+}
+
+func profileSections(text string, spans []profileSpan) []ProfileSection {
+	if len(spans) == 0 {
+		return []ProfileSection{newSection("Profile", DocumentText(trimBlankText(text)))}
+	}
+	out := make([]ProfileSection, 0, len(spans))
+	for _, span := range spans {
+		out = append(out, newSection(DisplayText(span.heading), DocumentText(trimBlankText(text[span.bodyStart:span.bodyEnd]))))
 	}
 	return out
 }
@@ -225,85 +228,4 @@ func commaItems(body string) (int, bool) {
 		return 0, false
 	}
 	return items, true
-}
-
-// trimBlank drops the blank lines around a section's text.
-func trimBlank(lines []string) string {
-	start, end := 0, len(lines)
-	for start < end && strings.TrimSpace(lines[start]) == "" {
-		start++
-	}
-	for end > start && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	return strings.Join(lines[start:end], "\n")
-}
-
-// section returns the lines under a `## heading`, up to the next `## ` heading
-// or the end of the file. In a CRLF file each line keeps its trailing \r here;
-// parseContact trims it when reading a row.
-func section(text, heading string) []string {
-	lines := strings.Split(text, "\n")
-	start := -1
-	for i, line := range lines {
-		rest, ok := strings.CutPrefix(line, "## "+heading)
-		if ok && strings.TrimSpace(rest) == "" {
-			start = i + 1
-			break
-		}
-	}
-	if start < 0 {
-		return nil
-	}
-	for i := start; i < len(lines); i++ {
-		if strings.HasPrefix(lines[i], "## ") {
-			return lines[start:i]
-		}
-	}
-	return lines[start:]
-}
-
-// parseContact reads `| Field | Value |` rows, skipping the header and divider.
-func parseContact(lines []string) map[string]string {
-	fields := map[string]string{}
-	for _, line := range lines {
-		line = strings.TrimRight(line, " \t\r")
-		if len(line) < 2 || line[0] != '|' || line[len(line)-1] != '|' {
-			continue
-		}
-		cells := strings.Split(line[1:len(line)-1], "|")
-		key := strings.TrimSpace(cells[0])
-		if key == "" || key == "Field" || divider(key) {
-			continue
-		}
-		fields[key] = cleanCell(strings.Join(cells[1:], "|"))
-	}
-	return fields
-}
-
-// divider reports a table scaffolding row such as `:-- | :--`.
-func divider(key string) bool {
-	for _, r := range key {
-		if !strings.ContainsRune(":- ", r) {
-			return false
-		}
-	}
-	return true
-}
-
-// cleanCell drops a trailing note and unwraps emphasis and code markers.
-func cleanCell(value string) string {
-	v := contactNote.ReplaceAllString(strings.TrimSpace(value), "")
-	return strings.TrimSpace(contactMarkup.ReplaceAllString(v, "${1}${2}${3}"))
-}
-
-// missingContact names the required fields with no value, in required order.
-func missingContact(contact map[string]string) []string {
-	missing := []string{}
-	for _, field := range requiredContact {
-		if contact[field] == "" {
-			missing = append(missing, field)
-		}
-	}
-	return missing
 }
