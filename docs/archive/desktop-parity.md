@@ -1,7 +1,7 @@
 # Desktop parity: keys, Move, Add, Edit, Detail and External programs
 
 Review R4, 14 December 2026, on `Rewrite/MCP_Desktop` at `cca482d`. Every TUI feature in
-[spec.md](spec.md) § Keys, Move popup, Add form, Edit form, Detail view and External programs is
+[spec.md](../reference/spec.md) § Keys, Move popup, Add form, Edit form, Detail view and External programs is
 listed with what the Desktop app (`rolecall serve`) does for it. Other areas (Stats, Profile,
 Settings, Download beyond `d`, Live refresh) are left to the other parity reviews.
 
@@ -17,11 +17,11 @@ meanwhile (M10, fix-up 1). The rest are small. Fix-ups are ranked at the end.
   Workspace was used. "Another program" was simulated by editing the copy's `meta.yml`.
 - Read `internal/web`, `internal/app`, `internal/store/lock.go`, the TUI's `internal/ui/move.go`,
   `add.go` and `fetch.go`, ADR-0005, ADR-0010 to ADR-0012 and GLOSSARY.md.
-- Design sources: [DESIGN.md](../DESIGN.md) (approved 14 December 2026), the
-  [decision log](../design/DECISIONS.md), the [capability register](../design/COVERAGE.md),
-  the [approved prototype](../design/approved/index.html) and its
-  [screenshots](../design/approved/screenshots/). The brief's `docs/design/desktop.md` does not
-  exist; DESIGN.md is the authority it means. `docs/design/desktop/references/*.png` are TUI
+- Design sources: [DESIGN.md](../../DESIGN.md) (approved 14 December 2026), the
+  [decision log](../../design/DECISIONS.md), the [capability register](../../design/COVERAGE.md),
+  the [approved prototype](../../design/approved/index.html) and its
+  [screenshots](../../design/approved/screenshots). The brief's `design/explorations/desktop.md` does not
+  exist; DESIGN.md is the authority it means. `design/explorations/desktop/references/*.png` are TUI
   captures (see its BASELINE.md), used here as the TUI reference.
 - Owner decisions applied: the TUI goes after sign-off; no custom shortcuts or command palette
   (Help lives under Settings); Add omits location, work arrangement, salary and contacts; Edit

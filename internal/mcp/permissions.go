@@ -111,7 +111,7 @@ var refusedKeyHints = map[string]string{
 	"status_log":      "use move_application",
 }
 
-// agentDocuments are the kinds write_document takes (docs/mcp.md), by the names of
+// agentDocuments are the kinds write_document takes (docs/reference/mcp.md), by the names of
 // applicationFiles. The others there are the ad, the Owner's notes and set_fit's fit.md.
 var agentDocuments = []string{"resume", "cover-letter", "gaps", "follow-up", "prep", "answers"}
 

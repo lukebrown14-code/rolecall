@@ -1,19 +1,19 @@
 # Workspace schema
 
 Desktop and MCP share `rolecall.sqlite`. Its schema version is SQLite's
-`user_version`, currently 2; [ADR 0018](docs/adr/0018-schema-version-ladder.md)
+`user_version`, currently 2; [ADR 0018](../adr/0018-schema-version-ladder.md)
 describes the upgrade steps and what an older or newer build does with it.
 It owns Applications, append-only Status history, sent-file references,
 Tracks, settings, Profile records and reusable answers. Managed Documents,
 attachments, exports, submitted files and Templates stay in the Workspace
-at relative paths. Use Desktop or [MCP](docs/mcp.md) for structured writes.
+at relative paths. Use Desktop or [MCP](mcp.md) for structured writes.
 
-[ADR 0016](docs/adr/0016-sqlite-workspace.md) describes verification and
+[ADR 0016](../adr/0016-sqlite-workspace.md) describes verification and
 recovery. Imported Workspaces retain `.rolecall-original/` and legacy files.
 Rolecall never synchronises subsequent edits back to those records.
 
 `.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
-the activity log ([ADR 0019](docs/adr/0019-local-activity-log.md)): one JSON
+the activity log ([ADR 0019](../adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
 with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`.
 It holds no contents, nothing a client sent and no address beyond its host.
@@ -428,7 +428,7 @@ The Contact is the `## Contact` section of `profile/master-profile.md`: a two-co
 Optional. The answers application forms ask for again and again, so they are given once. The
 Owner or the agent (`create-profile`) writes it; skills read it through the MCP resource
 `rolecall://profile/form-answers`, which checks it against the keys and values below and
-returns the answers (see `docs/mcp.md`). It is never part of a resume, cover letter or CV:
+returns the answers (see `docs/reference/mcp.md`). It is never part of a resume, cover letter or CV:
 the build and the Contact reader do not open it.
 
 ```yaml

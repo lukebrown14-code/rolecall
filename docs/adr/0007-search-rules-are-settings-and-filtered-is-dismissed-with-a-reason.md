@@ -3,7 +3,7 @@ status: accepted
 ---
 > **Note on names (2026-12).** The script names below are the ones this ADR was written with.
 > Today the Sweep and the rules check are Go: `rules.py check` is `check_rules` and `--apply` is
-> `apply_rules` (`docs/mcp.md`). The decision stands. `meta.py create`, which refuses a Lead that
+> `apply_rules` (`docs/reference/mcp.md`). The decision stands. `meta.py create`, which refuses a Lead that
 > breaks a rule, stays until after sign-off, and `capture_lead` applies the same rules (ADR-0013).
 # Search rules are settings, and Filtered is Dismissed with a reason
 

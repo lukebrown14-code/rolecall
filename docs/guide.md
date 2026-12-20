@@ -60,7 +60,7 @@ Its tools capture a Lead from an ad, read your Profile, set a Fit, write and bui
 sweep your Sources and record manual searches. What the client reads is sent to your own AI
 provider, as any other AI work is. Moving an Application, and any write that replaces your own
 text, is marked so the client asks you first; replaced text is kept in `.previous/`. Tools and
-their permissions are in [docs/mcp.md](mcp.md).
+their permissions are in [docs/reference/mcp.md](reference/mcp.md).
 
 ### Use Rolecall without a Harness
 
@@ -86,14 +86,14 @@ An AI client is optional. Without one:
 
 A CV is a resume for no particular job, kept as `cv/general.md` (add others beside it). Ask your
 AI client to write one (`write_cv`) and build it (`build_cv`); download the PDF from More ›
-Profile. See [SCHEMA.md](../SCHEMA.md#cv-cvs).
+Profile. See [SCHEMA.md](reference/SCHEMA.md#cv-cvs).
 
 ### Make your documents yours
 
 Copy `plugin/templates/brand.typ`, `resume.typ` or `cover-letter.typ` into your Workspace's
 `templates/` folder and edit the copy. A copy overrides the bundled file but no longer gets
 Plugin fixes. `rolecall doctor` lists the overrides in use. See
-[SCHEMA.md](../SCHEMA.md#templates-optional-document-template-overrides).
+[SCHEMA.md](reference/SCHEMA.md#templates-optional-document-template-overrides).
 
 ### Reminders
 

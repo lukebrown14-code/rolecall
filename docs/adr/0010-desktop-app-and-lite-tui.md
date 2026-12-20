@@ -43,9 +43,9 @@ every screen would then be built twice.
   Editor, follow-up marking, and `h` to open the Harness (ADR-0011).
   *Superseded by ADR-0013: no screen stays in the TUI, and there is no `h`.*
 - The Owner-approved designs decide how each front end looks. The Desktop app's is
-  `DESIGN.md` with `design/` (there is no `docs/design/desktop.md`; `docs/design/desktop/`
-  holds the exploration behind it). The Lite TUI's is `docs/design/tui.md`.
-  *Superseded by ADR-0013: there is no Lite TUI, and `docs/design/tui.md` does not exist.*
+  `DESIGN.md` with `design/` (there is no `design/explorations/desktop.md`; `design/explorations/desktop/`
+  holds the exploration behind it). The Lite TUI's is `design/explorations/tui.md`.
+  *Superseded by ADR-0013: there is no Lite TUI, and `design/explorations/tui.md` does not exist.*
 - No phone or remote access, as before. Still no account, sync or server reachable from
   another machine (ADR-0005).
 - GLOSSARY.md gains **Desktop app** and **Lite TUI**; the opening line stops calling Rolecall

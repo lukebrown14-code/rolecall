@@ -129,7 +129,7 @@ func names(cell string) []string {
 // Agent row says an agent may write.
 func schemaKeys(t *testing.T) (all, agent []string) {
 	t.Helper()
-	text := read(t, "../../../SCHEMA.md")
+	text := read(t, "../../../docs/reference/SCHEMA.md")
 	_, table, ok := strings.Cut(text, "\n### Keys\n")
 	if !ok {
 		t.Fatal("SCHEMA.md has no Keys table")

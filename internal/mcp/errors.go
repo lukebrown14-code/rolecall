@@ -16,7 +16,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// Code is one of the stable error codes of docs/mcp.md.
+// Code is one of the stable error codes of docs/reference/mcp.md.
 type Code string
 
 const (

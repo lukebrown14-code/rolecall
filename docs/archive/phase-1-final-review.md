@@ -71,10 +71,10 @@ Conditions:
 |---|---|---|---|
 | 1 | Rewrite the README and harness guide for the desktop app and MCP | `README.md`, `docs/harnesses.md`, `plugin/skills/help/app.md` | The README introduces `rolecall serve` and `rolecall mcp` first. No page tells a new user to set `harness = '… {skill} {dir}'`, press `f`/`p`/`F`/`b`, or install Python to build. `app.md` describes the desktop screens |
 | 2 | Say which install gives the MCP server and desktop app | `README.md`, `docs/harnesses.md` | Until Y7 ships a release, the install-script and `go install` sections say they install v0.7.x without `mcp`/`serve`, and point to Build |
-| 3 | Give the form-answers resource the documented error codes | `internal/mcp/resources.go`, `docs/mcp.md`, `create-profile` and `answer-questions` skills | A missing file and a malformed file come back with `not_found` and `malformed` that a client can read (for example in the error `data`, or `-32002` for not found). A test reads both. Or docs/mcp.md:246-249 and the two skills describe the real reply |
-| 4 | Record the Owner's decisions in the ADRs and docs/mcp.md | new ADR superseding parts of 0010 and 0011; `docs/adr/0012…md`; `docs/mcp.md` | No ADR promises a Lite TUI, the `h` key, an Open Harness button, a `terminal` setting or "no lock". docs/mcp.md is no longer "draft/proposed", and its "Opening the Harness" section is gone |
+| 3 | Give the form-answers resource the documented error codes | `internal/mcp/resources.go`, `docs/reference/mcp.md`, `create-profile` and `answer-questions` skills | A missing file and a malformed file come back with `not_found` and `malformed` that a client can read (for example in the error `data`, or `-32002` for not found). A test reads both. Or docs/reference/mcp.md:246-249 and the two skills describe the real reply |
+| 4 | Record the Owner's decisions in the ADRs and docs/reference/mcp.md | new ADR superseding parts of 0010 and 0011; `docs/adr/0012…md`; `docs/reference/mcp.md` | No ADR promises a Lite TUI, the `h` key, an Open Harness button, a `terminal` setting or "no lock". docs/reference/mcp.md is no longer "draft/proposed", and its "Opening the Harness" section is gone |
 | 5 | Bring GLOSSARY.md and SCHEMA.md up to the current writers | `GLOSSARY.md`, `SCHEMA.md` | No GLOSSARY entry describes a Lite TUI, and the Handoff entry matches the decision. SCHEMA's opening names the desktop app and the MCP server. Its MCP row lets `build_documents` append `Draft` (an R2 contract gap, still open) |
-| 6 | Mark docs/spec.md as the terminal app's spec, or retire it | `docs/spec.md` | The opening says it covers the TUI until Y4. Or a desktop/MCP spec replaces lines 1-24 and the Handoff and Build sections |
+| 6 | Mark docs/reference/spec.md as the terminal app's spec, or retire it | `docs/reference/spec.md` | The opening says it covers the TUI until Y4. Or a desktop/MCP spec replaces lines 1-24 and the Handoff and Build sections |
 | 7 | Ignore the lock file and kept copies in the Workspace's git | `internal/store` init (`InitializeStarterWorkspace`), `cmd/rolecall/init.go` | `rolecall init` writes a Workspace `.gitignore` with `.rolecall-lock` (and decides on `.previous/`), as #345 described; a test checks it |
 | 8 | Warn that the Plugin's scripts take no lock | `plugin/README.md`, `import-applications` skill | plugin/README.md:98 and the import skill say to stop `rolecall serve` and MCP clients while `import_csv.py`, `meta.py create` or `migrate.py` run |
 | 9 | Fix `build_cv`'s "pass --headline" | `internal/build/profile.go:145` | The message names the `headline` parameter; a test checks it |
@@ -83,7 +83,7 @@ Conditions:
 | 12 | Set `openWorldHint: false` where no network is used | `internal/mcp/tools.go` | The read tools, `capture_lead`, `update_application` and `record_manual_search` send `false`, since the MCP default is `true` |
 | 13 | Make the init, doctor and first-run text desktop-first | `cmd/rolecall/init.go:120`, `internal/doctor/setup.go:188`, `internal/web` first-run summary | init's next steps name `rolecall serve` and `rolecall mcp`. Doctor's Editor hint does not name the TUI's `6 › This machine`. The desktop summary does not warn about a Harness command it cannot use |
 | 14 | Remove comments naming deleted scripts | `internal/mcp/read_tools.go:427,437`, `internal/sweep/check.go:3` and others | `grep` for `check-jobs.py`, `sweep.py --test-source` and `build.py` in Go comments finds only porting notes that say "ported from" |
-| 15 | Decide whether `check_workspace` names a symlinked `jobs/` | `internal/store` folder check, `docs/mcp.md:100` | A symlinked `jobs/` is a finding (reads follow it, writes refuse it), or the docs say why not |
+| 15 | Decide whether `check_workspace` names a symlinked `jobs/` | `internal/store` folder check, `docs/reference/mcp.md:100` | A symlinked `jobs/` is a finding (reads follow it, writes refuse it), or the docs say why not |
 
 Nits, no task needed:
 
@@ -106,14 +106,14 @@ Nits, no task needed:
 | README.md:256 | `harness` template with `{skill} {dir}` | TUI only |
 | docs/harnesses.md:3-4, 15-27, 96-103, 132-154 | Handoff keys, `{skill}`/`{dir}` templates, "Check the handoff" | TUI only |
 | docs/harnesses.md:34-35 | find-jobs saves through scripts | it uses MCP tools |
-| docs/mcp.md:1-4 | "draft", "proposed with ADR-0011" | ADR-0011 is accepted; the server ships on this branch |
-| docs/mcp.md:19-21 | "the Lite TUI" | there is no Lite TUI |
-| docs/mcp.md:30-42 | `h` key, Open Harness button, `terminal` setting | none exists (`internal/web/settings_rest.go:922-923` says there are deliberately no Harness controls) |
-| docs/mcp.md:100 | what `check_workspace` lists | it also reports an invalid `blockers` entry in `workspace.json` (R6-1) |
-| docs/mcp.md:246-249 | `malformed` / `not_found` errors | JSON-RPC `-32603` with a message only |
-| docs/adr/0010…md:5, 10-12, 22, 28-32, 38 | Lite TUI keeps lists, Move and Editor | TUI dropped after Y4 sign-off (docs/desktop-parity-2.md:39) |
+| docs/reference/mcp.md:1-4 | "draft", "proposed with ADR-0011" | ADR-0011 is accepted; the server ships on this branch |
+| docs/reference/mcp.md:19-21 | "the Lite TUI" | there is no Lite TUI |
+| docs/reference/mcp.md:30-42 | `h` key, Open Harness button, `terminal` setting | none exists (`internal/web/settings_rest.go:922-923` says there are deliberately no Harness controls) |
+| docs/reference/mcp.md:100 | what `check_workspace` lists | it also reports an invalid `blockers` entry in `workspace.json` (R6-1) |
+| docs/reference/mcp.md:246-249 | `malformed` / `not_found` errors | JSON-RPC `-32603` with a message only |
+| docs/adr/0010…md:5, 10-12, 22, 28-32, 38 | Lite TUI keeps lists, Move and Editor | TUI dropped after Y4 sign-off (docs/archive/desktop-parity-2.md:39) |
 | docs/adr/0010…md:24-27 | "with no lock" | `.rolecall-lock` flock since #345 (`internal/store/lock.go`) |
-| docs/adr/0010…md:35 | `docs/design/tui.md` | does not exist |
+| docs/adr/0010…md:35 | `design/explorations/tui.md` | does not exist |
 | docs/adr/0011…md:35-40, 42-44 | `h` replaces `f`/`p`/`F`; `harness` becomes a plain command; doctor flags placeholders; GLOSSARY Handoff reworded | not done: the TUI still has `f`/`p`/`F` (`internal/ui/keymap.go:338-377`) and `{skill}`/`{dir}` (`internal/app/actions.go:439`) |
 | docs/adr/0012…md:21-22 | "`rolecall` (Lite TUI)" | `rolecall` is the full TUI |
 | docs/adr/0007…md:21-26, 0008…md:9, 23-24 | `rules.py check --apply`, `new-job.py`, `rules.py recheck` | `check_rules`/`apply_rules`, `capture_lead`, `check_listings` |
@@ -128,8 +128,8 @@ Nits, no task needed:
 | SCHEMA.md:327 | TUI must not touch `out/` | TUI `b` builds into `out/` |
 | SCHEMA.md:332 | MCP `status_log` only through `capture_lead`, `move_application`, `apply_rules` | `build_documents` appends `Draft` (row at :335) |
 | SCHEMA.md:454 | `workspace.json` "read by the TUI, which writes…" | the desktop app writes the same keys |
-| docs/spec.md:3-9 | "files are the only link", ADR-0001/0003 | superseded by ADR-0010/0011 |
-| docs/spec.md:726-765, 774-776 | Handoff keys, `b`, "no Python" fetch failure | TUI only; the fetch is Go |
+| docs/reference/spec.md:3-9 | "files are the only link", ADR-0001/0003 | superseded by ADR-0010/0011 |
+| docs/reference/spec.md:726-765, 774-776 | Handoff keys, `b`, "no Python" fetch failure | TUI only; the fetch is Go |
 | plugin/README.md:89-93 | the TUI's Add form fetches ads | the desktop Add form does too |
 | plugin/README.md:98 | "Close the TUI" before `migrate.py` | also stop `rolecall serve` and MCP clients |
 | plugin/skills/help/app.md:9-10, 80-103 | `rolecall` opens the app; TUI keys | no desktop or `serve` section |

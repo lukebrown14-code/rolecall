@@ -2,7 +2,7 @@
 
 This is the review checklist for the [desktop specification](../DESIGN.md). Each row names the current capability, its desktop home and how far the example goes. “Interactive” means the sample can change in memory. “Simulated” covers a representative state or outcome. “Specified” assigns a home and an acceptance condition to behaviour that needs the real core or host. “Excluded” records an intentional boundary. An example alone is never permission to drop a product capability.
 
-Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contract](../SCHEMA.md), [specification](../docs/spec.md) and [architecture decisions](../docs/adr/) (ADR-0010 through ADR-0014). The current Settings source has separate Rules and Sources groups. Its six groups plus Appearance take precedence over the older four-group description.
+Evidence comes from the [product vocabulary](../GLOSSARY.md), [workspace contract](../docs/reference/SCHEMA.md), [specification](../docs/reference/spec.md) and [architecture decisions](../docs/adr/) (ADR-0010 through ADR-0014). The current Settings source has separate Rules and Sources groups. Its six groups plus Appearance take precedence over the older four-group description.
 
 ## Entry, discovery and movement
 

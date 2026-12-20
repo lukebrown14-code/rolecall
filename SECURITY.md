@@ -13,5 +13,5 @@ a hostile job ad can still put short strings from the Owner's data in that addre
 its limits (2,000 characters, 1,024 in the query string). Rolecall refuses local and
 private hosts but cannot tell a job ad's address from any other. Set the MCP client to ask
 before each `fetch_ad` call and check the host. Each call is recorded, by host, in the
-Workspace's `.rolecall-activity.log` (docs/mcp.md), so the Owner can review which hosts were
+Workspace's `.rolecall-activity.log` (docs/reference/mcp.md), so the Owner can review which hosts were
 contacted.

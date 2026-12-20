@@ -10,7 +10,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// cvTools are read_cv and write_cv (docs/mcp.md → Read, Write); build_cv is one of
+// cvTools are read_cv and write_cv (docs/reference/mcp.md → Read, Write); build_cv is one of
 // BuildTools. write_cv is Destructive because it can replace a CV the Owner wrote.
 func cvTools(w *writer) []Tool {
 	return []Tool{
@@ -35,7 +35,7 @@ type readCVOutput struct {
 	Text string `json:"text"`
 }
 
-// readCV is docs/mcp.md's read_cv. It takes the names write_cv does, and reads no more than
+// readCV is docs/reference/mcp.md's read_cv. It takes the names write_cv does, and reads no more than
 // write_cv writes.
 func readCV(s *store.Store) Tool {
 	return NewTool("read_cv", "Read the CV cv/<name>.md, a resume for no Application, as text. Read it before write_cv replaces it. At most "+markdownLimit+"."+
@@ -75,7 +75,7 @@ type writeCVOutput struct {
 	Previous string `json:"previous,omitempty" jsonschema:"where the CV as it was is kept, relative to the Workspace"`
 }
 
-// writeCV is docs/mcp.md's write_cv. It takes the names build_cv does, and the Markdown
+// writeCV is docs/reference/mcp.md's write_cv. It takes the names build_cv does, and the Markdown
 // write_document does.
 func (w *writer) writeCV(in writeCVInput) (writeCVOutput, error) {
 	var out writeCVOutput

@@ -87,7 +87,7 @@ def test_answer_questions_touches_only_the_salary_keys_of_meta():
 
 
 def test_schema_names_the_additive_files():
-    schema = (ROOT / "SCHEMA.md").read_text()
+    schema = (ROOT / "docs" / "reference" / "SCHEMA.md").read_text()
     assert "| `prep.md` | — |" in schema
     assert "| `answers.md` | — |" in schema
     assert "| `aggregator_url` | string | — |" in schema

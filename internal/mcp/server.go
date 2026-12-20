@@ -1,4 +1,4 @@
-// Package mcp is the MCP server of `rolecall mcp` (ADR-0011, docs/mcp.md): a thin adapter
+// Package mcp is the MCP server of `rolecall mcp` (ADR-0011, docs/reference/mcp.md): a thin adapter
 // from typed tools to internal/store. It holds no state between calls and opens no port.
 package mcp
 

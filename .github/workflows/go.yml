@@ -77,7 +77,7 @@ jobs:
 
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
   # there. This job installs pinned copies and runs those tests; any skip fails it, so the
-  # PDF toolchain cannot silently go untested again. Versions match docs/phase-1-final-review.md.
+  # PDF toolchain cannot silently go untested again. Versions match docs/archive/phase-1-final-review.md.
   build-tools:
     runs-on: ubuntu-24.04
     env:
@@ -188,4 +188,4 @@ jobs:
       # Pin these so a newer release cannot change the rules mid-branch.
       - run: python3 -m pip install pytest==9.2.0 ruff==0.15.0
       - run: ruff check plugin
-      - run: python3 -m pytest plugin/tests scripts/test_check_personal_data.py scripts/test_test_report.py
+      - run: python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py

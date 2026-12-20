@@ -14,7 +14,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The resource URIs of docs/mcp.md → Resources.
+// The resource URIs of docs/reference/mcp.md → Resources.
 const (
 	profileURI      = "rolecall://profile"
 	formAnswersURI  = "rolecall://profile/form-answers"
@@ -32,7 +32,7 @@ type Resource struct {
 
 // NewResource builds a row. read returns the resource's text; an error reaches the client
 // as a protocol error whose message names paths, never file contents. A JSON-RPC error has
-// no field for docs/mcp.md's code, so it is in the error's data as {"code": "not_found"}
+// no field for docs/reference/mcp.md's code, so it is in the error's data as {"code": "not_found"}
 // and the message starts with it ("not_found: profile/form-answers.yml: does not exist").
 func NewResource(uri, name, description, mimeType string, read func(context.Context) (string, error)) Resource {
 	return Resource{add: func(server *sdk.Server, root string) {
@@ -62,7 +62,7 @@ func resourceError(err error, root string) error {
 	return &jsonrpc.Error{Code: code, Message: string(coded.Code) + ": " + coded.Error(), Data: data}
 }
 
-// Resources is the table of resources `rolecall mcp` serves (docs/mcp.md → Resources).
+// Resources is the table of resources `rolecall mcp` serves (docs/reference/mcp.md → Resources).
 // plugin is the resolved Plugin path (config.Config.Plugin); the writing rules come from
 // it and are an error when it is not installed. Every read re-reads the files.
 func Resources(s *store.Store, plugin string) []Resource {

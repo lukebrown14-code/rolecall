@@ -20,7 +20,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// writer is the write half of the tool table (docs/mcp.md). permissions.go says what each
+// writer is the write half of the tool table (docs/reference/mcp.md). permissions.go says what each
 // tool may write; the store does the writing.
 //
 // The SDK runs a session's calls in parallel, and each of these reads, decides and then
@@ -239,7 +239,7 @@ func (in captureLeadInput) fields() (map[string]any, error) {
 	return out, err
 }
 
-// captureLead is docs/mcp.md's capture_lead.
+// captureLead is docs/reference/mcp.md's capture_lead.
 func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 	var out captureLeadOutput
 	keys, err := w.captureFields(in)
@@ -366,7 +366,7 @@ type updateApplicationOutput struct {
 	Updated []string `json:"updated" jsonschema:"the keys written"`
 }
 
-// updateApplication is docs/mcp.md's update_application.
+// updateApplication is docs/reference/mcp.md's update_application.
 func (w *writer) updateApplication(in updateApplicationInput) (updateApplicationOutput, error) {
 	var out updateApplicationOutput
 	if len(in.Fields) == 0 {
@@ -402,7 +402,7 @@ type updateJDOutput struct {
 	Previous string `json:"previous,omitempty" jsonschema:"where the ad's text as it was is kept, relative to the Workspace"`
 }
 
-// updateJD is docs/mcp.md's update_jd.
+// updateJD is docs/reference/mcp.md's update_jd.
 func (w *writer) updateJD(in updateJDInput) (updateJDOutput, error) {
 	var out updateJDOutput
 	if e := allowedCompleteness(in.JDCompleteness); e != nil {
@@ -442,7 +442,7 @@ type setFitOutput struct {
 	Previous string `json:"previous,omitempty" jsonschema:"where fit.md as it was is kept, relative to the Workspace"`
 }
 
-// setFit is docs/mcp.md's set_fit.
+// setFit is docs/reference/mcp.md's set_fit.
 func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	var out setFitOutput
 	fit := choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
@@ -480,7 +480,7 @@ type writeDocumentOutput struct {
 	Previous string `json:"previous,omitempty" jsonschema:"where the file as it was is kept, relative to the Workspace"`
 }
 
-// writeDocument is docs/mcp.md's write_document.
+// writeDocument is docs/reference/mcp.md's write_document.
 func (w *writer) writeDocument(in writeDocumentInput) (writeDocumentOutput, error) {
 	var out writeDocumentOutput
 	if !slices.Contains(agentDocuments, in.Kind) {
@@ -563,7 +563,7 @@ type moveApplicationOutput struct {
 	Warning   string `json:"warning,omitempty"`
 }
 
-// moveApplication is docs/mcp.md's move_application: `rolecall move`, except that only a
+// moveApplication is docs/reference/mcp.md's move_application: `rolecall move`, except that only a
 // Lead or a Draft that was never sent can be Dismissed. There is no undo tool, so like that command each call
 // is an app.Session of its own.
 func (w *writer) moveApplication(in moveApplicationInput) (moveApplicationOutput, error) {

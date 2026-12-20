@@ -25,7 +25,7 @@ inside Rolecall. ADR-0001 kept AI work "never in the app", and that still holds.
 
 ## Consequences
 
-- The tool contract lives in `docs/mcp.md`. Tool names, inputs and outputs are versioned
+- The tool contract lives in `docs/reference/mcp.md`. Tool names, inputs and outputs are versioned
   with the app; a breaking change needs a major version.
 - The server enforces the Agent row of SCHEMA.md's "Who may change what". A Status move is
   its own tool marked destructive, so the client asks the Owner before it runs.
@@ -34,7 +34,7 @@ inside Rolecall. ADR-0001 kept AI work "never in the app", and that still holds.
 - Errors name paths, never file contents (ADR-0005). Data the client reads still goes to the
   Owner's own AI provider, as today.
 - The Plugin keeps its skills, which now call tools in place of scripts. The Python scripts
-  are ported to Go in stages (`docs/mcp.md`, Migration) and deleted once no skill calls
+  are ported to Go in stages (`docs/reference/mcp.md`, Migration) and deleted once no skill calls
   them. Until then the conformance tests stay.
   *Superseded by ADR-0013 for `adfacts.py`, `meta.py create` and `import_csv.py`: they stay until
   after sign-off and are then replaced by a Go CSV import.*

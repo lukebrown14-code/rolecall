@@ -89,7 +89,7 @@ func (a *app) settingsFileButton(kind, name string, line int) *editorButton {
 }
 
 // terminalEditorNote is what Settings › This machine and Open in editor say about a terminal
-// Editor: the Desktop app has no terminal of its own to run one in (docs/desktop-parity.md
+// Editor: the Desktop app has no terminal of its own to run one in (docs/archive/desktop-parity.md
 // X4). Settings shows it beside the Editor row, and Open in editor names the file with it.
 const terminalEditorNote = "Choose an Editor that opens in its own window. Terminal editors (vi, nano) cannot open from here."
 
@@ -181,7 +181,7 @@ func (a *app) openSettingsFile(say func(string), kind string, query url.Values) 
 // compose builds the command, and runs only once the Editor is known to be there: it may
 // create the file (notes.md, config.toml). A terminal Editor is never started: the Desktop
 // app has no terminal of its own, so the Owner is told to choose a windowed Editor and given
-// the file's path instead (docs/desktop-parity.md X4). An Editor that cannot be started
+// the file's path instead (docs/archive/desktop-parity.md X4). An Editor that cannot be started
 // leaves the Owner the file's path.
 func (a *app) startEditor(say func(string), configured, file string, compose func() (core.Command, error)) {
 	editor := configfile.ResolveEditor(configured)

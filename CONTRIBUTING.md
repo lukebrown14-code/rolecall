@@ -14,7 +14,7 @@ scripts/check-go.sh              # gofmt, architecture rules, go vet, golangci-l
 go test -race ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...    # known vulnerabilities in dependencies
 ruff check plugin                # Python plugin lint (needs: python3 -m pip install ruff==0.15.0 pytest==9.2.0)
-python3 -m pytest plugin/tests scripts/test_check_personal_data.py scripts/test_test_report.py
+python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py
 ```
 
 To see what a run skipped and how much it covers, write `go test -json` to a file and read it with
@@ -123,7 +123,7 @@ The repository holds no personal data
 
 ## Working conventions
 
-- [CODING_STANDARDS.md](CODING_STANDARDS.md) lists the review judgement calls and where tests live.
+- [CODING_STANDARDS.md](docs/reference/CODING_STANDARDS.md) lists the review judgement calls and where tests live.
 - [GLOSSARY.md](GLOSSARY.md) defines the terms to use in code, issues and docs.
 - [docs/adr/](docs/adr/) holds the architecture decisions. Read the relevant ADR before
   changing a rule it sets; propose a new ADR to change one.

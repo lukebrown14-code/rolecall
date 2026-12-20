@@ -1,6 +1,6 @@
 # MCP server contract
 
-Desktop and headless MCP open the same [SQLite Workspace](adr/0016-sqlite-workspace.md).
+Desktop and headless MCP open the same [SQLite Workspace](../adr/0016-sqlite-workspace.md).
 Legacy file names below identify fields and validation rules. Read structured
 records through tools. Pass the opaque `revision` from `get_application` as
 `expected_revision` on edits that accept it, including `update_application`
@@ -526,7 +526,7 @@ using one. Nothing replaces `sync-github.py` yet.
 
 `browser_submission` is a destructive local tool on SQLite Workspaces. The Harness
 owns the browser and attests to approval and employer confirmation. Rolecall never
-clicks Submit. See the [Harness procedure](../plugin/skills/rolecall/references/submit.md).
+clicks Submit. See the [Harness procedure](../../plugin/skills/rolecall/references/submit.md).
 
 Pass the Application `id` and `action`. Use `status` to recover an attempt.
 `prepare` returns private local PDF paths for browser upload only and an `attempt`.

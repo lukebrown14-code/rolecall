@@ -1133,7 +1133,7 @@ const (
 // configSettings are the editable config.toml rows: Appearance first, then Follow-up due
 // after, then This machine's. Harness and Plugin are deliberately absent (no desktop
 // controls), and Downloads is kept but drawn by no row until a native app can offer
-// Download all (docs/desktop-parity.md K17); its edit path stays reachable for then.
+// Download all (docs/archive/desktop-parity.md K17); its edit path stays reachable for then.
 var alertChoices = []choice{
 	{Value: valueOff, Label: labelOff}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
 }

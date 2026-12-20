@@ -5,7 +5,7 @@ Workspace through MCP and the Rolecall skill.
 
 - the **MCP server**, `rolecall mcp`, which the client starts itself. Its tools capture a Lead,
   read your Profile, set a Fit, write and build documents, sweep your Sources and record manual
-  searches. [MCP contract](mcp.md)
+  searches. [MCP contract](reference/mcp.md)
 - the **Rolecall skill**, which routes your request to the tools and opens focused guidance
   when it needs it.
 

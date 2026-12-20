@@ -53,7 +53,7 @@ type fetchAdOutput struct {
 	Warnings       []string   `json:"warnings"`
 }
 
-// fetchAd is docs/mcp.md's fetch_ad. It takes an address only, never a file: the server
+// fetchAd is docs/reference/mcp.md's fetch_ad. It takes an address only, never a file: the server
 // reads nothing outside the Workspace.
 // Each call leaves one record, through record, of the host it was asked for.
 func fetchAd(s *store.Store, web sweep.Fetcher, record func(FetchRecord)) Tool {

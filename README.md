@@ -122,8 +122,8 @@ The skill only reads and writes your Workspace through `rolecall mcp`. It asks b
 | The desktop app, CLI, settings and reminders | [docs/guide.md](docs/guide.md) |
 | Backups, restore, upgrades and rollback | [docs/backup-and-upgrade.md](docs/backup-and-upgrade.md) |
 | Connecting an AI client | [docs/harnesses.md](docs/harnesses.md) |
-| MCP tools and permissions | [docs/mcp.md](docs/mcp.md) |
-| Workspace file format | [SCHEMA.md](SCHEMA.md) |
+| MCP tools and permissions | [docs/reference/mcp.md](docs/reference/mcp.md) |
+| Workspace file format | [SCHEMA.md](docs/reference/SCHEMA.md) |
 
 ## Contributing
 

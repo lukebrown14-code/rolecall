@@ -52,7 +52,7 @@ that an older release can read. Installing the older binary does not do that.
   the Workspace once in Rolecall to upgrade it, then retry`.
 - **v0.7.4 and earlier (before the SQLite Workspace):** these releases have no code that reads
   `rolecall.sqlite`. Pointed at a migrated Workspace, they read only the old files, which Rolecall
-  stops updating at the import (see [SCHEMA.md](../SCHEMA.md)). Status changes, new Applications and
+  stops updating at the import (see [SCHEMA.md](reference/SCHEMA.md)). Status changes, new Applications and
   Profile edits made since then are not there, and anything you add is never read back by v1.
   Managed Documents under `jobs/` are still ordinary files, so later edits to them are visible.
 

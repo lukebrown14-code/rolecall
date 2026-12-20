@@ -28,7 +28,7 @@ sys.exit(int(os.environ["EXIT"]))
 
     def launch(self, result='{"event":"completed"}', code=0):
         return subprocess.run(
-            [Path(__file__).with_name("codex-handoff"), "--rolecall-handoff-v1"],
+            [Path(__file__).resolve().parent.parent / "codex-handoff", "--rolecall-handoff-v1"],
             input=json.dumps(self.request) + "\n", text=True, capture_output=True,
             env=dict(PATH=str(self.root), TRACE=str(self.trace), RESULT=result, EXIT=str(code)),
             timeout=5)

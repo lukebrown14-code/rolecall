@@ -50,7 +50,7 @@ type listingCheck struct {
 	url, before string // before is the day it was last checked, "" never.
 }
 
-// listingTools is docs/mcp.md's check_listings. It takes the writer's turn only for each
+// listingTools is docs/reference/mcp.md's check_listings. It takes the writer's turn only for each
 // write, never while it fetches.
 func listingTools(w *writer, web sweep.Fetcher) []Tool {
 	// One run at a time: parallel runs would hurry the same sites.

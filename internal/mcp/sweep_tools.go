@@ -12,7 +12,7 @@ import (
 // maxCandidates is the most candidates run_sweep returns. The report holds every one.
 const maxCandidates = 100
 
-// SweepTools is the job search part of the table (docs/mcp.md → Search): list_sources,
+// SweepTools is the job search part of the table (docs/reference/mcp.md → Search): list_sources,
 // run_sweep, read_sweep_report, fetch_ad and record_manual_search. plugin is the Plugin's folder, for its gazetteer.
 func SweepTools(s *store.Store, plugin string, opts ...Option) []Tool {
 	o := optionsOf(opts)
@@ -60,7 +60,7 @@ type listSourcesOutput struct {
 	Warnings []string    `json:"warnings"`
 }
 
-// listSources is docs/mcp.md's list_sources.
+// listSources is docs/reference/mcp.md's list_sources.
 func listSources(s *store.Store) Tool {
 	return NewTool("list_sources", "List the Sources roles are looked for in: which ones run_sweep fetches and which must be searched by hand, with how to read them. Fetches nothing.", ReadOnly,
 		func(_ context.Context, _ struct{}) (listSourcesOutput, error) {
@@ -136,7 +136,7 @@ type runSweepOutput struct {
 	Warnings   []string         `json:"warnings"`
 }
 
-// runSweep is docs/mcp.md's run_sweep.
+// runSweep is docs/reference/mcp.md's run_sweep.
 func runSweep(s *store.Store, plugin string, web sweep.Fetcher) Tool {
 	// One Sweep at a time: parallel calls would hurry the boards and overwrite each
 	// other's report.

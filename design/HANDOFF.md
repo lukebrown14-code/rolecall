@@ -1,6 +1,6 @@
 # Desktop design handoff
 
-**Desktop design approved · 14 December 2026.** The selected baseline is [C1 Navigation](../docs/design/desktop/concepts/C1-nav/index.html). The [decision log](DECISIONS.md) records the approved choices and their rationale. No production work is authorised by this document.
+**Desktop design approved · 14 December 2026.** The selected baseline is [C1 Navigation](explorations/desktop/concepts/C1-nav/index.html). The [decision log](DECISIONS.md) records the approved choices and their rationale. No production work is authorised by this document.
 
 ## Inspect offline
 
@@ -29,7 +29,7 @@ Additional 1280 captures show [empty results](approved/screenshots/1280-empty.pn
 
 ## Implementation sequence and invariants
 
-Use the product [glossary](../GLOSSARY.md), [file contract](../SCHEMA.md) and [specification](../docs/spec.md) for behaviour. These mappings identify existing product capabilities, not an architecture prescription.
+Use the product [glossary](../GLOSSARY.md), [file contract](../docs/reference/SCHEMA.md) and [specification](../docs/reference/spec.md) for behaviour. These mappings identify existing product capabilities, not an architecture prescription.
 
 | Order | Reference family | Current responsibility | Acceptance scenario |
 |---|---|---|---|
