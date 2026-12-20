@@ -5,21 +5,37 @@ on:
     tags:
       - "v*"
 
+# One release at a time; a second tag waits rather than cancelling one that may be publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 # Read-only by default; only the publishing job gets a write token.
 permissions:
   contents: read
 
 jobs:
+  # Fail fast before anything builds or publishes: the tag must be a version on main.
+  tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - run: scripts/check-release-tag.sh "$GITHUB_REF_NAME" origin/main
+
   # The release gate is the CI workflow itself (lint, check-go, race, govulncheck,
   # personal-data scan, the real typst/pandoc PDF tests, macOS and Python), so the two
   # cannot drift apart.
   ci:
+    needs: tag
     uses: ./.github/workflows/go.yml
 
   # Native Linux builds on both amd64 and arm64 runners (CGo links against GTK4 and
   # WebKitGTK 6.0; each runner also produces the pure-Go nogui MCP-only tarball).
   # Runs in parallel with `ci`; only `release` holds write/signing permissions and waits for `ci`.
   build-linux:
+    needs: tag
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +67,7 @@ jobs:
   # signed with that identity and the .dmg is notarized and stapled. Without them those
   # steps are skipped and the build still succeeds.
   build-macos:
+    needs: tag
     runs-on: macos-15
     env:
       # Secrets cannot be tested in a step `if:`, so expose only whether each is set.
@@ -123,7 +140,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [ci, build-linux, build-macos]
+    needs: [tag, ci, build-linux, build-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
