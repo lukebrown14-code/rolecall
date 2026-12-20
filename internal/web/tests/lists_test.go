@@ -177,7 +177,7 @@ func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
 					counts := viewCounts(t, page)
 					for _, other := range screen.views {
 						q.View = other.view
-						if count := x.Count(q) - x.Unreadable(q); counts[other.value] != count {
+						if count := readable(x.Rows(q)); counts[other.value] != count {
 							t.Errorf("%s?%s counts %d in %q, want %d", screen.path, params.Encode(), counts[other.value], other.view, count)
 						}
 					}

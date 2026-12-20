@@ -98,32 +98,32 @@ func offered(s Screen, v View) bool {
 	return slices.Contains(Views(s), v) || (s == Pipeline && v == ViewFollowUps)
 }
 
-// Unreadable is how many of q's rows have a meta.yml the store cannot read. They are
-// listed, and left out of counts an Owner reads.
-func (x *Index) Unreadable(q Query) int {
+// Count includes all matching rows, even malformed records.
+func (x *Index) Count(q Query) int { return x.count(q, false) }
+
+// ReadableCount is the number shown beside a view. Only the selected
+// view needs rows for display, so counting never copies or orders them.
+func (x *Index) ReadableCount(q Query) int { return x.count(q, true) }
+
+func (x *Index) count(q Query, readableOnly bool) int {
+	if !offered(q.Screen, q.View) {
+		return 0
+	}
 	n := 0
-	for _, a := range x.Rows(q) {
-		if a.Malformed != nil {
+	if parts := Parts(q.View); parts != nil {
+		for _, v := range parts {
+			q.View = v
+			n += x.count(q, readableOnly)
+		}
+		return n
+	}
+	match := x.viewMatcher(q)
+	for i := range x.apps {
+		if (!readableOnly || x.apps[i].Malformed == nil) && match(i) {
 			n++
 		}
 	}
 	return n
-}
-
-// Count is len(Rows(q)), without ordering them.
-func (x *Index) Count(q Query) int {
-	if !offered(q.Screen, q.View) {
-		return 0
-	}
-	if parts := Parts(q.View); parts != nil {
-		n := 0
-		for _, v := range parts {
-			q.View = v
-			n += x.Count(q)
-		}
-		return n
-	}
-	return len(x.list(q))
 }
 
 // ViewCount is one view's size: under the Track and text filters, and without them.
@@ -147,13 +147,18 @@ func (x *Index) ViewCounts(q Query) []ViewCount {
 // list is the Applications of a view that is not made of Parts, in the order scanned.
 func (x *Index) list(q Query) []store.Application {
 	var out []store.Application
-	match := x.matcher(q)
-	for i, a := range x.apps {
-		if match(i) && listed(a, q.Screen, q.View, q.Env) {
-			out = append(out, a)
+	match := x.viewMatcher(q)
+	for i := range x.apps {
+		if match(i) {
+			out = append(out, x.apps[i])
 		}
 	}
 	return out
+}
+
+func (x *Index) viewMatcher(q Query) func(int) bool {
+	match := x.matcher(q)
+	return func(i int) bool { return match(i) && listed(x.apps[i], q.Screen, q.View, q.Env) }
 }
 
 func listed(a store.Application, s Screen, v View, env Env) bool {

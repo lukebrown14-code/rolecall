@@ -391,11 +391,15 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 			core.Reorder(out, func(e entry) store.Application { return e.app }, q.Sort, q.Env)
 			return out
 		}
+		counts := map[core.TodayKind]int{0: len(today.Due)}
+		for i := range today.Due {
+			counts[today.Due[i].Kind]++
+		}
 		for _, c := range s.views {
 			if c.view == core.ViewReady {
 				out.counts = append(out.counts, len(out.ready))
 			} else {
-				out.counts = append(out.counts, len(entries(today.Due, c.kind)))
+				out.counts = append(out.counts, counts[c.kind])
 			}
 		}
 		core.Reorder(out.ready, func(e entry) store.Application { return e.app }, q.Sort, q.Env)
@@ -442,7 +446,7 @@ func (s *listSpec) find(x *core.Index, apps []store.Application, q core.Query, v
 		q.Screen = s.list
 		for _, c := range s.views {
 			q.View = c.view
-			out.counts = append(out.counts, x.Count(q)-x.Unreadable(q))
+			out.counts = append(out.counts, x.ReadableCount(q))
 		}
 		q.View = v.view
 		for _, a := range x.Rows(q) {
