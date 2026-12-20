@@ -1,11 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -89,7 +89,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 		if err != nil {
 			return err
 		}
-		*doc.text = strings.TrimSpace(string(b)) != ""
+		*doc.text = len(bytes.TrimSpace(b)) != 0
 		if doc.name == jdFile && s.applications != nil {
 			// A replacement ad may leave every metadata field unchanged.
 			a.Revision += ":" + string(revisionOf(b))
@@ -152,7 +152,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 			return err
 		}
 	}
-	if a.ResumePDFReady() && (a.ResumeOnly || a.CoverLetterPDFReady()) {
+	if done, total := a.ReadySteps(); done == total {
 		a.Documents = DocsReady
 		return nil
 	}

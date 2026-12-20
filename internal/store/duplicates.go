@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
@@ -98,13 +99,6 @@ func sameAd(wanted, theirs adKey) []string {
 	return why
 }
 
-// SameImportedAd compares two tracker rows using the same URL and employer/title
-// rules as LikelyDuplicates. Tracker rows carry neither a recruiter nor ad text.
-func SameImportedAd(a, b CreateFields) bool {
-	return len(sameAd(adKeyOf(a.Company, "", a.Title, "", a.URL),
-		adKeyOf(b.Company, "", b.Title, "", b.URL))) > 0
-}
-
 // adText is an Application's jd.md, or "" when there is none to read.
 func adText(folder string) string {
 	b, err := readRegular(filepath.Join(folder, jdFile))
@@ -129,28 +123,113 @@ func (s *Store) LikelyDuplicates(company, recruiter, title, jdText, adURL string
 		if a.Malformed != nil {
 			continue
 		}
-		theirs := ""
-		if wanted.hash != "" {
-			theirs = adText(a.Folder)
-		}
-		if len(sameAd(wanted, adKeyOf(a.Company, a.Recruiter, a.Title, theirs, a.URL))) > 0 {
+		if savedAdOf(a).matches(wanted) {
 			out = append(out, a)
 		}
 	}
 	return out, nil
 }
 
-// SavedFromListing lists the Applications captured from the listing at address (their
-// aggregator_url, compared as ad URLs are): the same ad, though url names the employer's
-// own posting. A search page lists many ads, so it matches none.
-func (s *Store) SavedFromListing(address string) ([]Application, error) {
-	key := URLKey(address)
-	if key == "" || IsSearchURL(address) {
-		return nil, nil
+// DuplicateCheck holds the matching keys for one capture, discovery or import.
+// A new request gets a fresh check, including confirmation after a preview.
+type DuplicateCheck struct {
+	store   *Store
+	saved   []savedAd
+	earlier []adKey
+}
+
+type savedAd struct {
+	folder, listing string
+	key             adKey
+}
+
+func savedAdOf(a Application) savedAd {
+	return savedAd{folder: a.Folder, listing: URLKey(a.AggregatorURL), key: adKeyOf(a.Company, a.Recruiter, a.Title, "", a.URL)}
+}
+
+func (a savedAd) matches(wanted adKey) bool {
+	if wanted.hash != "" {
+		a.key.hash = JDHash(adText(a.folder))
 	}
-	apps, err := s.Scan()
+	return len(sameAd(wanted, a.key)) > 0
+}
+
+// Duplicate identifies a saved ad. An empty Folder means an earlier preview row.
+type Duplicate struct {
+	Folder      string
+	FromListing bool
+}
+
+// DuplicateCheck defers the scan until a row needs checking. An import with
+// only invalid rows or explicit overrides needs no scan.
+func (s *Store) DuplicateCheck() *DuplicateCheck { return &DuplicateCheck{store: s} }
+
+func (c *DuplicateCheck) load() error {
+	apps, err := c.store.Scan()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return slices.DeleteFunc(apps, func(a Application) bool { return URLKey(a.AggregatorURL) != key }), nil
+	c.saved = make([]savedAd, 0, len(apps))
+	for _, a := range apps {
+		if a.Malformed == nil {
+			c.saved = append(c.saved, savedAdOf(a))
+		}
+	}
+	return nil
+}
+
+// Find checks the ad first, then the listing as a saved URL, then either
+// address as a saved aggregator URL. Within each kind the first folder wins.
+func (c *DuplicateCheck) Find(keys map[string]string, jd string) (*Duplicate, error) {
+	if c.saved == nil {
+		if err := c.load(); err != nil {
+			return nil, err
+		}
+	}
+	wanted := adKeyOf(keys[keyCompany], keys[keyRecruiter], keys[keyTitle], jd, keys[keyURL])
+	listing := listingKey(keys[keyAggregatorURL])
+	address := listingKey(keys[keyURL])
+	var direct, board, linked string
+	for _, a := range c.saved {
+		if a.matches(wanted) {
+			return &Duplicate{Folder: a.folder}, nil
+		}
+		if listing != "" && a.key.address == listing && direct == "" {
+			direct = a.folder
+		}
+		if listing != "" && a.listing == listing && board == "" {
+			board = a.folder
+		}
+		if address != "" && a.listing == address && linked == "" {
+			linked = a.folder
+		}
+	}
+	if folder := cmp.Or(direct, board, linked); folder != "" {
+		return &Duplicate{Folder: folder, FromListing: true}, nil
+	}
+	for _, key := range c.earlier {
+		if len(sameAd(wanted, key)) > 0 {
+			return &Duplicate{}, nil
+		}
+	}
+	return nil, nil
+}
+
+func listingKey(address string) string {
+	if IsSearchURL(address) {
+		return ""
+	}
+	return URLKey(address)
+}
+
+// RecordImport remembers only accepted rows. A confirmed row is visible to
+// the first scan, or inserted in scan order if the check already ran.
+func (c *DuplicateCheck) RecordImport(fields CreateFields, folder string) {
+	key := adKeyOf(fields.Company, "", fields.Title, "", fields.URL)
+	if folder == "" {
+		c.earlier = append(c.earlier, key)
+	} else if c.saved != nil {
+		i, _ := slices.BinarySearchFunc(c.saved, folder, func(a savedAd, folder string) int { return cmp.Compare(a.folder, folder) })
+		c.saved = slices.Insert(c.saved, i, savedAd{folder: folder, key: key})
+	}
 }

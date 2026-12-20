@@ -241,3 +241,47 @@ func TestAges(t *testing.T) {
 		t.Error("FollowUpLate turns after a week")
 	}
 }
+
+func TestReadableCountsMatchDisplayedRows(t *testing.T) {
+	apps := sample()
+	apps[0].Malformed = errors.New("unreadable")
+	x := app.NewIndex(apps)
+	for _, screen := range app.Screens() {
+		views := app.Views(screen)
+		if screen == app.Pipeline {
+			views = append(views, app.ViewFollowUps)
+		}
+		for _, view := range views {
+			q := query(screen, view)
+			filtered := q
+			filtered.Track, filtered.Search = app.OnTrack("SWE"), "lead"
+			for _, query := range []app.Query{q, filtered} {
+				rows := x.Rows(query)
+				readable := 0
+				for _, row := range rows {
+					if row.Malformed == nil {
+						readable++
+					}
+				}
+				if got := x.ReadableCount(query); got != readable || x.Count(query) != len(rows) {
+					t.Errorf("%s %s search %q: got %d readable of %d, want %d of %d", screen, view, query.Search, got, x.Count(query), readable, len(rows))
+				}
+			}
+		}
+	}
+}
+
+func TestCountingDoesNotAllocateListsAsMatchesGrow(t *testing.T) {
+	q := query(app.Pipeline, app.ViewIncludingInactive)
+	allocations := func(n int) float64 {
+		x := app.NewIndex(make([]store.Application, n))
+		return testing.AllocsPerRun(10, func() {
+			if x.ReadableCount(q) != n || x.Count(q) != n {
+				t.Fatal("missing rows")
+			}
+		})
+	}
+	if one, many := allocations(1), allocations(500); many > one {
+		t.Fatalf("count allocations grew from %v to %v", one, many)
+	}
+}

@@ -147,7 +147,7 @@ func (a *app) todayDashboard(apps []store.Application, index *core.Index, q core
 			continue
 		}
 		q.View = view.view
-		count := index.Count(q) - index.Unreadable(q)
+		count := index.ReadableCount(q)
 		result.Counts = append(result.Counts, link{
 			Label: view.label + " · " + strconv.Itoa(count),
 			Href:  a.address(pipelineScreen, listState{view: view.value, text: q.Search, track: state.track}),

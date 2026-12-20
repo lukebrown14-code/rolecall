@@ -16,7 +16,7 @@ import (
 )
 
 func TestReminderSettings(t *testing.T) {
-	s := restStart(t)
+	s := startMachineSettings(t)
 	says(t, s.get("/settings?group=Tracking"), "Interview alerts", "Assessment alerts", "Deadline alerts", "Follow-up alerts", "Off")
 	for _, kind := range []string{"interview", "assessment", "deadline", "follow_up"} {
 		key := kind + "_alert"

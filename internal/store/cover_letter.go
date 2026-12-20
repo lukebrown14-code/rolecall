@@ -39,6 +39,27 @@ func (a Application) CoverLetterPDFReady() bool {
 	return a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate || a.CoverLetterBuilt && !a.CoverLetterOutOfDate
 }
 
+// ReadySteps counts two steps per needed Document. A current PDF completes
+// both, even when the Owner supplied the final file without a draft.
+func (a Application) ReadySteps() (done, total int) {
+	const stepsPerDocument = 2
+	completed := func(written, ready bool) int {
+		if ready {
+			return stepsPerDocument
+		}
+		if written {
+			return 1
+		}
+		return 0
+	}
+	done, total = completed(a.ResumeHasText, a.ResumePDFReady()), stepsPerDocument
+	if !a.ResumeOnly {
+		done += completed(a.CoverLetterHasText, a.CoverLetterPDFReady())
+		total += stepsPerDocument
+	}
+	return done, total
+}
+
 func attachmentPDF(dir string, a *Attached, text bool, changed time.Time) (bool, bool) {
 	if a == nil || !strings.EqualFold(filepath.Ext(a.Name), pdfExt) {
 		return false, false

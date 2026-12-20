@@ -92,7 +92,7 @@ func (s *Store) CheckRules(compile BlockerCompiler, now time.Time) ([]RuleVerdic
 
 // CheckCapture is the Search rules a Lead breaks before it is saved, by the keys and ad
 // Capture would save: CheckRules' findings, apart from the duplicate one, which
-// LikelyDuplicates and SavedFromListing answer. It writes nothing.
+// DuplicateCheck answers. It writes nothing.
 func (s *Store) CheckCapture(compile BlockerCompiler, keys map[string]string, jd string, now time.Time) ([]RuleFinding, error) {
 	return s.captureFindings(compile, keys, jd, now, false)
 }
@@ -162,25 +162,12 @@ func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, 
 	if !slices.Contains(FilterReasons, reason) {
 		return false, fmt.Errorf("invalid filter_reason %q", reason)
 	}
-	return s.updateReport(folder, recordEdit{lines: func(lines []string) ([]string, error) {
-		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
-		if a.FilterOverruled || !a.Unsent() || a.EverSent() {
-			return lines, nil
-		}
-		// In key order, as Patch and meta.py write them.
-		lines = setScalar(lines, keyFilterNote, note)
-		lines = setScalar(lines, keyFilterReason, reason)
-		return appendEntry(lines, StatusDismissed, at), nil
-	}, typed: func(r *applicationColumnsRow, was Application) error {
+	return s.updateReport(folder, changeFields(func(was Application) fieldChange {
 		if was.FilterOverruled || !was.Unsent() || was.EverSent() {
-			return nil
+			return fieldChange{}
 		}
-		if err := setKeys(map[string]string{keyFilterNote: note, keyFilterReason: reason})(r, was); err != nil {
-			return err
-		}
-		r.appendStatus(StatusDismissed, at)
-		return nil
-	}})
+		return fieldChange{set: map[string]string{keyFilterNote: note, keyFilterReason: reason}, status: StatusDismissed, at: at}
+	}))
 }
 
 // checkSettings reads the Search rules and compiles the blockers from workspace.json. A

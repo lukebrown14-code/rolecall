@@ -3,7 +3,6 @@ package store
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -15,18 +14,12 @@ func (s *Store) RecordListing(folder, url, state string, day time.Time) (bool, e
 		return false, fmt.Errorf("invalid listing %q", state)
 	}
 	same := false
-	err := s.update(folder, recordEdit{lines: func(lines []string) ([]string, error) {
-		a := readApplication(folder, []byte(strings.Join(lines, "\n")+"\n"))
-		if same = a.Status == StatusLead && a.URL == url; !same {
-			return lines, nil
+	err := s.update(folder, changeFields(func(was Application) fieldChange {
+		same = was.Status == StatusLead && was.URL == url
+		if !same {
+			return fieldChange{}
 		}
-		lines = setScalar(lines, keyListing, state)
-		return setScalar(lines, keyListingChecked, day.Format(time.DateOnly)), nil
-	}, typed: func(r *applicationColumnsRow, was Application) error {
-		if same = was.Status == StatusLead && was.URL == url; !same {
-			return nil
-		}
-		return setKeys(map[string]string{keyListing: state, keyListingChecked: day.Format(time.DateOnly)})(r, was)
-	}})
+		return fieldChange{set: map[string]string{keyListing: state, keyListingChecked: day.Format(time.DateOnly)}}
+	}))
 	return same && err == nil, err
 }

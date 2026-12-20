@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -191,5 +192,24 @@ func TestScanQueryCountDoesNotGrowWithApplications(t *testing.T) {
 	}
 	if before > 6 {
 		t.Fatalf("Scan ran %d statements; it should need a handful", before)
+	}
+}
+
+func TestDuplicateCheckScansOncePerBatch(t *testing.T) {
+	s := exampleStore(t)
+	count := countQueries(t, s)
+	if _, err := s.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	one := count.Swap(0)
+	check := s.DuplicateCheck()
+	for i := range 100 {
+		keys := map[string]string{keyURL: "https://new.example.test/ad/" + strconv.Itoa(i), keyAggregatorURL: "https://board.example.test/post/12345"}
+		if got, err := check.Find(keys, ""); err != nil || got != nil {
+			t.Fatalf("row %d: %+v, %v", i, got, err)
+		}
+	}
+	if n := count.Load(); one == 0 || n != one {
+		t.Fatalf("100 duplicate checks ran %d statements, one scan uses %d", n, one)
 	}
 }

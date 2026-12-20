@@ -15,6 +15,7 @@ import (
 )
 
 type importedRow struct {
+	Reason string
 	Action string
 	ID     string
 	Status string
@@ -195,5 +196,25 @@ func TestSweepAndMCPResourceRefuseLinkedCatalogue(t *testing.T) {
 				t.Fatalf("run_sweep failure = %+v, want refused", got)
 			}
 		})
+	}
+}
+
+func TestImportTracksAcceptedRowsAndChecksAgainOnConfirmation(t *testing.T) {
+	s := fixtureStore(t)
+	session := newSession(t, s, "")
+	row := map[string]any{"title": "Analyst", "company": "Paper Kite", "track": "SWE", "url": "https://example.test/post/42"}
+	override := maps.Clone(row)
+	override["allow_duplicate"] = true
+	preview := importRows(t, session, false, override, row)
+	if preview[0].Action != "create" || preview[1].Reason != "likely duplicate of an earlier row" {
+		t.Fatalf("preview: %+v", preview)
+	}
+	first := importRows(t, session, true, row, override, row)
+	if first[0].Action != "created" || first[1].Action != "created" || first[2].Reason != "likely duplicate of "+first[0].ID {
+		t.Fatalf("confirm: %+v", first)
+	}
+	again := importRows(t, session, true, row)
+	if again[0].Reason != "likely duplicate of "+first[0].ID {
+		t.Fatalf("retry: %+v", again)
 	}
 }

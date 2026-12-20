@@ -299,25 +299,14 @@ func (w *writer) captureLead(in captureLeadInput) (captureLeadOutput, error) {
 // listing. Either address can be that listing: a client that did not follow it gives it
 // as url.
 func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why string, err error) {
-	same, err := w.store.LikelyDuplicates(keys[keyCompany], keys["recruiter"], keys[keyTitle], jd, keys[keyURL])
-	why = "is likely the same role"
-	listing := keys[keyAggregatorURL]
-	if err == nil && len(same) == 0 && listing != "" && !store.IsSearchURL(listing) {
-		// An earlier capture may have saved the board posting as its only URL.
-		same, err = w.store.LikelyDuplicates("", "", "", "", listing)
-		why = "was captured from the same listing"
-	}
-	for _, listing := range []string{keys[keyAggregatorURL], keys[keyURL]} {
-		if err != nil || len(same) > 0 {
-			break
-		}
-		same, err = w.store.SavedFromListing(listing)
-		why = "was captured from the same listing"
-	}
-	if err != nil || len(same) == 0 {
+	match, err := w.store.DuplicateCheck().Find(keys, jd)
+	if err != nil || match == nil {
 		return "", "", err
 	}
-	return same[0].Folder, why, nil
+	if match.FromListing {
+		return match.Folder, "was captured from the same listing", nil
+	}
+	return match.Folder, "is likely the same role", nil
 }
 
 // ruleFindings is what search_rules says about a Lead before it is saved, with the split

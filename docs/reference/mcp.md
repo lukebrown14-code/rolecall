@@ -179,6 +179,12 @@ local user and may use your Harness's provider according to that Harness's setti
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
 | `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
 
+**Document progress.** `ready_steps` and `documents.steps` count two steps per
+needed Document. A draft earns one step. A current built or attached PDF earns
+both, even without a draft. The `written` and `built` flags still report the
+actual files. An attached Resume alone can therefore show `2/2` with both flags
+false when the Cover letter is omitted.
+
 **`follow_up`.** Where an Applied or Interviewing Application stands against the follow-up
 period (SCHEMA.md, Follow-up due), worked out on each call by the shared follow-up rules
 (`internal/schedule`) with the Owner's `follow_up_days` from `config.toml`. Other

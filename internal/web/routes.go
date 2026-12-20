@@ -152,7 +152,7 @@ func (a *app) routes() http.Handler {
 
 	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
 	// groups. The frame is parsed once; every group's form is one of its templates.
-	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings/*.html", "templates/settings_rest.html")
+	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings/*.html")
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
 	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))

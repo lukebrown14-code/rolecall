@@ -239,7 +239,7 @@ func (s *Store) scanDatabase() ([]Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	apps := []Application{}
+	apps := make([]Application, 0, len(records))
 	for _, r := range records {
 		if invalidApplicationPath(r.folder) {
 			return nil, fmt.Errorf("invalid Application path %q", r.folder)

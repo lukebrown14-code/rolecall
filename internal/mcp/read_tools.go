@@ -43,8 +43,7 @@ type applicationRow struct {
 	Status  string `json:"status"`
 	Fit     string `json:"fit,omitempty"`
 	Closes  string `json:"closes,omitempty"`
-	// ReadySteps counts the Document steps done, "2/4" (Written and Built for the Resume
-	// and, unless the Application is Resume only, the Cover letter); "4/4" means Ready.
+	// ReadySteps includes both steps for a current PDF, even without a draft.
 	ReadySteps string `json:"ready_steps"`
 	// Malformed marks a meta.yml the store cannot read; its other fields are partial.
 	Malformed bool `json:"malformed"`
@@ -111,7 +110,7 @@ func listApplications(s *store.Store, followUpDays func() int) Tool {
 
 // rowOf is one Application as a list row.
 func rowOf(root string, a store.Application) applicationRow {
-	done, total := readySteps(a)
+	done, total := a.ReadySteps()
 	return applicationRow{
 		ID:         applicationID(root, a.Folder),
 		Title:      a.Title,
@@ -123,22 +122,6 @@ func rowOf(root string, a store.Application) applicationRow {
 		ReadySteps: fmt.Sprintf("%d/%d", done, total),
 		Malformed:  a.Malformed != nil,
 	}
-}
-
-// readySteps counts the Document steps done of the steps the Application needs: Written
-// and Built for the Resume and, unless it is Resume only, the Cover letter (SCHEMA.md →
-// Documents state). It projects the store's already-worked-out flags; it applies no rule.
-func readySteps(a store.Application) (done, total int) {
-	steps := []bool{a.ResumeHasText, a.ResumePDFReady()}
-	if !a.ResumeOnly {
-		steps = append(steps, a.CoverLetterHasText, a.CoverLetterPDFReady())
-	}
-	for _, ready := range steps {
-		if ready {
-			done++
-		}
-	}
-	return done, len(steps)
 }
 
 // applicationID is an Application folder as the client names it: its path relative to
@@ -324,7 +307,7 @@ func statusLogOf(a store.Application) []statusLogEntry {
 
 // documentsOf is which Documents are Written and Built, and the steps done.
 func documentsOf(a store.Application) documentsOutput {
-	done, total := readySteps(a)
+	done, total := a.ReadySteps()
 	return documentsOutput{
 		State:       a.Documents,
 		Resume:      documentState{Written: a.ResumeHasText, Built: a.ResumeBuilt, OutOfDate: a.ResumeOutOfDate, PDFReady: a.ResumePDFReady(), AttachedPDF: a.ResumeAttachedPDF, AttachmentOutOfDate: a.ResumeAttachmentOutOfDate},
