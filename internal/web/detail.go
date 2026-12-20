@@ -54,6 +54,7 @@ var markdownFiles = []string{fileJD, fileFit, fileGaps, fileResume, fileLetter, 
 const (
 	noJD        = "No job description recorded."
 	noReasoning = "No reasoning recorded."
+	noNotes     = "No notes yet."
 	// recentEvents is how many of the history the Overview shows.
 	recentEvents = 3
 	// gone answers a request for an Application or a file that is not there any more.
@@ -87,7 +88,6 @@ type detailView struct {
 	// Overview: a role not yet sent shows what it is and how it fits; a sent one what to
 	// do and what happened.
 	Sent       bool
-	Summary    string
 	Excerpt    document
 	Assessment store.RoleAssessment
 	Interest   interestView
@@ -125,8 +125,7 @@ type railPrimary struct {
 }
 
 // primaryOf is the design's primary action for r (design/approved: primaryAction), as far as
-// the Desktop app can take it. A Draft's "I've applied" sits with its files and a due
-// follow-up's button with the timing (move-dialog.html), so neither is here. "Prepare for
+// the Desktop app can take it. Files and follow-ups supply their own actions. "Prepare for
 // interview" is left out: what it shows is written by the AI client, not by Rolecall.
 func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpDue bool) *railPrimary {
 	switch r.Status {
@@ -192,7 +191,7 @@ func (a *app) chosen(id string) (store.Application, bool) {
 }
 
 // detail is the record pane's content for r, on the screen and state that show it.
-func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec *listSpec, state listState) *detailView {
+func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec *listSpec, state listState, when timing) *detailView {
 	if r.Malformed != nil {
 		return nil
 	}
@@ -205,7 +204,7 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	if r.SubmissionState == store.SubmissionVerify {
 		d.Facts = "Check the submission with your Harness before applying again. " + d.Facts
 	}
-	if day := timingOf(r, env).Day; day != "" {
+	if day := when.Day; day != "" {
 		d.Agenda = a.dialogHref("/record/agenda", id, "day", day)
 	}
 
@@ -239,10 +238,11 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 		d.Open = a.openButton(id, editKindPage, name, "", 0)
 	}
 
+	d.Sent = !r.Unsent() && r.Status != store.StatusDismissed
 	history := historyOf(r, env)
 	switch shown {
 	case tabOverview:
-		a.overview(d, r, env, history)
+		a.overview(d, r, history)
 		if len(written) > 0 {
 			last := written[len(written)-1] // a note is added at the end
 			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
@@ -257,15 +257,23 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 		if r.HasFit || r.Assessment.Fit == "" {
 			d.Doc = a.tabFile(r.Folder, fileFit)
 		}
+		if !r.HasFit {
+			d.Open = nil
+		}
 		d.Gap = a.gap(r)
 	case tabGaps:
 		d.Doc = a.tabFile(r.Folder, fileGaps)
 	case tabNotes:
+		if !r.HasNotes {
+			d.Open = nil
+		}
 		switch {
 		case notesProblem != "":
 			d.Doc = document{Empty: notesProblem}
+		case strings.TrimSpace(string(notes)) == "":
+			d.Doc = document{Empty: noNotes}
 		default:
-			d.Doc = a.tabFile(r.Folder, fileNotes)
+			d.Doc = document{HTML: prose(notes)}
 		}
 	case tabActivity:
 		d.History = history
@@ -273,7 +281,7 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 		d.Events = a.applicationEvents(id)
 	}
 
-	d.Primary = a.primaryOf(r, d, id, timingOf(r, env).Heading == followUpDue)
+	d.Primary = a.primaryOf(r, d, id, when.Heading == followUpDue)
 
 	sent := a.sentCopy(r)
 	d.Submitted = a.submitted(r, id, sent, env)
@@ -282,10 +290,8 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 }
 
 // overview fills the first tab.
-func (a *app) overview(d *detailView, r store.Application, env core.Env, history []string) {
-	d.Sent = !r.Unsent() && r.Status != store.StatusDismissed
+func (a *app) overview(d *detailView, r store.Application, history []string) {
 	if d.Sent {
-		d.Summary = summaryOf(r, env)
 		d.Recent = history[:min(len(history), recentEvents)]
 		return
 	}
@@ -394,24 +400,6 @@ func adWord(value string) string {
 		return ""
 	}
 	return strings.ToUpper(words[:1]) + words[1:]
-}
-
-// summaryOf is what a sent Application asks of the Owner now.
-func summaryOf(r store.Application, env core.Env) string {
-	step := upcomingStep(r, env)
-	switch {
-	case schedule.FollowUpDue(r, env.Now, env.FollowUpDays):
-		who := "the hiring team"
-		if len(r.Contacts) > 0 && r.Contacts[0].Name != "" {
-			who = r.Contacts[0].Name
-		}
-		return "Follow up with " + who + ". Record the follow-up after you’ve made contact."
-	case core.CarriesCloseReason(r.Status) && step == nil:
-		return "Closed · " + closeReason(r)
-	case step == nil:
-		return "No next step booked."
-	}
-	return join([]string{stepName(r.Status), day(step.Day(), env.Now), step.Time(), step.What})
 }
 
 func closeReason(r store.Application) string {

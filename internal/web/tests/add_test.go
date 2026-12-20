@@ -213,6 +213,9 @@ func TestAddRefusesEachInvalidField(t *testing.T) {
 			if got := fieldError(page, strings.TrimSuffix(strings.TrimPrefix(tc.field, "add-"), "-error")); !strings.Contains(got, tc.want) {
 				t.Errorf("error = %q, want %q", got, tc.want)
 			}
+			if tc.name == "closes" && strings.Count(page, "tomorrow · fri") != 1 {
+				t.Error("show the date formats just once when a date is rejected")
+			}
 			// Every other typed value is kept.
 			if !strings.Contains(page, "A fictional ad for testing.") {
 				t.Errorf("the typed ad was lost")
@@ -647,9 +650,9 @@ func TestAddEchoesTheClosesDate(t *testing.T) {
 func TestAddClosesFitsItsPlaceholder(t *testing.T) {
 	r, cookie, _ := addServer(t, addWS)
 	_, page := addDialog(t, r, cookie)
-	// The whole placeholder is the field's, on a row of its own (app.css .add-closes).
-	if !strings.Contains(page, `<div class="field add-closes">`) || !strings.Contains(inputTag(page, "add-closes"), `placeholder="tomorrow · fri · &#43;7d · 30 Nov · 2026-12-01"`) {
-		t.Errorf("Closes does not span its row with its placeholder: %s", inputTag(page, "add-closes"))
+	// Examples can wrap below the input even when a narrow window clips placeholders.
+	if !strings.Contains(page, `id="add-closes-hint">tomorrow · fri · &#43;7d · 30 Nov · 2026-12-01</small>`) || !strings.Contains(inputTag(page, "add-closes"), `aria-describedby="add-closes-hint"`) {
+		t.Errorf("Closes lacks linked date examples: %s", inputTag(page, "add-closes"))
 	}
 }
 
@@ -675,8 +678,11 @@ func TestAddFromAnyScreenLinksToTheNewLead(t *testing.T) {
 			}
 			// The Leads list, when it is redrawn, links to the Lead itself; the message is what
 			// is asked about.
-			message := regexp.MustCompile(`<div class="feedback-box">.*</div></div>`).FindString(page)
+			message := regexp.MustCompile(`<div class="feedback-box"(?: data-saved-lead)?>.*</div></div>`).FindString(page)
 			href := `href="` + r.base + `/leads?app=SWE%2Flumen-ferry-cloud-engineer-2026-12-14"`
+			if tc.wantLink {
+				says(t, message, "data-saved-lead", "data-dismiss-lead")
+			}
 			if got := strings.Contains(message, href); got != tc.wantLink {
 				t.Errorf("message links to the Lead on Leads = %v, want %v: %q", got, tc.wantLink, message)
 			}

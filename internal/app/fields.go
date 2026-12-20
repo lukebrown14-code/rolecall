@@ -806,12 +806,10 @@ func TermText(f store.AdFacts) string {
 	return strings.Join(parts, " · ")
 }
 
-// PayText is the ad's pay as stated, then the yearly AUD estimate:
-// "$900–1,100/day AUD · ~A$207k–253k/yr", and a warning when the unit looks wrong. fx is
-// workspace.json pay_fx.
-func PayText(f store.AdFacts, fx map[string]float64) (text, warn string) {
+// StatedPay formats the amount, period and currency as advertised.
+func StatedPay(f store.AdFacts) string {
 	if f.PayMin == nil {
-		return "", ""
+		return ""
 	}
 	stated := "$" + fieldMoney(*f.PayMin)
 	if f.PayMax != nil && *f.PayMax != *f.PayMin {
@@ -823,6 +821,17 @@ func PayText(f store.AdFacts, fx map[string]float64) (text, warn string) {
 	if f.Currency != "" {
 		stated += " " + f.Currency
 	}
+	return stated
+}
+
+// PayText is the ad's pay as stated, then the yearly AUD estimate:
+// "$900–1,100/day AUD · ~A$207k–253k/yr", and a warning when the unit looks wrong. fx is
+// workspace.json pay_fx.
+func PayText(f store.AdFacts, fx map[string]float64) (text, warn string) {
+	if f.PayMin == nil {
+		return "", ""
+	}
+	stated := StatedPay(f)
 	est := store.EstimatePay(f, fx)
 	if est.OK {
 		lo, hi := store.RoundThousands(est.MinAUD), store.RoundThousands(est.MaxAUD)

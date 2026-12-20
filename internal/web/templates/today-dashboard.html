@@ -1,26 +1,31 @@
 {{define "today-dashboard"}}
 <div id="today-dashboard" class="today-dashboard" hx-boost="false">
-{{range .Sections}}
-<section>
-<h2>{{.Heading}}</h2>
-{{if .Actions}}
-<ul class="queue-list">
-{{range .Actions}}
-<li><a class="queue-row" href="{{.Href}}">
-<strong>{{.Title}}</strong>
-<span>{{.Detail}}</span>
-{{with .At}}<time datetime="{{.}}">{{.}}</time>{{end}}
-</a></li>
-{{end}}
-</ul>
-{{else}}<p class="muted">None</p>{{end}}
-</section>
-{{end}}
+{{range .Visible}}{{template "today-section" .}}{{end}}
+<details id="more-today">
+<summary>More from Today</summary>
+{{range .More}}{{template "today-section" .}}{{end}}
 <section>
 <h2>Pipeline counts</h2>
 <ul class="today-counts">
 {{range .Counts}}<li><a class="link" href="{{.Href}}">{{.Label}}</a></li>{{end}}
 </ul>
 </section>
+</details>
 </div>
+{{end}}
+
+{{define "today-section"}}
+<section>
+<h2>{{.Heading}}</h2>
+<ul class="queue-list">
+{{range .Actions}}
+<li><a class="queue-row" href="{{.Href}}"{{if .Packet}} hx-get="{{.Packet}}" hx-push-url="true"{{if .Current}} aria-current="true"{{end}}{{end}}>
+<strong>{{.Title}}</strong>
+{{if .Packet}}<span class="queue-tag">Files ready</span>{{end}}
+<span class="queue-title">{{.Detail}}</span>
+{{with .At}}<time datetime="{{.}}">{{.}}</time>{{end}}
+</a></li>
+{{end}}
+</ul>
+</section>
 {{end}}

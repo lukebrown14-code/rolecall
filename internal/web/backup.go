@@ -1,12 +1,126 @@
 package web
 
 import (
+	"errors"
 	"html"
+	"html/template"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
+
+const backupPickPath = "/settings/backup/pick"
+
+type backupPathField struct {
+	ID, Name, Label, Hint string
+	PickLabel, PickTitle  string
+	ChildPrefix, Value    string
+	Picked                bool
+}
+
+var backupPathFields = map[string]backupPathField{
+	"backup-destination": {
+		ID: "backup-destination", Name: "destination", Label: "New backup folder",
+		Hint:      "Enter a full path to a new folder, for example /home/you/Backups/rolecall-backup.",
+		PickLabel: "Choose backup parent…", PickTitle: "Choose a parent folder for the backup", ChildPrefix: "rolecall-backup",
+	},
+	"restore-source": {
+		ID: "restore-source", Name: "source", Label: "Existing backup folder",
+		Hint:      "Use the full path to the folder created by Save backup.",
+		PickLabel: "Choose existing backup…", PickTitle: "Choose an existing Rolecall backup folder",
+	},
+	"restore-destination": {
+		ID: "restore-destination", Name: "destination", Label: "New Workspace folder",
+		Hint:      "Enter a full path to a new folder, for example /home/you/Workspaces/rolecall-restored.",
+		PickLabel: "Choose restore parent…", PickTitle: "Choose a parent folder for the restored Workspace", ChildPrefix: "rolecall-restored",
+	},
+}
+
+type backupPickReply struct {
+	Field   *backupPathField
+	Message string
+}
+
+// pickBackupFolder fills one field. Backup and restore only run on the form's submit.
+func (a *app) pickBackupFolder(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		field, ok := backupPathFields[r.URL.Query().Get("field")]
+		if !ok || !a.hasHost() {
+			http.NotFound(w, r)
+			return
+		}
+		initial := filepath.Dir(a.workspace.Root())
+		if typed := r.PostFormValue(field.Name); filepath.IsAbs(typed) {
+			folder := typed
+			if field.ChildPrefix != "" {
+				folder = filepath.Dir(typed)
+			}
+			if info, err := os.Stat(folder); err == nil && info.IsDir() {
+				initial = folder
+			}
+		}
+		path, chosen, err := a.host.PickFolder(r.Context(), field.PickTitle, initial)
+		if err != nil {
+			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Could not open the folder picker. Enter the full path or try again."})
+			return
+		}
+		if !chosen || path == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if !filepath.IsAbs(path) {
+			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Choose a folder with a full path or enter the path manually."})
+			return
+		}
+		field.Value, field.Picked = filepath.Clean(path), true
+		message := "Backup folder selected."
+		if field.ChildPrefix != "" {
+			stem := field.ChildPrefix + "-" + a.clock().Format(time.DateOnly)
+			field.Value, err = newBackupChild(path, stem, a.workspace.Root(), r.PostFormValue("source"))
+			if err != nil {
+				draw(w, t, "backup-pick-reply", backupPickReply{Message: err.Error()})
+				return
+			}
+			message = "Suggested a new folder. You can edit its name before continuing."
+		}
+		draw(w, t, "backup-pick-reply", backupPickReply{Field: &field, Message: message})
+	}
+}
+
+// newBackupChild suggests an unused name inside the chosen parent. The Store still
+// validates the final paths when the Owner submits the form.
+func newBackupChild(parent, stem string, protected ...string) (string, error) {
+	canonical, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", errors.New("Could not open that parent folder. Choose another folder or enter the full path")
+	}
+	for _, folder := range protected {
+		if !filepath.IsAbs(folder) {
+			continue
+		}
+		root, err := filepath.EvalSymlinks(folder)
+		if err == nil {
+			if rel, err := filepath.Rel(root, canonical); err == nil && filepath.IsLocal(rel) {
+				return "", errors.New("Choose a parent folder outside the Workspace and backup")
+			}
+		}
+	}
+	path := filepath.Join(parent, stem)
+	for suffix := 2; ; suffix++ {
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			return path, nil
+		} else if err != nil {
+			return "", errors.New("Could not find a new folder name there. Choose another parent folder")
+		}
+		path = filepath.Join(parent, stem+"-"+strconv.Itoa(suffix))
+	}
+}
 
 func (a *app) saveBackup(w http.ResponseWriter, r *http.Request) {
 	err := a.workspace.Backup(r.PostFormValue("destination"))

@@ -145,3 +145,16 @@ func TestPipelineBoardRefreshesAfterMCPMove(t *testing.T) {
 	silent(t, updated, `>Preparing</h2>`, `>Ready</h2>`)
 	says(t, updated, `id="board-move-SWE/fern"`)
 }
+
+func TestQueueOmitsOnlyRedundantAnnualPay(t *testing.T) {
+	m := moveStart(t,
+		moveRecord{slug: "local", company: "Aster", status: "Lead", lines: []string{"pay_min: 110000", "pay_unit: year", "currency: AUD"}},
+		moveRecord{slug: "contract", company: "Azalea", status: "Lead", lines: []string{"pay_min: 900", "pay_unit: day", "currency: AUD"}},
+		moveRecord{slug: "overseas", company: "Fern", status: "Lead", lines: []string{"pay_min: 100000", "pay_unit: year", "currency: USD"}},
+	)
+	for _, path := range []string{"/leads", "/pipeline"} {
+		rows := between(t, m.get(path), `id="row-list"`, `id="queue-foot"`)
+		says(t, rows, "$110,000/year AUD", "$900/day AUD · ~A$207k/yr", "$100,000/year USD · ~A$155k/yr")
+		silent(t, rows, "~A$110k/yr")
+	}
+}

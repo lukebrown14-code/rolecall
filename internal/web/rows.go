@@ -36,7 +36,7 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		if line > 0 {
 			title += " · line " + strconv.Itoa(line)
 		}
-		return queueRow{Company: a.id(r.Folder), Title: title, Tag: "Can’t read"}
+		return queueRow{Company: a.id(r.Folder), Title: title, Tag: unreadableStage}
 	}
 	row := queueRow{Company: r.CompanyLabel(), Title: r.Title, Tag: r.Status}
 	if spec == pipelineList {
@@ -44,7 +44,7 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		row.Tag = core.Stage(r)
 		row.Track = core.TrackLabel(r.Track)
 		row.Fit, row.Interest = fields.Fit, fields.Interest
-		row.Salary, _ = core.PayText(r.AdFacts, ws.payFX)
+		row.Salary = queuePay(r.AdFacts, ws)
 		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, fields.Deadline, fields.Source
 		if sentStatus(r.Status) {
 			row.Detail = pipelineDetail(r, env)
@@ -67,9 +67,9 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		} else if screen == core.Pipeline {
 			row.Detail = pipelineDetail(r, env)
 		}
-	case draftsList:
+	case draftsList, todayList:
 		c := core.CoverageOf(r)
-		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " attached"}
+		row.Meter = &meter{Done: c.Have, Total: c.Need(), Label: strconv.Itoa(c.Have) + " of " + plural(c.Need(), "file", "files") + " available"}
 		row.Note, row.Detail = missingDocuments(c), closing(r, env)
 		if r.Documents == store.DocsReady {
 			row.Note = labelReady
@@ -121,6 +121,15 @@ func closing(a store.Application, env core.Env) string {
 	return day(a.Closes, env.Now)
 }
 
+// queuePay keeps the annual equivalent only when it adds a conversion.
+func queuePay(f store.AdFacts, ws workspaceFacts) string {
+	if f.PayUnit == store.PayYear && (f.Currency == "AUD" || f.Currency == "") {
+		return core.StatedPay(f)
+	}
+	pay, _ := core.PayText(f, ws.payFX)
+	return pay
+}
+
 // leadNote is a Lead row's second line: what the ad says of the terms and pay, its age,
 // and for a Dismissed one when or why it went.
 func (a *app) leadNote(r store.Application, view core.View, env core.Env, ws workspaceFacts) string {
@@ -134,7 +143,7 @@ func (a *app) leadNote(r store.Application, view core.View, env core.Env, ws wor
 		}
 	}
 	parts = append(parts, r.EmploymentType)
-	if pay, _ := core.PayText(r.AdFacts, ws.payFX); pay != "" {
+	if pay := queuePay(r.AdFacts, ws); pay != "" {
 		parts = append(parts, pay)
 	}
 	if view == core.ViewLeads {
@@ -151,18 +160,23 @@ func join(parts []string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " · ")
 }
 
-// missingDocuments says which Documents a Draft has no file to send for.
-func missingDocuments(c core.Coverage) string {
+// missingNames lists the Documents a Draft has no file to send for.
+func missingNames(c core.Coverage) string {
 	var missing []string
 	for _, d := range c.Documents {
 		if !d.Covered() {
 			missing = append(missing, documentNames[d.Document])
 		}
 	}
-	if len(missing) == 0 {
-		return "All files attached"
+	return strings.Join(missing, " and ")
+}
+
+func missingDocuments(c core.Coverage) string {
+	missing := missingNames(c)
+	if missing == "" {
+		return "All files available"
 	}
-	return "Attach " + strings.Join(missing, " and ")
+	return "Attach " + missing
 }
 
 var documentNames = map[string]string{store.AttachedResume: "resume", store.AttachedCoverLetter: "cover letter"}
@@ -239,7 +253,7 @@ func task(item core.TodayItem, env core.Env) string {
 	date := core.ShortDate(item.Day, env.Now)
 	switch item.Kind {
 	case core.TodayFollowUp:
-		return "Follow up"
+		return "Follow-up · " + date
 	case core.TodayStep:
 		name := stepName(a.Status)
 		what := ""

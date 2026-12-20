@@ -110,10 +110,56 @@ func TestProfileDirectoryListsSectionsCountsAndFiles(t *testing.T) {
 	}
 }
 
+func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
+	root := profileWorkspace(t, contactMaster, map[string]string{
+		"profile/projects.md": "# Projects\n",
+		"cv/general.md":       "# Sam\n",
+	})
+	importWorkspace(t, root)
+	r := startWithStore(t, migratedSettings(t, root))
+	s := signed{r, r.signIn()}
+	currentLink := regexp.MustCompile(`<a[^>]*href="([^"]*)"[^>]*aria-current="page"[^>]*>`)
+	for _, tc := range []struct{ query, current, heading string }{
+		{"?view=onboarding", "?view=onboarding", "Build your Profile"},
+		{"?view=evidence", "?view=evidence", "Professional evidence"},
+		{"?view=answers", "?view=answers", "Reusable answers"},
+		{"?view=private", "?view=private", "Private context"},
+		{"?view=private&section=1", "?view=private", "Private context"},
+		{"?view=document", "?view=document", "Profile history"},
+		{"", "", "Contact"},
+		{"?section=0", "", "Contact"},
+		{"?section=1", "?section=1", "Experience"},
+		{"?file=projects.md", "?file=projects.md", "projects.md"},
+		{"?file=phrasing-bank.md", "?file=phrasing-bank.md", "phrasing-bank.md"},
+		{"?cv=general", "?cv=general", "general.md"},
+		{"?section=99", "", "Contact"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			page := s.get("/profile"+tc.query, "")
+			nav := between(t, page, `<nav class="directory"`, `</nav>`)
+			want := s.base + "/profile" + tc.current
+			wide, narrow, _ := strings.Cut(nav, `<details id="profile-directory"`)
+			for _, version := range []string{wide, narrow} {
+				matches := currentLink.FindAllStringSubmatch(version, -1)
+				if len(matches) != 1 || html.UnescapeString(matches[0][1]) != want {
+					t.Errorf("current links = %q, want only %q", matches, want)
+				}
+			}
+			summary := between(t, narrow, "<summary>", "</summary>")
+			if !strings.Contains(summary, `class="profile-directory-current"`) {
+				t.Errorf("compact directory does not name the current destination")
+			}
+			if !strings.Contains(page, "<h2>"+tc.heading+"</h2>") {
+				t.Errorf("Profile does not display %q", tc.heading)
+			}
+		})
+	}
+}
+
 func TestProfileMissingShowsTheEmptyState(t *testing.T) {
 	s := startLists(t, workspaceWith(t))
 	page := s.get("/profile", "")
-	for _, want := range []string{"No Profile yet", "profile/master-profile.md not found", "ask your AI client"} {
+	for _, want := range []string{"No Profile yet", "Add your name and email", "Add contact details"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the missing Profile does not say %q", want)
 		}
@@ -160,6 +206,9 @@ func TestProfileContactEditKeepsEveryOtherByte(t *testing.T) {
 	root := profileWorkspace(t, master, nil)
 	s := startLists(t, root)
 	form := s.get("/profile/contact", "")
+	if !regexp.MustCompile(`<input id="profile-name"[^>]* autofocus>`).MatchString(form) {
+		t.Error("the Contact form does not focus Name on opening")
+	}
 	action := address(t, form, "hx-post", "/profile/contact")
 	done := s.form(action, url.Values{
 		"name": {"New"}, "email": {"sam@example.test"}, "phone": {""}, "location": {""},
@@ -200,9 +249,10 @@ func TestProfileEditTargetsDuplicateAndFencedHeadings(t *testing.T) {
 		t.Fatal("a heading in fenced code is listed as a section")
 	}
 	// Two Summaries: the directory lists both, and the second is at index 2.
-	page := s.get("/profile", "")
-	if strings.Count(page, ">Summary<") != 2 {
-		t.Errorf("the directory does not list both duplicate headings: %s", page)
+	nav := between(t, s.get("/profile", ""), `<nav class="directory"`, `</nav>`)
+	wide, narrow, _ := strings.Cut(nav, `<details id="profile-directory"`)
+	if strings.Count(wide, ">Summary<") != 2 || strings.Count(narrow, ">Summary<") != 2 {
+		t.Error("the desktop and narrow directories must each list both duplicate headings")
 	}
 	action, was := sectionForm(t, s, "2")
 	s.form(action, url.Values{"text": {"Second edited."}, "was": {was}})
@@ -239,6 +289,10 @@ func TestProfileContactFormRequiresNameAndEmail(t *testing.T) {
 	answer := s.form(action, url.Values{"name": {""}, "email": {"sam@example.test"}, "was": {hiddenValue(t, form, "was")}})
 	if !strings.Contains(answer, "Enter a name and email address.") || !strings.Contains(answer, "Required.") {
 		t.Errorf("the refusal: %s", answer)
+	}
+	answer = s.form(action, url.Values{"name": {"Sam Rivers"}, "email": {""}, "was": {hiddenValue(t, form, "was")}})
+	if !regexp.MustCompile(`<input id="profile-email"[^>]* autofocus>`).MatchString(answer) || strings.Count(answer, " autofocus") != 1 {
+		t.Error("a missing email does not receive the only autofocus on refusal")
 	}
 	if got := masterProfile(t, root); got != contactMaster {
 		t.Errorf("an incomplete Contact was saved: %q", got)
@@ -332,6 +386,8 @@ func TestProfileCVAttachReplaceRemoveAndUndo(t *testing.T) {
 	s := startLists(t, root)
 	page := s.get("/profile", "")
 	done := s.upload(address(t, page, "hx-post", "/profile/cv/attach"), "Sam CV.md", []byte("# Sam\n"))
+	says(t, done, `id="profile-rail"`, "Sam CV.md")
+	silent(t, done, `id="profile-main"`)
 	if !strings.Contains(done, "General CV attached") || !strings.Contains(done, "Undo") {
 		t.Errorf("the answer: %s", done)
 	}
@@ -351,6 +407,8 @@ func TestProfileCVAttachReplaceRemoveAndUndo(t *testing.T) {
 		t.Errorf("the question: %s", question)
 	}
 	removed := s.form(address(t, question, "hx-post", "/profile/cv/remove"), nil)
+	says(t, removed, `id="profile-rail"`, "General CV removed")
+	silent(t, removed, `id="profile-main"`)
 	if name, _ := held(); name != "" {
 		t.Fatalf("not removed: %q", name)
 	}
@@ -532,7 +590,7 @@ func TestProfileMissingOffersTheContactFormAndStartsTheProfile(t *testing.T) {
 	root := workspaceWith(t)
 	s := startLists(t, root)
 	page := s.get("/profile", "")
-	if !strings.Contains(page, `hx-get="`+s.base+`/profile/contact"`) || !strings.Contains(page, "Fill in Contact") {
+	if !strings.Contains(page, `hx-get="`+s.base+`/profile/contact"`) || !strings.Contains(page, "Add contact details") {
 		t.Fatalf("the missing Profile offers no Contact form: %s", page)
 	}
 	form := s.get("/profile/contact", "")

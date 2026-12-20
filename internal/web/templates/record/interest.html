@@ -1,0 +1,20 @@
+{{define "record-interest"}}
+<section id="record-interest">
+<div class="sub"><h2>Interest · {{.Effective.String}}</h2></div>
+<p>Predicted Interest · {{.Predicted.String}}</p>
+{{- with .Reasoning}}<p class="copy">{{.}}</p>{{end}}
+{{- if .Owner}}<p>Owner Interest · {{.Owner.String}}</p>{{end}}
+{{- if .Action}}
+<form class="cluster" hx-post="{{.Action}}" hx-target="#record-interest" hx-swap="outerHTML">
+<input type="hidden" name="was" value="{{.Owner}}">
+<label for="owner-interest">Owner Interest</label>
+<select id="owner-interest" name="owner_interest">
+<option value="">Use prediction</option>
+{{- range .Options}}<option value="{{.}}"{{if eq . $.Owner}} selected{{end}}>{{.}}</option>{{end}}
+</select>
+<button type="submit" class="button-outline">Save Interest</button>
+</form>
+{{- end}}
+{{- with .Problem}}<p role="alert">{{.}}</p>{{end}}
+</section>
+{{- end}}

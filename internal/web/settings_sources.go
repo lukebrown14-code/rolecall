@@ -20,20 +20,45 @@ import (
 func (a *app) sourceRows(ws store.WorkspaceSettings) []settingRow {
 	rows := make([]settingRow, len(ws.SourceList))
 	for i, src := range ws.SourceList {
+		remove := rowAction{Label: labelRemove, Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name}
 		rows[i] = settingRow{
 			Label:  src.Name,
 			Value:  onOff(src.On()),
 			Detail: sourceDetail(src),
+			Access: sourceAccessLabel(src.Access),
+			Remove: &remove,
 			Actions: []rowAction{
 				a.editAction(a.path("/settings/source/edit") + "?name=" + urlQueryEscape(src.Name)),
 				{Label: sourceToggleVerb(src), Href: a.path("/settings/source/toggle"), Post: true, Field: fieldName, Value: src.Name},
-				{Label: "Check", Href: a.path("/settings/source/check"), Post: true, Field: fieldName, Value: src.Name,
+				{Label: "Check access", Href: a.path("/settings/source/check"), Post: true, Field: fieldName, Value: src.Name,
 					Indicator: "check-" + itoa(i), Progress: "Checking " + src.Name + "…"},
-				{Label: labelRemove, Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name},
 			},
 		}
 	}
 	return rows
+}
+
+// sourceDetail describes the registry entry independently of its on/off state and access.
+func sourceDetail(src store.Source) string {
+	if src.Type == store.SourceAPI {
+		return strings.Join([]string{src.Type, src.Platform, plural(len(src.Targets), "target", "targets")}, " · ")
+	}
+	return src.Type
+}
+
+func sourceAccessLabel(access string) string {
+	switch access {
+	case "works":
+		return "Reachable"
+	case "403":
+		return "Forbidden (403)"
+	case "login wall":
+		return "Sign-in required"
+	case "cloudflare":
+		return "Cloudflare challenge"
+	default:
+		return "Unknown"
+	}
 }
 
 // onOff is whether a Source is on, as its row reads.

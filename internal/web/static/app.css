@@ -376,11 +376,11 @@ button, .button {
   text-decoration: none;
 }
 
-:is(button, .button, select, summary):hover {
+:is(button, .button, select, summary):where(:not(:disabled)):hover {
   background: var(--hover);
 }
 
-:is(button, .button):hover, [aria-pressed="true"] {
+:is(button, .button):where(:not(:disabled)):hover, [aria-pressed="true"] {
   color: var(--blue);
 }
 
@@ -413,7 +413,7 @@ button:disabled {
   border: 1px solid var(--gray);
 }
 
-:is(.button-primary, .button-solid, .button-outline):hover {
+:is(.button-primary, .button-solid, .button-outline):where(:not(:disabled)):hover {
   color: var(--on-selection);
   background: var(--selection);
 }
@@ -640,6 +640,7 @@ main:focus {
   display: flex;
   flex-direction: column;
   width: var(--w);
+  min-width: 0;
   min-height: 0;
   border-right: var(--rule) solid var(--line);
   background: var(--index);
@@ -705,6 +706,7 @@ main:focus {
 }
 
 .queue-head .queue-selects {
+  min-width: 0;
   flex-basis: 100%;
 }
 
@@ -717,6 +719,7 @@ main:focus {
 
 .queue-selects select {
   max-width: 38%;
+  text-overflow: ellipsis;
   min-width: 0;
   padding: 5px 0;
   font-size: .875rem;
@@ -843,6 +846,11 @@ main:focus {
   overflow: auto;
 }
 
+[data-focus-record][aria-expanded="true"] svg:last-child,
+[data-focus-record][aria-expanded="false"] svg:first-child {
+  display: none;
+}
+
 /* Focus: the record alone, asked for with [data-focus-record]. */
 .split.focused .queue {
   display: none;
@@ -851,40 +859,42 @@ main:focus {
 /* A record: the lede across the top, then reading beside the rail. */
 .spread {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--rail);
+  --pad: clamp(1rem, 2.1vw, 2rem);
+  --company: 2.87rem;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 31%);
   column-gap: var(--pad);
   align-items: start;
   max-width: 86rem;
   margin: auto;
-  padding: 1.35rem var(--pad) 3rem;
+  padding: .95rem var(--pad) 3rem;
 }
 
 .lede {
   display: grid;
   grid-column: 1 / -1;
-  /* The actions take the width they need, the company the rest: a Lead's four controls
-     (Edit, Move, Dismiss, Focus) stay on one line instead of pushing Focus to a second. */
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--pad);
-  align-items: start;
-  margin-bottom: 1.35rem;
+  align-items: center;
+  gap: .15rem .6rem;
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
 }
 
-.lede h1 {
-  margin: .25rem 0 .35rem;
+.lede section {
+  grid-column: 1 / -1;
 }
 
 .lede h2 {
-  font: 500 1.3rem/1.18 var(--sans);
+  margin-top: .28rem;
+  font: 500 1.3rem/1.2 var(--sans);
   letter-spacing: -.035em;
-  overflow-wrap: anywhere;
 }
 
 .lede .caps {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: .55rem;
   min-height: 2.4rem;
+  flex-wrap: wrap;
 }
 
 .lede-facts {
@@ -899,7 +909,7 @@ main:focus {
   flex-wrap: wrap;
   justify-content: end;
   align-items: center;
-  gap: .75em;
+  gap: .4rem;
 }
 
 .dot {
@@ -908,6 +918,10 @@ main:focus {
   height: .8em;
   border-radius: 50%;
   background: var(--blue);
+}
+
+.spread-main {
+  margin-bottom: var(--stack-gap, 0);
 }
 
 .rail-block {
@@ -1302,6 +1316,36 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--index);
 }
 
+.dialog-discard:not([hidden]) + .dialog-end {
+  display: none;
+}
+
+/* Scroll long forms between the heading and the decision. */
+.dialog-body > :is(.add-form, .edit-form) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92dvh - 2px);
+  padding: 1.25rem clamp(1rem, 4vw, 2rem) 1rem;
+}
+
+:is(.add-form, .edit-form) > .stack {
+  min-height: 0;
+  overflow: auto;
+  margin-inline: -.4rem;
+  padding: .4rem;
+  scroll-padding: 1rem;
+}
+
+:is(.add-form, .edit-form) > .dialog-head {
+  margin-bottom: .6rem;
+}
+
+:is(.add-form, .edit-form) > .dialog-end {
+  margin-top: .5rem;
+  padding-top: .75rem;
+  border-top: var(--rule) solid var(--line);
+}
+
 /* Feedback: inverse, above the bottom edge. It leaves after 4.5 seconds, unless the pointer
    or focus is on it; its Undo stays under More. */
 .feedback {
@@ -1326,7 +1370,7 @@ input:is([type="radio"], [type="checkbox"]) {
   animation: feedback-leave 0s linear 4.5s forwards;
 }
 
-.feedback-box:is(:hover, :focus-within) {
+.feedback-box:is(:hover, :focus-within, [data-saved-lead]) {
   animation: none;
 }
 
@@ -1399,18 +1443,6 @@ input:is([type="radio"], [type="checkbox"]) {
     margin-bottom: .6rem;
   }
 
-  .spread {
-    padding-top: .92rem;
-  }
-
-  .lede {
-    margin-bottom: 1rem;
-  }
-
-  .lede h1 {
-    margin: .1rem 0 .22rem;
-  }
-
   .lede-facts {
     margin-top: .35rem;
   }
@@ -1454,41 +1486,21 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 
   .spread {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    --stack-gap: 1.3rem;
+    --task-action-column: 2;
+    --task-action-align: start;
+    --task-columns: minmax(9.9rem, max-content) minmax(0, 1fr);
   }
+}
 
-  .rail-stacked {
-    display: contents;
-  }
-
-  .spread > .lede {
-    display: flex;
-    flex-direction: column-reverse;
-    gap: .6rem;
-    order: -2;
-  }
-
-  .spread .lede-actions {
-    justify-content: flex-start;
-  }
-
-  .lede .caps {
-    margin-top: 0;
-  }
-
-  /* Timing: what is due comes before the reading. */
-  .spread .rail-first {
-    order: -1;
-  }
-
-  .rail-first .button-wide {
-    max-width: 24rem;
-  }
-
-  .spread-main {
-    margin-bottom: 1.3rem;
+@media (max-width: 90rem) {
+  .large .spread {
+    grid-template-columns: minmax(0, 1fr);
+    --stack-gap: 1.3rem;
+    --task-action-column: 2;
+    --task-action-align: start;
+    --task-columns: minmax(9.9rem, max-content) minmax(0, 1fr);
   }
 }
 
@@ -1572,16 +1584,12 @@ input:is([type="radio"], [type="checkbox"]) {
     font-size: 1.4rem;
   }
 
-  .queue-title-block small, .queue-foot {
+  .queue-title-block small {
     display: none;
   }
 
   .queue-selects {
     margin-top: .32rem;
-  }
-
-  .queue-rows {
-    min-height: 7rem;
   }
 
   .queue-row {
@@ -1590,14 +1598,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
   .spread, .state, .workspace {
     padding: 1rem;
-  }
-
-  .rail-first .button-wide {
-    max-width: none;
-  }
-
-  .lede-actions {
-    width: 100%;
   }
 
   .field-grid {
@@ -1640,6 +1640,50 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
+@media (max-width: 33rem) {
+  .lede-actions {
+    grid-column: 1 / -1;
+    justify-content: start;
+  }
+}
+
+/* Keep the destinations in view when there is only room for the search icon. */
+@media (max-width: 34rem) {
+  .masthead, .masthead-nav {
+    gap: .15rem;
+  }
+
+  .masthead-link {
+    gap: .15em;
+    padding-inline: .28em;
+    font-size: .875rem;
+  }
+
+  .masthead-search span {
+    display: none;
+  }
+
+  .masthead-search {
+    min-width: var(--target);
+    justify-content: center;
+  }
+
+  .large .wordmark, .large .masthead-more svg {
+    display: none;
+  }
+
+  .large .masthead-link {
+    padding-inline: .15em;
+    font-size: .8rem;
+  }
+}
+
+@media (max-width: 22rem) {
+  .wordmark, .masthead-more svg {
+    display: none;
+  }
+}
+
 /* A short, narrow window gives the height to the content. */
 @media (max-height: 31rem) and (max-width: 57rem) {
   .queue-title-block {
@@ -1656,6 +1700,10 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .split :is(button, .button):not(:disabled) {
+    transition: background-color 110ms;
+  }
+
   .meter i {
     transition: transform var(--motion);
   }
@@ -1738,7 +1786,7 @@ input:is([type="radio"], [type="checkbox"]) {
   font-weight: 600;
 }
 
-/* Closes spans the row, so its placeholder (every form it reads) is not cut off. */
+/* Keep the date and its examples together. */
 .add-form .field-grid > .add-closes {
   grid-column: 1 / -1;
 }

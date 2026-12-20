@@ -4,8 +4,8 @@
    one action for documents or a Sweep is to ask the AI client, and the connect line says
    how. Collapsing the disclosure dismisses it; no config key is written. */}}
 {{- define "setup-summary"}}
-<details class="setup-summary" open>
-<summary>Set up Rolecall</summary>
+<details class="setup-summary">
+<summary>Set up Rolecall for document tools and AI</summary>
 {{- if .Missing}}
 <ul class="warning">
 {{- range .Missing}}<li>{{.}}</li>{{end}}

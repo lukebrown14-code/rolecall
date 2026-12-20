@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,8 @@ type settingsPage struct {
 	ExportURL string
 	Groups    []settingsGroup
 	Rows      []settingRow
+	// BackupPaths holds the editable folder fields shown on This machine.
+	BackupPaths map[string]backupPathField
 	// Empty says what a group with nothing in it holds and how to add the first, or "".
 	Empty string
 	// Add is the "+ add" button under the rows, or nil.
@@ -73,12 +76,15 @@ type settingRow struct {
 	// Origin is where the value comes from: "workspace.json", "default", or "" when the
 	// rail already names it.
 	Origin string
-	// Detail is a quiet description under the value, as a Source's kind and access.
-	Detail   string
-	ReadOnly bool
-	Reason   string
-	Warning  string
-	Actions  []rowAction
+	// Detail is a quiet description under the value, as a Source's kind.
+	Detail      string
+	Access      string
+	ReadOnly    bool
+	Reason      string
+	Warning     string
+	Actions     []rowAction
+	MoreActions []rowAction
+	Remove      *rowAction
 }
 
 // AddAction is the "+ add a …" dialog when the row is one, or nil.
@@ -101,11 +107,18 @@ func (r settingRow) ValueText() string {
 // (Post) with the row's identity carried as a hidden field. Indicator names an element
 // htmx marks while the request runs, with Progress the words it shows.
 type rowAction struct {
-	Label, Href  string
-	Post         bool
-	Field, Value string
-	Indicator    string
-	Progress     string
+	Label, Href    string
+	AccessibleName string
+	Post           bool
+	Field, Value   string
+	Indicator      string
+	Progress       string
+}
+
+// NamedAction keeps the visible verb and adds the row identity for assistive technology.
+func (r settingRow) NamedAction(action rowAction) rowAction {
+	action.AccessibleName = action.Label + " · " + r.Label
+	return action
 }
 
 // settingsForm is one dialog form. Fields and Selects are drawn by the shared parts;
@@ -174,11 +187,11 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 	case groupSearch:
 		page.Rows = a.searchRows(ws)
 		if a.workspace.ManagesTrackDiscovery() {
-			for _, category := range searchPreferenceCategories {
-				if category.Key != store.PreferenceLocation {
-					page.Rows = append(page.Rows, settingRow{Label: category.Label, Actions: []rowAction{a.searchPreferenceAction("", category.Key, "Edit")}})
-				}
+			preferences, err := a.workspace.SearchPreferences("")
+			if err != nil {
+				return nil, err
 			}
+			page.Rows = append(page.Rows, a.globalPreferenceRows(preferences)...)
 		}
 	case groupRules:
 		page.Rows = a.ruleRows(ws)
@@ -219,11 +232,11 @@ func (a *app) directory(current string) []settingsGroup {
 func settingsRailFor(group string) settingsRail {
 	switch group {
 	case groupSearch:
-		return settingsRail{File: settingsFileName, Note: "Where the job Sweep looks, and whether a remote role counts. Every other key is kept as it is."}
+		return settingsRail{File: settingsFileName, Note: "Workspace defaults for job search and discovery. Manage the Source registry in Sources and Track overrides in Tracking."}
 	case groupRules:
 		return settingsRail{File: settingsFileName, Note: "Limits guide imported listings. Changing them leaves existing records intact."}
 	case groupSources:
-		return settingsRail{File: settingsFileName, Note: "Saving a Source never changes whether it is on, and keeps keys rolecall does not know. Checking one makes a network request."}
+		return settingsRail{File: settingsFileName, Note: "Register Sources and control whether they are on. Access describes reachability. Checking one makes a network request."}
 	case groupDocuments:
 		return settingsRail{File: settingsFileName, Note: "The Build warns when a Resume exceeds its page target. Cover letter and Key Skills limits are checked separately."}
 	case groupTracking:
@@ -325,19 +338,21 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 			spent()
 			return
 		}
-		// Other tabs see the change, and this one re-reads the group it is showing.
+		fb := feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about.moved)}
+		// Restore the due row only when it belongs to the current Today view.
+		if id := about.followedUp; id != "" {
+			if view := a.viewing(r); view != nil && view.spec == todayList && slices.Contains(view.rows, id) {
+				view.state.app, view.state.auto, view.state.packet = id, false, false
+				w.Header().Set("HX-Trigger-After-Settle", "rolecall:follow-up-restored")
+				a.answerChange(w, t, view, fb)
+				spent()
+				return
+			}
+		}
+		// A restored list above uses answerChange's refresh policy. Other
+		// undos need this page and the other tabs to re-read their views.
 		a.hub.broadcast(fullRefresh)
-		draw(w, t, "feedback", feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about)})
+		draw(w, t, "feedback", fb)
 		spent()
 	}
-}
-
-// sourceDetail is a Source's kind and access, as its row's detail reads.
-func sourceDetail(src store.Source) string {
-	parts := []string{src.Type}
-	if src.Type == store.SourceAPI {
-		parts = append(parts, src.Platform, plural(len(src.Targets), "target", "targets"))
-	}
-	parts = append(parts, src.AccessText())
-	return strings.Join(parts, " · ")
 }

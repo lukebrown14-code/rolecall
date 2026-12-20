@@ -1,4 +1,5 @@
 {{- /* Test-only: the queue and record frame with the parts that live in it. No route serves it. */ -}}
+{{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/lists.css"}}">{{end}}
 {{define "queue-head"}}
 <div class="queue-title-block"><h1>Showcase</h1><small>Fictional records</small></div>
 <form role="search">
@@ -12,21 +13,26 @@
 {{define "record"}}
 <div class="spread">
 <div class="lede">
-<section>
 <div class="caps"><i class="dot"></i>Applied <span class="muted">/</span> Platform</div>
-<h1>Fern &amp; Fig</h1>
-<h2>Infrastructure Engineer</h2>
-<div class="lede-facts"><button type="button" class="link">Job ad</button> Melbourne · Hybrid · Permanent</div>
-</section>
 <div class="lede-actions">
 <button type="button">{{template "icon-edit"}}Edit</button>
 <button type="button" class="button-outline" hx-get="{{path "/dialog"}}" hx-target="#dialog-body">Move {{template "icon-move"}}</button>
 <button type="button" data-focus-record aria-pressed="false" aria-label="Show the record alone">{{template "icon-expand"}}</button>
 </div>
+<section>
+<h1>Fern &amp; Fig</h1>
+<h2>Infrastructure Engineer</h2>
+<div class="lede-facts"><button type="button" class="link">Job ad</button> Melbourne · Hybrid · Permanent</div>
+</section>
+
 </div>
+<section class="record-task" aria-label="Application task">
+<div class="task-date"><h3>Follow-up due</h3><p class="record-date">26 Nov</p></div>
+<div class="task-description"><p>Follow up with Ada Quill</p><small>Record the follow-up after you’ve made contact.</small></div>
+<div class="task-actions"><button type="button" class="button-primary" data-row-focus>Record follow-up</button></div>
+</section>
 <section id="reading" class="spread-main">
 {{template "tabs" .Data.Tabs}}
-<div class="copy">Follow up with Ada Quill. Record the follow-up after you’ve made contact.</div>
 <div class="sub"><h2>Recent activity</h2><button type="button" class="link">Full history →</button></div>
 <div class="option">12 Nov · Applied</div>
 <div class="option">8 Nov · Draft</div>
@@ -40,12 +46,7 @@
 <div class="table-wrap"><table><tr><th>Week</th><th>Sent</th></tr><tr><td>9 Nov</td><td>5</td></tr></table></div>
 </div>
 </section>
-<section class="rail rail-stacked" aria-label="Application tools">
-<div class="rail-block rail-first">
-<div class="cluster cluster-between"><h3>Follow-up due</h3><button type="button" aria-label="Edit timing">{{template "icon-edit"}}</button></div>
-<h2>Applied 12 Nov</h2>
-<button type="button" class="button-primary button-wide" data-row-focus>Record follow-up</button>
-</div>
+<section class="rail" aria-label="Application tools">
 <div class="rail-block">
 <h3>People</h3>
 <p>Ada Quill</p>

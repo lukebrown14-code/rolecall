@@ -1,9 +1,33 @@
 /* Settings' own styles. Colours come from the tokens only (app.css). */
 
 /* A row's local actions, and the progress a Source check shows while it runs. */
+.settings-row-actions {
+  display: grid;
+  gap: .55rem;
+}
+
 .fact-actions {
   flex-wrap: wrap;
-  gap: .5rem 1rem;
+  gap: .45rem .85rem;
+}
+
+.settings-more {
+  min-width: 0;
+}
+
+.settings-more > .fact-actions {
+  padding: .35rem 0 .25rem .85rem;
+}
+
+.settings-remove {
+  padding-top: .35rem;
+  border-top: var(--rule) solid var(--line);
+}
+
+@media (max-width: 57rem) {
+  .settings-row-actions:has(.settings-more, .settings-remove) {
+    grid-column: 1 / -1;
+  }
 }
 
 .row-action {
@@ -22,4 +46,21 @@
 
 .settings-add {
   margin-top: 1.4rem;
+}
+
+.backup-form fieldset {
+  display: grid;
+  gap: .75rem;
+}
+
+.backup-form button {
+  justify-self: start;
+}
+
+.backup-form [role="status"]:empty {
+  margin: 0;
+}
+
+.backup-form .backup-pick-status {
+  color: var(--gray);
 }

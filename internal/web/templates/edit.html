@@ -13,58 +13,11 @@
 
 {{- define "record-people-edit"}}<button type="button" class="edit-pencil" id="edit-people" hx-get="{{path "/edit"}}?app={{urlquery .ID}}&focus=people" hx-target="#dialog-body" hx-disinherit="*" aria-haspopup="dialog" aria-label="Edit People" title="Edit">{{template "icon-edit"}}</button>{{end}}
 
-{{- /* One control (editField). The value it opened with travels beside it. */}}
-{{define "edit-field"}}
-<div class="field">
-<label for="{{.ID}}">{{.Label}}</label>
-{{- if .Options}}
-<select id="{{.ID}}" name="{{.Name}}"{{template "edit-marks" .}}>
-{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Value}} selected{{end}}>{{.Label}}</option>{{end -}}
-</select>
-{{- else if .Textarea}}
-<textarea id="{{.ID}}" name="{{.Name}}" rows="10"{{template "edit-marks" .}}>
-{{.Value}}</textarea>
-{{- else}}
-<input id="{{.ID}}" name="{{.Name}}" type="text" value="{{.Value}}" placeholder="{{.Placeholder}}" autocomplete="off"{{template "edit-marks" .}}
-{{- if .Echo}} hx-get="{{.Echo}}" hx-trigger="input changed delay:200ms" hx-target="#{{.ID}}-echo" hx-swap="innerHTML"{{end}}>
-{{- end}}
-{{- if .Error}}
-<span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
-{{- else if .Hint}}
-<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
-{{- end}}
-{{- if .Echo}}<small class="edit-echo" id="{{.ID}}-echo" role="status">{{.Echoed}}</small>{{end}}
-</div>
-{{- end}}
-
-{{- define "edit-marks"}}{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error" autofocus{{else}}{{if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if .Focus}} autofocus{{end}}{{end}}{{end}}
-
-{{- /* A field and what it opened with: a field the form did not have carries nothing. */}}
-{{define "edit-kept"}}{{template "edit-field" .}}<input type="hidden" name="was_{{.Name}}" value="{{.Was}}">{{end}}
-
 {{define "edit-dialog"}}
 <form class="edit-form" hx-post="{{.Action}}" hx-target="#dialog-body">
 {{- template "dialog-head" .Title}}
-{{- with .Conflict}}
-<div class="warning edit-changed" role="alert">
-<p><strong>Application changed since you opened this.</strong> Nothing was saved.</p>
-{{- if .Changes}}
-<dl class="edit-changes">
-{{- range .Changes}}
-<div><dt>{{.Label}}</dt><dd>Was {{.Was}} · now <strong>{{.Now}}</strong>{{if .Yours}} · you changed this too{{end}}</dd></div>
-{{- end}}
-</dl>
-{{- else}}
-<p>The revision changed. The fields shown here still match.</p>
-{{- end}}
-<p>Save anyway writes what you changed over it and leaves the rest. Reload shows the newer values and drops what you typed.</p>
-<div class="cluster cluster-wrap">
-<button type="button" class="button-outline" hx-get="{{$.Reload}}">Reload</button>
-<button type="button" class="button-solid" hx-post="{{.Anyway}}">Save anyway</button>
-</div>
-</div>
-{{- end}}
 <div class="stack">
+{{template "edit-conflict" .}}
 <div class="field-grid">
 {{- range .Top}}{{template "edit-kept" .}}{{end}}
 </div>
@@ -85,57 +38,8 @@
 </div>
 </fieldset>
 {{- end}}
-<fieldset><legend>People</legend>
-{{- range .People}}
-<div class="edit-person" role="group" aria-label="Person {{.N}}">
-<div class="edit-person-fields">
-{{- template "edit-field" .Name}}
-{{- template "edit-field" .Role}}
-{{- template "edit-field" .Reach}}
-</div>
-<input type="hidden" name="person_was_name" value="{{.Was.Name}}">
-<input type="hidden" name="person_was_role" value="{{.Was.Role}}">
-<input type="hidden" name="person_was_email" value="{{.Was.Email}}">
-<input type="hidden" name="person_was_url" value="{{.Was.URL}}">
-<div class="cluster">
-{{- if not .First}}<button type="button" class="link small" id="person-up-{{.ID}}" hx-post="{{.UpHref}}" aria-label="Move person {{.N}} up">Move up</button>{{end}}
-{{- if not .Last}}<button type="button" class="link small" id="person-down-{{.ID}}" hx-post="{{.DownHref}}" aria-label="Move person {{.N}} down">Move down</button>{{end}}
-<button type="button" class="link small" id="person-remove-{{.ID}}" hx-post="{{.RemoveHref}}" aria-label="Remove person {{.N}}">Remove</button>
-</div>
-</div>
-{{- else}}
-<p class="muted">No one recorded.</p>
-{{- end}}
-<button type="button" class="button-outline" id="person-add" hx-post="{{.AddPerson}}"{{if .FocusAdd}} autofocus{{end}}>＋ Add person</button>
-</fieldset>
-<details id="edit-more"{{if .MoreOpen}} open{{end}}>
-<summary>Listing, pay and description</summary>
-<div class="stack">
-<div class="field-grid">
-{{- range .Listing}}{{template "edit-kept" .}}{{end}}
-</div>
-<fieldset><legend>Pay in the ad</legend>
-<div class="field-grid">
-{{- range .Pay}}{{template "edit-kept" .}}{{end}}
-</div>
-</fieldset>
-<fieldset><legend>What you asked</legend>
-<div class="field-grid">
-{{- range .Asked}}{{template "edit-kept" .}}{{end}}
-</div>
-</fieldset>
-{{- with .Completeness}}{{template "edit-kept" .}}{{end}}
-{{- with .Ad}}
-{{- template "edit-field" .}}
-<input type="hidden" name="jd_was" value="{{$.AdWas}}">
-{{- end}}
-{{- with .AdNote}}<p class="note">{{.}}</p>{{end}}
-{{- if .AdMoved}}
-<p class="note">Copy what you want to keep, then <button type="button" class="link" hx-get="{{.Reload}}">Reload</button>.</p>
-<details id="edit-ad-now"><summary>What jd.md holds now</summary><div class="prose plain" hx-disable>{{.AdNow}}</div></details>
-{{- end}}
-</div>
-</details>
+{{template "edit-people" .}}
+{{template "edit-listing" .}}
 </div>
 <input type="hidden" name="rev" value="{{.Revision}}">
 <input type="hidden" name="was_status" value="{{.Status}}">

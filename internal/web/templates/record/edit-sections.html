@@ -1,0 +1,56 @@
+{{define "edit-people"}}
+<fieldset><legend>People</legend>
+{{- range .People}}
+<div class="edit-person" role="group" aria-label="Person {{.N}}">
+<div class="edit-person-fields">
+{{- template "edit-field" .Name}}
+{{- template "edit-field" .Role}}
+{{- template "edit-field" .Reach}}
+</div>
+<input type="hidden" name="person_was_name" value="{{.Was.Name}}">
+<input type="hidden" name="person_was_role" value="{{.Was.Role}}">
+<input type="hidden" name="person_was_email" value="{{.Was.Email}}">
+<input type="hidden" name="person_was_url" value="{{.Was.URL}}">
+<div class="cluster">
+{{- if not .First}}<button type="button" class="link small" id="person-up-{{.ID}}" hx-post="{{.UpHref}}" aria-label="Move person {{.N}} up">Move up</button>{{end}}
+{{- if not .Last}}<button type="button" class="link small" id="person-down-{{.ID}}" hx-post="{{.DownHref}}" aria-label="Move person {{.N}} down">Move down</button>{{end}}
+<button type="button" class="link small" id="person-remove-{{.ID}}" hx-post="{{.RemoveHref}}" aria-label="Remove person {{.N}}">Remove</button>
+</div>
+</div>
+{{- else}}
+<p class="muted">No one recorded.</p>
+{{- end}}
+<button type="button" class="button-outline" id="person-add" hx-post="{{.AddPerson}}"{{if .FocusAdd}} autofocus{{end}}>＋ Add person</button>
+</fieldset>
+{{end}}
+
+{{define "edit-listing"}}
+<details id="edit-more"{{if .MoreOpen}} open{{end}}>
+<summary>Listing, pay and description</summary>
+<div class="stack">
+<div class="field-grid">
+{{- range .Listing}}{{template "edit-kept" .}}{{end}}
+</div>
+<fieldset><legend>Pay in the ad</legend>
+<div class="field-grid">
+{{- range .Pay}}{{template "edit-kept" .}}{{end}}
+</div>
+</fieldset>
+<fieldset><legend>What you asked</legend>
+<div class="field-grid">
+{{- range .Asked}}{{template "edit-kept" .}}{{end}}
+</div>
+</fieldset>
+{{- with .Completeness}}{{template "edit-kept" .}}{{end}}
+{{- with .Ad}}
+{{- template "edit-field" .}}
+<input type="hidden" name="jd_was" value="{{$.AdWas}}">
+{{- end}}
+{{- with .AdNote}}<p class="note">{{.}}</p>{{end}}
+{{- if .AdMoved}}
+<p class="note">Copy what you want to keep, then <button type="button" class="link" hx-get="{{.Reload}}">Reload</button>.</p>
+<details id="edit-ad-now"><summary>What jd.md holds now</summary><div class="prose plain" hx-disable>{{.AdNow}}</div></details>
+{{- end}}
+</div>
+</details>
+{{end}}

@@ -1,5 +1,5 @@
 {{- /* The full-width workspace with a directory, for Profile and Settings. A screen that
-   uses it defines "desk-actions", "desk-directory", "desk-main" and "desk-rail". Stats has
+   uses it defines "desk-actions", "desk-main" and "desk-rail". Stats has
    no directory: it writes its own "content" inside .scroll and .workspace. */ -}}
 {{define "content"}}
 <div class="scroll">
@@ -15,4 +15,10 @@
 </div>
 </div>
 </div>
+{{end}}
+
+{{- /* Settings and Help share []settingsGroup. Profile supplies its own directory. */}}
+{{define "desk-directory"}}
+{{- range .Data.Groups}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>
+{{- end}}
 {{end}}

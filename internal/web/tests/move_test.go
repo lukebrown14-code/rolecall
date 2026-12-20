@@ -233,7 +233,7 @@ func TestRecordOffersItsActions(t *testing.T) {
 	} {
 		page := m.get(c.page)
 		actions := between(t, page, `<div class="lede-actions">`, `data-focus-record`)
-		timing := between(t, page, `<div class="rail-block rail-first">`, `</section>`)
+		timing := between(t, page, `<section class="record-task" aria-label="Application task">`, `</section>`)
 		for _, b := range []struct {
 			part, want string
 			on         bool
@@ -255,7 +255,7 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 
 	page := m.get("/move?app=SWE%2Fdraft")
 	says(t, page, "Move Acme", "Currently Draft", "Mark as applied", "Nothing will be sent by Rolecall",
-		"Ada.pdf", "No file", "Missing cover letter", "Its Documents are not Ready", `name="force"`, `name="application_id"`)
+		"Ada.pdf · attached", "No attachment or built PDF", "Missing cover letter", "Its Documents are not Ready", `name="force"`, `name="application_id"`)
 	silent(t, page, `name="close_reason"`, "checked></label>")
 	if strings.Contains(page, `name="force" value="1" checked`) {
 		t.Error("the yes to a move that isn't Ready is ticked for the Owner")
@@ -264,7 +264,7 @@ func TestMoveDialogOffersWhatEachStatusAllows(t *testing.T) {
 		t.Errorf("a Draft is offered %v", got)
 	}
 
-	says(t, m.get("/move?app=SWE%2Fready"), "built PDF")
+	says(t, m.get("/move?app=SWE%2Fready"), "Ada Resume Role.pdf · built PDF", "Ada Role Cover Letter.pdf · built PDF")
 	silent(t, m.get("/move?app=SWE%2Fready"), `name="force"`, "Missing")
 
 	page = m.get("/move?app=SWE%2Fapplied")
@@ -314,6 +314,20 @@ func TestMoveToAppliedAsksThenRecordsWhatWasSent(t *testing.T) {
 	m.wantHistory("draft", "Lead", "Draft", "Applied", "Draft")
 	if m.exists("draft", "sent") || !m.exists("draft", "sent.undone-"+moveNow.Format(time.DateOnly)) {
 		t.Error("undo did not set sent/ aside")
+	}
+}
+
+func TestSentPreviewIncludesOptionalAndOtherPDFs(t *testing.T) {
+	m := moveStart(t, moveRecord{slug: "ready", company: "Hooli", status: "Draft",
+		lines: []string{"cover_letter_requirement: omitted"}, files: []string{
+			"out/Ada Resume Role.pdf", "out/Ada Role Cover Letter.pdf", "out/Portfolio.pdf", "attached/cover-letter/Intro.pdf",
+		}})
+	page := m.get("/move?app=SWE%2Fready")
+	says(t, page, "Ada Resume Role.pdf · built PDF", "Cover letter · Optional", "Intro.pdf · attached",
+		"Ada Role Cover Letter.pdf · built PDF", "Other PDFs", "Portfolio.pdf")
+	silent(t, page, `name="force"`, "Missing cover letter")
+	if m.exists("ready", "sent") {
+		t.Fatal("the preview made a sent copy")
 	}
 }
 
@@ -630,6 +644,16 @@ func TestADoubleSubmitWritesOnce(t *testing.T) {
 	if got := strings.Count(m.meta("follow"), "followed_up:"); got != 1 {
 		t.Errorf("followed_up written %d times", got)
 	}
+}
+
+func TestUndoRestoresFollowUpInToday(t *testing.T) {
+	m := moveStart(t,
+		moveRecord{slug: "first", company: "Globex", status: "Applied", lines: []string{"followed_up: 2026-10-05"}},
+		moveRecord{slug: "next", company: "Acme", status: "Applied", lines: []string{"followed_up: 2026-10-06"}})
+	page := m.postFrom("/today?app=SWE%2Ffirst", "/move/followed-up", form("first"))
+	says(t, page, "Globex · Follow-up recorded", `data-rolecall-app="SWE/next"`)
+	restored := m.postFrom("/today?app=SWE%2Fnext", "/undo?n="+undoSeq(t, page), nil)
+	says(t, restored, "Undone · Globex · Follow-up recorded", `data-rolecall-app="SWE/first"`, `id="record-followed-up" data-row-focus`)
 }
 
 func TestFollowUpAndDismissAreUndone(t *testing.T) {

@@ -8,17 +8,9 @@
 
 {{define "desk-actions"}}{{end}}
 
-{{define "desk-directory"}}{{template "help-directory" .Data}}{{end}}
-
 {{define "desk-main"}}{{template "help-main" .Data}}{{end}}
 
 {{define "desk-rail"}}{{template "help-rail" .Data}}{{end}}
-
-{{- /* help-directory (*helpPage): the Settings groups, Help marked current. */}}
-{{define "help-directory"}}
-{{- range .Groups}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>
-{{- end}}
-{{end}}
 
 {{- /* help-main (*helpPage): where things are, the Words block and the glyphs. */}}
 {{define "help-main"}}
@@ -31,6 +23,10 @@
 <div class="sub"><h2>Glyphs</h2></div>
 <dl class="help-terms">
 {{- range .Glyphs}}<div class="help-term"><dt class="help-mark">{{.Mark}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
+</dl>
+<div class="sub"><h2>Document meters</h2></div>
+<dl class="help-terms help-meters">
+{{- range .Meters}}<div class="help-term"><dt>{{template "meter" .Meter}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
 </dl>
 {{end}}
 

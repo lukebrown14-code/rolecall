@@ -1,0 +1,16 @@
+{{- /* settings-form (settingsForm): one dialog form. A refused value keeps what was typed
+   and says how to fix it; a conflict shows the value now on disk beside the Owner's. */}}
+{{define "settings-form"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" .Title}}
+{{template "settings-rest-note" .}}
+{{with .Conflict}}<p class="warning" role="alert">{{.}}</p>{{end}}
+<div class="field-grid">
+{{- range .Fields}}{{template "field" .}}{{end}}
+{{- range .Selects}}{{template "select" .}}{{end}}
+</div>
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{template "dialog-actions" .Actions}}
+{{if .Reset}}<button type="submit" name="reset" value="true" formnovalidate>Reset to global defaults</button>{{end}}
+</form>
+{{end}}

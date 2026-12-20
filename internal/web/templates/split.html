@@ -15,9 +15,10 @@
 </div>
 <aside class="queue" aria-label="Applications">
 <div class="queue-head">{{template "queue-head" .}}</div>
-<div id="rows" class="queue-rows" hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
+<div id="rows" class="queue-rows"{{if eq .Screen.Name "Pipeline"}} role="region" aria-label="Pipeline applications" tabindex="0"{{end}} hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#row-list" hx-select-oob="#queue-foot" hx-swap="innerHTML">
 {{template "row-list" .}}
 </div>
+<div id="queue-results" class="visually-hidden" role="status"></div>
 <div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
 </aside>
 <article id="record" class="record" tabindex="-1">

@@ -100,7 +100,7 @@ func (s *Server) recoveryHandler(rec Recovery) http.Handler {
 	tpl := template.Must(template.New(recoveryPageTpl).Funcs(template.FuncMap{
 		"path":    helper.path,
 		"hasHost": helper.hasHost,
-	}).ParseFS(templateFiles, "templates/recovery.html", "templates/parts.html"))
+	}).ParseFS(templateFiles, "templates/recovery.html", "templates/shared/icons.html", "templates/shared/feedback.html"))
 
 	rc := &recoveryController{
 		server:   s,

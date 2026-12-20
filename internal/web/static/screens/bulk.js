@@ -74,6 +74,14 @@
   }
 
   document.addEventListener("change", function (event) {
+    if (event.target.id === "bulk-to") {
+      // Wait for the preview of the newly selected destination before allowing a move.
+      var commit = event.target.form.querySelector(".button-primary");
+      if (commit) {
+        commit.disabled = true;
+      }
+      return;
+    }
     var box = event.target.closest("[data-bulk-pick]");
     if (!box) {
       return;
@@ -91,12 +99,15 @@
       mode = true;
       scope = scopeOf();
       apply();
+      var first = picks().find(function (box) { return box.getClientRects().length; });
+      (first || bar().querySelector("[data-bulk-cancel]")).focus();
       return;
     }
     if (event.target.closest("[data-bulk-cancel]")) {
       mode = false;
       marks.clear();
       apply();
+      document.querySelector("[data-bulk-start]").focus();
       return;
     }
     if (event.target.closest("[data-bulk-all]")) {
@@ -109,6 +120,13 @@
         }
       });
       apply();
+    }
+  });
+
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var source = event.detail.requestConfig.elt;
+    if (source.id === "bulk-to" && !source.closest("dialog[open]")) {
+      event.detail.shouldSwap = false;
     }
   });
 

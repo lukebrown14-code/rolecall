@@ -2,7 +2,7 @@
 // fails on console errors, page errors, failed requests and HTTP errors. Screenshots go to
 // a temp folder (or ROLECALL_SHOTS), never into the repo.
 //
-//   rolecall --browser --no-open --dir <copy of fixtures/workspace>   # prints the sign-in URL
+//   rolecall --browser --no-open --dir <copy of examples/workspace>   # prints the sign-in URL
 //   ROLECALL_APP_URL='<that URL>' [ROLECALL_BROWSER=webkit] node design/app.cjs
 //
 // Use a copy of the Test Workspace: the app can write to it.
@@ -24,7 +24,7 @@ const screens = [
   ['drafts', 'drafts', 'Drafts'],
   ['pipeline', 'pipeline', 'Pipeline'],
   ['search-all', 'search', 'Search all'],
-  ['record', 'today?app=SWE%2Ffern', null],
+  ['record', 'today', null],
   ['stats', 'stats', 'Stats'],
   ['profile', 'profile', 'Profile'],
   ['settings', 'settings', 'Settings'],
@@ -34,9 +34,12 @@ const screens = [
   const browser = await engine.launch()
   const problems = []
   try {
+    // Browser sign-in links are single-use. Inspect both themes in one session.
+    const context = await browser.newContext({viewport: {width: 1280, height: 800}})
+    let base
     for (const scheme of ['light', 'dark']) {
-      const context = await browser.newContext({colorScheme: scheme, viewport: {width: 1280, height: 800}})
       const page = await context.newPage()
+      await page.emulateMedia({colorScheme: scheme})
       page.setDefaultTimeout(5000)
       let where = 'sign-in'
       const note = text => problems.push(`[${engine.name} ${scheme} ${where}] ${text}`)
@@ -51,26 +54,44 @@ const screens = [
       })
       page.on('response', r => { if (r.status() >= 400) note(`HTTP ${r.status()}: ${r.url()}`) })
 
-      leaving = true // the sign-in page redirects at once, which cancels its own icon
-      await page.goto(signIn)
-      await page.waitForURL(/\/today/)
-      const base = new URL(page.url()).pathname.replace(/today.*$/, '')
+      if (!base) {
+        leaving = true // the sign-in page redirects at once, which cancels its own icon
+        await page.goto(signIn)
+        await page.waitForURL(/\/today/)
+        base = new URL('.', page.url())
+      }
       for (const [name, route, h1] of screens) {
         leaving = true
         where = name
-        await page.goto(new URL(base + route, page.url()).href, {waitUntil: 'load'})
+        await page.goto(new URL(route, base).href, {waitUntil: 'load'})
         leaving = false
         await page.waitForLoadState('networkidle').catch(() => {})
-        const heading = await page.locator('h1').first().innerText()
-        if (h1) assert.equal(heading, h1)
-        else assert(heading.trim(), 'a record shows a heading')
+        if (h1) {
+          assert.equal(await page.locator('h1').first().innerText(), h1)
+        } else {
+          // Exercise a real row in this workspace, including the expired group on quiet days.
+          const choices = page.locator('#row-list a[id^="row-"]')
+          const row = choices.nth(await choices.count() > 1 ? 1 : 0)
+          const id = (await row.getAttribute('id')).slice('row-'.length)
+          if (!await row.isVisible()) await page.locator('#expired summary').click()
+          await row.press('Enter')
+          await page.waitForFunction(id => document.querySelector('#record-body').dataset.rolecallApp === id &&
+            document.activeElement.closest('#record'), id)
+          assert.equal(await page.locator('.queue-row[aria-current]').count(), 1)
+          assert(await page.locator('.lede h1').innerText(), 'a record shows an employer')
+          const task = await page.locator('.record-task').boundingBox()
+          const reading = await page.locator('.reading').boundingBox()
+          assert(task.y + task.height <= reading.y, 'the task precedes the reading tabs')
+        }
         assert.equal(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), scheme === 'dark')
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
         if (overflow) note('page scrolls sideways at 1280 x 800')
         await page.screenshot({path: path.join(shots, `${name}-${scheme}.png`)})
       }
-      await context.close()
+      leaving = true
+      await page.close()
     }
+    await context.close()
   } finally {
     await browser.close()
   }

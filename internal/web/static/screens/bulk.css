@@ -11,7 +11,7 @@
   width: 1.05rem;
   height: 1.05rem;
   margin: 0;
-  accent-color: var(--selection);
+  accent-color: var(--blue);
 }
 
 .queue.bulk .queue-list > li:has(.queue-pick) {
@@ -21,6 +21,12 @@
 
 .queue.bulk .queue-pick {
   display: block;
+}
+
+/* The blue gutter marks the batch independently of the current yellow row. */
+.queue.bulk :is(.queue-list > li, .pipeline th, .pipeline-card):has(.queue-pick:checked) {
+  background-color: var(--hover);
+  box-shadow: inset 3px 0 var(--blue);
 }
 
 /* The foot's two faces: what it always shows, and the selection bar. The bar replaces the
@@ -49,14 +55,6 @@
 
 .queue-foot .bulk-bar [data-bulk-move]:disabled {
   opacity: .52;
-}
-
-/* A narrow window hides the queue's foot; the batch selection needs a home, so the foot
-   stays where it holds the Select control. */
-@media (max-width: 57rem) {
-  .queue-foot:has([data-bulk-start]) {
-    display: flex;
-  }
 }
 
 /* The batch dialog's list of records. */

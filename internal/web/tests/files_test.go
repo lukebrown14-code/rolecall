@@ -284,3 +284,31 @@ func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
 		t.Errorf("written outside jobs/: %v", got)
 	}
 }
+
+func TestWorkingFilesCollapseOnlyForVerifiedMatches(t *testing.T) {
+	for _, tc := range []struct {
+		name, letter, contents string
+		match                  bool
+	}{
+		{"same", "attached/cover-letter/Letter.pdf", "sent", true},
+		{"edited", "attached/cover-letter/Letter.pdf", "new", false},
+		{"mixed", "out/Ada Cover Letter Role.pdf", "new", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				"attached/resume/Resume.pdf":      "resume",
+				"sent/attached/resume/Resume.pdf": "resume",
+				"sent/manifest.yml":               "schema: 1\nat: 2026-10-03T01:00:00Z\n",
+				"sent/" + tc.letter:               "sent",
+				tc.letter:                         tc.contents,
+			}
+			root := workspaceWith(t, record{"SWE/sample", bulkMeta("Applied", "Fictional Employer"), files})
+			s := startLists(t, root)
+			page := pane(t, s.get("/pipeline", ""))
+			says(t, page, "Working files", "Submitted files")
+			if strings.Contains(page, `id="working-files"`) != tc.match || strings.Contains(page, "Same as submitted") != tc.match {
+				t.Errorf("expected collapsed working files = %v", tc.match)
+			}
+		})
+	}
+}

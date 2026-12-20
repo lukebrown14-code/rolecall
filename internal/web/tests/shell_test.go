@@ -265,13 +265,16 @@ console.log(moved.join(" "));
 
 // Escape on a draft asks, Escape again keeps editing, and so on: it never drops it.
 const question = element({ hidden: true, querySelector: () => element({}) });
-const note = element({});
+const note = element({ matches: () => true });
+question.parentElement = { children: [note, question] };
+global.document.activeElement = note;
 const drafting = element({ querySelectorAll: (s) => s.startsWith("input") ? [text("half a note")] : [],
   querySelector: (s) => s === "[data-discard]" ? question : s.startsWith("input") ? note : null });
 const pressed = [];
 for (let i = 0; i < 4; i++) {
   let prevented = false;
   listeners.keydown({ key: "Escape", target: { closest: () => drafting }, preventDefault: () => { prevented = true; } });
+  if (note.inert === question.hidden) throw Error("Discard must isolate the decision");
   pressed.push((prevented ? "held" : "closed") + (question.hidden ? "" : "+asks"));
 }
 console.log(pressed.join(" "));
@@ -279,7 +282,7 @@ console.log(pressed.join(" "));
 // A narrow window switches panes, and takes focus with it.
 const filter = element({}), record = element({});
 ids.record = record;
-const split = element({ querySelector: () => filter });
+const split = element({ querySelector: (s) => s === "[data-pane-focus]" ? filter : null });
 split.setAttribute("data-pane", "record");
 const press = () => listeners.click({ target: { closest: (s) => s === ".split" ? split : s === "[data-pane-switch]" ? {} : null } });
 press();

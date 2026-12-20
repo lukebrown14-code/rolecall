@@ -1,0 +1,77 @@
+{{define "submitted-files"}}
+<div class="rail-block submitted">
+<h3>Submitted files</h3>
+<small>{{.Date}}</small>
+{{- range .Rows}}
+<div class="file">
+<div class="cluster cluster-between cluster-wrap"><strong>{{.Label}}</strong>
+<span class="cluster">
+{{- with .File.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.File.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.File.Name}}, submitted">Download</button>{{else}}<a class="link small" href="{{.File.Download}}" download aria-label="Download {{.File.Name}}, submitted">Download</a>{{end}}</span>
+</div>
+<div class="filename">{{.File.Name}}</div>
+</div>
+{{- else}}
+<p class="muted">No files recorded.</p>
+{{- end}}
+</div>
+{{end}}
+
+{{define "working-files"}}
+<div class="rail-block files" id="application-files" tabindex="-1">
+{{- if .Collapsed}}
+<details id="working-files">
+<summary>Working files {{template "meter" .Meter}} <small>Same as submitted</small></summary>
+{{- template "record-slots" .}}
+</details>
+{{- else}}
+<div class="cluster cluster-between"><h3>{{.Title}}</h3>{{template "meter" .Meter}}</div>
+{{- template "record-slots" .}}
+{{- end}}
+{{- with .DownloadAll}}<button type="button" class="button-outline button-wide files-download-all" id="download-all-pdfs" hx-post="{{.}}" hx-target="#dialog-body" hx-swap="innerHTML">Download all PDFs</button>{{end}}
+<details id="markdown-files">
+<summary>Markdown files</summary>
+<button type="button" class="link small" id="all-files" hx-get="{{.All}}" hx-target="#dialog-body">Files and inputs</button>
+{{- range .Pages}}
+<button type="button" class="option" hx-get="{{.Read}}" hx-target="#dialog-body"><span>{{.Name}}</span><span aria-hidden="true">→</span></button>
+{{- else}}
+<small class="muted">No Markdown files yet.</small>
+{{- end}}
+</details>
+</div>
+{{end}}
+
+{{- /* One slot for each Document: the attached file, or where to put one. */}}
+{{define "record-slots"}}
+{{- range .Slots}}
+<div class="file" data-slot="{{.Document}}">
+<div class="cluster cluster-between">
+<strong>{{.Label}}</strong>
+<form class="attach" hx-post="{{.Upload}}" hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none" data-max-bytes="{{$.MaxBytes}}">
+<label class="{{if .Attached}}link small{{else}}button button-outline attach-new{{end}}">{{if .Attached}}Replace{{else}}＋ Attach{{end}}
+<input type="file" class="visually-hidden" id="attach-{{.Document}}" name="file" accept="{{$.Accept}}" aria-label="{{if .Attached}}Replace{{else}}Attach{{end}} {{.Label}}">
+</label>
+</form>
+</div>
+{{- if .Attached}}
+<div class="filename">{{template "icon-doc"}}<span>{{.Attached.Name}}</span></div>
+<div class="cluster cluster-wrap">
+{{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Attached.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.Label}}">Download</button>{{else}}<a class="link small" href="{{.Attached.Download}}" download aria-label="Download {{.Label}}">Download</a>{{end}}
+<button type="button" class="link small" id="remove-{{.Document}}" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove {{.Label}}">Remove</button>
+{{- template "edit-file" .Attached}}
+</div>
+{{- else}}
+{{- $label := .Label}}
+{{- range .PDFs}}
+<div class="filename">{{template "icon-doc"}}<span>{{.Name}}</span></div>
+{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the built {{$label}} PDF">Download built PDF</button>{{else}}<a class="link small" href="{{.Download}}" download aria-label="Download the built {{$label}} PDF">Download built PDF</a>{{end}}
+{{- end}}
+<small class="drop-hint">Drop a file here{{if not .PDFs}} · No PDF built yet; your AI client builds it{{end}}</small>
+{{- end}}
+</div>
+{{- end}}
+{{- with .Note}}<small class="files-note">{{.}}</small>{{end}}
+{{- end}}
+
+{{- define "icon-doc"}}<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 2h10l6 6v14H4zM14 2v6h6M8 12h8M8 16h6"/></svg>{{end}}

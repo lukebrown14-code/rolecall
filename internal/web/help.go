@@ -28,6 +28,7 @@ type helpPage struct {
 	// from the tables below, never from the template.
 	Words  []helpTerm
 	Glyphs []helpGlyph
+	Meters []helpMeter
 }
 
 // wordTrack is the word Track, shared with the screens' Track selects.
@@ -39,13 +40,20 @@ type helpTerm struct{ Word, Meaning string }
 // helpGlyph is one mark the Desktop app draws and what it means.
 type helpGlyph struct{ Mark, Meaning string }
 
+type helpMeter struct {
+	Meter   meter
+	Meaning string
+}
+
 // helpWhere is the design's "Workspace help" copy: where the app's controls are. Every
 // line is one thing the Owner can do.
 var helpWhere = []string{
 	"Filter searches the current list. Search all includes people.",
 	"Use Select to move visible records together.",
 	"Open a date for the day's schedule.",
-	"Only the latest change can be undone.",
+	"In a narrow window, use the list link above a record to return to the list.",
+	"In More, use Up and Down to move between items, Home or End to jump, and Escape to close the menu.",
+	"After the confirmation fades, More still offers Undo last change.",
 }
 
 // helpWords are rolecall's own words, as GLOSSARY.md defines them and the app uses them:
@@ -70,6 +78,15 @@ var helpGlyphs = []helpGlyph{
 	{"⚠", "needs attention"},
 }
 
+// Show the same meter as the queue and record, with examples for two documents.
+const exampleFiles = 2
+
+var helpMeters = []helpMeter{
+	{meter{Done: 0, Total: exampleFiles, Label: "0 of 2 files available"}, "No files ready"},
+	{meter{Done: 1, Total: exampleFiles, Label: "1 of 2 files available"}, "Some files ready"},
+	{meter{Done: exampleFiles, Total: exampleFiles, Label: "2 of 2 files available"}, "All files ready"},
+}
+
 // helpRoutes registers the Help page. It has no writes, so it registers no POST.
 func (a *app) helpRoutes(r router, t *template.Template) {
 	r.get(helpPath, a.helpPageHandler(t))
@@ -83,6 +100,7 @@ func (a *app) helpPageHandler(t *template.Template) http.HandlerFunc {
 			Where:  helpWhere,
 			Words:  helpWords,
 			Glyphs: helpGlyphs,
+			Meters: helpMeters,
 		})
 	}
 }

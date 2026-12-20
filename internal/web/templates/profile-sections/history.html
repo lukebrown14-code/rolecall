@@ -1,0 +1,55 @@
+{{define "profile-version"}}
+<p class="version-meta">Version {{.ID}} · {{.Actor}} · <time datetime="{{.Created}}">{{.Created}}</time> · {{.Source}}{{with .Application}} · {{.}}{{end}}{{with .Reason}} · {{.}}{{end}}</p>
+{{if .Removed}}<p class="muted">Removed</p>
+{{else if .Markdown}}
+<div class="version-preview">
+{{- with .Preview}}{{.HTML}}{{if .Partial}}<p class="version-meta">Preview of the beginning.</p>{{end}}{{end}}
+</div>
+<details class="version-source"><summary>Full Markdown source</summary><pre class="version-text">{{.Text}}</pre></details>
+{{else}}<div class="version-text">{{.Text}}</div>{{end}}
+{{end}}
+
+{{define "profile-history"}}
+<section class="profile-history" hx-swap="none">
+<header class="sub"><h2>{{if eq .View "private"}}Private context{{else if eq .View "document"}}Profile history{{else if eq .View "answers"}}Reusable answers{{else}}Professional evidence{{end}}</h2></header>
+{{if eq .View "private"}}<p>Only visible here. Excluded from Documents and the AI Profile.</p>
+{{else if eq .View "answers"}}<p>Compare versions and restore an earlier set of form answers.</p>
+{{else if eq .View "evidence"}}<p>These facts are available for Documents. Keep private advice and preferences separate.</p>{{end}}
+{{if and (ne .View "document") (ne .View "answers")}}
+<details><summary>Add {{if eq .View "private"}}private context{{else}}evidence{{end}}</summary>
+<form hx-post="{{path "/profile/history"}}">
+<input type="hidden" name="kind" value="{{.View}}">
+{{template "profile-fields" ""}}
+<button class="button-outline" name="action" value="add">Save</button>
+</form></details>{{end}}
+{{range .Records}}
+{{$current := .Current}}
+<article>
+<h3>{{or .Current.Document "Current version"}}</h3>
+{{template "profile-version" .Current}}
+{{if and (ne $.View "document") (ne $.View "answers") (not .Current.Removed)}}
+<details><summary>Edit or remove</summary>
+<form hx-post="{{path "/profile/history"}}">
+<input type="hidden" name="kind" value="{{$.View}}">
+<input type="hidden" name="was" value="{{.Current.ID}}">
+{{template "profile-fields" .Current}}
+<button class="button-outline" name="action" value="edit">Save changes</button>
+<button class="button-outline" name="action" value="remove" formnovalidate>Remove</button>
+</form></details>{{end}}
+{{range .Prior}}
+<details><summary>Compare version {{.ID}} · {{.Created}}</summary>
+<div class="version-pair">
+<div><h4>Earlier version</h4>{{template "profile-version" .}}</div>
+<div><h4>Current version</h4>{{template "profile-version" $current}}</div>
+</div>
+{{if or (not .Removed) (eq $.View "answers")}}
+<form hx-post="{{path "/profile/history"}}">
+<input type="hidden" name="kind" value="{{$.View}}">
+<input type="hidden" name="was" value="{{$current.ID}}">
+<input type="hidden" name="restore" value="{{.ID}}">
+<button class="button-outline" name="action" value="restore">Restore version {{.ID}} as new</button>
+</form>{{end}}</details>
+{{end}}</article>
+{{else}}<p class="muted">No records yet.</p>{{end}}
+</section>
+{{end}}

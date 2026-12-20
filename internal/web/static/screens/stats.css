@@ -246,7 +246,10 @@
   }
 
   .week-date {
+    max-width: 100%;
     font-size: .7rem;
+    text-align: center;
+    white-space: normal;
   }
 }
 

@@ -1,0 +1,25 @@
+{{define "pipeline-board"}}
+<div class="pipeline-board" role="region" aria-label="Pipeline board">
+{{- range .}}
+<section class="pipeline-column">
+<h2>{{.Stage}}</h2>
+<ul>
+{{- range .Rows}}
+{{template "pipeline-card" .}}
+{{- end}}
+</ul>
+</section>
+{{- end}}
+</div>
+{{end}}
+
+{{define "pipeline-card"}}
+<li class="pipeline-card">
+{{template "queue-pick" .}}
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}><strong>{{.Company}}</strong><span>{{.Title}}</span></a>
+<small>{{.Track}}{{with .Detail}}{{if ne . "–"}} · {{.}}{{end}}{{end}}{{with .Note}} · {{.}}{{end}}</small>
+{{- if .Move}}
+<button type="button" class="link" id="board-move-{{.App}}" hx-get="{{.Move}}" hx-target="#dialog-body" hx-select="unset" hx-select-oob="unset" hx-swap="innerHTML" aria-haspopup="dialog" aria-label="Move {{.Company}}">Move</button>
+{{- end}}
+</li>
+{{end}}

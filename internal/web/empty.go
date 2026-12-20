@@ -33,8 +33,10 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 			Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
 			Setup:   a.firstRunSummary(),
 		}
-	case spec == todayList && !filtered && v.kind == 0 && len(found.expired) > 0:
+	case spec == todayList && !filtered && v.value == "" && len(found.expired) > 0:
 		return &emptyState{Heading: "No upcoming tasks", Text: "Open Expired deadlines to review past closing dates."}
+	case spec == todayList && !filtered && v.view == core.ViewReady:
+		return &emptyState{Heading: "No ready packets", Text: "Packets appear here when their required PDFs are up to date.", Clear: a.address(spec.screen, state.cleared())}
 	case spec == todayList && !filtered:
 		return &emptyState{
 			Heading: "You’re up to date",
@@ -47,13 +49,16 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 	switch {
 	case filtered:
 		// The design's no-match state, with Clear filters.
-		cleared := state
-		cleared.fields = core.PipelineFields{}
-		if spec == pipelineList {
-			cleared.view = ""
+		if spec == todayList && len(found.expired) > 0 {
+			return &emptyState{Heading: "No upcoming tasks", Text: "Open Expired deadlines to review past closing dates."}
 		}
-		cleared.track, cleared.text, cleared.app, cleared.auto = "", "", "", false
-		e.Actions = append(e.Actions, link{Label: "Clear filters", Href: a.address(spec.screen, cleared)})
+		if spec == todayList {
+			e.Text = "No results in Today. Try another company, title or Track."
+		}
+		e.Clear = a.address(spec.screen, state.cleared())
+		if state.text != "" {
+			e.Heading = "No matching applications for “" + state.text + "”"
+		}
 	case spec == todayList:
 		e = &emptyState{Heading: "Nothing in " + v.label, Text: "Choose another view."}
 	default:

@@ -312,7 +312,7 @@ func editFieldOf(f core.Field) editField {
 	out := editField{ID: editFieldPrefix + string(f.Key), Name: string(f.Key), Label: f.Label, Value: f.Value, Was: f.Value,
 		Placeholder: f.Placeholder, Hint: f.Note}
 	if f.Kind == core.KindDate || f.Kind == core.KindDateTime {
-		out.Hint = core.DateHint
+		out.Placeholder, out.Hint = "e.g. tomorrow", core.DateHint
 	}
 	for _, c := range f.Choices {
 		out.Options = append(out.Options, choice{Value: c.Value, Label: c.Label})

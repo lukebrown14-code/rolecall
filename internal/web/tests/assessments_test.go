@@ -109,7 +109,10 @@ func TestFitAndInterestStayIndependentAcrossDesktopAndMCP(t *testing.T) {
 	const fitTab = "/drafts?app=SWE%2Ffern&tab=fit"
 	page := desktop.get(fitTab, "")
 	expectAssessmentText(t, page, "Fit · High", "Operated a production platform", "Linux operations",
-		"No Rust yet", "Team size unknown", "Owner prefers application development", "Original reasoning")
+		"No Rust yet", "Team size unknown", "Owner prefers application development")
+	legacy := between(t, page, `<details class="legacy-fit" id="legacy-fit">`, `</details>`)
+	says(t, legacy, "Earlier assessment", "Earlier verdict · Strong", "Original reasoning")
+	silent(t, strings.Replace(page, legacy, "", 1), "Earlier verdict · Strong", "Original reasoning")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", id),
 		`"fit":"Strong"`, `"fit_level":"High"`, `"fit_evidence":"Operated a production platform"`,
 		`"predicted_interest":"Low"`, `"effective_interest":"Low"`)
@@ -148,7 +151,7 @@ func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Shortlisted"})
 	page := desktop.get("/pipeline?view=shortlisted&fit=High", "")
 	expectAssessmentText(t, page, `id="row-SWE/fern"`, ">Shortlisted</td>")
-	expectAssessmentText(t, desktop.get("/move?app=SWE%2Ffern", ""), ">Preparing</span>", ">Interview</span>")
+	expectAssessmentText(t, desktop.get("/move?app=SWE%2Ffern", ""), ">Draft</span>", ">Interview</span>")
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Accepted"})
 	expectAssessmentText(t, desktop.get("/pipeline?view=accepted", ""), `id="row-SWE/fern"`, ">Accepted</td>")
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"}), `"status":"Draft"`, `"status":"Shortlisted"`, `"status":"Accepted"`)
