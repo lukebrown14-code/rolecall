@@ -12,9 +12,7 @@ import (
 )
 
 // Settings uses the desk frame (DESIGN.md, "Secondary workspaces"): a directory of the
-// groups, the current group's rows, and the file they are kept in. Search, Rules and
-// Sources are built here; Appearance, Documents, Tracking and This machine in
-// settings_rest.go.
+// groups, the current group's rows, and the file they are kept in. Each group builds its own rows.
 
 // settingsGroups are the directory, in the design's order.
 var settingsGroups = []string{groupAppearance, groupSearch, groupRules, groupSources,
@@ -163,7 +161,8 @@ func (a *app) settingsPageHandler(t *template.Template) http.HandlerFunc {
 // buildSettings reads workspace.json and builds the page for one group. A group the
 // directory does not name falls back to the first.
 func (a *app) buildSettings(group string) (*settingsPage, error) {
-	page := &settingsPage{Group: settingsGroupNamed(group), Groups: a.directory(settingsGroupNamed(group)), Workspace: a.workspace.Root()}
+	group = settingsGroupNamed(group)
+	page := &settingsPage{Group: group, Groups: a.directory(group), Workspace: a.workspace.Root()}
 	page.Rail = settingsRailFor(page.Group)
 	if page.Group == groupExport {
 		page.ExportURL = a.path(portableExportPath)
@@ -201,9 +200,19 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 			page.Empty = "No Sources yet. A Source is a job board or careers page the Sweep reads, such as greenhouse or a company's own page."
 		}
 		page.Add = &rowAction{Label: "+ add a Source", Href: a.path("/settings/source/new")}
-	default:
-		// Appearance, Documents, Tracking and This machine (settings_rest.go).
-		a.restSettings(page, ws)
+	case groupAppearance:
+		cfg, err := a.machineConfig()
+		if err != nil {
+			page.Error = a.configProblem(err)
+		} else {
+			page.Rows = a.appearanceRows(cfg)
+		}
+	case groupDocuments:
+		page.Rows = a.gateRows(ws)
+	case groupTracking:
+		a.trackingSettings(page, ws)
+	case groupMachine:
+		a.machineSettings(page)
 	}
 	return page, nil
 }
@@ -250,12 +259,17 @@ func settingsRailFor(group string) settingsRail {
 	}
 }
 
-// originOf is where a value comes from: the file that holds it, or its default.
-func originOf(set bool) string {
+// settingOrigin is where a value comes from: the file that holds it, else "default".
+func settingOrigin(file string, set bool) string {
 	if set {
-		return settingsFileName
+		return file
 	}
 	return "default"
+}
+
+// originOf is where a value comes from: the file that holds it, or its default.
+func originOf(set bool) string {
+	return settingOrigin(settingsFileName, set)
 }
 
 // editAction opens a row's dialog form.
@@ -265,6 +279,9 @@ func (a *app) editAction(href string) rowAction {
 
 // The Settings screen's shared words and field names.
 const (
+	fieldKey         = "key"
+	fieldOld         = "old"
+	unitDays         = "days"
 	settingsFileName = "workspace.json"
 	notSet           = "not set"
 	hiddenRevision   = "rev"

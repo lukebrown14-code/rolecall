@@ -3,7 +3,7 @@
 {{define "settings-form"}}
 <form hx-post="{{.Action}}" hx-target="#dialog-body">
 {{template "dialog-head" .Title}}
-{{template "settings-rest-note" .}}
+{{with .Note}}<p class="note">{{.}}</p>{{end}}
 {{with .Conflict}}<p class="warning" role="alert">{{.}}</p>{{end}}
 <div class="field-grid">
 {{- range .Fields}}{{template "field" .}}{{end}}
