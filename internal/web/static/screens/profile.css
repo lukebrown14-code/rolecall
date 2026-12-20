@@ -51,10 +51,25 @@
     grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
   }
 
-  .profile-directory-links .profile-entry-name {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+}
+
+.profile-directory-tools > summary {
+  padding: .42rem .62rem;
+  min-height: 2.1875rem;
+  font-size: .9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-directory-tools > summary:hover {
+  border-radius: var(--radius-control);
+  color: var(--action);
+  background: var(--hover);
+}
+
+.profile-directory-tools > div {
+  display: grid;
+  padding-inline-start: .55rem;
 }
 
 /* A directory entry: its name on the left, its count or mark on the right. */
@@ -67,9 +82,7 @@
 
 .profile-entry-name {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .profile-entry-mark {
@@ -89,12 +102,10 @@
 /* A labelled rule between the sections, the other Profile files and the CVs. */
 .directory-label {
   margin-top: .5rem;
-  padding: .5rem .74rem 0;
+  padding: .5rem .62rem .15rem;
   color: var(--gray);
   font-size: var(--small);
   font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
 }
 
 /* The chosen CV's built PDF, under its Markdown. */
@@ -102,10 +113,15 @@
   margin-top: 1rem;
 }
 
+.profile-edit svg {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: .35rem;
+}
+
 /* The general CV's attachment slot in the rail. */
 .profile-file {
-  padding: .72rem 0;
-  border-bottom: var(--rule) solid var(--line);
+  padding: .62rem 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -118,6 +134,15 @@
   display: inline-flex;
   align-items: center;
   cursor: pointer;
+}
+
+.profile-file :is(.link, .button) {
+  min-height: var(--target);
+}
+
+.profile-file a.link {
+  display: inline-flex;
+  align-items: center;
 }
 
 .profile-attach label:hover {
@@ -146,8 +171,9 @@
   align-items: center;
   gap: .4em;
   margin-top: var(--unit);
+  margin-bottom: var(--unit);
   color: var(--gray);
-  font-size: .88rem;
+  font-size: var(--small);
 }
 
 .profile-filename span {

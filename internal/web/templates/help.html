@@ -6,7 +6,11 @@
 
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/help.css"}}">{{end}}
 
+{{define "desk-title"}}Help{{end}}
+
 {{define "desk-actions"}}{{end}}
+
+{{define "desk-rail-label"}}Help topics{{end}}
 
 {{define "desk-main"}}{{template "help-main" .Data}}{{end}}
 
@@ -14,26 +18,31 @@
 
 {{- /* help-main (*helpPage): where things are, the Words block and the glyphs. */}}
 {{define "help-main"}}
-<div class="sub"><h2>Where things are</h2></div>
-{{- range .Where}}<p class="copy">{{.}}</p>{{end}}
-<div class="sub"><h2>Words</h2></div>
+<div class="sub" id="where"><h2>Where things are</h2></div>
+<dl class="help-terms help-tips">
+{{- range .Where}}<div class="help-term"><dt>{{.Word}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
+</dl>
+<div class="sub" id="words"><h2>Words</h2></div>
 <dl class="help-terms">
 {{- range .Words}}<div class="help-term"><dt>{{.Word}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
 </dl>
-<div class="sub"><h2>Glyphs</h2></div>
+<div class="sub" id="glyphs"><h2>Glyphs</h2></div>
 <dl class="help-terms">
 {{- range .Glyphs}}<div class="help-term"><dt class="help-mark">{{.Mark}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
 </dl>
-<div class="sub"><h2>Document meters</h2></div>
+<div class="sub" id="meters"><h2>Document meters</h2></div>
 <dl class="help-terms help-meters">
 {{- range .Meters}}<div class="help-term"><dt>{{template "meter" .Meter}}</dt><dd>{{.Meaning}}</dd></div>{{end}}
 </dl>
 {{end}}
 
-{{- /* help-rail (*helpPage): what this page is. */}}
+{{- /* Jump links keep topics reachable as the Help page grows. */}}
 {{define "help-rail"}}
-<div class="rail-block">
-<h3>Help</h3>
-<p class="muted">rolecall's own words and marks, as the app uses them.</p>
-</div>
+<nav class="rail-block help-topics" aria-labelledby="help-topics">
+<h2 id="help-topics">On this page</h2>
+<a href="#where">Where things are</a>
+<a href="#words">Words</a>
+<a href="#glyphs">Glyphs</a>
+<a href="#meters">Document meters</a>
+</nav>
 {{end}}

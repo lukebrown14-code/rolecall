@@ -2,10 +2,25 @@
    Insights (DESIGN.md "Secondary workspaces" and "Reports"). Colours come from the tokens
    in app.css and nowhere else. Layout only: every figure is the page's. */
 
+.stats-track select {
+  min-height: var(--control);
+  padding-inline: .6rem;
+  border: var(--rule) solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.stats-sheet {
+  padding: clamp(1rem, 3vw, 2.45rem);
+  border-radius: var(--radius-sheet);
+  background: var(--paper);
+  box-shadow: var(--sheet-shadow);
+}
+
 .stats-grid {
   display: grid;
-  grid-template-columns: 1fr 1.1fr;
-  gap: var(--pad);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 2.5rem);
   align-items: start;
 }
 
@@ -24,18 +39,19 @@
   min-width: 0;
 }
 
-/* A section: its heading over a 2px rule, with an action or a figure at the far end. */
+/* Keep figures and actions aligned with their section headings. */
 .stats-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 1rem;
-  padding-top: .7rem;
-  border-top: var(--divider) solid;
+  padding-bottom: .5rem;
+  border-bottom: var(--rule) solid var(--line);
 }
 
 .stats-head h2 {
-  font-style: italic;
+  font: 700 1.1875rem/1.2 var(--sans);
+  letter-spacing: -.015em;
 }
 
 .stats-block > p,
@@ -60,36 +76,86 @@
   font-weight: 600;
 }
 
-/* The funnel: every rung shares one denominator, so the strips compare. */
+/* The progress bars share one denominator. The two counts have their own columns. */
 .funnel {
-  display: grid;
-  gap: .55rem;
-}
-
-.rung {
-  display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr) 2rem 4.2rem;
-  gap: .65rem;
-  align-items: center;
-}
-
-.rung-count {
-  text-align: right;
+  width: 100%;
+  border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
 
+.funnel :is(th, td) {
+  padding: .42rem .35rem;
+  border-bottom: var(--rule) solid var(--line);
+  vertical-align: top;
+}
+
+.funnel > thead th {
+  color: var(--gray);
+  font-size: var(--small);
+  text-align: left;
+}
+
+.funnel :is(th, td):first-child {
+  padding-inline-start: 0;
+  text-align: left;
+}
+
+.funnel :is(th, td):last-child {
+  padding-inline-end: 0;
+  text-align: right;
+}
+
+.rung-ever {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5ch;
+  gap: .55rem;
+  align-items: center;
+}
+
+.rung-ever .strip {
+  --bar: var(--neutral);
+  gap: 2px;
+  height: .65rem;
+  border-radius: var(--radius-small);
+}
+
+.rung-ever .strip[data-status="Draft"] { --bar: var(--preparing); }
+.rung-ever .strip[data-status="Applied"] { --bar: var(--sent); }
+.rung-ever .strip[data-status="Interviewing"] { --bar: var(--interview); }
+.rung-ever .strip[data-status="Offer"] { --bar: var(--offer); }
+
+.rung-ever .strip i {
+  background: var(--bar);
+  transform: none;
+}
+
+.rung-ever .strip .off {
+  border: 0;
+  background: var(--line);
+}
+
+.rung-count {
+  text-align: end;
+}
+
 .rung-now {
+  color: var(--gray);
+}
+
+.rung-note {
+  display: block;
+  margin-top: .15rem;
   color: var(--gray);
   font-size: var(--small);
 }
 
 .rate {
   color: var(--blue);
-  font: normal 1.62rem/1.16 var(--serif);
+  font: 700 1.62rem/1.16 var(--sans);
   font-variant-numeric: tabular-nums;
 }
 
-/* The weekly chart: twelve equal columns, an 80px peak and a 2px baseline under each. */
+/* The weekly chart has twelve equal columns and a shared baseline. */
 .weeks {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -98,14 +164,14 @@
 
 .week {
   display: grid;
-  grid-template-rows: auto 5rem auto;
+  grid-template-rows: max-content 5rem 1fr;
   gap: .25rem;
   justify-items: center;
   min-width: 0;
 }
 
 .week-count {
-  font: .8rem var(--mono);
+  font-size: var(--small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -114,19 +180,21 @@
   align-items: end;
   width: 100%;
   height: 5rem;
-  border-bottom: var(--divider) solid var(--blue);
+  border-bottom: var(--rule) solid var(--edge);
 }
 
 .week-bar i {
   display: block;
   width: 100%;
-  background: var(--blue);
+  border-radius: .15rem .15rem 0 0;
+  background: var(--sent);
 }
 
 .week-date {
+  max-width: 100%;
   color: var(--gray);
-  font-size: .76rem;
-  white-space: nowrap;
+  font-size: var(--small);
+  text-align: center;
 }
 
 .w0 { height: 0; }
@@ -190,7 +258,7 @@
 .now-task {
   color: var(--gray);
   font-size: var(--small);
-  white-space: nowrap;
+  text-align: end;
 }
 
 /* Closure and Insights */
@@ -216,12 +284,12 @@
 }
 
 .insight-count {
-  font: .8rem var(--mono);
+  font-size: var(--small);
   font-variant-numeric: tabular-nums;
 }
 
-/* At 74rem or less the reports stack (DESIGN.md "Secondary workspaces"). */
-@media (max-width: 74rem) {
+/* Give the figures enough width to compare and stack them in narrow windows. */
+@media (max-width: 64rem) {
   .stats-grid {
     grid-template-columns: 1fr;
   }
@@ -233,30 +301,52 @@
 
 /* Through 57rem the workspace keeps its padding and the figures shrink with it. */
 @media (max-width: 57rem) {
-  .rung {
-    grid-template-columns: 5.5rem minmax(0, 1fr) 1.6rem 3.6rem;
-  }
-
   .week {
-    grid-template-rows: auto 4rem auto;
+    grid-template-rows: max-content 4rem 1fr;
   }
 
   .week-bar {
     height: 4rem;
   }
 
-  .week-date {
-    max-width: 100%;
-    font-size: .7rem;
-    text-align: center;
-    white-space: normal;
+}
+
+@media (max-width: 34rem) {
+  .tracks :is(th, td) {
+    padding-inline: .2rem;
+  }
+
+  .rung-ever {
+    gap: .3rem;
+  }
+
+  .now-row {
+    gap: .5rem;
   }
 }
 
-/* What a rung's count owes the one above it: its own line under the strip, level with it. */
-.rung-note {
-  grid-column: 2 / -1;
-  margin-top: -.25rem;
-  color: var(--gray);
-  font-size: var(--small);
+/* Turn the date labels when twelve horizontal ones would break mid-word. */
+@media (max-width: 25rem) {
+  .weeks {
+    column-gap: .2rem;
+  }
+
+  .week-date {
+    line-height: 1.15;
+    writing-mode: vertical-rl;
+    rotate: 180deg;
+    white-space: nowrap;
+  }
+}
+
+@media (forced-colors: active) {
+  .rung-ever .strip i, .week-bar i {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .rung-ever .strip .off {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
 }

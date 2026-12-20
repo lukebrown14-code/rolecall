@@ -1,4 +1,4 @@
-{{- /* The list screens: Today, Leads, Drafts, Pipeline and Search all, in the queue and
+{{- /* The list screens: Today, Leads, Drafts, Submitted, Pipeline and Search all, in the queue and
    record frame (split.html). The data is listPageData (lists.go).
 
    The form asks for the screen's own address and takes the rows, the record, the pane
@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="{{path "/static/screens/move.css"}}">
 <link rel="stylesheet" href="{{path "/static/screens/edit.css"}}">
 <script src="{{path "/static/screens/lists.js"}}" defer></script>
+<script src="{{path "/static/screens/search-return.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/detail.css"}}">
 <script src="{{path "/static/screens/detail.js"}}" defer></script>
 <link rel="stylesheet" href="{{path "/static/screens/bulk.css"}}">
@@ -22,8 +23,17 @@
 {{- with .Data}}
 {{- if .Board}}
 {{template "pipeline-board" .Board}}
-{{- else if and .Rows .Head.Filters}}
-{{template "pipeline-table" .Rows}}
+{{- else if and .Rows .Table}}
+{{template "pipeline-table" .Table}}
+{{- else if .TodayGroups}}
+{{- range .TodayGroups}}
+<section class="today-queue-group">
+<h2>{{.Heading}} · {{len .Rows}}</h2>
+<ul class="queue-list">
+{{- range .Rows}}{{template "queue-row" .}}{{end}}
+</ul>
+</section>
+{{- end}}
 {{- else if .Rows}}
 <ul class="queue-list">
 {{- range .Rows}}{{template "queue-row" .}}{{end}}
@@ -34,6 +44,14 @@
 <summary>Expired deadlines · {{len .Expired}}</summary>
 <ul class="queue-list">
 {{- range .Expired}}{{template "queue-row" .}}{{end}}
+</ul>
+</details>
+{{- end}}
+{{- if .Closed}}
+<details id="closed" class="queue-closed"{{if .ClosedOpen}} open{{end}}>
+<summary>Closed · {{len .Closed}}</summary>
+<ul class="queue-list">
+{{- range .Closed}}{{template "queue-row" .}}{{end}}
 </ul>
 </details>
 {{- end}}

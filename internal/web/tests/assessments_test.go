@@ -154,10 +154,10 @@ func TestPipelineAcrossDesktopAndMCP(t *testing.T) {
 	desktop, client := assessmentWorkspace(t)
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Shortlisted"})
 	page := desktop.get("/pipeline?view=shortlisted&fit=High", "")
-	expectAssessmentText(t, page, `id="row-SWE/fern"`, ">Shortlisted</td>")
+	expectAssessmentText(t, page, `id="row-SWE/fern"`, `data-status="Shortlisted">Shortlisted</span>`)
 	expectAssessmentText(t, desktop.get("/move?app=SWE%2Ffern", ""), ">Draft</span>", ">Interview</span>")
 	assessmentCall(t, client, "move_application", map[string]any{"id": "SWE/fern", "status": "Accepted"})
-	expectAssessmentText(t, desktop.get("/pipeline?view=accepted", ""), `id="row-SWE/fern"`, ">Accepted</td>")
+	expectAssessmentText(t, desktop.get("/pipeline?view=accepted", ""), `id="row-SWE/fern"`, `data-status="Accepted">Accepted</span>`)
 	expectAssessmentText(t, assessmentCall(t, client, "get_application", map[string]any{"id": "SWE/fern"}), `"status":"Draft"`, `"status":"Shortlisted"`, `"status":"Accepted"`)
 }
 

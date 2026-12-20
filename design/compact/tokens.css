@@ -1,0 +1,75 @@
+/* Compact desktop reference. Keep this file separate from the shipped desktop CSS. */
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('../../plugin/templates/fonts/HankenGrotesk-400-normal.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('../../plugin/templates/fonts/HankenGrotesk-600-normal.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('../../plugin/templates/fonts/HankenGrotesk-700-normal.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  --canvas: #f5f5ee;
+  --paper: #fffefa;
+  --ink: #252824;
+  --quiet: #646962;
+  --line: #e4e5df;
+  --edge: #dbddd5;
+  --action: #284acb;
+  --action-edge: #c7d2ec;
+  --hover: #e8ecfb;
+  --error: #aa2911;
+  --selection: #ffed9f;
+  --selection-ink: #484329;
+  --selection-edge: #eed474;
+  --focus: var(--action);
+
+  --sent: #2946ab;
+  --sent-wash: #eef2fe;
+  --interview: #285b4a;
+  --interview-wash: #eaf3ee;
+  --offer: #805718;
+  --offer-wash: #faf0dd;
+  --neutral: #535850;
+  --neutral-wash: #eeefe9;
+  --preparing: #685694;
+  --preparing-wash: #eeebf7;
+
+  --sans: 'Hanken Grotesk', Arial, sans-serif;
+  --serif: Georgia, 'Liberation Serif', 'Times New Roman', serif;
+  --display: 3.5rem;
+  --page: 2.125rem;
+  --role: 1.25rem;
+  --heading: 1.1875rem;
+  --company: 1.125rem;
+  --body: 1rem;
+  --control: 0.9375rem;
+  --caption: 0.875rem;
+
+  --gap-small: 8px;
+  --gap: 18px;
+  --gap-large: 28px;
+  --masthead: 76px;
+  --queue: 395px;
+  --inset: 39px;
+  --rail: 326px;
+  --target: 35px;
+  --label-radius: 7px;
+  --control-radius: 9px;
+  --row-radius: 11px;
+  --sheet-radius: 17px;
+  --sheet-shadow: 0 2px 4px #393a2211, 0 8px 22px #393a2204, inset 0 0 0 1px #3a361719;
+  --control-shadow: 0 1px 3px #30290912, 0 0 0 1px #3e361210;
+}

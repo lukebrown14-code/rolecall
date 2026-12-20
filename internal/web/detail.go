@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	core "github.com/lukebrown14-code/rolecall/internal/app"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
@@ -35,7 +36,7 @@ const (
 )
 
 var readingTabs = []struct{ id, label string }{
-	{tabOverview, "Overview"}, {tabJD, "JD"}, {tabFit, "Fit"},
+	{tabOverview, "Overview"}, {tabJD, "Description"}, {tabFit, "Fit"},
 	{tabGaps, "Gaps"}, {tabNotes, "Notes"}, {tabActivity, "Activity"}, {tabInterviews, "Interviews"},
 }
 
@@ -95,20 +96,19 @@ type detailView struct {
 	FitHead    string
 	Fit        document
 	Gap        document
-	Recent     []string
+	Recent     []timelineEvent
 	Latest     *noteView
 
 	// The other tabs: Doc is the tab's file, History the Activity tab's lines.
 	Doc     document
-	History []string
+	History []timelineEvent
 	Events  applicationEventsView
 	AddNote string // opens the Add note dialog
 	// Open is the "Open in editor" button for the open tab's file, nil for a tab that
 	// shows no Markdown file (Overview, Activity).
 	Open *editorButton
 
-	// Primary is the one filled button the design puts under the record's main date, for the
-	// Status it is in; nil where the Status has none that needs no AI client.
+	// Primary is the action for the current Status, beside the record's main date.
 	Primary *railPrimary
 
 	Handoff   string
@@ -117,16 +117,14 @@ type detailView struct {
 	People    []personView
 }
 
-// railPrimary is the rail's primary action. It goes to a reading tab (Tab) or opens a dialog
+// railPrimary is the action beside the facts. It goes to a reading tab (Tab) or opens a dialog
 // (Dialog); the template draws whichever is set.
 type railPrimary struct {
 	ID, Label   string
 	Tab, Dialog string
 }
 
-// primaryOf is the design's primary action for r (design/approved: primaryAction), as far as
-// the Desktop app can take it. Files and follow-ups supply their own actions. "Prepare for
-// interview" is left out: what it shows is written by the AI client, not by Rolecall.
+// primaryOf is the action for r's Status. Files and follow-ups supply their own actions.
 func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpDue bool) *railPrimary {
 	switch r.Status {
 	case store.StatusLead:
@@ -143,6 +141,20 @@ func (a *app) primaryOf(r store.Application, d *detailView, id string, followUpD
 			label = "Edit next step"
 		}
 		return &railPrimary{ID: "record-next-step", Label: label, Dialog: a.dialogHref(editPath, id, paramFocus, string(core.KeyNextAt))}
+	case store.StatusInterviewing:
+		if tab := d.To[tabInterviews]; tab != "" && d.Tabs.Current != tabInterviews {
+			events, err := a.workspace.ApplicationEvents(id)
+			if err != nil {
+				return nil
+			}
+			now := time.Now()
+			if i := slices.IndexFunc(events, func(e store.ApplicationEvent) bool {
+				return strings.TrimSpace(e.Outcome) == "" && e.CanPrepare(now)
+			}); i >= 0 {
+				return &railPrimary{ID: "record-prepare", Label: "Prepare for interview →",
+					Tab: tab + "#application-event-" + strconv.FormatInt(events[i].ID, 10)}
+			}
+		}
 	case store.StatusRejected, store.StatusWithdrawn:
 		return &railPrimary{ID: "record-change-status", Label: "Change status", Dialog: a.dialogHref("/move", id)}
 	case store.StatusDismissed:
@@ -165,7 +177,14 @@ type noteView struct {
 
 // personView is one Person of the Application. Href is how to reach them, when that is a
 // link.
-type personView struct{ Name, Detail, Reach, Href string }
+type personView struct{ Name, Detail, Reach, Href, Initials string }
+
+type timelineEvent struct {
+	At, Date, Label, Detail string
+	Files                   []submittedRow
+}
+
+func (e timelineEvent) Text() string { return join([]string{e.Date, e.Label, e.Detail}) }
 
 // dialogHref is the address of a dialog or an action about one Application.
 func (a *app) dialogHref(path, id string, more ...string) string {
@@ -239,10 +258,13 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 	}
 
 	d.Sent = !r.Unsent() && r.Status != store.StatusDismissed
+	sent := a.sentCopy(r)
+	d.Submitted = a.submitted(r, id, sent, env)
+	d.Files = a.files(r, id, sent)
 	history := historyOf(r, env)
 	switch shown {
 	case tabOverview:
-		a.overview(d, r, history)
+		a.overview(d, r, history, env)
 		if len(written) > 0 {
 			last := written[len(written)-1] // a note is added at the end
 			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
@@ -283,15 +305,28 @@ func (a *app) detail(r store.Application, env core.Env, ws workspaceFacts, spec 
 
 	d.Primary = a.primaryOf(r, d, id, when.Heading == followUpDue)
 
-	sent := a.sentCopy(r)
-	d.Submitted = a.submitted(r, id, sent, env)
-	d.Files = a.files(r, id, sent)
 	return d
 }
 
 // overview fills the first tab.
-func (a *app) overview(d *detailView, r store.Application, history []string) {
+func (a *app) overview(d *detailView, r store.Application, history []timelineEvent, env core.Env) {
 	if d.Sent {
+		if sent := d.Submitted; sent != nil && sent.At != "" && len(sent.Rows) > 0 {
+			i := slices.IndexFunc(history, func(e timelineEvent) bool {
+				d, ok := store.LocalDay(e.At, env.Now.Location())
+				return ok && d.Format(time.DateOnly) <= sent.At
+			})
+			if i < 0 {
+				i = len(history)
+			}
+			date := sent.Date
+			if spansYears(schedule.EffectiveLog(r), env.Now) {
+				if t, ok := store.LocalDay(sent.At, env.Now.Location()); ok {
+					date = t.Format(fullDate)
+				}
+			}
+			history = slices.Insert(history, i, timelineEvent{At: sent.At, Date: date, Label: "Submitted files", Files: sent.Rows})
+		}
 		d.Recent = history[:min(len(history), recentEvents)]
 		return
 	}
@@ -384,9 +419,9 @@ func excerpt(text []byte, problem string) document {
 
 // adLine is what the header says of the ad beside its link.
 func adLine(r store.Application, ws workspaceFacts) string {
-	pay, _ := core.PayText(r.AdFacts, ws.payFX)
+	pay := queuePay(r.AdFacts, ws)
 	recruiter := ""
-	if r.Recruiter != "" {
+	if r.Recruiter != "" && !strings.EqualFold(r.Recruiter, r.Company) {
 		recruiter = "via " + r.Recruiter
 	}
 	return join([]string{core.TermText(r.AdFacts), pay, recruiter})
@@ -412,8 +447,7 @@ func closeReason(r store.Application) string {
 // historyOf is the timeline, newest first: each Status of status_log, undone moves taken
 // out, and the last follow-up the Owner recorded. When the stops span years every one
 // carries its year, so two stops on the same day of different years never read alike (D3).
-func historyOf(r store.Application, env core.Env) []string {
-	type event struct{ on, line string }
+func historyOf(r store.Application, env core.Env) []timelineEvent {
 	log := schedule.EffectiveLog(r)
 	years := spansYears(log, env.Now)
 	date := func(at string) string {
@@ -424,7 +458,7 @@ func historyOf(r store.Application, env core.Env) []string {
 		}
 		return day(at, env.Now)
 	}
-	events := make([]event, 0, len(log)+1)
+	events := make([]timelineEvent, 0, len(log)+1)
 	for i, e := range log {
 		at := date(e.At)
 		if e.Approx {
@@ -434,19 +468,16 @@ func historyOf(r store.Application, env core.Env) []string {
 		if i == len(log)-1 && core.CarriesCloseReason(e.Status) && r.CloseReason != "" {
 			reason = closeReason(r)
 		}
-		events = append(events, event{e.At, join([]string{at, e.Status, reason})})
+		events = append(events, timelineEvent{At: e.At, Date: at, Label: e.Status, Detail: reason})
 	}
 	if r.FollowedUp != "" {
-		events = append(events, event{r.FollowedUp, join([]string{date(r.FollowedUp), "Followed up"})})
+		events = append(events, timelineEvent{At: r.FollowedUp, Date: date(r.FollowedUp), Label: "Followed up"})
 	}
 	// By day, so a follow-up sits among the moves; on one day the log's order stands.
 	dayOf := func(at string) string { return at[:min(len(at), len(time.DateOnly))] }
-	slices.SortStableFunc(events, func(a, b event) int { return strings.Compare(dayOf(a.on), dayOf(b.on)) })
-	lines := make([]string, 0, len(events))
-	for _, e := range slices.Backward(events) {
-		lines = append(lines, e.line)
-	}
-	return lines
+	slices.SortStableFunc(events, func(a, b timelineEvent) int { return strings.Compare(dayOf(a.At), dayOf(b.At)) })
+	slices.Reverse(events)
+	return events
 }
 
 // fullDate is a date in full as the timeline words it: "25 Sep 2026".
@@ -468,6 +499,11 @@ func peopleOf(r store.Application) []personView {
 		if p.Name == "" {
 			p.Name = c.Role
 			p.Detail = ""
+		}
+		parts := strings.Fields(p.Name)
+		for _, part := range parts[:min(2, len(parts))] {
+			initial, _ := utf8.DecodeRuneInString(part)
+			p.Initials += string(initial)
 		}
 		switch {
 		case c.Email != "" && !strings.ContainsAny(c.Email, "?&# "):

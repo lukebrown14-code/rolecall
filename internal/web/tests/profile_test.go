@@ -91,6 +91,8 @@ func TestProfileDirectoryListsSectionsCountsAndFiles(t *testing.T) {
 	})
 	s := startLists(t, root)
 	page := s.get("/profile", "")
+	sheet := between(t, page, `<div class="desk-sheet">`, "</aside>")
+	says(t, sheet, `id="profile-main"`, `aria-label="Profile files"`, `id="profile-rail"`, "<h2>Attachments</h2>")
 	entries := profileEntries(t, page)
 	for name, want := range map[string]string{
 		"Contact": "✓", "Experience": "2", "Key Skills": "3", "Never claim": "1", "projects.md": "",
@@ -140,6 +142,10 @@ func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
 			nav := between(t, page, `<nav class="directory"`, `</nav>`)
 			want := s.base + "/profile" + tc.current
 			wide, narrow, _ := strings.Cut(nav, `<details id="profile-directory"`)
+			wantToolsOpen := strings.HasPrefix(tc.current, "?view=")
+			if toolsOpen := strings.Contains(wide, `<details class="profile-directory-tools" open>`); toolsOpen != wantToolsOpen {
+				t.Errorf("setup and evidence is open = %v, want %v", toolsOpen, wantToolsOpen)
+			}
 			for _, version := range []string{wide, narrow} {
 				matches := currentLink.FindAllStringSubmatch(version, -1)
 				if len(matches) != 1 || html.UnescapeString(matches[0][1]) != want {

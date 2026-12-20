@@ -17,6 +17,38 @@ func pipelineIDs(page string) (ids []string) {
 	return ids
 }
 
+func TestPipelineStartsInComparisonAndRestoresTheSelectedRecord(t *testing.T) {
+	t.Parallel()
+	m := moveStart(t,
+		moveRecord{slug: "acme", company: "Acme", status: "Lead", lines: []string{"closes: 2026-12-25"}},
+		moveRecord{slug: "draft", company: "Dove", status: "Draft"},
+	)
+	queue := func(page string) string {
+		return between(t, page, `id="row-list"`, `id="queue-foot"`)
+	}
+	comparison := m.get("/pipeline")
+	says(t, comparison, `data-screen="pipeline" data-pane="list"`, `id="layout-table" value="table" checked`)
+	defaultTable := queue(comparison)
+	says(t, defaultTable, `<th scope="col">Application</th>`, `<th scope="col">Stage</th>`,
+		`<th scope="col">Fit</th>`, `<th scope="col">Next step</th>`, `<th scope="col">When</th>`,
+		"Review opportunity", "Unrated", "Closes 25 Dec", "No deadline")
+	silent(t, defaultTable, `<th scope="col">Track</th>`, `aria-current="true"`)
+
+	const filters = "app=SWE%2Facme&column=track&column=track&column=unknown&sort=company"
+	record := m.get("/pipeline?" + filters)
+	says(t, record, `data-screen="pipeline" data-pane="record"`, "Back to Pipeline")
+	returned := m.get("/pipeline?compare=1&" + filters)
+	says(t, returned, `data-screen="pipeline" data-pane="list"`, `id="pipeline-column-track" value="track" checked`)
+	rows := queue(returned)
+	says(t, rows, `<th scope="col">Track</th>`, `app=SWE%2Facme&amp;column=track&amp;sort=company" aria-current="true"`)
+	if strings.Count(rows, `<th scope="col">Track</th>`) != 1 {
+		t.Error("the Track column appears more than once")
+	}
+	silent(t, rows, "column=unknown")
+	board := queue(m.get("/pipeline?layout=board&compare=1&" + filters))
+	says(t, board, `data-status="Lead">Lead</h2>`, `aria-label="Actions for Acme"`, "Review opportunity", "Closes 25 Dec", "No deadline")
+}
+
 func TestPipelineBoardSharesFiltersOrderAndRemembersLayout(t *testing.T) {
 	t.Parallel()
 	m := moveStart(t,
@@ -155,7 +187,7 @@ func TestQueueOmitsOnlyRedundantAnnualPay(t *testing.T) {
 		moveRecord{slug: "contract", company: "Azalea", status: "Lead", lines: []string{"pay_min: 900", "pay_unit: day", "currency: AUD"}},
 		moveRecord{slug: "overseas", company: "Fern", status: "Lead", lines: []string{"pay_min: 100000", "pay_unit: year", "currency: USD"}},
 	)
-	for _, path := range []string{"/leads", "/pipeline"} {
+	for _, path := range []string{"/leads", "/pipeline?column=salary"} {
 		rows := between(t, m.get(path), `id="row-list"`, `id="queue-foot"`)
 		says(t, rows, "$110,000/year AUD", "$900/day AUD · ~A$207k/yr", "$100,000/year USD · ~A$155k/yr")
 		silent(t, rows, "~A$110k/yr")

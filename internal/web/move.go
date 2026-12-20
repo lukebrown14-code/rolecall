@@ -684,7 +684,7 @@ func (a *app) viewing(r *http.Request) *viewed {
 		return nil
 	}
 	v.rows = rowIDs(data)
-	v.state.app, v.state.auto = data.Record, data.Record != "" && data.ListFirst
+	v.state.app, v.state.auto = data.Record, data.Head.Auto
 	return v
 }
 
@@ -701,6 +701,11 @@ func (a *app) listed(spec *listSpec, state listState) (listPageData, error) {
 func rowIDs(data listPageData) (ids []string) {
 	for _, row := range slices.Concat(data.Rows, data.Expired) {
 		ids = append(ids, row.App)
+	}
+	if data.ClosedOpen {
+		for _, row := range data.Closed {
+			ids = append(ids, row.App)
+		}
 	}
 	return ids
 }

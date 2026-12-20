@@ -73,6 +73,7 @@ type queueRow struct {
 	Tag                                                         string // the Status, or the Fit
 	Meter                                                       *meter
 	Task                                                        string // what to do, in the action colour
+	When                                                        string // Pipeline's action date or urgency
 	Note                                                        string // quiet metadata
 	Detail                                                      string // a date, at the row's end
 	Current                                                     bool

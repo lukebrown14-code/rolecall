@@ -1,18 +1,38 @@
 {{define "pipeline-table"}}
-<table class="pipeline" aria-label="Applications">
-<thead><tr><th>Application</th><th>Stage</th><th>Track</th><th>Fit</th><th>Interest</th><th>Salary</th><th>Arrangement</th><th>Deadline</th><th>Source</th></tr></thead>
+<table class="pipeline" aria-label="Applications"{{if .Fields}} data-optional{{end}}>
+<thead><tr>
+<th scope="col">Application</th>
+<th scope="col">Stage</th>
+<th scope="col">Fit</th>
+<th scope="col">Next step</th>
+<th scope="col">When</th>
+{{- range .Fields}}<th scope="col">{{.Label}}</th>{{end}}
+</tr></thead>
 <tbody>
-{{range .}}
-{{template "pipeline-row" .}}
-{{end}}
+{{- range .Rows}}
+<tr>
+<th scope="row">{{template "queue-pick" .}}{{template "pipeline-application" .}}</th>
+<td>{{template "pipeline-stage" .Tag}}</td>
+<td>{{or .Fit "Unrated"}}</td>
+<td>{{.Task}}</td>
+<td>{{template "pipeline-when" .When}}</td>
+{{- $row := .}}
+{{- range $.Fields}}<td>{{$row.Column .Key}}</td>{{end}}
+</tr>
+{{- end}}
 </tbody></table>
 {{end}}
 
-{{define "pipeline-row"}}
-<tr>
-<th scope="row">{{template "queue-pick" .}}
-<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}} title="{{.Title}}"><strong>{{.Company}}</strong><span>{{.Title}}</span></a></th>
-<td>{{.Tag}}{{if and .Detail (ne .Detail "–")}}<small>{{.Detail}}</small>{{end}}{{with .Note}}<small>{{.}}</small>{{end}}</td>
-<td>{{.Track}}</td><td>{{.Fit}}</td><td>{{.Interest}}</td><td>{{or .Salary "–"}}</td><td>{{or .Arrangement "–"}}</td><td>{{or .Deadline "–"}}</td><td>{{or .Source "–"}}</td>
-</tr>
+{{define "pipeline-application"}}
+<a class="queue-row" id="row-{{.App}}" href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>
+{{template "company-symbol" .Company}}
+<strong>{{.Company}}</strong><span class="pipeline-role">{{.Title}}</span></a>
+{{end}}
+
+{{define "pipeline-stage"}}
+<span class="pipeline-stage" data-status="{{.}}">{{.}}</span>
+{{end}}
+
+{{define "pipeline-when"}}
+{{- with .}}<span class="pipeline-when"{{if eq . "Due now"}} data-due{{end}}>{{.}}</span>{{end -}}
 {{end}}

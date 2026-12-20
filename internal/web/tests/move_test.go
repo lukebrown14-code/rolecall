@@ -233,7 +233,7 @@ func TestRecordOffersItsActions(t *testing.T) {
 		{"/pipeline?app=SWE%2Foffer", false, false, true},
 	} {
 		page := m.get(c.page)
-		actions := between(t, page, `<div class="lede-actions">`, `data-focus-record`)
+		actions := between(t, page, `<div class="lede-actions">`, `</div>`)
 		timing := between(t, page, `<section class="record-task" aria-label="Application task">`, `</section>`)
 		for _, b := range []struct {
 			part, want string

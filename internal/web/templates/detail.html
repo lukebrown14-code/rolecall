@@ -3,13 +3,31 @@
    record opens. A tab is in the address, so it swaps the record and brings the rows and
    the filter form along, which carry the tab to the next Application. */ -}}
 
+{{define "record-ad-control"}}
+{{- with .Detail}}
+<button type="button" class="link" id="ad-facts" hx-get="{{.Ad}}" hx-target="#dialog-body" aria-haspopup="dialog">Job ad {{template "icon-record-external"}}</button>
+{{- end}}
+{{- end}}
+
 {{define "record-facts"}}
 {{- with .Detail}}
-<div class="lede-facts">
-<button type="button" class="link small" id="ad-facts" hx-get="{{.Ad}}" hx-target="#dialog-body" aria-haspopup="dialog">Job ad</button>
-{{- with .Facts}} <span>{{.}}</span>{{end}}
-{{- with $.Note}} <span>{{.}}</span>{{end -}}
-</div>
+{{- if or .Facts $.Note}}
+<div class="lede-facts">{{.Facts}}{{if and .Facts $.Note}} · {{end}}{{$.Note}}</div>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{define "record-contact"}}
+{{- with .Detail}}
+{{- with .People}}
+{{- with index . 0}}
+{{- if .Name}}<div class="task-contact">
+<span class="contact-initials" aria-hidden="true">{{.Initials}}</span>
+<span>{{.Name}}{{with .Detail}} · {{.}}{{end}}</span>
+<button type="button" class="edit-pencil" id="edit-task-contact" hx-get="{{path "/edit"}}?app={{urlquery $.ID}}&focus=people" hx-target="#dialog-body" hx-disinherit="*" aria-haspopup="dialog" aria-label="Edit contact">{{template "icon-edit"}}</button>
+</div>{{end}}
+{{- end}}
+{{- end}}
 {{- end}}
 {{- end}}
 
@@ -21,7 +39,7 @@
 {{- range .Files.Missing}}<a class="button button-outline" href="{{.Href}}" data-attach-target data-row-focus>{{.Label}}</a>{{end}}
 {{- end}}
 {{- with .Primary}}
-{{- if .Tab}}<button type="button" class="button-primary button-wide" id="{{.ID}}" data-row-focus hx-get="{{.Tab}}" hx-target="#record-body" hx-select="#record-body" hx-swap="outerHTML" hx-push-url="true">{{.Label}}</button>
+{{- if .Tab}}<button type="button" class="button-primary button-wide" id="{{.ID}}" data-row-focus hx-get="{{.Tab}}" hx-target="#record-body" hx-select="#record-body" hx-select-oob="#row-list,#selects,#queue-foot" hx-swap="outerHTML" hx-push-url="true">{{.Label}}</button>
 {{- else}}<button type="button" class="button-primary button-wide" id="{{.ID}}" data-row-focus hx-get="{{.Dialog}}" hx-target="#dialog-body" aria-haspopup="dialog">{{.Label}}</button>{{end}}
 {{- end}}{{end}}
 {{- end}}
@@ -34,10 +52,15 @@
 {{- end}}
 {{- end}}
 
+{{define "record-tabs"}}
+{{- with .Detail}}
+<div class="record-tabs" hx-select-oob="#row-list,#selects,#queue-foot">{{template "tabs" .Tabs}}</div>
+{{- end}}
+{{- end}}
+
 {{define "record-main"}}
 {{- with .Detail}}
 <div class="reading" hx-select-oob="#row-list,#selects,#queue-foot">
-{{- template "tabs" .Tabs}}
 {{- if eq .Tabs.Current "overview"}}{{template "record-overview" .}}
 {{- else if eq .Tabs.Current "activity"}}{{template "record-history" .History}}
 {{- else if eq .Tabs.Current "interviews"}}{{template "application-events" .Events}}
@@ -61,7 +84,9 @@
 {{- with .Files}}
 {{template "working-files" .}}
 {{- end}}
-<div class="rail-block"><a class="link" href="{{.Handoff}}">Harness handoff</a></div>
+<div class="rail-block record-utilities">
 {{template "record-people" $}}
+<a class="link record-handoff" href="{{.Handoff}}">Harness handoff</a>
+</div>
 {{- end}}
 {{- end}}

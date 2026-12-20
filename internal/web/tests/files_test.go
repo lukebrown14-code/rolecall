@@ -209,11 +209,17 @@ status_log:
 	}
 	s := startLists(t, root)
 	record := pane(t, s.get("/pipeline", ""))
-	for _, want := range []string{"Submitted files", "3 Oct · Read only", "Working files"} {
+	for _, want := range []string{"Submitted files", "Sent 3 Oct", "Read only", "Working files"} {
 		if !strings.Contains(record, want) {
 			t.Errorf("the record lacks %q", want)
 		}
 	}
+	if strings.Count(record, "Read only") != 1 {
+		t.Error("the submitted files should have a single Read only label")
+	}
+	recent := between(t, record, `<ol class="history recent-history">`, "</ol>")
+	says(t, recent, `class="history-date">3 Oct</span>`, "<strong>Submitted files</strong>", "Sam résumé.txt")
+	says(t, record, `aria-label="Download Sam résumé.txt, submitted"`)
 
 	_, all := s.fetch(address(t, record, "hx-get", "/files/all"))
 	got := map[string]string{}
@@ -296,7 +302,8 @@ func TestWorkingFilesCollapseOnlyForVerifiedMatches(t *testing.T) {
 	}{
 		{"same", "attached/cover-letter/Letter.pdf", "sent", true},
 		{"edited", "attached/cover-letter/Letter.pdf", "new", false},
-		{"mixed", "out/Ada Cover Letter Role.pdf", "new", false},
+		{"mixed-edited", "out/Ada Cover Letter Role.pdf", "edit", false},
+		{"mixed-same", "out/Ada Cover Letter Role.pdf", "sent", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{

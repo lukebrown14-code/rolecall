@@ -616,7 +616,7 @@ func TestRejectsOtherMethods(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 	// Change this only with a reason to loosen or tighten what a page may do.
-	const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+	const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; " +
 		"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	r := start(t)
 	cookie := r.signIn()
@@ -737,6 +737,18 @@ func TestNavAndEmbeddedFiles(t *testing.T) {
 		t.Errorf("shell.js: status %d, want 200", status)
 	}
 	status, css := get("/static/app.css")
+	// Only the bundled, same-origin typefaces may be loaded from CSS.
+	for _, weight := range []string{"400", "600", "700"} {
+		font := "fonts/HankenGrotesk-" + weight + "-normal.ttf"
+		if code, body := get("/static/" + font); code != http.StatusOK || len(body) == 0 {
+			t.Errorf("missing embedded font %s", font)
+		}
+		src := "url('" + font + "')"
+		if strings.Count(css, src) != 1 {
+			t.Errorf("expected one reference to %s", font)
+		}
+		css = strings.ReplaceAll(css, src, "")
+	}
 	if status != http.StatusOK || !strings.Contains(css, "prefers-color-scheme: dark") || strings.Contains(css, "url(") || strings.Contains(css, "@import") {
 		t.Errorf("app.css: status %d, or not both themes, or it loads another file", status)
 	}

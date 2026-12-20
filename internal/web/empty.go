@@ -23,7 +23,7 @@ type emptyAction struct {
 // emptyList says why a list shows nothing and what to do about it. The first case is the
 // welcome state: a Workspace with no Applications at all.
 func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.Index, apps []store.Application, q core.Query, found listing) *emptyState {
-	filtered := state.fields != (core.PipelineFields{}) || state.text != "" || state.track != ""
+	filtered := state.fields != (core.PipelineFields{}) || state.text != "" || state.track != "" || (spec == submittedList && v.value != "")
 	switch {
 	case len(apps) == 0:
 		return &emptyState{
@@ -43,6 +43,8 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 			Text:    "No follow-ups, deadlines or appointments in the next seven days.",
 			Actions: []link{{Label: "Browse leads →", Href: a.href(leadsScreen)}},
 		}
+	case spec == submittedList && !filtered:
+		return &emptyState{Heading: "No submitted applications", Text: "Applications appear here after you record a submission."}
 	}
 
 	e := &emptyState{Heading: "No matching applications", Text: "Try another company, title or Track."}
@@ -54,6 +56,9 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *core.I
 		}
 		if spec == todayList {
 			e.Text = "No results in Today. Try another company, title or Track."
+		}
+		if spec == submittedList {
+			e.Text = "Try another status, company, title, person or Track."
 		}
 		e.Clear = a.address(spec.screen, state.cleared())
 		if state.text != "" {

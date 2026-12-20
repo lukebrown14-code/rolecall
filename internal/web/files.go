@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"errors"
 	"html/template"
 	"io"
@@ -27,6 +28,8 @@ const (
 	attachPath = "/files/attach"
 	// maxUploadBytes is the largest attached file and the form around it.
 	maxUploadBytes = store.MaxAttachedSize + 64<<10
+	// Comparing large PDFs on a record refresh would make navigation wait.
+	maxComparedPDFBytes = 2 << 20
 
 	// The kinds of file a download names.
 	kindAttached = "attached"
@@ -72,13 +75,14 @@ type filesView struct {
 
 // submittedView is what was sent, from sent/.
 type submittedView struct {
-	Date string
-	Rows []submittedRow
+	At, Date string
+	Rows     []submittedRow
 }
 
 type submittedRow struct {
-	Label string
-	File  fileLink
+	Label    string
+	File     fileLink
+	ShowName bool
 }
 
 // readable reports that the app can show a file's text.
@@ -112,9 +116,10 @@ func (a *app) submitted(r store.Application, id string, sent *store.Sent, env co
 	if sent == nil {
 		return nil
 	}
-	v := &submittedView{Date: "Read only"}
+	v := &submittedView{}
 	if !sent.At.IsZero() {
-		v.Date = day(sent.At.In(env.Now.Location()).Format(time.DateOnly), env.Now) + " · Read only"
+		v.At = sent.At.In(env.Now.Location()).Format(time.DateOnly)
+		v.Date = day(v.At, env.Now)
 	}
 	for _, document := range []string{store.AttachedResume, store.AttachedCoverLetter} {
 		var attached, pdfs, markdown []store.SentFile
@@ -134,7 +139,7 @@ func (a *app) submitted(r store.Application, id string, sent *store.Sent, env co
 				continue
 			}
 			for _, f := range files {
-				v.Rows = append(v.Rows, submittedRow{Label: documentLabels[document], File: a.sentLink(id, f)})
+				v.Rows = append(v.Rows, submittedRow{Label: documentLabels[document], File: a.sentLink(id, f), ShowName: v.At == "" || len(files) > 1})
 			}
 			break
 		}
@@ -194,9 +199,7 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	}
 	if sent != nil {
 		v.Title = "Working files"
-		// Only attachments can be compared with their saved bytes. Keep mixed
-		// sets open so an unverified PDF or missing slot is never called a match.
-		v.Collapsed = !slices.ContainsFunc(v.Slots, func(slot slotView) bool { return slot.Attached == nil }) && a.sameAsSent(r, sent)
+		v.Collapsed = a.sameAsSent(r.Folder, v.Slots, sent.Files)
 	}
 	for _, name := range markdownFiles {
 		text, problem := a.readingText(r.Folder, name)
@@ -208,25 +211,85 @@ func (a *app) files(r store.Application, id string, sent *store.Sent) filesView 
 	return v
 }
 
-// sameAsSent reports that the attached files are exactly the ones in sent/.
-func (a *app) sameAsSent(r store.Application, sent *store.Sent) bool {
-	held := map[string]bool{store.AttachedResume: r.AttachedResume != nil, store.AttachedCoverLetter: r.AttachedCoverLetter != nil}
-	any := false
-	for document, now := range held {
-		then := slices.ContainsFunc(sent.Files, func(f store.SentFile) bool { return f.Attached && f.Document == document })
-		if now != then {
+// sameAsSent reports that each working slot matches the files archived for that Document.
+// Markdown sources have their own disclosure.
+func (a *app) sameAsSent(folder string, slots []slotView, sent []store.SentFile) bool {
+	budget := int64(maxComparedPDFBytes)
+	for _, file := range sent {
+		if file.Document != "" && (file.Attached || strings.HasPrefix(file.Path, "sent/out/")) &&
+			!slices.ContainsFunc(slots, func(slot slotView) bool { return slot.Document == file.Document }) {
 			return false
 		}
-		if !now {
+	}
+	for _, slot := range slots {
+		var attachments, pdfs []store.SentFile
+		for _, file := range sent {
+			if file.Document != slot.Document {
+				continue
+			}
+			if file.Attached {
+				attachments = append(attachments, file)
+			} else if strings.HasPrefix(file.Path, "sent/out/") {
+				pdfs = append(pdfs, file)
+			}
+		}
+		if slot.Attached != nil {
+			if len(attachments) != 1 {
+				return false
+			}
+			same, err := a.workspace.SameAsSent(folder, slot.Document)
+			if err != nil || !same {
+				return false
+			}
 			continue
 		}
-		same, err := a.workspace.SameAsSent(r.Folder, document)
-		if err != nil || !same {
+		if len(attachments) != 0 || len(slot.PDFs) == 0 || len(slot.PDFs) != len(pdfs) {
 			return false
 		}
-		any = true
+		for _, pdf := range slot.PDFs {
+			i := slices.IndexFunc(pdfs, func(f store.SentFile) bool { return f.Name == pdf.Name })
+			if i < 0 {
+				return false
+			}
+			size, same := a.sameKeptPDF(folder, pdf.Name, pdfs[i].Path, budget)
+			if !same {
+				return false
+			}
+			budget -= size
+		}
 	}
-	return any
+	return len(slots) > 0
+}
+
+func (a *app) sameKeptPDF(folder, name, sent string, budget int64) (int64, bool) {
+	current, currentInfo, err := a.workspace.OpenKept(folder, "out/"+name)
+	if err != nil {
+		return 0, false
+	}
+	defer func() { _ = current.Close() }()
+	archived, archivedInfo, err := a.workspace.OpenKept(folder, sent)
+	if err != nil {
+		return 0, false
+	}
+	defer func() { _ = archived.Close() }()
+	size := currentInfo.Size()
+	if size != archivedInfo.Size() || size > budget {
+		return 0, false
+	}
+	var before, after [32 << 10]byte
+	for remaining := size; remaining > 0; {
+		count := min(remaining, int64(len(before)))
+		if _, err := io.ReadFull(current, before[:count]); err != nil {
+			return 0, false
+		}
+		if _, err := io.ReadFull(archived, after[:count]); err != nil || !bytes.Equal(before[:count], after[:count]) {
+			return 0, false
+		}
+		remaining -= count
+	}
+	_, currentEnd := current.Read(before[:1])
+	_, archivedEnd := archived.Read(after[:1])
+	return size, currentEnd == io.EOF && archivedEnd == io.EOF
 }
 
 func (a *app) pdfLink(id, name string) fileLink {

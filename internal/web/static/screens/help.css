@@ -1,10 +1,30 @@
 /* Help's own styles. Colours come from the tokens only (app.css). */
 
+.help-topics {
+  display: grid;
+  justify-items: start;
+  gap: .3rem;
+}
+
+.help-topics a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.help-topics h2 {
+  margin-bottom: .35rem;
+}
+
 /* The Words and Glyphs blocks: a label and its meaning, aligned in two columns. */
 .help-terms {
   display: grid;
-  grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr);
-  gap: .35rem 1.5rem;
+  grid-template-columns: minmax(6rem, 25%) minmax(0, 1fr);
+  gap: .6rem 1.25rem;
+}
+
+.help-tips {
+  padding-bottom: .2rem;
 }
 
 /* Each row's dt and dd take the columns above. */
@@ -17,8 +37,17 @@
   overflow-wrap: anywhere;
 }
 
+.help-terms :is(dt, dd) {
+  line-height: 1.42;
+}
+
 .help-terms dd {
   margin: 0;
+  color: var(--gray);
+}
+
+.help-tips dd {
+  color: var(--ink);
 }
 
 /* A glyph is drawn as the frame draws it: one mark, its meaning beside it in words. */

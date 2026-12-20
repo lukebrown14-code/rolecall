@@ -104,6 +104,8 @@ func TestSettingsDirectoryAndGroups(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	page := s.get("/settings")
+	sheet := between(t, page, `<div class="desk-sheet">`, "</aside>")
+	says(t, sheet, `id="settings-main"`, `aria-label="Workspace information"`, "<h2>Workspace</h2>")
 	for _, name := range []string{"Appearance", "Search", "Rules", "Sources", "Documents", "Tracking", "This machine"} {
 		if !strings.Contains(page, ">"+name+"</a>") {
 			t.Errorf("the directory has no %s", name)

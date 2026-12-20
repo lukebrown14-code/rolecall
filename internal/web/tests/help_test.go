@@ -18,7 +18,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 			t.Errorf("the Help page has no %s heading", heading)
 		}
 	}
-	for _, w := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered", "Harness"} {
+	for _, w := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered", "Harness", "Submitted", "Closed"} {
 		if !strings.Contains(page, "<dt>"+w+"</dt>") {
 			t.Errorf("the Words block has no %q", w)
 		}
@@ -28,7 +28,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 			t.Errorf("the Glyphs block has no %q", g)
 		}
 	}
-	says(t, page, "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
+	says(t, page, "<h1>Help</h1>", `href="#words"`, "Choose Applied for Applications awaiting a response", "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
 		"Home or End", "Escape", "return to the list", "More still offers Undo last change")
 }
 

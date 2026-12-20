@@ -22,22 +22,25 @@
 {{- end}}
 
 {{define "record-overview"}}
+<div class="overview">
 {{- if .Sent}}
-<div class="sub"><h2>Recent activity</h2>{{template "record-goto" (.Goto "activity" "Full history →")}}</div>
-{{- template "record-history" .Recent}}
+<div class="sub"><h2>Recent activity</h2>{{template "record-goto" (.Goto "activity" "Full history")}}</div>
+{{- template "record-recent" .Recent}}
 {{- else}}
+<div class="sub"><h2>Description</h2>{{template "record-goto" (.Goto "jd" "Read description →")}}</div>
 {{- template "record-document" .Excerpt}}
 <div class="sub"><h2>{{.FitHead}}</h2>{{template "record-goto" (.Goto "fit" "Read fit →")}}</div>
 {{- template "record-document" .Fit}}
 {{- if or .Gap.HTML .Gap.Empty}}<div class="gap">{{template "record-document" .Gap}}</div>{{end}}
 {{- end}}
-<div class="sub"><h2>Latest note</h2><button type="button" class="link small" id="latest-add-note" hx-get="{{.AddNote}}" hx-target="#dialog-body">＋ Note</button></div>
+<div class="sub"><h2>Latest note</h2><button type="button" class="link small" id="latest-add-note" hx-get="{{.AddNote}}" hx-target="#dialog-body">{{template "icon-record-plus"}} Note</button></div>
 {{- with .Latest}}
 {{- with .Heading}}<p class="note-date mono">{{.}}</p>{{end}}
 <div class="latest">{{.Body}}</div>
 {{- else}}
 <p class="muted">No notes yet.</p>
 {{- end}}
+</div>
 {{- end}}
 
 {{- /* A file, or the words that stand for it. */}}
@@ -49,11 +52,24 @@
 
 {{define "record-history"}}
 {{- if .}}
-<ol class="history">{{range .}}<li class="option">{{.}}</li>{{end}}</ol>
+<ol class="history">{{range .}}<li class="option">{{.Text}}</li>{{end}}</ol>
 {{- else}}
 <p class="muted">Nothing recorded yet.</p>
 {{- end}}
 {{- end}}
 
+{{define "record-recent"}}
+{{- if .}}
+<ol class="history recent-history">
+{{- range .}}
+<li><span class="history-date">{{.Date}}</span><div><strong>{{.Label}}</strong>
+{{- with .Detail}}<p class="muted">{{.}}</p>{{end}}
+{{- range .Files}}<p class="muted">{{.File.Name}}</p>{{end}}
+</div></li>
+{{- end}}
+</ol>
+{{- else}}<p class="muted">Nothing recorded yet.</p>{{end}}
+{{- end}}
+
 {{- /* A link to another reading tab (gotoLink). */}}
-{{define "record-goto"}}<button type="button" class="link small" id="goto-{{.Tab}}" hx-get="{{.Href}}" hx-target="#record-body" hx-select="#record-body" hx-swap="outerHTML" hx-push-url="true">{{.Label}}</button>{{end}}
+{{define "record-goto"}}<button type="button" class="link small" id="goto-{{.Tab}}" hx-get="{{.Href}}" hx-target="#record-body" hx-select="#record-body" hx-swap="outerHTML" hx-push-url="true">{{.Label}}{{if eq .Tab "activity"}}{{template "icon-move"}}{{end}}</button>{{end}}

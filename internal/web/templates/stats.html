@@ -5,7 +5,7 @@
    security.go allows none. */ -}}
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/stats.css"}}">{{end}}
 {{define "content"}}
-<div class="scroll">
+<div class="scroll workspace-scroll">
 <div class="workspace stats">
 <div class="desk-head">
 <h1>{{.Screen.Name}}</h1>
@@ -18,12 +18,12 @@
 </div>
 </div>
 {{- if .Data.Problem}}
-<div class="state">
+<div class="state stats-sheet">
 <h2>Can’t read the Workspace</h2>
 <p class="error-text">{{.Data.Problem}}</p>
 </div>
 {{- else}}
-<div id="stats-report" class="stats-report" hx-get="{{.Data.ReportHref}}" hx-trigger="rolecall:refresh" hx-select="#stats-report" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap" data-rolecall-apps>
+<div id="stats-report" class="stats-report stats-sheet" hx-get="{{.Data.ReportHref}}" hx-trigger="rolecall:refresh" hx-select="#stats-report" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap" data-rolecall-apps>
 {{- if .Data.Empty}}
 <div class="state">
 <h2>{{.Data.EmptyText}}</h2>

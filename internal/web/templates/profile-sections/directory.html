@@ -1,9 +1,13 @@
-{{- /* profile-directory (*profilePage): the managed views, sections, other Profile files, then
-   the CVs. */}}
+{{- /* profile-directory (*profilePage): sections, other Profile files, CVs and managed views. */}}
 {{define "profile-directory"}}
 {{if or .Views .Sections .Files .CVs}}
 <div class="profile-directory-wide">
-{{range .Views}}<a class="profile-entry" href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+{{with .Views}}
+<details class="profile-directory-tools"{{if or $.View $.Missing}} open{{end}}>
+<summary>Setup and evidence</summary>
+<div>{{range .}}{{template "profile-entry" .}}{{end}}</div>
+</details>
+{{end}}
 {{- range .Sections}}{{template "profile-entry" .}}{{end}}
 {{- with .Files}}<p class="directory-label">Profile files</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}
 {{- with .CVs}}<p class="directory-label">CVs</p>{{range .}}{{template "profile-entry" .}}{{end}}{{end}}

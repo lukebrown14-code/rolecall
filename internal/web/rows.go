@@ -43,15 +43,13 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		fields := core.FieldsForPipeline(r)
 		row.Tag = core.Stage(r)
 		row.Track = core.TrackLabel(r.Track)
-		row.Fit, row.Interest = fields.Fit, fields.Interest
+		row.Fit = r.Fit
+		if fields.Interest != "Unassessed" {
+			row.Interest = fields.Interest
+		}
 		row.Salary = queuePay(r.AdFacts, ws)
-		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, fields.Deadline, fields.Source
-		if sentStatus(r.Status) {
-			row.Detail = pipelineDetail(r, env)
-		}
-		if core.CarriesCloseReason(r.Status) {
-			row.Note = join([]string{r.Status, core.CloseReasonLabel(r.CloseReason)})
-		}
+		row.Arrangement, row.Deadline, row.Source = fields.Arrangement, day(fields.Deadline, env.Now), fields.Source
+		row.Task, row.When = pipelineTask(r, row.Tag, env)
 		return row
 	}
 	if e.today != nil {
@@ -60,6 +58,17 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 	}
 	screen, view := core.Location(r)
 	switch spec {
+	case submittedList:
+		if core.CarriesCloseReason(r.Status) {
+			row.Note = core.CloseReasonLabel(r.CloseReason)
+			row.Detail = day(core.EntryAt(schedule.LastChange(r)), env.Now)
+		} else {
+			row.Note = people(r)
+			row.Detail = pipelineDetail(r, env)
+			if row.Detail == none {
+				row.Detail = day(core.EntryAt(schedule.AppliedDate(r)), env.Now)
+			}
+		}
 	case searchList:
 		row.Note = people(r)
 		if core.BeforeApplied(view) {
@@ -88,6 +97,50 @@ func (a *app) row(e entry, spec *listSpec, v viewChoice, env core.Env, ws worksp
 		row.Note, row.Detail = a.leadNote(r, view, env, ws), closing(r, env)
 	}
 	return row
+}
+
+func pipelineTask(r store.Application, stage string, env core.Env) (action, when string) {
+	if schedule.FollowUpDue(r, env.Now, env.FollowUpDays) {
+		action = "Follow up"
+		if len(r.Contacts) != 0 && r.Contacts[0].Name != "" {
+			action += " with " + r.Contacts[0].Name
+		}
+		return action, "Due now"
+	}
+	if step := upcomingStep(r, env); step != nil {
+		action = step.What
+		if action == "" {
+			action = stepName(r.Status)
+		}
+		return action, join([]string{day(step.Day(), env.Now), step.Time()})
+	}
+	switch stage {
+	case store.StatusLead, store.StatusShortlisted:
+		action = "Review opportunity"
+	case string(core.ViewPreparing):
+		action = missingDocuments(core.CoverageOf(r))
+	case labelReady:
+		action = "Record submission"
+	case labelInterview:
+		action = "Prepare for interview"
+	case store.StatusOffer:
+		action = "Review offer"
+	case labelClosed:
+		return join([]string{r.Status, core.CloseReasonLabel(r.CloseReason)}), day(core.EntryAt(schedule.LastChange(r)), env.Now)
+	}
+	if r.Unsent() && schedule.OpenStatus(r.Status) {
+		switch {
+		case r.Closes != "" && schedule.ClosesPassed(r, env.Now):
+			when = "Closed " + day(r.Closes, env.Now)
+		case r.Closes != "":
+			when = "Closes " + day(r.Closes, env.Now)
+		case r.ClosesUnclear:
+			when = "Deadline unclear"
+		default:
+			when = "No deadline"
+		}
+	}
+	return action, when
 }
 
 // fit is a Fit as a row shows it.

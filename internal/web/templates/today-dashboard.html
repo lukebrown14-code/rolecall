@@ -20,10 +20,11 @@
 <ul class="queue-list">
 {{range .Actions}}
 <li><a class="queue-row" href="{{.Href}}"{{if .Packet}} hx-get="{{.Packet}}" hx-push-url="true"{{if .Current}} aria-current="true"{{end}}{{end}}>
-<strong>{{.Title}}</strong>
-{{if .Packet}}<span class="queue-tag">Files ready</span>{{end}}
+{{template "company-symbol" .Company}}
+<strong>{{or .Title .Company}}</strong>
+{{if .Packet}}<span class="queue-tag" data-status="Ready">Files ready</span>{{end}}
 <span class="queue-title">{{.Detail}}</span>
-{{with .At}}<time datetime="{{.}}">{{.}}</time>{{end}}
+{{if .At}}<time datetime="{{.At}}">{{.When}}</time>{{end}}
 </a></li>
 {{end}}
 </ul>

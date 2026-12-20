@@ -1,5 +1,35 @@
 /* Settings' own styles. Colours come from the tokens only (app.css). */
 
+#settings-main .fact {
+  grid-template-columns: minmax(7rem, .8fr) minmax(0, 1.2fr) minmax(3.25rem, auto);
+  padding-block: .62rem;
+}
+
+.settings-context p {
+  color: var(--gray);
+}
+
+.settings-context .mono {
+  overflow-wrap: anywhere;
+}
+
+#settings-main .fact-actions button {
+  min-height: var(--target);
+  font-weight: 600;
+}
+
+#settings-main .fact :is(small, .origin) {
+  margin-top: .22rem;
+}
+
+#settings-main .fact :is(small, .origin):not(.error-text) {
+  color: var(--gray);
+}
+
+.settings-row-actions:not(:has(.settings-more, .settings-remove)) .fact-actions {
+  justify-content: end;
+}
+
 /* A row's local actions, and the progress a Source check shows while it runs. */
 .settings-row-actions {
   display: grid;
@@ -25,6 +55,14 @@
 }
 
 @media (max-width: 57rem) {
+  #settings-main .fact {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .settings-row-actions:not(:has(.settings-more, .settings-remove)) .fact-actions {
+    justify-content: start;
+  }
+
   .settings-row-actions:has(.settings-more, .settings-remove) {
     grid-column: 1 / -1;
   }

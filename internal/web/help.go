@@ -21,9 +21,8 @@ const (
 type helpPage struct {
 	// Groups is the Settings directory, Help marked current.
 	Groups []settingsGroup
-	// Where is where the app's controls are, in the design's own words
-	// (design/approved/workspace.js, "Workspace help").
-	Where []string
+	// Where describes the app's controls.
+	Where []helpTerm
 	// Words are rolecall's own words; Glyphs the marks the Desktop app draws. Both come
 	// from the tables below, never from the template.
 	Words  []helpTerm
@@ -45,15 +44,16 @@ type helpMeter struct {
 	Meaning string
 }
 
-// helpWhere is the design's "Workspace help" copy: where the app's controls are. Every
-// line is one thing the Owner can do.
-var helpWhere = []string{
-	"Filter searches the current list. Search all includes people.",
-	"Use Select to move visible records together.",
-	"Open a date for the day's schedule.",
-	"In a narrow window, use the list link above a record to return to the list.",
-	"In More, use Up and Down to move between items, Home or End to jump, and Escape to close the menu.",
-	"After the confirmation fades, More still offers Undo last change.",
+// helpWhere describes one thing the Owner can do in each line.
+var helpWhere = []helpTerm{
+	{"Search", "Filter searches this list. Search all includes people."},
+	{"Submitted", "Choose Applied for Applications awaiting a response. Open Closed for Rejected and Withdrawn."},
+	{"Pipeline", "Switch between Table and Board to compare Applications. Choose Include inactive to see closed, dismissed and filtered records."},
+	{"Bulk actions", "Use Select to move visible records together."},
+	{"Schedule", "Open a date for that day’s schedule."},
+	{"Narrow windows", "Use the list link above an open record to return to the list."},
+	{"More menu", "Use Up and Down to move between items, Home or End to jump, and Escape to close the menu."},
+	{"Undo", "After the confirmation fades, More still offers Undo last change."},
 }
 
 // helpWords are rolecall's own words, as GLOSSARY.md defines them and the app uses them:
@@ -63,6 +63,8 @@ var helpWords = []helpTerm{
 	{"Status", "where an Application is: Lead, Shortlisted, Draft, Applied, Interviewing, Offer, Accepted, Rejected, Withdrawn, Dismissed"},
 	{"Lead", "worth a look, not committed to"},
 	{"Draft", "committed to, not yet sent"},
+	{"Submitted", "sent Applications at their current Status"},
+	{"Closed", "Rejected or Withdrawn"},
 	{wordTrack, "a kind of role, such as SWE"},
 	{labelReady, "its Documents built to send"},
 	{labelFiltered, "dismissed by a Search rule"},

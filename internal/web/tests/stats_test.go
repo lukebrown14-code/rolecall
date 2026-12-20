@@ -138,23 +138,24 @@ func statsOnTrack(apps []store.Application, track string) []store.Application {
 // The funnel: every rung's ever-reached count beside how many are there now.
 func statsCheckFunnel(t *testing.T, page string, want reporting.StatsReport) {
 	t.Helper()
-	rows := statsMatches(page, `(?s)<div class="rung">\s*<b>([^<]+)</b>.*?<strong class="rung-count">(\d+)</strong>\s*<span class="rung-now">(\d+) now</span>(?:\s*<small class="rung-note">([^<]*)</small>)?`)
+	says(t, page, `<th scope="col">Ever reached</th><th scope="col">Current</th>`)
+	rows := statsMatches(page, `(?s)<tr class="rung">\s*<th scope="row">([^<]+)</th>.*?<strong class="rung-count">(\d+)</strong>\s*</div>(?:\s*<small class="rung-note">([^<]*)</small>)?\s*</td>\s*<td class="rung-now">(\d+)</td>`)
 	if len(rows) != len(want.Funnel) {
 		t.Fatalf("the page draws %d rungs, reporting has %d", len(rows), len(want.Funnel))
 	}
 	noted := 0
 	for i, m := range rows {
 		step := want.Funnel[i]
-		if m[1] != step.Status || statsInt(t, m[2]) != step.Count || statsInt(t, m[3]) != step.Current {
-			t.Errorf("rung %d is %s %s ever, %s now; reporting says %s %d ever, %d now", i, m[1], m[2], m[3], step.Status, step.Count, step.Current)
+		if m[1] != step.Status || statsInt(t, m[2]) != step.Count || statsInt(t, m[4]) != step.Current {
+			t.Errorf("rung %d is %s %s ever, %s now; reporting says %s %d ever, %d now", i, m[1], m[2], m[4], step.Status, step.Count, step.Current)
 		}
 		// The note beside a rung is the one reporting.FunnelNote produces.
 		wantNote := ""
 		if i > 0 {
 			wantNote = reporting.FunnelNote(step, want.Funnel[i-1].Status, i == 1)
 		}
-		if m[4] != wantNote {
-			t.Errorf("rung %s note = %q, want %q", step.Status, m[4], wantNote)
+		if m[3] != wantNote {
+			t.Errorf("rung %s note = %q, want %q", step.Status, m[3], wantNote)
 		}
 		if wantNote != "" {
 			noted++
@@ -459,7 +460,7 @@ func TestStatsTrackFilterAndLiveRefresh(t *testing.T) {
 func TestStatsLayoutOrder(t *testing.T) {
 	r := startStats(t)
 	page := r.page("/stats")
-	order := []string{"<h2>Ever reached</h2>", "<h2>Response rate</h2>", "<h2>Applied per week</h2>", "<h2>By Track</h2>", "<h2>Now</h2>", "<h2>Closure</h2>", "<h2>Insights</h2>"}
+	order := []string{"<h2>Progress by Status</h2>", "<h2>Response rate</h2>", "<h2>Applied per week</h2>", "<h2>By Track</h2>", "<h2>Now</h2>", "<h2>Closure</h2>", "<h2>Insights</h2>"}
 	at := 0
 	for _, mark := range order {
 		i := strings.Index(page[at:], mark)
@@ -547,7 +548,7 @@ func TestStatsEmptyDenominatorIsADash(t *testing.T) {
 	if !strings.Contains(page, "No Applications sent: SWE") {
 		t.Error("the page does not name the Track with nothing applied")
 	}
-	if strings.Contains(page, `<th scope="row">`) {
+	if strings.Contains(page, `<table class="tracks">`) {
 		t.Error("the Track table draws a row where there is nothing to show")
 	}
 }
