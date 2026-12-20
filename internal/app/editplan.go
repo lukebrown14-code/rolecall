@@ -49,18 +49,12 @@ const (
 var factKeys = []FieldKey{KeyCoverLetterRequirement, KeyLocation, KeyWorkArrangement, KeySource, KeyRecruiter, KeyEmploymentType, KeyTermMonths, KeyExtension, KeySponsorship,
 	KeyPayMin, KeyPayMax, KeyPayUnit, KeyCurrency, KeySalaryExpected, KeySalaryBasis, KeySalaryStatedAs, KeyJDCompleteness}
 
-// DesktopEditFields are the Desktop app's Edit fields, filled from a: EditFields without
-// the one Person, which the People list replaces, then the ad's facts, the pay and the
-// salary answer.
+// DesktopEditFields uses the full People list in place of single-contact fields.
 func DesktopEditFields(a store.Application, tracks []string, now func() time.Time) []Field {
-	fields := slices.DeleteFunc(EditFields(a, tracks, now), func(f Field) bool { return f.Group == fieldGroupContact })
-	// Where and how it is worked sit with the role, after its last field, as the design has them.
-	role := slices.IndexFunc(fields, func(f Field) bool { return f.Key == KeyResumeOnly }) + 1
-	fields[role-1] = coverLetterField(a.LetterRequirement())
-	fields[role-1].Group = fieldGroupRole
-	where, how := locationField(a.Location), workArrangementField(a.WorkArrangement)
-	where.Group, how.Group = fieldGroupRole, fieldGroupRole
-	fields = slices.Insert(fields, role, where, how)
+	fields := editRoleFields(a, tracks, now, coverLetterField(a.LetterRequirement()),
+		locationField(a.Location), workArrangementField(a.WorkArrangement))
+	fields = appendNextStep(fields, a, now)
+	fields = appendCloseReason(fields, a)
 	text := func(k FieldKey, group, label, value, placeholder string) Field {
 		f := Field{Key: k, Group: group, Label: label, Value: value, Placeholder: placeholder}
 		f.Validate = factRule(k)
@@ -280,9 +274,13 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 	if was := f.Opened[KeyTrack]; was != "" && !slices.Contains(tracks, was) {
 		tracks = append(slices.Clone(tracks), was)
 	}
+	// Validation and relative dates must agree even if the save crosses midnight.
+	at := clock()
+	current := map[FieldKey]string{}
 	values := map[FieldKey]string{}
 	now.JDCompleteness = strings.TrimSpace(now.JDCompleteness)
-	for _, field := range DesktopEditFields(now, tracks, clock) {
+	for _, field := range DesktopEditFields(now, tracks, func() time.Time { return at }) {
+		current[field.Key] = field.Value
 		values[field.Key] = field.Value
 		if !f.changed(field.Key) {
 			continue
@@ -293,7 +291,7 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 		}
 	}
 
-	answers := ReadAnswers(func(k FieldKey) string { return values[k] }, clock())
+	answers := ReadAnswers(func(k FieldKey) string { return values[k] }, at)
 	// A next step left alone is the one saved now, however its text would read today.
 	var step store.NextStep
 	if now.NextStep != nil {
@@ -305,7 +303,7 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 	if !f.changed(KeyNextWhat) {
 		answers.NextWhat = step.What
 	}
-	patch := answers.Changes(now)
+	patch := answers.roleChanges(now)
 	for k := range patch.Scalars {
 		if !f.changed(FieldKey(k)) {
 			delete(patch.Scalars, k)
@@ -320,16 +318,9 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 		patch.CloseReason = nil
 	}
 
-	current := map[FieldKey]string{}
-	for _, field := range DesktopEditFields(now, tracks, clock) {
-		current[field.Key] = field.Value
-	}
 	for _, k := range factKeys {
-		if value := factValue(k, values[k]); f.changed(k) && value != current[k] {
-			if patch.Scalars == nil {
-				patch.Scalars = map[string]string{}
-			}
-			patch.Scalars[string(k)] = value
+		if f.changed(k) {
+			patch.setScalar(k, current[k], factValue(k, values[k]))
 		}
 	}
 	if f.changed(KeyPayMin) || f.changed(KeyPayMax) {
@@ -343,8 +334,6 @@ func (f EditForm) Plan(now store.Application, ad string, tracks []string, clock 
 		}
 	}
 
-	// The first contact of EditFields is replaced by the whole list.
-	patch.Contacts = nil
 	list := []store.Contact{}
 	for i, row := range f.People {
 		if key, problem := row.problem(); problem != "" {
