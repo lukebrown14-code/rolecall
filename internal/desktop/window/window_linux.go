@@ -13,9 +13,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"runtime/cgo"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
@@ -41,6 +43,36 @@ func New() *Window {
 	}
 }
 
+// On memory-constrained desktops Vulkan can fail even a small swapchain
+// allocation and crash GTK. Respect a renderer chosen by the user.
+func prepareRenderer(ram uint64) func() {
+	const limit = 8 << 30
+	const renderer = "GSK_RENDERER"
+	const disable = "GDK_DISABLE"
+	if _, set := os.LookupEnv(renderer); set || ram == 0 || ram > limit {
+		return func() {}
+	}
+	if os.Setenv(renderer, "cairo") != nil {
+		return func() {}
+	}
+	// Avoid loading unused graphics drivers even when Cairo draws the window.
+	_, configured := os.LookupEnv(disable)
+	changed := !configured && os.Setenv(disable, "gl,vulkan") == nil
+	return sync.OnceFunc(func() {
+		if changed {
+			_ = os.Unsetenv(disable)
+		}
+		_ = os.Unsetenv(renderer)
+	})
+}
+
+// Restore the environment before the user can launch an external editor.
+//
+//export rolecallWindowPresented
+func rolecallWindowPresented(handle C.uintptr_t) {
+	cgo.Handle(handle).Value().(*windowSession).restoreRenderer()
+}
+
 // Run opens a native GTK4 + WebKitGTK 6.0 window pointing at opts.URL and blocks until
 // the window is closed or ctx is cancelled. Closing the window or cancelling ctx exits
 // cleanly and returns nil.
@@ -56,14 +88,23 @@ func (w *Window) Run(ctx context.Context, opts Options) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	var info syscall.Sysinfo_t
+	var ram uint64
+	if syscall.Sysinfo(&info) == nil {
+		ram = uint64(info.Totalram) * uint64(info.Unit)
+	}
+	restoreRenderer := prepareRenderer(ram)
+	defer restoreRenderer()
+
 	if C.rolecall_has_display() == 0 {
 		return ErrNoDisplay
 	}
 
 	handle := cgo.NewHandle(&windowSession{
-		window:        w,
-		allowedOrigin: origin,
-		openExternal:  opts.OpenExternal,
+		restoreRenderer: restoreRenderer,
+		window:          w,
+		allowedOrigin:   origin,
+		openExternal:    opts.OpenExternal,
 	})
 	defer handle.Delete()
 

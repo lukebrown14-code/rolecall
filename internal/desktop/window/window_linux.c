@@ -477,6 +477,10 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     WebKitSettings *settings = webkit_web_view_get_settings(web_view);
     webkit_settings_set_enable_developer_extras(settings, FALSE);
+    if (g_strcmp0(g_getenv("GSK_RENDERER"), "cairo") == 0) {
+        /* GTK and WebKit choose their rendering backends independently. */
+        webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+    }
 
     g_signal_connect(web_view, "decide-policy", G_CALLBACK(on_decide_policy), state);
     g_signal_connect(web_view, "create", G_CALLBACK(on_create_web_view), state);
@@ -490,6 +494,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
     webkit_web_view_load_uri(web_view, state->url);
     gtk_window_present(GTK_WINDOW(window));
+    rolecallWindowPresented(state->handle);
 }
 
 static gboolean quit_app_idle(gpointer data) {
