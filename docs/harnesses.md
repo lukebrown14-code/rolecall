@@ -11,17 +11,17 @@ Workspace through MCP and the Rolecall skill.
 
 You read and edit the results in the Desktop app, `rolecall`. The client and app can run independently.
 
-**Install a build that has `rolecall mcp`.** The install script and `go install ...@latest` give
-v0.7.4, which predates MCP. [Build from source](install.md#build-from-source) until a
-release includes them.
+**Install v0.8.0 or later.** Every install option in [install.md](install.md) gives a current
+release with `rolecall mcp`. Check with `rolecall --version`.
 
 ## Find the Plugin
 
 | Installed with | Plugin folder |
 |---|---|
+| Install script (Linux, or the `nogui` variant on any OS) | `~/.local/share/rolecall/plugin` (or `$ROLECALL_PREFIX/share/rolecall/plugin`) |
+| Install script or `.dmg` (macOS) | `Rolecall.app/Contents/Resources/plugin` |
 | Build from source | the `plugin` folder of your clone |
-| Install script (v0.7.4) | `~/.local/share/rolecall/plugin` (or `$ROLECALL_PREFIX/share/rolecall/plugin`) |
-| `go install` (v0.7.4) | the `plugin` folder of a clone of this repository |
+| `go install` | none bundled: use the `plugin` folder of a clone of this repository |
 
 `rolecall doctor` prints the path it found on the `Plugin path` line.
 
