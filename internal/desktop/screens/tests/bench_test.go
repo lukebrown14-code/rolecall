@@ -1,9 +1,11 @@
 package screens_test
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -52,6 +54,27 @@ func BenchmarkPage(b *testing.B) {
 		b.Fatalf("sign in: %d", in.Code)
 	}
 	cookie := in.Result().Cookies()[0]
+	// What choosing a row asks for: the record alone.
+	for _, page := range []string{"/today", "/leads", "/pipeline"} {
+		row := regexp.MustCompile(`id="row-[^"]*" href="([^"]*)"`).FindStringSubmatch(get(base+page, false, cookie).Body.String())
+		if row == nil {
+			b.Fatalf("%s lists no row", page)
+		}
+		b.Run(strings.TrimPrefix(page, "/")+"-row", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				req := httptest.NewRequest(http.MethodGet, html.UnescapeString(row[1]), nil)
+				req.Host = link.Host
+				req.AddCookie(cookie)
+				req.Header.Set("HX-Request", "true")
+				req.Header.Set("HX-Target", "record")
+				rec := httptest.NewRecorder()
+				if h.ServeHTTP(rec, req); rec.Code != http.StatusOK {
+					b.Fatalf("%s: status %d", page, rec.Code)
+				}
+			}
+		})
+	}
 	for _, page := range []string{"/today", "/leads", "/pipeline", "/stats"} {
 		for _, htmx := range []bool{false, true} {
 			name := strings.TrimPrefix(page, "/")

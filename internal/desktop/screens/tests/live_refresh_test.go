@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -119,9 +121,12 @@ type sse struct {
 	err    error // how the stream ended, once events is closed; nil when the server ended it
 }
 
-func (l *live) stream() *sse {
+func (l *live) stream() *sse { return l.streamSince("") }
+
+// streamSince connects as a page that shows version does.
+func (l *live) streamSince(version string) *sse {
 	l.t.Helper()
-	res, err := l.client.Get(l.base + "/events")
+	res, err := l.client.Get(l.base + "/events?since=" + url.QueryEscape(version))
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -305,6 +310,41 @@ func TestEventsRefreshOnEveryConnect(t *testing.T) {
 	l.stream().next("refresh")
 }
 
+// pageVersion is the version of the Workspace a page was read at.
+var pageVersion = regexp.MustCompile(`data-version="([^"]*)"`)
+
+// A page that already shows the Workspace as it is does not fetch it all again when it
+// connects; one that a change has overtaken does.
+func TestEventsRefreshOnlyAPageThatIsBehind(t *testing.T) {
+	t.Parallel()
+	l := startLive(t)
+	page := body(t, l.get("/leads"))
+	version := pageVersion.FindStringSubmatch(page)
+	if version == nil || version[1] == "" {
+		t.Fatal("the page names no version")
+	}
+	first := func(s *sse) string {
+		return s.waitFor("an event", func(e sseEvent) bool { return e.name != "comment" }).name
+	}
+	current := l.streamSince(version[1])
+	if got := first(current); got != "reminders" {
+		t.Fatalf("a current page is first sent %q, want its reminders alone", got)
+	}
+	writeApplication(t, l.root, "SWE/live-behind")
+	current.next("changed") // a page that connected without a refresh still hears of changes
+	if got := first(l.streamSince(version[1])); got != "refresh" {
+		t.Fatalf("a page read before a change is first sent %q, want a refresh", got)
+	}
+
+	// A POST may change what no event reports.
+	page = body(t, l.get("/leads"))
+	version = pageVersion.FindStringSubmatch(page)
+	l.post("/move/dismiss", pageToken.FindStringSubmatch(page)[1]).Body.Close()
+	if got := first(l.streamSince(version[1])); got != "refresh" {
+		t.Fatalf("a page read before a POST is first sent %q, want a refresh", got)
+	}
+}
+
 // An idle stream is held open with a keep-alive comment, inside its own write deadline.
 func TestEventsKeepAlive(t *testing.T) {
 	t.Parallel()
@@ -431,7 +471,10 @@ func TestPlantedCookiesDoNotLockTheOwnerOut(t *testing.T) {
 const visibilityScript = `
 const open = new Set(), listeners = {}, steps = [];
 let refreshed = 0;
-global.window = { EventSource: true, htmx: { trigger() { refreshed++; } } };
+const onWindow = {};
+global.window = { EventSource: true, htmx: { trigger() { refreshed++; } }, addEventListener: (name, f) => { onWindow[name] = f; } };
+let now = 0;
+Date.now = () => now;
 global.EventSource = class {
   constructor(address) { this.address = address; this.on = {}; open.add(this); }
   addEventListener(name, f) { this.on[name] = f; }
@@ -439,7 +482,7 @@ global.EventSource = class {
 };
 global.document = {
   hidden: true,
-  currentScript: { getAttribute: (name) => name === "data-events" ? "/RANDOM/events" : null },
+  currentScript: { getAttribute: (name) => ({ "data-events": "/RANDOM/events", "data-version": "v1" })[name] },
   addEventListener: (name, f) => { listeners[name] = f; },
   querySelectorAll: () => [{}],
 };
@@ -451,13 +494,28 @@ for (const hidden of [false, false, true, true, false]) {
   listeners.visibilitychange();
   step();
 }
-const [source] = open;
-source.on.refresh();
-console.log(steps.join(" "), source.address, refreshed);
+let [source] = open;
+const first = source.address;
+source.on.refresh({ lastEventId: "v2" });
+console.log(steps.join(" "), first, refreshed);
+const reopen = (hiddenFor) => {
+  document.hidden = true;
+  listeners.visibilitychange();
+  now += hiddenFor;
+  document.hidden = false;
+  listeners.visibilitychange();
+  [source] = open;
+  console.log(source.address);
+};
+reopen(1000);
+reopen(61 * 1000);
+// A refresh that was turned down for a draft leaves the page behind.
+onWindow["htmx:beforeSwap"]({ type: "htmx:beforeSwap", detail: { shouldSwap: false, requestConfig: { triggeringEvent: { type: "rolecall:refresh" } } } });
+reopen(1000);
 `
 
 // A browser allows about six connections to one server, so a hidden tab holds none, and a
-// tab that shows again opens one that refreshes it. CI runs no browser (ADR-0012), so this
+// tab that shows again opens one, naming the version it shows if it can still be trusted. CI runs no browser (ADR-0012), so this
 // runs the script itself, where Node happens to be installed.
 func TestOnlyAShowingTabHoldsAStream(t *testing.T) {
 	t.Parallel()
@@ -483,7 +541,8 @@ func TestOnlyAShowingTabHoldsAStream(t *testing.T) {
 		t.Fatalf("node: %v\n%s", err, out)
 	}
 	// Loaded hidden, shown, still shown, hidden, still hidden, shown.
-	if got, want := strings.TrimSpace(string(out)), "0 1 1 0 0 1 /RANDOM/events 1"; got != want {
+	if got, want := strings.TrimSpace(string(out)), "0 1 1 0 0 1 /RANDOM/events?since=v1 1\n"+
+		"/RANDOM/events?since=v2\n/RANDOM/events?since=\n/RANDOM/events?since="; got != want {
 		t.Errorf("streams open after each step, address, refreshes = %q, want %q", got, want)
 	}
 }

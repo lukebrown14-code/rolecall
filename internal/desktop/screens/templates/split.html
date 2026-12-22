@@ -21,10 +21,23 @@
 <div id="queue-results" class="visually-hidden" role="status"></div>
 <div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
 </aside>
-<article id="record" class="record" tabindex="-1">
+{{template "record-pane" .}}
+</div>
+{{end}}
+{{define "record-pane"}}<article id="record" class="record" tabindex="-1">
 {{template "record-body" .}}
 </article>
-</div>
+{{end}}
+{{- /* list-parts answers htmx: the queue, the record or both (listParts, lists.go), with what
+   changes beside either, and none of the page around them. A part left out is one that the
+   page keeps, though the request may name it. */}}
+{{define "list-parts"}}
+{{- if .Data.Parts.Queue}}{{template "row-list" .}}{{end}}
+{{- if .Data.Parts.Record}}<strong id="pane-name">{{template "record-name" .}}</strong>
+{{template "record-pane" .}}{{end}}
+<div id="queue-foot" class="queue-foot">{{template "queue-foot" .}}</div>
+{{template "submitted-summary" .Data.Head}}
+{{template "queue-selects" .}}
 {{end}}
 {{- /* row-list and record-body are drawn alone too, out of band (OOB), when a POST changes
    what the list holds (application_move.go). The record then takes focus. */}}

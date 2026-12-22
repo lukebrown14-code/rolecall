@@ -13,7 +13,7 @@
 {{- block "styles" .}}{{end}}
 <script src="{{path "/static/htmx.min.js"}}" defer></script>
 {{- /* Live refresh: our own EventSource client, since htmx 2 has no SSE support. */}}
-<script src="{{path "/static/live-refresh.js"}}" data-events="{{path "/events"}}" defer></script>
+<script src="{{path "/static/live-refresh.js"}}" data-events="{{path "/events"}}" data-version="{{.Version}}" defer></script>
 <script src="{{path "/static/shell.js"}}" defer></script>
 </head>
 <body hx-headers='{"X-Rolecall-Token":"{{.PostToken}}"}'>

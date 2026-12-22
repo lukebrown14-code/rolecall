@@ -231,6 +231,35 @@ type listPageData struct {
 	Empty       *emptyState
 	Foot        footView
 	Pane        recordView
+	Parts       listParts
+}
+
+// listParts is which of the queue and the record an answer holds. The other stays on the
+// page as it is: a long queue is most of a page, and choosing a row changes none of it.
+type listParts struct{ Queue, Record bool }
+
+var wholeList = listParts{Queue: true, Record: true}
+
+// partsFor is what an htmx request swaps, by its target, or false for a full page. A row
+// (its target is the record pane) may still get the queue: see buildList.
+func partsFor(r *http.Request) (listParts, bool) {
+	if r.Header.Get("HX-Request") == "" {
+		return wholeList, false
+	}
+	switch r.Header.Get("HX-Target") {
+	case "rows": // live refresh
+		return listParts{Queue: true}, true
+	case "record": // a row
+		return listParts{Record: true}, true
+	case "record-body":
+		if r.Header.Get("HX-Trigger") == "record-body" { // live refresh
+			return listParts{Record: true}, true
+		}
+		return wholeList, true // a reading tab, which every row's address carries
+	case "row-list": // the filters
+		return wholeList, true
+	}
+	return wholeList, false
 }
 
 // listPage draws one list screen. htmx takes the parts it needs from the whole page.
@@ -246,11 +275,16 @@ func (a *app) listPage(w http.ResponseWriter, r *http.Request, t *template.Templ
 	if spec == pipelineList {
 		state.layout = rememberPipelineLayout(w, r, state.layout)
 	}
-	data := a.buildList(spec, state, apps, env, ws, r.Header.Get("HX-Trigger") == "record-body")
+	parts, fragment := partsFor(r)
+	data := a.buildList(spec, state, apps, env, ws, parts, r.Header.Get("HX-Trigger") == "record-body")
+	if fragment {
+		a.renderPart(w, t, "list-parts", spec.screen, data)
+		return
+	}
 	a.render(w, t, spec.screen, data)
 }
 
-func (a *app) buildList(spec *listSpec, state listState, apps []store.Application, env tracker.Env, ws workspaceFacts, refreshed bool) listPageData {
+func (a *app) buildList(spec *listSpec, state listState, apps []store.Application, env tracker.Env, ws workspaceFacts, parts listParts, refreshed bool) listPageData {
 	tracks := tracker.Tracks(apps, ws.tracks)
 	trackName, onTrack := strings.CutPrefix(state.track, trackPrefix)
 	if onTrack && trackName != "" && !slices.Contains(tracks, trackName) {
@@ -278,6 +312,11 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	wanted := a.folderOf(state.app)
 	chosen, source := found.selectRecord(wanted, state.packet, state.layout == layoutBoard)
 	state.packet = source == selectedPacket
+	if !refreshed && (source == selectedDefault || state.packet) {
+		// The row that was chosen has gone, or is one of Today's actions, which the script
+		// cannot mark by its Application.
+		parts.Queue = true
+	}
 	var notice *paneNotice
 	if source == selectedDefault {
 		state.auto = true
@@ -293,6 +332,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 
 	data := listPageData{
 		splitFrame: splitFrame{Record: state.app, ListFirst: state.app == "" || state.auto || state.compare},
+		Parts:      parts,
 		Name:       spec.screen.Name,
 		Head:       a.head(spec, state, env, v, sorts, tracks, found.counts),
 	}
@@ -311,7 +351,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			strconv.Itoa(found.sentClosed) + " closed"
 	}
 	rows := func(entries []entry) []queueRow {
-		if len(entries) == 0 {
+		if len(entries) == 0 || !parts.Queue {
 			return nil
 		}
 		out := make([]queueRow, 0, len(entries))
@@ -328,7 +368,7 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 		return out
 	}
 	data.Rows, data.Expired = rows(found.rows), rows(found.expired)
-	if spec == todayList && v.value == "" {
+	if spec == todayList && v.value == "" && parts.Queue {
 		data.TodayGroups = todayQueueGroups(found.rows, data.Rows, env.Now)
 	}
 	data.Closed, data.ClosedOpen = rows(found.closed), source == selectedClosed
@@ -343,14 +383,17 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 	if len(found.rows)+len(found.closed) == 0 {
 		data.Empty = a.emptyList(spec, state, v, x, all, q, found)
 	}
-	if chosen != nil {
+	switch {
+	case !parts.Record:
+		// The page keeps the record it shows.
+	case chosen != nil:
 		data.Name = name(state.app, *chosen)
 		data.Pane = a.record(*chosen, env)
 		if spec == pipelineList {
 			data.Pane.HideFocus = true
 		}
 		data.Pane.Detail = a.detail(*chosen, env, ws, spec, state, data.Pane.Timing)
-	} else {
+	default:
 		empty := data.Empty
 		if empty != nil && empty.Clear != "" && len(found.expired) == 0 {
 			empty = &emptyState{Heading: "No application selected", Text: "Choose an application from the queue."}

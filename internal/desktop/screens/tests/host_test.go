@@ -193,6 +193,7 @@ func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
 
 	normalize := func(r *run, html string) string {
 		html = strings.ReplaceAll(html, r.base, "/BASE")
+		html = pageVersion.ReplaceAllString(html, `data-version="VERSION"`)
 		return pageToken.ReplaceAllString(html, `"X-Rolecall-Token":"TOKEN"`)
 	}
 

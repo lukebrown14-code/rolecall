@@ -485,9 +485,9 @@ func (a *app) addSelection(folder, from string) *page {
 		state = leadsList.readState(u.Query())
 	}
 	state.app, state.auto = id, false
-	data := a.buildList(leadsList, state, apps, env, ws, false)
+	data := a.buildList(leadsList, state, apps, env, ws, wholeList, false)
 	if data.Pane.ID != id {
-		data = a.buildList(leadsList, listState{app: id}, apps, env, ws, false)
+		data = a.buildList(leadsList, listState{app: id}, apps, env, ws, wholeList, false)
 	}
 	return &page{Data: data}
 }

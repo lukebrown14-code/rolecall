@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,15 +35,23 @@ import (
 //	hx-trigger="rolecall:refresh" data-rolecall-apps             any Application
 //
 // A `refresh` reaches every opted-in element; a `changed` reaches the elements whose
-// Application is named and the `data-rolecall-apps` ones. The server sends `refresh` on
-// every (re)connect, so a page is never stale after one, and to a page that fell behind,
-// so it never silently misses a change.
+// Application is named and the `data-rolecall-apps` ones. The server sends `refresh` to a
+// page that fell behind, so it never silently misses a change.
+//
+// Every page carries the hub's version from before it was read (versionHeader), and every
+// event carries the version it brings a page to. A page connects with the last one it has.
+// If nothing has changed since, it is not told to fetch again what it already shows.
+// Otherwise, or when it names no version, the server sends `refresh`.
 
 // The events the stream names, and the empty payload a full refresh carries.
 const (
 	changedEvent = "changed"
 	refreshEvent = "refresh"
-	refreshData  = "{}"
+	// remindersEvent re-fetches the masthead's reminders alone.
+	remindersEvent = "reminders"
+	// sinceParam is the version a page connects with.
+	sinceParam  = "since"
+	refreshData = "{}"
 
 	// archiveDir is the track folder the Watcher never reports; a change there is no
 	// Application's.
@@ -67,6 +77,8 @@ const (
 type event struct {
 	name string
 	data string
+	// version is the hub's version once a page has this event; the hub sets it.
+	version string
 }
 
 // fullRefresh tells every page to re-fetch everything.
@@ -130,12 +142,36 @@ type hub struct {
 	pages     map[chan event]struct{}
 	done      chan struct{}
 	stopped   bool
+	// run tells this hub's versions from another's: the page of a Workspace that was
+	// switched away from is behind, whatever its count.
+	run     string
+	changes uint64 // counts what may have changed what a page shows
+}
+
+// versionHeader is how render learns the version a page was read at. The router sets it
+// before the handler reads anything, so a change during the read leaves the page behind.
+const versionHeader = "Rolecall-Version"
+
+// version names what a page read from now on shows.
+func (h *hub) version() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.versionLocked()
+}
+
+func (h *hub) versionLocked() string { return h.run + "-" + strconv.FormatUint(h.changes, 10) }
+
+// touch notes a change that no event tells pages of, so one that reconnects refreshes.
+func (h *hub) touch() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.changes++
 }
 
 // newHub starts the fan-out over w, which may be nil when the Watcher could not start: a
 // hub with no watcher still serves reconnects and Rescan.
 func newHub(w *watch.Watcher, workspace *store.Store) *hub {
-	h := &hub{pages: map[chan event]struct{}{}, done: make(chan struct{}), watching: w != nil}
+	h := &hub{pages: map[chan event]struct{}{}, done: make(chan struct{}), watching: w != nil, run: rand.Text()}
 	if w != nil {
 		go h.fanOut(w.Batches(), workspace)
 	}
@@ -178,18 +214,24 @@ func (h *hub) fanOut(batches <-chan watch.Changed, workspace *store.Store) {
 	}
 }
 
-// subscribe opens a page's stream, queueing a refresh so a page that just connected (or
-// reconnected) is never stale. The returned func closes the stream.
-func (h *hub) subscribe() (chan event, func()) {
+// subscribe opens the stream of a page that has the version since. It queues a refresh
+// unless the page is known to be current; with no watcher that cannot be known. A current
+// page still asks for its reminders, which no page is drawn with. The returned func closes
+// the stream.
+func (h *hub) subscribe(since string) (chan event, func()) {
 	c := make(chan event, clientBuffer)
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.stopped {
-		h.mu.Unlock()
 		return c, func() {}
 	}
 	h.pages[c] = struct{}{}
-	h.mu.Unlock()
-	c <- fullRefresh
+	first := fullRefresh
+	if h.watching && since == h.versionLocked() {
+		first = event{name: remindersEvent, data: refreshData}
+	}
+	first.version = h.versionLocked()
+	c <- first
 	return c, func() { h.unsubscribe(c) }
 }
 
@@ -238,24 +280,28 @@ func (h *hub) broadcastFolders(e event, folders []string) {
 }
 
 func (h *hub) deliverLocked(e event) {
+	h.changes++
+	e.version = h.versionLocked()
 	for c := range h.pages {
 		select {
 		case c <- e:
 		default:
-			collapse(c)
+			collapse(c, e.version)
 		}
 	}
 }
 
 // collapse replaces a page's whole backlog with one refresh: the page re-fetches
 // everything rather than silently missing the changes it fell behind on.
-func collapse(c chan event) {
+func collapse(c chan event, version string) {
+	refresh := fullRefresh
+	refresh.version = version
 	for {
 		select {
 		case <-c:
 		default:
 			select {
-			case c <- fullRefresh:
+			case c <- refresh:
 			default:
 			}
 			return
@@ -303,7 +349,12 @@ func (a *app) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, unsubscribe := a.hub.subscribe()
+	// A browser that reconnects by itself names the last event it had.
+	since := r.Header.Get("Last-Event-ID")
+	if since == "" {
+		since = r.URL.Query().Get(sinceParam)
+	}
+	events, unsubscribe := a.hub.subscribe(since)
 	defer unsubscribe()
 	keepAlive := time.NewTicker(a.keepAlive)
 	defer keepAlive.Stop()
@@ -315,7 +366,7 @@ func (a *app) events(w http.ResponseWriter, r *http.Request) {
 		case <-a.hub.done:
 			return
 		case e := <-events:
-			if err := write("event: " + e.name + "\ndata: " + e.data + "\n\n"); err != nil {
+			if err := write("id: " + e.version + "\nevent: " + e.name + "\ndata: " + e.data + "\n\n"); err != nil {
 				return
 			}
 		case <-keepAlive.C:

@@ -176,6 +176,10 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 
 `split.html` already does both for its panes. Rules:
 
+- A page is not refreshed when it connects if nothing has changed since it was read. Draw
+  what an element shows with the page; do not leave it for the first refresh to fill.
+- A list screen answers an htmx request with `list-parts`: only the queue, the record or
+  both, chosen by `HX-Target` (`partsFor` in `lists.go`). Add a new target there.
 - Never nest one opted-in element in another: the event bubbles.
 - htmx attributes are inherited. Put `hx-disinherit="hx-target hx-select hx-swap"` on an
   opted-in element that has buttons inside.
