@@ -62,3 +62,52 @@ func TestRemindersAndStatsReuseTheSnapshot(t *testing.T) {
 		t.Fatalf("a poll after a change scanned %d times in all, want 3", n)
 	}
 }
+
+func TestSnapshotDropFoldersPatchesIncrementally(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := Listen(ws, WithWatchWindow(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	a := srv.app
+	if !a.hub.watching {
+		t.Fatal("the test needs a running watcher")
+	}
+	apps, err := a.applications(false)
+	if err != nil || len(apps) == 0 {
+		t.Fatalf("initial applications = %d, %v", len(apps), err)
+	}
+	if n := a.snapshot.reads.Load(); n != 1 {
+		t.Fatalf("initial full scans = %d, want 1", n)
+	}
+	target := apps[0].Folder
+	if err := ws.Patch(target, map[string]string{"title": "Updated Incremental Title"}); err != nil {
+		t.Fatal(err)
+	}
+	a.snapshot.dropFolders([]string{target})
+	updated, err := a.applications(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := a.snapshot.reads.Load(); n != 1 {
+		t.Fatalf("incremental folder patch triggered full scan: reads=%d, want 1", n)
+	}
+	found := false
+	for _, app := range updated {
+		if app.Folder == target && app.Title == "Updated Incremental Title" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("updated title not found in patched snapshot for %s", target)
+	}
+}

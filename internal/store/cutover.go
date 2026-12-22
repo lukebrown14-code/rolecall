@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 const (
@@ -400,6 +402,8 @@ func workspaceNames() []string {
 // under dest unless dest is "". Every copy is durable when it returns: the copies are
 // written first and synced together, which costs far less than a sync after each.
 func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha256.Size]byte, error) {
+	const copyBufSize = 32 << 10
+	copyBuf := make([]byte, copyBufSize)
 	files := make(map[string][sha256.Size]byte)
 	batch := &durableBatch{}
 	for _, name := range names {
@@ -443,7 +447,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 				if err != nil {
 					return err
 				}
-				_, err = io.Copy(io.MultiWriter(out, h), input)
+				_, err = io.CopyBuffer(io.MultiWriter(out, h), input, copyBuf)
 				if err = errors.Join(err, out.Close()); err != nil {
 					return err
 				}
@@ -451,7 +455,7 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 				if err = os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
 					return err
 				}
-			} else if _, err = io.Copy(h, input); err != nil {
+			} else if _, err = io.CopyBuffer(h, input, copyBuf); err != nil {
 				return err
 			}
 			files[rel] = [sha256.Size]byte(h.Sum(nil))
@@ -463,6 +467,10 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 	}
 	return files, batch.sync()
 }
+
+// commitFallbackInterval is the slow fallback poll used when fsnotify is watching the
+// Workspace folder for database writes, avoiding 5x/sec idle PRAGMA data_version queries.
+const commitFallbackInterval = 5 * time.Second
 
 // WatchCommits observes commits from every writer, including other processes.
 // SQLite data_version is comparable only on the same connection. Reserve one
@@ -489,11 +497,89 @@ func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refre
 		_ = conn.Close()
 		return err
 	}
+	var fsw *fsnotify.Watcher
+	if w, err := fsnotify.NewWatcher(); err == nil {
+		if err := w.Add(s.root); err == nil {
+			fsw = w
+		} else {
+			_ = w.Close()
+		}
+	}
 	go func() {
 		defer func() { _ = conn.Close() }()
+		if fsw != nil {
+			defer func() { _ = fsw.Close() }()
+			s.watchCommitsFS(done, fsw, interval, last, version, refresh)
+			return
+		}
 		s.pollCommits(done, interval, last, version, refresh)
 	}()
 	return nil
+}
+
+func isDatabaseFile(name string) bool {
+	base := filepath.Base(name)
+	return base == databaseName || base == databaseName+"-wal"
+}
+
+func (s *Store) watchCommitsFS(done <-chan struct{}, fsw *fsnotify.Watcher, interval time.Duration, last int64, version func() (int64, error), refresh func()) {
+	fallback := max(interval, commitFallbackInterval)
+	tick := time.NewTicker(fallback)
+	defer tick.Stop()
+	failed := ""
+	check := func() {
+		v, err := version()
+		if err != nil {
+			if err.Error() != failed {
+				failed = err.Error()
+				s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
+			}
+			return
+		}
+		failed = ""
+		if v != last {
+			last = v
+			refresh()
+		}
+	}
+	var pending <-chan time.Time
+	var timer *time.Timer
+	stopTimer := func() {
+		if timer != nil {
+			timer.Stop()
+			timer = nil
+			pending = nil
+		}
+	}
+	defer stopTimer()
+	for {
+		select {
+		case <-done:
+			return
+		case ev, ok := <-fsw.Events:
+			if !ok {
+				return
+			}
+			if ev.Op == fsnotify.Chmod || !isDatabaseFile(ev.Name) {
+				continue
+			}
+			if timer == nil {
+				timer = time.NewTimer(interval)
+				pending = timer.C
+			}
+		case _, ok := <-fsw.Errors:
+			if !ok {
+				return
+			}
+			check()
+		case <-pending:
+			timer = nil
+			pending = nil
+			check()
+		case <-tick.C:
+			check()
+		}
+	}
 }
 
 // pollCommits calls refresh each time version, asked every interval until done, moves on

@@ -151,6 +151,8 @@ type Store struct {
 	legacy     bool // a folder opened before cutover
 	// activity is the Workspace's activity log, shared by every Store handed out.
 	activity *activityLog
+	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.
+	cache *fileCache
 }
 
 // Open inspects a Workspace without migrating it. Production writers use OpenWorkspace.
@@ -189,7 +191,7 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
 	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
-		activity: &activityLog{path: filepath.Join(root, ActivityFile)}}, nil
+		activity: &activityLog{path: filepath.Join(root, ActivityFile)}, cache: newFileCache()}, nil
 }
 
 // Scan reads every Application under jobs/ (the archive aside). A record that fails to
@@ -240,6 +242,7 @@ func (s *Store) scanDatabase() ([]Application, error) {
 		return nil, err
 	}
 	apps := make([]Application, 0, len(records))
+	checkedParents := map[string]bool{}
 	for _, r := range records {
 		if invalidApplicationPath(r.folder) {
 			return nil, fmt.Errorf("invalid Application path %q", r.folder)
@@ -248,7 +251,16 @@ func (s *Store) scanDatabase() ([]Application, error) {
 		if s.ArchivedApplication(folder) {
 			continue
 		}
-		if err := s.unlinked(folder); err != nil {
+		parent := filepath.Dir(folder)
+		if !checkedParents[parent] {
+			if err := s.unlinked(parent); err != nil {
+				return nil, err
+			}
+			checkedParents[parent] = true
+		}
+		if info, err := os.Lstat(folder); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return nil, &os.PathError{Op: opWrite, Path: folder, Err: ErrLinked}
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 		a := r.application(folder)
@@ -283,8 +295,9 @@ func (s *Store) allApplicationRows() ([]*applicationColumnsRow, map[int64]docume
 	defer func() { _ = rows.Close() }()
 	var records []*applicationColumnsRow
 	byID := map[int64]*applicationColumnsRow{}
+	dst := make([]any, 0, applicationScanCols)
 	for rows.Next() {
-		r, err := scanApplicationColumns(rows)
+		r, err := scanApplicationColumnsInto(rows, dst)
 		if err != nil {
 			return nil, nil, err
 		}

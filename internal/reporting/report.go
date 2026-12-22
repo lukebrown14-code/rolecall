@@ -133,7 +133,10 @@ type TrackStats struct {
 // (an empty log reads as Lead) empties the log. Date-only entries, which only an agent or
 // a hand edit writes, never read as an undo.
 func EffectiveLog(log []store.StatusEntry) []store.StatusEntry {
-	var out []store.StatusEntry
+	if !hasUndo(log) {
+		return log
+	}
+	out := make([]store.StatusEntry, 0, len(log))
 	for _, e := range log {
 		n := len(out)
 		switch {
@@ -146,6 +149,19 @@ func EffectiveLog(log []store.StatusEntry) []store.StatusEntry {
 		}
 	}
 	return out
+}
+
+// hasUndo reports whether any entry in log could undo the preceding move.
+func hasUndo(log []store.StatusEntry) bool {
+	for i := 1; i < len(log); i++ {
+		if i == 1 && log[1].Status == store.StatusLead && log[0].Status != store.StatusLead && undoes(log[0], log[1]) {
+			return true
+		}
+		if i >= 2 && log[i-2].Status == log[i].Status && undoes(log[i-1], log[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // undoes reports whether entry is an undo of move: both timestamped, entry no more than

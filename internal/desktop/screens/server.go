@@ -193,6 +193,7 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 
 	a := &app{
 		workspace:    workspace,
+		jobsPrefix:   filepath.Join(workspace.Root(), "jobs") + string(filepath.Separator),
 		base:         s.gate.base,
 		postToken:    s.gate.postToken,
 		hub:          h,

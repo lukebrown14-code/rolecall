@@ -306,9 +306,19 @@ type applicationColumnsRow struct {
 	broken error
 }
 
+// applicationScanCols is the column count of applicationSelect: 7 leading fields,
+// len(applicationColumns) scalar columns, and 9 joined assessment/submission columns.
+const applicationScanFixedCols = 16
+
+var applicationScanCols = applicationScanFixedCols + len(applicationColumns)
+
 func scanApplicationColumns(rows interface{ Scan(...any) error }) (applicationColumnsRow, error) {
+	return scanApplicationColumnsInto(rows, make([]any, 0, applicationScanCols))
+}
+
+func scanApplicationColumnsInto(rows interface{ Scan(...any) error }, dst []any) (applicationColumnsRow, error) {
 	r := applicationColumnsRow{values: make([]any, len(applicationColumns))}
-	dst := []any{&r.id, &r.folder, &r.revision, &r.trackRevision, &r.track, &r.at, &r.what}
+	dst = append(dst[:0], &r.id, &r.folder, &r.revision, &r.trackRevision, &r.track, &r.at, &r.what)
 	for i := range r.values {
 		dst = append(dst, &r.values[i])
 	}

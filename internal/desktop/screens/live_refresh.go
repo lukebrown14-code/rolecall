@@ -124,11 +124,12 @@ type hub struct {
 	// it says otherwise.
 	watching bool
 
-	mu      sync.Mutex
-	before  func() // runs before pages are told of a change (onChange)
-	pages   map[chan event]struct{}
-	done    chan struct{}
-	stopped bool
+	mu        sync.Mutex
+	before    func()         // runs before pages are told of a full refresh (onChange)
+	onFolders func([]string) // runs before pages are told of specific changed folders
+	pages     map[chan event]struct{}
+	done      chan struct{}
+	stopped   bool
 }
 
 // newHub starts the fan-out over w, which may be nil when the Watcher could not start: a
@@ -167,7 +168,11 @@ func (h *hub) fanOut(batches <-chan watch.Changed, workspace *store.Store) {
 			if ids, full := applicationIDs(jobs, batch.Folders); full {
 				h.broadcast(fullRefresh)
 			} else if len(ids) > 0 {
-				h.broadcast(changed(ids))
+				folders := make([]string, len(ids))
+				for i, id := range ids {
+					folders[i] = filepath.Join(jobs, id)
+				}
+				h.broadcastFolders(changed(ids), folders)
 			}
 		}
 	}
@@ -202,6 +207,14 @@ func (h *hub) onChange(f func()) {
 	h.before = f
 }
 
+// onFoldersChange sets what runs before any page is told that specific Application folders
+// changed, so the snapshot can patch only those folders.
+func (h *hub) onFoldersChange(f func([]string)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onFolders = f
+}
+
 // broadcast hands one event to every page, collapsing any page that has fallen behind.
 func (h *hub) broadcast(e event) {
 	h.mu.Lock()
@@ -209,6 +222,22 @@ func (h *hub) broadcast(e event) {
 	if h.before != nil {
 		h.before()
 	}
+	h.deliverLocked(e)
+}
+
+func (h *hub) broadcastFolders(e event, folders []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case h.onFolders != nil:
+		h.onFolders(folders)
+	case h.before != nil:
+		h.before()
+	}
+	h.deliverLocked(e)
+}
+
+func (h *hub) deliverLocked(e event) {
 	for c := range h.pages {
 		select {
 		case c <- e:

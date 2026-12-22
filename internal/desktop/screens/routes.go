@@ -17,12 +17,13 @@ var staticFiles embed.FS
 
 // app is what every page needs.
 type app struct {
-	reminders reminderList
-	workspace *store.Store
-	base      string // this run's random path; only path reads it
-	postToken string
-	hub       *hub
-	keepAlive time.Duration
+	reminders  reminderList
+	workspace  *store.Store
+	jobsPrefix string // filepath.Join(workspace.Root(), "jobs") + separator, for fast id()
+	base       string // this run's random path; only path reads it
+	postToken  string
+	hub        *hub
+	keepAlive  time.Duration
 	// followUpDays is the Owner's Follow-up period (config.toml's follow_up_days), which
 	// Stats counts Responses against. Zero means reporting's own default.
 	followUpDays int
@@ -45,7 +46,8 @@ type app struct {
 	session *tracker.Session
 	// machine is this computer's settings (config.toml), read afresh so a change in
 	// Settings takes effect without a restart. nil when serve was given none.
-	machine *Machine
+	machine      *Machine
+	machineCache machineConfigCache
 	// external is the process boundary the Editor is opened through (external.go). nil
 	// uses internal/process; a test passes its own and starts no program.
 	external *External
