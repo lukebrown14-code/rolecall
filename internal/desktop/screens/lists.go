@@ -240,6 +240,10 @@ type listParts struct{ Queue, Record bool }
 
 var wholeList = listParts{Queue: true, Record: true}
 
+// recordBodyID is the element holding the open record. It refreshes itself, so it is both
+// the target and the trigger of a live refresh.
+const recordBodyID = "record-body"
+
 // partsFor is what an htmx request swaps, by its target, or false for a full page. A row
 // (its target is the record pane) may still get the queue: see buildList.
 func partsFor(r *http.Request) (listParts, bool) {
@@ -251,8 +255,8 @@ func partsFor(r *http.Request) (listParts, bool) {
 		return listParts{Queue: true}, true
 	case "record": // a row
 		return listParts{Record: true}, true
-	case "record-body":
-		if r.Header.Get("HX-Trigger") == "record-body" { // live refresh
+	case recordBodyID:
+		if r.Header.Get("HX-Trigger") == recordBodyID { // live refresh
 			return listParts{Record: true}, true
 		}
 		return wholeList, true // a reading tab, which every row's address carries
@@ -276,7 +280,7 @@ func (a *app) listPage(w http.ResponseWriter, r *http.Request, t *template.Templ
 		state.layout = rememberPipelineLayout(w, r, state.layout)
 	}
 	parts, fragment := partsFor(r)
-	data := a.buildList(spec, state, apps, env, ws, parts, r.Header.Get("HX-Trigger") == "record-body")
+	data := a.buildList(spec, state, apps, env, ws, parts, r.Header.Get("HX-Trigger") == recordBodyID)
 	if fragment {
 		a.renderPart(w, t, "list-parts", spec.screen, data)
 		return
