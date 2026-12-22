@@ -570,7 +570,7 @@ func TestRecoveryPassesSecurityChecks(t *testing.T) {
 		"X-Content-Type-Options":       "nosniff",
 		"Referrer-Policy":              "same-origin",
 		"Cross-Origin-Resource-Policy": "same-origin",
-		"Cross-Origin-Opener-Policy":   "same-origin",
+		"Cross-Origin-Opener-Policy":   "", // this server has a Host (setSecurityHeaders)
 		"Cache-Control":                "no-store",
 	} {
 		if got := pageRes.Header.Get(header); got != want {

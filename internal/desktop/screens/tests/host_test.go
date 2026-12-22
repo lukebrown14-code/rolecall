@@ -3,6 +3,8 @@ package screens_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -178,6 +180,29 @@ func TestFakeHostRecordsCallsAndScriptedPicks(t *testing.T) {
 	}
 	if !errors.Is(h.Reload(), h.reloadErr) {
 		t.Error("Reload did not return reloadErr")
+	}
+}
+
+// The native window goes without Cross-Origin-Opener-Policy, which costs it a second web
+// process, and keeps every other header. A browser gets them all (TestSecurityHeaders).
+func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
+	t.Parallel()
+	browser, native := startIn(t, fixture), startIn(t, fixture, screens.WithHost(&fakeHost{}))
+	headers := func(r *run) http.Header {
+		cookie := r.signIn()
+		h := r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }).Header
+		for _, varies := range []string{"Date", "Content-Length", "Rolecall-Version"} {
+			h.Del(varies)
+		}
+		return h
+	}
+	want, got := headers(browser), headers(native)
+	if want.Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Error("a browser's page lacks Cross-Origin-Opener-Policy")
+	}
+	want.Del("Cross-Origin-Opener-Policy")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("native headers = %v, want %v", got, want)
 	}
 }
 
