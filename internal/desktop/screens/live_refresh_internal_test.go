@@ -47,9 +47,9 @@ func TestChangedEventCarriesApplicationIDs(t *testing.T) {
 func TestBroadcastCollapsesASlowPage(t *testing.T) {
 	h := newHub(nil, nil)
 	defer h.stop()
-	slow, unsubSlow := h.subscribe()
+	slow, unsubSlow := h.subscribe("")
 	defer unsubSlow()
-	fast, unsubFast := h.subscribe()
+	fast, unsubFast := h.subscribe("")
 	defer unsubFast()
 	<-slow // the connect refresh
 	<-fast
@@ -59,7 +59,7 @@ func TestBroadcastCollapsesASlowPage(t *testing.T) {
 		<-fast // the fast page keeps up
 	}
 
-	if got := <-slow; got != fullRefresh {
+	if got := <-slow; got.name != refreshEvent {
 		t.Fatalf("the slow page's backlog began with %+v, want a full refresh", got)
 	}
 	if len(slow) > clientBuffer {
@@ -70,7 +70,7 @@ func TestBroadcastCollapsesASlowPage(t *testing.T) {
 // A hub with no watcher (the watcher could not start) still serves reconnects and Rescan.
 func TestRescanRefreshesWithoutAWatcher(t *testing.T) {
 	a := &app{hub: newHub(nil, nil)}
-	page, unsubscribe := a.hub.subscribe()
+	page, unsubscribe := a.hub.subscribe("")
 	defer unsubscribe()
 	<-page // the connect refresh
 
@@ -81,7 +81,7 @@ func TestRescanRefreshesWithoutAWatcher(t *testing.T) {
 	}
 	select {
 	case got := <-page:
-		if got != fullRefresh {
+		if got.name != refreshEvent {
 			t.Fatalf("rescan broadcast %+v, want a full refresh", got)
 		}
 	case <-time.After(time.Second):

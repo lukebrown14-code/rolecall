@@ -113,13 +113,23 @@ type router struct {
 
 // get registers a page or a file. A GET never changes anything.
 func (r router) get(pattern string, h http.HandlerFunc) {
-	r.mux.HandleFunc("GET "+r.app.path(pattern), h)
+	r.mux.HandleFunc("GET "+r.app.path(pattern), func(w http.ResponseWriter, q *http.Request) {
+		if r.app.hub != nil {
+			w.Header().Set(versionHeader, r.app.hub.version())
+		}
+		h(w, q)
+	})
 }
 
 // post registers a change. It has already passed the checks in security.go, so it must be
 // sent by htmx from a rolecall page.
 func (r router) post(pattern string, h http.HandlerFunc) {
-	r.mux.HandleFunc("POST "+r.app.path(pattern), h)
+	r.mux.HandleFunc("POST "+r.app.path(pattern), func(w http.ResponseWriter, q *http.Request) {
+		if r.app.hub != nil {
+			defer r.app.hub.touch() // not every change is broadcast
+		}
+		h(w, q)
+	})
 }
 
 // routes lists every address the Desktop app answers. Each screen's task swaps its own

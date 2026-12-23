@@ -116,6 +116,7 @@ type page struct {
 	Undo       *undoAction // under More; nil keeps its place hidden
 	Workspace  string
 	PostToken  string
+	Version    string // what live refresh's stream takes as already shown (versionHeader)
 	// RootClass is the theme, text size and density the root element carries, from
 	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
@@ -135,6 +136,11 @@ func (p page) DueCount() int { return p.DueToday }
 
 // render writes one full page.
 func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data any) {
+	a.renderPart(w, t, "layout.html", s, data)
+}
+
+// renderPart writes one template of a screen, drawn with what its full page is drawn with.
+func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name string, s screen, data any) {
 	// The last undoable change, shared across tabs; nil keeps the slot hidden.
 	var undo *undoAction
 	if a.undoLog != nil {
@@ -144,9 +150,10 @@ func (a *app) render(w http.ResponseWriter, t *template.Template, s screen, data
 	if a.handoffs != nil {
 		handoff = a.handoffStatus()
 	}
-	draw(w, t, "layout.html", page{
+	draw(w, t, name, page{
 		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
+		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
 		DueToday:  a.dueToday(), hrefs: a.mastheadLinks(s),
 	})

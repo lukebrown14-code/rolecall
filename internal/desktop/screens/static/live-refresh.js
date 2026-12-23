@@ -7,13 +7,14 @@
      data-rolecall-app="SWE/fern"   re-fetch when that Application changes
      data-rolecall-apps             re-fetch when any Application changes
 
-   Both are also re-fetched on a full refresh: the server sends one when a page connects or
-   reconnects, when a page has fallen behind, and when Rescan is pressed. The
+   Both are also re-fetched on a full refresh: the server sends one when a page connects
+   without the current version, when a page has fallen behind, and when Rescan is pressed. The
    events name Application ids (paths under jobs/) only, never file contents.
 
    The stream is open only while the tab is showing. A browser allows about six connections
    to one server and a stream holds one, so streams in hidden tabs would leave none for any
-   tab to load a page. A tab that shows again reconnects, and so is sent a full refresh. */
+   tab to load a page. A tab that shows again reconnects with the version it last had, and is
+   sent a full refresh only if something has changed since. */
 (function () {
   "use strict";
 
@@ -24,6 +25,31 @@
   var REFRESH = "rolecall:refresh";
   var address = document.currentScript.getAttribute("data-events");
   var source = null;
+
+  // The version of the Workspace this page shows, or "" to be sent a full refresh. It is not
+  // trusted after a minute hidden, because what is due also changes with the clock.
+  var MAX_HIDDEN = 60 * 1000;
+  var version = document.currentScript.getAttribute("data-version");
+  var seenAt = Date.now();
+
+  function on(name, handle) {
+    source.addEventListener(name, function (message) {
+      version = message.lastEventId;
+      handle(message);
+    });
+  }
+
+  // A refresh that another script turned down, or that failed, leaves the page behind. The
+  // window hears of a swap after every listener on the document has had its say.
+  function missed(event) {
+    var cause = event.detail.requestConfig.triggeringEvent;
+    if (cause && cause.type === REFRESH && (event.type !== "htmx:beforeSwap" || !event.detail.shouldSwap)) {
+      version = "";
+    }
+  }
+  ["htmx:beforeSwap", "htmx:responseError", "htmx:sendError"].forEach(function (name) {
+    window.addEventListener(name, missed);
+  });
 
   function triggerAll(elements) {
     elements.forEach(function (element) {
@@ -67,12 +93,14 @@
     if (document.hidden && source) {
       source.close();
       source = null;
+      seenAt = Date.now();
     } else if (!document.hidden && !source) {
-      source = new EventSource(address);
-      source.addEventListener("changed", onChanged);
-      source.addEventListener("refresh", onRefresh);
-      source.addEventListener("handoff", onHandoff);
-      source.addEventListener("reminders", function () {
+      var since = Date.now() - seenAt < MAX_HIDDEN ? version : "";
+      source = new EventSource(address + "?since=" + encodeURIComponent(since));
+      on("changed", onChanged);
+      on("refresh", onRefresh);
+      on("handoff", onHandoff);
+      on("reminders", function () {
         triggerAll(optedIn("[data-rolecall-reminders]"));
       });
     }

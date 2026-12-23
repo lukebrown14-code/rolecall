@@ -112,6 +112,7 @@ func newServer(options ...Option) (*Server, error) {
 		option(&cfg)
 	}
 	g := newGate(listener.Addr().String())
+	g.native = cfg.host != nil
 	s := &Server{listener: listener, gate: g, cfg: cfg}
 	s.handler = g.protect(http.HandlerFunc(s.serveActive))
 	return s, nil

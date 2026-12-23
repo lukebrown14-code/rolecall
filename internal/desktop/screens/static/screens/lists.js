@@ -115,6 +115,14 @@
     if (pipeline && request.elt.matches(".queue-row")) {
       pipeline.dataset.pane = "record";
     }
+    // Choosing a row brings the record alone, so mark the row here. If the answer brought
+    // the queue too, the row that was clicked has left the page.
+    if (request.elt.matches('.queue-row[id^="row-"]') && request.elt.isConnected) {
+      document.querySelectorAll('#rows .queue-row[aria-current="true"]').forEach(function (row) {
+        row.removeAttribute("aria-current");
+      });
+      request.elt.setAttribute("aria-current", "true");
+    }
     // Restore only the replaced queue. A later record refresh must not reopen Closed.
     if (request.closedOpen && event.target.matches("#rows, #row-list") && byId("closed")) {
       byId("closed").open = true;

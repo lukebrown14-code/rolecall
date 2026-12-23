@@ -700,7 +700,7 @@ func (a *app) listedFromSnapshot(spec *listSpec, state listState) (listPageData,
 		return listPageData{}, err
 	}
 	env, ws := a.env()
-	return a.buildList(spec, state, apps, env, ws, false), nil
+	return a.buildList(spec, state, apps, env, ws, wholeList, false), nil
 }
 
 func rowIDs(data listPageData) (ids []string) {
@@ -760,12 +760,12 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 		apps, err := a.applications(false)
 		if err == nil {
 			env, ws := a.env()
-			data := a.buildList(before.spec, before.state, apps, env, ws, false)
+			data := a.buildList(before.spec, before.state, apps, env, ws, wholeList, false)
 			if before.state.app != "" && !slices.Contains(rowIDs(data), before.state.app) {
 				state := before.state
 				if next := neighbour(before.rows, rowIDs(data), state.app); next != "" {
 					state.app, state.auto = next, false
-					data = a.buildList(before.spec, state, apps, env, ws, false)
+					data = a.buildList(before.spec, state, apps, env, ws, wholeList, false)
 				}
 			}
 			if fb.failedFollowUp != "" && data.Record == fb.failedFollowUp && data.Pane.CanFollowUp() {

@@ -68,7 +68,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 		a.reminders.links = check.links
 		a.reminders.Unlock()
 		if changed {
-			a.hub.broadcast(event{name: "reminders", data: refreshData})
+			a.hub.broadcast(event{name: remindersEvent, data: refreshData})
 		}
 	}()
 	cfg, err := a.machine.Read()

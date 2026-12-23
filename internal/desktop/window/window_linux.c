@@ -467,15 +467,16 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
     gtk_widget_set_size_request(window, state->min_width, state->min_height);
     g_signal_connect(window, "destroy", G_CALLBACK(on_window_destroy), state);
 
-    /* Localhost pages need no in-memory page/back-forward cache; trigger memory
-     * pressure GC early without enabling process kills (kill_threshold = 0). */
+    /* Localhost pages need no in-memory page/back-forward cache; have the
+     * network process free memory early, without process kills (kill_threshold = 0). */
     webkit_web_context_set_cache_model(
         webkit_web_context_get_default(),
         WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
     WebKitMemoryPressureSettings *pressure = webkit_memory_pressure_settings_new();
     webkit_memory_pressure_settings_set_memory_limit(pressure, 256);
-    webkit_memory_pressure_settings_set_conservative_threshold(pressure, 0.5);
+    /* Strict first: WebKit refuses a conservative threshold that is not below it. */
     webkit_memory_pressure_settings_set_strict_threshold(pressure, 0.75);
+    webkit_memory_pressure_settings_set_conservative_threshold(pressure, 0.5);
     webkit_memory_pressure_settings_set_kill_threshold(pressure, 0.0);
     webkit_network_session_set_memory_pressure_settings(pressure);
     webkit_memory_pressure_settings_free(pressure);

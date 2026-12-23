@@ -61,6 +61,8 @@ const (
 // What it cannot: anything that runs as the Owner can read the Owner's files, terminal
 // and browser.
 type gate struct {
+	// native is that the pages are for the Desktop app's own window, not a browser.
+	native     bool
 	host       string // "127.0.0.1:PORT", the only Host answered
 	base       string // "/RANDOM", which every address starts with; tells nothing of the token
 	root       string // never leaves memory; the session and postToken derive from it
@@ -210,7 +212,7 @@ func sameSecret(given, want string) bool {
 // before the Host, the path and the session are right.
 func (g *gate) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setSecurityHeaders(w.Header())
+		setSecurityHeaders(w.Header(), g.native)
 		if r.Host != g.host {
 			http.Error(w, wrongHost, http.StatusForbidden)
 			return
@@ -300,7 +302,7 @@ func (g *gate) signedIn(r *http.Request) bool {
 	return false
 }
 
-func setSecurityHeaders(h http.Header) {
+func setSecurityHeaders(h http.Header, native bool) {
 	h.Set("Content-Security-Policy", contentPolicy)
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -308,7 +310,12 @@ func setSecurityHeaders(h http.Header) {
 	// anything from here, and keep no handle on a window they opened here.
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	if !native {
+		// The native window opens no second window and is opened by none, so there is no
+		// handle to keep. There the header only makes WebKitGTK load the first page in a
+		// second process and keep the blank first one, some 45 MB in all, until the window closes.
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	}
 	// Pages hold the Owner's data, so the browser writes none of them to its disk cache.
 	h.Set("Cache-Control", "no-store")
 }
