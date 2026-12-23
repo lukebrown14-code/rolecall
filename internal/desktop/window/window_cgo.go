@@ -24,9 +24,10 @@ type pickResult struct {
 
 // windowSession is what a running shell reaches through its cgo.Handle.
 type windowSession struct {
-	window        *Window
-	allowedOrigin string
-	openExternal  func(string) error
+	restoreRenderer func()
+	window          *Window
+	allowedOrigin   string
+	openExternal    func(string) error
 }
 
 func (w *Window) dropPick(id uint64) {

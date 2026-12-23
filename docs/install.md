@@ -56,6 +56,11 @@ machines and bare WSL, which needs no GUI libraries):
 - **Ubuntu 24.04+ / Debian 13+:** `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`
 - **Fedora:** `sudo dnf install gtk4 webkitgtk6.0`
 
+On Linux computers with 8 GiB of RAM or less, Rolecall uses software rendering
+to reduce graphics memory use. Scrolling may use more CPU. To try hardware
+rendering, launch with `GSK_RENDERER=gl rolecall`. Rolecall respects an existing
+`GSK_RENDERER` setting.
+
 ### Install script
 
 No Go needed:
