@@ -355,6 +355,21 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 			spent()
 			return
 		}
+		if target := about.moved; target != "" {
+			if folder := a.folderOf(target); folder != "" {
+				a.snapshot.dropFolders([]string{folder})
+			} else {
+				a.snapshot.drop()
+			}
+		} else if target := about.followedUp; target != "" {
+			if folder := a.folderOf(target); folder != "" {
+				a.snapshot.dropFolders([]string{folder})
+			} else {
+				a.snapshot.drop()
+			}
+		} else {
+			a.snapshot.drop()
+		}
 		fb := feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about.moved)}
 		// Restore the due row only when it belongs to the current Today view.
 		if id := about.followedUp; id != "" {

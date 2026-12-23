@@ -1,8 +1,7 @@
 package store
 
 import (
-	"bytes"
-	"errors"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,67 +46,103 @@ func (s *Store) readFolder(a *Application) error { return s.readFolderFrom(a, ni
 // readFolderFrom is readFolder with the Application's documentSources already read, or
 // nil to look them up.
 func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
-	flags := []struct {
-		name string
-		dest *bool
-		dir  bool
-	}{
-		{jdFile, &a.HasJD, false}, {"notes.md", &a.HasNotes, false}, {fitFile, &a.HasFit, false}, {gapsFile, &a.HasGaps, false}, {resumeFile, &a.HasResume, false}, {coverLetterFile, &a.HasCoverLetter, false}, {"sent", &a.HasSent, true},
-	}
-	changed := map[string]time.Time{}
-	for _, f := range flags {
-		// Lstat: a symlinked doc or sent/ is not the harness's file, so it does not count.
-		info, err := os.Lstat(filepath.Join(a.Folder, f.name))
+	dirEntries, err := os.ReadDir(a.Folder)
+	if err != nil {
 		if os.IsNotExist(err) {
-			continue
+			return nil
 		}
-		if err != nil {
-			return err
-		}
-		if f.dir {
-			*f.dest = info.IsDir()
-		} else {
-			*f.dest = info.Mode().IsRegular()
-		}
-		changed[f.name] = info.ModTime()
-	}
-
-	for _, doc := range []struct {
-		name    string
-		present bool
-		text    *bool
-	}{
-		{jdFile, a.HasJD, &a.JDHasText},
-		{resumeFile, a.HasResume, &a.ResumeHasText},
-		{coverLetterFile, a.HasCoverLetter, &a.CoverLetterHasText},
-		{gapsFile, a.HasGaps, &a.GapsHasText},
-	} {
-		if !doc.present {
-			continue
-		}
-		b, err := readRegular(filepath.Join(a.Folder, doc.name))
-		if err != nil {
-			return err
-		}
-		*doc.text = len(bytes.TrimSpace(b)) != 0
-		if doc.name == jdFile && s.applications != nil {
-			// A replacement ad may leave every metadata field unchanged.
-			a.Revision += ":" + string(revisionOf(b))
-		}
-	}
-	if err := readAttached(a, changed); err != nil {
 		return err
 	}
+	var (
+		hasAttached, hasOut                          bool
+		jdEntry, resumeEntry, letterEntry, gapsEntry os.DirEntry
+	)
+	for _, e := range dirEntries {
+		typ := e.Type()
+		switch e.Name() {
+		case jdFile:
+			if typ.IsRegular() {
+				a.HasJD, jdEntry = true, e
+			}
+		case "notes.md":
+			a.HasNotes = typ.IsRegular()
+		case fitFile:
+			a.HasFit = typ.IsRegular()
+		case gapsFile:
+			if typ.IsRegular() {
+				a.HasGaps, gapsEntry = true, e
+			}
+		case resumeFile:
+			if typ.IsRegular() {
+				a.HasResume, resumeEntry = true, e
+			}
+		case coverLetterFile:
+			if typ.IsRegular() {
+				a.HasCoverLetter, letterEntry = true, e
+			}
+		case "sent":
+			a.HasSent = typ.IsDir()
+		case attachedDir:
+			hasAttached = typ.IsDir()
+		case outDir:
+			hasOut = typ.IsDir()
+		}
+	}
+
+	changed := map[string]time.Time{}
+	draftDigests := map[string][]byte{}
+	if !a.HasResume {
+		draftDigests[resumeFile] = nil
+	}
+	if !a.HasCoverLetter {
+		draftDigests[coverLetterFile] = nil
+	}
+	for _, doc := range []struct {
+		name  string
+		entry os.DirEntry
+		text  *bool
+	}{
+		{jdFile, jdEntry, &a.JDHasText},
+		{resumeFile, resumeEntry, &a.ResumeHasText},
+		{coverLetterFile, letterEntry, &a.CoverLetterHasText},
+		{gapsFile, gapsEntry, &a.GapsHasText},
+	} {
+		if doc.entry == nil {
+			continue
+		}
+		info, err := doc.entry.Info()
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		changed[doc.name] = info.ModTime()
+		hasText, digest, err := s.docInfo(filepath.Join(a.Folder, doc.name), info)
+		if err != nil {
+			return err
+		}
+		*doc.text = hasText
+		if doc.name == jdFile && s.applications != nil {
+			// A replacement ad may leave every metadata field unchanged.
+			a.Revision += ":" + hex.EncodeToString(digest[:])
+		}
+		if doc.name == resumeFile || doc.name == coverLetterFile {
+			d := digest
+			draftDigests[doc.name] = d[:]
+		}
+	}
+	if hasAttached {
+		if err := readAttached(a, changed); err != nil {
+			return err
+		}
+	}
 	var entries []os.DirEntry
-	out, err := realDir(a.Folder, nil, "out")
-	switch {
-	case err == nil:
-		entries, err = os.ReadDir(out)
+	if hasOut {
+		entries, err = os.ReadDir(filepath.Join(a.Folder, outDir))
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-	case !os.IsNotExist(err) && !errors.Is(err, errLinkedFolder):
-		return err
 	}
 	// built is when the newest PDF of each Document was written: an older one of another
 	// name, left by an earlier build, says nothing about the text now.
@@ -144,11 +179,11 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
 	if s.HasDocumentHistory() {
-		if err := s.checkAttachments(a, sources); err != nil {
+		if err := s.checkAttachments(a, sources, draftDigests); err != nil {
 			return err
 		}
 		a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
-		if err := s.checkExports(a, sources, resumePDF, letterPDF); err != nil {
+		if err := s.checkExports(a, sources, draftDigests, resumePDF, letterPDF); err != nil {
 			return err
 		}
 	}

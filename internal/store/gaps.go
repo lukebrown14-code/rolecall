@@ -58,11 +58,11 @@ func (s *Store) CommonGaps(apps []Application) []GapCount {
 		if a.Malformed != nil || !a.HasFit {
 			continue
 		}
-		b, err := readRegular(filepath.Join(a.Folder, fitFile))
+		gaps, err := s.cachedFitGaps(filepath.Join(a.Folder, fitFile))
 		if err != nil {
 			continue
 		}
-		for _, g := range FitGaps(DocumentText(string(b))) {
+		for _, g := range gaps {
 			c := counts[g]
 			if c == nil {
 				c = &GapCount{Name: g}

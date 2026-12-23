@@ -167,6 +167,7 @@ func (a *app) listTemplates() *template.Template {
 // listRoutes registers the list screens and the masthead's count of what is due.
 func (a *app) listRoutes(r router) {
 	a.hub.onChange(a.snapshot.drop)
+	a.hub.onFoldersChange(a.snapshot.dropFolders)
 	t := a.listTemplates()
 	a.addRoutes(r, t)
 	a.detailRoutes(r, t)
@@ -186,12 +187,7 @@ func (a *app) listRoutes(r router) {
 // dueToday is the count beside Today in the masthead: what is due now, the expired left
 // out. A Workspace that cannot be read counts nothing.
 func (a *app) dueToday() int {
-	apps, err := a.applications(false)
-	if err != nil {
-		return 0
-	}
-	env, _ := a.env()
-	return len(tracker.TodayFor(apps, env).Due)
+	return a.cachedDueToday()
 }
 
 // headView is the queue's head: the title, if the screen has one, the filter and selects.
@@ -315,7 +311,10 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 			strconv.Itoa(found.sentClosed) + " closed"
 	}
 	rows := func(entries []entry) []queueRow {
-		var out []queueRow
+		if len(entries) == 0 {
+			return nil
+		}
+		out := make([]queueRow, 0, len(entries))
 		for _, e := range entries {
 			id := a.id(e.app.Folder)
 			row := a.row(e, spec, v, env, ws)
@@ -379,6 +378,11 @@ func (a *app) buildList(spec *listSpec, state listState, apps []store.Applicatio
 
 // id is an Application folder as an address names it: its path under jobs/.
 func (a *app) id(folder string) string {
+	if a.jobsPrefix != "" {
+		if rel, ok := strings.CutPrefix(folder, a.jobsPrefix); ok {
+			return filepath.ToSlash(rel)
+		}
+	}
 	rel, err := filepath.Rel(filepath.Join(a.workspace.Root(), "jobs"), folder)
 	if err != nil {
 		return ""

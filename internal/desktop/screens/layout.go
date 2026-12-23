@@ -3,12 +3,13 @@ package screens
 import (
 	"bytes"
 	"embed"
-	"hash/fnv"
 	"html/template"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 //go:embed templates
@@ -35,14 +36,40 @@ func (a *app) parse(files ...string) *template.Template {
 	}).ParseFS(templateFiles, files...))
 }
 
+// FNV-1a 32-bit constants for allocation-free companyMotif hashing.
+const (
+	fnvOffset32 uint32 = 0x811c9dc5
+	fnvPrime32  uint32 = 0x01000193
+)
+
 // Derive a decorative mark locally so sorting, filtering and recruiter changes
 // never alter an employer's appearance or require a network lookup.
 func companyMotif(company string) string {
 	name, _, _ := strings.Cut(company, " via ")
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(name))))
+	name = strings.TrimSpace(name)
+	h := fnvOffset32
+	var buf [utf8.UTFMax]byte
+	for i := 0; i < len(name); {
+		b := name[i]
+		if b < utf8.RuneSelf {
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			h ^= uint32(b)
+			h *= fnvPrime32
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(name[i:])
+		n := utf8.EncodeRune(buf[:], unicode.ToLower(r))
+		for _, c := range buf[:n] {
+			h ^= uint32(c)
+			h *= fnvPrime32
+		}
+		i += size
+	}
 	motifs := [...]string{"ink", "sand", "iris", "peak", "leaf", "sand", "sky", "arc"}
-	return motifs[h.Sum32()%uint32(len(motifs))]
+	return motifs[h%uint32(len(motifs))]
 }
 
 const maxInitials = 2
@@ -50,22 +77,32 @@ const maxInitials = 2
 // companyMark gives an employer the same monogram across views, without a logo lookup.
 func companyMark(company string) string {
 	name, _, _ := strings.Cut(company, " via ")
-	var letters []rune
-	for _, word := range strings.Fields(name) {
-		for _, r := range word {
-			if unicode.IsLetter(r) || unicode.IsNumber(r) {
-				letters = append(letters, unicode.ToUpper(r))
+	var letters [maxInitials]rune
+	count := 0
+	inWord := false
+	gotWord := false
+	for _, r := range name {
+		if unicode.IsSpace(r) {
+			inWord = false
+			gotWord = false
+			continue
+		}
+		if !inWord {
+			inWord = true
+		}
+		if !gotWord && (unicode.IsLetter(r) || unicode.IsNumber(r)) {
+			letters[count] = unicode.ToUpper(r)
+			count++
+			gotWord = true
+			if count == maxInitials {
 				break
 			}
 		}
-		if len(letters) == maxInitials {
-			break
-		}
 	}
-	if len(letters) == 0 {
+	if count == 0 {
 		return "·"
 	}
-	return string(letters)
+	return string(letters[:count])
 }
 
 // page is what the layout draws. Data is the screen's own, for its "content".
@@ -139,12 +176,27 @@ func (a *app) mastheadLinks(current screen) map[string]string {
 	return links
 }
 
+// maxPooledBuffer caps pooled HTML render buffers so one unusually large page does not
+// stay pinned in memory.
+const maxPooledBuffer = 512 << 10
+
+var htmlBufPool = sync.Pool{
+	New: func() any { return new(bytes.Buffer) },
+}
+
 // draw writes one template of t: a whole page, or a fragment htmx swaps in, such as a
 // dialog's form or "feedback". It draws into memory first, so a template that fails gives
 // an error rather than half of one.
 func draw(w http.ResponseWriter, t *template.Template, name string, data any) {
-	var body bytes.Buffer
-	if err := t.ExecuteTemplate(&body, name, data); err != nil {
+	body := htmlBufPool.Get().(*bytes.Buffer)
+	body.Reset()
+	defer func() {
+		if body.Cap() <= maxPooledBuffer {
+			body.Reset()
+			htmlBufPool.Put(body)
+		}
+	}()
+	if err := t.ExecuteTemplate(body, name, data); err != nil {
 		http.Error(w, cannotDraw, http.StatusInternalServerError)
 		return
 	}

@@ -343,13 +343,13 @@ func exportDraft(name string) string {
 
 // A restored PDF has a new file time. Check the actual source even for edits
 // within the filesystem clock's two-second tolerance.
-func (s *Store) checkExports(a *Application, sources documentSources, newest ...string) error {
+func (s *Store) checkExports(a *Application, sources documentSources, digests map[string][]byte, newest ...string) error {
 	for _, pdf := range newest {
 		draft := exportDraft(pdf)
 		if draft == "" {
 			continue
 		}
-		stale, err := s.staleSource(sources, a.Folder, outDir+"/"+pdf, draft)
+		stale, err := s.staleSource(sources, a.Folder, outDir+"/"+pdf, draft, digests)
 		if err != nil {
 			return err
 		}
@@ -403,7 +403,7 @@ func allDocumentSources(tx *sql.Tx) (map[int64]documentSources, error) {
 	return all, rows.Err()
 }
 
-func (s *Store) staleSource(sources documentSources, folder, name, draft string) (bool, error) {
+func (s *Store) staleSource(sources documentSources, folder, name, draft string, digests map[string][]byte) (bool, error) {
 	var d documentSource
 	if sources != nil {
 		var ok bool
@@ -420,8 +420,17 @@ func (s *Store) staleSource(sources documentSources, folder, name, draft string)
 			return false, err
 		}
 	}
-	current, err := readIfPresent(filepath.Join(folder, draft))
-	return d.pending || (d.source != nil && len(d.source) == 0) || !bytes.Equal(sumDocument(current), d.source), err
+	var currentDigest []byte
+	if cached, ok := digests[draft]; ok {
+		currentDigest = cached
+	} else {
+		current, err := readIfPresent(filepath.Join(folder, draft))
+		if err != nil {
+			return false, err
+		}
+		currentDigest = sumDocument(current)
+	}
+	return d.pending || (d.source != nil && len(d.source) == 0) || !bytes.Equal(currentDigest, d.source), nil
 }
 
 func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {

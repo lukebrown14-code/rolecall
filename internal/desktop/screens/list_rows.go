@@ -27,8 +27,9 @@ func (s *listSpec) find(x *tracker.Index, apps []store.Application, q tracker.Qu
 	var out listing
 	switch s {
 	case todayList:
-		var matched []store.Application
-		for _, a := range apps {
+		matched := make([]store.Application, 0, len(apps))
+		for i := range apps {
+			a := apps[i]
 			if q.Matches(a) {
 				matched = append(matched, a)
 				if a.Malformed == nil && tracker.Stage(a) == string(tracker.ViewReady) {
@@ -38,10 +39,13 @@ func (s *listSpec) find(x *tracker.Index, apps []store.Application, q tracker.Qu
 		}
 		today := tracker.TodayFor(matched, q.Env)
 		entries := func(items []tracker.TodayItem, kind tracker.TodayKind) []entry {
-			var out []entry
-			for _, item := range items {
-				if kind == 0 || item.Kind == kind {
-					out = append(out, entry{app: item.App, today: &item})
+			if len(items) == 0 {
+				return nil
+			}
+			out := make([]entry, 0, len(items))
+			for i := range items {
+				if kind == 0 || items[i].Kind == kind {
+					out = append(out, entry{app: items[i].App, today: &items[i]})
 				}
 			}
 			tracker.Reorder(out, func(e entry) store.Application { return e.app }, q.Sort, q.Env)
@@ -95,18 +99,23 @@ func (s *listSpec) find(x *tracker.Index, apps []store.Application, q tracker.Qu
 			out.counts = append(out.counts, counts[c.label])
 		}
 	case searchList:
-		for _, a := range x.SearchAll(q, v.group) {
-			out.rows = append(out.rows, entry{app: a})
+		found := x.SearchAll(q, v.group)
+		out.rows = make([]entry, len(found))
+		for i := range found {
+			out.rows[i] = entry{app: found[i]}
 		}
 	default:
 		q.Screen = s.list
-		for _, c := range s.views {
+		out.counts = make([]int, len(s.views))
+		for i, c := range s.views {
 			q.View = c.view
-			out.counts = append(out.counts, x.ReadableCount(q))
+			out.counts[i] = x.ReadableCount(q)
 		}
 		q.View = v.view
-		for _, a := range x.Rows(q) {
-			out.rows = append(out.rows, entry{app: a})
+		found := x.Rows(q)
+		out.rows = make([]entry, len(found))
+		for i := range found {
+			out.rows[i] = entry{app: found[i]}
 		}
 	}
 	return out

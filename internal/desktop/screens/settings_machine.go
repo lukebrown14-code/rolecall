@@ -4,7 +4,10 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
+	"time"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -52,12 +55,53 @@ const (
 // Settings words it.
 const configCouldNotReload = "Settings could not reload"
 
+const configCacheSettle = 50 * time.Millisecond
+
+type machineConfigCache struct {
+	mu    sync.RWMutex
+	info  os.FileInfo
+	cfg   configfile.Config
+	err   error
+	valid bool
+}
+
+func (a *app) readMachine() (configfile.Config, error) {
+	if a.machine == nil || a.machine.Read == nil {
+		return configfile.Config{}, nil
+	}
+	path := a.machine.Path
+	if path != "" {
+		if info, err := os.Stat(path); err == nil {
+			a.machineCache.mu.RLock()
+			if a.machineCache.valid &&
+				os.SameFile(a.machineCache.info, info) &&
+				a.machineCache.info.Size() == info.Size() &&
+				a.machineCache.info.ModTime().Equal(info.ModTime()) &&
+				time.Since(info.ModTime()) >= configCacheSettle {
+				cfg, cerr := a.machineCache.cfg, a.machineCache.err
+				a.machineCache.mu.RUnlock()
+				return cfg, cerr
+			}
+			a.machineCache.mu.RUnlock()
+			cfg, readErr := a.machine.Read()
+			a.machineCache.mu.Lock()
+			a.machineCache.info = info
+			a.machineCache.cfg = cfg
+			a.machineCache.err = readErr
+			a.machineCache.valid = true
+			a.machineCache.mu.Unlock()
+			return cfg, readErr
+		}
+	}
+	return a.machine.Read()
+}
+
 // machineConfig reads config.toml afresh, or the defaults when serve was given no machine.
 func (a *app) machineConfig() (configfile.Config, error) {
 	if a.machine == nil || a.machine.Read == nil {
 		return configfile.Config{Theme: configfile.ThemeSystem, TextSize: configfile.TextSizeNormal}, nil
 	}
-	cfg, err := a.machine.Read()
+	cfg, err := a.readMachine()
 	if errors.Is(err, configfile.ErrNoWorkspace) && a.workspace != nil {
 		if cfg.Workspace == "" {
 			cfg.Workspace = a.workspace.Root()
@@ -73,7 +117,7 @@ func (a *app) liveFollowUpDays() int {
 	if a.machine == nil || a.machine.Read == nil {
 		return 0
 	}
-	cfg, err := a.machine.Read()
+	cfg, err := a.readMachine()
 	if err != nil {
 		return 0
 	}
