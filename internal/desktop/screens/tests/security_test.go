@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -54,6 +56,8 @@ type run struct {
 	base    string // the random path every address starts with
 	token   string
 	handler http.Handler
+	root    string // the Workspace folder the server reads
+	store   *store.Store
 }
 
 var importedFixture = sync.OnceValues(func() (string, error) {
@@ -77,7 +81,8 @@ var importedFixture = sync.OnceValues(func() (string, error) {
 })
 
 // start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
-// one. startIn(t, fixture) serves the legacy files in place.
+// one. startIn serves any other folder the same way, importing its files first; give it a
+// copy, never a folder of the repository.
 func start(t *testing.T) *run {
 	t.Helper()
 	template, err := importedFixture()
@@ -98,11 +103,82 @@ func start(t *testing.T) *run {
 
 func startIn(t *testing.T, root string, options ...screens.Option) *run {
 	t.Helper()
-	workspace, err := store.Open(root)
+	listTracks(t, root)
+	workspace, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return startWithStore(t, workspace, options...)
+}
+
+// listTracks gives a folder with no workspace.json one that lists the Tracks of its jobs/
+// folders, since opening it as a Workspace imports each record under a Track the Workspace
+// names. A folder that is already imported, or has its own workspace.json, is left alone.
+func listTracks(t *testing.T, root string) {
+	t.Helper()
+	for _, name := range []string{"rolecall.sqlite", "workspace.json"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			return
+		}
+	}
+	tracks := []string{}
+	entries, err := os.ReadDir(filepath.Join(root, "jobs"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			tracks = append(tracks, e.Name())
+		}
+	}
+	list, err := json.Marshal(map[string][]string{"tracks": tracks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), list, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sqlExec runs one statement on the Workspace's database from its own connection, as
+// another program would.
+func sqlExec(t *testing.T, root, query string, args ...any) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// damage makes the record of the Application id one the store cannot read, as a damaged
+// row would be: its closes value is not a date. mend puts it right.
+func damage(t *testing.T, root, id string) {
+	t.Helper()
+	sqlExec(t, root, "UPDATE applications SET closes='SECRET', revision=revision+1 WHERE folder=?", "jobs/"+id)
+}
+
+func mend(t *testing.T, root, id string) {
+	t.Helper()
+	sqlExec(t, root, "UPDATE applications SET closes=NULL, revision=revision+1 WHERE folder=?", "jobs/"+id)
+}
+
+// another opens the Workspace at root a second time, as another program does, and closes it
+// when the test ends.
+func another(t *testing.T, root string) *store.Store {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
 }
 
 func startWithStore(t *testing.T, workspace *store.Store, options ...screens.Option) *run {
@@ -118,7 +194,7 @@ func startWithStore(t *testing.T, workspace *store.Store, options ...screens.Opt
 		_ = server.Serve(ended)
 	})
 	link := parse(t, server.URL())
-	return &run{t: t, server: server, host: link.Host, base: strings.TrimSuffix(link.Path, "/"), token: link.Query().Get("t"), handler: server.Handler()}
+	return &run{t: t, server: server, host: link.Host, base: strings.TrimSuffix(link.Path, "/"), token: link.Query().Get("t"), handler: server.Handler(), root: workspace.Root(), store: workspace}
 }
 
 func parse(t *testing.T, link string) *url.URL {
@@ -673,7 +749,7 @@ func TestHtmxSettings(t *testing.T) {
 func TestWorkspaceTextIsEscaped(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), `<img src=x onerror=alert(1)>"'&`)
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
 		t.Fatal(err)
 	}
 	r := startIn(t, root)

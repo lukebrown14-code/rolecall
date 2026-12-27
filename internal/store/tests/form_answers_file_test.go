@@ -11,20 +11,18 @@ import (
 )
 
 func TestAFormAnswersFileThatIsNotUTF8IsRefusedNamingThePath(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeFormAnswers(t, s, "identity: {legal_first: \xff\xfe}\n")
+	s, err := store.OpenWorkspace(formAnswersRoot(t, "identity: {legal_first: \xff\xfe}\n"))
+	if err == nil {
+		_ = s.Close()
+	}
 
-	_, err := s.FormAnswers()
-
-	var bad *store.FormAnswersError
-	if !errors.As(err, &bad) || bad.Line != 0 || !strings.HasPrefix(err.Error(), "profile/form-answers.yml: ") {
+	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: ") {
 		t.Errorf("err = %v, want one naming the path", err)
 	}
 }
 
 func TestAByteOrderMarkIsNotPartOfTheFirstKey(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeFormAnswers(t, s, "\ufeffschema: 1\nidentity: {legal_first: Alex}\n")
+	s := openWorkspace(t, formAnswersRoot(t, "\ufeffschema: 1\nidentity: {legal_first: Alex}\n"))
 
 	got, err := s.FormAnswers()
 
@@ -42,16 +40,24 @@ func TestAMissingFormAnswersFileIsNotExist(t *testing.T) {
 }
 
 func TestFormAnswersRefusesALinkOutsideTheWorkspace(t *testing.T) {
-	s := fixtureProfileStore(t)
+	root := formAnswersRoot(t, "")
 	outside := filepath.Join(t.TempDir(), "theirs.yml")
 	if err := os.WriteFile(outside, []byte("schema: 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(s.Root(), "profile", "form-answers.yml")); err != nil {
+	link := filepath.Join(root, "profile", "form-answers.yml")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
 		t.Skip("cannot make a symlink here:", err)
 	}
 
-	if _, err := s.FormAnswers(); !errors.Is(err, store.ErrOutsideWorkspace) {
-		t.Errorf("err = %v, want ErrOutsideWorkspace", err)
+	s, err := store.OpenWorkspace(root)
+	if err == nil {
+		_ = s.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml") {
+		t.Errorf("err = %v, want the import to refuse the link, naming the file", err)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // record is a fictional Workspace's Application: its meta.yml lines after the schema, and
@@ -137,7 +139,7 @@ func TestReadingTabsFollowTheFilesAndTheAddress(t *testing.T) {
 
 	page := s.get("/drafts?app=SWE%2Ffern", "")
 	all, open := tabs(page)
-	if want := []string{"overview", "jd", "fit", "gaps", "notes", "activity"}; !slices.Equal(all, want) || open != "overview" {
+	if want := []string{"overview", "jd", "fit", "gaps", "notes", "activity", "interviews"}; !slices.Equal(all, want) || open != "overview" {
 		t.Errorf("tabs %v, open %q; want %v, open overview", all, open, want)
 	}
 	// Resume and letter are read from the side rail, and only when they have text.
@@ -239,13 +241,14 @@ func TestLinkedDocumentsAreNotRead(t *testing.T) {
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, nil})
 	secret := filepath.Join(t.TempDir(), "secret.md")
 	writeFile(t, secret, "TOP SECRET\n")
+	s := startLists(t, root)
+	// A Workspace opens only when its folders hold no links, so these come after.
 	folder := filepath.Join(root, "jobs", "SWE", "fern")
 	for _, name := range []string{"jd.md", "notes.md"} {
 		if err := os.Symlink(secret, filepath.Join(folder, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s := startLists(t, root)
 	for _, target := range []string{"/drafts", "/drafts?tab=jd", "/drafts?tab=notes"} {
 		if page := s.get(target, ""); strings.Contains(page, "TOP SECRET") {
 			t.Errorf("%s: a linked file is read", target)
@@ -378,7 +381,7 @@ func TestAddNoteKeepsWhatWasThere(t *testing.T) {
 }
 
 func TestDetailDrawsOnEveryListScreen(t *testing.T) {
-	s := startLists(t, fixture)
+	s := startLists(t, testenv.SQLiteFixture(t, fixture))
 	for _, path := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
 		if all, _ := tabs(s.get(path, "")); len(all) < 5 {
 			t.Errorf("%s: tabs %v", path, all)
@@ -468,13 +471,14 @@ status_log:
 // (D19).
 func TestUnreadableRecordNamesTheRule(t *testing.T) {
 	t.Parallel()
-	root := workspaceWith(t, record{"SWE/broken", "title: Broken\ncompany: Example\n  unexpected: nesting\n", nil})
+	root := workspaceWith(t, record{"SWE/broken", "title: Broken\ncompany: Example\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-10-01}\n", nil})
 	s := startLists(t, root)
+	damage(t, root, "SWE/broken")
 	page := s.get("/leads?app=SWE%2Fbroken", "")
-	if !strings.Contains(page, "invalid status_log entry or unexpected nesting") {
+	if !strings.Contains(page, "invalid closes date") {
 		t.Errorf("the error state does not name the rule: %s", page)
 	}
-	for _, secret := range []string{"title: Broken", "unexpected: nesting"} {
+	for _, secret := range []string{"title: Broken", "SECRET"} {
 		if strings.Contains(page, secret) {
 			t.Errorf("the error state shows the file's text: %q", secret)
 		}

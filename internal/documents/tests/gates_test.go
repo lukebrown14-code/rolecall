@@ -116,12 +116,14 @@ func TestChangedWordCapIsUsedByTheLetterGate(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if c.workspace != "" {
-				if err := os.WriteFile(filepath.Join(dir, "workspace.json"), []byte(c.workspace), 0o600); err != nil {
-					t.Fatal(err)
-				}
+			// An empty folder has nothing to import, so it gets a workspace.json either way.
+			if c.workspace == "" {
+				c.workspace = "{}"
 			}
-			s, err := store.Open(dir)
+			if err := os.WriteFile(filepath.Join(dir, "workspace.json"), []byte(c.workspace), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s, err := store.OpenWorkspace(dir)
 			if err != nil {
 				t.Fatal(err)
 			}

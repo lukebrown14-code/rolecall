@@ -50,7 +50,7 @@ func TestCaptureLeadSavesAnywayOnlyWhenTold(t *testing.T) {
 		}
 	}
 	// The overrides are not meta.yml keys: what they leave behind is filter_overruled.
-	meta := read(t, inJobs(root, out.ID, "meta.yml"))
+	meta := recordText(t, root, out.ID)
 	for _, key := range []string{"allow_duplicate", "ignore_search_rules"} {
 		if strings.Contains(meta, key) {
 			t.Errorf("meta.yml holds %s:\n%s", key, meta)
@@ -82,7 +82,7 @@ func TestCaptureLeadOverrideAlone(t *testing.T) {
 			session, root := workspaceCopy(t)
 			first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"aggregator_url": listing})))
 			out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(tc.changes)))
-			meta := read(t, inJobs(root, out.ID, "meta.yml"))
+			meta := recordText(t, root, out.ID)
 			said := strings.Join(out.Warnings, "\n")
 			if tc.warning == nil {
 				if said != "" {
@@ -142,10 +142,8 @@ func TestNoRuleDismissesAnAdSavedAnyway(t *testing.T) {
 		"allow_duplicate": true, "ignore_search_rules": true, "jd_markdown": "Australian citizens only.",
 		"closes": daysAgo(1), "posted": daysAgo(45), "source": "linkedin", "applicants": 250,
 	})))
-	path := inJobs(root, saved.ID, "meta.yml")
 	// listing is what a later check of the ad records.
-	meta := strings.Replace(read(t, path), "status_log:\n", "listing: gone\nstatus_log:\n", 1)
-	write(t, path, meta)
+	sqlExec(t, root, "UPDATE applications SET listing='gone' WHERE folder='jobs/"+saved.ID+"'")
 
 	for _, id := range []string{first.ID, saved.ID} {
 		if reasons := ruleReasons(t, session, id); len(reasons) != 0 {
@@ -162,7 +160,7 @@ func TestNoRuleDismissesAnAdSavedAnyway(t *testing.T) {
 		t.Error("apply_rules wrote")
 	}
 
-	write(t, path, strings.Replace(meta, overruledLine, "", 1))
+	sqlExec(t, root, "UPDATE applications SET filter_overruled=NULL WHERE folder='jobs/"+saved.ID+"'")
 	want := []string{"closed", "pulled", "expired", "applicant_cap", "blocker", "duplicate"}
 	if got := ruleReasons(t, session, saved.ID); !slices.Equal(got, want) {
 		t.Errorf("without filter_overruled check_rules says %v, want %v", got, want)

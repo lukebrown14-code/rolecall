@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -34,34 +35,35 @@ func newGitignore() string {
 // and returns the lines it added to an older Workspace.
 // It only appends: what the Owner wrote stays as it is, and a line they wrote in another
 // spelling counts. A .gitignore that is a link is refused (ErrLinked).
-func (s *Store) IgnoreLockAndKept() ([]string, error) {
-	return writing(s, func(s *Store) ([]string, error) {
+// doctor --fix runs it on a Workspace that is not imported yet, too.
+func (s *Store) IgnoreLockAndKept() (added []string, err error) {
+	err = s.holdingLock(context.Background(), func(s *Store) error {
 		path := filepath.Join(s.root, gitignoreFile)
 		if err := s.unlinked(path); err != nil {
-			return nil, err
+			return err
 		}
 		existing, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return err
 		}
 		have := map[string]bool{}
 		for line := range strings.SplitSeq(string(existing), "\n") {
 			have[strings.TrimSpace(line)] = true
 		}
-		var added []string
 		for _, line := range ignoredLines {
 			if !slices.ContainsFunc(ignoreSpellings[line], func(spelling string) bool { return have[spelling] }) {
 				added = append(added, line)
 			}
 		}
 		if len(added) == 0 {
-			return nil, nil
+			return nil
 		}
 		text := string(existing)
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
 		}
 		text += strings.Join(added, "\n") + "\n"
-		return added, s.writePreservingMode(path, []byte(text), privateFileMode)
+		return s.writePreservingMode(path, []byte(text), privateFileMode)
 	})
+	return added, err
 }

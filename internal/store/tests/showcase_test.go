@@ -33,8 +33,9 @@ func copyShowcaseWithMalformedApplication(t *testing.T, root string) {
 }
 
 // TestShowcaseWorkspace keeps examples/workspace, the README's and the demo GIF's
-// Workspace, what it promises: a complete Profile with a built CV, every Status, Ready
-// documents on everything that was sent, and exactly one malformed example.
+// Workspace, what it promises, read from its files as doctor and the import read them: a
+// complete Profile with a built CV, every Status, Ready documents on everything that was
+// sent, and exactly one malformed example.
 func TestShowcaseWorkspace(t *testing.T) {
 	root := t.TempDir()
 	copyShowcaseWithMalformedApplication(t, root)

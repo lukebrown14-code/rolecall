@@ -110,12 +110,27 @@ func TestKnownDriftNamesSharedVectors(t *testing.T) {
 	}
 }
 
+// legacyLead writes a meta.yml under jobs/SWE/<name> of a Workspace folder that is not
+// imported, and returns the folder. Doctor and the import still read this format, which
+// the shared fixture describes, so these tests read it through the read-only Store.
+func legacyLead(t *testing.T, root, name, meta string) string {
+	t.Helper()
+	folder := filepath.Join(root, "jobs", "SWE", name)
+	mkdir(t, folder)
+	writeText(t, filepath.Join(folder, "meta.yml"), meta)
+	return folder
+}
+
 // The store gives every fixture line the verdict SCHEMA.md does.
 func TestMetaLinesMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
-	s := fixtureProfileStore(t)
+	root := t.TempDir()
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, l := range c.Lines {
-		folder := writeLead(t, s, fmt.Sprintf("conformance-%d", i), c.Base+l.Line+"\n")
+		folder := legacyLead(t, root, fmt.Sprintf("conformance-%d", i), c.Base+l.Line+"\n")
 		a, err := s.Rescan(folder)
 		if err != nil {
 			t.Fatal(err)
@@ -130,10 +145,14 @@ func TestMetaLinesMatchTheSharedConformanceFixture(t *testing.T) {
 // both sides.
 func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
-	s := fixtureProfileStore(t)
+	root := t.TempDir()
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, m := range c.Malformed {
 		checkVector(t, "malformed", m.Name, func() []string {
-			folder := writeLead(t, s, fmt.Sprintf("malformed-%d", i), m.Text)
+			folder := legacyLead(t, root, fmt.Sprintf("malformed-%d", i), m.Text)
 			a, err := s.Rescan(folder)
 			if err != nil {
 				return []string{err.Error()}
@@ -160,9 +179,9 @@ func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 // Create names a folder by SCHEMA's slug rule.
 func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
-	s := fixtureProfileStore(t)
 	for _, v := range c.Slugs {
 		checkVector(t, "slugs", v.Name, func() []string {
+			s := fixtureProfileStore(t)
 			day, err := time.Parse(time.DateOnly, v.Date)
 			if err != nil {
 				return []string{err.Error()}
@@ -171,7 +190,6 @@ func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
 			if err != nil {
 				return []string{err.Error()}
 			}
-			defer func() { _ = os.RemoveAll(folder) }()
 			if got := filepath.Base(folder); got != v.Want {
 				return []string{fmt.Sprintf("folder %q, want %q", got, v.Want)}
 			}

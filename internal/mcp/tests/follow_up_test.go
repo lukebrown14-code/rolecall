@@ -51,11 +51,13 @@ func followUpWorkspace(t *testing.T) string {
 		"past-step": {"next_step: {at: " + ago(1) + "}\n", entry("Applied", 20)},
 		"lead":      {"", entry("Lead", 40)},
 		"offer":     {"", entry("Offer", 40)},
-		"broken":    {"not a line\n", entry("Applied", 20)},
+		"broken":    {"", entry("Applied", 20)},
 	} {
 		writeFile(t, filepath.Join(root, "jobs", "SWE", name, "meta.yml"),
 			"schema: 1\ntitle: Engineer\ncompany: "+name+"\ntrack: SWE\n"+app.keys+"status_log:\n"+app.log)
 	}
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	breakRecord(t, root, "SWE/broken")
 	return root
 }
 
@@ -65,7 +67,7 @@ func entry(status string, daysAgo int) string {
 
 func followUpSession(t *testing.T, root string, days int) *sdk.ClientSession {
 	t.Helper()
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,8 +153,6 @@ func TestMCPCommandReadsFollowUpDaysFromConfig(t *testing.T) {
 	t.Parallel()
 	bin := binary(t)
 	root := followUpWorkspace(t)
-	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
-	putApplication(t, root, "broken", "", "Lead")
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cmd := command(ctx, t, bin, "follow_up_days = 30\n", "--dir", root)

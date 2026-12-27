@@ -15,12 +15,60 @@ import (
 
 func captureStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := store.Open(t.TempDir())
+	return settingsStore(t, `{"tracks":["SWE"]}`)
+}
+
+// importWorkspace imports the Workspace folder at root into SQLite and closes it, so a test can
+// reopen it with a failing file system.
+func importWorkspace(t *testing.T, root string) {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// workspaceRoot is a new Workspace folder with only its settings, enough to be imported.
+func workspaceRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeText(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	return root
+}
+
+// openWorkspace opens root as production does, imported into SQLite.
+func openWorkspace(t *testing.T, root string) *store.Store {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
+
+// openFS imports the Workspace folder at root, then opens it with fs, so a test can make the
+// file system fail on what the imported Workspace still writes as files.
+func openFS(t *testing.T, root string, fs store.FileSystem) (*store.Store, error) {
+	t.Helper()
+	importWorkspace(t, root)
+	return store.OpenWithFileSystem(root, fs)
+}
+
+// failRecordWrites makes the database refuse every write of an Application record of the
+// kind (UPDATE or INSERT), as a full disk would.
+func failRecordWrites(t *testing.T, root, kind string) {
+	t.Helper()
+	trigger := "CREATE TRIGGER disk_full BEFORE " + kind + " ON applications BEGIN SELECT RAISE(ABORT,'disk full'); END"
+	if _, err := sqliteDB(t, root).Exec(trigger); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const leadLog = "status_log:\n  - {status: Lead, at: 2026-11-01T00:00:00Z}\n"
 
 func TestCaptureSavesTheAdAndItsFacts(t *testing.T) {
 	s := captureStore(t)
@@ -33,8 +81,8 @@ func TestCaptureSavesTheAdAndItsFacts(t *testing.T) {
 	if want := filepath.Join(s.Root(), "jobs/SWE/acme-engineer-2026-12-14"); folder != want {
 		t.Errorf("folder = %s, want %s", folder, want)
 	}
-	meta, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
-	want := "schema: 1\ntitle: \"Engineer\"\ncompany: \"Acme\"\ntrack: \"SWE\"\naggregator_url: \"https://example.test/l/1\"\npay_min: \"95.5\"\nadded_by: \"agent\"\nstatus_log:\n  - {status: Lead, at: 2026-12-14T01:02:03Z}\n"
+	meta, _ := s.ReadText(folder, "meta.yml")
+	want := "schema: 1\ntrack: \"SWE\"\ntitle: \"Engineer\"\ncompany: \"Acme\"\naggregator_url: \"https://example.test/l/1\"\npay_min: \"95.5\"\nadded_by: \"agent\"\nstatus_log:\n  - {status: Lead, at: 2026-12-14T01:02:03Z}\n"
 	if string(meta) != want {
 		t.Errorf("meta.yml = %s\nwant %s", meta, want)
 	}
@@ -56,7 +104,7 @@ func TestCaptureRefusesWhatANewLeadCannotHold(t *testing.T) {
 			t.Errorf("%s: %q was saved in %s", key, value, folder)
 		}
 	}
-	if entries, _ := os.ReadDir(s.Root()); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(s.Root(), "jobs")); len(entries) != 0 {
 		t.Errorf("a refused capture left %v", entries)
 	}
 }
@@ -69,18 +117,21 @@ func TestParallelPatchesAllLand(t *testing.T) {
 		t.Fatal(err)
 	}
 	const writers = 40
+	keys := []string{"recruiter", "posted_label", "source", "search_query", "location", "salary_stated_as"}
 	var wg sync.WaitGroup
 	for i := range writers {
 		wg.Go(func() {
-			if err := s.Patch(folder, map[string]string{fmt.Sprintf("extra_%d", i): "x"}); err != nil {
+			if err := s.Patch(folder, map[string]string{keys[i%len(keys)]: fmt.Sprintf("writer %d", i)}); err != nil {
 				t.Errorf("writer %d: %v", i, err)
 			}
 		})
 	}
 	wg.Wait()
-	meta, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
-	if got := strings.Count(string(meta), "\nextra_"); got != writers {
-		t.Errorf("%d of %d keys landed", got, writers)
+	meta, _ := s.ReadText(folder, "meta.yml")
+	for _, key := range keys {
+		if !strings.Contains(string(meta), "\n"+key+": \"writer ") {
+			t.Errorf("key %s did not land:\n%s", key, meta)
+		}
 	}
 }
 
@@ -99,57 +150,81 @@ func (f stepFS) Rename(a, b string) error {
 	return os.Rename(a, b)
 }
 
+// failure is one way a write can fail: file number step from then on or only once, or the
+// database refusing every update of the record.
+type failure struct {
+	name   string
+	fail   func(n int) bool
+	record bool
+}
+
+// failures lists every way the first four file writes can fail, and a record write.
+func failures() []failure {
+	list := []failure{{name: "record write", fail: func(int) bool { return false }, record: true}}
+	for step := 1; step <= 4; step++ {
+		list = append(list,
+			failure{name: fmt.Sprintf("step %d once", step), fail: func(n int) bool { return n == step }},
+			failure{name: fmt.Sprintf("step %d from then on", step), fail: func(n int) bool { return n >= step }})
+	}
+	return list
+}
+
 // Whatever fails, jd_completeness describes the jd.md beside it or is not set.
 func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 	const oldAd, newAd = "A blurb.\n", "The whole ad.\n"
 	for _, was := range []string{"blurb", "full", ""} {
 		for _, hasAd := range []bool{true, false} {
-			// Fail one write, or that write and every one after it, so the undo fails too.
-			for step := 1; step <= 4; step++ {
-				for name, fail := range map[string]func(int) bool{"once": func(n int) bool { return n == step }, "from then on": func(n int) bool { return n >= step }} {
-					t.Run(fmt.Sprintf("%q ad=%v step %d %s", was, hasAd, step, name), func(t *testing.T) {
-						root, renames := t.TempDir(), 0
-						folder := filepath.Join(root, "jobs/SWE/acme")
-						if err := os.MkdirAll(folder, 0o700); err != nil {
-							t.Fatal(err)
-						}
-						meta := "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"
-						if was != "" {
-							meta += "jd_completeness: " + was + "\n"
-						}
-						os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(meta+"status_log: []\n"), 0o600)
-						if hasAd {
-							os.WriteFile(filepath.Join(folder, "jd.md"), []byte(oldAd), 0o600)
-						}
-						s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, fail})
-						if err != nil {
-							t.Fatal(err)
-						}
-						err = s.ReplaceJD(folder, newAd, "full")
-						failed := renames >= step
-						if (err != nil) != failed {
-							t.Fatalf("err = %v after %d writes, failing at %d", err, renames, step)
-						}
-						a, readErr := s.Rescan(folder)
-						if readErr != nil || a == nil || a.Malformed != nil {
-							t.Fatalf("Rescan = %+v, %v", a, readErr)
-						}
-						jd, _ := os.ReadFile(filepath.Join(folder, "jd.md"))
-						describes := was
-						if string(jd) == newAd {
-							describes = "full"
-						}
-						if a.JDCompleteness != "" && a.JDCompleteness != describes {
-							t.Errorf("jd.md = %q beside jd_completeness %q", jd, a.JDCompleteness)
-						}
-						if !failed && (string(jd) != newAd || a.JDCompleteness != "full") {
-							t.Errorf("succeeded with jd.md = %q, jd_completeness %q", jd, a.JDCompleteness)
-						}
-						if failed && name == "once" && (string(jd) == newAd || a.JDCompleteness != was) {
-							t.Errorf("one failure was not undone: jd.md = %q, jd_completeness %q", jd, a.JDCompleteness)
-						}
-					})
-				}
+			for _, f := range failures() {
+				t.Run(fmt.Sprintf("%q ad=%v %s", was, hasAd, f.name), func(t *testing.T) {
+					root, renames := t.TempDir(), 0
+					folder := filepath.Join(root, "jobs/SWE/acme")
+					mkdir(t, folder)
+					writeText(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+					meta := "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"
+					if was != "" {
+						meta += "jd_completeness: " + was + "\n"
+					}
+					writeText(t, filepath.Join(folder, "meta.yml"), meta+leadLog)
+					if hasAd {
+						writeText(t, filepath.Join(folder, "jd.md"), oldAd)
+					}
+					importWorkspace(t, root)
+					if f.record {
+						failRecordWrites(t, root, "UPDATE")
+					}
+					s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, f.fail})
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = s.Close() }()
+					err = s.ReplaceJD(folder, newAd, "full")
+					failed := false
+					for n := 1; n <= renames; n++ {
+						failed = failed || f.fail(n)
+					}
+					if !f.record && (err != nil) != failed {
+						t.Fatalf("err = %v after %d writes, failing with %s", err, renames, f.name)
+					}
+					a, readErr := s.Rescan(folder)
+					if readErr != nil || a == nil || a.Malformed != nil {
+						t.Fatalf("Rescan = %+v, %v", a, readErr)
+					}
+					jd, _ := os.ReadFile(filepath.Join(folder, "jd.md"))
+					describes := was
+					if string(jd) == newAd {
+						describes = "full"
+					}
+					if a.JDCompleteness != "" && a.JDCompleteness != describes {
+						t.Errorf("jd.md = %q beside jd_completeness %q", jd, a.JDCompleteness)
+					}
+					if err == nil && (string(jd) != newAd || a.JDCompleteness != "full") {
+						t.Errorf("succeeded with jd.md = %q, jd_completeness %q", jd, a.JDCompleteness)
+					}
+					once := f.record || strings.HasSuffix(f.name, "once")
+					if err != nil && once && (string(jd) == newAd || a.JDCompleteness != was) {
+						t.Errorf("one failure was not undone: jd.md = %q, jd_completeness %q", jd, a.JDCompleteness)
+					}
+				})
 			}
 		}
 	}
@@ -160,66 +235,88 @@ func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
 	const oldReasoning, newReasoning = "# Fit: Poor\n", "# Fit: Strong\n"
 	for _, was := range []string{"Poor", "Strong", ""} {
-		for step := 1; step <= 4; step++ {
-			for name, fail := range map[string]func(int) bool{"once": func(n int) bool { return n == step }, "from then on": func(n int) bool { return n >= step }} {
-				t.Run(fmt.Sprintf("%q step %d %s", was, step, name), func(t *testing.T) {
-					root, renames := t.TempDir(), 0
-					folder := filepath.Join(root, "jobs/SWE/acme")
-					mkdir(t, folder)
-					meta := "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"
-					if was != "" {
-						meta += "fit: " + was + "\n"
-						writeText(t, filepath.Join(folder, "fit.md"), oldReasoning)
-					}
-					writeText(t, filepath.Join(folder, "meta.yml"), meta+"status_log: []\n")
-					s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, fail})
-					if err != nil {
-						t.Fatal(err)
-					}
-					err = s.ReplaceFit(folder, []byte(newReasoning), "Strong")
-					failed := renames >= step
-					if (err != nil) != failed {
-						t.Fatalf("err = %v after %d writes, failing at %d", err, renames, step)
-					}
-					a, readErr := s.Rescan(folder)
-					if readErr != nil || a == nil || a.Malformed != nil {
-						t.Fatalf("Rescan = %+v, %v", a, readErr)
-					}
-					reasoning, _ := os.ReadFile(filepath.Join(folder, "fit.md"))
-					gives := was
-					if string(reasoning) == newReasoning {
-						gives = "Strong"
-					}
-					if a.Fit != "" && a.Fit != gives {
-						t.Errorf("fit.md = %q beside fit %q", reasoning, a.Fit)
-					}
-					if !failed && (string(reasoning) != newReasoning || a.Fit != "Strong") {
-						t.Errorf("succeeded with fit.md = %q, fit %q", reasoning, a.Fit)
-					}
-					if failed && name == "once" && (string(reasoning) == newReasoning || a.Fit != was) {
-						t.Errorf("one failure was not undone: fit.md = %q, fit %q", reasoning, a.Fit)
-					}
-				})
-			}
+		for _, f := range failures() {
+			t.Run(fmt.Sprintf("%q %s", was, f.name), func(t *testing.T) {
+				root, renames := t.TempDir(), 0
+				folder := filepath.Join(root, "jobs/SWE/acme")
+				mkdir(t, folder)
+				writeText(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+				meta := "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"
+				if was != "" {
+					meta += "fit: " + was + "\n"
+					writeText(t, filepath.Join(folder, "fit.md"), oldReasoning)
+				}
+				writeText(t, filepath.Join(folder, "meta.yml"), meta+leadLog)
+				importWorkspace(t, root)
+				if f.record {
+					failRecordWrites(t, root, "UPDATE")
+				}
+				s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, f.fail})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = s.Close() }()
+				err = s.ReplaceFit(folder, []byte(newReasoning), "Strong")
+				failed := false
+				for n := 1; n <= renames; n++ {
+					failed = failed || f.fail(n)
+				}
+				if !f.record && (err != nil) != failed {
+					t.Fatalf("err = %v after %d writes, failing with %s", err, renames, f.name)
+				}
+				a, readErr := s.Rescan(folder)
+				if readErr != nil || a == nil || a.Malformed != nil {
+					t.Fatalf("Rescan = %+v, %v", a, readErr)
+				}
+				reasoning, _ := os.ReadFile(filepath.Join(folder, "fit.md"))
+				gives := was
+				if string(reasoning) == newReasoning {
+					gives = "Strong"
+				}
+				if a.Fit != "" && a.Fit != gives {
+					t.Errorf("fit.md = %q beside fit %q", reasoning, a.Fit)
+				}
+				if err == nil && (string(reasoning) != newReasoning || a.Fit != "Strong") {
+					t.Errorf("succeeded with fit.md = %q, fit %q", reasoning, a.Fit)
+				}
+				once := f.record || strings.HasSuffix(f.name, "once")
+				if err != nil && once && (string(reasoning) == newReasoning || a.Fit != was) {
+					t.Errorf("one failure was not undone: fit.md = %q, fit %q", reasoning, a.Fit)
+				}
+			})
 		}
 	}
 }
 
-// A capture is its folder with both files or nothing at all.
+// A capture is its folder with both files or nothing at all: the jd.md write or the
+// record write fails.
 func TestAFailedCaptureLeavesNoFolder(t *testing.T) {
-	for step, file := range []string{"jd.md", "meta.yml"} {
-		t.Run(file, func(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		fail   func(n int) bool
+		record bool
+	}{{"jd.md", func(n int) bool { return n == 1 }, false}, {"record", func(int) bool { return false }, true}} {
+		t.Run(c.name, func(t *testing.T) {
 			root, renames := t.TempDir(), 0
-			s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, func(n int) bool { return n == step+1 }})
+			writeText(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+			importWorkspace(t, root)
+			if c.record {
+				failRecordWrites(t, root, "INSERT")
+			}
+			s, err := store.OpenWithFileSystem(root, stepFS{failingFS{"none"}, &renames, c.fail})
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer func() { _ = s.Close() }()
 			keys := map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE"}
 			if folder, err := s.Capture(keys, "The ad.", time.Now()); err == nil || folder != "" {
 				t.Fatalf("Capture = %q, %v; want the failure", folder, err)
 			}
-			if left, err := os.ReadDir(filepath.Join(root, "jobs", "SWE")); err != nil || len(left) != 0 {
+			if left, err := os.ReadDir(filepath.Join(root, "jobs", "SWE")); err != nil && !os.IsNotExist(err) || len(left) != 0 {
 				t.Errorf("jobs/SWE holds %v, %v; want nothing", left, err)
+			}
+			if apps, err := s.Scan(); err != nil || len(apps) != 0 {
+				t.Errorf("Scan = %d Applications, %v; want none", len(apps), err)
 			}
 		})
 	}

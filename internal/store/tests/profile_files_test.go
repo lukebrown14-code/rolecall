@@ -6,18 +6,24 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // The other Profile files are the three the Harness reads, in a fixed order, and only
 // the ones that exist. Anything else in profile/ is ignored.
 func TestProfileListsOtherFilesInOrder(t *testing.T) {
-	s := fixtureProfileStore(t)
-	dir := filepath.Join(s.Root(), "profile")
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	// notes.md is not a Profile file: the import leaves it where it is.
 	for _, name := range []string{"phrasing-bank.md", "writing-preferences.md", "notes.md"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("body of "+name+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "profile", name), []byte("body of "+name+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	s := openWorkspace(t, root)
 	p, err := s.Profile()
 	if err != nil {
 		t.Fatal(err)
@@ -44,9 +50,7 @@ func TestProfileListsOtherFilesInOrder(t *testing.T) {
 // can read are listed.
 func TestProfileMissingMasterProfileStillListsOtherFiles(t *testing.T) {
 	s := fixtureProfileStore(t)
-	if err := os.Remove(filepath.Join(s.Root(), "profile", "master-profile.md")); err != nil {
-		t.Fatal(err)
-	}
+	removeMasterProfile(t, s)
 	p, err := s.Profile()
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"net/http"
 	"os"
@@ -91,7 +90,7 @@ func oneBoard(t *testing.T, fetch func(*http.Request) (*http.Response, error)) (
 	put(t, filepath.Join(root, "workspace.json"),
 		`{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["exampleco"]}]}`)
 	web = mcp.WithFetcher(sweep.Fetcher{Wrap: func(*http.Transport) http.RoundTripper { return roundTripper(fetch) }})
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +216,7 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 	start(t, session, files.release, "write_document", map[string]any{"id": "SWE/fern", "kind": "resume", "markdown": "x"})
 	await(t, arrived) // the first call
 	files.wait(t)     // it has the turn
-	before := read(t, inJobs(root, "SWE/orbit/meta.yml"))
+	before := recordText(t, root, "SWE/orbit")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -239,7 +238,7 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 	files.release()
 	await(t, ended) // the end of one call
 	await(t, ended) // the end of the other
-	if got := read(t, inJobs(root, "SWE/orbit/meta.yml")); got != before {
+	if got := recordText(t, root, "SWE/orbit"); got != before {
 		t.Errorf("the cancelled call wrote:\n%s", got)
 	}
 }
@@ -346,7 +345,7 @@ func TestTextValuesHaveALimit(t *testing.T) {
 			t.Errorf("%s: %q, want %q", key, got.Message, want)
 		}
 		callOK(t, session, "update_application", update(key, longest))
-		if !strings.Contains(read(t, inJobs(root, "SWE/orbit/meta.yml")), longest) {
+		if !strings.Contains(recordText(t, root, "SWE/orbit"), longest) {
 			t.Errorf("%s was cut", key)
 		}
 	}
@@ -363,43 +362,35 @@ func TestTextValuesHaveALimit(t *testing.T) {
 	}
 }
 
+// The archive is read-only: get_application and read_application_file show an archived
+// record, and nothing else opens it or changes it. A link into the archive is no record, so
+// nothing is served through it and nothing quotes what the archive holds.
 func TestNoToolOpensTheArchive(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
-	if err := os.MkdirAll(inJobs(root, "_archive/old"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write(t, inJobs(root, "_archive/old/meta.yml"), "schema: 1\ntitle: "+secret+"\ncompany: X\ntrack: SWE\nstatus_log: []\n")
+	addRecord(t, root, "_archive/old")
 	write(t, inJobs(root, "_archive/old/jd.md"), secret)
 	link(t, inJobs(root, "_archive/old"), inJobs(root, "SWE/linked-archive"))
 	link(t, inJobs(root, "_archive"), inJobs(root, "Linked"))
-	for _, id := range []string{"_archive/old", "SWE/linked-archive", "Linked/old"} {
+	for tool, args := range writeCalls("_archive/old") {
+		if got := refuses(t, session, root, tool, args, mcp.Refused); !strings.Contains(got.Message, "archive") {
+			t.Errorf("%s: %q", tool, got.Message)
+		}
+	}
+	if got := refuses(t, session, root, "profile_drift", map[string]any{"id": "_archive/old"}, mcp.Refused); !strings.Contains(got.Message, "archive") {
+		t.Errorf("profile_drift: %q", got.Message)
+	}
+	for _, id := range []string{"SWE/linked-archive", "Linked/old"} {
 		for tool, args := range map[string]map[string]any{
 			"get_application":       {"id": id},
 			"read_application_file": {"id": id, "file": "jd"},
 			"profile_drift":         {"id": id},
 		} {
-			if got := refuses(t, session, root, tool, args, mcp.Refused); !strings.Contains(got.Message, "archive") || strings.Contains(got.Message, secret) {
-				t.Errorf("%s %s: %q", tool, id, got.Message)
+			before := tree(t, root)
+			result := callTool(t, session, tool, args)
+			if !result.IsError || strings.Contains(errorText(t, result), secret) || !maps.Equal(before, tree(t, root)) {
+				t.Errorf("%s %s = %+v, want a refusal that quotes nothing and changes nothing", tool, id, result)
 			}
-		}
-	}
-}
-
-func TestAProfileResourceRefusesALinkOutside(t *testing.T) {
-	t.Parallel()
-	_, root := workspaceCopy(t)
-	outside := filepath.Join(t.TempDir(), "theirs.yml")
-	write(t, outside, secret)
-	for uri, file := range map[string]string{"rolecall://profile/form-answers": "form-answers.yml", "rolecall://profile": "projects.md"} {
-		path := filepath.Join(root, "profile", file)
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-		link(t, outside, path)
-		_, err := rulesSession(t, root).ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
-		if err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), "outside the Workspace") || strings.Contains(err.Error(), secret) {
-			t.Errorf("%s = %v, want it refused, naming %s", uri, err, file)
 		}
 	}
 }

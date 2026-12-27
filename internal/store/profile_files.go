@@ -55,9 +55,8 @@ func (s *Store) profileFiles(names []string) ([]ProfileFile, error) {
 //
 // A write is refused when the file no longer holds the revision the editor read
 // (ErrProfileFileChanged); the text is kept byte for byte, with the file's own line ending,
-// so a save with nothing changed writes nothing; and what it replaces is kept once in
-// profile/.previous/ (KeepingPrevious). The file's own bytes are what the Owner reads and the
-// AI client reads: nothing is added to them.
+// so a save with nothing changed writes nothing; and what it replaces stays in the Profile's
+// history. The text is what the Owner reads and the AI client reads: nothing is added to it.
 
 // maxProfileFileBytes is the most one of these files may hold, so an editor never carries
 // more than a form can send back.
@@ -75,8 +74,6 @@ var (
 	// ErrProfileFileEnding reports a file whose line endings are mixed, or bare CRs, which
 	// a text box cannot hand back unchanged.
 	ErrProfileFileEnding = errors.New("mixes line endings, which the editor cannot keep exactly")
-	// ErrProfileFolder reports a Workspace with no profile/ folder: the editor never makes it.
-	ErrProfileFolder = errors.New("is not there, and the editor does not make it")
 )
 
 // EditableProfileFiles are the names of the Profile files the Desktop app may write, in the
@@ -168,15 +165,11 @@ func (e ProfileFileEdit) Created() bool { return e.changed && !e.existed }
 // Revision names the file as the write left it.
 func (e ProfileFileEdit) Revision() string { return e.wrote }
 
-// WriteProfileFile writes text as profile/<name>, one of EditableProfileFiles, and only
-// while the file still holds the revision was (ErrProfileFileChanged; "" for a file that is
-// not there, which is then made, in a profile/ folder that must already exist). Nothing but
-// a regular file is written, and never through a link. The text is kept as it is typed, apart
-// from its line breaks, which become the file's own (LF for a new file); a text equal to the
-// file's writes nothing. The file is private and written atomically, and what it replaces is
-// copied to profile/.previous/<name> first (KeepingPrevious); a copy that cannot be made
-// refuses the write. The read, the compare and the write are one change under the Workspace
-// lock.
+// WriteProfileFile writes text as the Profile file name, one of EditableProfileFiles, and
+// only while the file still holds the revision was (ErrProfileFileChanged; "" for a file that
+// is not there, which is then made). The text is kept as it is typed, apart from its line
+// breaks, which become the file's own (LF for a new file); a text equal to the file's writes
+// nothing. The read, the compare and the write are one change under the Workspace lock.
 func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error) {
 	if err := checkProfileFileName(name); err != nil {
 		return ProfileFileEdit{}, err
@@ -186,12 +179,6 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 		return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: path, Err: err}
 	}
 	return writing(s, func(tx *Store) (ProfileFileEdit, error) {
-		if _, err := realDir(tx.root, nil, "profile"); err != nil && tx.settingsDB == nil {
-			if errors.Is(err, os.ErrNotExist) {
-				err = ErrProfileFolder
-			}
-			return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: filepath.Dir(path), Err: err}
-		}
 		cur, err := tx.readProfileDoc(name)
 		if err != nil {
 			return ProfileFileEdit{}, err
@@ -209,18 +196,7 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 		if cur.Exists() && bytes.Equal(data, cur.data) {
 			return ProfileFileEdit{existed: true, wrote: was}, nil
 		}
-		if tx.settingsDB != nil {
-			if err = tx.replaceProfile(name, data, was); err != nil {
-				return ProfileFileEdit{}, err
-			}
-			return ProfileFileEdit{before: cur.data, existed: cur.Exists(), wrote: profileRevision(data), changed: true}, nil
-		}
-		if err := tx.unlinked(path); err != nil {
-			return ProfileFileEdit{}, err
-		}
-		unchanged := tx.profileFileUnchanged(name, was)
-		err = tx.KeepingPrevious(nil).replace(path, data, privateFileMode, func() error { return unchanged("") })
-		if err != nil {
+		if err = tx.replaceProfile(name, data, was); err != nil {
 			return ProfileFileEdit{}, err
 		}
 		return ProfileFileEdit{before: cur.data, existed: cur.Exists(), wrote: profileRevision(data), changed: true}, nil
@@ -229,42 +205,10 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 
 // PutProfileFileBack undoes a WriteProfileFile: the file goes back to the exact bytes it
 // held, or is removed when the write made it, unless it no longer holds the revision the
-// write left (ErrProfileFileChanged). It is one change under the Workspace lock, and the
-// copy in .previous/ is not touched.
+// write left (ErrProfileFileChanged). It is one change under the Workspace lock.
 func (s *Store) PutProfileFileBack(name string, e ProfileFileEdit) error {
 	if err := checkProfileFileName(name); err != nil {
 		return err
 	}
-	return s.exclusively(func(tx *Store) error {
-		if tx.settingsDB != nil {
-			return tx.replaceProfile(name, e.before, e.wrote)
-		}
-		path := filepath.Join(tx.root, "profile", name)
-		if err := tx.unlinked(path); err != nil {
-			return err
-		}
-		unchanged := tx.profileFileUnchanged(name, e.wrote)
-		if err := unchanged(""); err != nil {
-			return err
-		}
-		if e.existed {
-			return atomicWriteIf(tx.files, path, e.before, privateFileMode, unchanged)
-		}
-		return tx.fs().Remove(path)
-	})
-}
-
-// profileFileUnchanged is the precondition of a write to a Profile file: it still holds the
-// revision was ("" for no file). It is asked again just before the rename.
-func (s *Store) profileFileUnchanged(name, was string) func(string) error {
-	return func(string) error {
-		now, err := s.readProfileDoc(name)
-		if err != nil {
-			return err
-		}
-		if now.Revision() != was {
-			return &os.PathError{Op: opWrite, Path: filepath.Join(s.root, "profile", name), Err: ErrProfileFileChanged}
-		}
-		return nil
-	}
+	return s.exclusively(func(tx *Store) error { return tx.replaceProfile(name, e.before, e.wrote) })
 }

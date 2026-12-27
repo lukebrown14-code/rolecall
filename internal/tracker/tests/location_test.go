@@ -75,17 +75,17 @@ func TestEditPlanCarriesLocationAndWorkArrangement(t *testing.T) {
 	}
 }
 
-// An Edit of the two fields is undone byte for byte, as every Edit is: comments, an
-// unknown key and the spacing around the old value come back.
+// An Edit of the two fields is undone byte for byte, as every Edit is: the record reads as it
+// did, and no other file changes.
 func TestEditOfLocationAndWorkArrangementIsUndoneByteForByte(t *testing.T) {
 	for name, extra := range map[string]string{
 		"keys added":    editExtra,
-		"keys replaced": editExtra + "location:   Melbourne   # head office\nwork_arrangement: hybrid # per the ad\n",
+		"keys replaced": editExtra + "location: Melbourne\nwork_arrangement: hybrid\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newMoveBench(t)
 			b.add("role", store.StatusApplied, extra, "jd.md", "sent/jd.md", "out/Resume.pdf")
-			meta, tree := b.meta("role"), b.tree()
+			meta, files := b.meta("role"), b.files()
 			plan := &tracker.EditPlan{Patch: tracker.EditPatch{Scalars: map[string]string{"location": "Perth, WA", "work_arrangement": "remote"}}}
 			if wrote, err := b.saveEdit("role", plan); !wrote || err != nil {
 				t.Fatalf("SaveEdit = %v, %v", wrote, err)
@@ -100,8 +100,8 @@ func TestEditOfLocationAndWorkArrangementIsUndoneByteForByte(t *testing.T) {
 			if got := b.meta("role"); got != meta {
 				t.Errorf("meta.yml is\n%s\nwant\n%s", got, meta)
 			}
-			if got := b.tree(); got != tree {
-				t.Errorf("the undo changed another file:\n%s\nwant\n%s", got, tree)
+			if got := b.files(); got != files {
+				t.Errorf("the undo changed another file:\n%s\nwant\n%s", got, files)
 			}
 		})
 	}

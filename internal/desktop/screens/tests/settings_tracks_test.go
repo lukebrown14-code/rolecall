@@ -10,14 +10,14 @@ import (
 func TestSettingsTrackingRows(t *testing.T) {
 	s := startMachineSettings(t)
 	page := s.get("/settings?group=Tracking")
-	for _, label := range []string{"SWE", "Platform", "Unknown", "add a Track", "Rename", "Move up", "Follow-up due after", "Reminders", "config.toml"} {
+	for _, label := range []string{"SWE", "Platform", "add a Track", "Rename", "Move up", "Follow-up due after", "Reminders", "config.toml"} {
 		if !strings.Contains(page, label) {
 			t.Errorf("Tracking has no %q:\n%s", label, page)
 		}
 	}
-	// An Application's Track that workspace.json does not list is offered for adoption.
-	if !strings.Contains(page, "not listed") || !strings.Contains(page, "Add to Tracks") {
-		t.Error("Tracking does not offer to add an unlisted Track")
+	// Every Application's Track is listed, so none is offered for adoption.
+	if strings.Contains(page, "not listed") || strings.Contains(page, "Add to Tracks") {
+		t.Error("Tracking offers to add an unlisted Track")
 	}
 	if !strings.Contains(page, "14 days") {
 		t.Errorf("Tracking does not show the fixture's Follow-up period: %s", page)
@@ -48,13 +48,6 @@ func TestSettingsTrackAddAdoptReorderRemove(t *testing.T) {
 	if s.file() != before {
 		t.Error("a refused Track wrote the file")
 	}
-	// Adopt a Track only Applications name.
-	if out := s.post("/settings/track/adopt", url.Values{"name": {"Unknown"}}); !strings.Contains(out, "Added Track Unknown") {
-		t.Errorf("adopting Unknown said %q", out)
-	}
-	if ws := s.file(); !strings.Contains(ws, `"Unknown"`) {
-		t.Errorf("Unknown was not adopted: %s", ws)
-	}
 	// Reorder: Move up puts the second Track first.
 	if out := s.post("/settings/track/move", url.Values{"name": {"Platform"}}); !strings.Contains(out, "Moved Track Platform") {
 		t.Errorf("moving a Track said %q", out)
@@ -76,7 +69,7 @@ func TestSettingsTrackAddAdoptReorderRemove(t *testing.T) {
 	}
 }
 
-// A rename reviews what it will touch, then rewrites every meta.yml on the Track.
+// A rename reviews what it will touch, then renames the Track for every Application on it.
 func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
 	s := startMachineSettings(t)
 	form := s.get("/settings/track/rename?name=SWE")
@@ -85,7 +78,7 @@ func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
 	}
 	before := s.file()
 	review := s.post("/settings/track/rename", url.Values{"old": {"SWE"}, "name": {"Engineering"}})
-	if !strings.Contains(review, "Applications change their Track, archived") || !strings.Contains(review, "cannot be undone") {
+	if !strings.Contains(review, "17 Applications will show the new Track name") {
 		t.Errorf("the rename review does not name the affected count: %s", review)
 	}
 	if s.file() != before {
@@ -98,7 +91,8 @@ func TestSettingsTrackRenameRewritesMeta(t *testing.T) {
 	if ws := s.file(); !strings.Contains(ws, `"Engineering"`) || strings.Contains(ws, `"SWE"`) {
 		t.Errorf("workspace.json was not rewritten: %s", ws)
 	}
-	if meta := s.under("jobs/SWE/docs-ready/meta.yml"); !strings.Contains(meta, `track: "Engineering"`) {
+	meta, err := another(t, s.root).ReadText(filepath.Join(s.root, "jobs", "SWE", "docs-ready"), "meta.yml")
+	if err != nil || !strings.Contains(string(meta), `track: "Engineering"`) {
 		t.Errorf("meta.yml was not rewritten:\n%s", meta)
 	}
 	// A rename to a case twin of another Track is refused.
@@ -131,7 +125,7 @@ func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 	s := startMachineSettings(t)
 	page := s.get("/settings?group=Tracking")
 	row := between(t, page, "<strong>SWE</strong>", "</div>\n</div>")
-	if !strings.Contains(row, "14 applications · 9 active · 2 closed · 2 dismissed · 1 unreadable") {
+	if !strings.Contains(row, "17 applications · 10 active · 4 closed · 3 dismissed") {
 		t.Errorf("the SWE row does not break its count down: %s", row)
 	}
 	// Remove on a Track in use opens the dialog rather than posting.
@@ -139,7 +133,7 @@ func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 		t.Errorf("Remove on a Track in use does not open its dialog: %s", row)
 	}
 	dialog := s.get("/settings/track/in-use?name=SWE")
-	for _, want := range []string{"Track in use", "SWE · 14 applications including ", "more", "View applications", "Dismissed", "unreadable"} {
+	for _, want := range []string{"Track in use", "SWE · 17 applications including ", "more", "View applications", "Dismissed"} {
 		if !strings.Contains(dialog, want) {
 			t.Errorf("the Track in use dialog lacks %q: %s", want, dialog)
 		}

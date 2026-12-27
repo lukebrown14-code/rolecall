@@ -113,18 +113,43 @@ func newWorkspace(t *testing.T) *workspace {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.write("workspace.json", `{"tracks":["SWE"]}`)
 	w.write("profile/master-profile.md", pipelineProfile)
 	w.meta("Developer", "Acme", store.StatusLead, "")
 	w.doc("jd.md", "Acme needs a developer.\n")
 	w.doc("resume.md", pipelineResume)
 	w.doc("cover-letter.md", pipelineLetter)
-	s, err := store.Open(w.root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.store = s
-	w.builder = documents.Builder{Store: s, Plugin: plugin, Transport: answers{}}
+	w.builder = documents.Builder{Plugin: plugin, Transport: answers{}}
 	return w
+}
+
+// open imports the Workspace once its files are as the test wants them. Settings and the
+// Profile are in SQLite from then on, so a test that changes them does it before the first
+// build, or through the store.
+func (w *workspace) open() {
+	w.t.Helper()
+	if w.store != nil {
+		return
+	}
+	s, err := store.OpenWorkspace(w.root)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { _ = s.Close() })
+	w.store = s
+	w.builder.Store = s
+}
+
+// application builds the Application's Documents, importing the Workspace first.
+func (w *workspace) application(ctx context.Context, opts documents.Options) (documents.Result, error) {
+	w.open()
+	return w.builder.Application(ctx, w.folder, opts)
+}
+
+// cv builds a CV, importing the Workspace first.
+func (w *workspace) cv(ctx context.Context, name string, headline *string) (documents.Result, error) {
+	w.open()
+	return w.builder.CV(ctx, name, headline, documents.Options{})
 }
 
 func (w *workspace) write(rel, text string) {
@@ -146,13 +171,24 @@ func (w *workspace) doc(name, text string) {
 // profileLinks puts links in the Profile, which is what lets a Build fetch them.
 func (w *workspace) profileLinks(links ...string) {
 	w.t.Helper()
-	w.write("profile/projects.md", "# Projects\n\n"+strings.Join(links, "\n")+"\n")
+	text := "# Projects\n\n" + strings.Join(links, "\n") + "\n"
+	if w.store == nil {
+		w.write("profile/projects.md", text)
+		return
+	}
+	doc, err := w.store.ReadProfileFile("projects.md")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.store.WriteProfileFile("projects.md", text, doc.Revision()); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 func (w *workspace) meta(title, company, status, extra string) {
 	w.t.Helper()
 	w.doc("meta.yml", "schema: 1\ntitle: "+strconv.Quote(title)+"\ncompany: "+strconv.Quote(company)+
-		"\ntrack: SWE\nlegacy_key: \"kept\" # unknown\n"+extra+
+		"\ntrack: SWE\n"+extra+
 		"status_log:\n  - {status: "+status+", at: 2026-09-24T01:00:00Z}\n")
 }
 
@@ -165,7 +201,16 @@ func (w *workspace) read(rel string) string {
 	return string(b)
 }
 
-func (w *workspace) metaText() string { return w.read("jobs/SWE/acme-developer/meta.yml") }
+// metaText is the Application's record as meta.yml text.
+func (w *workspace) metaText() string {
+	w.t.Helper()
+	w.open()
+	text, err := w.store.ReadText(w.folder, "meta.yml")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return string(text)
+}
 
 // pdfs are the names in the Application's out/.
 func (w *workspace) pdfs(dir string) []string {
@@ -187,7 +232,7 @@ func (w *workspace) pdfs(dir string) []string {
 const outDir = "jobs/SWE/acme-developer/out"
 
 func (w *workspace) build(opts documents.Options) (documents.Result, error) {
-	return w.builder.Application(w.t.Context(), w.folder, opts)
+	return w.application(w.t.Context(), opts)
 }
 
 func (w *workspace) mustBuild() documents.Result {
@@ -333,7 +378,7 @@ func TestBuildLeavesALeadMovedWhileItRan(t *testing.T) {
 // copies; typst sees a scratch root and no package or download.
 func TestBuildCompilesInsideAScratchRoot(t *testing.T) {
 	w := newWorkspace(t)
-	w.write("workspace.json", `{"contactOmit": {"SWE": ["GitHub"]}}`)
+	w.write("workspace.json", `{"tracks":["SWE"],"contactOmit": {"SWE": ["GitHub"]}}`)
 	result := w.mustBuild()
 
 	source := w.read(outDir + "/" + resumeFile)
@@ -385,7 +430,7 @@ func TestBuildCompilesInsideAScratchRoot(t *testing.T) {
 func TestBuildIgnoresMalformedContactOmit(t *testing.T) {
 	for _, value := range []string{`[]`, `{"SWE": "GitHub"}`, `{"SWE": [1]}`, `"GitHub"`} {
 		w := newWorkspace(t)
-		w.write("workspace.json", `{"contactOmit": `+value+`}`)
+		w.write("workspace.json", `{"tracks":["SWE"],"contactOmit": `+value+`}`)
 		w.mustBuild()
 		if source := w.read(outDir + "/" + resumeFile); !strings.Contains(source, "github.com/alexquinn") {
 			t.Errorf("contactOmit %s dropped a Contact field", value)
@@ -430,6 +475,9 @@ func TestBuildWithResumeOnly(t *testing.T) {
 	w.doc("cover-letter.md", " \n")
 	w.failure(documents.GateFailed, "Gate: cover-letter.md is empty.")
 
+	// The record is read once the Workspace is open, so this one starts as resume-only.
+	w = newWorkspace(t)
+	w.doc("cover-letter.md", " \n")
 	w.meta("Developer", "Acme", store.StatusLead, "resume_only: true\n")
 	result := w.mustBuild()
 	if got := w.pdfs(outDir); !slices.Equal(got, []string{resumeFile}) || !result.MovedToDraft {
@@ -499,8 +547,6 @@ func TestBuildFailuresPublishNothing(t *testing.T) {
 			w.meta("Developer", "../../x", store.StatusLead, "resume_only: true\n")
 			w.doc("cover-letter.md", "")
 		}, documents.GateFailed, []string{"is not a file name"}},
-		{"malformed meta.yml", func(w *workspace) { w.doc("meta.yml", "schema: 1\ntitle: Developer\nstatus_log:\n  nonsense\n") },
-			documents.Malformed, []string{"the Application record is malformed and was not touched"}},
 		{"no jd.md", func(w *workspace) {
 			if err := os.Remove(filepath.Join(w.folder, "jd.md")); err != nil {
 				w.t.Fatal(err)
@@ -529,8 +575,9 @@ func TestBuildRefusesLinksOutOfTheWorkspace(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("ZEBRA-SECRET"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"jobs/SWE/acme-developer/resume.md", "templates/resume.typ", "profile/projects.md"} {
+	for _, rel := range []string{"jobs/SWE/acme-developer/resume.md", "templates/resume.typ"} {
 		w := newWorkspace(t)
+		w.open()
 		path := filepath.Join(w.root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -549,6 +596,7 @@ func TestBuildRefusesLinksOutOfTheWorkspace(t *testing.T) {
 	}
 
 	w := newWorkspace(t)
+	w.open()
 	if err := os.Symlink(outside, filepath.Join(w.folder, "out")); err != nil {
 		t.Fatal(err)
 	}
@@ -773,6 +821,7 @@ func TestBuildPublishesThroughNoSymlink(t *testing.T) {
 			w.write("cv/general.md", pipelineResume)
 			w.write("profile/kept.pdf", "kept")
 			w.write("profile/general/kept.pdf", "kept")
+			w.open()
 			link, target := filepath.Join(w.root, filepath.FromSlash(tc.link)), filepath.Join(w.root, filepath.FromSlash(tc.target))
 			if _, err := os.Stat(link); err == nil {
 				if err := os.Rename(link, target); err != nil {
@@ -787,7 +836,7 @@ func TestBuildPublishesThroughNoSymlink(t *testing.T) {
 			before := tree(t, w.root)
 			var err error
 			if tc.cv {
-				_, err = w.builder.CV(t.Context(), "general", nil, documents.Options{})
+				_, err = w.cv(t.Context(), "general", nil)
 			} else {
 				_, err = w.build(documents.Options{})
 			}
@@ -826,11 +875,11 @@ func TestACancelledBuildSaysSo(t *testing.T) {
 	w.profileLinks("https://example.test/me")
 	w.doc("resume.md", pipelineResume+"\nSee https://example.test/me\n")
 	w.builder.Transport = cancels(cancel)
-	_, err := w.builder.Application(ctx, w.folder, documents.Options{})
+	_, err := w.application(ctx, documents.Options{})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want it to carry context.Canceled", err)
 	}
-	if _, err = w.builder.CV(ctx, "general", nil, documents.Options{}); !errors.Is(err, context.Canceled) {
+	if _, err = w.cv(ctx, "general", nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want it to carry context.Canceled", err)
 	}
 }
@@ -856,7 +905,7 @@ func TestBuildCV(t *testing.T) {
 	w.write("cv/out/general/Old Name Resume.pdf", "old")
 	before := w.metaText()
 
-	result, err := w.builder.CV(t.Context(), "general", nil, documents.Options{})
+	result, err := w.cv(t.Context(), "general", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +929,7 @@ func TestBuildCV(t *testing.T) {
 
 	headline := "Principal Engineer"
 	for _, name := range []string{"long_version", "cv/long_version.md", "long_version.md"} {
-		if _, err := w.builder.CV(t.Context(), name, &headline, documents.Options{}); err != nil {
+		if _, err := w.cv(t.Context(), name, &headline); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -918,12 +967,13 @@ func TestBuildInARelativeWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Chdir(link)
-			s, err := store.Open(tc.dir + filepath.Base(w.root))
+			s, err := store.OpenWorkspace(tc.dir + filepath.Base(w.root))
 			if err != nil {
 				t.Fatal(err)
 			}
-			w.builder.Store = s
-			cv, err := w.builder.CV(t.Context(), "general", nil, documents.Options{})
+			t.Cleanup(func() { _ = s.Close() })
+			w.store, w.builder.Store = s, s
+			cv, err := w.cv(t.Context(), "general", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -960,7 +1010,7 @@ func TestBuildCVFailures(t *testing.T) {
 			w.write("cv/general.md", pipelineResume)
 			w.write("cv/empty.md", "\n")
 			w.write("cv/bare.md", "# Alex Quinn\n")
-			_, err := w.builder.CV(t.Context(), tc.cv, tc.headline, documents.Options{})
+			_, err := w.cv(t.Context(), tc.cv, tc.headline)
 			wantFailure(t, err, tc.kind, tc.want)
 			if got := w.pdfs("cv/out"); len(got) != 0 {
 				t.Errorf("cv/out = %q", got)

@@ -148,9 +148,8 @@ Shows the Owner's fact set from `profile/` and CVs from `cv/`:
   `Email`) with a warning because PDF builds fail without them.
 - **Built-in Profile editors:** edits individual sections of `master-profile.md` and whole-file
   text of `projects.md`, `writing-preferences.md` and `phrasing-bank.md` (creating a missing
-  file inside an existing `profile/`). A save refuses symlinks, non-regular files, mixed line
-  endings, invalid UTF-8/NUL bytes, files over 256 KiB, or concurrent external changes; copies
-  the previous version to `profile/.previous/<name>` first; and supports Undo unless the file
+  file). A save refuses mixed line endings, invalid UTF-8/NUL bytes, files over 256 KiB, or concurrent external changes; keeps
+  every version in `rolecall.sqlite`; and supports Undo unless the file
   changed since. Resume/Cover letter text, `fit.md` and built PDFs stay out of the Desktop
   app's editor.
 - **CVs:** lists `cv/<name>.md` (`general` first) with PDF download and Editor links, plus the

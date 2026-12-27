@@ -12,13 +12,12 @@ import (
 // blockers. The message names the entry and says why, and never quotes the pattern.
 func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
 	t.Parallel()
-	broken := `{"tracks":["SWE"],"blockers":["fine",["COBOL(?!` + secret + `)","needs cobol"]]}`
+	broken := `{"tracks":["SWE","Platform"],"blockers":["fine",["COBOL(?!` + secret + `)","needs cobol"]]}`
 	const reason = "entry 2 is not valid RE2: no lookahead, lookbehind, backreferences, \\Z or repeat count over 1000"
 
 	t.Run("rules and capture", func(t *testing.T) {
-		session, root := workspaceCopy(t)
-		write(t, filepath.Join(root, "workspace.json"), broken)
-		want := "workspace.json: blockers " + reason
+		session, root := workspaceCopyWith(t, broken)
+		want := "rolecall.sqlite: blockers " + reason
 		for tool, args := range map[string]map[string]any{
 			"check_rules":  {},
 			"apply_rules":  {"ids": []string{"SWE/orbit"}},
@@ -34,7 +33,7 @@ func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
 		root := sweepWorkspace(t)
 		write(t, filepath.Join(root, "workspace.json"), broken)
 		session := sweepSession(t, root, pluginDir(t))
-		want := "workspace.json: blockers " + reason
+		want := "rolecall.sqlite: blockers " + reason
 		for tool, args := range map[string]map[string]any{
 			"run_sweep":    {},
 			"fetch_ad":     {"url": "https://jobs.example.test/1"},
@@ -50,11 +49,11 @@ func TestBadCustomBlockerIsNamedByEveryToolThatReadsBlockers(t *testing.T) {
 
 func TestCheckWorkspaceReportsTheBadBlockerEntry(t *testing.T) {
 	t.Parallel()
-	session, root := workspaceCopy(t)
+	session, _ := workspaceCopy(t)
 	before := decode[checkOut](t, callTool(t, session, "check_workspace", map[string]any{}))
 
-	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"blockers":[["`+secret+`\\Z","a"],["(?<!no )y","b"]]}`)
-	got := decode[checkOut](t, callTool(t, session, "check_workspace", map[string]any{}))
+	bad, _ := workspaceCopyWith(t, `{"tracks":["SWE","Platform"],"blockers":[["`+secret+`\\Z","a"],["(?<!no )y","b"]]}`)
+	got := decode[checkOut](t, callTool(t, bad, "check_workspace", map[string]any{}))
 
 	if len(got.Findings) != len(before.Findings)+1 {
 		t.Fatalf("findings = %+v, want one more than %+v", got.Findings, before.Findings)

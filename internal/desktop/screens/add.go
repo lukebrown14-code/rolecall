@@ -392,7 +392,7 @@ func (a *app) createAdd(w http.ResponseWriter, r *http.Request, t *template.Temp
 }
 
 // createLead makes the folder through the store, as the Owner. With no Tracks yet the
-// first Track is added to workspace.json first, so the new Lead is never on a Track the
+// first Track is added to the settings first, so the new Lead is never on a Track the
 // list does not know.
 func (a *app) createLead(create store.CreateFields) (string, error) {
 	tracks, err := a.workspace.Tracks()

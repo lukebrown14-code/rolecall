@@ -150,7 +150,7 @@ func sweepWorkspace(t *testing.T) string {
 
 func sweepSession(t *testing.T, root, plugin string, options ...mcp.Option) *sdk.ClientSession {
 	t.Helper()
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ func TestRunSweepBoundsWhatItReturns(t *testing.T) {
 		t.Fatalf("report has %d roles and %d bytes, expected %d roles exceeding 1 MiB", n, len(want), sweep.MaxPostings)
 	}
 
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +449,7 @@ func TestRunSweepBoundsWhatItReturns(t *testing.T) {
 
 func TestReadSweepReportPreservesUTF8AtPageBoundary(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
+	root := blankRoot(t)
 	session := sweepSession(t, root, "")
 	readPage := func(offset int) (string, int) {
 		t.Helper()
@@ -503,7 +503,7 @@ func TestRunSweepRefusesLocalAddresses(t *testing.T) {
 func TestRunSweepWithoutSourcesReadsTheDefaultBoards(t *testing.T) {
 	t.Parallel()
 	web := serveRecorded(t, nil, &reply{Status: 404})
-	root := t.TempDir()
+	root := blankRoot(t)
 	out := runSweep(t, sweepSession(t, root, "", web), nil)
 	var got []string
 	for _, s := range out.Sources {
@@ -567,12 +567,14 @@ func TestListSources(t *testing.T) {
 
 func TestListSourcesWithoutARegistry(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
-	session := sweepSession(t, root, "")
-	out := decode[sourcesOut](t, callTool(t, session, "list_sources", nil))
+	sources := func(settings string) sourcesOut {
+		t.Helper()
+		root := t.TempDir()
+		put(t, filepath.Join(root, "workspace.json"), settings)
+		return decode[sourcesOut](t, callTool(t, sweepSession(t, root, ""), "list_sources", nil))
+	}
 	var names []string
-	for _, s := range out.Sources {
+	for _, s := range sources(`{"tracks":["SWE"]}`).Sources {
 		names = append(names, fmt.Sprintf("%s:%t", s.Name, s.Fetched))
 	}
 	want := []string{"greenhouse:true", "ashby:true", "michaelpage:true", "Seek:false", "LinkedIn:false"}
@@ -581,13 +583,11 @@ func TestListSourcesWithoutARegistry(t *testing.T) {
 	}
 
 	// The older object form is one api Source a platform, and a typo is named.
-	put(t, filepath.Join(root, "workspace.json"), `{"sources":{"lever":["made-up-co"]}}`)
-	legacy := decode[sourcesOut](t, callTool(t, session, "list_sources", nil))
+	legacy := sources(`{"tracks":["SWE"],"sources":{"lever":["made-up-co"]}}`)
 	if len(legacy.Sources) != 3 || legacy.Sources[0].Name != "lever" || !slices.Equal(legacy.Sources[0].Targets, []string{"made-up-co"}) {
 		t.Errorf("legacy Sources = %+v", legacy.Sources)
 	}
-	put(t, filepath.Join(root, "workspace.json"), `{"sources":[{"name":"Jobs","type":"browser","acess":"403"}]}`)
-	typo := decode[sourcesOut](t, callTool(t, session, "list_sources", nil))
+	typo := sources(`{"tracks":["SWE"],"sources":[{"name":"Jobs","type":"browser","acess":"403"}]}`)
 	if len(typo.Warnings) != 1 || !strings.Contains(typo.Warnings[0], "acess (Jobs)") {
 		t.Errorf("warnings = %q", typo.Warnings)
 	}
@@ -597,35 +597,30 @@ func TestSweepToolFailures(t *testing.T) {
 	t.Parallel()
 	web := serveRecorded(t, nil, nil) // no case may fetch
 	root := sweepWorkspace(t)
-	settings := filepath.Join(root, "workspace.json")
-	original, err := os.ReadFile(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	check := func(name, plugin string, args map[string]any, code mcp.Code, mentions string) {
+	check := func(name, root, plugin string, args map[string]any, code mcp.Code, mentions string) {
 		t.Helper()
 		got := failureOf(t, callTool(t, sweepSession(t, root, plugin, web), "run_sweep", args))
 		if got.Code != code || !strings.Contains(got.Message, mentions) || strings.Contains(got.Message, secret) {
 			t.Errorf("%s: failure = %+v, want %s naming %q", name, got, code, mentions)
 		}
 	}
-	check("unknown track", pluginDir(t), map[string]any{"track": "Chef"}, mcp.Invalid, "SWE, Platform")
-	check("unknown source", pluginDir(t), map[string]any{"source": "seek"}, mcp.Invalid, "greenhouse")
-	check("no Plugin", "", nil, mcp.NotFound, "gazetteer.json")
+	check("unknown track", root, pluginDir(t), map[string]any{"track": "Chef"}, mcp.Invalid, "SWE, Platform")
+	check("unknown source", root, pluginDir(t), map[string]any{"source": "seek"}, mcp.Invalid, "greenhouse")
+	check("no Plugin", root, "", nil, mcp.NotFound, "gazetteer.json")
 
-	for name, broken := range map[string]string{
-		"not JSON":    "{" + secret,
-		"bad source":  `{"sources":[{"name":"` + secret + `","type":"carrier pigeon"}]}`,
-		"bad rules":   `{"search_rules":{"max_posting_age_days":"` + secret + `"}}`,
-		"bad tracks":  `{"tracks":"` + secret + `"}`,
-		"bad blocker": `{"blockers":[["(` + secret + `","x"]]}`,
+	// The import refuses each of these, so they are put in the database as damage would.
+	for name, damage := range map[string]string{
+		"bad source":  `UPDATE setting_items SET value='{"name":"` + secret + `","type":"carrier pigeon"}' WHERE preference='sources' AND position=0`,
+		"bad rules":   `UPDATE setting_items SET value='"` + secret + `"' WHERE preference='search_rules' AND name='max_posting_age_days'`,
+		"bad blocker": `UPDATE preferences SET value='[["(` + secret + `","x"]]' WHERE name='blockers'`,
 	} {
-		put(t, settings, broken)
-		check(name, pluginDir(t), nil, mcp.Malformed, "workspace.json")
+		damaged := sweepWorkspace(t)
+		sqlExec(t, damaged, damage)
+		check(name, damaged, pluginDir(t), nil, mcp.Malformed, "rolecall.sqlite")
 	}
-	put(t, settings, string(original))
-	put(t, filepath.Join(root, "jobs", "roles.json"), `{"version":1,"roles":[{"id":"`+secret+`"}]}`)
-	check("bad catalogue", pluginDir(t), nil, mcp.Malformed, "roles.json")
+	damaged := sweepWorkspace(t)
+	sqlExec(t, damaged, `UPDATE target_roles SET attributes='{"id":"`+secret+`"}' WHERE position=0`)
+	check("bad catalogue", damaged, pluginDir(t), nil, mcp.Malformed, "roles.json")
 
 	if _, err := os.Stat(filepath.Join(root, reportPath)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a refused Sweep wrote a report: %v", err)

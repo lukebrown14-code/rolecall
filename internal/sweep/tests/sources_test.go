@@ -5,13 +5,13 @@ package sweep_test
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestListSourcesPlansTheEnabledAPISources(t *testing.T) {
@@ -35,8 +35,7 @@ func TestListSourcesPlansTheEnabledAPISources(t *testing.T) {
 }
 
 func TestListSourcesExtendsDefaultsFromTheCatalogue(t *testing.T) {
-	s, root := openWorkspace(t, `{"tracks":["SWE"]}`)
-	write(t, filepath.Join(root, "jobs", "roles.json"), `{"version":1,"roles":[
+	s, _ := catalogueWorkspace(t, `{"tracks":["SWE"]}`, `{"version":1,"roles":[
 		{"id":"backend","category":"Engineering","track":"SWE","priority":"primary",
 		 "titles":["Software Engineer"],"search_terms":["software engineer"],
 		 "evidence":"e","gaps":"g"}],"additional_sources":{"greenhouse":["smartsheet","cultureamp"]}}`)
@@ -105,8 +104,13 @@ func TestListSourcesRefusesABadRegistryEntry(t *testing.T) {
 		"twice":    `[{"name":"x","type":"manual"},{"name":"X","type":"manual"}]`,
 		"access":   `[{"name":"x","type":"manual","access":"blocked"}]`,
 	} {
-		s, _ := openWorkspace(t, `{"sources":`+sources+`}`)
-		if _, err := sweep.ListSources(s); err == nil {
+		// The import checks the registry, so a bad entry may stop the Workspace from opening.
+		s, _, err := tryWorkspace(t, `{"sources":`+sources+`}`, nil)
+		if err == nil {
+			_, err = sweep.ListSources(s)
+			_ = s.Close()
+		}
+		if err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -115,11 +119,12 @@ func TestListSourcesRefusesABadRegistryEntry(t *testing.T) {
 // The Workspaces the repository ships read with no unknown Source field.
 func TestShippedWorkspacesHaveNoUnknownSourceFields(t *testing.T) {
 	for _, dir := range []string{"../../../fixtures/workspace", "../../../examples/workspace"} {
-		root, err := filepath.Abs(dir)
-		if err != nil {
+		// A copy, since opening a Workspace imports it in place.
+		root := t.TempDir()
+		if err := testenv.PrepareSQLiteFixture(root, dir); err != nil {
 			t.Fatal(err)
 		}
-		s, err := store.Open(root)
+		s, err := store.OpenWorkspace(root)
 		if err != nil {
 			t.Fatal(err)
 		}

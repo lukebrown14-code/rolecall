@@ -136,7 +136,7 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 	b.add("role", store.StatusDraft, "")
 	slot := b.slot("role", store.AttachedResume)
 	b.attach(slot, "Mine.pdf", "mine")
-	other, err := store.Open(b.root)
+	other, err := store.OpenWorkspace(b.root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,13 +168,13 @@ func TestUndoOfAnAttachedFileCanBeTriedAgain(t *testing.T) {
 	b.attach(slot, "One.pdf", "1")
 	b.attach(slot, "Two.pdf", "2")
 	b.fail = func(string) error { return errDisk }
-	if res, err := b.Undo(); !errors.Is(err, errDisk) || res.Items[0].Wrote || b.UndoCount() != 2 {
+	if res, err := b.Undo(); !diskFull(err) || res.Items[0].Wrote || b.UndoCount() != 2 {
 		t.Errorf("Undo = %+v, %v with %d left", res, err, b.UndoCount())
 	}
 	if got := b.file(slot); got != "Two.pdf: 2" {
 		t.Errorf("after the failure: %q", got)
 	}
-	b.fail = nil
+	b.heal()
 	b.undo1()
 	if got := b.file(slot); got != "One.pdf: 1" {
 		t.Errorf("after the retry: %q", got)

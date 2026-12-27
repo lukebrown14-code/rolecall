@@ -173,12 +173,20 @@ func TestUploadsThatAreRefused(t *testing.T) {
 			t.Errorf("%s: the name is drawn as markup", c.name)
 		}
 	}
+	// What opening the Workspace made (the database, its lock, the copy of the original
+	// files) is not an upload.
 	var made []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && d.Name() != "meta.yml" {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == ".rolecall-original" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && d.Name() != "meta.yml" && d.Name() != "workspace.json" && d.Name() != ".rolecall-lock" && !strings.HasPrefix(d.Name(), "rolecall.sqlite") {
 			made = append(made, path)
 		}
-		return err
+		return nil
 	})
 	if err != nil || len(made) != 0 {
 		t.Errorf("a refused upload left %v (%v)", made, err)
@@ -201,13 +209,14 @@ status_log:
 		"sent/resume.md":                      "# sent\n",
 		"notes.md":                            "private",
 	}})
+	s := startLists(t, root)
+	// A Workspace opens only when its folders hold no links, so this one comes after.
 	outside := filepath.Join(t.TempDir(), "outside.pdf")
 	writeFile(t, outside, "OUTSIDE")
 	folder := filepath.Join(root, "jobs", "SWE", "fern")
 	if err := os.Symlink(outside, filepath.Join(folder, "out", "Linked Resume.pdf")); err != nil {
 		t.Fatal(err)
 	}
-	s := startLists(t, root)
 	record := pane(t, s.get("/pipeline", ""))
 	for _, want := range []string{"Submitted files", "Sent 3 Oct", "Read only", "Working files"} {
 		if !strings.Contains(record, want) {
@@ -273,10 +282,11 @@ func TestAnIDOutsideJobsOpensNothing(t *testing.T) {
 	elsewhere := t.TempDir()
 	writeFile(t, filepath.Join(elsewhere, "meta.yml"), "schema: 1\n"+draftMeta)
 	writeFile(t, filepath.Join(elsewhere, "out", "Away Resume.pdf"), "AWAY")
+	s := startLists(t, root)
+	// A Workspace opens only when its folders hold no links, so this one comes after.
 	if err := os.Symlink(elsewhere, filepath.Join(root, "jobs", "SWE", "away")); err != nil {
 		t.Fatal(err)
 	}
-	s := startLists(t, root)
 	for _, id := range []string{"SWE/away", "../..", "SWE/../..", "/etc", "SWE/fern/out", "_archive/x", `SWE\fern`} {
 		q := "app=" + url.QueryEscape(id)
 		for _, target := range []string{"/files/download?kind=pdf&name=Away+Resume.pdf&", "/files/all?", "/files/read?name=jd.md&", "/record/ad?", "/record/note?"} {

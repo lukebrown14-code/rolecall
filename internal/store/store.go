@@ -142,8 +142,8 @@ type Store struct {
 	keepsPrevious bool
 	kept          func(string)
 	own           *ownWrites
-	// expect, when set by Expect, is the workspace.json revision a screen read: a
-	// workspace.json write is refused when the file no longer holds it.
+	// expect, when set by Expect, is the settings revision a screen read: a
+	// settings write is refused when they no longer hold it.
 	expect *Revision
 	// Production shares one database for settings and Applications.
 	settingsDB *sql.DB

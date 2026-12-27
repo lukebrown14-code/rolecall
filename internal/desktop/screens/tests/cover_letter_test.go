@@ -28,7 +28,7 @@ func TestCoverLetterReadinessAcrossDesktopAndMCP(t *testing.T) {
 				ws = openProduction(t, root)
 			} else {
 				var err error
-				ws, err = store.Open(root)
+				ws, err = store.OpenWorkspace(root)
 				if err != nil {
 					t.Fatal(err)
 				}

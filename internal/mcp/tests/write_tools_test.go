@@ -1,6 +1,8 @@
 package mcp_test
 
 import (
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -18,19 +20,51 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	_ "modernc.org/sqlite"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // workspaceCopy is a writable copy of the fixture Workspace, served to a client.
 func workspaceCopy(t *testing.T) (*sdk.ClientSession, string) {
 	t.Helper()
+	return workspaceCopyWith(t, "")
+}
+
+// workspaceCopyWith is workspaceCopy with workspace.json replaced by settings before the
+// import, since the imported Workspace keeps its settings in SQLite. Empty keeps the fixture's.
+func workspaceCopyWith(t *testing.T, settings string) (*sdk.ClientSession, string) {
+	t.Helper()
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(fixtures)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	if settings != "" {
+		write(t, filepath.Join(root, "workspace.json"), settings)
+	}
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newSession(t, s, ""), root
+}
+
+// blankRoot is a Workspace folder of no records, with one Track, not yet imported.
+func blankRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	return root
+}
+
+// blankWorkspace is an imported Workspace of no records, with the given workspace.json.
+func blankWorkspace(t *testing.T, settings string) (*sdk.ClientSession, string) {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "workspace.json"), settings)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +84,22 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
+// recordText is the record of the Application id (such as "SWE/fern") as meta.yml text, which the
+// imported Workspace renders from SQLite and no longer keeps as a file.
+func recordText(t *testing.T, root, id string) string {
+	t.Helper()
+	s, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	text, err := s.ReadText(inJobs(root, id), "meta.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
 func write(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
@@ -61,22 +111,110 @@ func write(t *testing.T, path, text string) {
 // there with nothing in it, so it is no change to the Workspace.
 const lockFile = ".rolecall-lock"
 
-// bookkeeping reports a file the Workspace keeps for itself rather than for the Owner's
-// records: the lock and the activity log, which every write, even a refused one, may touch.
+// bookkeeping reports a file or folder the Workspace keeps for itself rather than for the
+// Owner's records: the lock, the activity log, the database and the Document history, which
+// every write, even a refused one, may touch.
 func bookkeeping(name string) bool {
-	return name == lockFile || strings.HasPrefix(name, activityFile)
+	return name == lockFile || strings.HasPrefix(name, activityFile) || strings.HasPrefix(name, "rolecall.sqlite") || name == ".versions"
+}
+
+// sqlExec imports the Workspace at root if it is not yet, then runs the statements on its
+// database, to set up what the tools cannot: a record that does not parse, a failing write.
+func sqlExec(t *testing.T, root string, statements ...string) {
+	t.Helper()
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// addRecord adds a record at jobs/folder (such as "_archive/old") with the Track of SWE/orbit
+// and one Lead entry, and makes its folder.
+func addRecord(t *testing.T, root, folder string) {
+	t.Helper()
+	if err := os.MkdirAll(inJobs(root, folder), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	where := "jobs/" + folder
+	sqlExec(t, root,
+		"INSERT INTO applications(folder,track_id,title,company) SELECT '"+where+"',track_id,'Added','X' FROM applications WHERE folder='jobs/SWE/orbit'",
+		"INSERT INTO status_history(application_id,seq,status,at,approx) SELECT id,1,'Lead','2026-01-01',0 FROM applications WHERE folder='"+where+"'")
+}
+
+// breakRecord gives the record in folder (such as "SWE/broken", under jobs/) a Fit that is no rating, so
+// it comes back Malformed, with secret in it to show that nothing quotes it.
+func breakRecord(t *testing.T, root, folder string) {
+	t.Helper()
+	sqlExec(t, root, "UPDATE applications SET fit='"+secret+"' WHERE folder='jobs/"+folder+"'")
+}
+
+// records is what an imported Workspace at root holds in SQLite: each record as meta.yml
+// text and the settings, keyed so that they sit beside the files in a tree. A folder that
+// is not an imported Workspace has none.
+func records(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); err != nil {
+		return out
+	}
+	// A Workspace whose jobs/ is a symlink cannot be opened for writing. It is compared as
+	// the error it gives, as the tools refuse it before they change anything.
+	s, err := store.Open(root)
+	if err != nil {
+		out["records"] = err.Error()
+		return out
+	}
+	defer func() { _ = s.Close() }()
+	apps, err := s.Scan()
+	if err != nil {
+		out["records"] = err.Error()
+		return out
+	}
+	for _, a := range apps {
+		text, err := s.ReadText(a.Folder, "meta.yml")
+		out["record "+a.Folder] = string(text)
+		if err != nil {
+			out["record "+a.Folder] = err.Error()
+		}
+	}
+	settings, err := s.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out["settings"] = string(encoded)
+	return out
 }
 
 // tree is every file and folder under dir but the lock and the activity log, with what it
 // holds, to show that nothing changed. A refused call is recorded in the log.
 func tree(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	out := map[string]string{}
+	out := records(t, dir)
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if bookkeeping(d.Name()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
 			return nil
 		}
 		out[path] = d.Type().String()
@@ -249,7 +387,7 @@ func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
 			out := decode[struct {
 				Updated []string `json:"updated"`
 			}](t, callTool(t, session, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{key: sample.value}}))
-			if !slices.Equal(out.Updated, []string{key}) || !strings.Contains(read(t, inJobs(root, "SWE/fern/meta.yml")), sample.line+"\n") {
+			if !slices.Equal(out.Updated, []string{key}) || !strings.Contains(recordText(t, root, "SWE/fern"), sample.line+"\n") {
 				t.Errorf("%s: updated %v, want the line %s", key, out.Updated, sample.line)
 			}
 			continue
@@ -324,15 +462,25 @@ func TestWriteToolsSayWhatTheyDo(t *testing.T) {
 	}
 }
 
-func TestUpdatePatchesAndKeepsEveryOtherByte(t *testing.T) {
+// A patch changes the keys it names and nothing else of the record. The record is the
+// fixture's SWE/fern, whose title and posted date the patch replaces and clears.
+func TestUpdatePatchesAndKeepsEveryOtherKey(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
-	meta := inJobs(root, "SWE/fern/meta.yml")
-	text := "schema: 1\ntitle: Platform Engineer  # as advertised\ncompany: Fern Systems\ntrack: Platform\ncustom_key:  kept \napplied: 2026-01-01\nposted: 2026-09-04\n# a note\nstatus_log:\n  - {status: Lead, at: 2026-09-24T01:00:00Z}\n"
-	write(t, meta, text)
 	callOK(t, session, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{"title": "Lead \"SRE\"\n\x1b[31m", "posted": nil, "closes": "2026-12-31"}})
-	want := strings.NewReplacer("title: Platform Engineer ", `title: "Lead \"SRE\" [31m" `, "posted: 2026-09-04", `posted: ""`, "status_log:", "closes: \"2026-12-31\"\nstatus_log:").Replace(text)
-	if got := read(t, meta); got != want {
+	// The title keeps its quotes, escaped, and loses the newline and the escape character.
+	want := `schema: 1
+track: "Platform"
+title: "Lead \"SRE\" [31m"
+company: "Fern Systems"
+closes: "2026-12-31"
+posted_label: "27d ago"
+applicants: "41"
+source: "greenhouse"
+status_log:
+  - {status: Lead, at: 2026-09-24T01:00:00Z}
+`
+	if got := recordText(t, root, "SWE/fern"); got != want {
 		t.Errorf("meta.yml = %s\nwant %s", got, want)
 	}
 }
@@ -368,11 +516,11 @@ func TestCaptureLeadCreatesTheFolder(t *testing.T) {
 	if !regexp.MustCompile(`^SWE/acme-backend-engineer-remote-\d{4}-\d{2}-\d{2}$`).MatchString(out.ID) || len(out.Warnings) != 0 {
 		t.Fatalf("capture = %+v", out)
 	}
-	meta := read(t, inJobs(root, out.ID, "meta.yml"))
+	meta := recordText(t, root, out.ID)
 	want := regexp.MustCompile(`^schema: 1
+track: "SWE"
 title: "Backend Engineer \(Remote\)"
 company: "Acme"
-track: "SWE"
 url: "https://example.test/acme/4821"
 closes: "2026-12-31"
 posted: "2026-12-10"
@@ -398,7 +546,7 @@ $`)
 	if jd := read(t, inJobs(root, out.ID, "jd.md")); jd != "# Backend Engineer\n\nBuild services.\n" {
 		t.Errorf("jd.md = %q", jd)
 	}
-	for _, path := range []string{"", "meta.yml", "jd.md"} {
+	for _, path := range []string{"", "jd.md"} {
 		if info, err := os.Stat(inJobs(root, out.ID, path)); err != nil || info.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%q is not private: %v, %v", path, info, err)
 		}
@@ -451,14 +599,10 @@ func TestCaptureLeadStaysInsideJobs(t *testing.T) {
 		t.Errorf("id = %q", out.ID)
 	}
 
-	// With no Tracks yet any plain name will do, but not one jobs/ uses for something else.
-	write(t, filepath.Join(root, "workspace.json"), `{"schema": 1}`)
+	// With no Tracks yet, a name that jobs/ uses for something else is refused too.
+	session, root = blankWorkspace(t, `{"schema": 1}`)
 	for _, track := range []string{"..", ".", "a/b", `a\b`, "_archive", "_Archive", "manual-sweeps", ".git", "/"} {
 		refuses(t, session, root, "capture_lead", newLead(map[string]any{"track": track}), mcp.Invalid)
-	}
-	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"track": "Nursing", "title": "Nurse", "url": "https://example.test/ward/1"})))
-	if !strings.HasPrefix(first.ID, "Nursing/") {
-		t.Errorf("id = %q", first.ID)
 	}
 }
 
@@ -469,7 +613,7 @@ func TestSetFitSavesTheReasoningAndTheFit(t *testing.T) {
 	if got := read(t, inJobs(root, "SWE/lead-contract/fit.md")); got != "Close.\n\n## Gaps\n- Go\n" {
 		t.Errorf("fit.md = %q", got)
 	}
-	if meta := read(t, inJobs(root, "SWE/lead-contract/meta.yml")); !strings.Contains(meta, "\nfit: \"Marginal\"\nstatus_log:") {
+	if meta := recordText(t, root, "SWE/lead-contract"); !strings.Contains(meta, "\nfit: \"Marginal\"\n") {
 		t.Errorf("meta.yml = %s", meta)
 	}
 	// fern's jd.md is blank: there is no ad to judge.
@@ -582,6 +726,9 @@ func writeCalls(id string) map[string]map[string]any {
 func TestWritesCheckTheID(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
+	addRecord(t, root, "_archive/old")
+	addRecord(t, root, "SWE/malformed")
+	breakRecord(t, root, "SWE/malformed")
 	for id, code := range map[string]mcp.Code{
 		"": mcp.Invalid, "SWE": mcp.Invalid, "../profile": mcp.Invalid, "SWE/..": mcp.Invalid, "SWE/../..": mcp.Invalid, "/SWE/orbit": mcp.Invalid,
 		`SWE\orbit`: mcp.Invalid, "SWE/orbit/sent": mcp.Invalid, "SWE/nope": mcp.NotFound, "SWE/not-an-application": mcp.NotFound,
@@ -596,8 +743,9 @@ func TestWritesCheckTheID(t *testing.T) {
 func TestWritesNeverFollowASymlink(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
+	addRecord(t, root, "_archive/old")
 	outside := t.TempDir()
-	write(t, filepath.Join(outside, "meta.yml"), read(t, inJobs(root, "SWE/status-draft/meta.yml")))
+	write(t, filepath.Join(outside, "meta.yml"), recordText(t, root, "SWE/status-draft"))
 	write(t, filepath.Join(outside, "secret.md"), secret)
 	write(t, filepath.Join(outside, "Owner Resume.pdf"), secret)
 	link := func(to, at string) {
@@ -618,7 +766,7 @@ func TestWritesNeverFollowASymlink(t *testing.T) {
 
 	// One file or folder of a real Application that is a symlink.
 	draft := inJobs(root, "SWE/status-draft")
-	meta := read(t, filepath.Join(draft, "meta.yml"))
+	meta := recordText(t, root, "SWE/status-draft")
 	write(t, filepath.Join(draft, "jd.md"), "The ad.\n")
 	for _, to := range []struct {
 		path string
@@ -661,65 +809,18 @@ func TestWritesNeverFollowASymlink(t *testing.T) {
 func TestWriteErrorsNamePathsNotContents(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
-	write(t, inJobs(root, "SWE/fern/meta.yml"), "title: x\nfit: "+secret+"\n")
+	breakRecord(t, root, "SWE/fern")
 	for tool, args := range writeCalls("SWE/fern") {
-		if got := refuses(t, session, root, tool, args, mcp.Malformed); got.Message != "jobs/SWE/fern/meta.yml: line 2 cannot be read" {
+		if got := refuses(t, session, root, tool, args, mcp.Malformed); got.Message != "jobs/SWE/fern: cannot be read" {
 			t.Errorf("%s: %q", tool, got.Message)
 		}
 	}
-	write(t, filepath.Join(root, "workspace.json"), `{"tracks": `+secret)
-	if got := refuses(t, session, root, "capture_lead", newLead(nil), mcp.Malformed); !strings.Contains(got.Message, "workspace.json") || strings.Contains(got.Message, secret) {
+	sqlExec(t, root, `UPDATE setting_items SET value='"`+secret+`"' WHERE preference='search_rules' AND name='max_posting_age_days'`)
+	if got := refuses(t, session, root, "capture_lead", newLead(nil), mcp.Malformed); !strings.Contains(got.Message, "search_rules") || strings.Contains(got.Message, secret) {
 		t.Errorf("message = %q", got.Message)
 	}
-	// Only a Track needs workspace.json, so nothing else is held up by it.
+	// Only a new Lead reads the Search rules, so nothing else is held up by them.
 	callOK(t, session, "update_application", map[string]any{"id": "SWE/orbit", "fields": map[string]any{"source": "seek"}})
-}
-
-// busyFS has another program change meta.yml just before every publication.
-type busyFS struct{ meta string }
-type busyFile struct {
-	*os.File
-	meta string
-}
-
-func (f busyFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
-	file, err := os.CreateTemp(dir, pattern)
-	return busyFile{file, f.meta}, err
-}
-func (busyFS) Rename(a, b string) error                  { return os.Rename(a, b) }
-func (busyFS) Remove(p string) error                     { return os.Remove(p) }
-func (busyFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll(p, mode) }
-func (busyFS) Mkdir(p string, mode os.FileMode) error    { return os.Mkdir(p, mode) }
-func (busyFS) RemoveAll(p string) error                  { return os.RemoveAll(p) }
-func (busyFS) SyncDir(string) error                      { return nil }
-func (f busyFile) Sync() error {
-	b, err := os.ReadFile(f.meta)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(f.meta, append(b, "# touched\n"...), 0o600)
-}
-
-func TestAChangeByAnotherProgramIsNamed(t *testing.T) {
-	t.Parallel()
-	_, root := workspaceCopy(t)
-	s, err := store.OpenWithFileSystem(root, busyFS{inJobs(root, "SWE/fern/meta.yml")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session := newSession(t, s, "")
-	for tool, args := range map[string]map[string]any{
-		"update_application": {"id": "SWE/fern", "fields": map[string]any{"title": "Changed"}},
-		"move_application":   {"id": "SWE/fern", "status": "Draft"},
-	} {
-		got := failureOf(t, callTool(t, session, tool, args))
-		if got.Code != mcp.Refused || !strings.Contains(got.Message, "SWE/fern") || !strings.Contains(got.Message, "retry") {
-			t.Errorf("%s = %s %q, want refused, naming the folder and to retry", tool, got.Code, got.Message)
-		}
-	}
-	if strings.Contains(read(t, inJobs(root, "SWE/fern/meta.yml")), "Changed") {
-		t.Error("the change was written anyway")
-	}
 }
 
 // The SDK runs a session's calls at once, so a burst must come out as if made in turn.
@@ -760,7 +861,7 @@ func TestParallelWritesLoseNothing(t *testing.T) {
 	if len(saved) != 1 {
 		t.Errorf("%d parallel captures of one ad saved %d Leads, want 1", captures, len(saved))
 	}
-	meta := read(t, inJobs(root, "SWE/lead-contract/meta.yml"))
+	meta := recordText(t, root, "SWE/lead-contract")
 	for _, sample := range agentValues {
 		if !strings.Contains(meta, sample.line+"\n") {
 			t.Errorf("lost %s", sample.line)
@@ -783,15 +884,15 @@ func TestUpdateJDReplacesTheTextAndWhatItHolds(t *testing.T) {
 		return decode[jdOut](t, callTool(t, session, "update_jd", map[string]any{"id": id, "jd_markdown": jd, "jd_completeness": completeness}))
 	}
 	// A blurb becomes the full ad, and nothing else of meta.yml changes.
-	before := read(t, inJobs(root, "SWE/lead-blurb/meta.yml"))
+	before := recordText(t, root, "SWE/lead-blurb")
 	if out := update("SWE/lead-blurb", "\n# The whole ad\n\nAll of it.\n\n", "full"); out.JDCompleteness != "full" || out.Fit != "" || out.Warning != "" {
 		t.Errorf("update_jd = %+v", out)
 	}
 	if got := read(t, inJobs(root, "SWE/lead-blurb/jd.md")); got != "# The whole ad\n\nAll of it.\n" {
 		t.Errorf("jd.md = %q", got)
 	}
-	if want := strings.Replace(before, "jd_completeness: blurb", `jd_completeness: "full"`, 1); want == before || read(t, inJobs(root, "SWE/lead-blurb/meta.yml")) != want {
-		t.Errorf("meta.yml = %s\nwant %s", read(t, inJobs(root, "SWE/lead-blurb/meta.yml")), want)
+	if want := strings.Replace(before, `jd_completeness: "blurb"`, `jd_completeness: "full"`, 1); want == before || recordText(t, root, "SWE/lead-blurb") != want {
+		t.Errorf("meta.yml = %s\nwant %s", recordText(t, root, "SWE/lead-blurb"), want)
 	}
 
 	// A Fit and its reasoning stay, and the result says they are now out of date.
@@ -799,7 +900,7 @@ func TestUpdateJDReplacesTheTextAndWhatItHolds(t *testing.T) {
 	if out := update("SWE/lead-contract", "Longer ad.", "summary"); out.Fit != "Good" || !strings.Contains(out.Warning, "assess it again") {
 		t.Errorf("with a Fit = %+v", out)
 	}
-	if read(t, inJobs(root, "SWE/lead-contract/fit.md")) != "Fine.\n" || !strings.Contains(read(t, inJobs(root, "SWE/lead-contract/meta.yml")), "fit: \"Good\"\n") {
+	if read(t, inJobs(root, "SWE/lead-contract/fit.md")) != "Fine.\n" || !strings.Contains(recordText(t, root, "SWE/lead-contract"), "fit: \"Good\"\n") {
 		t.Error("update_jd changed the Fit")
 	}
 
@@ -882,7 +983,8 @@ func TestCaptureLeadAppliesTheSearchRules(t *testing.T) {
 func TestCaptureLeadRefusesRulesItCannotRead(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
-	write(t, filepath.Join(root, "workspace.json"), `{"tracks": ["SWE"], "search_rules": {"max_posting_age_days": "`+secret+`"}}`)
+	// The import refuses a bad rule, so it is put in the database as damage would.
+	sqlExec(t, root, `UPDATE setting_items SET value='"`+secret+`"' WHERE preference='search_rules' AND name='max_posting_age_days'`)
 	got := refuses(t, session, root, "capture_lead", newLead(nil), mcp.Malformed)
 	if !strings.Contains(got.Message, "search_rules.max_posting_age_days") || strings.Contains(got.Message, secret) {
 		t.Errorf("message = %q", got.Message)
@@ -953,7 +1055,7 @@ func TestParallelApplyRulesAndMoves(t *testing.T) {
 		return
 	}
 	for i, r := range decode[applyRulesOut](t, applied).Results {
-		meta := read(t, inJobs(root, ids[i], "meta.yml"))
+		meta := recordText(t, root, ids[i])
 		_, log, _ := strings.Cut(meta, "status_log:")
 		var statuses []string
 		for _, m := range regexp.MustCompile(`status: (\w+)`).FindAllStringSubmatch(log, -1) {
@@ -974,7 +1076,7 @@ func TestParallelApplyRulesAndMoves(t *testing.T) {
 			}
 		default: // the rule came first, and the move overruled it
 			want = []string{"Lead", "Dismissed", "Applied"}
-			if !moved || byRule || !strings.Contains(meta, "filter_overruled: true") {
+			if !moved || byRule || !strings.Contains(meta, "filter_overruled: \"true\"") {
 				t.Errorf("%s moved = %v:\n%s", ids[i], moved, meta)
 			}
 		}

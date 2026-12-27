@@ -81,7 +81,11 @@ func listingWorkspace(t *testing.T, names ...string) string {
 
 func adOf(name string) string { return "https://" + name + ".example.test/ad" }
 
-func metaOf(root, name string) string { return inJobs(root, "SWE", name, "meta.yml") }
+// metaOf is the record of the Lead name as meta.yml text.
+func metaOf(t *testing.T, root, name string) string { return recordText(t, root, "SWE/"+name) }
+
+// recordKey is where readAll lists the record of the Lead name.
+func recordKey(root, name string) string { return "record " + inJobs(root, "SWE", name) }
 
 // recorded is name's meta.yml as check_listings leaves before once it has found state.
 func recorded(before, state string) string {
@@ -118,12 +122,12 @@ func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 		adOf("moved"):  {status: http.StatusGone},
 	})
 	root := listingWorkspace(t, "filled", "open", "sorry", "moved", "missing")
-	// Comments, unknown keys and an earlier check stay as they are.
-	put(t, metaOf(root, "open"), "schema: 1\ntitle: \"Engineer\" # as advertised\ncompany: Open\ntrack: SWE\n"+
-		"mood: hopeful\nurl: "+adOf("open")+"\nlisting: closed # last week\nlisting_checked: 2026-01-02\n"+
+	// An earlier check stays unless this one finds something.
+	put(t, inJobs(root, "SWE", "open", "meta.yml"), "schema: 1\ntitle: \"Engineer\"\ncompany: Open\ntrack: SWE\n"+
+		"url: "+adOf("open")+"\nlisting: closed\nlisting_checked: 2026-01-02\n"+
 		"status_log:\n  - {status: Lead, at: 2026-11-01}\n")
-	before := readAll(t, root)
 	session := listingSession(t, root, web)
+	before := readAll(t, root)
 
 	out := checkListings(t, session, nil)
 	expect(t, out, map[string]string{"SWE/filled": "closed", "SWE/open": "live", "SWE/sorry": "closed",
@@ -137,17 +141,17 @@ func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 	}
 	after := readAll(t, root)
 	for name, state := range map[string]string{"filled": "closed", "sorry": "closed", "moved": "gone", "missing": "gone"} {
-		if path := metaOf(root, name); after[path] != recorded(before[path], state) {
+		if path := recordKey(root, name); after[path] != recorded(before[path], state) {
 			t.Errorf("%s:\n%s", name, after[path])
 		}
 	}
 	day := time.Now().Format(time.DateOnly)
-	want := strings.NewReplacer("listing: closed", `listing: "live"`, "2026-01-02", `"`+day+`"`).Replace(before[metaOf(root, "open")])
-	if got := after[metaOf(root, "open")]; got != want {
+	want := strings.NewReplacer(`listing: "closed"`, `listing: "live"`, `"2026-01-02"`, `"`+day+`"`).Replace(before[recordKey(root, "open")])
+	if got := after[recordKey(root, "open")]; got != want {
 		t.Errorf("open:\n%s\nwant\n%s", got, want)
 	}
 	if len(after) != len(before) {
-		t.Errorf("%d files, want the %d there were", len(after), len(before))
+		t.Errorf("%d files and records, want the %d there were", len(after), len(before))
 	}
 
 	// A repeat gives the same answer and changes nothing more.
@@ -163,7 +167,7 @@ func TestCheckListingsRecordsWhatCheckRulesThenDismisses(t *testing.T) {
 		t.Fatalf("would dismiss %v, want %v", ids, pulled)
 	}
 	applied := decode[applyRulesOut](t, callTool(t, session, "apply_rules", map[string]any{"ids": ids}))
-	if len(applied.Dismissed) != 4 || !strings.Contains(read(t, metaOf(root, "filled")), `filter_reason: "pulled"`) {
+	if len(applied.Dismissed) != 4 || !strings.Contains(metaOf(t, root, "filled"), `filter_reason: "pulled"`) {
 		t.Errorf("dismissed %v", applied.Dismissed)
 	}
 }
@@ -180,8 +184,8 @@ func TestCheckListingsWritesNothingWhenItCannotTell(t *testing.T) {
 	})
 	root := listingWorkspace(t, "forbidden", "login", "thin", "broken", "pdf")
 	putApplication(t, root, "walled", address("https://www.seek.com.au/job/1"), "Lead")
-	before := tree(t, root)
 	session := listingSession(t, root, web)
+	before := tree(t, root)
 
 	result := callTool(t, session, "check_listings", nil)
 	out := decode[checkListingsOut](t, result)
@@ -217,7 +221,8 @@ func TestCheckListingsChecksOnlyLeadsWithAnAdAddress(t *testing.T) {
 	putApplication(t, root, "sent", address(adOf("sent")), "Applied")
 	putApplication(t, root, "nourl", "", "Lead")
 	putApplication(t, root, "mail", "url: mailto:jobs@example.test\n", "Lead")
-	put(t, metaOf(root, "broken"), secret+"\n")
+	putApplication(t, root, "broken", "", "Lead")
+	breakRecord(t, root, "SWE/broken")
 	session := listingSession(t, root, web)
 
 	expect(t, checkListings(t, session, nil), map[string]string{"SWE/lead": "gone"})
@@ -312,8 +317,8 @@ func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
 	if err := os.RemoveAll(inJobs(root, "SWE", "removed")); err != nil {
 		t.Fatal(err)
 	}
-	relinked, dismissed := read(t, metaOf(root, "relinked")), read(t, metaOf(root, "dismissed"))
-	kept := read(t, metaOf(root, "kept"))
+	relinked, dismissed := metaOf(t, root, "relinked"), metaOf(t, root, "dismissed")
+	kept := metaOf(t, root, "kept")
 	close(release)
 
 	out := finish(t, done)
@@ -322,10 +327,10 @@ func TestCheckListingsHoldsNoLockWhileItFetches(t *testing.T) {
 	if out.Gone != 1 || out.Unchecked != 3 {
 		t.Errorf("counts = %+v", out)
 	}
-	if read(t, metaOf(root, "relinked")) != relinked || read(t, metaOf(root, "dismissed")) != dismissed {
+	if metaOf(t, root, "relinked") != relinked || metaOf(t, root, "dismissed") != dismissed {
 		t.Error("wrote to an Application that changed while its ad was fetched")
 	}
-	if got := read(t, metaOf(root, "kept")); got != recorded(kept, "gone") {
+	if got := metaOf(t, root, "kept"); got != recorded(kept, "gone") {
 		t.Errorf("kept:\n%s", got)
 	}
 	if _, err := os.Stat(inJobs(root, "SWE", "removed")); err == nil {
@@ -370,8 +375,8 @@ func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
 	// One host, so the first is recorded before the second is asked for.
 	putApplication(t, root, "quick", address("https://jobs.example.test/quick"), "Lead")
 	putApplication(t, root, "slow", address("https://jobs.example.test/slow"), "Lead")
-	quick, slow := read(t, metaOf(root, "quick")), read(t, metaOf(root, "slow"))
 	session := listingSession(t, root, web)
+	quick, slow := metaOf(t, root, "quick"), metaOf(t, root, "slow")
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -386,10 +391,10 @@ func TestCheckListingsKeepsPartialResultsWhenCancelled(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the fetch was not cancelled")
 	}
-	if got := read(t, metaOf(root, "quick")); got != recorded(quick, "gone") {
+	if got := metaOf(t, root, "quick"); got != recorded(quick, "gone") {
 		t.Errorf("quick:\n%s", got)
 	}
-	if got := read(t, metaOf(root, "slow")); got != slow {
+	if got := metaOf(t, root, "slow"); got != slow {
 		t.Errorf("slow:\n%s", got)
 	}
 	// The cancelled run has let the next one in.
@@ -439,7 +444,7 @@ func TestCheckListingsInTheBinaryRefusesThisMachine(t *testing.T) {
 // listingSession serves the tools on root, with fetches made through web.
 func listingSession(t *testing.T, root string, web mcp.Option) *sdk.ClientSession {
 	t.Helper()
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

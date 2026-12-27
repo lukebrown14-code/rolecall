@@ -39,6 +39,10 @@ const lockWait = 10 * time.Second
 // os.PathError around it names the lock file.
 var ErrLocked = errors.New("another program is still writing to this Workspace after 10 seconds, so this change was not made; try again")
 
+// ErrNotImported refuses a write to a Workspace that Open found still in its old files.
+// OpenWorkspace imports them; until then Rolecall only reads them.
+var ErrNotImported = errors.New("this Workspace has not been imported yet, so nothing was changed; open it in Rolecall first")
+
 // errNoLocks reports a file system that has no locks.
 var errNoLocks = errors.New("the file system has no locks")
 
@@ -68,24 +72,25 @@ func newWorkspaceLock(root string) *workspaceLock {
 // Each method that writes does this by itself. A caller needs it only to make one change
 // of several, or of a read and a write. It waits at most lockWait (ErrLocked), and not
 // past the end of ctx. Nothing slow belongs in change: no network, no other program, no
-// question to a person.
+// question to a person. A Workspace that is not imported yet is ErrNotImported.
 func (s *Store) Exclusively(ctx context.Context, change func(*Store) error) error {
 	if s.locked {
 		return change(s)
 	}
+	if s.legacy {
+		return ErrNotImported
+	}
+	return s.holdingLock(ctx, change)
+}
+
+// holdingLock is Exclusively for the one write a folder that is not imported yet can take,
+// IgnoreLockAndKept. Every other write goes through Exclusively.
+func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) error {
 	release, err := s.lock.take(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if s.legacy {
-		// A Workspace may have switched while this handle waited for the lock.
-		for _, name := range []string{originalDir, databaseName} {
-			if _, err := os.Lstat(filepath.Join(s.root, name)); !errors.Is(err, os.ErrNotExist) {
-				return errors.New("Workspace storage changed. Reopen it before writing")
-			}
-		}
-	}
 	held := *s
 	held.locked = true
 	return change(&held)

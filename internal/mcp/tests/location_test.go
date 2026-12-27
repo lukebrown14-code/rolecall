@@ -1,7 +1,6 @@
 package mcp_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -16,7 +15,7 @@ func TestCaptureLeadWritesLocationAndWorkArrangement(t *testing.T) {
 	out := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{
 		"location": " Melbourne, VIC ", "work_arrangement": "hybrid",
 	})))
-	meta := read(t, inJobs(root, out.ID, "meta.yml"))
+	meta := recordText(t, root, out.ID)
 	if !strings.Contains(meta, "location: \"Melbourne, VIC\"\nwork_arrangement: \"hybrid\"\n") {
 		t.Errorf("meta.yml = %s", meta)
 	}
@@ -54,21 +53,5 @@ func TestUpdateApplicationDoesNotTakeLocationOrWorkArrangement(t *testing.T) {
 	id := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil))).ID
 	for _, field := range []map[string]any{{"location": "Perth, WA"}, {"work_arrangement": "remote"}} {
 		refuses(t, session, root, "update_application", map[string]any{"id": id, "fields": field}, mcp.Refused)
-	}
-}
-
-// A hand edit that leaves a bad work_arrangement makes the file malformed. The server names
-// the file and the line (never the value), and the line is the key's.
-func TestABadWorkArrangementOnDiskIsReportedAsMalformedWithPathAndKey(t *testing.T) {
-	t.Parallel()
-	session, root := workspaceCopy(t)
-	id := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(map[string]any{"work_arrangement": "remote"}))).ID
-	path := inJobs(root, id, "meta.yml")
-	write(t, path, strings.Replace(read(t, path), `work_arrangement: "remote"`, "work_arrangement: onsite", 1))
-	text := read(t, path)
-	line := 1 + strings.Count(text[:strings.Index(text, "work_arrangement:")], "\n")
-	got := failureOf(t, callTool(t, session, "update_application", map[string]any{"id": id, "fields": map[string]any{"title": "Other"}}))
-	if got.Code != mcp.Malformed || !strings.HasPrefix(got.Message, "jobs/"+id+"/meta.yml:") || !strings.Contains(got.Message, fmt.Sprintf("line %d cannot be read", line)) || strings.Contains(got.Message, "onsite") {
-		t.Errorf("failure = %+v, want %s line %d", got, path, line)
 	}
 }

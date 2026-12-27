@@ -69,7 +69,7 @@ func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
+			root := workspaceRoot(t)
 			folder := filepath.Join(root, "jobs", "SWE", "role")
 			meta := "schema: 1\ntitle: Role\ncompany: Fictional Labs\ntrack: SWE\n"
 			if tc.resumeOnly {
@@ -84,7 +84,7 @@ func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			put(filepath.Join(folder, "meta.yml"), meta+"status_log: []\n")
+			put(filepath.Join(folder, "meta.yml"), meta+leadLog)
 			for name, f := range tc.files {
 				path := filepath.Join(folder, name)
 				put(path, f.text)
@@ -92,7 +92,7 @@ func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s, err := store.Open(root)
+			s, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -32,7 +32,7 @@ var ErrNoNewSent = errors.New("the application ID cannot be recorded: this move 
 // moves nothing and a retry starts clean; if the append then fails, the sent/ this move
 // made is removed again. An Application already at status is left as it is, sent/ and
 // all: an Applied one without sent/ (imported, say) is not frozen from today's files.
-// The append keeps AppendStatus's guard against a meta.yml changed by another writer;
+// The append keeps AppendStatus's guard against a record changed by another writer;
 // if that writer moved it to status first, the sent/ made here is removed too.
 func (s *Store) Move(folder, status string, at time.Time) (MoveResult, error) {
 	return s.MoveWithID(folder, status, at, "")
@@ -95,7 +95,7 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 func (s *Store) RecordSent(folder string) error {
 	return s.exclusively(func(s *Store) error {
 		made, err := s.recordSent(folder, time.Now(), "")
-		if made && s.applications != nil {
+		if made {
 			if err = s.registerSent(folder); err != nil {
 				_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
 			}
@@ -269,12 +269,10 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 		if err := s.fs().Rename(filepath.Join(folder, "sent"), filepath.Join(folder, name)); err != nil {
 			return "", err
 		}
-		if s.applications != nil {
-			old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
-			next := s.relativePath(filepath.Join(folder, name)) + "/"
-			if _, err := s.applications.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
-				return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
-			}
+		old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
+		next := s.relativePath(filepath.Join(folder, name)) + "/"
+		if _, err := s.applications.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
+			return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
 		}
 		return name, nil
 	})

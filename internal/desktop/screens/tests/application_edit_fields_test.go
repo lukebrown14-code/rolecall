@@ -9,9 +9,9 @@ import (
 // The Edit dialog shows Location and Work arrangement in its Role group, as the design's
 // Edit does (SCHEMA.md → Who may change what, Desktop app).
 
-// editWhere is editMeta with the two keys saved, a comment after one as a hand edit leaves it.
+// editWhere is editMeta with the two keys saved.
 var editWhere = strings.Replace(editMeta, "closes: 2026-12-01\n",
-	"closes: 2026-12-01\nlocation: Melbourne   # from the ad\nwork_arrangement: hybrid\n", 1)
+	"closes: 2026-12-01\nlocation: Melbourne\nwork_arrangement: hybrid\n", 1)
 
 func TestEditShowsLocationAndWorkArrangementInTheRoleGroup(t *testing.T) {
 	t.Parallel()
@@ -42,7 +42,7 @@ func TestEditShowsLocationAndWorkArrangementInTheRoleGroup(t *testing.T) {
 	}
 }
 
-// Every save changes only the lines of what was edited; Undo puts every byte back.
+// Every save changes only the lines of what was edited; Undo puts every line back.
 func TestEditSavesLocationAndWorkArrangementAndUndoRestoresThem(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -51,21 +51,21 @@ func TestEditSavesLocationAndWorkArrangementAndUndoRestoresThem(t *testing.T) {
 		want []string
 	}{
 		"location": {editWhere, func(e *editing) *editing { return e.set("location", "  Sydney, NSW ") },
-			[]string{"location: Melbourne   # from the ad", `location: "Sydney, NSW"   # from the ad`}},
+			[]string{`location: "Melbourne"`, `location: "Sydney, NSW"`}},
 		"work arrangement": {editWhere, func(e *editing) *editing { return e.set("work_arrangement", "remote") },
-			[]string{"work_arrangement: hybrid", `work_arrangement: "remote"`}},
+			[]string{`work_arrangement: "hybrid"`, `work_arrangement: "remote"`}},
 		"both added": {editMeta, func(e *editing) *editing { return e.set("location", "Perth", "work_arrangement", "on-site") },
-			[]string{"status_log:", "location: \"Perth\"\nwork_arrangement: \"on-site\"\nstatus_log:"}},
+			[]string{`pay_min: "100"`, "location: \"Perth\"\nwork_arrangement: \"on-site\"\npay_min: \"100\""}},
 		"both cleared": {editWhere, func(e *editing) *editing { return e.set("location", "", "work_arrangement", "") },
-			[]string{"location: Melbourne   # from the ad\nwork_arrangement: hybrid\n", "location: \"\"   # from the ad\nwork_arrangement: \"\"\n"}},
+			[]string{"location: \"Melbourne\"\nwork_arrangement: \"hybrid\"\n", ""}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := editStart(t, c.from)
 			out := c.edit(m.edit("acme")).save()
 			says(t, out, "Acme", "Saved", `aria-label="Undo Acme · Edited"`)
-			m.wantMeta(replaced(t, c.from, c.want...))
+			m.wantMeta(replaced(t, m.opened, c.want...))
 			says(t, m.undo(out), "Undone · Acme · Edited")
-			m.wantMeta(c.from)
+			m.wantMeta(m.opened)
 		})
 	}
 }
@@ -74,9 +74,9 @@ func TestEditWithLocationAndWorkArrangementUntouchedWritesNothing(t *testing.T) 
 	t.Parallel()
 	m := editStart(t, editWhere)
 	says(t, m.edit("acme").set("company", "Globex").save(), "Saved")
-	m.wantMeta(replaced(t, editWhere, "company: Acme", `company: "Globex"`))
-	// Left alone, they are not rewritten: the comment after location stays.
-	if !strings.Contains(m.meta("acme"), "location: Melbourne   # from the ad\nwork_arrangement: hybrid\n") {
+	m.wantMeta(replaced(t, m.opened, `company: "Acme"`, `company: "Globex"`))
+	// Left alone, they are not rewritten.
+	if !strings.Contains(m.meta("acme"), "location: \"Melbourne\"\nwork_arrangement: \"hybrid\"\n") {
 		t.Errorf("an untouched Location or Work arrangement was rewritten:\n%s", m.meta("acme"))
 	}
 }
@@ -100,7 +100,7 @@ func TestEditRefusesAWorkArrangementAndKeepsEverythingTyped(t *testing.T) {
 	if !strings.Contains(out, `<option value="office" selected>office</option>`) {
 		t.Errorf("the refused choice is not shown as chosen:\n%s", out)
 	}
-	m.wantMeta(editWhere)
+	m.wantMeta(m.opened)
 }
 
 func TestEditEscapesAHostileLocation(t *testing.T) {

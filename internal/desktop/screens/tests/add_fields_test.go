@@ -3,8 +3,6 @@ package screens_test
 import (
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,7 +17,7 @@ func addMetaOf(t *testing.T, root string) string {
 	if len(apps) != 1 {
 		t.Fatalf("created %d Applications, want 1", len(apps))
 	}
-	meta, err := os.ReadFile(filepath.Join(apps[0].Folder, "meta.yml"))
+	meta, err := another(t, root).ReadText(apps[0].Folder, "meta.yml")
 	if err != nil {
 		t.Fatal(err)
 	}

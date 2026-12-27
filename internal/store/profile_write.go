@@ -18,9 +18,8 @@ import (
 // directory never lists a heading the write cannot reach: `##` inside fenced code is not a
 // heading, a duplicate heading is reached by position, and CRLF is kept as found.
 
-// masterProfilePath is the Profile file the Desktop app may write, under the Workspace.
+// masterProfileName is the Profile file with its own section writer.
 const masterProfileName = "master-profile.md"
-const masterProfilePath = "profile/" + masterProfileName
 
 // ErrProfileChanged reports a master-profile.md that is not the one the form read.
 var ErrProfileChanged = errors.New("profile/master-profile.md changed since it was read")
@@ -129,7 +128,7 @@ func (s *Store) SetProfileSection(index int, body, was string) (before []byte, w
 		span := spans[index]
 		lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
 		out := text[:span.bodyStart] + lead + profileBlock(body, lineEnding(text)) + tail + text[span.bodyEnd:]
-		if writeErr := tx.writeMasterProfile(out, was); writeErr != nil {
+		if writeErr := tx.replaceProfile(masterProfileName, []byte(out), was); writeErr != nil {
 			return writeErr
 		}
 		before, wrote = []byte(text), profileRevision([]byte(out))
@@ -144,25 +143,7 @@ func (s *Store) SetProfileSection(index int, body, was string) (before []byte, w
 // overwritten. It is one change under the Workspace lock.
 func (s *Store) StartMasterProfile(contact map[string]string) error {
 	return s.exclusively(func(tx *Store) error {
-		if tx.settingsDB != nil {
-			return tx.replaceProfile(masterProfileName, []byte(ProfileSkeleton(contact)), "")
-		}
-		absent := tx.masterProfileUnchanged("")
-		if err := absent(""); err != nil {
-			return err
-		}
-		path := filepath.Join(tx.root, masterProfilePath)
-		if err := tx.unlinked(path); err != nil {
-			return err
-		}
-		if err := tx.fs().MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
-			return err
-		}
-		trimmed := make(map[string]string, len(contact))
-		for k, v := range contact {
-			trimmed[k] = strings.TrimSpace(v)
-		}
-		return atomicWriteIf(tx.files, path, []byte(ProfileSkeleton(trimmed)), privateFileMode, absent)
+		return tx.replaceProfile(masterProfileName, []byte(ProfileSkeleton(contact)), "")
 	})
 }
 
@@ -171,47 +152,8 @@ func (s *Store) StartMasterProfile(contact map[string]string) error {
 // change under the Workspace lock.
 func (s *Store) PutMasterProfileBack(before []byte, wrote string) error {
 	return s.exclusively(func(tx *Store) error {
-		if tx.settingsDB != nil {
-			return tx.replaceProfile(masterProfileName, before, wrote)
-		}
-		path := filepath.Join(tx.root, masterProfilePath)
-		if err := tx.unlinked(path); err != nil {
-			return err
-		}
-		return atomicWriteIf(tx.files, path, before, privateFileMode, tx.masterProfileUnchanged(wrote))
+		return tx.replaceProfile(masterProfileName, before, wrote)
 	})
-}
-
-// writeMasterProfile publishes text as master-profile.md, privately and atomically, and
-// only while the file still holds the revision was. A link in the way is refused.
-func (s *Store) writeMasterProfile(text, was string) error {
-	if s.settingsDB != nil {
-		return s.replaceProfile(masterProfileName, []byte(text), was)
-	}
-	path := filepath.Join(s.root, masterProfilePath)
-	if err := s.unlinked(path); err != nil {
-		return err
-	}
-	if err := s.fs().MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
-		return err
-	}
-	return atomicWriteIf(s.files, path, []byte(text), privateFileMode, s.masterProfileUnchanged(was))
-}
-
-// masterProfileUnchanged is the precondition of a master-profile.md write: the file still
-// holds the revision was. The check runs after the temporary file is durable and just
-// before the rename, so a change made meanwhile is never overwritten.
-func (s *Store) masterProfileUnchanged(was string) func(string) error {
-	return func(string) error {
-		now, err := s.ReadMasterProfile()
-		if err != nil {
-			return err
-		}
-		if now.Revision() != was {
-			return ErrProfileChanged
-		}
-		return nil
-	}
 }
 
 // insertProfileSection puts a new `## ` section after the file's `# ` title, with one

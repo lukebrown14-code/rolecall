@@ -9,6 +9,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // TestBuildProducesReadyApplication builds a Lead with the real tools in a temporary
@@ -24,7 +25,7 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
 	profile := filepath.Join(root, "profile")
@@ -41,7 +42,7 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	mustWrite(t, filepath.Join(folder, "resume.md"), buildResume)
 	mustWrite(t, filepath.Join(folder, "cover-letter.md"), buildLetter)
 
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

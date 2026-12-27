@@ -1,7 +1,6 @@
 package tracker_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,8 +9,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-// editExtra is what a save must give back as it was: a comment, an unknown key, odd spacing.
-const editExtra = "# the Owner's note\nmy_key:   keep this   # unknown\njd_completeness: summary\n"
+// editExtra is what a save must give back as it was: a key the save does not touch.
+const editExtra = "jd_completeness: summary\n"
 
 // saveEdit saves plan over name through the Session, as the desktop Edit does.
 func (b *moveBench) saveEdit(name string, plan *tracker.EditPlan) (bool, error) {
@@ -26,7 +25,7 @@ func titled(title string) *tracker.EditPlan {
 func TestEditIsUndoneByteForByte(t *testing.T) {
 	b := newMoveBench(t)
 	b.add("role", store.StatusApplied, editExtra, "jd.md", "sent/jd.md", "out/Resume.pdf")
-	meta, tree := b.meta("role"), b.tree()
+	meta, files := b.meta("role"), b.files()
 	if wrote, err := b.saveEdit("role", titled("Staff Engineer")); !wrote || err != nil {
 		t.Fatalf("SaveEdit = %v, %v", wrote, err)
 	}
@@ -39,8 +38,8 @@ func TestEditIsUndoneByteForByte(t *testing.T) {
 	if got := b.meta("role"); got != meta {
 		t.Errorf("meta.yml is\n%s\nwant\n%s", got, meta)
 	}
-	if got := b.tree(); got != tree {
-		t.Errorf("the undo changed another file:\n%s\nwant\n%s", got, tree)
+	if got := b.files(); got != files {
+		t.Errorf("the undo changed another file:\n%s\nwant\n%s", got, files)
 	}
 	if b.UndoCount() != 0 {
 		t.Error("the undo stayed on the stack")
@@ -77,8 +76,10 @@ func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
 	if _, err := b.saveEdit("role", titled("Staff Engineer")); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(b.root, "jobs", "SWE", "role", "meta.yml")
-	b.write(path, b.meta("role")+"# mine\n")
+	// Another writer changes the record after the edit.
+	if err := b.store.Patch(filepath.Join(b.root, "jobs", "SWE", "role"), map[string]string{"fit": "Good"}); err != nil {
+		t.Fatal(err)
+	}
 	mine := b.meta("role")
 	if u := b.undo1(); !u.Changed || u.ChangedFile != "meta.yml" || u.Wrote {
 		t.Errorf("Undone = %+v", u)
@@ -102,13 +103,13 @@ func TestEditUndoThatFailsCanBeTriedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.failOn("role", "jd.md")
-	if _, err := b.Undo(); !errors.Is(err, errDisk) {
+	if _, err := b.Undo(); !diskFull(err) {
 		t.Fatalf("Undo = %v, want the disk error", err)
 	}
 	if b.UndoCount() != 1 {
 		t.Fatal("the failed undo was dropped")
 	}
-	b.fail = nil
+	b.heal()
 	if u := b.undo1(); !u.Wrote {
 		t.Errorf("Undone = %+v", u)
 	}
@@ -126,10 +127,10 @@ func TestEditThatPartlyFailedCanBeUndone(t *testing.T) {
 	b.failOn("role", "jd.md")
 	plan := &tracker.EditPlan{Patch: tracker.EditPatch{Scalars: map[string]string{"title": "Staff"}}, Ad: &tracker.AdSave{Text: "New ad."}}
 	wrote, err := b.saveEdit("role", plan)
-	if !wrote || !errors.Is(err, errDisk) {
+	if !wrote || !diskFull(err) {
 		t.Fatalf("SaveEdit = %v, %v", wrote, err)
 	}
-	b.fail = nil
+	b.heal()
 	b.undo1()
 	if b.meta("role") != meta {
 		t.Errorf("meta.yml is\n%s\nwant\n%s", b.meta("role"), meta)

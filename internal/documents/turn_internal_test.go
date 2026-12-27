@@ -27,6 +27,7 @@ func TestTheGatesRunOffTheWritersLock(t *testing.T) {
 		"Python, Docker, SQL, Git, REST, Testing, Linux, Bash\n"
 	folder := filepath.Join(root, "jobs", "SWE", "acme")
 	for path, text := range map[string]string{
+		filepath.Join(root, "workspace.json"): `{"tracks":["SWE"]}`,
 		filepath.Join(root, "profile", "master-profile.md"): "## Contact\n\n| Name | Alex Quinn |\n| Email | alex.quinn@example.test |\n\n" +
 			"## Headlines\n\n| General | Software Engineer |\n",
 		filepath.Join(root, "cv", "general.md"): resume,
@@ -42,7 +43,7 @@ func TestTheGatesRunOffTheWritersLock(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

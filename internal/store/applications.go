@@ -71,7 +71,7 @@ CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAI
 `
 
 func workspaceDB(root string) (*sql.DB, error) {
-	path, err := filepath.Abs(filepath.Join(root, "rolecall.sqlite"))
+	path, err := Absolute(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		return nil, err
 	}

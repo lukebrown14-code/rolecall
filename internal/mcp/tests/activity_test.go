@@ -108,7 +108,7 @@ func TestFetchAdRecordsItsHostInTheActivityLog(t *testing.T) {
 	t.Parallel()
 	web := serveWeb(map[string]webPage{"https://jobs.example.test/1?ref=hidden": htmlPage("<p>" + longAd + "</p>")})
 	_, root := workspaceCopy(t)
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,9 +176,8 @@ func TestWebToolsRecordTheHostsTheyContacted(t *testing.T) {
 		}
 	})
 	t.Run("build_documents", func(t *testing.T) {
-		session, root, _ := buildSession(t)
 		const own = "http://127.0.0.1:9/me"
-		writeFile(t, filepath.Join(root, "profile", "projects.md"), own+"\n")
+		session, root, _ := buildSessionWith(t, nil, map[string]string{"profile/projects.md": own + "\n"})
 		writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "resume.md"), buildResume+"\n## Skills\n\n"+own+"\n")
 		callTool(t, session, "build_documents", map[string]any{"id": "SWE/acme"})
 		if got := toolRecord(t, root, "build_documents")["hosts"]; got != "127.0.0.1" {

@@ -2,7 +2,6 @@ package store_test
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,18 +22,14 @@ func logged(t *testing.T, statuses ...string) (*store.Store, string) {
 		meta += fmt.Sprintf("  - {status: %s, at: 2026-09-%02d}\n", status, i+1)
 	}
 	writeText(t, filepath.Join(folder, "meta.yml"), meta)
-	writeText(t, filepath.Join(root, "workspace.json"), `{"search_rules":{"max_posting_age_days":30}}`)
-	s, err := store.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s, folder
+	writeText(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{"max_posting_age_days":30}}`)
+	return openWorkspace(t, root), folder
 }
 
 // No Search rule dismisses an Application that was sent, wherever its Status is now.
 func TestTheRulesLeaveWhatWasSent(t *testing.T) {
 	for log, sent := range map[string]bool{
-		"": false, "Lead": false, "Lead Draft": false, "Lead Dismissed Lead": false, "Lead Draft Lead": false,
+		"Lead": false, "Lead Draft": false, "Lead Dismissed Lead": false, "Lead Draft Lead": false,
 		"Lead Applied Lead": true, "Applied Draft": true, "Lead Draft Applied Interviewing Offer Draft": true,
 		"Lead Interviewing Lead": true, "Offer Lead": true, "Rejected Lead": true, "Withdrawn Dismissed Lead": true,
 	} {
@@ -48,10 +43,10 @@ func TestTheRulesLeaveWhatWasSent(t *testing.T) {
 			if err != nil || (len(verdicts) == 1) == sent {
 				t.Errorf("CheckRules = %+v, %v; want it listed = %v", verdicts, err, !sent)
 			}
-			before, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
+			before := metaText(t, s, folder)
 			written, err := s.DismissByRule(folder, store.FilterExpired, "30+ days old", checkDay)
-			after, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
-			if err != nil || written == sent || (string(before) == string(after)) != sent {
+			after := metaText(t, s, folder)
+			if err != nil || written == sent || (before == after) != sent {
 				t.Errorf("DismissByRule = %v, %v, meta.yml = %s", written, err, after)
 			}
 		})

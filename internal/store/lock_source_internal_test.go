@@ -31,8 +31,8 @@ var ownLock = map[string]bool{"RecordActivity": true}
 
 // A write that skips the lock can lose another program's, and no test of that write alone
 // would show it. So this follows the calls in this package's source from each exported
-// function, and fails when one reaches the disk with no exclusively, writing or Exclusively on
-// the way.
+// function, and fails when one reaches the disk with none of the functions that
+// take the lock (lock.go) on the way.
 func TestNoWriteSkipsTheWorkspaceLock(t *testing.T) {
 	p := parseStore(t)
 	for _, name := range slices.Sorted(maps.Keys(p.funcs)) {
@@ -182,7 +182,7 @@ func (p storeSource) writes(name string, outside bool, seen map[string]bool) (wa
 		}
 		called, pkg := calledName(call.Fun)
 		switch {
-		case outside && slices.Contains([]string{"exclusively", "Exclusively", "writing"}, called):
+		case outside && slices.Contains([]string{"exclusively", "Exclusively", "writing", "holdingLock"}, called):
 			return false
 		case pkg == "os" && slices.Contains(osCalls, called), pkg != "os" && slices.Contains(diskCalls, called):
 			way = name + " → " + called

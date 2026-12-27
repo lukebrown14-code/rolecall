@@ -2,41 +2,54 @@ package store_test
 
 import (
 	"errors"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// profileFileStore is a fixture Workspace whose profile/ holds exactly these files, so none
-// of the three exists unless it is given.
-func profileFileStore(t *testing.T, files map[string]string) *store.Store {
+// profileFileRoot is the fixture Workspace, not yet imported, whose profile/ holds exactly
+// these files, so none of the three exists unless it is given.
+func profileFileRoot(t *testing.T, files map[string]string) string {
 	t.Helper()
-	s := fixtureProfileStore(t)
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range store.EditableProfileFiles() {
-		if err := os.Remove(filepath.Join(s.Root(), "profile", name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(filepath.Join(root, "profile", name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 	}
 	for name, text := range files {
-		path := filepath.Join(s.Root(), "profile", name)
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "profile", name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return s
+	return root
 }
 
+// profileFileStore is the imported Workspace of profileFileRoot.
+func profileFileStore(t *testing.T, files map[string]string) *store.Store {
+	t.Helper()
+	return openWorkspace(t, profileFileRoot(t, files))
+}
+
+// profileFileOnDisk is the text of the Profile file name as the store holds it; the file
+// must exist.
 func profileFileOnDisk(t *testing.T, s *store.Store, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.Root(), "profile", name))
+	d, err := s.ReadProfileFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	if !d.Exists() {
+		t.Fatalf("%s does not exist", name)
+	}
+	return string(d.Bytes())
 }
 
 func profileFileRevision(t *testing.T, s *store.Store, name string) string {
@@ -138,27 +151,15 @@ func TestWriteProfileFileKeepsTheFilesLineEnding(t *testing.T) {
 
 func TestWriteProfileFileWritesNothingWhenTheTextIsTheFiles(t *testing.T) {
 	// The browser's CRLF version of an LF or CRLF file is the same text: saving it must
-	// not touch the file, make a copy or offer an Undo.
+	// not touch the file or offer an Undo.
 	for _, was := range []string{"a\nb\n", "a\r\nb\r\n"} {
 		s := profileFileStore(t, map[string]string{"projects.md": was})
-		path := filepath.Join(s.Root(), "profile", "projects.md")
-		old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
-		if err := os.Chtimes(path, old, old); err != nil {
-			t.Fatal(err)
-		}
 		edit, err := s.WriteProfileFile("projects.md", "a\r\nb\r\n", profileFileRevision(t, s, "projects.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if edit.Changed() || !info.ModTime().Equal(old) || profileFileOnDisk(t, s, "projects.md") != was {
-			t.Errorf("a save of the same text wrote the file (%q): %+v, %v", was, edit, info.ModTime())
-		}
-		if _, err := os.Lstat(filepath.Join(s.Root(), "profile", ".previous", "projects.md")); err == nil {
-			t.Error("a save of the same text kept a copy")
+		if edit.Changed() || profileFileOnDisk(t, s, "projects.md") != was {
+			t.Errorf("a save of the same text wrote the file (%q): %+v", was, edit)
 		}
 	}
 }
@@ -195,25 +196,18 @@ func TestWriteProfileFileRefusesTextItCannotKeepExactly(t *testing.T) {
 	if got := profileFileOnDisk(t, s, "projects.md"); got != "old\n" {
 		t.Errorf("the file was changed: %q", got)
 	}
-	// A file already on disk that is not text is not opened for editing either.
-	if err := os.WriteFile(filepath.Join(s.Root(), "profile", "projects.md"), []byte("a\xffb"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d, err := s.ReadProfileFile("projects.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.Text(); !errors.Is(err, store.ErrProfileFileText) {
-		t.Errorf("Text of a non-UTF-8 file: %v", err)
+	// A file that is not text is not imported, so it is never opened for editing.
+	if s, err := store.OpenWorkspace(profileFileRoot(t, map[string]string{"projects.md": "a\xffb"})); err == nil {
+		_ = s.Close()
+		t.Error("imported a Profile file that is not UTF-8")
 	}
 }
 
 func TestWriteProfileFileRefusesAChangedFileAndKeepsIt(t *testing.T) {
 	s := profileFileStore(t, map[string]string{"projects.md": "one\n"})
 	rev := profileFileRevision(t, s, "projects.md")
-	if err := os.WriteFile(filepath.Join(s.Root(), "profile", "projects.md"), []byte("edited by hand\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Another writer (the MCP server, another window) saves the file first.
+	setProfileFile(t, openWorkspace(t, s.Root()), "projects.md", "edited by hand\n")
 	_, err := s.WriteProfileFile("projects.md", "mine\n", rev)
 	var path *os.PathError
 	if !errors.Is(err, store.ErrProfileFileChanged) || !errors.As(err, &path) || !strings.HasSuffix(path.Path, filepath.Join("profile", "projects.md")) {
@@ -231,81 +225,50 @@ func TestWriteProfileFileRefusesAChangedFileAndKeepsIt(t *testing.T) {
 	if _, err := s.WriteProfileFile("projects.md", "mine\n", "0123"); !errors.Is(err, store.ErrProfileFileChanged) {
 		t.Errorf("a file that went: err = %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(s.Root(), "profile", "projects.md")); err == nil {
-		t.Error("a write for a file that went made it")
+	if d, err := s.ReadProfileFile("projects.md"); err != nil || d.Exists() {
+		t.Errorf("a write for a file that went made it: %v, %v", d.Exists(), err)
 	}
 }
 
-func TestWriteProfileFileRefusesALinkAndLeavesItsTarget(t *testing.T) {
+// The import refuses a Profile file that is a link, a folder, or in a profile/ that is a
+// link, and never writes through one.
+func TestImportRefusesAProfileFileThatIsNotARegularFile(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "elsewhere.md")
 	if err := os.WriteFile(outside, []byte("not yours\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("the file is a link", func(t *testing.T) {
-		s := profileFileStore(t, nil)
-		if err := os.Symlink(outside, filepath.Join(s.Root(), "profile", "projects.md")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.ReadProfileFile("projects.md"); !errors.Is(err, store.ErrLinked) {
-			t.Errorf("read err = %v, want ErrLinked", err)
-		}
-		_, err := s.WriteProfileFile("projects.md", "mine\n", "")
-		var path *os.PathError
-		if !errors.Is(err, store.ErrLinked) || !errors.As(err, &path) || !strings.HasSuffix(path.Path, "projects.md") {
-			t.Errorf("write err = %v, want ErrLinked naming the file", err)
-		}
-		if err := s.PutProfileFileBack("projects.md", store.ProfileFileEdit{}); !errors.Is(err, store.ErrLinked) {
-			t.Errorf("put back err = %v, want ErrLinked", err)
-		}
-	})
-	t.Run("profile/ is a link", func(t *testing.T) {
-		s := fixtureProfileStore(t)
-		dir := filepath.Join(s.Root(), "profile")
-		other := t.TempDir()
-		if err := os.RemoveAll(dir); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(other, dir); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.WriteProfileFile("projects.md", "mine\n", ""); err == nil {
-			t.Error("a linked profile/ was written through")
-		}
-		if entries, _ := os.ReadDir(other); len(entries) != 0 {
-			t.Errorf("a file was made behind the link: %v", entries)
-		}
-	})
-	t.Run(".previous is a link", func(t *testing.T) {
-		s := profileFileStore(t, map[string]string{"projects.md": "old\n"})
-		if err := os.Symlink(t.TempDir(), filepath.Join(s.Root(), "profile", ".previous")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.WriteProfileFile("projects.md", "mine\n", profileFileRevision(t, s, "projects.md")); err == nil {
-			t.Error("the copy was made through a link")
-		}
-		if got := profileFileOnDisk(t, s, "projects.md"); got != "old\n" {
-			t.Errorf("the file was replaced though its copy could not be made: %q", got)
-		}
-	})
+	for name, make := range map[string]func(root string) error{
+		"the file is a link": func(root string) error {
+			return os.Symlink(outside, filepath.Join(root, "profile", "projects.md"))
+		},
+		"the file is a folder": func(root string) error {
+			return os.Mkdir(filepath.Join(root, "profile", "projects.md"), 0o700)
+		},
+		"profile/ is a link": func(root string) error {
+			dir := filepath.Join(root, "profile")
+			if err := os.RemoveAll(dir); err != nil {
+				return err
+			}
+			return os.Symlink(t.TempDir(), dir)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := profileFileRoot(t, nil)
+			if err := make(root); err != nil {
+				t.Fatal(err)
+			}
+			if s, err := store.OpenWorkspace(root); err == nil {
+				_ = s.Close()
+				t.Error("imported it")
+			}
+		})
+	}
 	if b, _ := os.ReadFile(outside); string(b) != "not yours\n" {
 		t.Errorf("a file behind a link changed: %q", b)
 	}
 }
 
-func TestWriteProfileFileWritesRegularFilesOnly(t *testing.T) {
-	s := profileFileStore(t, nil)
-	if err := os.Mkdir(filepath.Join(s.Root(), "profile", "projects.md"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.WriteProfileFile("projects.md", "mine\n", ""); err == nil {
-		t.Fatal("a folder was replaced by a file")
-	}
-	if info, err := os.Lstat(filepath.Join(s.Root(), "profile", "projects.md")); err != nil || !info.IsDir() {
-		t.Errorf("the folder is gone: %v, %v", info, err)
-	}
-}
-
-func TestWriteProfileFileMakesAMissingFileOnlyInAnExistingFolder(t *testing.T) {
+func TestWriteProfileFileMakesAMissingFile(t *testing.T) {
 	s := profileFileStore(t, nil)
 	edit, err := s.WriteProfileFile("phrasing-bank.md", "# Phrases\n", "")
 	if err != nil {
@@ -313,55 +276,6 @@ func TestWriteProfileFileMakesAMissingFileOnlyInAnExistingFolder(t *testing.T) {
 	}
 	if !edit.Created() || profileFileOnDisk(t, s, "phrasing-bank.md") != "# Phrases\n" {
 		t.Errorf("the file was not made: %+v", edit)
-	}
-	info, err := os.Stat(filepath.Join(s.Root(), "profile", "phrasing-bank.md"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("the new file is %v, %v; want private", info, err)
-	}
-	// No profile/ folder: refused, naming it, and not made.
-	bare, err := store.Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = bare.WriteProfileFile("projects.md", "x\n", "")
-	var path *os.PathError
-	if !errors.Is(err, store.ErrProfileFolder) || !errors.As(err, &path) || !strings.HasSuffix(path.Path, "profile") {
-		t.Errorf("err = %v, want ErrProfileFolder naming profile/", err)
-	}
-	if _, err := os.Lstat(filepath.Join(bare.Root(), "profile")); err == nil {
-		t.Error("the editor made profile/")
-	}
-}
-
-func TestWriteProfileFileKeepsOneCopyOfWhatItReplaces(t *testing.T) {
-	s := profileFileStore(t, map[string]string{"projects.md": "the Owner's version\n"})
-	copyPath := filepath.Join(s.Root(), "profile", ".previous", "projects.md")
-	rev := profileFileRevision(t, s, "projects.md")
-	if _, err := s.WriteProfileFile("projects.md", "first edit\n", rev); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(copyPath); string(b) != "the Owner's version\n" {
-		t.Fatalf("the copy = %q, want the Owner's version", b)
-	}
-	// A second edit by the same program keeps the Owner's version rather than its own draft.
-	if _, err := s.WriteProfileFile("projects.md", "second edit\n", profileFileRevision(t, s, "projects.md")); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(copyPath); string(b) != "the Owner's version\n" {
-		t.Fatalf("the copy = %q after a second edit", b)
-	}
-	if info, err := os.Stat(copyPath); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("the copy is %v, %v; want private", info, err)
-	}
-	// The copy is not a Profile file: the screen's reader never lists it.
-	files, err := s.ProfileFiles()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		if strings.Contains(f.Path, ".previous") {
-			t.Errorf("the copy is listed as a Profile file: %v", f)
-		}
 	}
 }
 
@@ -390,8 +304,8 @@ func TestPutProfileFileBackRemovesAFileTheWriteMade(t *testing.T) {
 	if err := s.PutProfileFileBack("projects.md", edit); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(s.Root(), "profile", "projects.md")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the file the write made is still there: %v", err)
+	if d, err := s.ReadProfileFile("projects.md"); err != nil || d.Exists() {
+		t.Errorf("the file the write made is still there: %v, %v", d.Exists(), err)
 	}
 }
 
@@ -401,9 +315,7 @@ func TestPutProfileFileBackRefusesAFileThatChangedSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Root(), "profile", "projects.md"), []byte("three, by hand\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setProfileFile(t, openWorkspace(t, s.Root()), "projects.md", "three, by hand\n")
 	if err := s.PutProfileFileBack("projects.md", edit); !errors.Is(err, store.ErrProfileFileChanged) {
 		t.Fatalf("err = %v, want ErrProfileFileChanged", err)
 	}
@@ -416,9 +328,7 @@ func TestPutProfileFileBackRefusesAFileThatChangedSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.Root(), "profile", "projects.md"), []byte("later\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setProfileFile(t, openWorkspace(t, s.Root()), "projects.md", "later\n")
 	if err := s.PutProfileFileBack("projects.md", edit); !errors.Is(err, store.ErrProfileFileChanged) {
 		t.Errorf("a made file that changed: err = %v", err)
 	}

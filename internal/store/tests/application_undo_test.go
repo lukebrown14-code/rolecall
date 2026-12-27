@@ -12,10 +12,20 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// editBackMeta has what an undo must give back byte for byte: comments, an unknown key,
-// odd spacing and a jd_completeness that describes jd.md.
-const editBackMeta = "schema: 1\n# the Owner's note\ntitle:   Engineer   # as advertised\ncompany: Acme\ntrack: SWE\n" +
-	"my_key: keep this   # unknown\njd_completeness: summary\nstatus_log:\n  - {status: Applied, at: 2026-10-02T00:00:00Z}\n\n# trailing\n"
+// editBackMeta is the record an undo must give back as it was, with a jd_completeness that
+// describes jd.md.
+const editBackMeta = "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n" +
+	"jd_completeness: summary\nstatus_log:\n  - {status: Applied, at: 2026-10-02T00:00:00Z}\n"
+
+// metaText is the record in folder as meta.yml text.
+func metaText(t *testing.T, s *store.Store, folder string) string {
+	t.Helper()
+	b, err := s.ReadText(folder, "meta.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 // editBench is an Application with a sent/ copy, a built PDF and a kept .previous/ copy,
 // none of which an undo may touch.
@@ -45,7 +55,7 @@ func editBench(t *testing.T) (*store.Store, string) {
 			t.Fatal(err)
 		}
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +78,17 @@ func otherFiles(t *testing.T, folder string) map[string]string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// recordRevision is the revision of the record in folder, which every write to it raises.
+func recordRevision(t *testing.T, s *store.Store, folder string) int {
+	t.Helper()
+	var n int
+	row := sqliteDB(t, s.Root()).QueryRow("SELECT revision FROM applications WHERE folder=?", "jobs/SWE/"+filepath.Base(folder))
+	if err := row.Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func readFile(t *testing.T, path string) string {
@@ -101,6 +122,7 @@ func edited(t *testing.T, s *store.Store, folder string, jd bool, write func() e
 
 func TestPutEditBackRestoresEveryByte(t *testing.T) {
 	s, folder := editBench(t)
+	orig := metaText(t, s, folder)
 	others := otherFiles(t, folder)
 	before, after := edited(t, s, folder, false, func() error {
 		return s.Patch(folder, map[string]string{"title": "Staff Engineer", "fit": "Good"})
@@ -108,8 +130,8 @@ func TestPutEditBackRestoresEveryByte(t *testing.T) {
 	if err := s.PutEditBack(folder, before, after); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, filepath.Join(folder, "meta.yml")); got != editBackMeta {
-		t.Errorf("meta.yml is\n%q\nwant\n%q", got, editBackMeta)
+	if got := metaText(t, s, folder); got != orig {
+		t.Errorf("meta.yml is\n%q\nwant\n%q", got, orig)
 	}
 	if got := otherFiles(t, folder); !maps.Equal(got, others) {
 		t.Errorf("the undo touched another file: %v", got)
@@ -122,9 +144,10 @@ func TestPutEditBackRestoresEveryByte(t *testing.T) {
 
 func TestPutEditBackOfAReplacedAd(t *testing.T) {
 	s, folder := editBench(t)
+	orig := metaText(t, s, folder)
 	others := otherFiles(t, folder)
 	before, after := edited(t, s, folder, true, func() error { return s.ReplaceJD(folder, "New ad.", "full") })
-	if !strings.Contains(readFile(t, filepath.Join(folder, "meta.yml")), "jd_completeness: \"full\"") {
+	if !strings.Contains(metaText(t, s, folder), "jd_completeness: \"full\"") {
 		t.Fatal("the edit did not record the new completeness")
 	}
 	if err := s.PutEditBack(folder, before, after); err != nil {
@@ -133,7 +156,7 @@ func TestPutEditBackOfAReplacedAd(t *testing.T) {
 	if got := readFile(t, filepath.Join(folder, "jd.md")); got != "Old ad.\r\n" {
 		t.Errorf("jd.md is %q", got)
 	}
-	if got := readFile(t, filepath.Join(folder, "meta.yml")); got != editBackMeta {
+	if got := metaText(t, s, folder); got != orig {
 		t.Errorf("meta.yml is\n%q", got)
 	}
 	if got := otherFiles(t, folder); !maps.Equal(got, others) {
@@ -158,67 +181,78 @@ func TestPutEditBackRemovesAnAddedAd(t *testing.T) {
 
 func TestPutEditBackRefusesAFileChangedSince(t *testing.T) {
 	for name, c := range map[string]struct {
-		file, text string
-		want       string
+		change func(t *testing.T, s *store.Store, folder string)
+		want   string
 	}{
-		"meta.yml by hand":     {"meta.yml", editBackMeta + "# mine\n", "meta.yml"},
-		"meta.yml made broken": {"meta.yml", "schema: 1\nstatus_log: nonsense\n", "meta.yml"},
-		"jd.md":                {"jd.md", "Somebody else's ad.\n", "jd.md"},
-		"jd.md removed":        {"jd.md", "", "jd.md"},
+		"the record by another edit": {func(t *testing.T, s *store.Store, folder string) {
+			if err := s.Patch(folder, map[string]string{"recruiter": "Hays"}); err != nil {
+				t.Fatal(err)
+			}
+		}, "meta.yml"},
+		"the record made broken": {func(t *testing.T, s *store.Store, folder string) {
+			if err := setColumn(t, s, folder, "fit", "nonsense"); err != nil {
+				t.Fatal(err)
+			}
+		}, ""},
+		"jd.md": {func(t *testing.T, s *store.Store, folder string) {
+			mustWrite(t, filepath.Join(folder, "jd.md"), "Somebody else's ad.\n")
+		}, "jd.md"},
+		"jd.md removed": {func(t *testing.T, s *store.Store, folder string) {
+			if err := os.Remove(filepath.Join(folder, "jd.md")); err != nil {
+				t.Fatal(err)
+			}
+		}, "jd.md"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, folder := editBench(t)
 			before, after := edited(t, s, folder, true, func() error { return s.ReplaceJD(folder, "New ad.", "full") })
-			path := filepath.Join(folder, c.file)
-			if c.text == "" {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-			} else if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			meta, jd := readFile(t, filepath.Join(folder, "meta.yml")), ""
-			if c.text != "" || c.file != "jd.md" {
-				jd = readFile(t, filepath.Join(folder, "jd.md"))
-			}
+			c.change(t, s, folder)
+			revision := recordRevision(t, s, folder)
+			jd, jdErr := os.ReadFile(filepath.Join(folder, "jd.md"))
 			err := s.PutEditBack(folder, before, after)
 			var changed *store.EditChangedError
-			if !errors.As(err, &changed) || changed.File != c.want {
+			switch {
+			case c.want == "":
+				// A record that no longer reads cannot be compared; the undo is refused as unreadable.
+				if err == nil {
+					t.Fatal("PutEditBack undid over a record that does not read")
+				}
+			case !errors.As(err, &changed) || changed.File != c.want:
 				t.Fatalf("PutEditBack = %v, want it refused naming %s", err, c.want)
 			}
-			if readFile(t, filepath.Join(folder, "meta.yml")) != meta {
-				t.Error("a refused undo wrote meta.yml")
+			if recordRevision(t, s, folder) != revision {
+				t.Error("a refused undo wrote the record")
 			}
-			if jd != "" && readFile(t, filepath.Join(folder, "jd.md")) != jd {
+			if got, err := os.ReadFile(filepath.Join(folder, "jd.md")); string(got) != string(jd) || (err == nil) != (jdErr == nil) {
 				t.Error("a refused undo wrote jd.md")
 			}
 		})
 	}
 }
 
-// An undo stopped after meta.yml stopped describing the ad is finished by the next try.
+// An undo stopped after the record stopped describing the ad is finished by the next try.
 func TestPutEditBackFinishesAnUndoStoppedPartWay(t *testing.T) {
 	s, folder := editBench(t)
+	orig := metaText(t, s, folder)
 	before, after := edited(t, s, folder, true, func() error { return s.ReplaceJD(folder, "New ad.", "full") })
-	meta := filepath.Join(folder, "meta.yml")
-	blank := strings.Replace(readFile(t, meta), "jd_completeness: \"full\"\n", "", 1)
-	if err := os.WriteFile(meta, []byte(blank), 0o600); err != nil {
+	if err := setColumn(t, s, folder, "jd_completeness", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.PutEditBack(folder, before, after); err != nil {
 		t.Fatal(err)
 	}
-	if readFile(t, meta) != editBackMeta || readFile(t, filepath.Join(folder, "jd.md")) != "Old ad.\r\n" {
+	if metaText(t, s, folder) != orig || readFile(t, filepath.Join(folder, "jd.md")) != "Old ad.\r\n" {
 		t.Error("the second try did not finish the undo")
 	}
 }
 
-// Another program writing meta.yml while the undo runs either goes after it, and is kept,
+// Another program writing the record while the undo runs either goes after it, and is kept,
 // or before it, and the undo is refused: its write is never lost.
 func TestPutEditBackBesideASecondStore(t *testing.T) {
 	for range 20 {
 		s, folder := editBench(t)
-		other, err := store.Open(filepath.Dir(filepath.Dir(filepath.Dir(folder))))
+		orig := metaText(t, s, folder)
+		other, err := store.OpenWorkspace(filepath.Dir(filepath.Dir(filepath.Dir(folder))))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +266,7 @@ func TestPutEditBackBesideASecondStore(t *testing.T) {
 		if otherErr != nil {
 			t.Fatal(otherErr)
 		}
-		meta := readFile(t, filepath.Join(folder, "meta.yml"))
+		meta := metaText(t, s, folder)
 		if !strings.Contains(meta, `recruiter: "Hays"`) {
 			t.Fatalf("the other program's write was lost: %q (undo: %v)", meta, undoErr)
 		}
@@ -240,7 +274,7 @@ func TestPutEditBackBesideASecondStore(t *testing.T) {
 		switch {
 		case undoErr == nil:
 			// The undo went first: the other write is on top of the old text, ad and all.
-			if want := strings.Replace(editBackMeta, "status_log:", "recruiter: \"Hays\"\nstatus_log:", 1); meta != want {
+			if want := strings.Replace(orig, "jd_completeness:", "recruiter: \"Hays\"\njd_completeness:", 1); meta != want {
 				t.Errorf("meta.yml is %q, want %q", meta, want)
 			}
 			if readFile(t, filepath.Join(folder, "jd.md")) != "Old ad.\r\n" {

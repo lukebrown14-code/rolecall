@@ -4,13 +4,15 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // An htmx request is answered with the parts it swaps: choosing a row brings no queue, and
 // refreshing the queue brings no record.
 func TestListAnswersOnlyThePartsARequestSwaps(t *testing.T) {
 	t.Parallel()
-	s := startLists(t, fixture)
+	s := startLists(t, testenv.SQLiteFixture(t, fixture))
 	const queue, record, page = `id="row-list"`, `id="record-body"`, `class="masthead`
 	const beside = `id="selects"` // the counts and the chosen Application come with every answer
 	for _, tc := range []struct {

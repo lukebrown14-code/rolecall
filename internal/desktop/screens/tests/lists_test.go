@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -53,7 +54,7 @@ func (s signed) get(target, htmx string) string {
 // facts is what the screens read from a Workspace, read the same way.
 func facts(t *testing.T, root string) ([]store.Application, tracker.Env, []string) {
 	t.Helper()
-	workspace, err := store.Open(root)
+	workspace, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +142,7 @@ var listScreens = []struct {
 }
 
 func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
-	root, err := filepath.Abs(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.SQLiteFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, tracks := facts(t, root)
 	x := tracker.NewIndex(apps)
@@ -191,10 +189,7 @@ func TestEveryViewListsAndCountsWhatTheRulesDo(t *testing.T) {
 }
 
 func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
-	root, err := filepath.Abs(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.SQLiteFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
 	x := tracker.NewIndex(apps)
@@ -223,10 +218,7 @@ func TestSearchAllListsEveryGroupAndGoesBack(t *testing.T) {
 }
 
 func TestTodayListsWhatTheRulesDo(t *testing.T) {
-	root, err := filepath.Abs(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.SQLiteFixture(t, fixture)
 	s := startLists(t, root)
 	apps, env, _ := facts(t, root)
 	today := tracker.TodayFor(apps, env)
@@ -258,13 +250,15 @@ func TestTodayListsWhatTheRulesDo(t *testing.T) {
 }
 
 func TestAnUnreadableApplicationKeepsItsPlaceAndNoCount(t *testing.T) {
-	s := startLists(t, fixture)
-	page := s.get("/leads?app=SWE%2Fmalformed", "")
+	root := testenv.SQLiteFixture(t, fixture)
+	s := startLists(t, root)
+	damage(t, root, "SWE/fern")
+	page := s.get("/leads?app=SWE%2Ffern", "")
 	rows, _ := listed(t, page)
-	if !slices.Contains(rows, "SWE/malformed") {
+	if !slices.Contains(rows, "SWE/fern") {
 		t.Fatalf("Leads lists %v without the unreadable one", rows)
 	}
-	for _, want := range []string{"Can’t read", "jobs/SWE/malformed/meta.yml · line ", "1 can’t be read", footCount(len(rows) - 1)} {
+	for _, want := range []string{"Can’t read", "jobs/SWE/fern", "1 can’t be read", footCount(len(rows) - 1)} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -294,6 +288,8 @@ func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
 	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead", `url: "javascript:alert(1)"`))
 	write(t, filepath.Join(outside, "meta.yml"), meta("Outsidecompany", "Lead"))
 	write(t, filepath.Join(root, "profile", "meta.yml"), meta("Profilecompany", "Lead"))
+	// A Workspace opens only when its folders hold no links, so these come after.
+	s := startLists(t, root)
 	linked := true
 	for name, target := range map[string]string{"out": outside, "profile": filepath.Join(root, "profile")} {
 		linked = linked && os.Symlink(target, filepath.Join(root, "jobs", "SWE", name)) == nil
@@ -306,7 +302,6 @@ func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := startLists(t, root)
 	for _, id := range []string{"../profile", "SWE/../../profile", outside, "SWE/out", "SWE/profile", "SWE/borrowed", "SWE\\acme", "SWE/acme\x00", `"><script>`} {
 		for _, screen := range []string{"/leads", "/search", "/today"} {
 			page := s.get(screen+"?app="+url.QueryEscape(id), "")
@@ -326,12 +321,11 @@ func TestIDsFromTheAddressNeverLeaveJobs(t *testing.T) {
 func TestLiveRefreshReadsAgainAndSaysWhyTheRecordChanged(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	acme := filepath.Join(root, "jobs", "SWE", "acme", "meta.yml")
-	write(t, acme, meta("Acme Example", "Lead"))
+	write(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), meta("Acme Example", "Lead"))
 	write(t, filepath.Join(root, "jobs", "SWE", "beta", "meta.yml"), meta("Beta Example", "Lead"))
 	s := startLists(t, root)
 	s.get("/leads?app=SWE%2Facme", "")
-	write(t, acme, meta("Acme Example", "Applied"))
+	moveOn(t, root, "SWE/acme", "Applied")
 
 	// htmx's request reads what the watcher vouches for, so it sees the change once that
 	// has been told.

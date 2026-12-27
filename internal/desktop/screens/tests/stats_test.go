@@ -1,7 +1,6 @@
 package screens_test
 
 import (
-	"context"
 	"fmt"
 	"html"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/reporting"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -31,28 +31,13 @@ const statsFollowUpDays = 14
 // startStats is the Desktop app on fixtures/workspace with its clock fixed.
 func startStats(t *testing.T) *run {
 	t.Helper()
-	return startStatsIn(t, fixture)
+	return startStatsIn(t, testenv.SQLiteFixture(t, fixture))
 }
 
 // startStatsIn is startStats on another Workspace, for the empty and escaped-text cases.
 func startStatsIn(t *testing.T, root string) *run {
 	t.Helper()
-	workspace, err := store.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := screens.Listen(workspace, screens.WithClock(statsMoment), screens.WithFollowUpDays(statsFollowUpDays))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Serving a context that has ended only closes the listener.
-	t.Cleanup(func() {
-		ended, cancel := context.WithCancel(context.Background())
-		cancel()
-		_ = server.Serve(ended)
-	})
-	link := parse(t, server.URL())
-	return &run{t: t, server: server, host: link.Host, base: strings.TrimSuffix(link.Path, "/"), token: link.Query().Get("t"), handler: server.Handler()}
+	return startIn(t, root, screens.WithClock(statsMoment), screens.WithFollowUpDays(statsFollowUpDays))
 }
 
 // statsMatches is every match of a pattern and its capture groups; nil when there are none.
@@ -83,10 +68,11 @@ func statsInt(t *testing.T, s string) int {
 // each Track, so the page and the core can never count differently.
 func TestStatsNumbersAreTheReports(t *testing.T) {
 	r := startStats(t)
-	s, err := store.Open(fixture)
+	s, err := store.OpenWorkspace(r.root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	all, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)
@@ -98,8 +84,8 @@ func TestStatsNumbersAreTheReports(t *testing.T) {
 	now := statsMoment()
 
 	tracks := append([]string{""}, tracker.Tracks(all, listed)...)
-	if len(tracks) != 4 { // All, SWE, Platform and the legacy Unknown
-		t.Fatalf("the fixture's Tracks are %v, want All and three", tracks)
+	if len(tracks) != 3 { // All, SWE and Platform
+		t.Fatalf("the fixture's Tracks are %v, want All and two", tracks)
 	}
 	for _, track := range tracks {
 		name, target := "All Tracks", "/stats"
@@ -113,9 +99,9 @@ func TestStatsNumbersAreTheReports(t *testing.T) {
 			statsCheckResponse(t, page, want)
 			statsCheckWeeks(t, page, want)
 			statsCheckTracks(t, page, want, listed, track)
-			statsCheckNow(t, page, r.base, statsOnTrack(all, track), now)
+			statsCheckNow(t, page, r.base, r.root, statsOnTrack(all, track), now)
 			statsCheckClosure(t, page, want)
-			statsCheckInsights(t, page, statsOnTrack(all, track))
+			statsCheckInsights(t, page, s, statsOnTrack(all, track))
 			statsCheckUnreadable(t, page, want)
 		})
 	}
@@ -263,7 +249,7 @@ func statsCheckTracks(t *testing.T, page string, want reporting.StatsReport, lis
 }
 
 // Now: schedule's counts as a statement, and one row per item linking to its Application.
-func statsCheckNow(t *testing.T, page, base string, apps []store.Application, now time.Time) {
+func statsCheckNow(t *testing.T, page, base, root string, apps []store.Application, now time.Time) {
 	t.Helper()
 	due := schedule.NowFor(apps, now, statsFollowUpDays, schedule.SoonDays)
 	items := append(append(append([]store.Application{}, due.FollowUps...), due.NextSteps...), due.Closing...)
@@ -308,7 +294,7 @@ func statsCheckNow(t *testing.T, page, base string, apps []store.Application, no
 		case store.StatusDraft:
 			screen = "/drafts"
 		}
-		rel, err := filepath.Rel(filepath.Join(fixture, "jobs"), x.Folder)
+		rel, err := filepath.Rel(filepath.Join(root, "jobs"), x.Folder)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -360,12 +346,8 @@ func statsCheckClosure(t *testing.T, page string, want reporting.StatsReport) {
 }
 
 // Insights: the gaps fit.md names most, with how many name each and how many it unlocks.
-func statsCheckInsights(t *testing.T, page string, apps []store.Application) {
+func statsCheckInsights(t *testing.T, page string, s *store.Store, apps []store.Application) {
 	t.Helper()
-	s, err := store.Open(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
 	gaps := s.CommonGaps(apps)
 	if len(gaps) > 8 {
 		gaps = gaps[:8]
@@ -500,7 +482,7 @@ func TestStatsEmptyWorkspace(t *testing.T) {
 func TestStatsEscapesWorkspaceText(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
 		t.Fatal(err)
 	}
 	// A fictional Lead, due for a follow-up, whose company and title are markup.

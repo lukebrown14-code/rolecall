@@ -50,6 +50,9 @@ func sentWorkspace(t *testing.T, files map[string]string) (root, folder string) 
 	}
 	folder = filepath.Join(root, "jobs", "SWE", "role")
 	files["meta.yml"] = sentDraftMeta
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(`{"tracks":["SWE"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, text := range files {
 		path := filepath.Join(folder, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -124,7 +127,7 @@ func copyMap(m map[string]string) map[string]string {
 func TestRecordSentFailureLeavesNoSentAndRetryCompletes(t *testing.T) {
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
-	s, err := store.OpenWithFileSystem(root, sentFS{failAt: 2, n: &n})
+	s, err := openFS(t, root, sentFS{failAt: 2, n: &n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +139,7 @@ func TestRecordSentFailureLeavesNoSentAndRetryCompletes(t *testing.T) {
 	}
 	noStaging(t, folder)
 
-	s, _ = store.Open(root)
+	s = openWorkspace(t, root)
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +155,10 @@ func TestRecordSentFailureLeavesNoSentAndRetryCompletes(t *testing.T) {
 func TestRecordSentRenameFailureLeavesNothing(t *testing.T) {
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
-	s, _ := store.OpenWithFileSystem(root, sentFS{failRename: "sent", n: &n})
+	s, err := openFS(t, root, sentFS{failRename: "sent", n: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.RecordSent(folder); err == nil {
 		t.Fatal("injected rename failure not returned")
 	}
@@ -173,12 +179,12 @@ func TestRecordSentSkipsSymlinks(t *testing.T) {
 	if err := os.Chmod(filepath.Join(folder, "resume.md"), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	s := openWorkspace(t, root)
 	for _, link := range []string{"fit.md", "jd.md", "out/Linked.pdf"} {
 		if err := os.Symlink(secret, filepath.Join(folder, link)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, _ := store.Open(root)
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +201,7 @@ func TestRecordSentSkipsSymlinks(t *testing.T) {
 // sent/ is as private as the rest of the Workspace, so doctor says nothing about it.
 func TestRecordSentIsPrivate(t *testing.T) {
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +229,7 @@ func TestRecordSentTightensLooseDrafts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +247,7 @@ func TestRecordSentTightensLooseDrafts(t *testing.T) {
 // An existing sent/ is never touched, and Move says it made none.
 func TestMoveKeepsAnExistingSent(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil || !r.Wrote || r.MadeSent {
 		t.Fatalf("Move = %+v, %v; want wrote, no sent made", r, err)
@@ -255,23 +261,26 @@ func TestMoveKeepsAnExistingSent(t *testing.T) {
 func TestMoveToAppliedFreezesThenAppends(t *testing.T) {
 	at := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
-	meta := filepath.Join(folder, "meta.yml")
 	n := 0
-	failing, _ := store.OpenWithFileSystem(root, sentFS{failAt: 2, n: &n})
+	failing, err := openFS(t, root, sentFS{failAt: 2, n: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := metaText(t, failing, folder)
 	if _, err := failing.Move(folder, store.StatusApplied, at); err == nil {
 		t.Fatal("injected failure not returned")
 	}
-	if b, _ := os.ReadFile(meta); string(b) != sentDraftMeta {
-		t.Fatalf("meta.yml changed by a failed move: %q", b)
+	if got := metaText(t, failing, folder); got != draft {
+		t.Fatalf("the record changed by a failed move: %q", got)
 	}
 
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, at)
 	if err != nil || !r.Wrote || !r.MadeSent {
 		t.Fatalf("Move = %+v, %v", r, err)
 	}
-	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "{status: Applied, at: 2026-02-01T00:00:00Z}") {
-		t.Fatalf("Applied not appended: %q", b)
+	if got := metaText(t, s, folder); !strings.Contains(got, "{status: Applied, at: 2026-02-01T00:00:00Z}") {
+		t.Fatalf("Applied not appended: %q", got)
 	}
 	if len(sentTree(t, folder)) == 0 {
 		t.Fatal("no sent/")
@@ -282,7 +291,14 @@ func TestMoveToAppliedFreezesThenAppends(t *testing.T) {
 func TestMoveAppendFailureRemovesTheSentItMade(t *testing.T) {
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
-	s, _ := store.OpenWithFileSystem(root, sentFS{failRename: "meta.yml", n: &n})
+	s, err := openFS(t, root, sentFS{n: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The record's own write fails: the Status history cannot take another entry.
+	if _, err := sqliteDB(t, root).Exec("CREATE TRIGGER disk_full BEFORE INSERT ON status_history BEGIN SELECT RAISE(ABORT,'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Move(folder, store.StatusApplied, time.Now()); err == nil {
 		t.Fatal("injected append failure not returned")
 	}
@@ -300,13 +316,14 @@ func TestMoveToCurrentStatusWritesNothing(t *testing.T) {
 	if err := os.WriteFile(meta, []byte(applied), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
+	before := metaText(t, s, folder)
 	r, err := s.Move(folder, store.StatusApplied, time.Now())
 	if err != nil || r.Wrote || r.MadeSent {
 		t.Fatalf("Move = %+v, %v; want nothing done", r, err)
 	}
-	if b, _ := os.ReadFile(meta); string(b) != applied {
-		t.Fatalf("meta.yml changed: %q", b)
+	if got := metaText(t, s, folder); got != before {
+		t.Fatalf("the record changed: %q", got)
 	}
 	if _, err := os.Lstat(filepath.Join(folder, "sent")); !os.IsNotExist(err) {
 		t.Fatalf("sent/ made for an Application already Applied: %v", err)
@@ -316,7 +333,7 @@ func TestMoveToCurrentStatusWritesNothing(t *testing.T) {
 // Moves to other Statuses make no sent/.
 func TestMoveElsewhereMakesNoSent(t *testing.T) {
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusInterviewing, time.Now())
 	if err != nil || !r.Wrote || r.MadeSent {
 		t.Fatalf("Move = %+v, %v", r, err)
@@ -344,7 +361,7 @@ func equalTree(a, b map[string]string) bool {
 // The form answers are part of what was sent; the Owner's notes are not.
 func TestRecordSentKeepsAnswers(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"answers.md": "answers", "notes.md": "notes"})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}

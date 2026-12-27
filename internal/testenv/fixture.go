@@ -16,7 +16,7 @@ var legacyOnly = []string{
 }
 
 // legacyKeys are fixture keys an older Rolecall wrote that the SQLite record has no column
-// for. Legacy mode keeps them in meta.yml; the import refuses them.
+// for. store.Open still reads past them in meta.yml; the import refuses them.
 var legacyKeys = []string{"legacy_key:", "salary:"}
 
 // PrepareSQLiteFixture copies the Workspace at src (fixtures/workspace) into root,

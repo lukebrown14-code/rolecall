@@ -33,11 +33,11 @@ func sweepBlockers(configured []any, dropped []string) (store.BlockerMatcher, er
 }
 
 // rulesStore is an empty Workspace holding workspace.json as given.
-func rulesStore(t *testing.T, config string) *store.Store {
+func settingsStore(t *testing.T, config string) *store.Store {
 	t.Helper()
 	root := t.TempDir()
 	writeWorkspaceJSON(t, root, config)
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestCheckRulesOnOneLead(t *testing.T) {
 		{"restored by the Owner", limit30, label("Posted 30+ Days Ago") + "filter_overruled: true\n", "", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := rulesStore(t, c.config)
+			s := settingsStore(t, c.config)
 			folder := writeLead(t, s, "lead", savedMeta("Acme", c.keys))
 			if c.jd != "" {
 				mustWrite(t, filepath.Join(folder, "jd.md"), c.jd)
@@ -175,7 +175,7 @@ func TestCheckRulesOnOneLead(t *testing.T) {
 }
 
 func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
-	s := rulesStore(t, limit30)
+	s := settingsStore(t, limit30)
 	writeLead(t, s, "accenture", savedMeta("Accenture", "posted_label: \"Posted 30+ Days Ago\"\n"))
 	writeLead(t, s, "heart", savedMeta("Heart Foundation", "posted_label: \"1mo ago\"\n"))
 	writeLead(t, s, "leaders", savedMeta("Leaders IT", "posted_label: \"Posted 30+ Days Ago\"\n",
@@ -183,7 +183,10 @@ func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
 	writeLead(t, s, "fresh", savedMeta("Fresh Co", "posted: 2026-11-10\n"))
 	writeLead(t, s, "applied", savedMeta("Sent Co", "posted_label: \"Posted 30+ Days Ago\"\n",
 		"Lead 2026-11-01", "Applied 2026-11-02"))
-	writeLead(t, s, "broken", "not a meta.yml\n")
+	// A record that does not read is left out.
+	if err := setColumn(t, s, writeLead(t, s, "broken", leadHead), "fit", "nonsense"); err != nil {
+		t.Fatal(err)
+	}
 	before := snapshot(t, s.Root())
 
 	verdicts, err := s.CheckRules(sweepBlockers, checkDay)
@@ -205,7 +208,7 @@ func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
 }
 
 func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
-	s := rulesStore(t, `{}`)
+	s := settingsStore(t, `{}`)
 	older := writeLead(t, s, "z-older", savedMeta("Hassett", "", "Lead 2026-11-01"))
 	writeLead(t, s, "a-newer", savedMeta("Hassett", "", "Lead 2026-11-05"))
 	// Dismissed ones are no original, and a Draft is never a duplicate.
@@ -222,7 +225,7 @@ func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
 // Saved in the same second, the one the Owner asked to have saved anyway came second,
 // whatever its folder is called, so the other is not its duplicate.
 func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
-	s := rulesStore(t, `{}`)
+	s := settingsStore(t, `{}`)
 	writeLead(t, s, "z-original", savedMeta("Hassett", ""))
 	writeLead(t, s, "a-saved-anyway", savedMeta("Hassett", "filter_overruled: true\n"))
 	if got := verdictLines(t, s); len(got) != 0 {
@@ -230,28 +233,50 @@ func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
 	}
 }
 
+// Search rules the import cannot read stop it, naming the key. Blockers are compiled only
+// when the rules are checked, so CheckRules reports those as a RulesError that names the
+// key and never the value.
 func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
-	for _, c := range []struct{ name, config, key string }{
-		{"age of zero", `{"search_rules":{"max_posting_age_days":0}}`, "max_posting_age_days"},
-		{"a negative cap", `{"search_rules":{"max_applicants":{"linkedin":-1}}}`, "max_applicants"},
-		{"an unknown label action", `{"search_rules":{"ambiguous_age_labels":{"1mo ago":"maybe"}}}`, "ambiguous_age_labels"},
-		{"not an object", `{"search_rules":["30"]}`, "search_rules"},
-		{"a fraction", `{"search_rules":{"max_contract_months":6.5}}`, "max_contract_months"},
-		{"a text number", `{"search_rules":{"expiry_warning_days":"5"}}`, "expiry_warning_days"},
-		{"a source's own age", `{"sources":[{"name":"x","rules":{"max_posting_age_days":0}}]}`, "max_posting_age_days"},
-		{"a blocker that is no text", `{"blockers":[4242]}`, "blockers"},
-		{"a pattern that does not compile", `{"blockers":[["(zebra","label"]]}`, "blockers"},
-		{"an unknown default", `{"drop_default_blockers":["zebra"]}`, "drop_default_blockers"},
-		{"defaults not a list", `{"drop_default_blockers":"zebra"}`, "drop_default_blockers"},
+	for _, c := range []struct {
+		name, config, key string
+		atImport          bool
+	}{
+		{"age of zero", `{"search_rules":{"max_posting_age_days":0}}`, "max_posting_age_days", true},
+		{"a negative cap", `{"search_rules":{"max_applicants":{"linkedin":-1}}}`, "max_applicants", true},
+		{"an unknown label action", `{"search_rules":{"ambiguous_age_labels":{"1mo ago":"maybe"}}}`, "ambiguous_age_labels", true},
+		{"not an object", `{"search_rules":["30"]}`, "search_rules", true},
+		{"a fraction", `{"search_rules":{"max_contract_months":6.5}}`, "max_contract_months", true},
+		{"a text number", `{"search_rules":{"expiry_warning_days":"5"}}`, "expiry_warning_days", true},
+		{"a source's own age", `{"sources":[{"name":"x","rules":{"max_posting_age_days":0}}]}`, "max_posting_age_days", true},
+		{"a blocker that is no text", `{"blockers":[4242]}`, "blockers", false},
+		{"a pattern that does not compile", `{"blockers":[["(zebra","label"]]}`, "blockers", false},
+		{"an unknown default", `{"drop_default_blockers":["zebra"]}`, "drop_default_blockers", false},
+		{"defaults not a list", `{"drop_default_blockers":"zebra"}`, "drop_default_blockers", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := rulesStore(t, c.config)
-			_, err := s.CheckRules(sweepBlockers, checkDay)
+			root := t.TempDir()
+			writeWorkspaceJSON(t, root, c.config)
+			s, err := store.OpenWorkspace(root)
+			if c.atImport {
+				if err == nil {
+					_ = s.Close()
+					t.Fatal("imported rules it cannot read")
+				}
+				if !strings.Contains(err.Error(), c.key) || strings.Contains(err.Error(), "zebra") || strings.Contains(err.Error(), "4242") {
+					t.Fatalf("err = %v, want it to name %s and not quote the file", err, c.key)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = s.Close() }()
+			_, err = s.CheckRules(sweepBlockers, checkDay)
 			var bad *store.RulesError
 			if !errors.As(err, &bad) {
 				t.Fatalf("err = %v, want a RulesError", err)
 			}
-			if bad.Path != filepath.Join(s.Root(), "workspace.json") || !strings.Contains(bad.Reason, c.key) {
+			if bad.Path != filepath.Join(s.Root(), "rolecall.sqlite") || !strings.Contains(bad.Reason, c.key) {
 				t.Fatalf("err = %v, want the path and %s", err, c.key)
 			}
 			if strings.Contains(bad.Reason, "zebra") || strings.Contains(bad.Reason, "4242") {
@@ -261,18 +286,18 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 	}
 }
 
-func TestCheckRulesReportsAWorkspaceFileThatIsNotJSON(t *testing.T) {
-	s := rulesStore(t, "{")
-	_, err := s.CheckRules(sweepBlockers, checkDay)
-	var parse *store.ParseError
-	if !errors.As(err, &parse) {
-		t.Fatalf("err = %v, want a ParseError", err)
+func TestImportRefusesAWorkspaceFileThatIsNotJSON(t *testing.T) {
+	root := t.TempDir()
+	writeWorkspaceJSON(t, root, "{")
+	if s, err := store.OpenWorkspace(root); err == nil {
+		_ = s.Close()
+		t.Fatal("imported a workspace.json that is not JSON")
 	}
 }
 
 func TestDismissByRule(t *testing.T) {
 	at := time.Date(2026, 11, 16, 9, 30, 0, 0, time.UTC)
-	const keys = "posted_label: \"Posted 30+ Days Ago\"  # as shown\n"
+	const keys = "posted_label: \"Posted 30+ Days Ago\"\n"
 	for _, c := range []struct {
 		name, meta string
 		written    bool
@@ -284,31 +309,32 @@ func TestDismissByRule(t *testing.T) {
 		{"already sent", savedMeta("Acme", "", "Applied 2026-11-01"), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := rulesStore(t, `{}`)
+			s := settingsStore(t, `{}`)
 			folder := writeLead(t, s, "lead", c.meta)
+			before := metaText(t, s, folder)
 			written, err := s.DismissByRule(folder, store.FilterExpired, "30+ days old; limit 30 days", at)
 			if err != nil || written != c.written {
 				t.Fatalf("written = %v, %v", written, err)
 			}
-			got, err := os.ReadFile(filepath.Join(folder, "meta.yml"))
-			if err != nil {
-				t.Fatal(err)
+			got := metaText(t, s, folder)
+			if !c.written {
+				if got != before {
+					t.Fatalf("meta.yml changed:\n%s\nwas\n%s", got, before)
+				}
+				return
 			}
-			want := c.meta
-			if c.written {
-				want = strings.Replace(want, "status_log:\n",
-					"filter_note: \"30+ days old; limit 30 days\"\nfilter_reason: \"expired\"\nstatus_log:\n", 1) +
-					"  - {status: Dismissed, at: 2026-11-16T09:30:00Z}\n"
-			}
-			if string(got) != want {
-				t.Fatalf("meta.yml =\n%s\nwant\n%s", got, want)
+			for _, want := range []string{"filter_reason: \"expired\"\n", "filter_note: \"30+ days old; limit 30 days\"\n",
+				"  - {status: Dismissed, at: 2026-11-16T09:30:00Z}\n"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("meta.yml lacks %q:\n%s", want, got)
+				}
 			}
 		})
 	}
 }
 
 func TestDismissByRuleRefusesAnUnknownReason(t *testing.T) {
-	s := rulesStore(t, `{}`)
+	s := settingsStore(t, `{}`)
 	folder := writeLead(t, s, "lead", savedMeta("Acme", ""))
 	if written, err := s.DismissByRule(folder, "bored", "x", checkDay); err == nil || written {
 		t.Fatalf("written = %v, %v", written, err)

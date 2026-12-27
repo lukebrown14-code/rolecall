@@ -20,6 +20,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // live is one running server over a temp copy of the fixture Workspace, driven through its
@@ -37,10 +38,10 @@ type live struct {
 func startLive(t *testing.T) *live {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
 		t.Fatal(err)
 	}
-	workspace, err := store.Open(root)
+	workspace, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

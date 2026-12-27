@@ -43,22 +43,15 @@ func (s *Store) Capture(keys map[string]string, jd string, now time.Time) (folde
 	return s.create(keys, jdBytes(jd), now, nil)
 }
 
-// newApplication is a new Application's record: the SQLite row, and the meta.yml text a
-// legacy folder holds.
-type newApplication struct {
-	row  *applicationColumnsRow
-	text string
-}
-
 // newMeta is a new Application with keys and one Lead entry, and what it reads as. Keys a
 // new one cannot start with, and values no reader takes, are refused.
-func newMeta(keys map[string]string, now time.Time) (newApplication, Application, error) {
+func newMeta(keys map[string]string, now time.Time) (*applicationColumnsRow, Application, error) {
 	return newRecord(keys, []StatusEntry{{Status: StatusLead, At: now.UTC().Format(time.RFC3339)}})
 }
 
 // newRecord is newMeta with the Status history given.
-func newRecord(keys map[string]string, history []StatusEntry) (newApplication, Application, error) {
-	refuse := func(err error) (newApplication, Application, error) { return newApplication{}, Application{}, err }
+func newRecord(keys map[string]string, history []StatusEntry) (*applicationColumnsRow, Application, error) {
+	refuse := func(err error) (*applicationColumnsRow, Application, error) { return nil, Application{}, err }
 	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
 		return refuse(fmt.Errorf("Title and Company are required"))
 	}
@@ -71,22 +64,12 @@ func newRecord(keys map[string]string, history []StatusEntry) (newApplication, A
 		}
 	}
 	row := &applicationColumnsRow{values: make([]any, len(applicationColumns)), history: history}
-	text := "schema: 1\n"
 	for _, k := range captureKeys {
 		if v := keys[k]; v != "" {
 			if err := row.set(k, v); err != nil {
 				return refuse(&ParseError{Path: metaFile, Reason: err})
 			}
-			text += k + ": " + quoteScalar(v) + "\n"
 		}
-	}
-	text += "status_log:\n"
-	for _, e := range history {
-		approx := ""
-		if e.Approx {
-			approx = ", approx: true"
-		}
-		text += "  - {status: " + e.Status + ", at: " + e.At + approx + "}\n"
 	}
 	a, err := row.written("")
 	if err != nil {
@@ -96,7 +79,7 @@ func newRecord(keys map[string]string, history []StatusEntry) (newApplication, A
 		}
 		return refuse(err)
 	}
-	return newApplication{row: row, text: text}, a, nil
+	return row, a, nil
 }
 
 // create writes a new Application folder: its record with keys and one Lead entry, and jd.md.
@@ -138,7 +121,7 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 
 // makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with
 // record and jd in it. A failure leaves no folder.
-func (s *Store) makeFolder(track, slug string, record newApplication, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
+func (s *Store) makeFolder(track, slug string, record *applicationColumnsRow, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
 	parent := filepath.Join(s.root, "jobs", track)
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
@@ -172,13 +155,7 @@ func (s *Store) makeFolder(track, slug string, record newApplication, jd []byte,
 			return "", err
 		}
 	}
-	if s.applications != nil {
-		if err = s.createApplication(folder, record.row, assessment); err != nil {
-			return "", err
-		}
-		return folder, nil
-	}
-	if err = s.atomicWrite(filepath.Join(folder, "meta.yml"), []byte(record.text), privateFileMode); err != nil {
+	if err = s.createApplication(folder, record, assessment); err != nil {
 		return "", err
 	}
 	return folder, nil
@@ -215,7 +192,7 @@ func folderSlug(company, title string, now time.Time) string {
 // CaptureAssessed saves a qualified Lead and its evidence in the same transaction.
 // Like Capture, the caller holds the Workspace lock through the duplicate check.
 func (s *Store) CaptureAssessed(keys map[string]string, jd string, now time.Time, a RoleAssessment) (string, error) {
-	if !s.SupportsAssessments() || a.Fit == "" || !a.valid() || strings.TrimSpace(jd) == "" {
+	if a.Fit == "" || !a.valid() || strings.TrimSpace(jd) == "" {
 		return "", ErrInvalidAssessment
 	}
 	return s.create(keys, jdBytes(jd), now, &a)

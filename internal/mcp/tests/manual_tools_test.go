@@ -141,7 +141,7 @@ func TestRecordedManualSearchesShowInTheNextReport(t *testing.T) {
 
 func TestRecordManualSearchWithoutARegistryTakesTheDefaultHandSearches(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
+	root := blankRoot(t)
 	session := sweepSession(t, root, pluginDir(t))
 	record(t, session, searched(map[string]any{"source": "seek"}), searched(map[string]any{"source": "LinkedIn", "status": "skipped", "count": nil, "note": "no time"}))
 }
@@ -149,7 +149,7 @@ func TestRecordManualSearchWithoutARegistryTakesTheDefaultHandSearches(t *testin
 func TestRecordManualSearchTakesTheCataloguesFreeTextSources(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "workspace.json"), `{"sources": [{"name": "Careers", "type": "manual"}]}`)
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks": ["SWE"], "sources": [{"name": "Careers", "type": "manual"}]}`)
 	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o700); err != nil {
 		t.Fatal(err)
 	}

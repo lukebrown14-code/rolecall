@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,11 +17,14 @@ func TestACallCancelledWhileItWaitsWritesNothing(t *testing.T) {
 	for _, behind := range []string{"another call", "another program"} {
 		t.Run(behind, func(t *testing.T) {
 			root := t.TempDir()
-			s, err := store.Open(root)
+			if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(`{"tracks":["SWE"]}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
 			}
-			other, err := store.Open(root)
+			other, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
 			}

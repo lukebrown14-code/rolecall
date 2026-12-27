@@ -1,6 +1,7 @@
 package tracker_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"go/parser"
@@ -14,9 +15,12 @@ import (
 	"testing"
 	"time"
 
+	_ "modernc.org/sqlite"
+
 	"github.com/lukebrown14-code/rolecall/internal/reporting"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -41,6 +45,11 @@ func (moveFS) SyncDir(string) error                      { return nil }
 
 var errDisk = errors.New("disk full")
 
+// diskFull reports a write that failed as the bench made it: in a file or in the database.
+func diskFull(err error) bool {
+	return errors.Is(err, errDisk) || (err != nil && strings.Contains(err.Error(), "disk full"))
+}
+
 // moveBench is a Session over a temp Workspace, with a clock set by hand and writes that
 // fail on demand.
 type moveBench struct {
@@ -55,8 +64,23 @@ type moveBench struct {
 func newMoveBench(t *testing.T) *moveBench {
 	t.Helper()
 	b := &moveBench{t: t, root: t.TempDir(), now: time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)}
-	if err := os.CopyFS(b.root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(b.root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
+	}
+	b.open()
+	return b
+}
+
+// open imports the files under the root, if they are not imported yet, and starts a Session
+// over them. The Workspace is opened a second time with a filesystem whose writes can fail.
+func (b *moveBench) open() {
+	b.t.Helper()
+	imported, err := store.OpenWorkspace(b.root)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := imported.Close(); err != nil {
+		b.t.Fatal(err)
 	}
 	s, err := store.OpenWithFileSystem(b.root, moveFS{func(path string) error {
 		if b.fail == nil {
@@ -65,10 +89,45 @@ func newMoveBench(t *testing.T) *moveBench {
 		return b.fail(path)
 	}})
 	if err != nil {
-		t.Fatal(err)
+		b.t.Fatal(err)
 	}
+	b.t.Cleanup(func() { _ = s.Close() })
 	b.store, b.Session = s, tracker.NewSession(s, func() time.Time { return b.now })
-	return b
+}
+
+// settle writes the records the database holds back to meta.yml, for reimport.
+func (b *moveBench) settle() {
+	b.t.Helper()
+	apps, err := b.store.Scan()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	for _, a := range apps {
+		if _, err := os.Stat(a.Folder); err != nil {
+			continue // its folder was taken away
+		}
+		text, err := b.store.ReadText(a.Folder, "meta.yml")
+		if err != nil {
+			b.t.Fatal(err)
+		}
+		b.write(filepath.Join(a.Folder, "meta.yml"), string(text))
+	}
+}
+
+// reimport makes the records written under the root part of the Workspace: the import reads
+// meta.yml once, so the database is made again. That starts a new Session, so a test adds its
+// Applications before it moves them.
+func (b *moveBench) reimport() {
+	b.t.Helper()
+	if err := b.store.Close(); err != nil {
+		b.t.Fatal(err)
+	}
+	for _, name := range []string{"rolecall.sqlite", "rolecall.sqlite-wal", "rolecall.sqlite-shm", ".rolecall-original", ".versions"} {
+		if err := os.RemoveAll(filepath.Join(b.root, name)); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	b.open()
 }
 
 // add saves an Application at status (the meta.yml lines in extra included) with the files
@@ -78,10 +137,12 @@ func (b *moveBench) add(name, status, extra string, files ...string) store.Appli
 	dir := filepath.Join(b.root, "jobs", "SWE", name)
 	meta := "schema: 1\ntitle: " + name + "\ncompany: Fictional Labs\ntrack: SWE\n" + extra +
 		"status_log:\n  - {status: " + status + ", at: 2026-09-20T01:00:00Z}\n"
+	b.settle()
 	b.write(filepath.Join(dir, "meta.yml"), meta)
 	for _, path := range files {
 		b.write(filepath.Join(dir, path), "text of "+path)
 	}
+	b.reimport()
 	return b.read(name)
 }
 
@@ -108,22 +169,31 @@ func (b *moveBench) read(name string) store.Application {
 	return *a
 }
 
+// meta is the Application's record as meta.yml text.
 func (b *moveBench) meta(name string) string {
 	b.t.Helper()
-	text, err := os.ReadFile(filepath.Join(b.root, "jobs", "SWE", name, "meta.yml"))
+	text, err := b.store.ReadText(filepath.Join(b.root, "jobs", "SWE", name), "meta.yml")
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	return string(text)
 }
 
-// tree is every file in the Workspace, to show that a refusal wrote nothing. The lock,
-// which holds nothing, is left out.
+// tree is every file in the Workspace and every row of the records, to show that a
+// refusal wrote nothing.
 func (b *moveBench) tree() string {
+	b.t.Helper()
+	return b.files() + b.dump("applications", "folder") + b.dump("status_history", "application_id, seq")
+}
+
+// files is every file in the Workspace, to show that a change touched no other. The lock,
+// which holds nothing, and the database's own files, which the records live in, are left out.
+func (b *moveBench) files() string {
 	b.t.Helper()
 	var out strings.Builder
 	err := filepath.WalkDir(b.root, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.Name() == ".rolecall-lock" {
+		name := d.Name()
+		if err == nil && (name == ".rolecall-lock" || strings.HasPrefix(name, "rolecall.sqlite")) {
 			return nil
 		}
 		if err != nil || d.IsDir() {
@@ -162,8 +232,89 @@ func (b *moveBench) wantStatus(name, status string) {
 	}
 }
 
+// dump is every row of a table of records, in order, one to a line.
+func (b *moveBench) dump(table, order string) string {
+	b.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite"))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.Query("SELECT * FROM " + table + " ORDER BY " + order)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	columns, err := rows.Columns()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	var out strings.Builder
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			b.t.Fatal(err)
+		}
+		fmt.Fprintf(&out, "%s %q\n", table, values)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		b.t.Fatal(err)
+	}
+	return out.String()
+}
+
+// failRecord lets n writes to the record of name through, then fails the rest, as a full disk
+// would fail meta.yml before the Workspace kept records in SQLite. A second connection puts a
+// trigger on the table, which counts the updates to that one row.
+func (b *moveBench) failRecord(name string, n int) {
+	b.t.Helper()
+	b.sql(`CREATE TABLE IF NOT EXISTS fault(folder TEXT PRIMARY KEY, left INTEGER)`,
+		`CREATE TRIGGER IF NOT EXISTS fault_update BEFORE UPDATE ON applications
+			WHEN EXISTS(SELECT 1 FROM fault WHERE folder=OLD.folder)
+			BEGIN
+				SELECT RAISE(ABORT,'disk full') WHERE (SELECT left FROM fault WHERE folder=OLD.folder) <= 0;
+				UPDATE fault SET left=left-1 WHERE folder=OLD.folder;
+			END`,
+		fmt.Sprintf(`INSERT OR REPLACE INTO fault VALUES('jobs/SWE/%s',%d)`, name, n))
+}
+
+// breakRecord gives the Application a Fit that is no rating, so it reads as malformed.
+func (b *moveBench) breakRecord(name string) {
+	b.t.Helper()
+	b.sql(fmt.Sprintf(`UPDATE applications SET fit='not a rating' WHERE folder='jobs/SWE/%s'`, name))
+}
+
+// heal lets every write through again.
+func (b *moveBench) heal() {
+	b.t.Helper()
+	b.fail = nil
+	b.sql(`DROP TRIGGER IF EXISTS fault_update`, `DROP TABLE IF EXISTS fault`)
+}
+
+// sql runs statements on the database through a connection of its own.
+func (b *moveBench) sql(statements ...string) {
+	b.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite"))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+}
+
 // failOn makes every write to name's path fail.
 func (b *moveBench) failOn(name, path string) {
+	if path == "meta.yml" {
+		b.failRecord(name, 0)
+		return
+	}
 	want := filepath.Join(b.root, "jobs", "SWE", name, path)
 	b.fail = func(p string) error {
 		if p == want {
@@ -276,8 +427,11 @@ func TestAppliedFreezesSentAndUndoSetsItAside(t *testing.T) {
 	if b.exists("role", "sent") || !b.exists("role", "sent.undone-2026-10-01/resume.md") {
 		t.Fatal("the undone sent/ was not set aside")
 	}
+	// The rewritten text makes the PDFs out of date, which Force moves past.
 	b.write(filepath.Join(a.Folder, "resume.md"), "rewritten")
-	b.move(b.read("role"), store.StatusApplied)
+	if r, err := b.Move(b.read("role"), store.StatusApplied, tracker.MoveOptions{Force: true}); err != nil || !r.Wrote || !r.MadeSent {
+		t.Fatalf("%+v %v", r, err)
+	}
 	if text, _ := os.ReadFile(filepath.Join(a.Folder, "sent", "resume.md")); string(text) != "rewritten" {
 		t.Fatalf("the next Applied kept %q", text)
 	}
@@ -306,7 +460,7 @@ func TestAFailedFreezeMovesNothing(t *testing.T) {
 	a := b.add("role", store.StatusDraft, "", ready...)
 	before := b.tree()
 	b.failOn("role", "sent")
-	if _, err := b.Move(a, store.StatusApplied, tracker.MoveOptions{}); !errors.Is(err, errDisk) || b.tree() != before || b.UndoCount() != 0 {
+	if _, err := b.Move(a, store.StatusApplied, tracker.MoveOptions{}); !diskFull(err) || b.tree() != before || b.UndoCount() != 0 {
 		t.Fatalf("a failed freeze moved or can be undone: %v", err)
 	}
 }
@@ -335,12 +489,14 @@ func TestDismissTakesOnlyUnsentStages(t *testing.T) {
 func TestMovesThatWriteNothing(t *testing.T) {
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusLead, "")
+	malformed := b.add("malformed", store.StatusLead, "")
+	b.breakRecord("malformed")
 	before := b.tree()
 	if r, err := b.Move(a, store.StatusLead, tracker.MoveOptions{}); err != nil || r.Wrote {
 		t.Fatalf("%+v %v", r, err)
 	}
 	var pe *store.ParseError
-	if _, err := b.Move(b.read("malformed"), store.StatusApplied, tracker.MoveOptions{}); !errors.As(err, &pe) {
+	if _, err := b.Move(malformed, store.StatusApplied, tracker.MoveOptions{}); !errors.As(err, &pe) {
 		t.Fatalf("malformed: %v", err)
 	}
 	if b.tree() != before || b.UndoCount() != 0 {
@@ -361,10 +517,10 @@ func TestCloseReasonFollowsTheMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.failOn("two", "meta.yml")
-	if written, err := b.SetCloseReason(apps, "salary"); !errors.Is(err, errDisk) || !slices.Equal(written, []string{one.Folder}) {
+	if written, err := b.SetCloseReason(apps, "salary"); !diskFull(err) || !slices.Equal(written, []string{one.Folder}) {
 		t.Fatalf("partial: %v %v", written, err)
 	}
-	b.fail = nil
+	b.heal()
 	if written, err := b.SetCloseReason(apps, "role-closed"); err != nil || len(written) != 2 {
 		t.Fatalf("%v %v", written, err)
 	}
@@ -442,8 +598,9 @@ func TestRecordFollowUp(t *testing.T) {
 // without a write, so the next undo reaches the one before it.
 func TestUndoAfterTheFileChangedOnDisk(t *testing.T) {
 	b := newMoveBench(t)
-	b.move(b.add("one", store.StatusLead, ""), store.StatusDraft)
-	b.move(b.add("two", store.StatusLead, ""), store.StatusDraft)
+	one, two := b.add("one", store.StatusLead, ""), b.add("two", store.StatusLead, "")
+	b.move(one, store.StatusDraft)
+	b.move(two, store.StatusDraft)
 	if _, err := b.store.AppendStatus(b.read("two").Folder, store.StatusInterviewing, b.now); err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +629,7 @@ func TestUndoThatFails(t *testing.T) {
 	b := newMoveBench(t)
 	b.move(b.add("role", store.StatusDraft, "", ready...), store.StatusApplied)
 	b.failOn("role", "meta.yml")
-	if res, err := b.Undo(); !errors.Is(err, errDisk) || res.Items[0].Wrote || b.UndoCount() != 1 {
+	if res, err := b.Undo(); !diskFull(err) || res.Items[0].Wrote || b.UndoCount() != 1 {
 		t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
 	}
 	b.wantStatus("role", store.StatusApplied)
@@ -569,12 +726,12 @@ func TestMoveBulkStopsAtTheFirstFailure(t *testing.T) {
 	}
 	b.failOn("d", "meta.yml")
 	moved, err := b.MoveBulk(apps, store.StatusDraft, false)
-	if !errors.Is(err, errDisk) || len(moved) != 3 || !moved[1].Changed || moved[1].Wrote || !moved[2].Wrote || b.UndoCount() != 1 {
+	if !diskFull(err) || len(moved) != 3 || !moved[1].Changed || moved[1].Wrote || !moved[2].Wrote || b.UndoCount() != 1 {
 		t.Fatalf("%+v %v, %d undos", moved, err, b.UndoCount())
 	}
 	b.wantStatus("d", store.StatusLead)
 	b.wantStatus("e", store.StatusLead)
-	b.fail = nil
+	b.heal()
 	if res, err := b.Undo(); err != nil || res.Bulk != 2 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -599,13 +756,13 @@ func TestUndoOfABulkMoveInPart(t *testing.T) {
 	}
 	b.failOn("b", "meta.yml")
 	res, err := b.Undo()
-	if !errors.Is(err, errDisk) || res.Bulk != 4 || len(res.Items) != 3 || !res.Items[0].Changed || !res.Items[1].Wrote || res.Items[2].Wrote || b.UndoCount() != 2 {
+	if !diskFull(err) || res.Bulk != 4 || len(res.Items) != 3 || !res.Items[0].Changed || !res.Items[1].Wrote || res.Items[2].Wrote || b.UndoCount() != 2 {
 		t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
 	}
 	for name, status := range map[string]string{"a": store.StatusDraft, "b": store.StatusDraft, "c": store.StatusLead, "d": store.StatusInterviewing} {
 		b.wantStatus(name, status)
 	}
-	b.fail = nil
+	b.heal()
 	for _, name := range []string{"b", "a"} {
 		if res, err := b.Undo(); err != nil || res.Bulk != 0 || !res.Items[0].Wrote {
 			t.Fatalf("%s: %+v %v", name, res, err)

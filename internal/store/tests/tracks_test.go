@@ -1,8 +1,6 @@
 package store_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,77 +8,44 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-func readWorkspaceJSON(t *testing.T, root string) string {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "workspace.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-func TestSetTracksKeepsKeyOrderAndUnknownKeys(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"sources":[{"name":"a"}],"tracks":["SWE"],"blockers":["x"],"future":{"k":1}}`)
+func TestSetTracksKeepsTheOtherSettings(t *testing.T) {
+	s := settingsStore(t, `{"sources":[{"name":"a","type":"manual"}],"tracks":["SWE"],"blockers":["x"]}`)
 	if err := s.SetTracks([]string{"Platform", "SWE"}); err != nil {
 		t.Fatal(err)
-	}
-	want := "{\n  \"sources\": [\n    {\n      \"name\": \"a\"\n    }\n  ],\n  \"tracks\": [\n    \"Platform\",\n    \"SWE\"\n  ],\n" +
-		"  \"blockers\": [\n    \"x\"\n  ],\n  \"future\": {\n    \"k\": 1\n  }\n}\n"
-	if got := readWorkspaceJSON(t, s.Root()); got != want {
-		t.Fatalf("file =\n%s\nwant\n%s", got, want)
 	}
 	got, _ := s.Tracks()
 	if !reflect.DeepEqual(got, []string{"Platform", "SWE"}) {
 		t.Fatalf("tracks = %v", got)
 	}
+	if ws, _ := s.Settings(); ws.Sources != 1 || ws.Blockers != 1 {
+		t.Fatalf("the other settings changed: %+v", ws)
+	}
 }
 
-func TestSetTracksAppendsKeyWhenMissingAndCreatesFile(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"sources":[]}`)
+func TestSetTracksAddsTheKeyWhenMissing(t *testing.T) {
+	s := settingsStore(t, `{"sources":[]}`)
 	if err := s.SetTracks([]string{"SWE"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readWorkspaceJSON(t, s.Root()); !strings.HasPrefix(got, "{\n  \"sources\": [],\n  \"tracks\": [\n    \"SWE\"") {
-		t.Fatalf("file = %s", got)
-	}
-	if err := os.Remove(filepath.Join(s.Root(), "workspace.json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetTracks([]string{"A"}); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := s.Tracks(); !reflect.DeepEqual(got, []string{"A"}) {
+	if got, _ := s.Tracks(); !reflect.DeepEqual(got, []string{"SWE"}) {
 		t.Fatalf("tracks = %v", got)
 	}
 }
 
-func TestSetTracksEmptyWritesEmptyArray(t *testing.T) {
-	s := fixtureProfileStore(t)
+func TestSetTracksEmptyLeavesNoTracks(t *testing.T) {
+	s := settingsStore(t, `{"tracks":["SWE"]}`)
 	if err := s.SetTracks(nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := readWorkspaceJSON(t, s.Root()); !strings.Contains(got, `"tracks": []`) {
-		t.Fatalf("file = %s", got)
+	if got, err := s.Tracks(); err != nil || len(got) != 0 {
+		t.Fatalf("tracks = %v, %v", got, err)
 	}
 }
 
-func TestSetTracksNeverOverwritesInvalidJSON(t *testing.T) {
-	s := fixtureProfileStore(t)
-	const bad = `{"tracks": ["SWE",`
-	writeWorkspaceJSON(t, s.Root(), bad)
-	if err := s.SetTracks([]string{"X"}); err == nil {
-		t.Fatal("expected an error")
-	}
-	if got := readWorkspaceJSON(t, s.Root()); got != bad {
-		t.Fatalf("file changed: %s", got)
-	}
-}
-
-// A hand-edited tracks list is checked on load with the rules Settings applies, so the
-// filter never shows a blank or doubled Track; the error says which one and why.
-func TestTracksRejectsBlankDuplicateAndUntrimmedNames(t *testing.T) {
+// A hand-edited tracks list is checked when the Workspace is imported with the rules
+// Settings applies, so the filter never shows a blank or doubled Track; the error says
+// which one and why.
+func TestImportRejectsBlankDuplicateAndUntrimmedTrackNames(t *testing.T) {
 	for list, want := range map[string]string{
 		`["SWE","SWE"]`:    "Track SWE is listed twice",
 		`["SWE","swe"]`:    "Track swe is listed twice",
@@ -90,15 +55,12 @@ func TestTracksRejectsBlankDuplicateAndUntrimmedNames(t *testing.T) {
 		`["x\u001b[2J"]`:   "control character",
 	} {
 		root := t.TempDir()
-		if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(`{"tracks":`+list+`}`), 0o600); err != nil {
-			t.Fatal(err)
+		writeWorkspaceJSON(t, root, `{"tracks":`+list+`}`)
+		s, err := store.OpenWorkspace(root)
+		if err == nil {
+			_ = s.Close()
 		}
-		s, err := store.Open(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = s.Tracks()
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "workspace.json: tracks:") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v, want %q", list, err, want)
 		}
 		if strings.Contains(err.Error(), "\x1b") {
@@ -107,26 +69,24 @@ func TestTracksRejectsBlankDuplicateAndUntrimmedNames(t *testing.T) {
 	}
 }
 
-// SetTracks refuses any list Tracks would reject, so the app never writes a file it then
-// refuses to load.
+// SetTracks refuses any list the import would reject, so the app never stores a list it
+// then refuses to load.
 func TestSetTracksRefusesAListTracksWouldReject(t *testing.T) {
 	s := fixtureProfileStore(t)
-	before := readWorkspaceJSON(t, s.Root())
+	before, _ := s.Tracks()
 	for _, tracks := range [][]string{{" SWE "}, {"SWE", "swe"}, {"a/b"}, {"x\x1b]0;y"}, {""}} {
 		if err := s.SetTracks(tracks); err == nil {
 			t.Fatalf("SetTracks(%q) accepted", tracks)
 		}
 	}
-	if got := readWorkspaceJSON(t, s.Root()); got != before {
-		t.Fatalf("workspace.json rewritten:\n%s", got)
+	if got, _ := s.Tracks(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("tracks changed to %v from %v", got, before)
 	}
 }
 
-// AddTrack appends to the list, creating the first Track of an empty one, and never
-// writes over a list Tracks refuses.
+// AddTrack appends to the list, creating the first Track of an empty one.
 func TestAddTrack(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"tracks": []}`)
+	s := settingsStore(t, `{"tracks": []}`)
 	for _, name := range []string{" Data ", "Data", "SWE"} {
 		if err := s.AddTrack(name); err != nil {
 			t.Fatal(err)
@@ -134,12 +94,5 @@ func TestAddTrack(t *testing.T) {
 	}
 	if got, _ := s.Tracks(); !reflect.DeepEqual(got, []string{"Data", "SWE"}) {
 		t.Fatalf("tracks = %q", got)
-	}
-	writeWorkspaceJSON(t, s.Root(), `{"tracks": ["SWE", "swe"]}`)
-	if err := s.AddTrack("Data"); err == nil {
-		t.Fatal("AddTrack wrote over a refused list")
-	}
-	if got := readWorkspaceJSON(t, s.Root()); got != `{"tracks": ["SWE", "swe"]}` {
-		t.Fatalf("workspace.json rewritten: %s", got)
 	}
 }

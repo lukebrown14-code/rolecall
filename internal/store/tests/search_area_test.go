@@ -5,33 +5,26 @@ import (
 	"testing"
 )
 
-func TestSetSearchAreaKeepsOtherKeysAndOrder(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"tracks":["SWE"],"search_area":{"places":["Old"],"remote":"no"},"sources":[1]}`)
+func TestSetSearchAreaKeepsOtherSettings(t *testing.T) {
+	s := settingsStore(t, `{"tracks":["SWE"],"search_area":{"places":["Old"],"remote":"no"},"sources":[{"name":"a","type":"manual"}]}`)
 	if err := s.SetSearchArea([]string{"Australia", "APAC"}, "anywhere"); err != nil {
 		t.Fatal(err)
-	}
-	want := "{\n  \"tracks\": [\n    \"SWE\"\n  ],\n  \"search_area\": {\n    \"places\": [\n      \"Australia\",\n      \"APAC\"\n    ],\n    \"remote\": \"anywhere\"\n  },\n  \"sources\": [\n    1\n  ]\n}\n"
-	if got := readWorkspaceJSON(t, s.Root()); got != want {
-		t.Fatalf("file =\n%s\nwant\n%s", got, want)
 	}
 	ws, _ := s.Settings()
 	if !reflect.DeepEqual(ws.Places, []string{"Australia", "APAC"}) || ws.Remote != "anywhere" {
 		t.Fatalf("settings = %+v", ws)
 	}
+	if !reflect.DeepEqual(ws.Tracks, []string{"SWE"}) || ws.Sources != 1 {
+		t.Fatalf("the other settings changed: %+v", ws)
+	}
 }
 
-func TestSetSearchAreaRefusesInvalidJSONAndBadRemote(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{oops`)
-	if err := s.SetSearchArea([]string{"A"}, "in-places"); err == nil {
-		t.Fatal("wrote over invalid JSON")
-	}
-	if got := readWorkspaceJSON(t, s.Root()); got != `{oops` {
-		t.Fatalf("file changed: %s", got)
-	}
-	writeWorkspaceJSON(t, s.Root(), `{}`)
+func TestSetSearchAreaRefusesABadRemote(t *testing.T) {
+	s := settingsStore(t, `{"search_area":{"places":["Old"],"remote":"no"}}`)
 	if err := s.SetSearchArea([]string{"A"}, "maybe"); err == nil {
 		t.Fatal("accepted bad remote")
+	}
+	if ws, _ := s.Settings(); !reflect.DeepEqual(ws.Places, []string{"Old"}) || ws.Remote != "no" {
+		t.Fatalf("a refused write changed the area: %+v", ws)
 	}
 }

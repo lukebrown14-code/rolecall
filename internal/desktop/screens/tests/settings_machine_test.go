@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // machineSettingsRun isolates config.toml in the test's own XDG config directory.
@@ -32,7 +33,7 @@ func startMachineSettings(t *testing.T) *machineSettingsRun {
 func startMachineSettingsWith(t *testing.T, lines string, opts ...screens.Option) *machineSettingsRun {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
@@ -73,16 +74,6 @@ func (r *machineSettingsRun) setConfig(text string) {
 	if err := os.WriteFile(r.configPath, []byte(text), 0o600); err != nil {
 		r.t.Fatal(err)
 	}
-}
-
-// under reads a file of the Workspace by its path below the root.
-func (r *machineSettingsRun) under(rel string) string {
-	r.t.Helper()
-	b, err := os.ReadFile(filepath.Join(r.root, rel))
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	return string(b)
 }
 
 func TestSettingsAppearanceRowsAndRootClass(t *testing.T) {

@@ -32,13 +32,14 @@ func profileWorkspace(t *testing.T, master string, files map[string]string) stri
 	return root
 }
 
+// masterProfile is the Profile the Workspace holds, read afresh.
 func masterProfile(t *testing.T, root string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "profile", "master-profile.md"))
+	doc, err := another(t, root).ReadMasterProfile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return string(doc.Bytes())
 }
 
 const contactMaster = `# Me
@@ -239,7 +240,15 @@ func TestProfileEditRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
 	root := profileWorkspace(t, contactMaster, nil)
 	s := startLists(t, root)
 	action, was := sectionForm(t, s, "1")
-	writeFile(t, filepath.Join(root, "profile", "master-profile.md"), strings.Replace(contactMaster, "### Two", "### Two edited by hand", 1))
+	// Another program rewrites the Profile.
+	other := another(t, root)
+	doc, err := other.ReadMasterProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.PutMasterProfileBack([]byte(strings.Replace(contactMaster, "### Two", "### Two edited by hand", 1)), doc.Revision()); err != nil {
+		t.Fatal(err)
+	}
 	answer := s.form(action, url.Values{"text": {"mine"}, "was": {was}})
 	if !strings.Contains(answer, "changed since you opened this") {
 		t.Errorf("the refusal: %s", answer)
@@ -311,40 +320,6 @@ func TestProfileContactFormRequiresNameAndEmail(t *testing.T) {
 	}
 	if got := masterProfile(t, root); got != contactMaster {
 		t.Errorf("an incomplete Contact was saved: %q", got)
-	}
-}
-
-func TestProfileWriteRefusesASymlink(t *testing.T) {
-	t.Parallel()
-	// The file itself is a link.
-	outside := filepath.Join(t.TempDir(), "master-profile.md")
-	writeFile(t, outside, contactMaster)
-	root := profileWorkspace(t, "", nil)
-	if err := os.MkdirAll(filepath.Join(root, "profile"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(root, "profile", "master-profile.md")); err != nil {
-		t.Fatal(err)
-	}
-	s := startLists(t, root)
-	page := s.get("/profile", "")
-	if strings.Contains(page, "Sam Rivers") {
-		t.Error("a symlinked Profile is drawn")
-	}
-	if !strings.Contains(page, "Profile could not be read") {
-		t.Errorf("a symlinked Profile is not refused: %s", page)
-	}
-
-	// profile/ itself is a link.
-	root = workspaceWith(t)
-	linked := t.TempDir()
-	writeFile(t, filepath.Join(linked, "master-profile.md"), contactMaster)
-	if err := os.Symlink(linked, filepath.Join(root, "profile")); err != nil {
-		t.Fatal(err)
-	}
-	s = startLists(t, root)
-	if page := s.get("/profile", ""); strings.Contains(page, "Sam Rivers") || !strings.Contains(page, "Profile could not be read") {
-		t.Errorf("a symlinked profile/ is not refused: %s", page)
 	}
 }
 
@@ -443,14 +418,15 @@ func TestProfileCVDownloadRulesAndHostileNames(t *testing.T) {
 		"cv/general.md":                 "# Sam\n",
 		"cv/out/general/Sam Resume.pdf": "%PDF",
 	})
-	// A link where the CV's out/ folder belongs is never followed.
+	writeFile(t, filepath.Join(root, "cv", "linked.md"), "# Linked\n")
+	s := startLists(t, root)
+	// A link where the CV's out/ folder belongs is never followed. A Workspace opens only
+	// when its folders hold no links, so this one comes after.
 	linked := t.TempDir()
 	writeFile(t, filepath.Join(linked, "Linked.pdf"), "OUTSIDE")
 	if err := os.Symlink(linked, filepath.Join(root, "cv", "out", "linked")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, "cv", "linked.md"), "# Linked\n")
-	s := startLists(t, root)
 	for _, q := range []string{
 		"kind=pdf&cv=..%2Fgeneral", "kind=pdf&cv=..", "kind=pdf&cv=general%2F..", "kind=pdf&cv=nope",
 		"kind=pdf&cv=linked", "kind=attached", "kind=other&cv=general",
@@ -650,12 +626,16 @@ func TestProfileStartRefusesAFileThatAppearedMeanwhile(t *testing.T) {
 	s := startLists(t, root)
 	form := s.get("/profile/contact", "")
 	action := address(t, form, "hx-post", "/profile/contact")
-	writeFile(t, filepath.Join(root, "profile", "master-profile.md"), contactMaster)
+	// Another program starts the Profile first.
+	if err := another(t, root).StartMasterProfile(map[string]string{"Name": "Pat", "Email": "sam@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	started := masterProfile(t, root)
 	answer := s.form(action, url.Values{"name": {"Sam"}, "email": {"sam@example.test"}, "was": {hiddenValue(t, form, "was")}})
 	if !strings.Contains(answer, "changed since you opened this") {
 		t.Errorf("the refusal: %s", answer)
 	}
-	if got := masterProfile(t, root); got != contactMaster {
+	if got := masterProfile(t, root); got != started {
 		t.Errorf("the file was overwritten: %q", got)
 	}
 }

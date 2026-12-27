@@ -156,7 +156,7 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 		t.Fatal(err)
 	}
 
-	storeA, err := store.Open(wsA)
+	storeA, err := store.OpenWorkspace(wsA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 	}
 
 	// Old Workspace lock is not held: another Store can acquire Exclusively immediately.
-	otherA, err := store.Open(wsA)
+	otherA, err := store.OpenWorkspace(wsA)
 	if err != nil {
 		t.Fatal(err)
 	}

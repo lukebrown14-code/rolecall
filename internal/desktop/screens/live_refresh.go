@@ -142,6 +142,7 @@ type hub struct {
 	pages     map[chan event]struct{}
 	done      chan struct{}
 	stopped   bool
+	fanning   sync.WaitGroup // the fanOut goroutine, which writes to the Workspace
 	// run tells this hub's versions from another's: the page of a Workspace that was
 	// switched away from is behind, whatever its count.
 	run     string
@@ -173,9 +174,14 @@ func (h *hub) touch() {
 func newHub(w *watch.Watcher, workspace *store.Store) *hub {
 	h := &hub{pages: map[chan event]struct{}{}, done: make(chan struct{}), watching: w != nil, run: rand.Text()}
 	if w != nil {
-		go h.fanOut(w.Batches(), workspace)
+		h.follow(w.Batches(), workspace)
 	}
 	return h
+}
+
+// follow runs fanOut until stop, which waits for it.
+func (h *hub) follow(batches <-chan watch.Changed, workspace *store.Store) {
+	h.fanning.Go(func() { h.fanOut(batches, workspace) })
 }
 
 // fanOut is the Watcher channel's single reader for the whole server: no page reads the
@@ -310,15 +316,16 @@ func collapse(c chan event, version string) {
 }
 
 // stop ends live refresh: every stream's handler sees done and returns, so the server can
-// shut down without waiting on them.
+// shut down without waiting on them. It returns once no batch is still being recorded, so
+// the caller can close the Workspace.
 func (h *hub) stop() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.stopped {
-		return
+	if !h.stopped {
+		h.stopped = true
+		close(h.done)
 	}
-	h.stopped = true
-	close(h.done)
+	h.mu.Unlock() // a batch being recorded takes the lock to tell the pages
+	h.fanning.Wait()
 }
 
 // events streams Workspace changes to one page (GET /events). Every write gets its own

@@ -13,7 +13,7 @@ import (
 )
 
 func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
-	root := t.TempDir()
+	root := workspaceRoot(t)
 	write := func(rel, body string, at time.Time) {
 		t.Helper()
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -34,7 +34,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 	write("cv/imported.pdf", "%PDF", now)
 	write("cv/out/general/Alex Quinn Resume.pdf", "%PDF", now.Add(time.Minute))
 	write("cv/out/master/Old.pdf", "%PDF", now.Add(-time.Hour))
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 }
 
 func TestCVsWithoutACVFolderIsEmpty(t *testing.T) {
-	s, err := store.Open(t.TempDir())
+	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
