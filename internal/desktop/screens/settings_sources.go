@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"encoding/json"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -28,10 +27,10 @@ func (a *app) sourceRows(ws store.WorkspaceSettings) []settingRow {
 			Access: sourceAccessLabel(src.Access),
 			Remove: &remove,
 			Actions: []rowAction{
-				a.editAction(a.path("/settings/source/edit") + "?name=" + urlQueryEscape(src.Name)),
+				a.editAction(a.path("/settings/source/edit") + "?name=" + url.QueryEscape(src.Name)),
 				{Label: sourceToggleVerb(src), Href: a.path("/settings/source/toggle"), Post: true, Field: fieldName, Value: src.Name},
 				{Label: "Check access", Href: a.path("/settings/source/check"), Post: true, Field: fieldName, Value: src.Name,
-					Indicator: "check-" + itoa(i), Progress: "Checking " + src.Name + "…"},
+					Indicator: "check-" + strconv.Itoa(i), Progress: "Checking " + src.Name + "…"},
 			},
 		}
 	}
@@ -186,12 +185,12 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 		title := "Added Source " + src.Name
 		var undo *undoAction
 		if old == "" {
-			undo = a.undoLog.record("Source "+src.Name+" removed", a.undoRemoveSource(src.Name))
+			undo = a.undoLog.record("Source "+src.Name+" removed", a.undoSettings(func(s *store.Store) error { return s.RemoveSource(src.Name) }))
 		} else {
 			title = "Saved Source " + src.Name
 			// Undo looks the entry up by the name it has now and puts its old fields back,
 			// the name included, so a rename is undone too.
-			undo = a.undoLog.record("Source "+old+" as it was", a.undoSource(src.Name, previous))
+			undo = a.undoLog.record("Source "+old+" as it was", a.undoSettings(func(s *store.Store) error { return s.UpdateSource(src.Name, previous) }))
 		}
 		a.answerSettings(w, t, groupSources, feedback{Message: title, Undo: undo})
 	}
@@ -238,7 +237,7 @@ func (a *app) toggleSource(t *template.Template) http.HandlerFunc {
 		}
 		word := map[bool]string{true: "on", false: valueOff}
 		a.answerSettings(w, t, groupSources, feedback{Message: "Turned " + word[on] + " " + src.Name,
-			Undo: a.undoLog.record(src.Name+" back "+word[!on], a.undoSetEnabled(src.Name, !on))})
+			Undo: a.undoLog.record(src.Name+" back "+word[!on], a.undoSettings(func(s *store.Store) error { return s.SetSourceEnabled(src.Name, !on) }))})
 	}
 }
 
@@ -271,7 +270,7 @@ func (a *app) removeSource(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.answerSettings(w, t, groupSources, feedback{Message: "Removed Source " + name,
-			Undo: a.undoLog.record("Source "+name+" restored", a.undoRestoreSources(raw))})
+			Undo: a.undoLog.record("Source "+name+" restored", a.undoSettings(func(s *store.Store) error { return s.SetSourcesRaw(raw) }))})
 	}
 }
 
@@ -318,55 +317,3 @@ func findSource(ws store.WorkspaceSettings, name string) (store.Source, bool) {
 	}
 	return store.Source{}, false
 }
-
-// undoSetEnabled puts a Source's on/off state back.
-func (a *app) undoSetEnabled(name string, on bool) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).SetSourceEnabled(name, on)
-	}
-}
-
-// undoRemoveSource takes a Source added by mistake back off the registry.
-func (a *app) undoRemoveSource(name string) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).RemoveSource(name)
-	}
-}
-
-// undoSource rewrites a Source's form fields as they were, looking the entry up by the
-// name it has now and keeping its other keys.
-func (a *app) undoSource(name string, was store.Source) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).UpdateSource(name, was)
-	}
-}
-
-// undoRestoreSources puts the whole sources registry back as it was, every key and its
-// order included.
-func (a *app) undoRestoreSources(raw json.RawMessage) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).SetSourcesRaw(raw)
-	}
-}
-
-// urlQueryEscape escapes a name that goes in a query, never a path.
-func urlQueryEscape(s string) string { return url.QueryEscape(s) }
-
-// itoa is strconv.Itoa for the row's indicator id.
-func itoa(n int) string { return strconv.Itoa(n) }

@@ -95,25 +95,20 @@ func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
 	}
 	text := held.Name + " will be detached from your Profile. Your original file stays on this device."
 	return removeView{Title: "Remove general CV?", Text: text,
-		Action:  a.profileHref(profileCVRemovePath, profileWas, q.URL.Query().Get(profileWas)),
+		Action:  a.addressOf(profileCVRemovePath, profileWas, q.URL.Query().Get(profileWas)),
 		Actions: dialogActions{Commit: "Remove file"}}, true
 }
 
 // profileSessionUndo takes back the Session's last change to the general CV.
 func (a *app) profileSessionUndo(who string) undoFunc {
-	var moved error
 	return func() (string, error) {
-		if moved != nil {
-			return "", moved
-		}
 		res, err := a.session.Undo()
 		if err != nil {
 			return "", errors.New(who + " · rolecall could not put the file back")
 		}
 		for _, u := range res.Items {
 			if u.Changed || u.Gone {
-				moved = lostUndo(who + " · Not undone · the file changed since.")
-				return "", moved
+				return "", lostUndo(who + " · Not undone · the file changed since.")
 			}
 		}
 		return "", nil

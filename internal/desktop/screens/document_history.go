@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"bytes"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -116,14 +115,7 @@ func (a *app) versionDownload(w http.ResponseWriter, q *http.Request, downloads 
 		http.NotFound(w, q)
 		return
 	}
-	if downloads != nil {
-		a.saveDownload(w, q, downloads, filename, bytes.NewReader(data))
-		return
-	}
-	w.Header().Set("Content-Disposition", attachmentHeader(filename))
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(data)
+	a.sendGenerated(w, q, downloads, filename, octetStreamMIME, data)
 }
 
 func (a *app) versionAction(t *template.Template) http.HandlerFunc {

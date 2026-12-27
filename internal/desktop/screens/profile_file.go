@@ -61,7 +61,7 @@ func (a *app) profileFileFormView(name, text, was string, exists bool, refusal s
 		commit, title = "Create file", "Create "+name
 	}
 	return profileForm{
-		Title: title, Action: a.profileHref(profileFileFormPath, profileFileParam, name),
+		Title: title, Action: a.addressOf(profileFileFormPath, profileFileParam, name),
 		Note: profileFileNote, Markdown: true, Text: text, Rows: profileFileRows,
 		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
 		Actions: dialogActions{Commit: commit, Error: refusal},

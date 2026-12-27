@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -70,7 +71,7 @@ func (a *app) gateRows(ws store.WorkspaceSettings) []settingRow {
 	rows := make([]settingRow, len(gateSettings))
 	for i, g := range gateSettings {
 		rows[i] = settingRow{Label: g.Label, Value: strconv.Itoa(gateNumber(ws, g.Key)), Unit: g.Unit,
-			Origin: originOf(ws.Set[g.Key]), Actions: []rowAction{a.editAction(a.path("/settings/gate") + "?key=" + urlQueryEscape(g.Key))}}
+			Origin: originOf(ws.Set[g.Key]), Actions: []rowAction{a.editAction(a.path("/settings/gate") + "?key=" + url.QueryEscape(g.Key))}}
 	}
 	return rows
 }
@@ -117,12 +118,8 @@ func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 			return
 		}
 		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if ws.Err != nil {
-			a.formError(w, t, nil, ws.Err)
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
 			return
 		}
 		rev, err := a.settingsRevision(r)
@@ -133,12 +130,7 @@ func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 		typed := strings.TrimSpace(r.FormValue(fieldValue))
 		was := strconv.Itoa(gateNumber(ws, g.Key))
 		if err := a.workspace.Expect(rev).SetGate(g.Key, typed); err != nil {
-			conflict := ""
-			if err == store.ErrWorkspaceChanged {
-				if now, e := a.workspace.Settings(); e == nil {
-					conflict = conflictText(g.Label, strconv.Itoa(gateNumber(now, g.Key)))
-				}
-			}
+			conflict := a.conflictNow(err, g.Label, func(now store.WorkspaceSettings) string { return strconv.Itoa(gateNumber(now, g.Key)) })
 			now, _, _ := a.workspace.SettingsRevision()
 			draw(w, t, "settings-form", a.gateForm(now, g, typed, rev, err.Error(), conflict))
 			return
@@ -146,17 +138,6 @@ func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 		n, _ := strconv.Atoi(typed)
 		a.answerSettings(w, t, groupDocuments, feedback{
 			Message: fmt.Sprintf("Saved %s: %d %s", g.Label, n, g.Unit),
-			Undo:    a.undoLog.record(fmt.Sprintf("%s back to %s %s", g.Label, was, g.Unit), a.undoGate(g.Key, was))})
-	}
-}
-
-// undoGate puts a Build gate back as it was, through the same store write.
-func (a *app) undoGate(key, was string) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).SetGate(key, was)
+			Undo:    a.undoLog.record(fmt.Sprintf("%s back to %s %s", g.Label, was, g.Unit), a.undoSettings(func(s *store.Store) error { return s.SetGate(g.Key, was) }))})
 	}
 }

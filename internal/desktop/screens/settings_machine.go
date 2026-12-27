@@ -10,6 +10,7 @@ import (
 	"time"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/reporting"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
@@ -124,6 +125,19 @@ func (a *app) liveFollowUpDays() int {
 	return cfg.FollowUpDays
 }
 
+// followUpPeriod keeps every view on the same follow-up period.
+func (a *app) followUpPeriod() int {
+	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
+	// at once; the value read at startup is the fallback when there is no machine.
+	if days := a.liveFollowUpDays(); days > 0 {
+		return days
+	}
+	if a.followUpDays > 0 {
+		return a.followUpDays
+	}
+	return reporting.DefaultFollowUpDays
+}
+
 // rootClass is the theme, text size and density the root element carries, from
 // config.toml. A file that cannot be read draws the defaults.
 func (a *app) rootClass() string {
@@ -207,42 +221,16 @@ func sourceLabel(src string) string {
 
 // appearanceRows are Theme, Text size and List density, each in effect now.
 func (a *app) appearanceRows(cfg configfile.Config) []settingRow {
-	row := func(key, value string, set bool) settingRow {
-		return settingRow{Label: configLabel(key), Value: value, Origin: settingOrigin(configFileName, set),
+	row := func(key string, written bool) settingRow {
+		set, _ := configSettingByKey(key)
+		return settingRow{Label: set.Label, Value: configDisplay(set, configRaw(set, cfg)), Origin: settingOrigin(configFileName, written),
 			Warning: configWarning(cfg, key), Actions: []rowAction{a.editAction(a.configHref(key))}}
 	}
 	return []settingRow{
-		row(cfgKeyTheme, themeLabel(cfg.Theme), cfg.ThemeSource == configfile.SourceConfig),
-		row(cfgKeyTextSize, textSizeLabel(cfg.TextSize), cfg.TextSizeSource == configfile.SourceConfig),
-		row(cfgKeyDensity, densityLabel(cfg.CompactRows), cfg.CompactRowsSource == configfile.SourceConfig),
+		row(cfgKeyTheme, cfg.ThemeSource == configfile.SourceConfig),
+		row(cfgKeyTextSize, cfg.TextSizeSource == configfile.SourceConfig),
+		row(cfgKeyDensity, cfg.CompactRowsSource == configfile.SourceConfig),
 	}
-}
-
-// themeLabel is the Theme value as the row and its select read.
-func themeLabel(theme string) string {
-	switch theme {
-	case configfile.ThemeLight:
-		return "Light"
-	case configfile.ThemeDark:
-		return "Dark"
-	}
-	return "System"
-}
-
-// textSizeLabel is the Text size value as the row reads.
-func textSizeLabel(size int) string {
-	if size == configfile.TextSizeLarge {
-		return "120%"
-	}
-	return "100%"
-}
-
-// densityLabel is List density as the row reads, from compact_rows.
-func densityLabel(compact bool) string {
-	if compact {
-		return "Compact"
-	}
-	return "Comfortable"
 }
 
 // This machine

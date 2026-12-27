@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"html/template"
@@ -39,6 +40,7 @@ const (
 	clashActionStop       = "stop"
 	pickFromDialog        = "dialog"
 
+	octetStreamMIME     = "application/octet-stream"
 	downloadTempPattern = ".rolecall-download-*"
 	revealMaxEntries    = 64
 	batchMaxEntries     = 32
@@ -54,70 +56,59 @@ const (
 	tmplDownloadDirError = "download-dir-error"
 )
 
-// revealRegistry holds opaque tokens for recently downloaded paths during this server run.
-// HTTP requests pass a token, never a filesystem path.
-type revealRegistry struct {
+// tokenStore holds values under opaque random tokens during this server run, so a page
+// carries a token and never a filesystem path. The oldest goes once there are more than max.
+type tokenStore[T any] struct {
+	max     int
 	mu      sync.Mutex
 	order   []string
-	entries map[string][]string
+	entries map[string]T
 }
 
-func newRevealRegistry() *revealRegistry {
-	return &revealRegistry{entries: map[string][]string{}}
+func newTokenStore[T any](max int) *tokenStore[T] {
+	return &tokenStore[T]{max: max, entries: map[string]T{}}
 }
 
-// register stores one or more saved paths under a fresh random token and evicts the oldest
-// token if the registry exceeds revealMaxEntries.
-func (r *revealRegistry) register(paths ...string) string {
-	var clean []string
-	for _, p := range paths {
-		if p != "" {
-			clean = append(clean, p)
-		}
-	}
-	if len(clean) == 0 {
-		return ""
-	}
+func (s *tokenStore[T]) put(value T) string {
 	token := rand.Text()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.entries[token] = clean
-	r.order = append(r.order, token)
-	for len(r.order) > revealMaxEntries {
-		oldest := r.order[0]
-		r.order = r.order[1:]
-		delete(r.entries, oldest)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries[token] = value
+	s.order = append(s.order, token)
+	for len(s.order) > s.max {
+		delete(s.entries, s.order[0])
+		s.order = s.order[1:]
 	}
 	return token
 }
 
-// lookup returns a defensive copy of the saved paths for token, or false when unknown.
-func (r *revealRegistry) lookup(token string) ([]string, bool) {
-	if token == "" {
-		return nil, false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	paths, ok := r.entries[token]
-	if !ok || len(paths) == 0 {
-		return nil, false
-	}
-	return slices.Clone(paths), true
+func (s *tokenStore[T]) get(token string) (T, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	value, ok := s.entries[token]
+	return value, ok
 }
 
-// revealAction builds the toast's Reveal POST button for a registered token.
-func (a *app) revealAction(token, name string) *feedbackAction {
-	if token == "" || !a.hasHost() {
+// take is get for a token that works once.
+func (s *tokenStore[T]) take(token string) (T, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	value, ok := s.entries[token]
+	delete(s.entries, token)
+	s.order = slices.DeleteFunc(s.order, func(t string) bool { return t == token })
+	return value, ok
+}
+
+// revealAction is the message's Reveal button for saved files, under a token the reveal route
+// takes back.
+func (a *app) revealAction(name string, paths ...string) *feedbackAction {
+	if len(paths) == 0 || !a.hasHost() {
 		return nil
-	}
-	aria := "Reveal in file manager"
-	if name != "" {
-		aria = "Reveal " + name
 	}
 	return &feedbackAction{
 		Label:     labelReveal,
-		Href:      a.path(revealPath) + "?" + paramRevealToken + "=" + url.QueryEscape(token),
-		AriaLabel: aria,
+		Href:      a.path(revealPath) + "?" + paramRevealToken + "=" + url.QueryEscape(a.reveals.put(slices.Clone(paths))),
+		AriaLabel: "Reveal " + name,
 	}
 }
 
@@ -160,6 +151,16 @@ func (a *app) downloadDirErrorView(dir, problem string, canPick bool) downloadDi
 		v.PickHref = a.path(settingsDownloadsPickPath) + "?" + paramPickFrom + "=" + pickFromDialog
 	}
 	return v
+}
+
+// drawDownloadsProblem says why there is no Downloads folder to save in.
+func (a *app) drawDownloadsProblem(w http.ResponseWriter, t *template.Template, err error) {
+	var dirErr *downloadDirError
+	if errors.As(err, &dirErr) {
+		draw(w, t, tmplDownloadDirError, a.downloadDirErrorView(dirErr.Dir, dirErr.Error(), true))
+		return
+	}
+	draw(w, t, tmplDownloadDirError, a.downloadDirErrorView("", configProblemText(err), false))
 }
 
 func (a *app) singleDownloadClashView(routePath string, query url.Values, safeName, dir string) downloadClashView {
@@ -221,13 +222,20 @@ func (a *app) downloadRoutes(r router, settingsT, downloadsT *template.Template)
 	r.post(settingsDownloadsPickPath, a.pickDownloadsFolder(settingsT, downloadsT))
 }
 
-// downloadToFolder handles native downloads for both application files and CVs.
-func (a *app) downloadToFolder(t *template.Template, open func(*http.Request) (downloadSource, bool)) http.HandlerFunc {
+// hostOnly is a handler that only the native window has.
+func (a *app) hostOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		if !a.hasHost() {
 			http.Error(w, hostOnlyError, http.StatusNotFound)
 			return
 		}
+		h(w, q)
+	}
+}
+
+// downloadToFolder handles native downloads for both application files and CVs.
+func (a *app) downloadToFolder(t *template.Template, open func(*http.Request) (downloadSource, bool)) http.HandlerFunc {
+	return a.hostOnly(func(w http.ResponseWriter, q *http.Request) {
 		src, ok := open(q)
 		if !ok {
 			http.Error(w, gone, http.StatusNotFound)
@@ -235,19 +243,27 @@ func (a *app) downloadToFolder(t *template.Template, open func(*http.Request) (d
 		}
 		defer func() { _ = src.file.Close() }()
 		a.saveDownload(w, q, t, src.name, src.file)
+	})
+}
+
+// sendGenerated answers with a file held in memory: into Downloads for the native window,
+// which gives downloads as its dialogs, else to the browser.
+func (a *app) sendGenerated(w http.ResponseWriter, q *http.Request, downloads *template.Template, name, contentType string, data []byte) {
+	if downloads != nil {
+		a.saveDownload(w, q, downloads, name, bytes.NewReader(data))
+		return
 	}
+	w.Header().Set("Content-Disposition", attachmentHeader(name))
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
 }
 
 func (a *app) saveDownload(w http.ResponseWriter, q *http.Request, t *template.Template, name string, source io.Reader) {
 	routePath := strings.TrimPrefix(q.URL.Path, a.base)
 	dir, err := a.downloadsFolder()
 	if err != nil {
-		var dirErr *downloadDirError
-		if errors.As(err, &dirErr) {
-			draw(w, t, tmplDownloadDirError, a.downloadDirErrorView(dirErr.Dir, dirErr.Error(), true))
-			return
-		}
-		draw(w, t, tmplDownloadDirError, a.downloadDirErrorView("", configProblemText(err), false))
+		a.drawDownloadsProblem(w, t, err)
 		return
 	}
 
@@ -263,30 +279,26 @@ func (a *app) saveDownload(w http.ResponseWriter, q *http.Request, t *template.T
 		return
 	}
 
+	var message string
 	switch outcome {
 	case copyClash:
 		draw(w, t, tmplDownloadClash, a.singleDownloadClashView(routePath, q.URL.Query(), safeName, dir))
+		return
 	case copySaved:
-		token := a.reveals.register(dst)
-		draw(w, t, "feedback", feedback{Message: "Saved " + safeName, Action: a.revealAction(token, safeName)})
+		message = "Saved " + safeName
 	case copyReplaced:
-		token := a.reveals.register(dst)
-		draw(w, t, "feedback", feedback{Message: "Replaced " + safeName, Action: a.revealAction(token, safeName)})
+		message = "Replaced " + safeName
 	case copySkipped:
-		token := a.reveals.register(dst)
-		draw(w, t, "feedback", feedback{Message: "Skipped " + safeName + " (kept existing file)", Action: a.revealAction(token, safeName)})
+		message = "Skipped " + safeName + " (kept existing file)"
 	}
+	draw(w, t, "feedback", feedback{Message: message, Action: a.revealAction(safeName, dst)})
 }
 
 // revealDownloads is POST /files/reveal?token=...: resolves the server-issued token and asks
 // the native host to highlight those files. Forged or unknown tokens are rejected with 404.
 func (a *app) revealDownloads(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		if !a.hasHost() {
-			http.Error(w, hostOnlyError, http.StatusNotFound)
-			return
-		}
-		paths, ok := a.reveals.lookup(q.FormValue(paramRevealToken))
+	return a.hostOnly(func(w http.ResponseWriter, q *http.Request) {
+		paths, ok := a.reveals.get(q.FormValue(paramRevealToken))
 		if !ok {
 			http.Error(w, "That download is no longer available to reveal.", http.StatusNotFound)
 			return
@@ -296,7 +308,7 @@ func (a *app) revealDownloads(t *template.Template) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	}
+	})
 }
 
 // downloadsRow is the Downloads row shown in Settings › This machine when a native host is
@@ -315,11 +327,7 @@ func (a *app) downloadsRow(cfg configfile.Config) settingRow {
 // pickDownloadsFolder is POST /settings/downloads/pick: opens the native folder picker and
 // writes downloads into config.toml via config.Patch. Cancelling leaves config.toml untouched.
 func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !a.hasHost() {
-			http.Error(w, hostOnlyError, http.StatusNotFound)
-			return
-		}
+	return a.hostOnly(func(w http.ResponseWriter, r *http.Request) {
 		fromDialog := r.URL.Query().Get(paramPickFrom) == pickFromDialog
 		fail := func(dir, msg string, canPick bool) {
 			if fromDialog {
@@ -367,5 +375,5 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			return
 		}
 		a.answerSettings(w, settingsT, groupMachine, fb)
-	}
+	})
 }

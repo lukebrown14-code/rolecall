@@ -58,12 +58,12 @@ type app struct {
 	host Host
 	// reveals tracks opaque tokens for files downloaded into the Downloads folder during
 	// this server run so Reveal never accepts arbitrary paths from HTTP requests.
-	reveals *revealRegistry
+	reveals *tokenStore[[]string]
 	// server is the owning loopback Server, used to rebind the active Workspace live.
 	server *Server
 	// batches tracks in-progress "Download all PDFs" clash state machines keyed by opaque
 	// random tokens so HTTP requests never supply paths or file lists.
-	batches *downloadBatchRegistry
+	batches *tokenStore[*downloadBatch]
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.

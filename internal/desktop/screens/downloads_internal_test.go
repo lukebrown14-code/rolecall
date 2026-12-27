@@ -99,38 +99,39 @@ func TestCopyToDownloadsIsAtomicOnReadError(t *testing.T) {
 	}
 }
 
-func TestRevealRegistryIsBoundedAndDefensive(t *testing.T) {
-	reg := newRevealRegistry()
-	if tok := reg.register(); tok != "" {
-		t.Fatalf("empty register returned %q", tok)
+func TestRevealTokensAreBoundedAndDefensive(t *testing.T) {
+	a := &app{host: &stubHost{}, reveals: newTokenStore[[]string](revealMaxEntries)}
+	if action := a.revealAction("nothing"); action != nil {
+		t.Fatalf("a reveal of no files = %+v", action)
+	}
+	reveal := func(paths ...string) string {
+		_, token, _ := strings.Cut(a.revealAction("file", paths...).Href, paramRevealToken+"=")
+		return token
 	}
 	tokens := make([]string, 0, revealMaxEntries+5)
 	for i := range revealMaxEntries + 5 {
-		tokens = append(tokens, reg.register("/tmp/file-"+strconv.Itoa(i)+".pdf"))
+		tokens = append(tokens, reveal("/tmp/file-"+strconv.Itoa(i)+".pdf"))
 	}
 	for i := range 5 {
-		if _, ok := reg.lookup(tokens[i]); ok {
+		if _, ok := a.reveals.get(tokens[i]); ok {
 			t.Errorf("evicted token %d still resolved", i)
 		}
 	}
-	latest := tokens[len(tokens)-1]
-	paths, ok := reg.lookup(latest)
+	paths, ok := a.reveals.get(tokens[len(tokens)-1])
 	if !ok || !slices.Equal(paths, []string{"/tmp/file-" + strconv.Itoa(revealMaxEntries+4) + ".pdf"}) {
-		t.Fatalf("latest lookup = (%v, %v)", paths, ok)
+		t.Fatalf("latest get = (%v, %v)", paths, ok)
 	}
-	paths[0] = "/tmp/mutated"
-	again, _ := reg.lookup(latest)
-	if again[0] == "/tmp/mutated" {
-		t.Error("lookup did not return a defensive copy")
+	saved := []string{"/tmp/saved.pdf"}
+	token := reveal(saved...)
+	saved[0] = "/tmp/mutated"
+	if kept, _ := a.reveals.get(token); kept[0] != "/tmp/saved.pdf" {
+		t.Error("a token's paths changed with the caller's slice")
 	}
 	var _ io.Reader = &failingReader{}
 }
 
-func TestDownloadBatchRegistryIsBoundedAndSingleUse(t *testing.T) {
-	reg := newDownloadBatchRegistry()
-	if tok := reg.put(nil); tok != "" {
-		t.Fatalf("nil batch put returned %q", tok)
-	}
+func TestDownloadBatchTokensAreBoundedAndSingleUse(t *testing.T) {
+	reg := newTokenStore[*downloadBatch](batchMaxEntries)
 	if _, ok := reg.take(""); ok {
 		t.Fatal("empty token resolved")
 	}

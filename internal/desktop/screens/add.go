@@ -21,7 +21,7 @@ import (
 // and every typed value is escaped by html/template.
 
 const (
-	// addPath serves the dialog's form; statsAddHref (stats.go) already points here.
+	// addPath serves the dialog's form.
 	addPath = "/leads/add"
 	// addFetchPath fetches the ad at the form's URL. It is a token-checked POST like every
 	// other change, so it passes security.go's Origin and page-token checks.
@@ -142,11 +142,9 @@ func (a *app) addRoutes(r router, t *template.Template) {
 func (a *app) buildAddView(in addInput, nonce, from string) addView {
 	tracks, _ := a.workspace.Tracks()
 	fields := tracker.AddFields(tracks, a.clock)
-	if in.typed != nil {
-		for i := range fields {
-			if v, ok := in.typed[fields[i].Key]; ok {
-				fields[i].Value = v
-			}
+	for i := range fields {
+		if v, ok := in.typed[fields[i].Key]; ok {
+			fields[i].Value = v
 		}
 	}
 	// The URL takes the focus unless a refusal or the duplicate warning has a better place
@@ -164,12 +162,8 @@ func (a *app) buildAddView(in addInput, nonce, from string) addView {
 		AdOpen:      strings.TrimSpace(in.ad) != "",
 		Signals:     in.signals, Warning: in.warning,
 		FetchErr: in.fetchErr,
+		Actions:  dialogActions{Commit: "Add Lead", Error: in.dialog},
 		Draft:    in.typed != nil && addDrafted(fields, a.addFieldsFrom(nil), in.ad),
-	}
-	if in.dialog != "" {
-		view.Actions = dialogActions{Commit: "Add Lead", Error: in.dialog}
-	} else {
-		view.Actions = dialogActions{Commit: "Add Lead"}
 	}
 	return view
 }
@@ -431,14 +425,14 @@ func (a *app) addWarningFor(matches []store.Application) *addWarning {
 	warn := &addWarning{Intro: "A saved Application looks like this one:"}
 	for _, m := range matches {
 		id := a.id(m.Folder)
-		warn.Links = append(warn.Links, link{Label: name(id, m) + " · " + m.Title, Href: a.addApplicationHref(m)})
+		warn.Links = append(warn.Links, link{Label: name(id, m) + " · " + m.Title, Href: a.applicationHref(m)})
 	}
 	return warn
 }
 
-// addApplicationHref is a saved Application as the pages name it, on the screen that lists
+// applicationHref is a saved Application as the pages name it, on the screen that lists
 // its Status: the README's /<screen>?app=<id>.
-func (a *app) addApplicationHref(x store.Application) string {
+func (a *app) applicationHref(x store.Application) string {
 	screen := pipelineScreen.Path
 	switch x.Status {
 	case store.StatusLead:

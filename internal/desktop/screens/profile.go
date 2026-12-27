@@ -363,21 +363,21 @@ func proseOf(body string) template.HTML {
 // starter file's how-to comment is the hint of an empty section.
 func (a *app) profileSectionChosen(index int, s store.ProfileSection) profileChosen {
 	return profileChosen{Name: s.Heading, HTML: proseOf(s.Body),
-		Edit:   a.profileHref(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
+		Edit:   a.addressOf(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
 		Origin: profilePath, Empty: profileEmptyHint, Hint: s.Hint}
 }
 
 // profileFileChosen is another Profile file's content, with its editor.
 func (a *app) profileFileChosen(f store.ProfileFile) profileChosen {
 	return profileChosen{Name: f.Name, HTML: proseOf(f.Body), Origin: f.Path, Empty: profileEmptyHint,
-		Edit: a.profileHref(profileFileFormPath, profileFileParam, f.Name)}
+		Edit: a.addressOf(profileFileFormPath, profileFileParam, f.Name)}
 }
 
 // profileMissingFileChosen is a Profile file that is not there yet, which the editor can make.
 func (a *app) profileMissingFileChosen(name string) profileChosen {
 	return profileChosen{Name: name, Origin: profileDir + name, EditLabel: "Create",
 		Empty: "This file is not there yet. Use Create to write it.",
-		Edit:  a.profileHref(profileFileFormPath, profileFileParam, name)}
+		Edit:  a.addressOf(profileFileFormPath, profileFileParam, name)}
 }
 
 // profileCVChosen is one CV's content, with its built PDF to download.
@@ -385,7 +385,7 @@ func (a *app) profileCVChosen(cv store.CV) profileChosen {
 	c := profileChosen{Name: cv.FileName(), HTML: proseOf(cv.Body), Origin: cv.Path,
 		Empty: "Nothing here yet. Ask your AI client to write this CV."}
 	if cv.PDF != "" {
-		c.PDF = &fileLink{Name: cv.PDF, Download: a.profileHref(profileCVDownloadPath, "kind", kindPDF, profileCVParam, cv.Name)}
+		c.PDF = &fileLink{Name: cv.PDF, Download: a.addressOf(profileCVDownloadPath, "kind", kindPDF, profileCVParam, cv.Name)}
 	}
 	return c
 }
@@ -407,28 +407,28 @@ func profileContactWarning(missing []string) string {
 
 // profileRail reads the general CV's attachment controls.
 func (a *app) profileRail() profileRail {
-	rail := profileRail{Upload: a.profileHref(profileCVAttachPath), Accept: strings.Join(store.AttachedTypes, ","), MaxBytes: store.MaxAttachedSize}
+	rail := profileRail{Upload: a.addressOf(profileCVAttachPath), Accept: strings.Join(store.AttachedTypes, ","), MaxBytes: store.MaxAttachedSize}
 	held, err := a.workspace.Attached(store.CVSlot())
 	if err != nil || held == nil {
 		return rail
 	}
-	link := fileLink{Name: held.Name, Download: a.profileHref(profileCVDownloadPath, "kind", kindAttached)}
+	link := fileLink{Name: held.Name, Download: a.addressOf(profileCVDownloadPath, "kind", kindAttached)}
 	if readable(held.Name) {
-		link.Read = a.profileHref(profileCVReadPath, "kind", kindAttached)
+		link.Read = a.addressOf(profileCVReadPath, "kind", kindAttached)
 	}
-	rail.Upload = a.profileHref(profileCVAttachPath, profileWas, held.Version())
-	rail.Remove = a.profileHref(profileCVRemovePath, profileWas, held.Version())
+	rail.Upload = a.addressOf(profileCVAttachPath, profileWas, held.Version())
+	rail.Remove = a.addressOf(profileCVRemovePath, profileWas, held.Version())
 	rail.Attached = &link
 	return rail
 }
 
 // profilePick is a directory link: the Profile screen with one thing chosen.
 func (a *app) profilePick(param, value string) string {
-	return a.profileHref(profileScreen.Path, param, value)
+	return a.addressOf(profileScreen.Path, param, value)
 }
 
-// profileHref builds an address under this run's path with query values.
-func (a *app) profileHref(path string, more ...string) string {
+// addressOf builds an address under this run's path with query values.
+func (a *app) addressOf(path string, more ...string) string {
 	q := url.Values{}
 	for i := 0; i+1 < len(more); i += 2 {
 		q.Set(more[i], more[i+1])

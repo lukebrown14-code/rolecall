@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -317,7 +318,7 @@ func (a *app) problem(err error) string {
 	if errors.As(err, &parse) {
 		file, line := a.unreadableAt(store.Application{Malformed: parse})
 		if line > 0 {
-			return "can’t read " + file + " · line " + itoa(line)
+			return "can’t read " + file + " · line " + strconv.Itoa(line)
 		}
 		return "can’t read " + file
 	}

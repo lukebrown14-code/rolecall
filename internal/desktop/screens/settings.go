@@ -175,7 +175,7 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 	}
 	if ws.Err != nil {
 		page.Error = &errorState{
-			Heading: "Settings could not reload",
+			Heading: configCouldNotReload,
 			Problem: ws.Err.Error(),
 			File:    ws.Path,
 			Line:    ws.ErrLine,
