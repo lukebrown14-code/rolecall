@@ -173,11 +173,15 @@ func (s *Store) DismissByRule(folder, reason, note string, at time.Time) (bool, 
 // checkSettings reads the Search rules and compiles the blockers from workspace.json. A
 // missing file sets no rules; a file or value in the wrong form is refused.
 func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatcher, error) {
-	var rules SearchRules
 	w, err := s.readWorkspace()
 	if err != nil {
-		return rules, nil, err
+		return SearchRules{}, nil, err
 	}
+	return w.checkSettings(compile)
+}
+
+func (w workspace) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatcher, error) {
+	var rules SearchRules
 	if w.ParseErr != nil {
 		return rules, nil, &ParseError{Path: w.Path, Reason: w.ParseErr}
 	}
@@ -187,7 +191,7 @@ func (s *Store) checkSettings(compile BlockerCompiler) (SearchRules, BlockerMatc
 	refuse := func(reason string) (SearchRules, BlockerMatcher, error) {
 		return SearchRules{}, nil, &RulesError{Path: w.Path, Reason: reason}
 	}
-	rules, err = strictSearchRules(w.Values["search_rules"], w.Values["sources"])
+	rules, err := strictSearchRules(w.Values["search_rules"], w.Values["sources"])
 	if err != nil {
 		return refuse(err.Error())
 	}

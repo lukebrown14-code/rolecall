@@ -74,6 +74,15 @@ func (s *snapshot) dropFolders(folders []string) {
 	s.stale.Add(1)
 }
 
+// dropSnapshot marks the Application id changed, or everything when id names none.
+func (a *app) dropSnapshot(id string) {
+	if folder := a.folderOf(id); folder != "" {
+		a.snapshot.dropFolders([]string{folder})
+		return
+	}
+	a.snapshot.drop()
+}
+
 func validateMetaInJobs(root string, app store.Application) store.Application {
 	if !store.MetaInJobs(root, app.Folder) {
 		// A meta.yml linked from elsewhere is not shown: the row says only where it is.

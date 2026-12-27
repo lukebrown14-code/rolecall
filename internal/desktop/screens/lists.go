@@ -181,13 +181,7 @@ func (a *app) listRoutes(r router) {
 		r.get(spec.screen.Path, func(w http.ResponseWriter, q *http.Request) { a.listPage(w, q, t, spec) })
 	}
 	layout := a.parse()
-	r.get("/today/count", func(w http.ResponseWriter, _ *http.Request) { draw(w, layout, "due-count", a.dueToday()) })
-}
-
-// dueToday is the count beside Today in the masthead: what is due now, the expired left
-// out. A Workspace that cannot be read counts nothing.
-func (a *app) dueToday() int {
-	return a.cachedDueToday()
+	r.get("/today/count", func(w http.ResponseWriter, _ *http.Request) { draw(w, layout, "due-count", a.cachedDueToday()) })
 }
 
 // headView is the queue's head: the title, if the screen has one, the filter and selects.

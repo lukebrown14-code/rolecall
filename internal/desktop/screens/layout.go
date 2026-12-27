@@ -155,7 +155,7 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
-		DueToday:  a.dueToday(), hrefs: a.mastheadLinks(s),
+		DueToday:  a.cachedDueToday(), hrefs: a.mastheadLinks(s),
 	})
 }
 

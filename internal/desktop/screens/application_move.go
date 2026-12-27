@@ -619,11 +619,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 
 // followUpsLeft reports that Today still holds a follow-up.
 func (a *app) followUpsLeft(changedID string) bool {
-	if folder := a.folderOf(changedID); folder != "" {
-		a.snapshot.dropFolders([]string{folder})
-	} else {
-		a.snapshot.drop()
-	}
+	a.dropSnapshot(changedID)
 	apps, err := a.applications(false)
 	if err != nil {
 		return true // nothing is claimed about what could not be read
@@ -684,7 +680,7 @@ func (a *app) viewing(r *http.Request) *viewed {
 		return nil
 	}
 	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
-	data, err := a.listedFromSnapshot(v.spec, v.state)
+	data, err := a.listedFromSnapshot(v.spec, v.state, listParts{Queue: true})
 	if err != nil {
 		return nil
 	}
@@ -693,14 +689,15 @@ func (a *app) viewing(r *http.Request) *viewed {
 	return v
 }
 
-// listedFromSnapshot is a list screen read from the live snapshot.
-func (a *app) listedFromSnapshot(spec *listSpec, state listState) (listPageData, error) {
+// listedFromSnapshot is a list screen read from the live snapshot. Its rows and the record
+// chosen are always there; parts says whether the record itself is read too.
+func (a *app) listedFromSnapshot(spec *listSpec, state listState, parts listParts) (listPageData, error) {
 	apps, err := a.applications(false)
 	if err != nil {
 		return listPageData{}, err
 	}
 	env, ws := a.env()
-	return a.buildList(spec, state, apps, env, ws, wholeList, false), nil
+	return a.buildList(spec, state, apps, env, ws, parts, false), nil
 }
 
 func rowIDs(data listPageData) (ids []string) {
@@ -745,11 +742,7 @@ type moveAnswer struct {
 // sensible row chosen when theirs has left it, and the message. The reply's own target is
 // left empty, which closes the dialog.
 func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *viewed, fb feedback) {
-	if folder := a.folderOf(fb.moved); folder != "" {
-		a.snapshot.dropFolders([]string{folder})
-	} else {
-		a.snapshot.drop()
-	}
+	a.dropSnapshot(fb.moved)
 	// The watcher tells every page of a write. Telling them here too would have this page
 	// ask for its old address while this reply is still on its way.
 	if !a.hub.watching {
@@ -757,17 +750,18 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 	}
 	answer := moveAnswer{Feedback: fb}
 	if before != nil {
-		apps, err := a.applications(false)
+		// The rows come first, so the record is read once, for the row that ends up chosen.
+		state := before.state
+		data, err := a.listedFromSnapshot(before.spec, state, listParts{Queue: true})
 		if err == nil {
-			env, ws := a.env()
-			data := a.buildList(before.spec, before.state, apps, env, ws, wholeList, false)
-			if before.state.app != "" && !slices.Contains(rowIDs(data), before.state.app) {
-				state := before.state
-				if next := neighbour(before.rows, rowIDs(data), state.app); next != "" {
+			if is := rowIDs(data); state.app != "" && !slices.Contains(is, state.app) {
+				if next := neighbour(before.rows, is, state.app); next != "" {
 					state.app, state.auto = next, false
-					data = a.buildList(before.spec, state, apps, env, ws, wholeList, false)
 				}
 			}
+			data, err = a.listedFromSnapshot(before.spec, state, wholeList)
+		}
+		if err == nil {
 			if fb.failedFollowUp != "" && data.Record == fb.failedFollowUp && data.Pane.CanFollowUp() {
 				data.Pane.FollowUpError = fb.Message
 				answer.Feedback.Message = ""

@@ -340,20 +340,23 @@ func (s *Store) application(folder string) error {
 	return nil
 }
 
-// applicationRecord is the gate plus the parsed Application: a malformed meta.yml is
-// refused as an error. Every write uses it.
+// applicationRecord is the gate every write uses: an archived or malformed Application is
+// refused as an error.
 func (s *Store) applicationRecord(folder string) error {
+	_, err := s.writableApplication(folder)
+	return err
+}
+
+// writableApplication is applicationRecord, also returning the Application it read.
+func (s *Store) writableApplication(folder string) (Application, error) {
 	if s.ArchivedApplication(folder) {
-		return errors.New("read-only archived Application")
+		return Application{}, errors.New("read-only archived Application")
 	}
 	a, err := s.readApplicationFile(folder)
-	if err != nil {
-		return err
+	if err == nil && a.Malformed != nil {
+		err = a.Malformed
 	}
-	if a.Malformed != nil {
-		return a.Malformed
-	}
-	return nil
+	return a, err
 }
 
 // readApplicationFile reads the Application at folder without refusing a malformed

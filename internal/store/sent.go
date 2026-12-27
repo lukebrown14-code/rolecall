@@ -50,10 +50,7 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	if !validStatus(status) {
 		return r, fmt.Errorf("invalid Status %q", status)
 	}
-	if err := s.applicationRecord(folder); err != nil {
-		return r, err
-	}
-	a, err := s.readApplicationFile(folder)
+	a, err := s.writableApplication(folder)
 	if err != nil {
 		return r, err
 	}
@@ -112,17 +109,12 @@ func (s *Store) RecordSent(folder string) error {
 // leaves no sent/ (and no staging folder) and the next call starts again. The caller has
 // the Workspace lock.
 func (s *Store) recordSent(folder string, at time.Time, applicationID string) (bool, error) {
-	if err := s.applicationRecord(folder); err != nil {
+	a, err := s.writableApplication(folder)
+	if err != nil {
 		return false, err
 	}
-	if s.applications != nil {
-		r, err := s.applicationRow(folder)
-		if err != nil {
-			return false, err
-		}
-		if r.app.SubmissionState != "" {
-			return false, ErrSubmission
-		}
+	if a.SubmissionState != "" {
+		return false, ErrSubmission
 	}
 	sent := filepath.Join(folder, "sent")
 	if exists, err := lexists(sent); err != nil || exists {
