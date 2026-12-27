@@ -37,7 +37,6 @@ const (
 const (
 	toolTypst  = "typst"
 	toolPandoc = "pandoc"
-	toolPython = "python3"
 )
 
 // installHints says how to install each tool doctor looks for, per OS. macOS uses
@@ -48,19 +47,16 @@ func installHints(goos string) map[string]string {
 		return map[string]string{
 			toolTypst:  "brew install typst",
 			toolPandoc: "brew install pandoc",
-			toolPython: "brew install python",
 		}
 	case "linux":
 		return map[string]string{
 			toolTypst:  "install it with your package manager or from https://github.com/typst/typst#installation",
 			toolPandoc: "sudo apt install pandoc (Debian, Ubuntu) or sudo dnf install pandoc (Fedora)",
-			toolPython: "sudo apt install python3 (Debian, Ubuntu) or sudo dnf install python3 (Fedora)",
 		}
 	}
 	return map[string]string{
 		toolTypst:  "see https://github.com/typst/typst#installation",
 		toolPandoc: "see https://pandoc.org/installing.html",
-		toolPython: "see https://www.python.org/downloads/",
 	}
 }
 
@@ -127,7 +123,6 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 	hints := installHints(goos)
 	checkCommand("typst", "typst", hints["typst"])
 	checkCommand("pandoc", "pandoc", hints["pandoc"])
-	checkCommand("python3", "Python 3", hints["python3"])
 
 	pluginFound := false
 	if setup.Plugin == "" {

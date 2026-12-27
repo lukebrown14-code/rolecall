@@ -17,7 +17,7 @@ import (
 // that holds it ends, however it ends, so a crash never leaves a Workspace locked.
 //
 // What it does not cover is why a write still looks at the bytes again before it
-// renames: the Owner's Editor and the Plugin's scripts do not take it.
+// renames: the Owner's Editor does not take it.
 //
 // Locks are taken in this order, and never the other way round:
 //

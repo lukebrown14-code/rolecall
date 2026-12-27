@@ -27,6 +27,7 @@ ADR-0010 kept a Lite TUI beside the Desktop app, and ADR-0011 gave the Owner an 
   *Superseded by ADR-0014: the Desktop app runs in a native window, Download all works, and Settings shows Downloads again.*
 - **`adfacts.py`, `meta.py create` and `import_csv.py` stay until after sign-off**, and are then replaced by a Go CSV import. They are not ported tool by tool as ADR-0011's stages said. They take no Workspace lock, so none runs while `rolecall serve` or an MCP client is writing.
   *Superseded by ADR-0014 for `rolecall serve`: the Desktop app runs from `rolecall` (or `rolecall --browser`).*
+  *Done: the Owner signed off, `import_applications` is the Go CSV import, and every script in `plugin/scripts/` is deleted, including `migrate.py` and `sync-github.py`, which nothing replaces. v0.9.0 is the last release with them.*
 - **`location` and `work_arrangement` are `meta.yml` keys** (SCHEMA.md). Add and Edit in the Desktop app write them, and so does `capture_lead`.
 
 ## Consequences

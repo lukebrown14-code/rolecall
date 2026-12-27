@@ -69,8 +69,8 @@ defined in `GLOSSARY.md`.
   `TRACKER.md` remnants) is ignored. `roles.json` and `sweep-candidates.md` are named and
   documented below.
 - `jobs/_archive/` holds files a migration retired. No reader opens it (a Track rename
-  still rewrites `meta.yml` files there). `migrate.py` makes the files read-only and writes
-  `jobs/_archive/README.md`, a notice that the folder is a read-only archive.
+  still rewrites `meta.yml` files there). The dashboard-era migration (last in v0.9.0) made the files
+  read-only and wrote `jobs/_archive/README.md`, a notice that the folder is a read-only archive.
 - `<track>` is where the folder was created. After that, the `track` key in `meta.yml` wins.
   Folders are never moved when the track changes.
 
@@ -80,7 +80,7 @@ defined in `GLOSSARY.md`.
 change and replace files, so one program writes at a time. They wait at most 10 seconds, then
 refuse the write and name the file. The lock goes when its program ends, so one left behind locks
 nothing. The first write makes the file; a symlink there is refused. Readers neither need it nor
-make it. Editors and the Plugin's scripts do not take it, so a writer also checks that a file is
+make it. Editors do not take it, so a writer also checks that a file is
 unchanged just before replacing it. On a disk without such locks, writes go on with that check alone.
 
 ### Folder name
@@ -270,8 +270,8 @@ normalising (lower case, a trailing `(…)` dropped, punctuation to spaces, the 
 `the`, `a` and `an` dropped) and they share an employer (`company` or `recruiter`, lower case
 with `pty`, `ltd`, `limited`, `inc`, `group` and `australia` dropped), or when their `jd.md`
 texts match (sha256 of the text lower-cased with whitespace collapsed, for texts of 200
-characters or more). `meta.py create` and `capture_lead` refuse a likely duplicate unless given
-`--allow-duplicate` (`allow_duplicate`); desktop Add asks before saving one; `apply_rules` dismisses the later
+characters or more). `capture_lead` refuses a likely duplicate unless given
+`allow_duplicate`; desktop Add asks before saving one; `apply_rules` dismisses the later
 of two duplicate Leads; the Sweep skips a role whose employer and title are already saved.
 
 **Ad URL.** Two web addresses are the same when their keys match: the host in lower case without
@@ -284,7 +284,7 @@ user, tracking parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `mc_cid`, `mc_
 `search-results`, `jobsearch`, `job-search` or `search-jobs` segment, or a `q`, `query`,
 `keyword`, `keywords`, `locationsearch`, `searchterm`, `what` or `where` parameter, or ends in
 `jobs`, `careers`, `vacancies` or `positions` with a `location`, `department`, `team`, `page` or
-`search` parameter. `meta.py create` and `capture_lead` save a search-page `url` with a warning.
+`search` parameter. `capture_lead` saves a search-page `url` with a warning.
 
 A **Filtered** Application is one whose Status is `Dismissed` and that has a `filter_reason`.
 The desktop app lists it under Leads → Filtered with its reason. Restoring it (back to the
@@ -357,10 +357,10 @@ Each entry is a flow map on one line:
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
-### Format rules (both languages)
+### Format rules
 
-The format is a strict subset of YAML, so Python can read it with no YAML library and Go can
-patch it without reformatting.
+The format is a strict subset of YAML, so it can be read with no YAML library and patched without
+reformatting.
 
 1. Top-level lines: `key: value`. Key matches `[A-Za-z_][A-Za-z0-9_-]*`. No nesting except `status_log` and `contacts`. A value may be a one-line flow map (`next_step`, and each `status_log` and `contacts` entry): `{key: value, key: "value"}`, values plain (no comma, brace, bracket or ` #`) or double-quoted, text after the closing brace only an inline comment.
 2. Scalars may be plain or double-quoted. Inline `# comments` on scalar lines are allowed and kept.
@@ -586,7 +586,7 @@ example `{"Analyst": ["GitHub"], "Events": ["LinkedIn", "GitHub"]}`.
 Application PDF headers skip the named fields from Email, Phone, Location, LinkedIn,
 and GitHub. Keep Email for the PDF contact check. General CVs use the full contact line.
 
-`search_rules` (read by the Sweep, `meta.py create`, `check_rules` and the desktop app) holds the rules
+`search_rules` (read by the Sweep, `capture_lead`, `check_rules` and the desktop app) holds the rules
 that rule a role out, so none of them lives in prose:
 
 | Field | Type | Meaning |
@@ -747,12 +747,7 @@ Applications at every Status with built PDFs (`examples/README.md`). The README 
 showcase tests listed in `examples/README.md`, which check it still covers what it promises. A change to
 this file updates it in the same commit too.
 
-`fixtures/conformance.json` holds this file's rules as vectors that the Go and Python tests
-both assert: `meta.yml` lines and whole texts (malformed or not), folder names, Follow-up due
-and posting age. The expected values follow this file, not either implementation; a side
-that does not meet one yet lists it, by audit finding, in its test's known-drift table.
-
-`fixtures/dashboard-era/` is the dashboard-era migration fixture: tracker, shortlist and dismissed
-tables, jd front matter, legacy keys, bulk-stamped logs and an unmappable Fit. It is used by
-`plugin/tests/test_migrate.py` and `internal/store/tests/migrate_integration_test.go`. It is
-input to the one-time migration only, and the store does not scan it.
+`fixtures/conformance.json` holds this file's rules as vectors that the Go tests
+assert: `meta.yml` lines and whole texts (malformed or not), folder names, Follow-up due
+and posting age. The expected values follow this file, not the implementation; a test
+lists a vector not met yet, by audit finding, in its known-drift table.

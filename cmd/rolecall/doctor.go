@@ -59,7 +59,7 @@ func runDoctor(dir string, fix bool) error {
 		if err := printPermissions(c.Workspace); err != nil {
 			return err
 		}
-		printLegacyWarnings(s.LegacyFiles(), c.Workspace, c.Plugin)
+		printLegacyWarnings(s.LegacyFiles(), c.Workspace)
 		workspaceErr = errors.Join(checkApplications(s, c.Workspace), checkWorkspaceFile(s))
 	}
 
@@ -144,7 +144,7 @@ func printSetup(report doctor.SetupReport) {
 	}
 }
 
-// checkPlugin reports whether the Plugin's scripts can use this Workspace.
+// checkPlugin reports whether the Sweep can use this Workspace's settings.
 func checkPlugin(plugin, workspace string) error {
 	scripts := doctor.CheckPlugin(plugin, workspace)
 	for _, problem := range scripts.Problems {
@@ -182,22 +182,22 @@ func checkWorkspaceFile(s *store.Store) error {
 	return errors.New("workspace.json is invalid")
 }
 
+// convertedBy is the last release whose Plugin holds the dashboard-era converter.
+const convertedBy = "v0.9.0"
+
 // printLegacyWarnings names each dashboard-era file in the Workspace. Nothing reads them:
-// roles written there never become Leads. The fix is the one-time migration, then
-// pointing the Harness at the current Plugin.
-func printLegacyWarnings(files []string, workspace, plugin string) {
+// roles written there never become Leads. The fix is the one-time migration, which
+// convertedBy was the last release to include, then the current Plugin.
+func printLegacyWarnings(files []string, workspace string) {
 	if len(files) == 0 {
 		return
 	}
 	for _, f := range files {
 		fmt.Printf("WARNING: %s is from an older rolecall and is not read; its roles are not Leads\n", filepath.ToSlash(f))
 	}
-	script := "<plugin>/scripts/migrate.py"
-	if plugin != "" {
-		script = process.QuoteShellArgument(filepath.Join(plugin, "scripts", "migrate.py"))
-	}
-	fmt.Printf("  Convert them to Lead folders (close rolecall first; --dry-run writes nothing):\n")
-	fmt.Printf("    python3 %s --data %s --dry-run\n", script, process.QuoteShellArgument(workspace))
+	fmt.Printf("  %s was the last release that can convert them. Download it, close rolecall, then run this from its folder\n", convertedBy)
+	fmt.Println("  to turn them into Lead folders (--dry-run writes nothing):")
+	fmt.Printf("    python3 plugin/scripts/migrate.py --data %s --dry-run\n", process.QuoteShellArgument(workspace))
 	fmt.Println("  Then update your Harness to the current Plugin, which saves each Lead as a folder.")
 }
 
