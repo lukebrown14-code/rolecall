@@ -1,10 +1,9 @@
 {{- /* The record pane of a list screen (recordView, application.go): the heading, Status,
    Track, dates and the job ad's link.
 
-   To add to it, define "record-tabs", "record-main" (the reading column), "record-rail"
-   (files and people), "record-timing" (an action beside the facts) or
-   "record-actions" (buttons before Focus) in a template
-   parsed after this one (lists.go). Each takes the recordView: .App is the Application and .ID its id. */ -}}
+   It needs the templates in application/ parsed with it (lists.go): "record-tabs",
+   "record-main" (the reading column), "record-rail" (files and people), "record-timing" (an
+   action beside the facts), "record-actions" (buttons before Focus) and more. Each takes the recordView: .App is the Application and .ID its id. */ -}}
 {{define "record"}}
 {{- with .Data.Pane}}
 <div class="record-page" data-url="{{.URL}}">
@@ -61,7 +60,7 @@
 <p class="record-date"><span>{{.Timing.Date}}</span>{{with .Timing.When}} <small>{{.}}</small>{{end}}</p>
 {{- end}}
 {{- end}}
-{{- block "record-timing-edit" .}}{{end}}
+{{- template "record-timing-edit" .}}
 </div>
 <div class="task-description">
 {{- template "record-contact" .}}

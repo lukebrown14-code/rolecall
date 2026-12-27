@@ -26,8 +26,8 @@ type downloadBatch struct {
 	paths      []string
 }
 
-// addPath notes a file the batch wrote, once: two PDFs can share a safe name.
-func (b *downloadBatch) addPath(path string) {
+// wrote notes a file the batch wrote, once: two PDFs can share a safe name.
+func (b *downloadBatch) wrote(path string) {
 	if !slices.Contains(b.paths, path) {
 		b.paths = append(b.paths, path)
 	}
@@ -130,10 +130,10 @@ func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadB
 			return
 		case copySaved:
 			b.saved = append(b.saved, safeName)
-			b.addPath(dst)
+			b.wrote(dst)
 		case copyReplaced:
 			b.replaced = append(b.replaced, safeName)
-			b.addPath(dst)
+			b.wrote(dst)
 		case copySkipped:
 			b.skipped = append(b.skipped, safeName)
 		}

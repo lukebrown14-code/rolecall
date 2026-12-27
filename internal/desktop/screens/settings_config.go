@@ -155,7 +155,10 @@ func configRaw(set configSetting, cfg configfile.Config) any {
 func configDisplay(set configSetting, value any) string {
 	if len(set.Choices) > 0 {
 		at := slices.IndexFunc(set.Choices, func(c choice) bool { return c.Value == fmt.Sprint(value) })
-		return set.Choices[max(at, 0)].Label // an unknown value reads as the first choice, the default
+		if at < 0 {
+			at = 0 // an unknown Theme, Text size or alert reads as its default, the first choice
+		}
+		return set.Choices[at].Label
 	}
 	if set.Key == cfgKeyFollowUp {
 		return strconv.Itoa(value.(int)) + " " + daysUnit(value.(int))

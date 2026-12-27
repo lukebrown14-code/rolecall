@@ -76,8 +76,8 @@ var (
 // spaceChars is Python's \s, for use inside an RE2 class.
 const spaceChars = `\t-\r\x1c-\x20\x{85}\p{Z}`
 
-// pythonClasses widens RE2's ASCII \s and \w to Python's, which the patterns were written for: a scraped ad's
-// non-breaking space would otherwise hide a negation and report a blocker the ad waives.
+// pythonClasses widens RE2's ASCII \s and \w to Python's, which the patterns were written
+// for: a scraped ad's non-breaking space would otherwise hide a negation and report a blocker the ad waives.
 var pythonClasses = strings.NewReplacer(`[\s-]`, `[`+spaceChars+`-]`, `\s`, `[`+spaceChars+`]`, `\w`, `[\p{L}\p{N}_]`)
 
 // defaultRegexp compiles one of the default patterns, in any case.

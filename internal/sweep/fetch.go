@@ -1,8 +1,9 @@
 // Package sweep is what reads job ads from the web: the guarded HTTP fetch, the board
 // collectors, the aggregator listing follow, the visa/clearance signals, the Sweep's run and
 // its report, and reading one ad from its link (FetchAd). It was ported from the Plugin's
-// Python, which is why some text rules match Python's. It reads and writes the Workspace only through
-// internal/store, which also holds the Search rules and duplicate keys it applies.
+// Python, which is why some text rules match Python's. It reads and writes the Workspace
+// only through internal/store, which also holds the Search rules and duplicate keys it
+// applies.
 package sweep
 
 import (
@@ -145,9 +146,8 @@ func (o FetchOptions) withDefaults() FetchOptions {
 // holds a user name or password is refused, and no Referer is sent on. Every failure is a
 // *FetchError.
 //
-// It connects only to public addresses (documents.PublicTransport): the
-// address is checked as each connection is dialled, after the name is resolved, so a
-// loopback, private or link-local one is refused however it was reached, a redirect or a
+// It connects only to public addresses (documents.PublicTransport): the address is checked
+// as each connection is dialled, after the name is resolved, so a loopback, private or link-local one is refused however it was reached, a redirect or a
 // DNS name included. No proxy is used, which would resolve names out of the check's sight.
 func (f Fetcher) Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
 	page, err := f.fetchPage(ctx, raw, opts)

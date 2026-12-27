@@ -680,25 +680,16 @@ func (a *app) viewing(r *http.Request) *viewed {
 	if i < 0 {
 		return nil
 	}
-	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
-	data, err := a.listedFromSnapshot(v.spec, v.state, listParts{Queue: true})
+	apps, err := a.applications(false)
 	if err != nil {
 		return nil
 	}
+	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
+	env, ws := a.env()
+	data := a.buildList(v.spec, v.state, apps, env, ws, listParts{Queue: true}, false)
 	v.rows = rowIDs(data)
 	v.state.app, v.state.auto = data.Record, data.Head.Auto
 	return v
-}
-
-// listedFromSnapshot is a list screen read from the live snapshot. Its rows and the record
-// chosen are always there; parts says whether the record itself is read too.
-func (a *app) listedFromSnapshot(spec *listSpec, state listState, parts listParts) (listPageData, error) {
-	apps, err := a.applications(false)
-	if err != nil {
-		return listPageData{}, err
-	}
-	env, ws := a.env()
-	return a.buildList(spec, state, apps, env, ws, parts, false), nil
 }
 
 func rowIDs(data listPageData) (ids []string) {
@@ -751,18 +742,17 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 	}
 	answer := moveAnswer{Feedback: fb}
 	if before != nil {
-		// The rows come first, so the record is read once, for the row that ends up chosen.
-		state := before.state
-		data, err := a.listedFromSnapshot(before.spec, state, listParts{Queue: true})
+		apps, err := a.applications(false)
 		if err == nil {
-			if is := rowIDs(data); state.app != "" && !slices.Contains(is, state.app) {
-				if next := neighbour(before.rows, is, state.app); next != "" {
+			env, ws := a.env()
+			state := before.state
+			data := a.buildList(before.spec, state, apps, env, ws, wholeList, false)
+			if ids := rowIDs(data); state.app != "" && !slices.Contains(ids, state.app) {
+				if next := neighbour(before.rows, ids, state.app); next != "" {
 					state.app, state.auto = next, false
+					data = a.buildList(before.spec, state, apps, env, ws, wholeList, false)
 				}
 			}
-			data, err = a.listedFromSnapshot(before.spec, state, wholeList)
-		}
-		if err == nil {
 			if fb.failedFollowUp != "" && data.Record == fb.failedFollowUp && data.Pane.CanFollowUp() {
 				data.Pane.FollowUpError = fb.Message
 				answer.Feedback.Message = ""

@@ -327,6 +327,31 @@ func conflictText(field, now string) string {
 	return "workspace.json changed while you were editing. " + field + " is now: " + now + ". Reload the form to edit it."
 }
 
+// conflictNow is the note a refused form carries when the settings changed under it: what
+// they hold now, as shown gives it. It is "" for any other refusal.
+func (a *app) conflictNow(err error, label string, shown func(store.WorkspaceSettings) string) string {
+	if err != store.ErrWorkspaceChanged {
+		return ""
+	}
+	now, err := a.workspace.Settings()
+	if err != nil {
+		return ""
+	}
+	return conflictText(label, shown(now))
+}
+
+// undoSettings is an undo that writes through a Store expecting the settings as they stand
+// when Undo is pressed, so it is refused rather than overwriting a change made since.
+func (a *app) undoSettings(write func(*store.Store) error) func() error {
+	return func() error {
+		rev, err := a.workspace.WorkspaceRevision()
+		if err != nil {
+			return err
+		}
+		return write(a.workspace.Expect(rev))
+	}
+}
+
 // listOrNone is a comma list, or "none" while it is empty.
 func listOrNone(list []string) string {
 	if len(list) == 0 {

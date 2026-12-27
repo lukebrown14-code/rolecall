@@ -15,8 +15,8 @@ import (
 	"unicode"
 )
 
-// The default target boards. A workspace's workspace.json
-// `sources` key wholly replaces these when present.
+// The default target boards. A workspace's workspace.json `sources`
+// key wholly replaces these when present.
 var (
 	// Greenhouse slugs, from job-boards.greenhouse.io/<slug>.
 	Greenhouse = []string{"cultureamp", "buildkite", "eucalyptus", "octopusdeploy"}

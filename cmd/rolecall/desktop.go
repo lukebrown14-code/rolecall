@@ -41,7 +41,8 @@ func listenDesktop(dir string) (*screens.Server, error) {
 }
 
 // configOptions are what the screens take from config.toml, for the Workspace at root. dir is
-// the --dir each later read of the file is given.
+// the --dir each later read of the file is given: the native window gives none, so
+// what it reads again leaves out a --dir it was started with.
 func configOptions(home, dir, root string, cfg config.Config) []screens.Option {
 	return []screens.Option{
 		// config.toml is read afresh on each page, so Follow-up days and the Appearance rows

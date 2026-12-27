@@ -427,18 +427,6 @@ func (a *app) profilePick(param, value string) string {
 	return a.addressOf(profileScreen.Path, param, value)
 }
 
-// addressOf builds an address under this run's path with query values.
-func (a *app) addressOf(path string, more ...string) string {
-	q := url.Values{}
-	for i := 0; i+1 < len(more); i += 2 {
-		q.Set(more[i], more[i+1])
-	}
-	if len(q) == 0 {
-		return a.path(path)
-	}
-	return a.path(path) + "?" + q.Encode()
-}
-
 // profileShortHeading is a section's directory name: without a trailing "(…)" aside, and
 // shortened where the template's heading is long.
 func profileShortHeading(h string) string {

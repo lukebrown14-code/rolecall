@@ -142,7 +142,7 @@ func (s *Store) UpdateOnboarding(c OnboardingChange, actor string) error {
 				return ErrProfileChanged
 			}
 			pending.Int64, draft, err = locked.stageResume(tx, c)
-			pending.Valid = true
+			pending.Valid = err == nil
 		case "discard":
 			if state.Name == "" {
 				return ErrProfileChanged

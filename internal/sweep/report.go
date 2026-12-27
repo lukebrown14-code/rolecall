@@ -1,7 +1,7 @@
 package sweep
 
-// The Sweep's report, jobs/sweep-candidates.md (SCHEMA.md): source health, what the Search rules removed, role coverage, the roles to
-// assess, the blocked ones and the Sources left to search by hand.
+// The Sweep's report, jobs/sweep-candidates.md (SCHEMA.md): source health, what the
+// Search rules removed, role coverage, the roles to assess, the blocked ones and the Sources left to search by hand.
 //
 // Job ads and servers are not trusted: every value from one is on a single line already
 // (cleanCandidate), and is escaped here so it cannot open a block, a link or an image.

@@ -430,19 +430,6 @@ func (a *app) addWarningFor(matches []store.Application) *addWarning {
 	return warn
 }
 
-// applicationHref is a saved Application as the pages name it, on the screen that lists
-// its Status: the README's /<screen>?app=<id>.
-func (a *app) applicationHref(x store.Application) string {
-	screen := pipelineScreen.Path
-	switch x.Status {
-	case store.StatusLead:
-		screen = leadsScreen.Path
-	case store.StatusDraft:
-		screen = draftsScreen.Path
-	}
-	return a.path(screen) + "?app=" + url.QueryEscape(a.id(x.Folder))
-}
-
 // addDisplay names a new Lead in the feedback line: its title, or its company when the
 // title is somehow empty.
 func addDisplay(create store.CreateFields) string {
