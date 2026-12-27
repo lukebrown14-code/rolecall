@@ -113,7 +113,7 @@ var registryFields = []string{
 // namedSources is the most Source names a warning spells out for one field.
 const namedSources = 3
 
-// readRegistry checks the list form of `sources` as sourceregistry.py does. Its errors name
+// readRegistry checks the list form of `sources`. Its errors name
 // an entry by its place, never by what it holds.
 func readRegistry(list []json.RawMessage) ([]RegistrySource, []string, error) {
 	out := make([]RegistrySource, 0, len(list))

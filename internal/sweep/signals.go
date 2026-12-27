@@ -11,7 +11,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// blockerSpec is one default blocker as signals.py's (pattern, label) pair.
+// blockerSpec is one default blocker: a pattern and its label.
 type blockerSpec struct{ pattern, label string }
 
 // defaultBlockerSpecs are the phrases that decide an application before the writing
@@ -39,7 +39,7 @@ var defaultBlockerSpecs = []blockerSpec{
 	},
 }
 
-// favourableSpec is one default favourable signal as signals.py's (pattern, label) pair.
+// favourableSpec is one default favourable signal: a pattern and its label.
 type favourableSpec struct{ pattern, label string }
 
 // defaultFavourableSpecs are the short-contract signals.
@@ -76,11 +76,11 @@ var (
 // spaceChars is Python's \s, for use inside an RE2 class.
 const spaceChars = `\t-\r\x1c-\x20\x{85}\p{Z}`
 
-// pythonClasses widens RE2's ASCII \s and \w to what signals.py matches: a scraped ad's
+// pythonClasses widens RE2's ASCII \s and \w to Python's, which the patterns were written for: a scraped ad's
 // non-breaking space would otherwise hide a negation and report a blocker the ad waives.
 var pythonClasses = strings.NewReplacer(`[\s-]`, `[`+spaceChars+`-]`, `\s`, `[`+spaceChars+`]`, `\w`, `[\p{L}\p{N}_]`)
 
-// defaultRegexp compiles one of signals.py's own patterns, in any case.
+// defaultRegexp compiles one of the default patterns, in any case.
 func defaultRegexp(pattern string) *regexp.Regexp {
 	return regexp.MustCompile("(?i)" + pythonClasses.Replace(pattern))
 }
@@ -108,7 +108,7 @@ func compileFavourable(specs []favourableSpec) []Favourable {
 	return out
 }
 
-// The negation and equal-opportunity guards, as signals.py's NEGATION and EEO. A sentence
+// The negation and equal-opportunity guards. A sentence
 // that says the requirement does not apply, or that lists citizens/residents as groups
 // welcomed, must not count as a blocker.
 var (
@@ -126,7 +126,7 @@ var (
 	needWordRe = regexp.MustCompile(`(?i)\b(?:required|necessary|needed)\b`)
 )
 
-// The lookless form of signals.NEGATION's "no ... required" reach: Python allows a "."
+// The lookless form of the negation guard's "no ... required" reach: Python allows a "."
 // inside it only when the "." is not followed by whitespace, which Go's RE2 cannot say.
 const noWindowReach = 40
 
@@ -300,7 +300,7 @@ const (
 	SignalFavourable = "favourable"
 )
 
-// Scan reports the visa and clearance signals in text, as sweep.py's scan: the blockers
+// Scan reports the visa and clearance signals in text: the blockers
 // first, then only the favourable patterns specific enough to survive a full-page scrape.
 func Scan(text string, blockers []Blocker, favourable []Favourable) []Signal {
 	hits := make([]Signal, 0)

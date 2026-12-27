@@ -243,18 +243,9 @@ func Load(home, dir string) (Config, error) {
 	if dir != "" {
 		c.Workspace, c.WorkspaceSource = dir, SourceFlag
 	}
-	expand := func(s string) string {
-		if s == "~" {
-			return home
-		}
-		if strings.HasPrefix(s, "~/") {
-			return filepath.Join(home, s[2:])
-		}
-		return s
-	}
 	c.EditorSource = editorSource(c.Editor)
-	c.Workspace = expand(c.Workspace)
-	c.Downloads = expand(c.Downloads)
+	c.Workspace = ExpandHome(home, c.Workspace)
+	c.Downloads = ExpandHome(home, c.Downloads)
 	c.PluginSource = set(c.Plugin != "")
 	// plugin is configured, taken from the environment, or found beside the
 	// installed executable in a supported release layout.
@@ -263,7 +254,7 @@ func Load(home, dir string) (Config, error) {
 			c.PluginSource = SourcePlugin
 		}
 	}
-	c.Plugin = expand(c.Plugin)
+	c.Plugin = ExpandHome(home, c.Plugin)
 	if c.Plugin == "" {
 		if executable, err := os.Executable(); err == nil {
 			c.Plugin = InstalledPluginPath(executable)
@@ -304,4 +295,15 @@ func InstalledPluginPath(executable string) string {
 		}
 	}
 	return ""
+}
+
+// ExpandHome turns a leading ~ or ~/ into home.
+func ExpandHome(home, path string) string {
+	if path == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return path
 }

@@ -1,7 +1,7 @@
 package sweep
 
-// The Search area filter: whether a role's location is inside the Owner's Places. A port of
-// plugin/scripts/searcharea.py over the same plugin/gazetteer.json.
+// The Search area filter: whether a role's location is inside the Owner's Places. It
+// reads plugin/gazetteer.json.
 
 import (
 	"encoding/json"

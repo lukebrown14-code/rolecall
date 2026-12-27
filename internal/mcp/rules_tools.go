@@ -151,18 +151,14 @@ func dismissByRule(s *store.Store, id string, found map[string]store.RuleVerdict
 	if e != nil {
 		return none, e
 	}
-	a, err := s.Rescan(folder)
-	if err != nil {
-		return none, toError(err)
+	a, e := applicationNow(s, folder)
+	if e != nil {
+		return none, e
 	}
 	refused := func(reason string) (store.RuleFinding, *Error) {
 		return none, &Error{Code: Refused, Path: folder, Reason: reason}
 	}
 	switch {
-	case a == nil:
-		return none, &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
-	case a.Malformed != nil:
-		return none, toError(a.Malformed)
 	case a.FilterOverruled:
 		return refused("is filter_overruled (the Owner restored it, or asked for it to be saved), so no rule dismisses it")
 	case !a.Unsent():
@@ -232,6 +228,20 @@ func profileDrift(s *store.Store) Tool {
 		})
 }
 
+// applicationNow reads the Application in folder, refusing one that is gone or malformed.
+func applicationNow(s *store.Store, folder string) (*store.Application, *Error) {
+	a, err := s.Rescan(folder)
+	switch {
+	case err != nil:
+		return nil, toError(err)
+	case a == nil:
+		return nil, &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
+	case a.Malformed != nil:
+		return nil, toError(a.Malformed)
+	}
+	return a, nil
+}
+
 // driftFolder is the folder of the one Application profile_drift was asked about. A sent
 // one is refused, as an empty answer would read as "its Documents match".
 func driftFolder(s *store.Store, id string) (string, *Error) {
@@ -239,15 +249,11 @@ func driftFolder(s *store.Store, id string) (string, *Error) {
 	if e != nil {
 		return "", e
 	}
-	a, err := s.Rescan(folder)
-	switch {
-	case err != nil:
-		return "", toError(err)
-	case a == nil:
-		return "", &Error{Code: NotFound, Path: folder, Reason: reasonNoMeta}
-	case a.Malformed != nil:
-		return "", toError(a.Malformed)
-	case !a.Unsent():
+	a, e := applicationNow(s, folder)
+	if e != nil {
+		return "", e
+	}
+	if !a.Unsent() {
 		return "", &Error{Code: Refused, Path: folder, Reason: fmt.Sprintf("is %s; only a Lead or Draft is checked", a.Status)}
 	}
 	return folder, nil

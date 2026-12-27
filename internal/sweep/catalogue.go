@@ -1,7 +1,6 @@
 package sweep
 
-// The role catalogue (jobs/roles.json) and how a title matches a Track: a port of
-// plugin/scripts/rolecatalogue.py.
+// The role catalogue (jobs/roles.json) and how a title matches a Track.
 
 import (
 	"encoding/json"

@@ -15,7 +15,7 @@ import (
 	"unicode"
 )
 
-// The default target boards, as boards.py's module lists. A workspace's workspace.json
+// The default target boards. A workspace's workspace.json
 // `sources` key wholly replaces these when present.
 var (
 	// Greenhouse slugs, from job-boards.greenhouse.io/<slug>.
@@ -47,7 +47,7 @@ const platformMichaelPage = "michaelpage"
 // capped is at most MaxPostings of what a board listed.
 func capped[T any](items []T) []T { return items[:min(len(items), MaxPostings)] }
 
-// The Sweep's own User-Agent, as sweep.py's UA (unlike the shared guard's UserAgent).
+// The Sweep's own User-Agent (unlike the shared guard's UserAgent).
 const SweepUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
 
 // Candidate is one posting a board collector read, the Go form of the Sweep's job dict.
@@ -206,7 +206,7 @@ var (
 	runsOfSpace  = regexp.MustCompile(`[ \t]+`)
 )
 
-// StripHTML turns an ad's HTML into plain text, as boards.strip_html does.
+// StripHTML turns an ad's HTML into plain text.
 func StripHTML(page string) string {
 	page = scriptRe.ReplaceAllString(page, " ")
 	page = styleRe.ReplaceAllString(page, " ")
@@ -224,7 +224,7 @@ func StripHTML(page string) string {
 }
 
 // Get fetches a URL for the Sweep, raising a SourceError so a dead source is never
-// mistaken for an empty one (sweep.py get).
+// mistaken for an empty one.
 func (f Fetcher) Get(ctx context.Context, url string, timeout time.Duration) (string, error) {
 	body, err := f.Fetch(ctx, url, FetchOptions{Timeout: timeout, UserAgent: SweepUA})
 	if err == nil {
@@ -508,7 +508,7 @@ type Platform struct {
 	Collect  func(target string) ([]Candidate, error)
 }
 
-// Platforms is the single registration point for a new platform (sweep.PLATFORMS):
+// Platforms is the single registration point for a new platform:
 // name -> collector and default targets. wantsContent decides which SmartRecruiters
 // postings earn a second fetch; ctx ends the pauses between ad fetches.
 func Platforms(ctx context.Context, get Getter, quiet Quiet, wantsContent func(string) bool) []Platform {
