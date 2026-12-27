@@ -5,11 +5,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	"github.com/lukebrown14-code/rolecall/internal/watch"
 )
 
 func TestApplicationIDs(t *testing.T) {
@@ -200,4 +206,58 @@ func pageCount(h *hub) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.pages)
+}
+
+// Closing the Workspace waits for a change that is still being recorded, so nothing writes
+// to the folder afterwards.
+func TestStopWaitsForAChangeBeingRecorded(t *testing.T) {
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *store.Store {
+		s, err := store.OpenWorkspace(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	workspace, other := open(), open()
+	folder := filepath.Join(root, "jobs", "SWE", "orbit")
+	const name = "gaps.md"
+	if err := os.WriteFile(filepath.Join(folder, name), []byte("A new gap.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another program holds the Workspace lock, so recording the change has to wait.
+	held, release, freed := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		freed <- other.Exclusively(t.Context(), func(*store.Store) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	h := newHub(nil, nil)
+	batches := make(chan watch.Changed)
+	h.follow(batches, workspace)
+	batches <- watch.Changed{Folders: []string{folder}} // taken, so it is being recorded
+
+	stopped := make(chan struct{})
+	go func() { h.stop(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Error("stop returned while a change was still being recorded")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-freed; err != nil {
+		t.Fatal(err)
+	}
+	<-stopped
+	if files, err := workspace.VersionedFiles(folder); err != nil || !slices.Contains(files, name) {
+		t.Errorf("recorded files = %v, %v; want %s", files, err, name)
+	}
 }
