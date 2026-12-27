@@ -84,7 +84,8 @@ Application forms ask the same questions every time. Offer to record the answers
 declines.
 
 - Ask for the sections one at a time: `identity` (title and legal name), `address`, `phone`,
-  `links`, `work_rights`, `declarations`, `consents`, then `flexible_work`. Say that
+  `links`, `work_rights`, `declarations`, `consents`, `flexible_work`, then `questions`
+  (other things forms often ask them, such as a driver's licence). Say that
   declarations and diversity answers are sensitive and that any question can be skipped.
 - Record only what the Owner says. Leave out what they skip: never write a placeholder, and
   never infer gender, a diversity answer or a declaration from anything else.

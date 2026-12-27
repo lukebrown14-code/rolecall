@@ -248,6 +248,13 @@ func testConversationCapture(t *testing.T, original string) {
 		}
 		return
 	}
+	question := map[string]any{"key": "questions.drivers_licence"}
+	call("capture_form_answer", "Yes", "explicit", map[string]any{"key": "questions.bad key"}, "")
+	call("capture_form_answer", "Yes", "explicit", question, "Added")
+	migratedResource(t, s, "rolecall://profile/form-answers", `"drivers_licence":"Yes"`)
+	question["previous"] = "Yes"
+	call("correct_form_answer", "No", "explicit", question, "Corrected")
+	migratedResource(t, s, "rolecall://profile/form-answers", `"drivers_licence":"No"`)
 	answer := map[string]any{"key": "work_rights.notice"}
 	call("capture_form_answer", "Four weeks", "private", answer, "")
 	call("capture_form_answer", "accept", "explicit", map[string]any{"key": "consents.privacy_statement"}, "")

@@ -446,6 +446,7 @@ work_rights: {visa: "Working Holiday (subclass 417)", needs_sponsorship: true, n
 declarations: {default: "No", background_check_consent: "Yes"}
 consents: {privacy_statement: accept, marketing_opt_ins: decline}
 flexible_work: "No, happy with standard hybrid arrangements"
+questions: {drivers_licence: "Yes", years_python: "5"}
 unknown_policy: ask
 ```
 
@@ -459,6 +460,7 @@ unknown_policy: ask
 | `declarations` | any key. `default` is the Owner's answer to a standard declaration (conflict of interest, criminal record, background check) with no key of its own |
 | `consents` | `privacy_statement`, `marketing_opt_ins`: each `accept` · `decline` |
 | `diversity` | any key: only what the Owner chooses to give |
+| `questions` | any key: a recurring question no other section covers. The key names the question (`drivers_licence`), the value is the answer |
 
 - Top level: `schema` (`1`; missing means 1), `flexible_work` (text) and `unknown_policy`,
   whose one value is `ask`.
