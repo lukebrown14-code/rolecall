@@ -1,6 +1,7 @@
 package screens_test
 
 import (
+	"bytes"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,35 +13,37 @@ import (
 	"golang.org/x/net/html"
 )
 
-// editMeta is an Application with what a save must keep: comments, inline comments,
-// unknown keys, a plain contact entry and one with both an email and a link.
+// editMeta is an Application with what a save must keep: a booked step, a plain contact
+// entry and one with both an email and a link. The Workspace imports it, so the record
+// reads back in the store's own layout, which is the mover's opened text.
 const editMeta = `schema: 1
-# a hand-written note
-title: Engineer   # as advertised
+title: Engineer
 company: Acme
 track: SWE
-my_key: keep this   # unknown
 closes: 2026-12-01
-pay_min: 100  # per hour
+pay_min: 100
 pay_unit: hour
-next_step: {at: 2026-12-03T10:30, what: "Phone screen"}  # booked
+next_step: {at: 2026-12-03T10:30, what: "Phone screen"}
 contacts:
   - {name: "Sam Lee", role: "Recruiter", email: sam.lee@example.test}
-  - {name: Kim, email: jo@example.test, url: https://example.test/kim, nickname: K}
+  - {name: Kim, email: jo@example.test, url: https://example.test/kim}
 status_log:
   - {status: Lead, at: 2026-10-01T00:00:00Z}
   - {status: Applied, at: 2026-10-02T00:00:00Z}
 `
 
+// samLine and kimLine are the two contacts as the store writes them.
 const (
-	samLine = `  - {name: "Sam Lee", role: "Recruiter", email: sam.lee@example.test}`
-	kimLine = `  - {name: Kim, email: jo@example.test, url: https://example.test/kim, nickname: K}`
+	samLine = `  - {name: "Sam Lee", role: "Recruiter", email: "sam.lee@example.test"}`
+	kimLine = `  - {name: "Kim", email: "jo@example.test", url: "https://example.test/kim"}`
 )
 
+// editStart is a Workspace holding one Application, acme, imported from meta. The mover's
+// opened text is that record as the store writes it.
 func editStart(t *testing.T, meta string) *mover {
 	t.Helper()
-	m := moveStart(t, moveRecord{slug: "acme", company: "Acme", status: "Lead"})
-	put(t, filepath.Join(m.folder("acme"), "meta.yml"), meta)
+	m := moveStart(t, moveRecord{slug: "acme", company: "Acme", status: "Lead", meta: meta})
+	m.opened = m.meta("acme")
 	return m
 }
 
@@ -170,7 +173,7 @@ func replaced(t *testing.T, text string, pairs ...string) string {
 	return text
 }
 
-// Every save changes only the lines of what was edited, byte for byte.
+// Every save changes only the lines of what was edited.
 func TestEditChangesOnlyTheEditedLines(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -178,17 +181,17 @@ func TestEditChangesOnlyTheEditedLines(t *testing.T) {
 		want []string
 	}{
 		"title": {func(e *editing) *editing { return e.set("title", "Staff Engineer") },
-			[]string{"title: Engineer   # as advertised", `title: "Staff Engineer"   # as advertised`}},
+			[]string{`title: "Engineer"`, `title: "Staff Engineer"`}},
 		"closes and fit": {func(e *editing) *editing { return e.set("closes", "2027-01-05", "fit", "Good") },
-			[]string{"closes: 2026-12-01", `closes: "2027-01-05"`, "status_log:", "fit: \"Good\"\nstatus_log:"}},
+			[]string{`closes: "2026-12-01"`, "closes: \"2027-01-05\"\nfit: \"Good\""}},
 		"cover letter": {func(e *editing) *editing { return e.set("cover_letter_requirement", "requested") },
-			[]string{"status_log:", "cover_letter_requirement: \"requested\"\nstatus_log:"}},
+			[]string{`pay_min: "100"`, "cover_letter_requirement: \"requested\"\npay_min: \"100\""}},
 		"next step what": {func(e *editing) *editing { return e.set("next_step_what", "Onsite") },
 			[]string{`what: "Phone screen"`, `what: "Onsite"`}},
 		"next step date": {func(e *editing) *editing { return e.set("next_step_at", "2026-12-09 14:00") },
 			[]string{"at: 2026-12-03T10:30", "at: 2026-12-09T14:00"}},
 		"next step cleared": {func(e *editing) *editing { return e.set("next_step_at", "", "next_step_what", "") },
-			[]string{"next_step: {at: 2026-12-03T10:30, what: \"Phone screen\"}  # booked\n", ""}},
+			[]string{"next_step: {at: 2026-12-03T10:30, what: \"Phone screen\"}\n", ""}},
 		"a contact's role": {func(e *editing) *editing { return e.person(0, "role", "Hiring manager") },
 			[]string{samLine, `  - {name: "Sam Lee", role: "Hiring manager", email: "sam.lee@example.test"}`}},
 		"contacts reordered": {func(e *editing) *editing { return e.rows("down", "0") },
@@ -200,30 +203,31 @@ func TestEditChangesOnlyTheEditedLines(t *testing.T) {
 		},
 			[]string{kimLine, kimLine + "\n  - {name: \"Ada\", url: \"https://example.test/ada\"}"}},
 		"the pay": {func(e *editing) *editing { return e.set("pay_min", "110", "pay_max", "130", "currency", "aud") },
-			[]string{"pay_min: 100  # per hour", `pay_min: "110"  # per hour`, "status_log:", "currency: \"AUD\"\npay_max: \"130\"\nstatus_log:"}},
+			[]string{`pay_min: "100"`, "pay_min: \"110\"\npay_max: \"130\"", `pay_unit: "hour"`, "pay_unit: \"hour\"\ncurrency: \"AUD\""}},
 		"the ad's facts and the salary answer": {func(e *editing) *editing {
 			return e.set("source", "seek", "recruiter", "Hays", "employment_type", "contract", "term_months", "12",
 				"extension", "possible", "sponsorship", "not-offered", "salary_expected", "160000",
 				"salary_basis", "incl_super", "salary_stated_as", "$160k")
-		}, []string{"status_log:", `employment_type: "contract"
-extension: "possible"
-recruiter: "Hays"
-salary_basis: "incl_super"
-salary_expected: "160000"
-salary_stated_as: "$160k"
-source: "seek"
-sponsorship: "not-offered"
+		}, []string{`closes: "2026-12-01"`, "closes: \"2026-12-01\"\nsource: \"seek\"",
+			`pay_min: "100"`, `recruiter: "Hays"
+employment_type: "contract"
 term_months: "12"
-status_log:`}},
+extension: "possible"
+sponsorship: "not-offered"
+pay_min: "100"`,
+			`pay_unit: "hour"`, `pay_unit: "hour"
+salary_expected: "160000"
+salary_basis: "incl_super"
+salary_stated_as: "$160k"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := editStart(t, editMeta)
 			out := c.edit(m.edit("acme")).save()
 			says(t, out, "Acme", "Saved", `aria-label="Undo Acme · Edited"`, "Undo last change<small>Acme · Edited")
-			m.wantMeta(replaced(t, editMeta, c.want...))
-			// Undo puts every byte back, comments and unknown keys included.
+			m.wantMeta(replaced(t, m.opened, c.want...))
+			// Undo puts every line back.
 			says(t, m.undo(out), "Undone · Acme · Edited")
-			m.wantMeta(editMeta)
+			m.wantMeta(m.opened)
 		})
 	}
 }
@@ -234,9 +238,9 @@ func TestEditCloseReason(t *testing.T) {
 		"status: Applied, at: 2026-10-02T00:00:00Z}\n  - {status: Rejected, at: 2026-10-03T00:00:00Z}\n")
 	m := editStart(t, meta)
 	m.edit("acme").set("close_reason", "salary").save()
-	m.wantMeta(replaced(t, meta, "status_log:", "close_reason: \"salary\"\nstatus_log:"))
+	m.wantMeta(replaced(t, m.opened, `pay_min: "100"`, "close_reason: \"salary\"\npay_min: \"100\""))
 	m.edit("acme").set("close_reason", "").save()
-	m.wantMeta(meta)
+	m.wantMeta(m.opened)
 
 	open := editStart(t, editMeta).edit("acme")
 	if open.form.Has("close_reason") {
@@ -248,7 +252,7 @@ func TestEditWithNothingChangedWritesNothing(t *testing.T) {
 	t.Parallel()
 	m := editStart(t, editMeta)
 	says(t, m.edit("acme").save(), "Nothing changed")
-	m.wantMeta(editMeta)
+	m.wantMeta(m.opened)
 }
 
 func TestEditRefusals(t *testing.T) {
@@ -287,7 +291,7 @@ func TestEditRefusals(t *testing.T) {
 					t.Errorf("%s came back as %q, typed %q", key, got, want)
 				}
 			}
-			m.wantMeta(editMeta)
+			m.wantMeta(m.opened)
 		})
 	}
 }
@@ -298,16 +302,18 @@ func TestEditKeepsAnUntouchedValueItWouldRefuse(t *testing.T) {
 	meta := replaced(t, editMeta, "closes: 2026-12-01\n", "closes: 2026-12-01\nurl: acme careers page\n")
 	m := editStart(t, meta)
 	says(t, m.edit("acme").set("company", "Globex").save(), "Saved")
-	m.wantMeta(replaced(t, meta, "company: Acme", `company: "Globex"`))
+	m.wantMeta(replaced(t, m.opened, `company: "Acme"`, `company: "Globex"`))
 }
 
 func TestEditAsksWhenMetaChanged(t *testing.T) {
 	t.Parallel()
 	m := editStart(t, editMeta)
-	path := filepath.Join(m.folder("acme"), "meta.yml")
 	e := m.edit("acme").set("title", "Staff Engineer")
-	disk := replaced(t, editMeta, "company: Acme", "company: Initech", "title: Engineer ", "title: Developer ", `what: "Phone screen"`, `what: "Onsite"`)
-	put(t, path, disk)
+	m.patch("acme", map[string]string{"company": "Initech", "title": "Developer"})
+	if err := m.other().SetNextStep(m.folder("acme"), &store.NextStep{At: "2026-12-03T10:30", What: "Onsite"}); err != nil {
+		t.Fatal(err)
+	}
+	disk := m.meta("acme")
 
 	out := e.save()
 	says(t, out, "Application changed since you opened this", "Company", "Initech", "What", "Onsite",
@@ -320,8 +326,8 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 	anyway := strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base)
 
 	// It changed again after the question: ask again.
-	later := replaced(t, disk, "my_key: keep this", "my_key: changed")
-	put(t, path, later)
+	m.patch("acme", map[string]string{"recruiter": "Hays"})
+	later := m.meta("acme")
 	out = m.post(anyway, asked.form)
 	says(t, out, "Application changed since you opened this")
 	m.wantMeta(later)
@@ -329,15 +335,15 @@ func TestEditAsksWhenMetaChanged(t *testing.T) {
 	anyway = strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base)
 	says(t, m.post(anyway, m.readForm(out).form), "Saved")
 	// Only what was typed is written: the other writer's company and step stand.
-	m.wantMeta(replaced(t, later, "title: Developer ", `title: "Staff Engineer" `))
+	m.wantMeta(replaced(t, later, `title: "Developer"`, `title: "Staff Engineer"`))
 }
 
 func TestEditReloadShowsTheNewerValues(t *testing.T) {
 	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
-	disk := replaced(t, editMeta, "company: Acme", "company: Initech")
-	put(t, filepath.Join(m.folder("acme"), "meta.yml"), disk)
+	m.patch("acme", map[string]string{"company": "Initech"})
+	disk := m.meta("acme")
 	out := e.save()
 	reload := strings.TrimPrefix(address(t, out, "hx-get", "/edit?app="), m.base)
 	fresh := m.readForm(m.get(reload))
@@ -353,12 +359,19 @@ func TestEditLeavesAContactAddedMeanwhile(t *testing.T) {
 	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
-	disk := replaced(t, editMeta, kimLine, kimLine+"\n  - {name: Zed}")
-	put(t, filepath.Join(m.folder("acme"), "meta.yml"), disk)
+	other := m.other()
+	was, err := other.Rescan(m.folder("acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SetContacts(m.folder("acme"), append(was.Contacts, store.Contact{Name: "Zed"})); err != nil {
+		t.Fatal(err)
+	}
+	disk := m.meta("acme")
 	out := e.save()
 	says(t, out, "Application changed", "People", "Zed")
 	m.post(strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base), m.readForm(out).form)
-	m.wantMeta(replaced(t, disk, "title: Engineer ", `title: "Staff Engineer" `))
+	m.wantMeta(replaced(t, disk, `title: "Engineer"`, `title: "Staff Engineer"`))
 }
 
 func TestEditJobDescription(t *testing.T) {
@@ -381,7 +394,7 @@ func TestEditJobDescription(t *testing.T) {
 	if got := read(); got != "New ad.\n\nSecond line.\n" {
 		t.Errorf("jd.md is %q", got)
 	}
-	m.wantMeta(replaced(t, meta, "jd_completeness: summary", `jd_completeness: "full"`))
+	m.wantMeta(replaced(t, m.opened, `jd_completeness: "summary"`, `jd_completeness: "full"`))
 
 	// Changed since the form opened: refused, the typed text kept, nothing written.
 	e := m.edit("acme").set("jd", "My edit.", "title", "Staff Engineer")
@@ -391,20 +404,23 @@ func TestEditJobDescription(t *testing.T) {
 	if got := read(); got != "Somebody else's ad.\n" {
 		t.Errorf("jd.md is %q", got)
 	}
-	m.wantMeta(replaced(t, meta, "jd_completeness: summary", `jd_completeness: "full"`))
+	m.wantMeta(replaced(t, m.opened, `jd_completeness: "summary"`, `jd_completeness: "full"`))
 	// Saving again does not get past it.
 	says(t, m.readForm(out).save(), "jd.md changed since you opened this")
 
-	// A newer ad the Owner did not touch is left alone.
+	// A newer ad the Owner did not touch is asked about, since a new ad changes the record's
+	// revision, and is left alone when the Owner saves anyway.
 	e = m.edit("acme").set("title", "Staff Engineer")
 	put(t, jd, "Newest ad.\n")
-	says(t, e.save(), "Saved")
+	out = e.save()
+	says(t, out, "Application changed since you opened this", "Job description")
+	says(t, m.post(strings.TrimPrefix(address(t, out, "hx-post", "anyway="), m.base), m.readForm(out).form), "Saved")
 	if got := read(); got != "Newest ad.\n" {
 		t.Errorf("jd.md is %q", got)
 	}
 }
 
-// Undo of a new ad puts jd.md and meta.yml back as they were, and leaves sent/, out/ and
+// Undo of a new ad puts jd.md and the record back as they were, and leaves sent/, out/ and
 // the kept .previous/ copy alone.
 func TestEditUndoOfTheAd(t *testing.T) {
 	t.Parallel()
@@ -419,7 +435,7 @@ func TestEditUndoOfTheAd(t *testing.T) {
 	out := m.edit("acme").set("jd", "New ad.", "jd_completeness", "full").save()
 	says(t, out, "Saved", "Undo last change<small>Acme · Edited")
 	says(t, m.undo(out), "Undone · Acme · Edited")
-	m.wantMeta(meta)
+	m.wantMeta(m.opened)
 	for name, want := range map[string]string{"jd.md": "Old ad.\r\n", "sent/jd.md": others["sent/jd.md"],
 		"out/Resume.pdf": others["out/Resume.pdf"], ".previous/jd.md": others[".previous/jd.md"]} {
 		if b, err := os.ReadFile(filepath.Join(folder, name)); err != nil || string(b) != want {
@@ -435,16 +451,23 @@ func TestEditUndoRefusedWhenChangedSince(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			m := editStart(t, editMeta)
 			out := m.edit("acme").set("title", "Staff Engineer", "jd", "New ad.").save()
-			path := filepath.Join(m.folder("acme"), file)
-			b, err := os.ReadFile(path)
+			path := filepath.Join(m.folder("acme"), "jd.md")
+			if file == "meta.yml" {
+				m.patch("acme", map[string]string{"recruiter": "Hays"})
+			} else {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				put(t, path, string(b)+"Mine.\n")
+			}
+			meta := m.meta("acme")
+			jd, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			mine := string(b) + "Mine.\n"
-			put(t, path, mine)
-			meta := m.meta("acme")
 			says(t, m.undo(out), "Acme · Not undone · "+file+" changed since you saved it.", `class="more-undo" hidden`)
-			if b, _ := os.ReadFile(path); string(b) != mine || m.meta("acme") != meta {
+			if now, _ := os.ReadFile(path); !bytes.Equal(now, jd) || m.meta("acme") != meta {
 				t.Error("a refused undo wrote a file")
 			}
 		})
@@ -459,15 +482,17 @@ func TestEditAdWithNoCompletenessRecordsNone(t *testing.T) {
 	if err != nil || string(b) != "An ad.\n" {
 		t.Errorf("jd.md is %q, %v", b, err)
 	}
-	m.wantMeta(editMeta)
+	m.wantMeta(m.opened)
 }
 
 func TestEditUnreadableShowsWhereAndNoForm(t *testing.T) {
 	t.Parallel()
-	m := editStart(t, "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nfit: SECRETWORD\n")
+	m := editStart(t, editMeta)
+	m.breakRecord("acme")
 	out := m.get("/edit?app=SWE%2Facme")
-	says(t, out, "jobs/SWE/acme/meta.yml", "line 5")
-	silent(t, out, "<form", "SECRETWORD", `type="submit" class="button-primary"`)
+	says(t, out, "jobs/SWE/acme")
+	silent(t, out, "that Application is not in this Workspace")
+	silent(t, out, "<form", "SECRET", `type="submit" class="button-primary"`)
 }
 
 func TestEditEscapesHostileText(t *testing.T) {
@@ -478,9 +503,8 @@ func TestEditEscapesHostileText(t *testing.T) {
 	out := m.get("/edit?app=SWE%2Facme")
 	silent(t, out, "<script", "<img", "</textarea><")
 	// The text survives the round trip unchanged, so saving rewrites none of it.
-	before := m.meta("acme")
 	says(t, m.readForm(out).save(), "Nothing changed")
-	m.wantMeta(before)
+	m.wantMeta(m.opened)
 
 	m.edit("acme").set("title", "a\"b\\c # d: e").save()
 	if !strings.Contains(m.meta("acme"), `title: "a\"b\\c # d: e"`) {
@@ -497,9 +521,9 @@ func TestPeopleButtonsWriteNothing(t *testing.T) {
 		t.Errorf("after Move up: %q, title %q", got, e.form.Get("title"))
 	}
 	says(t, e.page, "data-draft")
-	m.wantMeta(editMeta)
+	m.wantMeta(m.opened)
 	says(t, e.save(), "Saved")
-	m.wantMeta(replaced(t, editMeta, "title: Engineer ", `title: "Typed title" `,
+	m.wantMeta(replaced(t, m.opened, `title: "Engineer"`, `title: "Typed title"`,
 		samLine+"\n"+kimLine, `  - {name: "Kim", role: "Engineer", email: "jo@example.test", url: "https://example.test/kim"}`+"\n"+samLine))
 }
 
@@ -540,22 +564,20 @@ func TestEditEchoesADate(t *testing.T) {
 func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	t.Parallel()
 	m := editStart(t, editMeta)
-	path := filepath.Join(m.folder("acme"), "meta.yml")
 	e := m.edit("acme").set("title", "Staff Engineer")
-	disk := replaced(t, editMeta, "company: Acme", "company: Initech")
+	disk := replaced(t, m.opened, `company: "Acme"`, `company: "Initech"`)
 
-	other, err := store.Open(m.root)
+	other, err := store.OpenWorkspace(m.root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	held, waiting, saved := make(chan struct{}), make(chan struct{}), make(chan string, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- other.Exclusively(t.Context(), func(*store.Store) error {
+		done <- other.Exclusively(t.Context(), func(locked *store.Store) error {
 			close(held)
 			<-waiting
-			put(t, path, disk)
-			return nil
+			return locked.Patch(m.folder("acme"), map[string]string{"company": "Initech"})
 		})
 	}()
 	<-held

@@ -469,7 +469,7 @@ func TestRecoveryRetryBindsAfterFixingConfig(t *testing.T) {
 					ConfigBroken: true,
 				}, nil
 			}
-			ws, err := store.Open(validWS)
+			ws, err := store.OpenWorkspace(validWS)
 			return ws, nil, err
 		},
 	}, screens.WithHost(h))
@@ -636,7 +636,7 @@ func TestServerSwitchWorkspaceSwapsLiveBetweenWorkspaces(t *testing.T) {
 		t.Fatalf("before switch, /leads did not show Alpha Corp only")
 	}
 
-	storeB, err := store.Open(wsB)
+	storeB, err := store.OpenWorkspace(wsB)
 	if err != nil {
 		t.Fatal(err)
 	}

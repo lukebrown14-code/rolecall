@@ -197,7 +197,7 @@ func TestReadAnswersNormalisesAsMetaHoldsThem(t *testing.T) {
 	}
 }
 
-// fieldSaved is an Application on disk, read back through store.
+// fieldSaved is an Application, imported and read back through store.
 func fieldSaved(t *testing.T, status, extra string) (*store.Store, store.Application) {
 	t.Helper()
 	root := t.TempDir()
@@ -209,7 +209,10 @@ func fieldSaved(t *testing.T, status, extra string) (*store.Store, store.Applica
 	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(`{"tracks":["SWE"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

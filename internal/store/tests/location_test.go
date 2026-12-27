@@ -1,7 +1,7 @@
 package store_test
 
 import (
-	"path/filepath"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -33,19 +33,22 @@ func TestLocationAndWorkArrangementAreRead(t *testing.T) {
 	}
 }
 
-// A bad value makes the file malformed, and the error names the file and the key, never
+// A bad value makes the record malformed, and the error names the folder and the key, never
 // the value.
 func TestABadWorkArrangementIsMalformedAndNamesThePathAndKey(t *testing.T) {
 	s := fixtureProfileStore(t)
-	for _, v := range []string{"onsite", "Remote", "office", "yes"} {
-		folder := writeLead(t, s, "bad", leadHead+"work_arrangement: "+v+"\n")
+	for i, v := range []string{"onsite", "Remote", "office", "yes"} {
+		folder := writeLead(t, s, fmt.Sprintf("bad-%d", i), leadHead)
+		if err := setColumn(t, s, folder, "work_arrangement", v); err != nil {
+			t.Fatal(err)
+		}
 		a := rescan(t, s, folder)
 		if a.Malformed == nil {
 			t.Errorf("work_arrangement %q read as valid", v)
 			continue
 		}
 		msg := a.Malformed.Error()
-		if !strings.Contains(msg, filepath.Join(folder, "meta.yml")) || !strings.Contains(msg, "invalid work_arrangement") || strings.Contains(msg, v) {
+		if !strings.Contains(msg, folder) || !strings.Contains(msg, "invalid work_arrangement") || strings.Contains(msg, v) {
 			t.Errorf("work_arrangement %q: error is %q", v, msg)
 		}
 	}
@@ -57,7 +60,7 @@ func TestABadWorkArrangementIsMalformedAndNamesThePathAndKey(t *testing.T) {
 	}
 }
 
-// Add writes the two keys when given, in file order after source, and none when blank.
+// Add stores the two keys when given, and none when blank.
 func TestCreateWritesLocationAndWorkArrangementOnlyWhenGiven(t *testing.T) {
 	s := fixtureProfileStore(t)
 	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -65,7 +68,7 @@ func TestCreateWritesLocationAndWorkArrangementOnlyWhenGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta := readFile(t, filepath.Join(folder, "meta.yml"))
+	meta := metaText(t, s, folder)
 	if !strings.Contains(meta, "location: \"Sydney, NSW\"\nwork_arrangement: \"on-site\"\n") {
 		t.Errorf("meta.yml:\n%s", meta)
 	}
@@ -76,7 +79,7 @@ func TestCreateWritesLocationAndWorkArrangementOnlyWhenGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta := readFile(t, filepath.Join(blank, "meta.yml")); strings.Contains(meta, "location") || strings.Contains(meta, "work_arrangement") {
+	if meta := metaText(t, s, blank); strings.Contains(meta, "location") || strings.Contains(meta, "work_arrangement") {
 		t.Errorf("a blank Add wrote the keys:\n%s", meta)
 	}
 	if _, err := s.Create(store.CreateFields{Title: "Engineer", Company: "Gamma", Track: "SWE", WorkArrangement: "office"}, day); err == nil {
@@ -99,31 +102,30 @@ func TestCaptureSavesLocationAndWorkArrangement(t *testing.T) {
 	}
 }
 
-// A patch of the two keys keeps the comment, the spacing and every unknown key byte for
-// byte; a patch of other keys writes neither.
-func TestPatchingLocationKeepsCommentsAndUnknownKeys(t *testing.T) {
+// A patch of the two keys stores them; a patch of other keys leaves them unset; a refused
+// patch changes nothing.
+func TestPatchingLocation(t *testing.T) {
 	s := fixtureProfileStore(t)
-	const head = "schema: 1\n# the Owner's note\ntitle:   Engineer   # as advertised\ncompany: Acme\ntrack: SWE\nmy_key:   keep this   # unknown\n"
 	const log = "status_log:\n  - {status: Lead, at: 2026-10-02T00:00:00Z}\n"
-	folder := writeLead(t, s, "patched", head+"location: Melbourne   # office\n"+log)
+	folder := writeLead(t, s, "patched", leadHead+"location: Melbourne\n"+log)
 	if err := s.Patch(folder, map[string]string{"location": "Brisbane, QLD", "work_arrangement": "hybrid"}); err != nil {
 		t.Fatal(err)
 	}
-	want := head + "location: \"Brisbane, QLD\"   # office\nwork_arrangement: \"hybrid\"\n" + log
-	if got := readFile(t, filepath.Join(folder, "meta.yml")); got != want {
-		t.Errorf("meta.yml is\n%q\nwant\n%q", got, want)
+	if a := rescan(t, s, folder); a.Location != "Brisbane, QLD" || a.WorkArrangement != store.WorkHybrid {
+		t.Errorf("read back %q, %q", a.Location, a.WorkArrangement)
 	}
-	other := writeLead(t, s, "untouched", head+log)
+	other := writeLead(t, s, "untouched", leadHead+log)
 	if err := s.Patch(other, map[string]string{"company": "Beta"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, filepath.Join(other, "meta.yml")); strings.Contains(got, "location") || strings.Contains(got, "work_arrangement") {
+	if got := metaText(t, s, other); strings.Contains(got, "location") || strings.Contains(got, "work_arrangement") {
 		t.Errorf("an unrelated patch wrote the keys:\n%s", got)
 	}
+	want := metaText(t, s, folder)
 	if err := s.Patch(folder, map[string]string{"work_arrangement": "office"}); err == nil {
 		t.Error("Patch wrote work_arrangement office")
 	}
-	if got := readFile(t, filepath.Join(folder, "meta.yml")); got != want {
-		t.Errorf("a refused patch changed the file:\n%s", got)
+	if got := metaText(t, s, folder); got != want {
+		t.Errorf("a refused patch changed the record:\n%s", got)
 	}
 }

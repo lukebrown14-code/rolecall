@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -63,60 +62,29 @@ func readNextStep(raw string) (*NextStep, error) {
 	return &NextStep{At: at, What: DisplayText(m["what"])}, nil
 }
 
-// SetNextStep writes next_step, or removes it when ns is nil. Only that line changes.
+// SetNextStep writes next_step, or removes it when ns is nil.
 func (s *Store) SetNextStep(folder string, ns *NextStep) error {
 	if ns != nil && !ValidNextStepAt(ns.At) {
 		return fmt.Errorf("invalid next_step at %q", ns.At)
 	}
-	return s.update(folder, recordEdit{typed: func(r *applicationColumnsRow, _ Application) error {
+	return s.update(folder, func(r *applicationColumnsRow, _ Application) error {
 		r.at, r.what = sql.NullString{}, sql.NullString{}
 		if ns != nil {
 			r.at = sql.NullString{String: ns.At, Valid: true}
 			r.what = sql.NullString{String: strings.TrimSpace(ns.What), Valid: true}
 		}
 		return nil
-	}, lines: func(lines []string, _ Application) ([]string, error) {
-		i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyNextStep+":") })
-		if ns == nil {
-			if i >= 0 {
-				lines = slices.Delete(lines, i, i+1)
-			}
-			return lines, nil
-		}
-		line := keyNextStep + ": " + flowEntry("at", ns.At, "what", strings.TrimSpace(ns.What))
-		if i >= 0 {
-			// Keep the inline comment after the old value.
-			if _, rest, err := parseFlow(lines[i][len(keyNextStep)+1:]); err == nil {
-				line += rest
-			}
-			lines[i] = line
-			return lines, nil
-		}
-		return insertBeforeLog(lines, []string{line}), nil
-	}})
+	})
 }
 
 // clearKey is the edit that removes one scalar key.
 func clearKey(key string) recordEdit {
-	return recordEdit{lines: func(lines []string, _ Application) ([]string, error) {
-		return slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, key+":") }), nil
-	}, typed: func(r *applicationColumnsRow, _ Application) error {
-		return r.set(key, "")
-	}}
-}
-
-// insertBeforeLog puts new lines just above status_log:, or at the end without one.
-func insertBeforeLog(lines, add []string) []string {
-	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "status_log:") })
-	if i < 0 {
-		i = len(lines)
-	}
-	return slices.Insert(lines, i, add...)
+	return func(r *applicationColumnsRow, _ Application) error { return r.set(key, "") }
 }
 
 // SetCloseReason records why an Application ended (no-response, after-screen,
 // after-interview, salary, role-closed, other, or the Owner's own words), or removes the
-// key when reason is blank. Only that line changes.
+// key when reason is blank.
 func (s *Store) SetCloseReason(folder, reason string) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {

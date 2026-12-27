@@ -36,7 +36,7 @@ func TestMoveToAppliedWritesTheManifest(t *testing.T) {
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	withMeta(t, folder, "url: https://jobs.example.test/1\nsource: seek\nsalary_expected: 160000\n"+
 		"salary_basis: incl_super\nsalary_stated_as: \"$150k - $170k\"\n")
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	if _, err := s.MoveWithID(folder, store.StatusApplied, appliedAt, `REF "7"`); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ files:
 // Nothing unknown gets a line, and a copy of no files still says so.
 func TestManifestLeavesOutWhatIsNotKnown(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	if _, err := s.Move(folder, store.StatusApplied, appliedAt); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,10 @@ func TestManifestLeavesOutWhatIsNotKnown(t *testing.T) {
 func TestManifestFailureLeavesNothing(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "resume"})
 	n := 0
-	s, _ := store.OpenWithFileSystem(root, sentFS{failAt: 2, n: &n}) // the resume, then the manifest
+	s, err := openFS(t, root, sentFS{failAt: 2, n: &n}) // the resume, then the manifest
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Move(folder, store.StatusApplied, appliedAt); err == nil {
 		t.Fatal("injected failure not returned")
 	}
@@ -93,7 +96,7 @@ func TestManifestFailureLeavesNothing(t *testing.T) {
 // An existing sent/ is kept as it is, and the move says so.
 func TestMoveSaysItKeptAnEarlierSent(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, appliedAt)
 	if err != nil || !r.Wrote || !r.KeptSent || r.MadeSent {
 		t.Fatalf("Move = %+v, %v; want wrote and kept", r, err)
@@ -119,12 +122,13 @@ func TestApplicationIDIsNeverDropped(t *testing.T) {
 		if err := os.WriteFile(meta, []byte(tc.meta), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s, _ := store.Open(root)
+		s := openWorkspace(t, root)
+		before := metaText(t, s, folder)
 		if _, err := s.MoveWithID(folder, tc.status, appliedAt, "REF-7"); !errors.Is(err, store.ErrNoNewSent) {
 			t.Errorf("%s: err = %v, want ErrNoNewSent", tc.name, err)
 		}
-		if b, _ := os.ReadFile(meta); string(b) != tc.meta {
-			t.Errorf("%s: meta.yml changed: %q", tc.name, b)
+		if got := metaText(t, s, folder); got != before {
+			t.Errorf("%s: the record changed: %q", tc.name, got)
 		}
 	}
 }

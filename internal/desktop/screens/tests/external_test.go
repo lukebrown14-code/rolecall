@@ -145,41 +145,17 @@ func TestOpenInEditorSaysWhenTheEditorIsATerminalOne(t *testing.T) {
 	}
 }
 
-func TestOpenInEditorOpensMetaAtTheErrorsLine(t *testing.T) {
-	t.Parallel()
-	root := workspaceWith(t, record{"SWE/cedar", "company: Cedar Lake\n  bad: indent\n", nil})
-	s, e := externalStart(t, root, "code", "code")
-	page := s.get("/leads?app=SWE%2Fcedar", "")
-	if !strings.Contains(page, "Can’t read") || !strings.Contains(page, "Open in editor meta.yml") {
-		t.Fatalf("the unreadable record draws no editor button: %s", page)
-	}
-	button := editAddress(t, page, "kind=meta")
-	if !strings.Contains(button, "line=") {
-		t.Errorf("the meta button carries no line: %q", button)
-	}
-	editPost(t, s, url.Values{"app": {"SWE/cedar"}, "kind": {"meta"}, "line": {"2"}})
-	if len(e.started) != 1 {
-		t.Fatalf("started %d programs, want 1", len(e.started))
-	}
-	if got := e.started[0].Args[len(e.started[0].Args)-1]; !strings.HasSuffix(got, "meta.yml") {
-		t.Errorf("opened %q, want meta.yml", got)
-	}
-	// The Editor is told the line, in the form a windowed editor takes (path:N).
-	if !strings.Contains(strings.Join(e.started[0].Args, " "), ":2") {
-		t.Errorf("the line is not passed to the editor: %q", e.started[0].Args)
-	}
-}
-
 func TestOpenInEditorRefusesWhatItCannotOpen(t *testing.T) {
 	t.Parallel()
 	root := workspaceWith(t, record{"SWE/fern", draftMeta, map[string]string{"notes.md": "mine\n"}})
+	s, e := externalStart(t, root, "code", "code")
+	// A Workspace opens only when its folders hold no links, so this one comes after.
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	writeFile(t, outside, "OUTSIDE")
 	folder := filepath.Join(root, "jobs", "SWE", "fern")
 	if err := os.Symlink(outside, filepath.Join(folder, "prep.md")); err != nil {
 		t.Fatal(err)
 	}
-	s, e := externalStart(t, root, "code", "code")
 
 	for _, c := range []struct {
 		name   string
@@ -290,28 +266,10 @@ func TestAdLinkIsWebOnlyAndOpensInANewTab(t *testing.T) {
 	}
 }
 
-// A workspace.json or config.toml that cannot be read offers Open in editor, at the line of
-// the error, and the Editor is started through the process boundary.
+// A config.toml that cannot be read offers Open in editor, at the line of the error, and the
+// Editor is started through the process boundary. (A SQLite Workspace holds its settings in
+// the database, so there is no workspace.json left to break.)
 func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
-	t.Run("workspace.json", func(t *testing.T) {
-		root := workspaceWith(t)
-		writeFile(t, filepath.Join(root, "workspace.json"), "{\n  \"tracks\": [\n")
-		s, e := externalStart(t, root, "code", "code")
-		page := s.get("/settings", "")
-		if !strings.Contains(page, "Settings could not reload") || !strings.Contains(page, "Open in editor workspace.json") {
-			t.Fatalf("the broken workspace.json offers no editor: %s", page)
-		}
-		button := editAddress(t, page, "kind=workspace")
-		if answer := s.form(button, nil); !strings.Contains(answer, "Opening workspace.json in your editor") {
-			t.Fatalf("the answer: %s", answer)
-		}
-		if len(e.started) != 1 {
-			t.Fatalf("started %d programs, want 1", len(e.started))
-		}
-		if got := e.started[0].Args[len(e.started[0].Args)-1]; got != filepath.Join(root, "workspace.json") {
-			t.Errorf("opened %q, want workspace.json", got)
-		}
-	})
 	t.Run("config.toml", func(t *testing.T) {
 		root := workspaceWith(t)
 		path := filepath.Join(t.TempDir(), "config.toml")

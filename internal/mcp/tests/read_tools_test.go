@@ -477,12 +477,14 @@ func TestCheckWorkspaceNamesASymlinkedJobsFolder(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "jobs")); err != nil {
-		t.Skipf("no symlinks here: %v", err)
-	}
-	s, err := store.Open(root)
+	// A Workspace that holds a symlink cannot be imported, so jobs/ is linked after it.
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "jobs")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
 	}
 
 	out := decode[checkOut](t, callTool(t, newSession(t, s, ""), "check_workspace", map[string]any{}))
@@ -507,38 +509,33 @@ func TestApplicationIDIsHostile(t *testing.T) {
 	}
 }
 
-// TestSymlinksOutOfTheWorkspaceAreRefused builds a Workspace whose Application folder and
-// meta.yml are symlinks leading outside it.
+// TestSymlinksOutOfTheWorkspaceAreRefused serves a Workspace whose Application folder is a
+// symlink leading outside it. A Workspace that holds a symlink cannot be imported, so the
+// folder is linked after the import.
 func TestSymlinksOutOfTheWorkspaceAreRefused(t *testing.T) {
 	t.Parallel()
 	const secret = "ZEBRA-SYMLINK-SECRET"
 	root := t.TempDir()
 	outside := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "jobs", "SWE"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "meta.yml"), []byte("schema: 1\ntitle: "+secret+"\ncompany: X\ntrack: SWE\nstatus_log: []\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// A whole Application folder that is a symlink outside the Workspace.
-	if err := os.Symlink(outside, filepath.Join(root, "jobs", "SWE", "escape")); err != nil {
-		t.Fatal(err)
-	}
-	// A real folder whose meta.yml is a symlink outside the Workspace.
-	folder := filepath.Join(root, "jobs", "SWE", "linked")
+	folder := filepath.Join(root, "jobs", "SWE", "escape")
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(outside, "meta.yml"), filepath.Join(folder, "meta.yml")); err != nil {
-		t.Fatal(err)
-	}
-
-	s, err := store.Open(root)
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	write(t, filepath.Join(folder, "meta.yml"), "schema: 1\ntitle: Escape\ncompany: X\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-11-01}\n")
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	write(t, filepath.Join(outside, "jd.md"), secret)
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, folder); err != nil {
+		t.Fatal(err)
+	}
 	session := newSession(t, s, "")
-	for _, id := range []string{"SWE/escape", "SWE/linked"} {
+	for _, id := range []string{"SWE/escape"} {
 		result := callTool(t, session, "get_application", map[string]any{"id": id})
 		got := failureOf(t, result)
 		if got.Code != mcp.Invalid {
@@ -564,15 +561,16 @@ func TestALinkedFileOutOfTheWorkspaceIsRefused(t *testing.T) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte("schema: 1\ntitle: Fine\ncompany: Example\ntrack: SWE\nstatus_log: []\n"), 0o600); err != nil {
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte("schema: 1\ntitle: Fine\ncompany: Example\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-11-01}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(folder, "notes.md")); err != nil {
-		t.Fatal(err)
-	}
-
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// A Workspace that holds a symlink cannot be imported, so it is made after.
+	if err := os.Symlink(outside, filepath.Join(folder, "notes.md")); err != nil {
 		t.Fatal(err)
 	}
 	result := callTool(t, newSession(t, s, ""), "read_application_file", map[string]any{"id": "SWE/fine", "file": "notes"})
@@ -585,7 +583,7 @@ func TestALinkedFileOutOfTheWorkspaceIsRefused(t *testing.T) {
 }
 
 // TestMalformedMetaIsFlaggedAndQuotesNothing serves a Workspace with one malformed
-// meta.yml holding a secret and one readable Application.
+// record holding a secret and one readable Application.
 func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {
 	t.Parallel()
 	const secret = "ZEBRA-MALFORMED-SECRET"
@@ -603,10 +601,15 @@ func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("broken", "schema: 1\ntitle: Broken\ncompany: X\ntrack: SWE\nfit: "+secret+"\n")
-	write("fine", "schema: 1\ntitle: Fine\ncompany: Example\ntrack: SWE\nstatus_log: []\n")
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(`{"tracks":["SWE"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write("broken", "schema: 1\ntitle: Broken\ncompany: X\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-11-01}\n")
+	write("fine", "schema: 1\ntitle: Fine\ncompany: Example\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-11-01}\n")
+	// The import refuses a Fit that is no rating, so the damage is done in the database.
+	sqlExec(t, root, "UPDATE applications SET fit='"+secret+"' WHERE folder='jobs/SWE/broken'")
 
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -687,7 +690,7 @@ func TestResourcesAreListedAndRead(t *testing.T) {
 }
 
 // formAnswersSession serves a Workspace whose form-answers.yml is text.
-func formAnswersSession(t *testing.T, text string) *sdk.ClientSession {
+func formAnswersSession(t *testing.T, text string) (*sdk.ClientSession, string) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "profile"), 0o700); err != nil {
@@ -696,18 +699,19 @@ func formAnswersSession(t *testing.T, text string) *sdk.ClientSession {
 	if err := os.WriteFile(filepath.Join(root, "profile", "form-answers.yml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newSession(t, s, "")
+	return newSession(t, s, ""), root
 }
 
 // TestFormAnswersResource reads a clean file as checked answers with no warnings, and
 // reports a missing one as not_found.
 func TestFormAnswersResource(t *testing.T) {
 	t.Parallel()
-	session := formAnswersSession(t, "schema: 1\nidentity: {legal_first: Alex}\nwork_rights: {needs_sponsorship: true}\n")
+	session, _ := formAnswersSession(t, "schema: 1\nidentity: {legal_first: Alex}\nwork_rights: {needs_sponsorship: true}\n")
 	got := readResource(t, session, "rolecall://profile/form-answers")
 	want := `{"answers":{"identity":{"legal_first":"Alex"},"schema":1,"unknown_policy":"ask","work_rights":{"needs_sponsorship":true}},"warnings":[]}`
 	if got != want {
@@ -715,7 +719,8 @@ func TestFormAnswersResource(t *testing.T) {
 	}
 
 	empty := t.TempDir()
-	es, err := store.Open(empty)
+	write(t, filepath.Join(empty, "workspace.json"), `{"tracks":["SWE"]}`)
+	es, err := store.OpenWorkspace(empty)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -729,7 +734,7 @@ func TestFormAnswersResource(t *testing.T) {
 // An unknown key is reported in warnings, naming its line, and left out of the answers.
 func TestFormAnswersResourceWarnsAboutAnUnknownKey(t *testing.T) {
 	t.Parallel()
-	session := formAnswersSession(t, "identity: {legal_first: Alex}\nnickname: Al\n")
+	session, _ := formAnswersSession(t, "identity: {legal_first: Alex}\nnickname: Al\n")
 
 	got := readResource(t, session, "rolecall://profile/form-answers")
 
@@ -741,7 +746,9 @@ func TestFormAnswersResourceWarnsAboutAnUnknownKey(t *testing.T) {
 // A broken file is a malformed error naming the path and line, and never quotes the file.
 func TestFormAnswersResourceRefusesABrokenFileWithoutQuotingIt(t *testing.T) {
 	t.Parallel()
-	session := formAnswersSession(t, "identity: {legal_first: Alex}\nconsents: {privacy_statement: sure-thing}\n")
+	session, root := formAnswersSession(t, "identity: {legal_first: Alex}\nconsents: {privacy_statement: accept}\n")
+	// The import refuses an answer outside its values, so the damage is done in the database.
+	sqlExec(t, root, "UPDATE profile_sections SET content='consents: {privacy_statement: sure-thing}'||char(10) WHERE document='form-answers.yml' AND position=1")
 
 	_, err := session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://profile/form-answers"})
 

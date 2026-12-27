@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,11 +9,14 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	_ "modernc.org/sqlite"
 )
 
-func readTrackOf(t *testing.T, root, rel string) string {
+// trackOf reads the Track of the record in folder, as the meta.yml text the store renders.
+func trackOf(t *testing.T, s *store.Store, folder string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "jobs", rel, "meta.yml"))
+	b, err := s.ReadText(filepath.Join(s.Root(), folder), "meta.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,101 +28,98 @@ func readTrackOf(t *testing.T, root, rel string) string {
 	return ""
 }
 
+// writeArchived adds an archived Application on SWE to a Workspace that is not yet imported.
 func writeArchived(t *testing.T, root string) {
 	t.Helper()
 	dir := filepath.Join(root, "jobs", "_archive", "gone")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	meta := "title: Gone\ncompany: Example\ntrack: SWE  # moved\nstatus_log:\n  - {status: Lead, at: 2026-01-01T00:00:00Z}\n"
+	meta := "title: Gone\ncompany: Example\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-01-01T00:00:00Z}\n"
 	if err := os.WriteFile(filepath.Join(dir, "meta.yml"), []byte(meta), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestRenameTrackRewritesApplicationsArchiveTracksAndRoles(t *testing.T) {
-	s := fixtureProfileStore(t)
-	root := s.Root()
+// archivedStore imports the fixture Workspace plus one archived Application on SWE.
+func archivedStore(t *testing.T) *store.Store {
+	t.Helper()
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
+		t.Fatal(err)
+	}
 	writeArchived(t, root)
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// onTrack counts the readable Applications Scan lists on a Track.
+func onTrack(t *testing.T, s *store.Store, track string) int {
+	t.Helper()
+	apps, err := s.Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, a := range apps {
+		if a.Track == track {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRenameTrackRewritesApplicationsArchiveTracksAndRoles(t *testing.T) {
+	s := archivedStore(t)
+	// The archived Application is not in Scan, so it comes on top of the count.
+	want := onTrack(t, s, "SWE") + 1
 	impact, err := s.TrackRenameImpact("SWE")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if impact.Applications != 14 || !impact.Roles {
-		t.Fatalf("impact = %+v, want 14 Applications (13 readable + 1 archived) and roles.json", impact)
+	if impact.Applications != want || !impact.Roles {
+		t.Fatalf("impact = %+v, want %d Applications (archived one included) and a role", impact, want)
 	}
 	res, err := s.RenameTrack("SWE", "Engineering")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Applications != 14 || !res.Roles {
+	if res.Applications != want || !res.Roles {
 		t.Fatalf("result = %+v", res)
 	}
-	if got := readTrackOf(t, root, "SWE/orbit"); got != "Engineering" {
+	if got := trackOf(t, s, "jobs/SWE/orbit"); got != "Engineering" {
 		t.Fatalf("orbit track = %q", got)
 	}
-	arch, _ := os.ReadFile(filepath.Join(root, "jobs/_archive/gone/meta.yml"))
-	if !strings.Contains(string(arch), `track: "Engineering"  # moved`) {
-		t.Fatalf("archived meta = %s", arch)
+	if got := trackOf(t, s, "jobs/_archive/gone"); got != "Engineering" {
+		t.Fatalf("archived track = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(root, "jobs/SWE/orbit/meta.yml")); err != nil {
+	if _, err := os.Stat(filepath.Join(s.Root(), "jobs/SWE/orbit")); err != nil {
 		t.Fatalf("folder moved: %v", err)
-	}
-	if got := readTrackOf(t, root, "SWE/malformed"); got != "SWE" {
-		t.Fatalf("malformed file touched: %q", got)
 	}
 	tracks, _ := s.Tracks()
 	if !reflect.DeepEqual(tracks, []string{"Engineering", "Platform"}) {
 		t.Fatalf("tracks = %v", tracks)
 	}
-	roles, _ := os.ReadFile(filepath.Join(root, "jobs/roles.json"))
-	if !strings.Contains(string(roles), `"track": "Engineering"`) || strings.Contains(string(roles), `"track": "SWE"`) ||
-		!strings.Contains(string(roles), `"track": "Platform"`) {
-		t.Fatalf("roles.json = %s", roles)
-	}
-}
-
-// A "track" key nested inside another value — the Owner's notes, or a role's own
-// sub-object — is not a role's Track and must be left byte for byte, along with the
-// file's formatting and key order.
-func TestRenameTrackLeavesNestedTrackKeysAlone(t *testing.T) {
-	s := fixtureProfileStore(t)
-	root := s.Root()
-	const before = `{
-  "version": 1,
-  "notes": {"track": "SWE"},
-  "roles": [
-    {"id": "backend", "track": "SWE", "meta": {"track": "SWE"}}
-  ]
-}
-`
-	const want = `{
-  "version": 1,
-  "notes": {"track": "SWE"},
-  "roles": [
-    {"id": "backend", "track": "Engineering", "meta": {"track": "SWE"}}
-  ]
-}
-`
-	if err := os.WriteFile(filepath.Join(root, "jobs", "roles.json"), []byte(before), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RenameTrack("SWE", "Engineering"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(root, "jobs", "roles.json"))
+	roles, err := s.TargetRoles()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != want {
-		t.Fatalf("roles.json =\n%s\nwant\n%s", got, want)
+	got := map[string]string{}
+	for _, r := range roles {
+		got[r.ID] = r.Track
+	}
+	if !reflect.DeepEqual(got, map[string]string{"backend": "Engineering", "sre": "Platform"}) {
+		t.Fatalf("role Tracks = %v", got)
 	}
 }
 
 // TrackUseAll counts every Track in one pass and agrees with the per-Track count.
 func TestTrackUseAllCountsEveryTrack(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeArchived(t, s.Root())
+	s := archivedStore(t)
 	counts, err := s.TrackUseAll()
 	if err != nil {
 		t.Fatal(err)
@@ -134,48 +135,66 @@ func TestTrackUseAllCountsEveryTrack(t *testing.T) {
 	}
 }
 
-func TestRenameTrackSkipsAndNamesMalformed(t *testing.T) {
+// A record whose fields do not read as an Application still has a Track, so a rename
+// covers it with the rest.
+func TestRenameTrackRenamesMalformedRecords(t *testing.T) {
 	s := fixtureProfileStore(t)
-	res, err := s.RenameTrack("SWE", "Engineering")
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{filepath.Join("SWE", "malformed")}
-	if !reflect.DeepEqual(res.Skipped, want) {
-		t.Fatalf("skipped = %v, want %v", res.Skipped, want)
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("UPDATE applications SET fit='nonsense' WHERE folder='jobs/SWE/orbit'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RenameTrack("SWE", "Engineering"); err != nil {
+		t.Fatal(err)
+	}
+	var track string
+	err = db.QueryRow("SELECT t.name FROM applications a JOIN tracks t ON t.id=a.track_id WHERE a.folder='jobs/SWE/orbit'").Scan(&track)
+	if err != nil || track != "Engineering" {
+		t.Fatalf("malformed record's Track = %q, %v; want Engineering", track, err)
+	}
+	if n, err := s.TrackUse("SWE"); err != nil || n != 0 {
+		t.Fatalf("TrackUse(SWE) = %d, %v; want 0", n, err)
 	}
 }
 
 func TestRenameTrackWithoutRolesFile(t *testing.T) {
-	s := fixtureProfileStore(t)
-	if err := os.Remove(filepath.Join(s.Root(), "jobs/roles.json")); err != nil {
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(root, "jobs/roles.json")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	want := onTrack(t, s, "Platform")
 	res, err := s.RenameTrack("Platform", "Infra")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Roles || res.Applications != 1 {
-		t.Fatalf("result = %+v", res)
+	if res.Roles || res.Applications != want {
+		t.Fatalf("result = %+v, want %d Applications and no roles", res, want)
 	}
 }
 
-func TestRenameTrackRefusesBadNamesAndInvalidFilesBeforeWriting(t *testing.T) {
+func TestRenameTrackRefusesBadNamesBeforeWriting(t *testing.T) {
 	s := fixtureProfileStore(t)
 	for _, name := range []string{"", "  ", "a/b", "platform", ".", "..", "_archive", `a\b`} {
 		if _, err := s.RenameTrack("SWE", name); err == nil {
 			t.Fatalf("%q accepted", name)
 		}
 	}
-	if got := readTrackOf(t, s.Root(), "SWE/orbit"); got != "SWE" {
+	if got := trackOf(t, s, "jobs/SWE/orbit"); got != "SWE" {
 		t.Fatalf("changed on refusal: %q", got)
 	}
-	writeWorkspaceJSON(t, s.Root(), `{broken`)
-	if _, err := s.RenameTrack("SWE", "Engineering"); err == nil {
-		t.Fatal("renamed with invalid workspace.json")
-	}
-	if got := readTrackOf(t, s.Root(), "SWE/orbit"); got != "SWE" {
-		t.Fatalf("meta.yml changed before workspace.json was checked: %q", got)
+	if _, err := s.RenameTrack("Nowhere", "Engineering"); err == nil {
+		t.Fatal("renamed a Track the Workspace does not name")
 	}
 }
 
@@ -206,15 +225,14 @@ func TestTrackCountsSurviveTheImport(t *testing.T) {
 	if err != nil || len(tracks) < 2 {
 		t.Fatalf("tracks = %v, %v; want several", tracks, err)
 	}
-	before, err := legacy.TrackUseAll()
+	apps, err := legacy.Scan()
 	if err != nil {
 		t.Fatal(err)
 	}
-	impact := map[string]store.RenameImpact{}
-	for _, track := range tracks {
-		if impact[track], err = legacy.TrackRenameImpact(track); err != nil {
-			t.Fatal(err)
-		}
+	// Scan lists the readable Applications; the archived one added above comes on top.
+	before := map[string]int{"SWE": 1}
+	for _, a := range apps {
+		before[a.Track]++
 	}
 	_ = legacy.Close()
 
@@ -238,8 +256,8 @@ func TestTrackCountsSurviveTheImport(t *testing.T) {
 		}
 		total += n
 		got, err := s.TrackRenameImpact(track)
-		if err != nil || got.Applications != impact[track].Applications {
-			t.Errorf("TrackRenameImpact(%s) = %+v, %v; want %+v", track, got, err, impact[track])
+		if err != nil || got.Applications != before[track] {
+			t.Errorf("TrackRenameImpact(%s) = %+v, %v; want %d Applications", track, got, err, before[track])
 		}
 	}
 	if total == 0 {

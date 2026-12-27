@@ -1,17 +1,19 @@
 package screens_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // settings is one Settings run over a private copy of the fixture Workspace, with the
@@ -26,7 +28,7 @@ type settings struct {
 func settingsStart(t *testing.T, options ...screens.Option) *settings {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
 		t.Fatal(err)
 	}
 	r := startIn(t, root, options...)
@@ -63,20 +65,47 @@ func (s *settings) post(target string, values url.Values) string {
 	return w.Body.String()
 }
 
+// file is the settings the Workspace holds, read afresh and written out as workspace.json
+// lays them out, so a test can say what a write left in them. A key shows only when the
+// Workspace sets it itself.
 func (s *settings) file() string {
 	s.t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.root, "workspace.json"))
+	ws, err := another(s.t, s.root).Settings()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	out := map[string]any{"tracks": ws.Tracks, "search_area": map[string]any{"places": ws.Places, "remote": ws.Remote}}
+	rules := map[string]any{}
+	for key, value := range map[string]any{
+		store.RuleMaxPostingAge: ws.Rules.MaxPostingAgeDays, store.RuleExpiryWarning: ws.Rules.ExpiryWarningDays,
+		store.RuleMaxContract: ws.Rules.MaxContractMonths, store.RuleAmbiguousLabels: ws.Rules.AmbiguousAgeLabels,
+		store.RuleMaxApplicants: ws.Rules.MaxApplicants,
+	} {
+		if ws.Rules.Set[key] {
+			rules[key] = value
+		}
+	}
+	out["search_rules"] = rules
+	visa := map[string]any{}
+	if ws.Visa.Set[store.VisaNeedsSponsorship] {
+		visa[store.VisaNeedsSponsorship] = ws.Visa.NeedsSponsorship
+	}
+	if ws.Visa.Set[store.VisaMaxContract] {
+		visa[store.VisaMaxContract] = ws.Visa.MaxContractMonths
+	}
+	out["visa"] = visa
+	for key, value := range map[string]int{store.GateResumePages: ws.ResumePageTarget, store.GateLetterCap: ws.LetterWordCap,
+		store.GateLetterMin: ws.LetterWordMin, store.GateSkillsMin: ws.KeySkillsMin, store.GateSkillsMax: ws.KeySkillsMax} {
+		if ws.Set[key] {
+			out[key] = value
+		}
+	}
+	out["sources"] = ws.SourceList
+	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		s.t.Fatal(err)
 	}
 	return string(b)
-}
-
-func (s *settings) write(text string) {
-	s.t.Helper()
-	if err := os.WriteFile(filepath.Join(s.root, "workspace.json"), []byte(text), 0o600); err != nil {
-		s.t.Fatal(err)
-	}
 }
 
 // hiddenValue is a form's hidden field value.
@@ -164,8 +193,10 @@ func TestSettingsChangedFileRefused(t *testing.T) {
 		t.Fatal("the form carries no revision")
 	}
 	// Another writer gets there first.
-	other := strings.Replace(s.file(), `"Australia"`, `"New Zealand"`, 1)
-	s.write(other)
+	if err := another(t, s.root).SetSearchArea([]string{"New Zealand"}, "in-places"); err != nil {
+		t.Fatal(err)
+	}
+	other := s.file()
 	out := s.post("/settings/search/places", url.Values{"places": {"Sydney"}, "rev": {rev}})
 	if !strings.Contains(out, "changed since it was read") {
 		t.Errorf("the write was not refused: %s", out)
@@ -213,26 +244,5 @@ func TestSettingsUndoRefusesToOverwriteANewerChange(t *testing.T) {
 	}
 	if ws := s.file(); !strings.Contains(ws, `"max_posting_age_days": 50`) {
 		t.Errorf("the newer change was overwritten: %s", ws)
-	}
-}
-
-func TestSettingsParseErrorShowsFileAndLine(t *testing.T) {
-	t.Parallel()
-	s := settingsStart(t)
-	const bad = "{\n  \"tracks\": [\"SWE\",],\n  \"schema\": 1\n}\n"
-	s.write(bad)
-	page := s.get("/settings")
-	if !strings.Contains(page, "Settings could not reload") || !strings.Contains(page, "workspace.json") ||
-		!strings.Contains(page, "line 2") {
-		t.Errorf("the parse error does not name the file and line:\n%s", page)
-	}
-	if strings.Contains(page, ">Edit</button>") {
-		t.Error("a broken file still offers Edit actions")
-	}
-	if out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}); !strings.Contains(out, "not valid JSON") {
-		t.Errorf("a write to a broken file said %q", out)
-	}
-	if s.file() != bad {
-		t.Error("a write to a broken file changed it")
 	}
 }

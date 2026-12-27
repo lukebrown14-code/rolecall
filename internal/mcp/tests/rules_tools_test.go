@@ -4,9 +4,9 @@ package mcp_test
 // profile_drift over the drift cases (its URL check is not ported).
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +72,9 @@ func put(t *testing.T, path, text string) {
 func putApplication(t *testing.T, root, name, keys, status string) string {
 	t.Helper()
 	meta := filepath.Join(root, "jobs", "SWE", name, "meta.yml")
+	if _, err := os.Stat(filepath.Join(root, "workspace.json")); err != nil {
+		put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
+	}
 	put(t, meta, "schema: 1\ntitle: Engineer\ncompany: "+name+"\ntrack: SWE\n"+keys+
 		"status_log:\n  - {status: "+status+", at: 2026-11-01}\n")
 	return meta
@@ -79,7 +82,7 @@ func putApplication(t *testing.T, root, name, keys, status string) string {
 
 func rulesSession(t *testing.T, root string) *sdk.ClientSession {
 	t.Helper()
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +91,11 @@ func rulesSession(t *testing.T, root string) *sdk.ClientSession {
 
 func readAll(t *testing.T, root string) map[string]string {
 	t.Helper()
-	files := map[string]string{}
+	files := records(t, root)
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() && bookkeeping(d.Name()) {
+			return fs.SkipDir
+		}
 		if err != nil || d.IsDir() || bookkeeping(d.Name()) {
 			return err
 		}
@@ -114,6 +120,14 @@ func rowIDs(rows []ruleRow) []string {
 // ruleWorkspace is one Application of each kind apply_rules tells apart.
 func ruleWorkspace(t *testing.T) string {
 	t.Helper()
+	root := ruleFiles(t)
+	breakRecord(t, root, "SWE/broken")
+	return root
+}
+
+// ruleFiles is ruleWorkspace before it is imported, for a test that adds to it first.
+func ruleFiles(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"search_rules":{"max_posting_age_days":30}}`)
 	putApplication(t, root, "old", oldAd, "Lead")
@@ -122,7 +136,7 @@ func ruleWorkspace(t *testing.T) string {
 	putApplication(t, root, "kept", oldAd+"filter_overruled: true\n", "Lead")
 	putApplication(t, root, "sent", oldAd, "Applied")
 	putApplication(t, root, "fresh", "posted_label: \"today\"\n", "Lead")
-	put(t, filepath.Join(root, "jobs", "SWE", "broken", "meta.yml"), secret+"\n")
+	putApplication(t, root, "broken", "", "Lead")
 	return root
 }
 
@@ -217,7 +231,7 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 		{"SWE/kept", mcp.Refused, "the Owner restored it"},
 		{"SWE/sent", mcp.Refused, "Applied"},
 		{"SWE/fresh", mcp.Refused, "no Search rule"},
-		{"SWE/broken", mcp.Malformed, "meta.yml"},
+		{"SWE/broken", mcp.Malformed, "SWE/broken: cannot be read"},
 		{"SWE/nobody", mcp.NotFound, "does not exist"},
 		{"../outside", mcp.Invalid, ".."},
 	}
@@ -237,7 +251,7 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 		t.Fatalf("dismissed result = %+v", r)
 	}
 	after := readAll(t, root)
-	old := filepath.Join(root, "jobs", "SWE", "old", "meta.yml")
+	old := "record " + filepath.Join(root, "jobs", "SWE", "old")
 	if !strings.Contains(after[old], "filter_reason: \"expired\"\n") || !strings.Contains(after[old], "{status: Dismissed, at: ") {
 		t.Fatalf("old meta.yml =\n%s", after[old])
 	}
@@ -256,16 +270,10 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 
 func TestApplyRulesCarriesOnPastAFailedWrite(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder this user cannot write")
-	}
-	root := ruleWorkspace(t)
+	root := ruleFiles(t)
 	putApplication(t, root, "other", oldAd, "Lead")
-	locked := filepath.Join(root, "jobs", "SWE", "old")
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	// The database refuses any change to one record, as a full disk would.
+	sqlExec(t, root, "CREATE TRIGGER disk_full BEFORE UPDATE ON applications WHEN OLD.folder='jobs/SWE/old' BEGIN SELECT RAISE(ABORT,'disk full'); END")
 
 	out := decode[applyRulesOut](t, callTool(t, rulesSession(t, root), "apply_rules",
 		map[string]any{"ids": []string{"SWE/old", "SWE/other"}}))
@@ -278,12 +286,12 @@ func TestApplyRulesCarriesOnPastAFailedWrite(t *testing.T) {
 func TestRuleToolFailures(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	put(t, filepath.Join(root, "workspace.json"), `{"blockers":[["(`+secret+`","label"]]}`)
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"blockers":[["(`+secret+`","label"]]}`)
 	session := rulesSession(t, root)
 
 	for tool, args := range map[string]map[string]any{"check_rules": {}, "apply_rules": {"ids": []string{"SWE/a"}}} {
 		body := failureOf(t, callTool(t, session, tool, args))
-		if body.Code != mcp.Malformed || !strings.Contains(body.Message, "workspace.json") || strings.Contains(body.Message, secret) {
+		if body.Code != mcp.Malformed || !strings.Contains(body.Message, "rolecall.sqlite") || strings.Contains(body.Message, secret) {
 			t.Errorf("%s = %+v", tool, body)
 		}
 	}
@@ -338,9 +346,10 @@ func TestProfileDrift(t *testing.T) {
 			put(t, filepath.Join(root, "profile", "master-profile.md"), c.profile)
 			meta := putApplication(t, root, "acme", "", c.status)
 			put(t, filepath.Join(filepath.Dir(meta), c.document), c.text)
+			session := rulesSession(t, root)
 			before := readAll(t, root)
 
-			out := decode[driftOut](t, callTool(t, rulesSession(t, root), "profile_drift", map[string]any{}))
+			out := decode[driftOut](t, callTool(t, session, "profile_drift", map[string]any{}))
 
 			if c.says == "" {
 				if len(out.Stale) != 0 {
@@ -365,11 +374,13 @@ func TestProfileDriftOfOneApplication(t *testing.T) {
 		meta := putApplication(t, root, name, "", status)
 		put(t, filepath.Join(filepath.Dir(meta), "resume.md"), "- Grew revenue by 900%\n")
 	}
-	put(t, filepath.Join(root, "jobs", "SWE", "broken", "meta.yml"), secret+"\n")
-	// A symlinked Document is not the Harness's file.
+	putApplication(t, root, "broken", "", "Lead")
+	linked := putApplication(t, root, "linked", "", "Draft")
+	breakRecord(t, root, "SWE/broken")
+	// A symlinked Document is not the Harness's file. A Workspace holding one cannot be
+	// imported, so it is made after the import.
 	outside := filepath.Join(t.TempDir(), "elsewhere.md")
 	put(t, outside, "- "+secret+" 900%\n")
-	linked := putApplication(t, root, "linked", "", "Draft")
 	if err := os.Symlink(outside, filepath.Join(filepath.Dir(linked), "resume.md")); err != nil {
 		t.Fatal(err)
 	}

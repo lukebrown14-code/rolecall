@@ -123,9 +123,16 @@ func isNonTrack(name string) bool {
 }
 
 // relativePath is a Workspace path as the folder check names it: slashed and relative to
-// the root, falling back to the absolute path when it is not under the root.
+// the root, falling back to the absolute path when it is not under the root. A Workspace
+// opened by a relative path (--dir ./ws) may be asked about an absolute one, as a Build does.
 func (s *Store) relativePath(path string) string {
-	rel, err := filepath.Rel(s.root, path)
+	root := s.root
+	if filepath.IsAbs(path) && !filepath.IsAbs(root) {
+		if absolute, err := Absolute(root); err == nil {
+			root = absolute
+		}
+	}
+	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return filepath.ToSlash(path)
 	}

@@ -242,7 +242,7 @@ func (s *Store) publish(dir, name string, data []byte, folder string) (string, e
 		return "", err
 	}
 	path := filepath.Join(dir, name)
-	if folder != "" && s.HasDocumentHistory() {
+	if folder != "" {
 		d, err := s.document(folder, outDir+"/"+name)
 		if err != nil {
 			return "", err

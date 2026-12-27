@@ -42,7 +42,7 @@ func TestCutoverRestart(t *testing.T) {
 	reader := openProduction(t, root)
 	migratedResource(t, reader, "rolecall://settings", `"max_posting_age_days":45`)
 	migratedResource(t, reader, "rolecall://profile", "Built bridges")
-	if restartFile(t, root, restartMeta) != meta || desktop.file() != original {
+	if restartFile(t, root, restartMeta) != meta || restartFile(t, root, "workspace.json") != original {
 		t.Fatal("overwrote the legacy records")
 	}
 	if restartFile(t, root, filepath.Join(".rolecall-original", restartMeta)) != meta {
@@ -348,7 +348,7 @@ func TestCutoverDocumentSettingsSharedWithHarness(t *testing.T) {
 		t.Fatalf("reset failed: %v", result.Content)
 	}
 	reopened, err := openProduction(t, root).Settings()
-	if err != nil || reopened.Err != nil || reopened.ResumePageTarget != 3 || reopened.TemplatePreset != "default" || desktop.file() != original {
+	if err != nil || reopened.Err != nil || reopened.ResumePageTarget != 3 || reopened.TemplatePreset != "default" || restartFile(t, root, "workspace.json") != original {
 		t.Fatalf("settings after reopening: %+v %v", reopened, err)
 	}
 }

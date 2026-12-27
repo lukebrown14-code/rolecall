@@ -1,14 +1,10 @@
 package store
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -53,34 +49,11 @@ func patchKeys(keys map[string]string, get func(string) string) map[string]strin
 	return updated
 }
 
-// setScalar sets one scalar key in meta.yml's lines, keeping the exact whitespace and
-// inline comment after the old scalar; a missing key goes just before status_log.
-func setScalar(lines []string, k, v string) []string {
-	value := quoteScalar(v)
-	for i, line := range lines {
-		if strings.HasPrefix(line, k+":") {
-			_, suffix, _ := scalarToken(line[len(k)+1:])
-			lines[i] = k + ": " + value + suffix
-			return lines
-		}
-	}
-	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "status_log:") })
-	if i < 0 {
-		i = len(lines)
-	}
-	return slices.Insert(lines, i, k+": "+value)
-}
-
-// ErrConflict reports that the Application record kept changing under a write, so the
-// write gave up rather than overwrite another writer's change.
+// ErrConflict reports that another writer changed the Application record between the read
+// and the write, so the write gave up rather than overwrite it.
 var ErrConflict = errors.New("the Application changed during the write; try again")
 
-// updateAttempts bounds how often update re-applies its change to fresh bytes.
-const updateAttempts = 3
-
-// update applies change to meta.yml and publishes it only if the file still holds the
-// bytes change was applied to. When another writer got in first, change is re-applied
-// to the fresh bytes; after updateAttempts it returns ErrConflict.
+// update applies edit to the Application record in folder.
 func (s *Store) update(folder string, edit recordEdit) error {
 	_, err := s.updateReport(folder, edit)
 	return err
@@ -92,75 +65,8 @@ func (s *Store) updateReport(folder string, edit recordEdit) (bool, error) {
 		if err := s.applicationRecord(folder); err != nil {
 			return false, err
 		}
-		if s.applications != nil {
-			return s.editRecord(folder, "", edit.typed)
-		}
-		return s.rewriteMeta(folder, edit.lines)
+		return s.editRecord(folder, "", edit)
 	})
-}
-
-// rewriteMeta changes a legacy folder's meta.yml with the Workspace lock held. Its look at
-// the bytes just before the rename is for writers that do not take the lock: the Owner's
-// Editor and the Plugin's scripts.
-func (s *Store) rewriteMeta(folder string, change func([]string, Application) ([]string, error)) (bool, error) {
-	path := filepath.Join(folder, "meta.yml")
-	for range updateAttempts {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return false, err
-		}
-		a := readApplication(folder, b)
-		if a.Malformed != nil {
-			return false, a.Malformed
-		}
-		lines, err := change(strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"), a)
-		if err != nil {
-			return false, err
-		}
-		out := []byte(strings.Join(lines, "\n") + "\n")
-		if a := readApplication(folder, out); a.Malformed != nil {
-			return false, a.Malformed
-		}
-		if bytes.Equal(out, b) {
-			return false, nil
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return false, err
-		}
-		err = atomicWriteIf(s.files, path, out, info.Mode().Perm(), func(string) error {
-			now, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			if !bytes.Equal(now, b) {
-				return errChanged
-			}
-			return nil
-		})
-		if errors.Is(err, errChanged) {
-			continue
-		}
-		return err == nil, err
-	}
-	return false, ErrConflict
-}
-
-// errChanged is update's signal that meta.yml moved on before the rename.
-var errChanged = errors.New("meta.yml changed")
-
-// statusLogSpan is where status_log: sits in lines and the index just past its entries
-// (indented, blank or comment lines), or -1, -1 when there is none.
-func statusLogSpan(lines []string) (start, end int) {
-	start = slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "status_log:") })
-	if start < 0 {
-		return -1, -1
-	}
-	end = start + 1
-	for end < len(lines) && (strings.HasPrefix(lines[end], "  ") || strings.TrimSpace(lines[end]) == "" || strings.HasPrefix(lines[end], "#")) {
-		end++
-	}
-	return start, end
 }
 
 // AppendStatus appends a change at the supplied time, normalized to UTC, and reports
@@ -181,34 +87,6 @@ func (s *Store) AppendStatus(folder, status string, at time.Time) (bool, error) 
 			clearClose: !ClosedStatus(status),
 		}
 	}))
-}
-
-// appendEntry adds a status_log entry at the end of the log, its time normalised to UTC.
-func appendEntry(lines []string, status string, at time.Time) []string {
-	index, end := statusLogSpan(lines)
-	if index < 0 {
-		lines = append(lines, "status_log:")
-		index, end = len(lines)-1, len(lines)
-	}
-	lines[index] = "status_log:"
-	entry := "  - {status: " + status + ", at: " + at.UTC().Format(time.RFC3339) + "}"
-	return slices.Insert(lines, end, entry)
-}
-
-// overruleFilter drops filter_reason and filter_note and sets filter_overruled: true,
-// where filter_reason was.
-func overruleFilter(lines []string) []string {
-	out := make([]string, 0, len(lines))
-	for _, l := range lines {
-		switch {
-		case strings.HasPrefix(l, keyFilterReason+":"):
-			out = append(out, keyFilterOverruled+": true")
-		case strings.HasPrefix(l, keyFilterNote+":"), strings.HasPrefix(l, keyFilterOverruled+":"):
-		default:
-			out = append(out, l)
-		}
-	}
-	return out
 }
 
 // SetFilter puts back the Search rule that dismissed an Application, as an undo of its

@@ -62,7 +62,7 @@ func sumDocument(data []byte) []byte {
 // Reconcile an interrupted rename under the Workspace lock. Only bytes actually
 // published can promote a pending version. Capture edits made outside Rolecall too.
 func (s *Store) document(folder, name string) (*managedDocument, error) {
-	if !s.HasDocumentHistory() || !managedName(name) {
+	if !managedName(name) {
 		return nil, os.ErrNotExist
 	}
 	row, err := s.applicationRow(folder)
@@ -530,9 +530,6 @@ func (s *Store) VersionCopy(folder, name string, id int64) (string, error) {
 
 // CaptureDocuments records changed drafts and Inputs once per Desktop watcher batch.
 func (s *Store) CaptureDocuments(folder string) error {
-	if !s.HasDocumentHistory() {
-		return nil
-	}
 	return s.exclusively(func(s *Store) error {
 		row, err := s.applicationRow(folder)
 		if err != nil {

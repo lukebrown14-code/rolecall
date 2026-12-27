@@ -36,7 +36,7 @@ func copyShowcaseWithMalformedApplication(t *testing.T, root string) {
 }
 
 // TestShowcaseWorkspace keeps examples/workspace, the README's and the demo GIF's
-// Workspace, what it promises: a complete Profile with a built CV, every Status, Ready
+// Workspace, what it promises, read from its files as doctor and the import read them: a complete Profile with a built CV, every Status, Ready
 // documents on everything that was sent, and exactly one malformed example.
 func TestShowcaseWorkspace(t *testing.T) {
 	root := t.TempDir()
@@ -93,7 +93,8 @@ func TestShowcaseWorkspace(t *testing.T) {
 }
 
 // The Plugin's reader (plugin/scripts/meta.py) reads every showcase Application as the
-// store does, and finds the same one malformed: the Desktop app and the Harness see one Workspace.
+// store's read of the files does, and finds the same one malformed: the Desktop app and the
+// Harness see one Workspace.
 func TestShowcasePythonReaderAgrees(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {

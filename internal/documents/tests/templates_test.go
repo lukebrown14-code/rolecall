@@ -17,6 +17,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 var templateSkills = []string{
@@ -104,7 +105,7 @@ func templateLetter() string {
 func templateWorkspace(t *testing.T) (*store.Store, string) {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
 	folder := filepath.Join(root, "jobs", "SWE", "acme-developer")
@@ -116,7 +117,7 @@ func templateWorkspace(t *testing.T) (*store.Store, string) {
 	writeTemplateFile(t, filepath.Join(folder, "jd.md"), "Acme needs "+strings.Join(templateSkills, ", ")+".\n")
 	writeTemplateFile(t, filepath.Join(folder, "resume.md"), templateResume())
 	writeTemplateFile(t, filepath.Join(folder, "cover-letter.md"), templateLetter())
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

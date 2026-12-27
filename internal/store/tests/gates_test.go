@@ -1,48 +1,34 @@
 package store_test
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
 
 func TestDocumentSettingsPreserveContactOmit(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"contactOmit":{"Analyst":["GitHub"]}}`)
+	s := settingsStore(t, `{"contactOmit":{"Analyst":["GitHub"]}}`)
 	if err := s.SetGate("letterWordCap", "300"); err != nil {
 		t.Fatal(err)
 	}
-	var saved struct {
-		ContactOmit map[string][]string
-	}
-	if err := json.Unmarshal([]byte(readWorkspaceJSON(t, s.Root())), &saved); err != nil {
-		t.Fatal(err)
-	}
-	got := saved.ContactOmit["Analyst"]
-	if len(got) != 1 || got[0] != "GitHub" {
-		t.Fatalf("contactOmit = %v", saved.ContactOmit)
+	got, err := s.ContactOmit("Analyst")
+	if err != nil || len(got) != 1 || got[0] != "GitHub" {
+		t.Fatalf("contactOmit = %v, %v", got, err)
 	}
 }
 
 func TestSetGateWritesOnlyThatKeyAndKeepsTheRest(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"sources":[1],"letterWordCap":350}`)
+	s := settingsStore(t, `{"sources":[{"name":"a","type":"manual"}],"letterWordCap":350}`)
 	if err := s.SetGate("letterWordCap", "300"); err != nil {
 		t.Fatal(err)
 	}
-	want := "{\n  \"sources\": [\n    1\n  ],\n  \"letterWordCap\": 300\n}\n"
-	if got := readWorkspaceJSON(t, s.Root()); got != want {
-		t.Fatalf("file = %q", got)
-	}
 	ws, _ := s.Settings()
-	if ws.LetterWordCap != 300 {
-		t.Fatalf("cap = %d", ws.LetterWordCap)
+	if ws.LetterWordCap != 300 || ws.Sources != 1 {
+		t.Fatalf("cap = %d, sources = %d; want 300 and the one Source kept", ws.LetterWordCap, ws.Sources)
 	}
 }
 
 func TestSetGateRefusesBadValuesWithTheReasonAndWritesNothing(t *testing.T) {
-	s := fixtureProfileStore(t)
-	writeWorkspaceJSON(t, s.Root(), `{"letterWordCap":350}`)
+	s := settingsStore(t, `{"letterWordCap":350}`)
 	for _, c := range []struct{ key, val, reason string }{
 		{"letterWordCap", "abc", "number"},
 		{"letterWordCap", "-5", "number"},
@@ -58,7 +44,7 @@ func TestSetGateRefusesBadValuesWithTheReasonAndWritesNothing(t *testing.T) {
 			t.Fatalf("%s=%s: err = %v, want %q", c.key, c.val, err, c.reason)
 		}
 	}
-	if got := readWorkspaceJSON(t, s.Root()); got != `{"letterWordCap":350}` {
-		t.Fatalf("file changed: %s", got)
+	if ws, _ := s.Settings(); ws.LetterWordCap != 350 {
+		t.Fatalf("cap = %d after refused writes, want 350", ws.LetterWordCap)
 	}
 }

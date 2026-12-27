@@ -185,7 +185,8 @@ func callFailing(t *testing.T, tool mcp.Tool, name string, arguments any) failur
 	return body
 }
 
-// malformedMeta is the error the store really gives for a meta.yml it cannot parse.
+// malformedMeta is the error the store really gives for a record it cannot parse, and the
+// path it names: the Application's folder, as a record has no line.
 func malformedMeta(t *testing.T) (meta string, parse error) {
 	t.Helper()
 	root := t.TempDir()
@@ -193,19 +194,19 @@ func malformedMeta(t *testing.T) (meta string, parse error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	meta = filepath.Join(folder, "meta.yml")
-	if err := os.WriteFile(meta, []byte("title: "+secret+"\nfit: "+secret+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := store.Open(root)
+	meta = folder
+	write(t, filepath.Join(root, "workspace.json"), `{"tracks":["swe"]}`)
+	write(t, filepath.Join(folder, "meta.yml"), "title: Engineer\ncompany: Acme\ntrack: swe\nstatus_log:\n  - {status: Lead, at: 2026-11-01}\n")
+	breakRecord(t, root, "swe/acme-engineer")
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := s.Rescan(folder)
-	if err != nil || a == nil || a.Malformed == nil {
-		t.Fatalf("Rescan = %+v, %v; want a malformed Application", a, err)
+	apps, err := s.Scan()
+	if err != nil || len(apps) != 1 || apps[0].Malformed == nil {
+		t.Fatalf("Scan = %+v, %v; want a malformed Application", apps, err)
 	}
-	return meta, a.Malformed
+	return meta, apps[0].Malformed
 }
 
 func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
@@ -227,7 +228,7 @@ func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 		{"a Workspace in use", &os.PathError{Op: "lock", Path: "/ws/.rolecall-lock", Err: store.ErrLocked}, mcp.Refused, "/ws/.rolecall-lock: another program is still writing to the Workspace, so the change was not made. Wait a moment and retry"},
 		{"a linked lock", &os.PathError{Op: "lock", Path: "/ws/.rolecall-lock", Err: store.ErrLinked}, mcp.Refused, "/ws/.rolecall-lock: is a symlink, and Rolecall writes only to the Workspace's own files"},
 		{"a file edited meanwhile", &os.PathError{Op: "write", Path: missing, Err: store.ErrReplacedChanged}, mcp.Refused, missing + ": changed while it was being replaced, so it was left as it is; read it again"},
-		{"malformed meta.yml", parse, mcp.Malformed, meta + ": line 2 cannot be read"},
+		{"malformed record", parse, mcp.Malformed, meta + ": cannot be read"},
 		{"parse error quoting the file", &store.ParseError{Path: meta, Reason: errors.New(secret)}, mcp.Malformed, meta + ": cannot be read"},
 		{"tracks list", &store.TrackListError{Path: "workspace.json", Err: errors.New(secret)}, mcp.Malformed, "workspace.json: the tracks list is not valid"},
 		{"the tool's own code", fmt.Errorf("%s: %w", secret, &mcp.Error{Code: mcp.Refused, Path: "swe/acme-engineer", Reason: "a likely duplicate"}), mcp.Refused, "swe/acme-engineer: a likely duplicate"},

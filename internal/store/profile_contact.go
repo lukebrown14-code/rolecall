@@ -22,12 +22,8 @@ func (s *Store) SetContact(fields map[string]string) error {
 		if err != nil {
 			return err
 		}
-		if !doc.Exists() && s.settingsDB != nil {
+		if !doc.Exists() {
 			return s.StartMasterProfile(fields)
-		}
-		if s.settingsDB == nil && strings.TrimSpace(string(doc.Bytes())) == "" {
-			// Legacy workspaces start with only a title and contact table.
-			return s.writeMasterProfile("# Master Profile\n\n"+contactSection(fields), doc.Revision())
 		}
 		_, _, err = s.SetProfileContact(fields, doc.Revision())
 		return err
@@ -64,7 +60,7 @@ func (s *Store) SetProfileContact(fields map[string]string, was string) (before 
 			lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
 			out = text[:span.bodyStart] + lead + table + tail + text[span.bodyEnd:]
 		}
-		if writeErr := tx.writeMasterProfile(out, was); writeErr != nil {
+		if writeErr := tx.replaceProfile(masterProfileName, []byte(out), was); writeErr != nil {
 			return writeErr
 		}
 		before, wrote = []byte(text), profileRevision([]byte(out))

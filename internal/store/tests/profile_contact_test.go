@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -10,11 +9,11 @@ import (
 
 func readMasterProfile(t *testing.T, s *store.Store) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.Root(), "profile", "master-profile.md"))
+	doc, err := s.ReadMasterProfile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return string(doc.Bytes())
 }
 
 func TestSetContactFillsAnEmptyStarterProfile(t *testing.T) {
@@ -22,7 +21,7 @@ func TestSetContactFillsAnEmptyStarterProfile(t *testing.T) {
 	if err := store.InitializeWorkspace(root, nil, nil, store.SearchArea{}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +65,8 @@ func TestSetContactAddsTheSectionAfterTheTitle(t *testing.T) {
 	}
 }
 
-func TestSetContactStartsMissingLegacyProfile(t *testing.T) {
-	s, err := store.Open(t.TempDir())
+func TestSetContactStartsAMissingProfile(t *testing.T) {
+	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +74,8 @@ func TestSetContactStartsMissingLegacyProfile(t *testing.T) {
 	if err := s.SetContact(map[string]string{"Name": "Alex"}); err != nil {
 		t.Fatal(err)
 	}
-	want := "# Master Profile\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Alex |\n"
+	// A missing Profile starts as the guided skeleton, with the Contact filled in.
+	want := store.ProfileSkeleton(map[string]string{"Name": "Alex"})
 	if got := readMasterProfile(t, s); got != want {
 		t.Fatalf("master-profile.md = %q, want %q", got, want)
 	}

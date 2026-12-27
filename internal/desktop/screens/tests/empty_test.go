@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // The empty and first-run states (internal/desktop/screens/empty.go). Wording is the design's
@@ -164,26 +165,24 @@ func TestTodayEmptyStates(t *testing.T) {
 	}
 }
 
-// An unreadable Application names its file and line, and never the file's contents, and
-// offers Rescan.
+// An unreadable Application names its folder, and never the record's contents, and offers
+// Rescan.
 func TestUnreadableRecordShowsPathAndLineOnly(t *testing.T) {
-	root, err := filepath.Abs(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.SQLiteFixture(t, fixture)
 	s := emptyRun(t, root, new(int32))
-	page := s.page("/leads?app=SWE%2Fmalformed")
+	damage(t, root, "SWE/fern")
+	page := s.page("/leads?app=SWE%2Ffern")
 	for _, want := range []string{
-		"Can’t read SWE/malformed",
-		"jobs/SWE/malformed/meta.yml · line ",
+		"Can’t read SWE/fern",
+		"jobs/SWE/fern",
 		`<button type="button" class="button-outline" hx-post="` + s.base + `/rescan" hx-swap="none">Rescan</button>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the unreadable record lacks %q", want)
 		}
 	}
-	// The file's own text is never shown.
-	for _, secret := range []string{"title: Broken", "unexpected: nesting"} {
+	// The record's own text is never shown.
+	for _, secret := range []string{"SECRET", "closes: "} {
 		if strings.Contains(page, secret) {
 			t.Errorf("the unreadable record shows the file's contents: %q", secret)
 		}

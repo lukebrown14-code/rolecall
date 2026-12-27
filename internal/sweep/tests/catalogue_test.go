@@ -33,11 +33,11 @@ func write(t *testing.T, path, text string) {
 // catalogueWorkspace is openWorkspace with an optional jobs/roles.json.
 func catalogueWorkspace(t *testing.T, settings, catalogue string) (*store.Store, string) {
 	t.Helper()
-	s, root := openWorkspace(t, settings)
+	files := map[string]string{}
 	if catalogue != "" {
-		write(t, filepath.Join(root, "jobs", "roles.json"), catalogue)
+		files["jobs/roles.json"] = catalogue
 	}
-	return s, root
+	return openWorkspaceWith(t, settings, files)
 }
 
 // serveLever answers every fetch with one lever posting per title.
@@ -135,9 +135,14 @@ func TestRunRefusesABadCatalogue(t *testing.T) {
 		"duplicate id":       `{"version":1,"roles":[` + role + `,` + role + `]}`,
 		"additional_sources": `{"version":1,"roles":[` + role + `],"additional_sources":{"unsupported":["board"]}}`,
 	} {
-		s, _ := catalogueWorkspace(t, leverBoard, catalogue)
-		web := serveLever() // nothing may be fetched
-		if _, err := web.Run(t.Context(), s, sweep.Request{}); err == nil || !strings.Contains(err.Error(), "roles.json") {
+		// The import checks the catalogue too, so a bad one may stop the Workspace from opening.
+		s, _, err := tryWorkspace(t, leverBoard, map[string]string{"jobs/roles.json": catalogue})
+		if err == nil {
+			web := serveLever() // nothing may be fetched
+			_, err = web.Run(t.Context(), s, sweep.Request{})
+			_ = s.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "roles.json") {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}

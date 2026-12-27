@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // The client passes every error on to its model provider, and an absolute path names the
@@ -19,19 +20,20 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	root := filepath.Join(home, "Documents", "job-search")
-	if err := os.CopyFS(root, os.DirFS(fixtures)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(home, "elsewhere.md"), "# CV\n")
 	if err := os.MkdirAll(filepath.Join(root, "cv"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "cv", "linked.md"))
-	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "jobs", "sweep-candidates.md"))
-	s, err := store.Open(root)
+	// A Workspace that holds a symlink cannot be imported, so they are made after it.
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "cv", "linked.md"))
+	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "jobs", "sweep-candidates.md"))
 	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.SweepTools(s, "")...))
 	first := decode[captureOut](t, callTool(t, session, "capture_lead", newLead(nil)))
 
@@ -58,27 +60,28 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	}
 }
 
-// Resources fail the same way: a broken workspace.json is named from the Workspace, and a
+// Resources fail the same way: broken settings are named from the Workspace, and a
 // Plugin under $HOME without its writing rules from ~.
 func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	root := filepath.Join(home, "Documents", "job-search")
-	if err := os.CopyFS(root, os.DirFS(fixtures)); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(root, "workspace.json"), "{not json")
+	// The import refuses a bad rule, so it is put in the database as damage would.
+	sqlExec(t, root, `UPDATE setting_items SET value='"not a number"' WHERE preference='search_rules' AND name='max_posting_age_days'`)
 	plugin := filepath.Join(home, "plugin")
 	if err := os.MkdirAll(plugin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	session := newSession(t, s, plugin)
 	for uri, names := range map[string]string{
-		"rolecall://settings":      "workspace.json",
+		"rolecall://settings":      "rolecall.sqlite",
 		"rolecall://writing-rules": "~/plugin/writing-rules.md",
 	} {
 		_, err := session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})

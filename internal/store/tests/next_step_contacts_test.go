@@ -10,9 +10,11 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-func metaWith(t *testing.T, extra string) (*store.Store, string) {
+// metaWithErr imports a Workspace holding one Application whose meta.yml has these extra
+// lines. The import refuses a record that does not read.
+func metaWithErr(t *testing.T, extra string) (*store.Store, string, error) {
 	t.Helper()
-	root := t.TempDir()
+	root := workspaceRoot(t)
 	folder := filepath.Join(root, "jobs", "SWE", "x")
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
@@ -21,7 +23,16 @@ func metaWith(t *testing.T, extra string) (*store.Store, string) {
 	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
+	if err == nil {
+		t.Cleanup(func() { _ = s.Close() })
+	}
+	return s, folder, err
+}
+
+func metaWith(t *testing.T, extra string) (*store.Store, string) {
+	t.Helper()
+	s, folder, err := metaWithErr(t, extra)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,8 +76,7 @@ func TestNextStepAndContactsMalformed(t *testing.T) {
 		"scalar":        "contacts: Sam\n",
 		"stray indent":  "contacts: []\n  - {name: Sam}\n",
 	} {
-		s, folder := metaWith(t, extra)
-		if read(t, s, folder).Malformed == nil {
+		if _, _, err := metaWithErr(t, extra); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -85,13 +95,12 @@ func TestLegacyContactReadsAsTheFirstContact(t *testing.T) {
 }
 
 func TestSetNextStepPatchesOneLine(t *testing.T) {
-	s, folder := metaWith(t, "salary: \"legacy\" # kept\n")
+	s, folder := metaWith(t, "fit: Good\n")
 	if err := s.SetNextStep(folder, &store.NextStep{At: "2026-12-03", What: "Take-home due"}); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
-	want := "salary: \"legacy\" # kept\nnext_step: {at: 2026-12-03, what: \"Take-home due\"}\nstatus_log:\n"
-	if !strings.Contains(string(b), want) {
+	want := "fit: \"Good\"\nnext_step: {at: 2026-12-03, what: \"Take-home due\"}\nstatus_log:\n"
+	if b := metaText(t, s, folder); !strings.Contains(b, want) {
 		t.Fatalf("%s", b)
 	}
 	if err := s.SetNextStep(folder, &store.NextStep{At: "2026-12-04T09:00", What: "Call"}); err != nil {
@@ -106,8 +115,7 @@ func TestSetNextStepPatchesOneLine(t *testing.T) {
 	if err := s.SetNextStep(folder, nil); err != nil {
 		t.Fatal(err)
 	}
-	b, _ = os.ReadFile(filepath.Join(folder, "meta.yml"))
-	if strings.Contains(string(b), "next_step") || !strings.Contains(string(b), "salary: \"legacy\" # kept\n") {
+	if b := metaText(t, s, folder); strings.Contains(b, "next_step") || !strings.Contains(b, "fit: \"Good\"\n") {
 		t.Fatalf("%s", b)
 	}
 }
@@ -118,9 +126,8 @@ func TestSetContactsReplacesTheBlockAndRetiresLegacy(t *testing.T) {
 	if err := s.SetContacts(folder, list); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(filepath.Join(folder, "meta.yml"))
-	text := string(b)
-	if strings.Contains(text, "\ncontact:") || !strings.Contains(text, "fit: Good\n") {
+	text := metaText(t, s, folder)
+	if strings.Contains(text, "\ncontact:") || !strings.Contains(text, "fit: \"Good\"\n") {
 		t.Fatalf("%s", text)
 	}
 	got := read(t, s, folder).Contacts
@@ -136,8 +143,7 @@ func TestSetContactsReplacesTheBlockAndRetiresLegacy(t *testing.T) {
 	if err := s.SetContacts(folder, nil); err != nil {
 		t.Fatal(err)
 	}
-	b, _ = os.ReadFile(filepath.Join(folder, "meta.yml"))
-	if strings.Contains(string(b), "contacts") {
+	if b := metaText(t, s, folder); strings.Contains(b, "contacts") {
 		t.Fatalf("%s", b)
 	}
 	if err := s.SetContacts(folder, []store.Contact{{}}); err == nil {

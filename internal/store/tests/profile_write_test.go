@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // profileWriteStore is a fixture Workspace whose Profile holds text.
@@ -129,24 +130,26 @@ func TestPutMasterProfileBackUndoesTheWrite(t *testing.T) {
 	}
 }
 
-func TestProfileWriteRefusesASymlinkedFile(t *testing.T) {
-	s := fixtureProfileStore(t)
+// The import refuses a Profile reached through a link, and never writes through one.
+func TestImportRefusesASymlinkedProfileFile(t *testing.T) {
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
+		t.Fatal(err)
+	}
 	outside := filepath.Join(t.TempDir(), "master-profile.md")
 	if err := os.WriteFile(outside, []byte("# Me\n\n## One\n\nold\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(s.Root(), "profile", "master-profile.md")
+	target := filepath.Join(root, "profile", "master-profile.md")
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, target); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReadMasterProfile(); err == nil {
-		t.Fatal("a symlinked Profile was read")
-	}
-	if _, _, err := s.SetProfileSection(0, "mine", ""); !errors.Is(err, store.ErrLinked) {
-		t.Fatalf("err = %v, want ErrLinked", err)
+	if s, err := store.OpenWorkspace(root); err == nil {
+		_ = s.Close()
+		t.Fatal("a symlinked Profile was imported")
 	}
 	b, err := os.ReadFile(outside)
 	if err != nil {
@@ -157,24 +160,25 @@ func TestProfileWriteRefusesASymlinkedFile(t *testing.T) {
 	}
 }
 
-func TestProfileWriteRefusesASymlinkedFolder(t *testing.T) {
-	s := fixtureProfileStore(t)
+func TestImportRefusesASymlinkedProfileFolder(t *testing.T) {
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
+		t.Fatal(err)
+	}
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "master-profile.md"), []byte("# Me\n\n## One\n\nold\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(s.Root(), "profile")
+	dir := filepath.Join(root, "profile")
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReadMasterProfile(); err == nil {
-		t.Fatal("a symlinked profile/ was read")
-	}
-	if _, _, err := s.SetProfileContact(map[string]string{"Name": "A"}, ""); err == nil {
-		t.Fatal("a symlinked profile/ was written")
+	if s, err := store.OpenWorkspace(root); err == nil {
+		_ = s.Close()
+		t.Fatal("a symlinked profile/ was imported")
 	}
 }
 
@@ -213,7 +217,7 @@ func profileRevisionOf(t *testing.T, s *store.Store) string {
 }
 
 func TestStartMasterProfileWritesTheSkeletonOnceAndNeverOverwrites(t *testing.T) {
-	s, err := store.Open(t.TempDir())
+	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}

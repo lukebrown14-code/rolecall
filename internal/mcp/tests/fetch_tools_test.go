@@ -71,7 +71,7 @@ func served(wrap func(guarded *http.Transport) http.RoundTripper) mcp.Option {
 func fetchSession(t *testing.T, options ...mcp.Option) (*sdk.ClientSession, string) {
 	t.Helper()
 	_, root := workspaceCopy(t)
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,13 +43,15 @@ func TestSettingsDocumentsRowsAndWrites(t *testing.T) {
 	}
 }
 
-// A gate write is refused when workspace.json changed since the form was drawn.
+// A gate write is refused when the settings changed since the form was drawn.
 func TestSettingsGateRefusedWhenFileChanged(t *testing.T) {
 	s := startMachineSettings(t)
 	form := s.get("/settings/gate?key=letterWordMin")
 	rev := hiddenValue(t, form, "rev")
-	other := strings.Replace(s.file(), `"SWE"`, `"SWE2"`, 1)
-	s.write(other)
+	if err := another(t, s.root).AddTrack("Data"); err != nil {
+		t.Fatal(err)
+	}
+	other := s.file()
 	out := s.post("/settings/gate", url.Values{"key": {"letterWordMin"}, "value": {"200"}, "rev": {rev}})
 	if !strings.Contains(out, "changed since it was read") {
 		t.Errorf("the write was not refused: %s", out)

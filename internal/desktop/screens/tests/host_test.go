@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // folderPick is one scripted outcome for fakeHost.PickFolder.
@@ -187,7 +188,7 @@ func TestFakeHostRecordsCallsAndScriptedPicks(t *testing.T) {
 // process, and keeps every other header. A browser gets them all (TestSecurityHeaders).
 func TestNativeWindowDropsOnlyTheOpenerPolicy(t *testing.T) {
 	t.Parallel()
-	browser, native := startIn(t, fixture), startIn(t, fixture, screens.WithHost(&fakeHost{}))
+	browser, native := startIn(t, testenv.SQLiteFixture(t, fixture)), startIn(t, testenv.SQLiteFixture(t, fixture), screens.WithHost(&fakeHost{}))
 	headers := func(r *run) http.Header {
 		cookie := r.signIn()
 		h := r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }).Header
@@ -213,8 +214,10 @@ func TestWithHostLeavesExistingPagesUnchanged(t *testing.T) {
 	clock := screens.WithClock(func() time.Time { return fixed })
 	h := &fakeHost{}
 
-	without := startIn(t, fixture, clock)
-	with := startIn(t, fixture, clock, screens.WithHost(h))
+	// Both read one Workspace, so the pages name the same folder.
+	root := testenv.SQLiteFixture(t, fixture)
+	without := startIn(t, root, clock)
+	with := startIn(t, root, clock, screens.WithHost(h))
 
 	normalize := func(r *run, html string) string {
 		html = strings.ReplaceAll(html, r.base, "/BASE")

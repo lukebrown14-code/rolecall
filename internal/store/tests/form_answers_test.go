@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // schemaExample is the form-answers.yml example in SCHEMA.md, so the example and the
@@ -32,11 +32,18 @@ func schemaExample(t *testing.T) string {
 	return m[1]
 }
 
-func writeFormAnswers(t *testing.T, s *store.Store, text string) {
+// formAnswersRoot is the fixture Workspace, not yet imported, with this profile/form-answers.yml.
+// The import reads and checks the file, so a file that cannot be read stops it.
+func formAnswersRoot(t *testing.T, text string) string {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(s.Root(), "profile", "form-answers.yml"), []byte(text), 0o600); err != nil {
+	root := t.TempDir()
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "profile", "form-answers.yml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 func parseAnswers(t *testing.T, text string) store.FormAnswers {
@@ -153,25 +160,22 @@ func TestABrokenLineFailsNamingItButNotTheAnswer(t *testing.T) {
 		{"links: {linkedin: x,\n", 1},
 	} {
 		t.Run(fmt.Sprintf("%q", c.text), func(t *testing.T) {
-			s := fixtureProfileStore(t)
-			writeFormAnswers(t, s, c.text)
-
-			got, err := s.FormAnswers()
-
-			var bad *store.FormAnswersError
-			if !errors.As(err, &bad) || bad.Line != c.line {
-				t.Fatalf("err = %v, want a *FormAnswersError at line %d", err, c.line)
+			s, err := store.OpenWorkspace(formAnswersRoot(t, c.text))
+			if err == nil {
+				_ = s.Close()
 			}
-			if want := fmt.Sprintf("profile/form-answers.yml:%d: ", c.line); !strings.HasPrefix(err.Error(), want) {
-				t.Errorf("err = %q, want it to start %q", err, want)
+
+			// The import stops with the line named, as the reader names it.
+			if err == nil {
+				t.Fatalf("imported a file with a broken line %d", c.line)
+			}
+			if want := fmt.Sprintf("profile/form-answers.yml:%d: ", c.line); !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %q, want it to contain %q", err, want)
 			}
 			for _, secret := range []string{"400 000 000", "Alex", "maybe", "guess", "Accept", "Mx"} {
 				if strings.Contains(err.Error(), secret) {
 					t.Errorf("err = %q quotes the file's text %q", err, secret)
 				}
-			}
-			if got.Answers != nil {
-				t.Errorf("answers = %v, want none from a file that cannot be read", got.Answers)
 			}
 		})
 	}

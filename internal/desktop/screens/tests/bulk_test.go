@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -33,20 +32,22 @@ func bulkMeta(status, company string) string {
 	return head + lead + "  - {status: " + status + ", at: 2026-10-02T01:00:00Z}\n"
 }
 
-var bulkStatusLine = regexp.MustCompile(`\{status: (\w+),`)
-
 // lastStatus is the Status an Application is at now, read the same way the store reads it.
 func lastStatus(t *testing.T, root, id string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "jobs", filepath.FromSlash(id), "meta.yml"))
-	if err != nil {
+	a, err := another(t, root).Rescan(filepath.Join(root, "jobs", filepath.FromSlash(id)))
+	if err != nil || a == nil {
+		t.Fatalf("%s is not read: %v", id, err)
+	}
+	return a.Status
+}
+
+// moveOn is another program moving an Application to status.
+func moveOn(t *testing.T, root, id, status string) {
+	t.Helper()
+	if _, err := another(t, root).AppendStatus(filepath.Join(root, "jobs", filepath.FromSlash(id)), status, time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	all := bulkStatusLine.FindAllStringSubmatch(string(b), -1)
-	if len(all) == 0 {
-		t.Fatalf("%s holds no Status", id)
-	}
-	return all[len(all)-1][1]
 }
 
 // bulkRequest is a POST as the dialog sends it, from the list at on.
@@ -252,7 +253,7 @@ func TestBulkPassesOverARowThatChangedSinceTheDialog(t *testing.T) {
 	seen := seenIn(t, page)
 
 	// Another tab moves one on while this dialog is open.
-	writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), "schema: 1\n"+bulkMeta("Applied", "Acme"))
+	moveOn(t, root, "SWE/acme", "Applied")
 
 	answer := s.movedTo("/leads", "Dismissed", seen, "SWE/acme", "SWE/globex")
 	says(t, answer, "Moved 1 application to Dismissed", "Acme changed since it was listed")

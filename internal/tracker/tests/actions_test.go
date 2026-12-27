@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -64,14 +65,14 @@ func TestActionEditorGetsTheHostilePathAsOneArgument(t *testing.T) {
 func actionWorkspace(t *testing.T, files ...string) (*store.Store, store.Application) {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
 	folder := filepath.Join(root, "jobs", "SWE", "docs-ready")
 	for _, name := range files {
 		actionWrite(t, filepath.Join(folder, name), "new "+filepath.Base(name))
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

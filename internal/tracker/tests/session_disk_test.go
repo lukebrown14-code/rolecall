@@ -1,6 +1,7 @@
 package tracker_test
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -24,11 +25,63 @@ func (b *moveBench) setStatus(name, status string) {
 	}
 }
 
+// remove deletes a file or folder of the Application, or the Application itself, files and
+// record, when no path is given.
 func (b *moveBench) remove(name string, path ...string) {
 	b.t.Helper()
 	if err := os.RemoveAll(filepath.Join(append([]string{b.root, "jobs", "SWE", name}, path...)...)); err != nil {
 		b.t.Fatal(err)
 	}
+	if len(path) == 0 {
+		b.deleteRecord("jobs/SWE/" + name)
+	}
+}
+
+// deleteRecord deletes the row of the Application in folder and everything that refers to it,
+// as if the database had been restored from a copy made before it. Rolecall never deletes
+// an Application, so the trigger that keeps its Status history is dropped first.
+func (b *moveBench) deleteRecord(folder string) {
+	b.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(b.root, "rolecall.sqlite"))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`DROP TRIGGER IF EXISTS immutable_delete`); err != nil {
+		b.t.Fatal(err)
+	}
+	rows, err := db.Query(`SELECT m.name FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type='table' AND f."table"='applications'`)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			b.t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		b.t.Fatal(err)
+	}
+	for _, table := range tables {
+		if _, err := db.Exec(`DELETE FROM `+table+` WHERE application_id=(SELECT id FROM applications WHERE folder=?)`, folder); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`DELETE FROM applications WHERE folder=?`, folder); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// rename moves the Application to another folder, as the Owner renaming it would.
+func (b *moveBench) rename(from, to string) {
+	b.t.Helper()
+	if err := os.Rename(filepath.Join(b.root, "jobs", "SWE", from), filepath.Join(b.root, "jobs", "SWE", to)); err != nil {
+		b.t.Fatal(err)
+	}
+	b.sql(fmt.Sprintf(`UPDATE applications SET folder='jobs/SWE/%s' WHERE folder='jobs/SWE/%s'`, to, from))
 }
 
 // Every change refuses an Application that is not where its caller read it, says where it
@@ -216,15 +269,15 @@ func TestMoveBulkPassesOverThoseThatChanged(t *testing.T) {
 // can be reached; a bulk undo goes past it and puts back the rest.
 func TestUndoDropsAFolderThatIsGone(t *testing.T) {
 	b := newMoveBench(t)
-	b.move(b.add("older", store.StatusLead, ""), store.StatusDraft)
-	b.move(b.add("renamed", store.StatusLead, ""), store.StatusDraft)
-	if recorded, err := b.RecordFollowUp(b.add("deleted", store.StatusApplied, "")); err != nil || !recorded {
+	older, renamed := b.add("older", store.StatusLead, ""), b.add("renamed", store.StatusLead, "")
+	deleted := b.add("deleted", store.StatusApplied, "")
+	b.move(older, store.StatusDraft)
+	b.move(renamed, store.StatusDraft)
+	if recorded, err := b.RecordFollowUp(deleted); err != nil || !recorded {
 		t.Fatal(recorded, err)
 	}
 	b.remove("deleted")
-	if err := os.Rename(filepath.Join(b.root, "jobs", "SWE", "renamed"), filepath.Join(b.root, "jobs", "SWE", "new-name")); err != nil {
-		t.Fatal(err)
-	}
+	b.rename("renamed", "new-name")
 	for range 2 {
 		if res, err := b.Undo(); err != nil || !res.Items[0].Gone || res.Items[0].Wrote || res.Items[0].Changed {
 			t.Fatalf("%+v %v", res, err)
@@ -251,6 +304,10 @@ func TestUndoDropsAFolderThatIsGone(t *testing.T) {
 
 // failAfter lets n writes to name's path through, then fails the rest.
 func (b *moveBench) failAfter(n int, name, path string) {
+	if path == "meta.yml" {
+		b.failRecord(name, n)
+		return
+	}
 	want := filepath.Join(b.root, "jobs", "SWE", name, path)
 	b.fail = func(p string) error {
 		if p != want {
@@ -295,12 +352,12 @@ func TestUndoCanBeTriedAgainFromTheStepThatFailed(t *testing.T) {
 			tc.fail(b)
 			for range 2 { // a second failure loses nothing either
 				res, err := b.Undo()
-				if !errors.Is(err, errDisk) || !res.Items[0].Wrote || tc.restored(b, res.Items[0]) || b.UndoCount() != 1 {
+				if !diskFull(err) || !res.Items[0].Wrote || tc.restored(b, res.Items[0]) || b.UndoCount() != 1 {
 					t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
 				}
 				b.wantStatus("role", tc.from)
 			}
-			b.fail = nil
+			b.heal()
 			res, err := b.Undo()
 			if err != nil || !res.Items[0].Wrote || !tc.restored(b, res.Items[0]) || b.UndoCount() != 0 {
 				t.Fatalf("%+v %v, %d left\n%s", res, err, b.UndoCount(), b.meta("role"))
@@ -320,10 +377,10 @@ func TestUndoTriedAgainOverwritesNothingNewer(t *testing.T) {
 		t.Helper()
 		b.move(b.add(name, store.StatusDraft, "", ready...), store.StatusApplied)
 		b.failOn(name, "sent.undone-2026-10-01")
-		if _, err := b.Undo(); !errors.Is(err, errDisk) {
+		if _, err := b.Undo(); !diskFull(err) {
 			t.Fatal(err)
 		}
-		b.fail = nil
+		b.heal()
 	}
 	apply("applied-again")
 	b.setStatus("applied-again", store.StatusApplied)
@@ -339,10 +396,10 @@ func TestUndoTriedAgainOverwritesNothingNewer(t *testing.T) {
 
 	b.move(b.add("ended", store.StatusRejected, "close_reason: salary\n"), store.StatusInterviewing)
 	b.failAfter(1, "ended", "meta.yml")
-	if _, err := b.Undo(); !errors.Is(err, errDisk) {
+	if _, err := b.Undo(); !diskFull(err) {
 		t.Fatal(err)
 	}
-	b.fail = nil
+	b.heal()
 	if err := b.store.SetCloseReason(b.read("ended").Folder, "role-closed"); err != nil {
 		t.Fatal(err)
 	}
@@ -356,13 +413,12 @@ func TestUndoKeepsAMalformedApplication(t *testing.T) {
 	b := newMoveBench(t)
 	a := b.add("role", store.StatusLead, "")
 	b.move(a, store.StatusDraft)
-	good := b.meta("role")
-	b.write(filepath.Join(a.Folder, "meta.yml"), good+"not yaml\n")
+	b.breakRecord("role")
 	var pe *store.ParseError
 	if _, err := b.Undo(); !errors.As(err, &pe) || b.UndoCount() != 1 {
 		t.Fatalf("%v, %d left", err, b.UndoCount())
 	}
-	b.write(filepath.Join(a.Folder, "meta.yml"), good)
+	b.sql(`UPDATE applications SET fit='' WHERE folder='jobs/SWE/role'`)
 	if res, err := b.Undo(); err != nil || !res.Items[0].Wrote {
 		t.Fatalf("%+v %v", res, err)
 	}

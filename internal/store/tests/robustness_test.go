@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,28 +21,35 @@ func TestLikelyDuplicatesNeedsMoreThanASharedRecruiter(t *testing.T) {
 	}
 }
 
-// One folder that fails to read is one Malformed Application; the rest still scan.
-func TestScanMarksAnUnreadableFolderMalformed(t *testing.T) {
+// One record that does not read is one Malformed Application; the rest still scan.
+func TestScanMarksAnUnreadableRecordMalformed(t *testing.T) {
 	s := fixtureProfileStore(t)
 	before, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := filepath.Join(s.Root(), "jobs", "SWE", "broken")
-	if err := os.MkdirAll(filepath.Join(bad, "meta.yml"), 0o755); err != nil { // reads as EISDIR
+	bad := filepath.Join(s.Root(), "jobs", "SWE", "orbit")
+	if err := setColumn(t, s, bad, "fit", "nonsense"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.Scan()
 	if err != nil {
 		t.Fatalf("Scan aborted: %v", err)
 	}
-	if len(after) != len(before)+1 {
-		t.Fatalf("Scan = %d Applications, want %d", len(after), len(before)+1)
+	if len(after) != len(before) {
+		t.Fatalf("Scan = %d Applications, want %d", len(after), len(before))
 	}
+	malformed := 0
 	for _, a := range after {
-		if a.Folder == bad && a.Malformed == nil {
-			t.Fatal("unreadable folder not Malformed")
+		if a.Malformed != nil {
+			malformed++
+			if a.Folder != bad {
+				t.Errorf("%s is Malformed", a.Folder)
+			}
 		}
+	}
+	if malformed != 1 {
+		t.Fatalf("%d Applications Malformed, want the one", malformed)
 	}
 }
 
@@ -74,42 +80,30 @@ func TestSymlinkedDocsAreNotRead(t *testing.T) {
 	}
 }
 
-// renameFailFS fails the nth atomic rename, then behaves.
-type renameFailFS struct {
-	failingFS
-	n *int
-}
-
-func (f renameFailFS) Rename(a, b string) error {
-	*f.n--
-	if *f.n == 0 {
-		return errors.New("injected rename")
+// A rename the database refuses changes nothing, and running it again finishes it.
+func TestRenameTrackFailingChangesNothingAndResumes(t *testing.T) {
+	s := fixtureProfileStore(t)
+	db := sqliteDB(t, s.Root())
+	onSWE := func() int { return onTrack(t, s, "SWE") }
+	was := onSWE()
+	if _, err := db.Exec("CREATE TRIGGER disk_full BEFORE UPDATE ON tracks BEGIN SELECT RAISE(ABORT,'disk full'); END"); err != nil {
+		t.Fatal(err)
 	}
-	return os.Rename(a, b)
-}
-
-// A rename that fails partway says how far it got, and running it again finishes it.
-func TestRenameTrackFailingPartwayReportsAndResumes(t *testing.T) {
-	root := fixtureProfileStore(t).Root()
-	n := 2
-	s, err := store.OpenWithFileSystem(root, renameFailFS{n: &n})
-	if err != nil {
+	if _, err := s.RenameTrack("SWE", "Engineering"); err == nil {
+		t.Fatal("a failing rename reported success")
+	}
+	if tracks, _ := s.Tracks(); tracks[0] != "SWE" || onSWE() != was {
+		t.Fatalf("a failed rename changed the Workspace: %v, %d on SWE of %d", tracks, onSWE(), was)
+	}
+	if _, err := db.Exec("DROP TRIGGER disk_full"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := s.RenameTrack("SWE", "Engineering")
-	if err == nil || res.Applications != 1 || !strings.Contains(err.Error(), "renamed 1 ") ||
-		!strings.Contains(err.Error(), "run the rename again") {
-		t.Fatalf("partial rename = %+v, %v", res, err)
-	}
-	if tracks, _ := s.Tracks(); tracks[0] != "SWE" {
-		t.Fatalf("workspace.json changed before the Applications finished: %v", tracks)
-	}
-	res, err = s.RenameTrack("SWE", "Engineering")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Applications != 12 || !res.Roles {
-		t.Fatalf("resumed rename = %+v, want the other 12 Applications and roles.json", res)
+	if res.Applications != was || !res.Roles {
+		t.Fatalf("resumed rename = %+v, want all %d Applications and the role", res, was)
 	}
 	if impact, _ := s.TrackRenameImpact("SWE"); impact.Applications != 0 || impact.Roles {
 		t.Fatalf("left on SWE: %+v", impact)

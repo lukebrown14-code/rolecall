@@ -19,6 +19,7 @@ const (
 	PathInvalid    PathProblem = iota + 1 // not an id, or it leads where it may not
 	PathMissing                           // nothing is there
 	PathUnreadable                        // it could not be looked at
+	PathLinked                            // it is, or is under, a link in the Workspace
 )
 
 // PathError is a refused path or id. Path and Reason are safe to show: neither carries
@@ -87,14 +88,17 @@ func (s *Store) ResolveApplicationID(id string) (string, error) {
 		return "", &PathError{Problem: PathInvalid, Path: folder, Reason: "is not a folder"}
 	}
 	if s.applications != nil {
-		if err := s.application(folder); err != nil {
-			problem := PathUnreadable
-			if errors.Is(err, os.ErrNotExist) {
-				problem = PathMissing
-			}
-			return "", &PathError{Problem: problem, Path: folder, Reason: "cannot read Application"}
+		err := s.application(folder)
+		_, malformed := errors.AsType[*ParseError](err)
+		switch {
+		case err == nil, malformed:
+			return folder, nil // a malformed record is there; whatever uses it says what is wrong
+		case errors.Is(err, ErrLinked):
+			return "", &PathError{Problem: PathLinked, Path: folder, Reason: ErrLinked.Error()}
+		case errors.Is(err, os.ErrNotExist):
+			return "", &PathError{Problem: PathMissing, Path: folder, Reason: "cannot read Application"}
 		}
-		return folder, nil
+		return "", &PathError{Problem: PathUnreadable, Path: folder, Reason: "cannot read Application"}
 	}
 	meta := filepath.Join(folder, "meta.yml")
 	if _, err := os.Lstat(meta); err != nil {

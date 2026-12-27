@@ -137,8 +137,6 @@ func profileFileRefusal(name string, err error, kept bool) string {
 		return path + " has to be plain UTF-8 text of 256 KiB or less to be edited here, so nothing was saved." + keep
 	case errors.Is(err, store.ErrProfileFileEnding):
 		return path + " mixes LF and CRLF line endings, which this editor cannot keep exactly. Make them all one kind in your own editor, then try again." + keep
-	case errors.Is(err, store.ErrProfileFolder):
-		return profileDir + " is not there, and rolecall does not make it, so " + path + " was not created." + keep
 	case errors.Is(err, os.ErrNotExist):
 		return path + " is not there any more."
 	}

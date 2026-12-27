@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // knownDrift lists the shared conformance vectors (fixtures/conformance.json) the derived
@@ -134,41 +135,56 @@ func optInt(p *int) string {
 func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 	c := readDerivedConformance(t)
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	// Every vector's record is written first: the import reads meta.yml once, when it opens.
+	// The import refuses a followed_up that is no date, so a vector with one has no record.
+	imported := func(followedUp string) bool {
+		_, err := time.Parse(time.DateOnly, followedUp)
+		return followedUp == "" || err == nil
+	}
+	for i, v := range c.FollowUp {
+		if !imported(v.FollowedUp) {
+			continue
+		}
+		text := c.Base
+		if v.FollowedUp != "" {
+			text += "followed_up: " + v.FollowedUp + "\n"
+		}
+		if v.NextStep != "" {
+			text += "next_step: {at: " + v.NextStep + "}\n"
+		}
+		text += "status_log:\n"
+		for _, e := range v.StatusLog {
+			approx := ""
+			if e.Approx {
+				approx = ", approx: true"
+			}
+			text += "  - {status: " + e.Status + ", at: " + e.At + approx + "}\n"
+		}
+		folder := filepath.Join(root, "jobs", "SWE", fmt.Sprintf("follow-up-%d", i))
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, v := range c.FollowUp {
+		if !imported(v.FollowedUp) {
+			continue
+		}
 		checkVector(t, "follow_up", v.Name, func() []string {
 			now, err := time.Parse(time.RFC3339, v.Now)
 			if err != nil {
 				return []string{err.Error()}
 			}
-			text := c.Base
-			if v.FollowedUp != "" {
-				text += "followed_up: " + v.FollowedUp + "\n"
-			}
-			if v.NextStep != "" {
-				text += "next_step: {at: " + v.NextStep + "}\n"
-			}
-			text += "status_log:\n"
-			for _, e := range v.StatusLog {
-				approx := ""
-				if e.Approx {
-					approx = ", approx: true"
-				}
-				text += "  - {status: " + e.Status + ", at: " + e.At + approx + "}\n"
-			}
 			folder := filepath.Join(root, "jobs", "SWE", fmt.Sprintf("follow-up-%d", i))
-			if err := os.MkdirAll(folder, 0o700); err != nil {
-				return []string{err.Error()}
-			}
-			if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte(text), 0o600); err != nil {
-				return []string{err.Error()}
-			}
 			a, err := s.Rescan(folder)
 			if err != nil || a == nil || a.Malformed != nil {
 				return []string{fmt.Sprintf("rescan: %v %v", err, a)}

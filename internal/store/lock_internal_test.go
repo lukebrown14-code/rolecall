@@ -22,10 +22,11 @@ import (
 
 var lockDay = time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
 
-// lockBench is a Workspace on which every writer below has something to change.
-func lockBench(t *testing.T) (s *Store, folder string) {
+// legacyBench is a Workspace not imported yet, on which every writer below would have
+// something to change.
+func legacyBench(t *testing.T) (root string) {
 	t.Helper()
-	root := t.TempDir()
+	root = t.TempDir()
 	for name, text := range map[string]string{
 		"workspace.json":            `{"tracks":["SWE","Data"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["exampleco"]}]}`,
 		"jobs/SWE/acme/meta.yml":    "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Lead, at: 2026-09-01T09:00:00Z}\n",
@@ -46,8 +47,20 @@ func lockBench(t *testing.T) (s *Store, folder string) {
 			t.Fatal(err)
 		}
 	}
-	s, err := Open(root)
+	return root
+}
+
+// lockBench is legacyBench imported, as every writer opens it.
+func lockBench(t *testing.T) (s *Store, folder string) {
+	t.Helper()
+	root := legacyBench(t)
+	s, err := OpenWorkspace(root)
 	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	// The import took the lock and left its file; each test starts with neither.
+	if err := os.Remove(s.lock.path); err != nil {
 		t.Fatal(err)
 	}
 	return s, filepath.Join(root, "jobs", "SWE", "acme")
@@ -239,8 +252,18 @@ func removeOne(s *Store, f string) error {
 func resumeSlot(folder string) Slot { return Slot{folder: folder, document: AttachedResume} }
 
 // prepare makes what one writer needs beyond the bench.
-func prepare(t *testing.T, name, folder string) {
+func prepare(t *testing.T, s *Store, name, folder string) {
 	t.Helper()
+	switch name {
+	case "StartMasterProfile": // It starts a Profile, so there must be none.
+		if _, err := s.settingsDB.Exec("DELETE FROM profile_sections WHERE document=?", masterProfileName); err != nil {
+			t.Fatal(err)
+		}
+	case "PutProfileFileBack": // It puts back what a write left, so there must be one.
+		if _, err := s.WriteProfileFile("projects.md", "now\n", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if name == "BrowserSubmission" {
 		if err := os.MkdirAll(filepath.Join(folder, outDir), privateDirMode); err != nil {
 			t.Fatal(err)
@@ -249,18 +272,6 @@ func prepare(t *testing.T, name, folder string) {
 			if err := os.WriteFile(filepath.Join(folder, outDir, pdf), []byte("%PDF-1.7\nSynthetic\n%%EOF"), privateFileMode); err != nil {
 				t.Fatal(err)
 			}
-		}
-	}
-	if name == "StartMasterProfile" {
-		// It starts a Profile, so there must be none.
-		if err := os.Remove(filepath.Join(folder, "..", "..", "..", "profile", "master-profile.md")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if name == "PutProfileFileBack" {
-		// It puts back what a write left, so there must be one.
-		if err := os.WriteFile(filepath.Join(folder, "..", "..", "..", "profile", "projects.md"), []byte("now\n"), privateFileMode); err != nil {
-			t.Fatal(err)
 		}
 	}
 	path := map[string]string{
@@ -301,18 +312,12 @@ var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
 func TestSnapshotsWaitForTheWorkspaceLock(t *testing.T) {
 	for name, write := range snapshotWriters {
 		t.Run(name, func(t *testing.T) {
-			legacy, _ := lockBench(t)
-			s, err := OpenWorkspace(legacy.root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = s.Close() })
-
+			s, _ := lockBench(t)
 			dest := filepath.Join(t.TempDir(), "backup")
 			var out bytes.Buffer
 			s.lock.wait = 30 * time.Millisecond
 			release := hold(t, s.root)
-			err = write(s, dest, &out)
+			err := write(s, dest, &out)
 			release()
 			if !errors.Is(err, ErrLocked) {
 				t.Fatalf("with the lock held: %v, want ErrLocked", err)
@@ -344,14 +349,7 @@ func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
 	for name, op := range documentWriters {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
-			migrated, err := OpenWorkspace(s.root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = migrated.Close() })
-			s = migrated
-
-			if err = s.WriteDocument(folder, resumeFile, []byte("# Revised\n")); err != nil {
+			if err := s.WriteDocument(folder, resumeFile, []byte("# Revised\n")); err != nil {
 				t.Fatal(err)
 			}
 			versions, err := s.DocumentHistory(folder, resumeFile)
@@ -363,19 +361,48 @@ func TestDocumentWritersWaitForTheWorkspaceLock(t *testing.T) {
 	}
 }
 
+// Until its import a Workspace is only read. Its old files are the import's source, and no
+// program would read a change made to them after it.
+func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
+	root := legacyBench(t)
+	s, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "jobs", "SWE", "acme")
+	before := workspaceTree(t, root)
+	for name, write := range writers {
+		if name == "IgnoreLockAndKept" {
+			continue // the one exception, below
+		}
+		if err := write(s, folder); err == nil {
+			t.Errorf("%s was carried out", name)
+		}
+		if !maps.Equal(before, workspaceTree(t, root)) {
+			t.Fatalf("%s changed the Workspace", name)
+		}
+	}
+	for name, err := range map[string]error{
+		"a record": s.Patch(folder, map[string]string{keyTitle: "Changed"}),
+		"settings": s.SetTracks([]string{"SWE"}),
+		"Profile":  s.SetContact(map[string]string{"Name": "Alex Quinn"}),
+		"Document": s.WriteDocument(folder, resumeFile, []byte("New.\n")),
+	} {
+		if !errors.Is(err, ErrNotImported) {
+			t.Errorf("%s: %v, want ErrNotImported", name, err)
+		}
+	}
+	// doctor --fix may still bring its .gitignore up to date.
+	if added, err := s.IgnoreLockAndKept(); err != nil || len(added) != len(ignoredLines) {
+		t.Errorf("IgnoreLockAndKept = %v, %v", added, err)
+	}
+}
+
 func TestEveryWriterWaitsForTheWorkspaceLock(t *testing.T) {
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
-			prepare(t, name, folder)
-			if name == "CaptureAssessed" || name == "BrowserSubmission" || name == "UpdateOnboarding" {
-				migrated, err := OpenWorkspace(s.root)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = migrated.Close() }()
-				s = migrated
-			}
+			prepare(t, s, name, folder)
 			checkWriterLock(t, s, folder, write)
 		})
 	}
@@ -453,12 +480,12 @@ func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
 	}
 }
 
-// A writer called by another, as a move calls the meta.yml writer, does not wait for itself.
+// A writer called by another, as a move calls the record's writer, does not wait for itself.
 func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
 	s, folder := lockBench(t)
 	s.lock.wait = 30 * time.Millisecond
 	err := s.Exclusively(t.Context(), func(tx *Store) error {
-		if err := tx.WriteDocument(folder, "notes.md", []byte("one\n")); err != nil {
+		if err := tx.WriteDocument(folder, resumeFile, []byte("# Revised\n")); err != nil {
 			return err
 		}
 		return tx.KeepingPrevious(nil).Exclusively(t.Context(), func(tx *Store) error {

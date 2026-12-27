@@ -27,7 +27,7 @@ func (l *turns) Lock() {
 
 func (l *turns) Unlock() { l.given++ }
 
-// An input that is not as the Build read it stops it: the Profile, workspace.json and a
+// An input that is not as the Build read it stops it: the Profile and a
 // Template the Workspace gains, not only the Application's own files.
 func TestBuildWithWritersPublishesNothingAfterAnInputChanged(t *testing.T) {
 	for _, tc := range []struct {
@@ -35,8 +35,15 @@ func TestBuildWithWritersPublishesNothingAfterAnInputChanged(t *testing.T) {
 		change func(w *workspace)
 		want   string
 	}{
-		{"the Profile", func(w *workspace) { w.write("profile/master-profile.md", pipelineProfile+"\n") }, "profile/master-profile.md"},
-		{"workspace.json appears", func(w *workspace) { w.write("workspace.json", `{"schema": 1}`) }, "workspace.json"},
+		{"the Profile", func(w *workspace) {
+			doc, err := w.store.ReadMasterProfile()
+			if err != nil {
+				w.t.Fatal(err)
+			}
+			if _, _, err := w.store.SetProfileContact(map[string]string{"Location": "Sydney, NSW"}, doc.Revision()); err != nil {
+				w.t.Fatal(err)
+			}
+		}, "profile/master-profile.md"},
 		{"a Workspace Template appears", func(w *workspace) { w.write("templates/brand.typ", "#let brand = 1\n") }, "templates/brand.typ"},
 		{"a Document goes", func(w *workspace) {
 			if err := os.Remove(filepath.Join(w.folder, "cover-letter.md")); err != nil {
@@ -46,9 +53,10 @@ func TestBuildWithWritersPublishesNothingAfterAnInputChanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorkspace(t)
+			w.open()
 			lock := &turns{beforePublish: func() { tc.change(w) }}
 			w.builder.Writers = lock
-			result, err := w.builder.Application(t.Context(), w.folder, documents.Options{})
+			result, err := w.application(t.Context(), documents.Options{})
 			var failure *documents.Failure
 			if !errors.As(err, &failure) || failure.Kind != documents.Changed || !strings.Contains(failure.Message, tc.want+" changed") {
 				t.Errorf("err = %v, want %s changed", err, tc.want)
@@ -68,7 +76,7 @@ func TestBuildWithWritersCancelledWhileItWaitsPublishesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	lock := &turns{beforePublish: cancel}
 	w.builder.Writers = lock
-	result, err := w.builder.Application(ctx, w.folder, documents.Options{})
+	result, err := w.application(ctx, documents.Options{})
 	if err == nil || !strings.Contains(err.Error(), "cancelled") || len(result.PDFs) != 0 || result.MovedToDraft {
 		t.Errorf("result = %+v, err = %v", result, err)
 	}
@@ -86,7 +94,7 @@ func TestBuildWithWritersGivesTheLockBackOnAFailure(t *testing.T) {
 	w.doc("resume.md", "No skills.\n")
 	lock := &turns{}
 	w.builder.Writers = lock
-	if _, err := w.builder.Application(t.Context(), w.folder, documents.Options{}); err == nil {
+	if _, err := w.application(t.Context(), documents.Options{}); err == nil {
 		t.Fatal("want a gate failure")
 	}
 	if lock.taken != 1 || lock.given != 1 {
@@ -117,7 +125,7 @@ func TestBuildRejectsSQLiteSettingsChangeBeforePublish(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	result, err := w.builder.Application(t.Context(), w.folder, documents.Options{})
+	result, err := w.application(t.Context(), documents.Options{})
 	var failure *documents.Failure
 	if !errors.As(err, &failure) || failure.Kind != documents.Changed || !strings.Contains(failure.Message, "workspace.json changed") {
 		t.Fatalf("expected changed settings, got %v", err)

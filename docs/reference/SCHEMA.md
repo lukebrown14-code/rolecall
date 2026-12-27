@@ -24,8 +24,10 @@ export serves it.
 ## Legacy import and field names
 
 Below, `workspace.json`, `meta.yml` and structured Profile files describe
-the legacy input and logical fields. File-writing rules for those records
-apply only to legacy tools and fixtures. New Workspaces omit those files.
+the legacy input and logical fields. Rolecall only reads those files, to
+import them once and to check a folder with `rolecall doctor`: until a folder
+is imported, every write to it is refused. File-writing rules for those records
+describe what older versions and tools wrote. New Workspaces omit those files.
 Managed file layout and Owner permissions still apply after migration.
 
 Schema version: 1. A missing `schema` in `workspace.json` or `meta.yml` means 1 for
@@ -68,8 +70,8 @@ defined in `GLOSSARY.md`.
 - Any other file directly under `jobs/` that this schema does not name (stray files,
   `TRACKER.md` remnants) is ignored. `roles.json` and `sweep-candidates.md` are named and
   documented below.
-- `jobs/_archive/` holds files a migration retired. No reader opens it (a Track rename
-  still rewrites `meta.yml` files there). `migrate.py` makes the files read-only and writes
+- `jobs/_archive/` holds files a migration retired. No reader opens it.
+  `migrate.py` makes the files read-only and writes
   `jobs/_archive/README.md`, a notice that the folder is a read-only archive.
 - `<track>` is where the folder was created. After that, the `track` key in `meta.yml` wins.
   Folders are never moved when the track changes.
@@ -386,11 +388,9 @@ The Desktop app also writes three of the other files, `projects.md`, `writing-pr
 and `phrasing-bank.md`, and no other file in `profile/`, from the editor on its Profile screen.
 A save replaces the whole file with the text in the editor, byte for byte but for its line
 breaks, which become the file's own (LF for a file it makes). It refuses, keeping what was
-typed, when the file is not the one the editor opened (it changed, appeared or went), is a
-symlink, is not a regular file, is not UTF-8 text without a NUL, mixes LF and CRLF, or is over
-256 KiB. It copies the version it replaces to `profile/.previous/<name>` first, under the rule
-for `cv/.previous/` (one copy of each file; a copy that cannot be made refuses the write), and
-Undo puts the exact earlier bytes back, or removes a file the save made, unless the file
+typed, when the text is not what the editor opened (it changed, appeared or went), is not
+UTF-8 text without a NUL, mixes LF and CRLF, or is over 256 KiB. `rolecall.sqlite` keeps every
+version. Undo puts the exact earlier bytes back, or removes a file the save made, unless the file
 changed since. The agent's and the Owner's access to these files, and that of the MCP server
 (which writes none of them), is unchanged. Resume and Cover letter text, `fit.md` and built
 PDFs stay out of the Desktop app's reach.
@@ -495,10 +495,9 @@ When the preference is absent, existing Workspace Template overrides can apply.
 The Harness writes the preset through `set_template_preset`.
 
 Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
-it rewrites `track` in every readable `meta.yml` under `jobs/` (including `_archive`, using the
-`meta.yml` write rules), then `tracks`, then the role `track` values in `jobs/roles.json`.
-Folders never move, malformed `meta.yml` files are skipped and named afterwards, and Undo does
-not undo it.
+in one SQLite transaction it changes the `track` of every Application on it, `tracks` and the
+role `track` values, so a failure changes nothing. Folders never move, a malformed record is
+renamed too, and Undo does not undo it.
 
 An invalid file is shown, with its parse error, on the Settings screen. Missing schema means 1;
 a newer schema stops startup with an instruction to upgrade Rolecall. A missing file, or a

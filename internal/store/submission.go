@@ -54,7 +54,7 @@ var ErrSubmission = errors.New("submission refused: check status, current PDFs, 
 // single click so even a lost response or interrupted browser requires reconciliation.
 func (s *Store) BrowserSubmission(folder string, in SubmissionRequest) (Submission, error) {
 	return writing(s, func(s *Store) (Submission, error) {
-		if s.applications == nil || s.ArchivedApplication(folder) {
+		if s.ArchivedApplication(folder) {
 			return Submission{}, ErrSubmission
 		}
 		r, err := s.applicationRow(folder)

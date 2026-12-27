@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -31,16 +32,14 @@ func TestWriteSweepReportRefusesALink(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, outside := t.TempDir(), t.TempDir()
+			root, outside := workspaceRoot(t), t.TempDir()
 			mkdir(t, filepath.Join(root, "profile"))
 			mine, theirs := filepath.Join(root, "profile", "projects.md"), filepath.Join(outside, "theirs.md")
 			writeText(t, mine, "mine")
 			writeText(t, theirs, "theirs")
+			// The link comes after the import, which refuses a Workspace that holds one.
+			s := openWorkspace(t, root)
 			lay(t, root, outside)
-			s, err := store.Open(root)
-			if err != nil {
-				t.Fatal(err)
-			}
 			if err := s.CheckSweepReport(); !errors.Is(err, store.ErrLinked) {
 				t.Errorf("CheckSweepReport = %v, want ErrLinked", err)
 			}
@@ -79,9 +78,9 @@ func (f swapFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 func (f swapFile) Sync() error { f.swap(); return f.File.Sync() }
 
 func TestWriteSweepReportLooksAgainBeforeItPublishes(t *testing.T) {
-	root, outside := t.TempDir(), t.TempDir()
+	root, outside := workspaceRoot(t), t.TempDir()
 	theirs := filepath.Join(outside, "theirs.md")
-	s, err := store.OpenWithFileSystem(root, swapFS{failingFS{"none"}, func() { symlink(t, theirs, filepath.Join(root, sweepReport)) }})
+	s, err := openFS(t, root, swapFS{failingFS{"none"}, func() { symlink(t, theirs, filepath.Join(root, sweepReport)) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +98,9 @@ func TestAWorkspaceReachedThroughALinkKeepsWorking(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ws")
 	symlink(t, t.TempDir(), root)
 	mkdir(t, filepath.Join(root, "profile"))
+	writeText(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"]}`)
 	writeText(t, filepath.Join(root, "profile", "projects.md"), "Projects.\n")
-	s, err := store.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openWorkspace(t, root)
 	for _, text := range []string{"first", "second"} {
 		path, err := s.WriteSweepReport([]byte(text))
 		if err != nil || path != filepath.Join(root, sweepReport) {
@@ -118,24 +115,34 @@ func TestAWorkspaceReachedThroughALinkKeepsWorking(t *testing.T) {
 	}
 }
 
+// The import takes no Profile file through a link, whether it leads outside the Workspace or
+// to another file inside it; a Profile file that is missing is just missing.
 func TestAProfileFileNeverComesFromOutside(t *testing.T) {
-	root, outside := t.TempDir(), t.TempDir()
-	mkdir(t, filepath.Join(root, "profile"))
-	mkdir(t, filepath.Join(root, "notes"))
+	outside := t.TempDir()
 	writeText(t, filepath.Join(outside, "theirs.yml"), "ZEBRA")
-	writeText(t, filepath.Join(root, "notes", "projects.md"), "Projects.\n")
-	symlink(t, filepath.Join(outside, "theirs.yml"), filepath.Join(root, "profile", "form-answers.yml"))
-	symlink(t, filepath.Join(root, "notes", "projects.md"), filepath.Join(root, "profile", "projects.md"))
-	s, err := store.Open(root)
-	if err != nil {
-		t.Fatal(err)
+	for name, link := range map[string]func(root string){
+		"a link outside": func(root string) {
+			symlink(t, filepath.Join(outside, "theirs.yml"), filepath.Join(root, "profile", "form-answers.yml"))
+		},
+		"a link inside": func(root string) {
+			mkdir(t, filepath.Join(root, "notes"))
+			writeText(t, filepath.Join(root, "notes", "projects.md"), "Projects.\n")
+			symlink(t, filepath.Join(root, "notes", "projects.md"), filepath.Join(root, "profile", "projects.md"))
+		},
+	} {
+		root := workspaceRoot(t)
+		mkdir(t, filepath.Join(root, "profile"))
+		link(root)
+		if s, err := store.OpenWorkspace(root); err == nil {
+			_ = s.Close()
+			t.Errorf("%s: imported", name)
+		} else if strings.Contains(err.Error(), "ZEBRA") {
+			t.Errorf("%s: the error quotes the file: %v", name, err)
+		}
 	}
-	if text, err := s.ProfileFileText("form-answers.yml"); !errors.Is(err, store.ErrOutsideWorkspace) || text != "" {
-		t.Errorf("a link outside = %q, %v; want ErrOutsideWorkspace", text, err)
-	}
-	if text, err := s.ProfileFileText("projects.md"); err != nil || text != "Projects.\n" {
-		t.Errorf("a link inside = %q, %v", text, err)
-	}
+	root := workspaceRoot(t)
+	mkdir(t, filepath.Join(root, "profile"))
+	s := openWorkspace(t, root)
 	if _, err := s.ProfileFileText("phrasing-bank.md"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a missing file = %v, want os.ErrNotExist", err)
 	}

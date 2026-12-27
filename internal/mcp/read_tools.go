@@ -249,7 +249,7 @@ func getApplication(s *store.Store, followUpDays func() int) Tool {
 			if e != nil {
 				return out, e
 			}
-			a, err := s.Rescan(folder)
+			a, err := s.ScanFolder(folder)
 			if err != nil {
 				return out, err
 			}
@@ -493,6 +493,8 @@ func pathFailure(err error) *Error {
 		code = NotFound
 	case store.PathUnreadable:
 		code = ExternalFailed
+	case store.PathLinked:
+		code = Refused
 	}
 	return &Error{Code: code, Path: refused.Path, Reason: refused.Reason}
 }

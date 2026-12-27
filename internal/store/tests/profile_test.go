@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // fixtureProfileStore copies the shared fixture Workspace so a test can rewrite
@@ -16,20 +17,47 @@ import (
 func fixtureProfileStore(t *testing.T) *store.Store {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
+// writeMasterProfile replaces the Profile's master-profile.md with text, as an Owner's save
+// does, and removeMasterProfile takes it away: the Profile is in the database.
 func writeMasterProfile(t *testing.T, s *store.Store, text string) {
 	t.Helper()
-	path := filepath.Join(s.Root(), "profile", "master-profile.md")
-	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+	putMasterProfile(t, s, []byte(text))
+}
+
+// setProfileFile writes another Profile file (projects.md, ...) as an Owner's save does.
+func setProfileFile(t *testing.T, s *store.Store, name, text string) {
+	t.Helper()
+	cur, err := s.ReadProfileFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.WriteProfileFile(name, text, cur.Revision()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func removeMasterProfile(t *testing.T, s *store.Store) {
+	t.Helper()
+	putMasterProfile(t, s, nil)
+}
+
+func putMasterProfile(t *testing.T, s *store.Store, text []byte) {
+	t.Helper()
+	cur, err := s.ReadMasterProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutMasterProfileBack(text, cur.Revision()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -126,9 +154,7 @@ func TestProfileWithoutContactSectionHasNoFields(t *testing.T) {
 
 func TestProfileWithoutFileHasNoFields(t *testing.T) {
 	s := fixtureProfileStore(t)
-	if err := os.Remove(filepath.Join(s.Root(), "profile", "master-profile.md")); err != nil {
-		t.Fatal(err)
-	}
+	removeMasterProfile(t, s)
 	p, err := s.Profile()
 	if err != nil {
 		t.Fatal(err)
@@ -269,9 +295,7 @@ func TestProfileWithoutHeadingsIsOneSection(t *testing.T) {
 // A missing Profile has no sections, and the Contact fields are still reported missing.
 func TestProfileMissingFileHasNoSections(t *testing.T) {
 	s := fixtureProfileStore(t)
-	if err := os.Remove(filepath.Join(s.Root(), "profile", "master-profile.md")); err != nil {
-		t.Fatal(err)
-	}
+	removeMasterProfile(t, s)
 	p, err := s.Profile()
 	if err != nil {
 		t.Fatal(err)
@@ -316,7 +340,7 @@ func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -87,7 +88,7 @@ func TestMigratedSettings(t *testing.T) {
 	if err := reader.Expect(rev).SetTracks(nil); !errors.Is(err, store.ErrWorkspaceChanged) {
 		t.Fatal(err)
 	}
-	if desktop.file() != original {
+	if kept, err := os.ReadFile(filepath.Join(root, "workspace.json")); err != nil || string(kept) != original {
 		t.Fatal("edited legacy settings")
 	}
 }

@@ -120,7 +120,7 @@ func (s *Store) putBack(folder, name string, to, was FileBytes) error {
 	if to.same(was) {
 		return nil
 	}
-	if s.applications != nil && name == metaFile {
+	if name == metaFile {
 		if s.ArchivedApplication(folder) {
 			return os.ErrPermission
 		}

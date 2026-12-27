@@ -48,9 +48,17 @@ func buildSession(t *testing.T) (session *sdk.ClientSession, root string, tools 
 // buildSessionOn is buildSession with a Store that publishes through files; nil is the OS.
 func buildSessionOn(t *testing.T, files store.FileSystem) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
 	t.Helper()
+	return buildSessionWith(t, files, nil)
+}
+
+// buildSessionWith is buildSessionOn with extra files in the Workspace before it is imported:
+// the settings and the Profile live in SQLite from then on, so a test sets them here.
+func buildSessionWith(t *testing.T, files store.FileSystem, extra map[string]string) (session *sdk.ClientSession, root string, tools *testenv.BuildTools) {
+	t.Helper()
 	tools = testenv.FakeBuildTools(t)
 	root = t.TempDir()
 	for rel, text := range map[string]string{
+		"workspace.json":            `{"tracks":["SWE"]}`,
 		"profile/master-profile.md": buildProfile,
 		"cv/general.md":             buildResume,
 		"jobs/SWE/acme/meta.yml": "schema: 1\ntitle: Developer\ncompany: Acme\ntrack: SWE\nresume_only: true\n" +
@@ -59,6 +67,16 @@ func buildSessionOn(t *testing.T, files store.FileSystem) (session *sdk.ClientSe
 		"jobs/SWE/acme/resume.md": buildResume,
 	} {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+	}
+	for rel, text := range extra {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+	}
+	imported, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := imported.Close(); err != nil {
+		t.Fatal(err)
 	}
 	s, err := store.OpenWithFileSystem(root, files)
 	if err != nil {
@@ -150,8 +168,8 @@ func TestBuildToolFailures(t *testing.T) {
 			tools.Fail("pandoc", secret)
 		}, mcp.ExternalFailed, "pandoc failed on cv/general.md. Its output is withheld"},
 		{"malformed", "build_documents", map[string]any{"id": "SWE/acme"}, func(root string, _ *testenv.BuildTools) {
-			writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "meta.yml"), "schema: 1\n"+secret+"\n")
-		}, mcp.Malformed, "meta.yml: is malformed and was not touched"},
+			breakRecord(t, root, "SWE/acme")
+		}, mcp.Malformed, "jobs/SWE/acme: cannot be read"},
 		{"a link out", "build_documents", map[string]any{"id": "SWE/acme"}, func(root string, _ *testenv.BuildTools) {
 			outside := filepath.Join(t.TempDir(), "outside.md")
 			writeFile(t, outside, secret)
@@ -204,9 +222,8 @@ func TestBuildToolAnnotations(t *testing.T) {
 }
 
 func TestBuildResumePageTargetOverride(t *testing.T) {
-	session, root, tools := buildSession(t)
+	session, _, tools := buildSessionWith(t, nil, map[string]string{"workspace.json": `{"tracks":["SWE"],"resumePageTarget":3}`})
 	tools.PDFText("Alex Quinn\nalex.quinn@example.test\nKEY SKILLS\nPython, Docker, SQL, Git, REST, CI/CD, Testing, Linux\f\f\f")
-	writeFile(t, filepath.Join(root, "workspace.json"), `{"resumePageTarget":3}`)
 	for _, run := range []struct {
 		tool string
 		args map[string]any

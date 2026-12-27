@@ -1,11 +1,13 @@
 package mcp_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -129,12 +131,18 @@ func TestImportRefusesUnmappedStatusBeforeWriting(t *testing.T) {
 func TestSearchGuidanceReadsMCPResources(t *testing.T) {
 	t.Parallel()
 	session, root := workspaceCopy(t)
-	catalogue := `{"roles":[]}`
 	report := "# Sweep candidates\n\nAn ad.\n"
-	write(t, inJobs(root, "roles.json"), catalogue)
 	write(t, inJobs(root, "sweep-candidates.md"), report)
-	if got := readResource(t, session, "rolecall://search/roles"); got != catalogue {
-		t.Errorf("role catalogue = %q", got)
+	// The catalogue is in SQLite, and reads back as the fixture's roles.json holds it.
+	var want, got any
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(fixtures, "jobs", "roles.json"))), &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(readResource(t, session, "rolecall://search/roles")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("role catalogue = %v, want %v", got, want)
 	}
 	if got := readResource(t, session, "rolecall://search/sweep-report"); got != report {
 		t.Errorf("Sweep report = %q", got)
@@ -143,19 +151,19 @@ func TestSearchGuidanceReadsMCPResources(t *testing.T) {
 
 func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.Mkdir(inJobs(root), 0o700); err != nil {
+	root := blankRoot(t)
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := store.Open(root)
-	if err != nil {
+	if err := os.Mkdir(inJobs(root), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	session := newSession(t, s, "")
 	outside := filepath.Join(t.TempDir(), "outside")
 	write(t, outside, "Outside the Workspace")
+	// The role catalogue is in SQLite, so only the Sweep report is a file to link.
 	for file, uri := range map[string]string{
-		"roles.json":          "rolecall://search/roles",
 		"sweep-candidates.md": "rolecall://search/sweep-report",
 	} {
 		if err := os.Symlink(outside, inJobs(root, file)); err != nil {
@@ -166,36 +174,23 @@ func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 	}
 }
 
-func TestSweepAndMCPResourceRefuseLinkedCatalogue(t *testing.T) {
+// A Sweep writes its report into jobs/, so it refuses one that is a link. A Workspace that
+// holds a symlink cannot be imported, so jobs/ is linked after the import.
+func TestSweepRefusesALinkedJobsFolder(t *testing.T) {
 	t.Parallel()
 	web := serveRecorded(t, nil, nil) // refused before fetching
-	const uri = "rolecall://search/roles"
-	for _, linked := range []string{"file", "directory"} {
-		t.Run(linked, func(t *testing.T) {
-			root := t.TempDir()
-			target := t.TempDir()
-			write(t, filepath.Join(target, "roles.json"), `{"version":1,"roles":[]}`)
-			from, to := inJobs(root), target
-			if linked == "file" {
-				if err := os.Mkdir(from, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				from, to = filepath.Join(from, "roles.json"), filepath.Join(to, "roles.json")
-			}
-			if err := os.Symlink(to, from); err != nil {
-				t.Fatal(err)
-			}
-			s, err := store.Open(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = newSession(t, s, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
-			wantResourceErrorCode(t, err, "refused")
-			got := failureOf(t, callTool(t, sweepSession(t, root, pluginDir(t), web), "run_sweep", nil))
-			if got.Code != mcp.Refused {
-				t.Fatalf("run_sweep failure = %+v, want refused", got)
-			}
-		})
+	root := blankRoot(t)
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), inJobs(root)); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	got := failureOf(t, callTool(t, sweepSession(t, root, pluginDir(t), web), "run_sweep", nil))
+	if got.Code != mcp.Refused {
+		t.Fatalf("run_sweep failure = %+v, want refused", got)
 	}
 }
 

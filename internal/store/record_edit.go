@@ -12,18 +12,9 @@ import (
 	"time"
 )
 
-// recordEdit is one change of an Application record, given in both of its forms. lines
-// changes a legacy folder's meta.yml text, keeping its comments and layout; typed changes
-// a SQLite record's columns. Each public write gives both, and the store uses the one its
-// Workspace holds.
-type recordEdit struct {
-	lines func([]string, Application) ([]string, error)
-	typed typedEdit
-}
-
-// typedEdit changes r, a SQLite record, in place. was is the record as it read before the
-// edit, for an edit that depends on it.
-type typedEdit func(r *applicationColumnsRow, was Application) error
+// recordEdit changes r, a record, in place. was is the record as it read before the edit,
+// for an edit that depends on it.
+type recordEdit func(r *applicationColumnsRow, was Application) error
 
 // column is where key's value sits in applicationColumns, or -1.
 func column(key string) int { return slices.Index(applicationColumns, key) }
@@ -158,7 +149,7 @@ func rowFromText(folder string, text []byte) (*applicationColumnsRow, Applicatio
 // history it had and add to its end, and leave the Status alone while a browser submission
 // is open unless attempt is that submission's. A record another writer changed since it
 // was read is ErrConflict.
-func (s *Store) editRecord(folder, attempt string, edit typedEdit) (bool, error) {
+func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error) {
 	was, err := s.applicationRow(folder)
 	if err != nil {
 		return false, err
@@ -230,8 +221,8 @@ func (s *Store) recordApplied(tx *sql.Tx, folder, attempt string, id int64) erro
 	return s.indexSent(tx, folder, id)
 }
 
-// fieldChange describes a decision made against the latest record, including
-// after a legacy write retries. An empty change leaves the record alone.
+// fieldChange describes a decision made against the latest record. An empty change leaves
+// the record alone.
 type fieldChange struct {
 	set                  map[string]string
 	overrule, clearClose bool
@@ -239,54 +230,26 @@ type fieldChange struct {
 	at                   time.Time
 }
 
-// changeFields applies the same decision to either storage format. Legacy
-// writes preserve comments and ordering. SQLite checks the whole edited row.
+// changeFields applies the decision to a record, which is then checked whole.
 func changeFields(decide func(Application) fieldChange) recordEdit {
-	return recordEdit{
-		lines: func(lines []string, was Application) ([]string, error) {
-			change := decide(was)
-			keys := patchKeys(change.set, func(key string) string {
-				for _, line := range lines {
-					if raw, ok := strings.CutPrefix(line, key+":"); ok {
-						value, _ := scalar(raw)
-						return value
-					}
-				}
-				return ""
-			})
-			for _, key := range slices.Sorted(maps.Keys(keys)) {
-				lines = setScalar(lines, key, keys[key])
+	return func(r *applicationColumnsRow, was Application) error {
+		change := decide(was)
+		keys := patchKeys(change.set, r.get)
+		for _, key := range slices.Sorted(maps.Keys(keys)) {
+			if err := r.set(key, keys[key]); err != nil {
+				return err
 			}
-			if change.overrule {
-				lines = overruleFilter(lines)
-			}
-			if change.clearClose {
-				lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, keyCloseReason+":") })
-			}
-			if change.status != "" {
-				lines = appendEntry(lines, change.status, change.at)
-			}
-			return lines, nil
-		},
-		typed: func(r *applicationColumnsRow, was Application) error {
-			change := decide(was)
-			keys := patchKeys(change.set, r.get)
-			for _, key := range slices.Sorted(maps.Keys(keys)) {
-				if err := r.set(key, keys[key]); err != nil {
-					return err
-				}
-			}
-			if change.overrule {
-				r.values[column(keyFilterReason)], r.values[column(keyFilterNote)] = nil, nil
-				r.values[column(keyFilterOverruled)] = int64(1)
-			}
-			if change.clearClose {
-				r.values[column(keyCloseReason)] = nil
-			}
-			if change.status != "" {
-				r.appendStatus(change.status, change.at)
-			}
-			return nil
-		},
+		}
+		if change.overrule {
+			r.values[column(keyFilterReason)], r.values[column(keyFilterNote)] = nil, nil
+			r.values[column(keyFilterOverruled)] = int64(1)
+		}
+		if change.clearClose {
+			r.values[column(keyCloseReason)] = nil
+		}
+		if change.status != "" {
+			r.appendStatus(change.status, change.at)
+		}
+		return nil
 	}
 }

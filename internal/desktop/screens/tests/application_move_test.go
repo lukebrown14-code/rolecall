@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // moveNow is the day these tests run on.
@@ -27,6 +28,7 @@ type mover struct {
 	root   string
 	cookie *http.Cookie
 	token  string
+	opened string // the record acme as editStart found it, in the store's layout
 }
 
 // moveRecord is one Application the tests start with: its folder under jobs/SWE, its Status
@@ -35,6 +37,7 @@ type moveRecord struct {
 	slug, company, status string
 	lines                 []string
 	files                 []string // made under the folder, each holding its own path
+	meta                  string   // the whole meta.yml, in place of the lines above
 }
 
 func moveStart(t *testing.T, records ...moveRecord) *mover {
@@ -49,7 +52,11 @@ func moveStart(t *testing.T, records ...moveRecord) *mover {
 			log += "  - {status: " + status + ", at: 2026-10-02T00:00:00Z}\n"
 		}
 		lines := append([]string{"schema: 1", "title: Engineer", "company: " + r.company, "track: SWE"}, r.lines...)
-		put(t, filepath.Join(folder, "meta.yml"), strings.Join(lines, "\n")+"\n"+log)
+		text := strings.Join(lines, "\n") + "\n" + log
+		if r.meta != "" {
+			text = r.meta
+		}
+		put(t, filepath.Join(folder, "meta.yml"), text)
 		for _, name := range r.files {
 			put(t, filepath.Join(folder, filepath.FromSlash(name)), name)
 		}
@@ -154,7 +161,7 @@ func (m *mover) folder(slug string) string { return filepath.Join(m.root, "jobs"
 
 func (m *mover) meta(slug string) string {
 	m.t.Helper()
-	b, err := os.ReadFile(filepath.Join(m.folder(slug), "meta.yml"))
+	b, err := m.store.ReadText(m.folder(slug), "meta.yml")
 	if err != nil {
 		m.t.Fatal(err)
 	}
@@ -177,6 +184,31 @@ func (m *mover) wantHistory(slug string, want ...string) {
 	if got := m.history(slug); !slices.Equal(got, want) {
 		m.t.Errorf("%s status_log is %v, want %v", slug, got, want)
 	}
+}
+
+// other is the Workspace opened a second time, as another program that writes it.
+func (m *mover) other() *store.Store {
+	m.t.Helper()
+	return another(m.t, m.root)
+}
+
+// patch is another program setting scalar keys of slug's record.
+func (m *mover) patch(slug string, keys map[string]string) {
+	m.t.Helper()
+	if err := m.other().Patch(m.folder(slug), keys); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// breakRecord makes slug's record one the store cannot read. mendRecord puts it right.
+func (m *mover) breakRecord(slug string) {
+	m.t.Helper()
+	damage(m.t, m.root, "SWE/"+slug)
+}
+
+func (m *mover) mendRecord(slug string) {
+	m.t.Helper()
+	mend(m.t, m.root, "SWE/"+slug)
 }
 
 func (m *mover) exists(slug, name string) bool {
@@ -399,12 +431,12 @@ func TestMoveRefusals(t *testing.T) {
 	}
 	says(t, m.post("/move/dismiss", form("gone", "seen", "SWE%2Fgone=Lead")), "Nothing was changed")
 
-	// A meta.yml that cannot be read is named, never quoted.
+	// A record that cannot be read is named, never quoted.
 	values := m.shown("broken", "to", "Applied")
-	put(t, filepath.Join(m.folder("broken"), "meta.yml"), "schema: 1\nstatus_log: SECRET\n  - nonsense\n")
+	m.breakRecord("broken")
 	page := m.post("/move", values)
-	says(t, page, "can’t read jobs/SWE/broken/meta.yml")
-	silent(t, page, "SECRET", "nonsense")
+	says(t, page, "can’t read jobs/SWE/broken")
+	silent(t, page, "SECRET", "that Application is not in this Workspace")
 }
 
 func TestMoveNeedsThePageToken(t *testing.T) {
@@ -435,7 +467,9 @@ func TestMoveNeedsThePageToken(t *testing.T) {
 // elsewhere is another program appending status to slug's status_log while a dialog is open.
 func (m *mover) elsewhere(slug, status string) {
 	m.t.Helper()
-	put(m.t, filepath.Join(m.folder(slug), "meta.yml"), m.meta(slug)+"  - {status: "+status+", at: 2026-10-03T00:00:00Z}\n")
+	if _, err := m.other().AppendStatus(m.folder(slug), status, time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)); err != nil {
+		m.t.Fatal(err)
+	}
 }
 
 // The Move dialog carries the Status it showed, and a move of one changed since is refused
@@ -515,31 +549,27 @@ func TestAMoveKeepsWhatChangedInMetaYml(t *testing.T) {
 		moveRecord{slug: "kept", company: "Acme", status: "Rejected", lines: []string{"close_reason: salary"}},
 		moveRecord{slug: "typed", company: "Globex", status: "Rejected", lines: []string{"close_reason: salary"}},
 		moveRecord{slug: "titled", company: "Initech", status: "Lead"})
-	edit := func(slug, old, new string) {
-		put(t, filepath.Join(m.folder(slug), "meta.yml"), strings.Replace(m.meta(slug), old, new, 1))
-	}
-
 	dialog := m.shown("kept", "to", "Withdrawn")
 	says(t, m.get("/move?app=SWE%2Fkept&to=Withdrawn"), `name="close_reason" value="salary"`, `name="close_reason_seen" value="salary"`)
 	dialog.Set("close_reason", "salary") // left as the dialog showed it
 	dialog.Set("close_reason_seen", "salary")
-	edit("kept", "close_reason: salary", "close_reason: role-closed")
+	m.patch("kept", map[string]string{"close_reason": "role-closed"})
 	says(t, m.post("/move", dialog), "Acme · Moved to Withdrawn")
 	m.wantHistory("kept", "Lead", "Rejected", "Withdrawn")
-	says(t, m.meta("kept"), "close_reason: role-closed")
+	says(t, m.meta("kept"), `close_reason: "role-closed"`)
 
 	// A reason the Owner typed is theirs, and is written.
 	dialog = m.shown("typed", "to", "Withdrawn", "close_reason", "after-interview", "close_reason_seen", "salary")
-	edit("typed", "close_reason: salary", "close_reason: role-closed")
+	m.patch("typed", map[string]string{"close_reason": "role-closed"})
 	says(t, m.post("/move", dialog), "Globex · Moved to Withdrawn")
 	says(t, m.meta("typed"), `close_reason: "after-interview"`)
 
 	// Another key changed: the move appends, and keeps it.
 	dialog = m.shown("titled", "to", "Draft")
-	edit("titled", "title: Engineer", "title: Principal Engineer")
+	m.patch("titled", map[string]string{"title": "Principal Engineer"})
 	says(t, m.post("/move", dialog), "Initech · Moved to Draft")
 	m.wantHistory("titled", "Lead", "Draft")
-	says(t, m.meta("titled"), "title: Principal Engineer")
+	says(t, m.meta("titled"), `title: "Principal Engineer"`)
 }
 
 // A refused stale move takes no Undo slot: the change before it can still be undone.
@@ -717,13 +747,9 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 		moveRecord{slug: "noted", company: "Globex", status: "Lead"},
 		moveRecord{slug: "broken", company: "Initech", status: "Lead"},
 		moveRecord{slug: "followed", company: "Hooli", status: "Applied"})
-	edit := func(slug, old, new string) {
-		put(t, filepath.Join(m.folder(slug), "meta.yml"), strings.Replace(m.meta(slug), old, new, 1))
-	}
-
 	// Its Status moved on: the undo is refused, nothing is written and the button goes.
 	page := m.dismiss("", "moved")
-	edit("moved", "status: Dismissed", "status: Draft")
+	m.elsewhere("moved", "Draft")
 	changed := m.meta("moved")
 	says(t, m.undo(page), "Acme · Not undone · its Status changed since the move", `class="more-undo" hidden`)
 	if m.meta("moved") != changed {
@@ -732,23 +758,24 @@ func TestUndoAfterAnotherProgramEditedTheFile(t *testing.T) {
 
 	// Another key changed: the undo only appends, and keeps the edit.
 	page = m.dismiss("", "noted")
-	edit("noted", "title: Engineer", "title: Principal Engineer")
+	m.patch("noted", map[string]string{"title": "Principal Engineer"})
 	says(t, m.undo(page), "Undone · Globex · Dismissed")
-	says(t, m.meta("noted"), "title: Principal Engineer")
+	says(t, m.meta("noted"), `title: "Principal Engineer"`)
 	m.wantHistory("noted", "Lead", "Dismissed", "Lead")
 
 	// The file cannot be read: it is named, and Undo stays until it can be.
 	page = m.dismiss("", "broken")
-	good := m.meta("broken")
-	put(t, filepath.Join(m.folder("broken"), "meta.yml"), "schema: 1\nstatus_log: SECRET\n  - nonsense\n")
+	m.breakRecord("broken")
 	answer := m.undo(page)
-	says(t, answer, "Initech · Not undone · can’t read jobs/SWE/broken/meta.yml")
+	says(t, answer, "Initech · Not undone · can’t read jobs/SWE/broken")
 	silent(t, answer, "SECRET")
-	put(t, filepath.Join(m.folder("broken"), "meta.yml"), good)
+	m.mendRecord("broken")
 	says(t, m.undo(page), "Undone · Initech · Dismissed")
 
 	page = m.post("/move/followed-up", form("followed"))
-	edit("followed", moveNow.Format(time.DateOnly), "2026-11-19")
+	if err := m.other().SetFollowedUp(m.folder("followed"), "2026-11-19"); err != nil {
+		t.Fatal(err)
+	}
 	says(t, m.undo(page), "Hooli · Not undone · another follow-up was recorded since")
 	says(t, m.meta("followed"), "2026-11-19")
 }
@@ -791,7 +818,9 @@ func TestMoveAsksAboutAnAppointment(t *testing.T) {
 	// A booking made since is not overwritten by the undo.
 	m = start()
 	page = m.move("role", "Offer", "plan", "clear", "booked", seen)
-	put(t, filepath.Join(m.folder("role"), "meta.yml"), strings.Replace(m.meta("role"), "status_log:", "next_step: {at: 2027-01-05}\nstatus_log:", 1))
+	if err := m.other().SetNextStep(m.folder("role"), &store.NextStep{At: "2027-01-05"}); err != nil {
+		t.Fatal(err)
+	}
 	says(t, m.undo(page), "Undone")
 	says(t, m.meta("role"), "next_step: {at: 2027-01-05}")
 

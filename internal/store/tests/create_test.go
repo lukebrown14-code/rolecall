@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestCreateRefusesReservedTrackNames(t *testing.T) {
@@ -21,10 +22,13 @@ func TestCreateRefusesReservedTrackNames(t *testing.T) {
 
 func TestCreateApplication(t *testing.T) {
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
+	if err := s.AddTrack("New"); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, 11, 12, 0, 30, 0, 0, time.FixedZone("east", 11*3600))
 	fields := store.CreateFields{Title: "Engineer #1", Company: "Acme", Track: "New", URL: "https://example.test", Closes: "2026-12-01", Fit: "Good"}
 	folder, err := s.Create(fields, now)
@@ -51,8 +55,9 @@ func TestCreateApplication(t *testing.T) {
 	if err != nil || len(b) != 0 {
 		t.Fatalf("jd: %q %v", b, err)
 	}
+	// The record is in the database, so the folder holds only the documents.
 	entries, _ := os.ReadDir(folder)
-	if len(entries) != 2 {
+	if len(entries) != 1 {
 		t.Fatal(entries)
 	}
 }
@@ -69,10 +74,10 @@ func TestCreateSlugAndCollisions(t *testing.T) {
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			root := t.TempDir()
-			if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
+			if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 				t.Fatal(err)
 			}
-			s, _ := store.Open(root)
+			s := openWorkspace(t, root)
 			for _, suffix := range []string{"", "-2", "-3"} {
 				folder, err := s.Create(store.CreateFields{Company: tc.company, Title: tc.title, Track: "SWE"}, time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC))
 				if err != nil {
@@ -81,7 +86,7 @@ func TestCreateSlugAndCollisions(t *testing.T) {
 				if filepath.Base(folder) != tc.want+suffix {
 					t.Fatal(folder)
 				}
-				b, err := os.ReadFile(filepath.Join(folder, "meta.yml"))
+				b, err := s.ReadText(folder, "meta.yml")
 				if err != nil {
 					t.Fatal(err)
 				}

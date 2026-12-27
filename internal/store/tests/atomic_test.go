@@ -56,47 +56,33 @@ func (f failingFile) Sync() error {
 	}
 	return f.File.Sync()
 }
-func TestAtomicFailuresPreserveOriginal(t *testing.T) {
+
+// A failed file write while creating an Application leaves no folder, record or temp file.
+func TestAtomicFailuresLeaveNothingBehindOnCreate(t *testing.T) {
 	for _, stage := range []string{"write", "sync", "rename"} {
-		for _, operation := range []string{"patch", "append", "create"} {
-			t.Run(stage+"/"+operation, func(t *testing.T) {
-				root := t.TempDir()
-				if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
-					t.Fatal(err)
+		t.Run(stage, func(t *testing.T) {
+			root := workspaceRoot(t)
+			s, err := openFS(t, root, failingFS{stage})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.Create(store.CreateFields{Title: "New", Company: "New", Track: "SWE"}, time.Now())
+			if err == nil || !strings.Contains(err.Error(), "injected") {
+				t.Fatalf("want an injected failure, got %v", err)
+			}
+			if apps, err := s.Scan(); err != nil || len(apps) != 0 {
+				t.Fatalf("records left behind: %d, %v", len(apps), err)
+			}
+			filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
+				if e != nil {
+					t.Fatal(e)
 				}
-				s, err := store.OpenWithFileSystem(root, failingFS{stage})
-				if err != nil {
-					t.Fatal(err)
+				if strings.HasPrefix(d.Name(), ".meta-") || strings.HasPrefix(d.Name(), "new") {
+					t.Fatalf("residue %s", p)
 				}
-				folder := filepath.Join(root, "jobs/SWE/orbit")
-				path := filepath.Join(folder, "meta.yml")
-				before, _ := os.ReadFile(path)
-				switch operation {
-				case "patch":
-					err = s.Patch(folder, map[string]string{"title": "Changed"})
-				case "append":
-					_, err = s.AppendStatus(folder, "Offer", time.Now())
-				case "create":
-					_, err = s.Create(store.CreateFields{Title: "New", Company: "New", Track: "SWE"}, time.Now())
-				}
-				if err == nil {
-					t.Fatal("expected injected failure")
-				}
-				after, _ := os.ReadFile(path)
-				if string(after) != string(before) {
-					t.Fatal("original changed")
-				}
-				filepath.WalkDir(root, func(p string, d os.DirEntry, e error) error {
-					if e != nil {
-						t.Fatal(e)
-					}
-					if strings.HasPrefix(d.Name(), ".meta-") {
-						t.Fatalf("residue %s", p)
-					}
-					return nil
-				})
+				return nil
 			})
-		}
+		})
 	}
 }
 

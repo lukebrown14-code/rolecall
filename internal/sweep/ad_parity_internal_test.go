@@ -155,12 +155,14 @@ func listingHosts(t *testing.T) {
 func adStore(t *testing.T, workspaceJSON string) *store.Store {
 	t.Helper()
 	root := t.TempDir()
-	if workspaceJSON != "" {
-		if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(workspaceJSON), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	// An empty folder has nothing to import, so it always gets a workspace.json.
+	if workspaceJSON == "" {
+		workspaceJSON = "{}"
 	}
-	s, err := store.Open(root)
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(workspaceJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

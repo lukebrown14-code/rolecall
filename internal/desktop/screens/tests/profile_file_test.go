@@ -34,13 +34,37 @@ func textareaText(t *testing.T, page string) string {
 	return html.UnescapeString(strings.TrimPrefix(m[1], "\n"))
 }
 
+// profileFile is the Profile file the Workspace holds, read afresh.
 func profileFile(t *testing.T, root, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "profile", name))
+	doc, err := another(t, root).ReadProfileFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return string(doc.Bytes())
+}
+
+// hasProfileFile reports whether the Workspace holds the Profile file.
+func hasProfileFile(t *testing.T, root, name string) bool {
+	t.Helper()
+	doc, err := another(t, root).ReadProfileFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc.Exists()
+}
+
+// otherWritesProfileFile is another program saving a Profile file over what is there.
+func otherWritesProfileFile(t *testing.T, root, name, text string) {
+	t.Helper()
+	other := another(t, root)
+	doc, err := other.ReadProfileFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.WriteProfileFile(name, text, doc.Revision()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestProfileFilesEachHaveAnEditButtonAndTheCVsAndMasterDoNotGainOne(t *testing.T) {
@@ -126,9 +150,6 @@ func TestProfileFileSaveIsByteExactAndUndoRestoresTheExactBytes(t *testing.T) {
 			if got := masterProfile(t, root); got != contactMaster {
 				t.Error("master-profile.md changed")
 			}
-			if b, err := os.ReadFile(filepath.Join(root, "profile", ".previous", "projects.md")); err != nil || string(b) != was {
-				t.Errorf("the copy of what was replaced = %q, %v; want %q", b, err, was)
-			}
 			// Undo puts the exact bytes back, through the shared holder.
 			undone := s.form(address(t, done, "hx-post", "/undo"), nil)
 			if !strings.Contains(undone, "Profile · projects.md saved") {
@@ -150,8 +171,8 @@ func TestProfileFileSaveOfTheSameTextWritesNothing(t *testing.T) {
 	if !strings.Contains(done, "No changes to projects.md") || strings.Contains(done, "Undo") {
 		t.Errorf("the answer: %s", done)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "profile", ".previous")); err == nil {
-		t.Error("a save with no change kept a copy")
+	if got := profileFile(t, root, "projects.md"); got != "a\nb\n" {
+		t.Errorf("a save of the same text left projects.md = %q", got)
 	}
 }
 
@@ -161,7 +182,7 @@ func TestProfileFileUndoRefusesAFileThatChangedSince(t *testing.T) {
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
 	done := s.form(action, url.Values{"text": {"two\n"}, "was": {rev}})
-	writeFile(t, filepath.Join(root, "profile", "projects.md"), "three, by hand\n")
+	otherWritesProfileFile(t, root, "projects.md", "three, by hand\n")
 	undone := s.form(address(t, done, "hx-post", "/undo"), nil)
 	if !strings.Contains(undone, "Not undone") || !strings.Contains(undone, "profile/projects.md changed since") {
 		t.Errorf("the Undo answer: %s", undone)
@@ -176,7 +197,7 @@ func TestProfileFileSaveRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": projectsFile})
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
-	writeFile(t, filepath.Join(root, "profile", "projects.md"), projectsFile+"edited by hand\n")
+	otherWritesProfileFile(t, root, "projects.md", projectsFile+"edited by hand\n")
 	answer := s.form(action, url.Values{"text": {"my careful draft <&>"}, "was": {rev}})
 	if !strings.Contains(answer, "profile/projects.md changed since you opened this") {
 		t.Errorf("the refusal does not name the problem: %s", answer)
@@ -191,13 +212,11 @@ func TestProfileFileSaveRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
 		t.Fatalf("the changed file was overwritten: %q", got)
 	}
 	// A file that went, and one that appeared since the editor read none, are changes too.
-	if err := os.Remove(filepath.Join(root, "profile", "projects.md")); err != nil {
-		t.Fatal(err)
-	}
+	sqlExec(t, root, "DELETE FROM profile_sections WHERE document='projects.md'")
 	if answer := s.form(action, url.Values{"text": {"x"}, "was": {rev}}); !strings.Contains(answer, "changed since you opened this") {
 		t.Errorf("a file that went: %s", answer)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "profile", "projects.md")); err == nil {
+	if hasProfileFile(t, root, "projects.md") {
 		t.Error("a save for a file that went made it")
 	}
 }
@@ -237,7 +256,7 @@ func TestProfileFileEditorOnlyReachesTheThreeFilesByName(t *testing.T) {
 	if got := masterProfile(t, root); got != before {
 		t.Error("master-profile.md was written through the file editor")
 	}
-	if _, err := os.Lstat(filepath.Join(root, "profile", "projects.md")); err == nil {
+	if hasProfileFile(t, root, "projects.md") {
 		t.Error("projects.md was made by a request that named another file")
 	}
 	// A file parameter given twice is the first one, so a second name rides on nothing.
@@ -245,32 +264,6 @@ func TestProfileFileEditorOnlyReachesTheThreeFilesByName(t *testing.T) {
 		strings.NewReader(url.Values{"text": {"x"}, "was": {rev}}.Encode()))
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("a doubled name: %d", res.StatusCode)
-	}
-}
-
-func TestProfileFileEditorRefusesALinkAndNamesThePath(t *testing.T) {
-	t.Parallel()
-	outside := filepath.Join(t.TempDir(), "elsewhere.md")
-	writeFile(t, outside, "not yours\n")
-	root := profileWorkspace(t, contactMaster, nil)
-	if err := os.Symlink(outside, filepath.Join(root, "profile", "projects.md")); err != nil {
-		t.Fatal(err)
-	}
-	s := startLists(t, root)
-	page := s.get("/profile/file?file=projects.md", "")
-	if strings.Contains(page, "<textarea") || !strings.Contains(page, "profile/projects.md is a link") {
-		t.Errorf("a linked file opens in the editor: %s", page)
-	}
-	res, answer := s.post(s.base+"/profile/file?file=projects.md", "application/x-www-form-urlencoded",
-		strings.NewReader(url.Values{"text": {"mine\n"}, "was": {""}}.Encode()))
-	if res.StatusCode != http.StatusOK || !strings.Contains(answer, "profile/projects.md is a link") {
-		t.Errorf("a save through a link: %d %s", res.StatusCode, answer)
-	}
-	if !strings.Contains(answer, "mine") {
-		t.Error("the refusal does not keep the draft")
-	}
-	if b, _ := os.ReadFile(outside); string(b) != "not yours\n" {
-		t.Errorf("the file behind the link changed: %q", b)
 	}
 }
 
@@ -293,22 +286,18 @@ func TestProfileFileEditorCreatesAMissingFileAndUndoRemovesIt(t *testing.T) {
 		t.Errorf("the directory still marks the file as missing: %v", entries)
 	}
 	s.form(address(t, done, "hx-post", "/undo"), nil)
-	if _, err := os.Lstat(filepath.Join(root, "profile", "writing-preferences.md")); !os.IsNotExist(err) {
-		t.Errorf("Undo left the file the save made: %v", err)
+	if hasProfileFile(t, root, "writing-preferences.md") {
+		t.Error("Undo left the file the save made")
 	}
 }
 
 func TestProfileFileEditorRefusesWhatItCannotKeepExactly(t *testing.T) {
 	t.Parallel()
-	root := profileWorkspace(t, contactMaster, map[string]string{
-		"profile/projects.md": "a\r\nb\nc\n", "profile/writing-preferences.md": "a\xffb\n",
-	})
+	// A file that is not UTF-8 never gets into a Workspace, so only the mixed endings can be held.
+	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "a\r\nb\nc\n"})
 	s := startLists(t, root)
 	if page := s.get("/profile/file?file=projects.md", ""); strings.Contains(page, "<textarea") || !strings.Contains(page, "mixes LF and CRLF") {
 		t.Errorf("a file of mixed endings opens: %s", page)
-	}
-	if page := s.get("/profile/file?file=writing-preferences.md", ""); strings.Contains(page, "<textarea") || !strings.Contains(page, "profile/writing-preferences.md has to be plain UTF-8") {
-		t.Errorf("a non-UTF-8 file opens: %s", page)
 	}
 	// Text with a NUL is refused, and nothing is written.
 	action, rev, _ := fileForm(t, s, "phrasing-bank.md")
@@ -316,7 +305,7 @@ func TestProfileFileEditorRefusesWhatItCannotKeepExactly(t *testing.T) {
 	if !strings.Contains(answer, "has to be plain UTF-8") {
 		t.Errorf("text with a NUL is not refused: %s", answer)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "profile", "phrasing-bank.md")); err == nil {
+	if hasProfileFile(t, root, "phrasing-bank.md") {
 		t.Error("text with a NUL was written")
 	}
 }

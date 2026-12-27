@@ -21,6 +21,9 @@ func regularFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && bookkeeping(d.Name()) {
+			return fs.SkipDir
+		}
 		if err != nil || !d.Type().IsRegular() || bookkeeping(d.Name()) {
 			return err
 		}
@@ -70,6 +73,7 @@ func TestBuildsWriteOnlyTheWorkspacesOwnFolders(t *testing.T) {
 			if err := os.Rename(filepath.Join(root, "jobs", "SWE"), filepath.Join(root, "jobs", "_archive")); err != nil {
 				t.Fatal(err)
 			}
+			sqlExec(t, root, "UPDATE applications SET folder='jobs/_archive/acme'")
 		}, "is in the read-only archive", true},
 		{"a linked Application", "build_documents", map[string]any{"id": "SWE/acme"}, func(t *testing.T, root string) {
 			linkTo(t, root, "jobs/SWE/acme")
@@ -131,8 +135,7 @@ func TestBuildDocumentsLooksForASymlinkAgainWhenItPublishes(t *testing.T) {
 func TestBuildDocumentsChecksTheProfilesLinks(t *testing.T) {
 	const own, made = "http://127.0.0.1:9/me", "http://127.0.0.1:9/me?name=Alex"
 	for _, skip := range []bool{false, true} {
-		session, root, _ := buildSession(t)
-		writeFile(t, filepath.Join(root, "profile", "projects.md"), own+"\n")
+		session, root, _ := buildSessionWith(t, nil, map[string]string{"profile/projects.md": own + "\n"})
 		writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "resume.md"), buildResume+"\n## Skills\n\n"+own+" "+made+"\n")
 		args := map[string]any{"id": "SWE/acme"}
 		if skip {
@@ -231,8 +234,7 @@ func TestBuildDocumentsRefusesWhenTheLetterRequirementChanges(t *testing.T) {
 	typst := holdTypst(t)
 	build := start(t, session, typst.release, "build_documents", map[string]any{"id": "SWE/acme"})
 	typst.reached()
-	meta := filepath.Join(root, "jobs", "SWE", "acme", "meta.yml")
-	writeFile(t, meta, strings.Replace(read(t, meta), "resume_only: true", "resume_only: false", 1))
+	callOK(t, session, "update_application", map[string]any{"id": "SWE/acme", "fields": map[string]any{"resume_only": false}})
 	typst.release()
 	if got := failureOf(t, build.wait(t)); got.Code != mcp.Refused || !strings.Contains(got.Message, "changed while this was being built") {
 		t.Errorf("build_documents = %+v, want the change reported", got)

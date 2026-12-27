@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -33,14 +34,18 @@ func TestAdFactKeysAreRead(t *testing.T) {
 
 func TestBadAdFactKeysAreMalformed(t *testing.T) {
 	s := fixtureProfileStore(t)
-	for _, line := range []string{"employment_type: gig", "term_months: 0", "extension: maybe", "sponsorship: yes",
-		"pay_min: -1", "pay_max: lots", "pay_unit: fortnight", "currency: aud", "currency: AUDX", "closes_unclear: yes",
-		"jd_completeness: half", "added_by: robot", "listing: up", "listing_checked: 2026-13-01"} {
-		folder := writeLead(t, s, "bad", leadHead+line+"\n")
-		if a := rescan(t, s, folder); a.Malformed == nil {
-			t.Errorf("%q read as valid", line)
-		}
+	for i, c := range []struct {
+		column string
+		value  any
+	}{{"employment_type", "gig"}, {"extension", "maybe"}, {"sponsorship", "yes"}, {"pay_min", -1}, {"pay_unit", "fortnight"},
+		{"currency", "aud"}, {"currency", "AUDX"}, {"jd_completeness", "half"}, {"added_by", "robot"}, {"listing", "up"},
+		{"listing_checked", "2026-13-01"}} {
+		wantMalformed(t, s, fmt.Sprintf("bad-%d", i), c.column, c.value)
 	}
+	// The database refuses these itself: a term over 0 months, a flag of 0 or 1, numbers as numbers.
+	wantRefused(t, s, "bad-term", "term_months", 0)
+	wantRefused(t, s, "bad-max", "pay_max", "lots")
+	wantRefused(t, s, "bad-flag", "closes_unclear", "yes")
 }
 
 func f64(v float64) *float64 { return &v }
@@ -95,13 +100,16 @@ func TestVisaAndPayFXAreReadAndWritten(t *testing.T) {
 	if ws, _ = s.Settings(); ws.Visa.Set[store.VisaMaxContract] {
 		t.Error("clearing the cap left it set")
 	}
+}
+
+// The import refuses a visa or pay_fx setting it cannot read, rather than store it.
+func TestImportRefusesBadVisaAndPayFX(t *testing.T) {
 	for _, bad := range []string{`"visa":{"max_contract_months":0}`, `"visa":{"needs_sponsorship":"yes"}`, `"visa":[]`, `"pay_fx":{"usd":1.5}`, `"pay_fx":{"USD":"x"}`} {
-		path := filepath.Join(s.Root(), "workspace.json")
-		if err := os.WriteFile(path, []byte(`{"tracks":["SWE"],`+bad+"}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if ws, _ := s.Settings(); ws.Err == nil {
-			t.Errorf("%s read as valid", bad)
+		root := t.TempDir()
+		writeWorkspaceJSON(t, root, `{"tracks":["SWE"],`+bad+"}\n")
+		if s, err := store.OpenWorkspace(root); err == nil {
+			_ = s.Close()
+			t.Errorf("%s imported as valid", bad)
 		}
 	}
 }

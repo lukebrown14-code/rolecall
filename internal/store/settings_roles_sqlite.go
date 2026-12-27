@@ -118,8 +118,8 @@ func readStoredCatalogue(tx *sql.Tx, activeOnly bool) ([]byte, error) {
 	return data, err
 }
 
-func (s *Store) renameStoredTrack(old, name string) (RenameResult, error) {
-	var res RenameResult
+func (s *Store) renameStoredTrack(old, name string) (RenameImpact, error) {
+	var res RenameImpact
 	tx, err := s.settingsDB.Begin()
 	if err != nil {
 		return res, err
@@ -135,10 +135,8 @@ func (s *Store) renameStoredTrack(old, name string) (RenameResult, error) {
 	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM target_roles r JOIN tracks t ON t.id=r.track_id WHERE t.name=?)", old).Scan(&res.Roles); err != nil {
 		return res, err
 	}
-	if s.applications != nil {
-		if err := tx.QueryRow("SELECT count(*) FROM applications a JOIN tracks t ON a.track_id=t.id WHERE t.name=?", old).Scan(&res.Applications); err != nil {
-			return res, err
-		}
+	if err = tx.QueryRow("SELECT count(*) FROM applications a JOIN tracks t ON a.track_id=t.id WHERE t.name=?", old).Scan(&res.Applications); err != nil {
+		return res, err
 	}
 	if _, err = tx.Exec("UPDATE tracks SET name=?,revision=revision+1 WHERE name=?", name, old); err != nil {
 		return res, err

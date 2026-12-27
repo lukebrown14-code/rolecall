@@ -372,8 +372,8 @@ func (a *app) renameForm(old, value, errMsg string) settingsForm {
 }
 
 // renameTrack is POST /settings/track/rename. Without confirm it reviews what the rename
-// will touch; with confirm it rewrites every meta.yml on the Track through internal/store.
-// A name workspace.json would refuse is refused with nothing written.
+// will touch; with confirm it changes every Application on the Track through internal/store.
+// A name the Track list would refuse is refused with nothing written.
 func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		old := strings.TrimSpace(r.FormValue(fieldOld))
@@ -438,13 +438,9 @@ func renameImpactLine(n int) string {
 	return fmt.Sprintf("%d Applications change their Track, archived ones included.", n)
 }
 
-// renameSaved names what a rename changed, and any malformed meta.yml it left to fix.
-func renameSaved(old, name string, res store.RenameResult) string {
-	msg := fmt.Sprintf("Renamed %s to %s (%s)", old, name, plural(res.Applications, "Application", "Applications"))
-	if len(res.Skipped) > 0 {
-		msg += " · " + plural(len(res.Skipped), "unreadable Application skipped", "unreadable Applications skipped")
-	}
-	return msg
+// renameSaved names what a rename changed.
+func renameSaved(old, name string, res store.RenameImpact) string {
+	return fmt.Sprintf("Renamed %s to %s (%s)", old, name, plural(res.Applications, "Application", "Applications"))
 }
 
 // adoptTrack is POST /settings/track/adopt: it lists a Track Applications already use, so

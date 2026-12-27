@@ -24,12 +24,14 @@ func (f replies) RoundTrip(r *http.Request) (*http.Response, error) { return f(r
 func emptyStore(t *testing.T, workspaceJSON string) *store.Store {
 	t.Helper()
 	root := t.TempDir()
-	if workspaceJSON != "" {
-		if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(workspaceJSON), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	// An empty folder has nothing to import, so it always gets a workspace.json.
+	if workspaceJSON == "" {
+		workspaceJSON = "{}"
 	}
-	s, err := store.Open(root)
+	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(workspaceJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +117,7 @@ func TestFetchAdFillsTheForm(t *testing.T) {
 func TestFetchAdSaysWhenTheBlockersCannotBeRead(t *testing.T) {
 	web := recorded(0, "", "", errors.New("fetched"))
 	got := tracker.FetchAd(t.Context(), web, emptyStore(t, `{"blockers": [["(", "broken"]]}`), "https://example.test/a")
-	if !strings.Contains(got.Failed, "workspace.json") || !strings.Contains(got.Failed, "blockers") {
+	if !strings.Contains(got.Failed, "rolecall.sqlite") || !strings.Contains(got.Failed, "blockers") {
 		t.Fatalf("Failed = %q", got.Failed)
 	}
 }

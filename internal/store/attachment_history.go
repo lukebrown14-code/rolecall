@@ -74,7 +74,7 @@ func (s *Store) importAttachments(tx *sql.Tx, folder string, id int64) error {
 // Save any previously unseen file before replacement. Pending uploads use
 // the same interrupted-publication recovery as drafts and builds.
 func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocument, int64, error) {
-	if !s.HasDocumentHistory() || slot == CVSlot() {
+	if slot == CVSlot() {
 		return nil, 0, nil
 	}
 	d, err := s.document(slot.folder, attachmentHistoryName(slot.document))

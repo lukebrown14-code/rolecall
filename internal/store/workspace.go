@@ -6,9 +6,9 @@ import (
 	"errors"
 )
 
-// ErrWorkspaceChanged reports that workspace.json changed after it was read, so the write
-// was refused rather than overwriting the other writer's change. It is the workspace.json
-// twin of ErrConflict, which guards a meta.yml write.
+// ErrWorkspaceChanged reports that the settings changed after they were read, so the write
+// was refused rather than overwriting the other writer's change. It is the settings' twin of
+// ErrConflict, which guards an Application's record.
 var ErrWorkspaceChanged = errors.New("workspace.json changed since it was read")
 
 // Revision identifies the exact workspace.json bytes a reader saw: the hex SHA-256 of the
@@ -24,9 +24,9 @@ func revisionOf(b []byte) Revision {
 	return Revision(hex.EncodeToString(sum[:]))
 }
 
-// Expect returns a Store that refuses a workspace.json write when the file has changed
+// Expect returns a Store that refuses a settings write when the settings have changed
 // since rev was read (ErrWorkspaceChanged). Everything else is shared with s, so a caller
-// writes through the same Set* methods it always uses: every writer of workspace.json gets
+// writes through the same Set* methods it always uses: every writer of a setting gets
 // the check by asking for a Store this way.
 func (s *Store) Expect(rev Revision) *Store {
 	c := *s

@@ -152,7 +152,7 @@ func simulateHandoff() error {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	workspace, err := store.Open(request.Workspace)
+	workspace, err := store.OpenWorkspace(request.Workspace)
 	if err != nil {
 		return err
 	}

@@ -41,7 +41,7 @@ func restartDatabase(t *testing.T, statements ...string) string {
 // A read the database cannot serve is a store failure, not a row of Malformed records.
 func TestScanReturnsADatabaseFailure(t *testing.T) {
 	root := restartDatabase(t, "DROP TABLE browser_submissions")
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestScanReturnsADatabaseFailure(t *testing.T) {
 // A record whose Status history is broken is one bad record: Scan still succeeds.
 func TestScanReportsABrokenStatusHistoryAsOneRecord(t *testing.T) {
 	root := restartDatabase(t, "DROP TRIGGER immutable_delete", "DELETE FROM status_history")
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

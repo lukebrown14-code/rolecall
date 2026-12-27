@@ -85,7 +85,7 @@ func TestWhatAToolReplacesIsKeptOnce(t *testing.T) {
 			put(t, file, "Draft three.\n")
 			call(session, "Draft five.\n", "Draft three.\n", true)
 			// Another server did not write what is there.
-			s, err := store.Open(root)
+			s, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
 			}

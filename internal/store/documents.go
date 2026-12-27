@@ -38,22 +38,19 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		if err != nil {
 			return err
 		}
-		if s.HasDocumentHistory() {
-			d, err := s.document(folder, name)
-			if err != nil {
-				return err
-			}
-			// A retry after recovery may already have published this edit.
-			if d.before != nil && slices.Equal(d.before, data) {
-				return nil
-			}
-			actor := "Owner"
-			if s.keepsPrevious {
-				actor = "Harness"
-			}
-			return d.publish(data, actor, "Edited", mode)
+		d, err := s.document(folder, name)
+		if err != nil {
+			return err
 		}
-		return s.replace(path, data, mode, nil)
+		// A retry after recovery may already have published this edit.
+		if d.before != nil && slices.Equal(d.before, data) {
+			return nil
+		}
+		actor := "Owner"
+		if s.keepsPrevious {
+			actor = "Harness"
+		}
+		return d.publish(data, actor, "Edited", mode)
 	})
 }
 
@@ -85,8 +82,8 @@ func (s *Store) ReplaceFit(folder string, reasoning []byte, fit string) error {
 	})
 }
 
-// replaceDescribed replaces a file of an Application folder and sets the meta.yml key that
-// describes it, from was to value. The two files cannot be written as one, so the key is
+// replaceDescribed replaces a file of an Application folder and sets the record's key that
+// describes it, from was to value. The file and the record cannot be written as one, so the key is
 // unset while they differ: whatever fails, a crash between the writes included, it describes
 // the text beside it or says nothing. A failure puts back what was there.
 func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, value string) error {
@@ -106,7 +103,7 @@ func (s *Store) replaceDescribed(folder, file string, data []byte, key, was, val
 	}
 	if err := s.WriteDocument(folder, file, data); err != nil {
 		if was == "" || was == value {
-			return err // meta.yml was not touched
+			return err // the record was not touched
 		}
 		return errors.Join(err, mark(was))
 	}

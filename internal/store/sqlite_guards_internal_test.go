@@ -28,7 +28,7 @@ func sqliteFern(t *testing.T) (*Store, string) {
 }
 
 // retitle sets the title to title.
-func retitle(title string) typedEdit {
+func retitle(title string) recordEdit {
 	return func(r *applicationColumnsRow, _ Application) error { return r.set(keyTitle, title) }
 }
 

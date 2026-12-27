@@ -42,17 +42,33 @@ func hang(r *http.Request) (*http.Response, error) {
 
 const twoBoards = `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first","second"]}]}`
 
+// openWorkspace imports a Workspace with these settings.
 func openWorkspace(t *testing.T, settings string) (*store.Store, string) {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(settings), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := store.Open(root)
+	return openWorkspaceWith(t, settings, nil)
+}
+
+// openWorkspaceWith is openWorkspace with files (paths from the root, and their text) written
+// first, since the import reads jobs/ and the catalogue once, when it opens.
+func openWorkspaceWith(t *testing.T, settings string, files map[string]string) (*store.Store, string) {
+	t.Helper()
+	s, root, err := tryWorkspace(t, settings, files)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, root
+}
+
+// tryWorkspace is openWorkspaceWith that hands back the import's refusal.
+func tryWorkspace(t *testing.T, settings string, files map[string]string) (*store.Store, string, error) {
+	t.Helper()
+	root := t.TempDir()
+	write(t, filepath.Join(root, "workspace.json"), settings)
+	for rel, text := range files {
+		write(t, filepath.Join(root, filepath.FromSlash(rel)), text)
+	}
+	s, err := store.OpenWorkspace(root)
+	return s, root, err
 }
 
 func TestRunReportsWhatItsTimeLimitLeftUnfetched(t *testing.T) {
@@ -148,16 +164,10 @@ func TestRunAppliesTheSearchArea(t *testing.T) {
 // An ad URL is compared by the store's key (SCHEMA.md, Ad URL): tracking parameters are
 // dropped, but the parameter naming the ad is not, as sweep.py's norm_url drops it.
 func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
-	s, root := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
-	meta := filepath.Join(root, "jobs", "SWE", "saved", "meta.yml")
-	if err := os.MkdirAll(filepath.Dir(meta), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(meta, []byte("schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n"+
-		"url: http://www.jobs.example.test/careers?gh_jid=1&utm_source=mail\n"+
-		"status_log:\n  - {status: Dismissed, at: 2026-01-10}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	s, _ := openWorkspaceWith(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
+		map[string]string{"jobs/SWE/saved/meta.yml": "schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n" +
+			"url: http://www.jobs.example.test/careers?gh_jid=1&utm_source=mail\n" +
+			"status_log:\n  - {status: Dismissed, at: 2026-01-10}\n"})
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		var jobs []string
 		for i, query := range []string{"gh_jid=1", "gh_jid=2", "gh_jid=3", "gh_jid=3&utm_source=feed"} {
@@ -181,17 +191,11 @@ func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
 // An ad saved under the employer's own url is still the listing named in aggregator_url,
 // which capture_lead would refuse to save again.
 func TestRunDropsAdsCapturedFromTheSameListing(t *testing.T) {
-	s, root := openWorkspace(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
-	meta := filepath.Join(root, "jobs", "SWE", "saved", "meta.yml")
-	if err := os.MkdirAll(filepath.Dir(meta), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(meta, []byte("schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n"+
-		"url: https://employer.example.test/careers/1\n"+
-		"aggregator_url: https://jobs.example.test/first/1\n"+
-		"status_log:\n  - {status: Lead, at: 2026-01-10}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	s, _ := openWorkspaceWith(t, `{"tracks":["SWE"],"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`,
+		map[string]string{"jobs/SWE/saved/meta.yml": "schema: 1\ntitle: Saved\ncompany: Exampleco\ntrack: SWE\n" +
+			"url: https://employer.example.test/careers/1\n" +
+			"aggregator_url: https://jobs.example.test/first/1\n" +
+			"status_log:\n  - {status: Lead, at: 2026-01-10}\n"})
 	web := serve(func(r *http.Request) (*http.Response, error) {
 		return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/first/1"}]`), nil
 	})

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,12 +32,30 @@ const addWS = `{"tracks":["SWE","Platform"]}`
 // addServer is one run over a temp Workspace with its own workspace.json and jobs/.
 func addServer(t *testing.T, wsJSON string, options ...screens.Option) (*run, *http.Cookie, string) {
 	t.Helper()
+	return addServerAfter(t, wsJSON, nil, options...)
+}
+
+// withLumen is an Application already in the Workspace, for the Add tests that meet a
+// duplicate of it.
+func withLumen(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
+		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+}
+
+// addServerAfter is addServer on a Workspace that prepare has filled first, since opening
+// one imports what it holds.
+func addServerAfter(t *testing.T, wsJSON string, prepare func(t *testing.T, root string), options ...screens.Option) (*run, *http.Cookie, string) {
+	t.Helper()
 	root := t.TempDir()
 	if wsJSON != "" {
 		write(t, filepath.Join(root, "workspace.json"), wsJSON)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "jobs"), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	if prepare != nil {
+		prepare(t, root)
 	}
 	options = append([]screens.Option{screens.WithClock(func() time.Time { return addNow }), screens.WithWatchWindow(10 * time.Millisecond)}, options...)
 	r := startIn(t, root, options...)
@@ -101,7 +120,7 @@ func validAdd() url.Values {
 
 func createdApps(t *testing.T, root string) []store.Application {
 	t.Helper()
-	s, err := store.Open(root)
+	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +190,7 @@ func TestAddCreatesTheLeadThroughTheStore(t *testing.T) {
 	if len(apps) != 1 {
 		t.Fatalf("created %d Applications, want 1", len(apps))
 	}
-	meta, err := os.ReadFile(filepath.Join(apps[0].Folder, "meta.yml"))
+	meta, err := another(t, root).ReadText(apps[0].Folder, "meta.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,9 +258,7 @@ func TestAddRefusesEachInvalidField(t *testing.T) {
 
 func TestAddWarnsOnALikelyDuplicateAndAddsAnyway(t *testing.T) {
 	t.Parallel()
-	r, cookie, root := addServer(t, addWS)
-	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
-		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	r, cookie, root := addServerAfter(t, addWS, withLumen)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
 	form := validAdd()
@@ -454,12 +471,12 @@ func TestAddWithNoTracksAddsTheFirst(t *testing.T) {
 	form.Set("track", "Nursing")
 	form.Set("nonce", nonce)
 	body(t, addPost(r, cookie, token, "/leads/add", form))
-	ws, err := os.ReadFile(filepath.Join(root, "workspace.json"))
+	settings, err := another(t, root).Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(ws), "Nursing") {
-		t.Errorf("workspace.json = %q, want the first Track", ws)
+	if !slices.Equal(settings.Tracks, []string{"Nursing"}) {
+		t.Errorf("the Workspace's Tracks are %q, want the first Track", settings.Tracks)
 	}
 }
 
@@ -488,9 +505,7 @@ func TestAddDialogIsTitledAndOpensOnTheURL(t *testing.T) {
 
 func TestAddFocusGoesToTheRefusalOrTheDuplicateBox(t *testing.T) {
 	t.Parallel()
-	r, cookie, root := addServer(t, addWS)
-	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
-		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	r, cookie, _ := addServerAfter(t, addWS, withLumen)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
 
@@ -520,9 +535,7 @@ func TestAddRedrawMarksTheTypedValuesAsADraft(t *testing.T) {
 		}
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
 	})
-	r, cookie, root := addServer(t, addWS, fetch)
-	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
-		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	r, cookie, _ := addServerAfter(t, addWS, withLumen, fetch)
 	token := addToken(t, r, cookie)
 	nonce, fresh := addDialog(t, r, cookie)
 	if strings.Contains(fresh, "data-draft") {
@@ -596,9 +609,7 @@ func TestAddWarnsOfASavedURLBeforeAnyRequest(t *testing.T) {
 		requests++
 		return stubPage(req, http.StatusOK, "text/html", adPage("Fetched Role", "Fetched Co", longAd, "")), nil
 	})
-	r, cookie, root := addServer(t, addWS, fetch)
-	write(t, filepath.Join(root, "jobs", "SWE", "lumen", "meta.yml"),
-		meta("Lumen Ferry", "Lead", `url: "https://example.test/jobs/1"`))
+	r, cookie, _ := addServerAfter(t, addWS, withLumen, fetch)
 	token := addToken(t, r, cookie)
 	nonce, _ := addDialog(t, r, cookie)
 	form := url.Values{"url": {"https://example.test/jobs/1"}, "title": {""}, "company": {""}, "track": {"SWE"},

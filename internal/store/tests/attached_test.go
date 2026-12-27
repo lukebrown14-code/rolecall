@@ -87,7 +87,7 @@ func names(t *testing.T, dir string) []string {
 
 func TestAttachReplaceAndRemove(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"sent/attached/resume/First.pdf": "sent"})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	original := filepath.Join(t.TempDir(), "First.pdf")
 	if err := os.WriteFile(original, []byte("one"), 0o644); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestAttachReplaceAndRemove(t *testing.T) {
 // A name is kept exactly or refused, and a refused file leaves nothing behind.
 func TestAttachedFileNames(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	for _, name := range []string{
 		"Resume.pdf", "RESUME.PDF", "Alex Quinn - Resume (final) v2.1.docx", "Résumé 履歴書 🎉.odt", "a.markdown", "b.rtf", "c.txt", "d.doc",
@@ -224,7 +224,7 @@ func TestAttachedFileSizes(t *testing.T) {
 // Only what the caller last read is replaced or removed.
 func TestAttachRefusesAFileThatChanged(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	first := attach(t, s, slot, "Same.pdf", "aaa")
 	second := attach(t, s, slot, "Same.pdf", "bbb") // the same name and size, at once
@@ -297,7 +297,10 @@ func (f attachFS) Remove(p string) error {
 func TestAttachThatFailsKeepsTheOldFile(t *testing.T) {
 	for _, step := range []string{"create", "write", "sync", "rename", "remove"} {
 		root, folder := sentWorkspace(t, map[string]string{"attached/resume/Old.pdf": "old"})
-		s, _ := store.OpenWithFileSystem(root, attachFS{step: step})
+		s, err := openFS(t, root, attachFS{step: step})
+		if err != nil {
+			t.Fatal(err)
+		}
 		slot := slotOf(t, folder, store.AttachedResume)
 		if _, _, err := s.Attach(slot, upload(t, "New.pdf", "new"), attached(t, s, slot).Version()); !errors.Is(err, errInjected) {
 			t.Errorf("%s: err = %v", step, err)
@@ -313,7 +316,10 @@ func TestAttachThatFailsKeepsTheOldFile(t *testing.T) {
 func TestAttachKeepsAFileThatAppearedMeanwhile(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{})
 	theirs := filepath.Join(folder, "attached", "resume", "Theirs.pdf")
-	s, _ := store.OpenWithFileSystem(root, attachFS{beforeMove: func() { _ = os.WriteFile(theirs, []byte("theirs"), 0o600) }})
+	s, err := openFS(t, root, attachFS{beforeMove: func() { _ = os.WriteFile(theirs, []byte("theirs"), 0o600) }})
+	if err != nil {
+		t.Fatal(err)
+	}
 	slot := slotOf(t, folder, store.AttachedResume)
 	if _, _, err := s.Attach(slot, upload(t, "Ours.pdf", "ours"), ""); !errors.Is(err, store.ErrAttachedChanged) {
 		t.Errorf("err = %v, want ErrAttachedChanged", err)
@@ -343,7 +349,7 @@ func TestAttachedReadsPastWhatACrashLeft(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	holds(t, s, slot, "New.pdf", "new")
 	if err := s.RecordSent(folder); err != nil {
@@ -365,7 +371,7 @@ func TestAttachAfterTheClockWentBack(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(folder, "attached", "resume", "Old.pdf"), later, later); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	if now := attach(t, s, slot, "New.pdf", "new"); !now.At.After(later) {
 		t.Errorf("the new file is dated %v, not after the old one's %v", now.At, later)
@@ -377,7 +383,7 @@ func TestAttachAfterTheClockWentBack(t *testing.T) {
 // as where it does not.
 func TestAttachANameThatDiffersOnlyInCase(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	attach(t, s, slot, "Resume.pdf", "old")
 	now := attach(t, s, slot, "RESUME.pdf", "newer")
@@ -398,6 +404,8 @@ func TestAttachedFollowsNoLink(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(root, "cv", "attached"), 0o700); err != nil {
 				t.Fatal(err)
 			}
+			// Import first: the link is made in a Workspace that already holds its records.
+			s := openWorkspace(t, root)
 			target := filepath.Join(t.TempDir(), "target")
 			if where == "inside" {
 				target = filepath.Join(root, "target")
@@ -418,7 +426,6 @@ func TestAttachedFollowsNoLink(t *testing.T) {
 				return all
 			}
 			before := list()
-			s, _ := store.Open(root)
 			if a, err := s.Attached(slot); err == nil || a != nil {
 				t.Errorf("%s linked %s: Attached = %v, %v", level, where, a, err)
 			}
@@ -443,6 +450,7 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	s := openWorkspace(t, root)
 	dir := filepath.Join(folder, "attached", "resume")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -450,7 +458,6 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(dir, "Resume.pdf")); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := store.Open(root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	if a := attached(t, s, slot); a != nil {
 		t.Errorf("the link reads as %v", a)
@@ -473,7 +480,7 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 
 func TestAttachNeedsARealApplication(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	for _, document := range []string{"", "cv", "Resume", "..", "../../x", "sent"} {
 		if _, err := store.ApplicationSlot(folder, document); !errors.Is(err, store.ErrNoSlot) {
 			t.Errorf("ApplicationSlot(%q) = %v, want ErrNoSlot", document, err)
@@ -495,7 +502,7 @@ func TestAttachNeedsARealApplication(t *testing.T) {
 			t.Errorf("made attached/ in %s", dir)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(folder, "meta.yml"), []byte("title: [\n"), 0o600); err != nil {
+	if err := setColumn(t, s, folder, "fit", "nonsense"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.Attach(slotOf(t, folder, store.AttachedResume), upload(t, "a.pdf", "x"), ""); err == nil {
@@ -510,7 +517,7 @@ func TestAttachInALinkedWorkspace(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := store.Open(link)
+	s := openWorkspace(t, link)
 	slot := slotOf(t, filepath.Join(link, "jobs", "SWE", "role"), store.AttachedResume)
 	attach(t, s, slot, "a.pdf", "x")
 	holds(t, s, slot, "a.pdf", "x")
@@ -519,7 +526,7 @@ func TestAttachInALinkedWorkspace(t *testing.T) {
 // Two requests made from one read: one is carried out, the other is told.
 func TestTwoAttachesFromOneReadAttachOnce(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"attached/resume/Old.pdf": "old"})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
 	was := attached(t, s, slot).Version()
 	const requests = 8
@@ -557,7 +564,7 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 	done := make(chan struct{})
 	var writers, reader sync.WaitGroup
 	for p := range 2 {
-		s, err := store.Open(root)
+		s, err := store.OpenWorkspace(root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -579,7 +586,7 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 		})
 	}
 	reader.Go(func() {
-		s, _ := store.Open(root)
+		s := openWorkspace(t, root)
 		for {
 			select {
 			case <-done:
@@ -595,7 +602,7 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 	writers.Wait()
 	close(done)
 	reader.Wait()
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	f, _, err := s.OpenAttached(slot)
 	if err != nil {
 		t.Fatal(err)
@@ -620,7 +627,7 @@ func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
 	if err := os.Chmod(filepath.Join(folder, "attached", "cover-letter", "Letter.txt"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	if _, err := s.Move(folder, store.StatusApplied, appliedAt); err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +656,11 @@ func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
 func TestMoveStopsWhenAnAttachedFileIsNotCopied(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "resume", "attached/resume/Mine.pdf": "mine"})
 	n := 0
-	s, _ := store.OpenWithFileSystem(root, sentFS{failAt: 2, n: &n}) // resume.md, then the attached file
+	s, err := openFS(t, root, sentFS{failAt: 2, n: &n}) // resume.md, then the attached file
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := metaText(t, s, folder)
 	if _, err := s.Move(folder, store.StatusApplied, appliedAt); err == nil {
 		t.Fatal("injected failure not returned")
 	}
@@ -657,15 +668,15 @@ func TestMoveStopsWhenAnAttachedFileIsNotCopied(t *testing.T) {
 		t.Errorf("sent/ exists: %v", err)
 	}
 	noStaging(t, folder)
-	if b, _ := os.ReadFile(filepath.Join(folder, "meta.yml")); string(b) != sentDraftMeta {
-		t.Errorf("meta.yml changed: %q", b)
+	if got := metaText(t, s, folder); got != before {
+		t.Errorf("the record changed: %q", got)
 	}
 }
 
 // An attached file, whatever its name, is nothing to the rest of the store.
 func TestAttachedFilesConfuseNoOtherReader(t *testing.T) {
 	root, folder := sentWorkspace(t, map[string]string{"jd.md": "jd"})
-	s, _ := store.Open(root)
+	s := openWorkspace(t, root)
 	before, err := s.ScanFolder(folder)
 	if err != nil {
 		t.Fatal(err)
