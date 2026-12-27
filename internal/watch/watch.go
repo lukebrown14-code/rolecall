@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
+	"github.com/lukebrown14-code/rolecall/internal/thirdparty/fsnotify"
 	"github.com/lukebrown14-code/rolecall/internal/watch/internal/debounce"
 )
 
