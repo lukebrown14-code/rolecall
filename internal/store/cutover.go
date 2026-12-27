@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
+	"github.com/lukebrown14-code/rolecall/internal/thirdparty/fsnotify"
 )
 
 const (
