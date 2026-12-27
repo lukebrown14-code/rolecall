@@ -111,3 +111,45 @@ func TestSnapshotDropFoldersPatchesIncrementally(t *testing.T) {
 		t.Fatalf("updated title not found in patched snapshot for %s", target)
 	}
 }
+
+// A change that lands while the due count is being worked out must not leave the old count
+// marked as current.
+func TestDueCountIsNotKeptWhenAChangeLandsMeanwhile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	between := func() {}
+	srv, err := Listen(ws, WithWatchWindow(time.Hour), WithClock(func() time.Time {
+		between()
+		return now
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	a := srv.app
+	// The clock is read after the Applications, so this change falls between the two, and
+	// another request has read it before the count is kept.
+	between = func() {
+		between = func() {}
+		if _, err := ws.Move(filepath.Join(root, "jobs/SWE/fern"), store.StatusApplied, now.AddDate(0, -1, 0)); err != nil {
+			t.Error(err)
+		}
+		a.snapshot.drop()
+		if _, err := a.applications(false); err != nil {
+			t.Error(err)
+		}
+	}
+	if n := a.cachedDueToday(); n != 0 {
+		t.Fatalf("due before the change = %d, want 0", n)
+	}
+	if n := a.cachedDueToday(); n != 1 {
+		t.Fatalf("due after the change = %d, want 1", n)
+	}
+}

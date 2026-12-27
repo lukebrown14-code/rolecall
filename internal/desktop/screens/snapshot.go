@@ -193,9 +193,9 @@ type workspaceFacts struct {
 func (a *app) cachedSettings() store.WorkspaceSettings {
 	s := &a.snapshot
 	watching := a.hub != nil && a.hub.watching
+	drops := s.stale.Load() // before reading, so a change made meanwhile is not taken as read
 	if watching {
 		s.mu.Lock()
-		drops := s.stale.Load()
 		if s.settingsHeld && s.settingsAt == drops {
 			ws := s.settings
 			s.mu.Unlock()
@@ -210,7 +210,7 @@ func (a *app) cachedSettings() store.WorkspaceSettings {
 	if watching {
 		s.mu.Lock()
 		s.settings = settings
-		s.settingsAt = s.stale.Load()
+		s.settingsAt = drops
 		s.settingsHeld = true
 		s.mu.Unlock()
 	}
@@ -228,6 +228,8 @@ func (a *app) env() (tracker.Env, workspaceFacts) {
 // cachedDueToday computes the masthead's due count, reusing the cached count when
 // the snapshot, local calendar day, and follow-up period have not changed.
 func (a *app) cachedDueToday() int {
+	s := &a.snapshot
+	drops := s.stale.Load() // before reading, as in cachedSettings
 	apps, err := a.applications(false)
 	if err != nil {
 		return 0
@@ -236,10 +238,8 @@ func (a *app) cachedDueToday() int {
 	dayKey := now.Format(time.DateOnly)
 	followUp := a.statsFollowUpDays()
 	watching := a.hub != nil && a.hub.watching
-	s := &a.snapshot
 	if watching {
 		s.mu.Lock()
-		drops := s.stale.Load()
 		if s.dueHeld && s.dueAt == drops && s.dueDay == dayKey && s.dueFollowUp == followUp {
 			n := s.dueCount
 			s.mu.Unlock()
@@ -255,7 +255,7 @@ func (a *app) cachedDueToday() int {
 		s.dueCount = n
 		s.dueDay = dayKey
 		s.dueFollowUp = followUp
-		s.dueAt = s.stale.Load()
+		s.dueAt = drops
 		s.dueHeld = true
 		s.mu.Unlock()
 	}
