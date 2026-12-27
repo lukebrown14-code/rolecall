@@ -81,10 +81,9 @@ type CheckResult struct {
 // SetupReport contains dependency results and the effective document Template.
 type SetupReport struct {
 	Checks   []CheckResult
-	Warnings []string
 	Template string
 	// Ignored names each Workspace file that looks like a Template setting but that the
-	// build never reads, with what to do instead. Each is also in Warnings.
+	// build never reads, with what to do instead.
 	Ignored []string
 }
 
@@ -175,19 +174,6 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 		report.Template = "Header Band (default)"
 	}
 	report.Ignored = ignored
-	for _, check := range report.Checks {
-		if check.Found && check.Note != "" {
-			report.Warnings = append(report.Warnings, fmt.Sprintf("%s (%s); %s", check.Name, check.Detail, check.Note))
-		}
-		if !check.Found {
-			detail := check.Name
-			if check.Detail != "" {
-				detail += " (" + check.Detail + ")"
-			}
-			report.Warnings = append(report.Warnings, fmt.Sprintf("%s; %s", detail, check.Hint))
-		}
-	}
-	report.Warnings = append(report.Warnings, ignored...)
 	return report
 }
 

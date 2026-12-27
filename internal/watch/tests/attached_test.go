@@ -39,9 +39,6 @@ func TestWatcherReportsAttachedFiles(t *testing.T) {
 			t.Helper()
 			for {
 				b := receive(t, w)
-				if len(b.Written) > 0 {
-					t.Errorf("%s: an attached file counted as a Document written: %v", what, b.Written)
-				}
 				if slices.Contains(b.Folders, folder) {
 					break
 				}

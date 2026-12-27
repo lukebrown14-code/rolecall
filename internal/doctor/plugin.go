@@ -21,26 +21,26 @@ const listedFolders = 5
 
 // CheckPlugin checks the Workspace's settings by the rules the Sweep uses, then names the
 // Application folders that need attention (store.BrokenFolders). Both only read. It reports
-// nothing without a Plugin or a Workspace.
+// nothing without a Plugin or a Workspace. A Workspace that is not there says nothing: the
+// Workspace check names it.
 func CheckPlugin(plugin, workspace string) ScriptsReport {
 	var report ScriptsReport
 	if plugin == "" || workspace == "" {
 		return report
 	}
-	sweepSettings(&report, workspace)
-	brokenFolders(&report, workspace)
+	s, err := store.Open(workspace)
+	if err != nil {
+		return report
+	}
+	defer func() { _ = s.Close() }()
+	sweepSettings(&report, s)
+	brokenFolders(&report, s)
 	return report
 }
 
 // sweepSettings adds what the Sweep's own reader (internal/sweep) says about workspace.json:
-// a value it cannot use is a Problem, and a field nothing reads is a Warning. A Workspace
-// that is not there says nothing: the Workspace check names it.
-func sweepSettings(report *ScriptsReport, workspace string) {
-	s, err := store.Open(workspace)
-	if err != nil {
-		return
-	}
-	defer func() { _ = s.Close() }()
+// a value it cannot use is a Problem, and a field nothing reads is a Warning.
+func sweepSettings(report *ScriptsReport, s *store.Store) {
 	listing, err := sweep.ListSources(s)
 	if err != nil {
 		report.Problems = append(report.Problems, err.Error())
@@ -50,13 +50,7 @@ func sweepSettings(report *ScriptsReport, workspace string) {
 }
 
 // brokenFolders adds one warning naming the first Application folders that need attention.
-// A Workspace that is not there says nothing: the Workspace check names it.
-func brokenFolders(report *ScriptsReport, workspace string) {
-	s, err := store.Open(workspace)
-	if err != nil {
-		return
-	}
-	defer func() { _ = s.Close() }()
+func brokenFolders(report *ScriptsReport, s *store.Store) {
 	found, err := s.BrokenFolders()
 	if err != nil {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("the Application folders could not be checked: %v", err))

@@ -2,7 +2,8 @@
 package debounce
 
 import (
-	"sort"
+	"maps"
+	"slices"
 	"sync"
 )
 
@@ -38,12 +39,8 @@ func (d *Debouncer) Add(folder string) {
 
 func (d *Debouncer) closeWindow() {
 	d.mu.Lock()
-	folders := make([]string, 0, len(d.pending))
-	for f := range d.pending {
-		folders = append(folders, f)
-	}
+	folders := slices.Sorted(maps.Keys(d.pending))
 	d.pending, d.armed = nil, false
 	d.mu.Unlock()
-	sort.Strings(folders)
 	d.deliver(folders)
 }

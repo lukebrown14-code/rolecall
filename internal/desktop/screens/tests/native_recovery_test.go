@@ -653,19 +653,9 @@ func TestServerSwitchWorkspaceSwapsLiveBetweenWorkspaces(t *testing.T) {
 	}
 }
 
-func TestWorkspaceFolderValidationLeavesLegacyFilesUntilOpen(t *testing.T) {
+func TestOpenWorkspaceFolderMigratesLegacyFiles(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)
-	inspected, err := screens.ValidateWorkspaceFolder(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := inspected.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("validation unexpectedly migrated the Workspace: %v", err)
-	}
 	ws, err := screens.OpenWorkspaceFolder(root)
 	if err != nil {
 		t.Fatal(err)

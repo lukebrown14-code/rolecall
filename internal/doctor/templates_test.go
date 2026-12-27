@@ -79,7 +79,7 @@ func TestCheckSetupNamesEveryOverrideAndWarnsAboutIgnoredFiles(t *testing.T) {
 	if report.Template != "Workspace override (templates/resume.typ)" {
 		t.Errorf("Template = %q", report.Template)
 	}
-	if len(report.Ignored) != 1 || !strings.Contains(strings.Join(report.Warnings, "\n"), "templates/style.md is not read") {
-		t.Errorf("Ignored = %v, Warnings = %v; want the style.md warning in both", report.Ignored, report.Warnings)
+	if len(report.Ignored) != 1 || !strings.Contains(strings.Join(setupWarnings(report), "\n"), "templates/style.md is not read") {
+		t.Errorf("Ignored = %v, Warnings = %v; want the style.md warning in both", report.Ignored, setupWarnings(report))
 	}
 }
