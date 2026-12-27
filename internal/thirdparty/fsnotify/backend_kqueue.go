@@ -24,6 +24,12 @@ type kqueue struct {
 	kq        int    // File descriptor (as returned by the kqueue() syscall).
 	closepipe [2]int // Pipe used for closing kq.
 	watches   *watches
+
+	// fds is held from looking a descriptor up (or opening it) until it is recorded, used
+	// or closed. Without it Close, Add and readEvents could each hold the same descriptor
+	// and close it twice, the second time when its number was another file's. It is never
+	// held while an event is sent. (Rolecall's change; see README.md.)
+	fds sync.Mutex
 }
 
 type (
@@ -242,6 +248,8 @@ func newKqueue() (kq int, closepipe [2]int, err error) {
 }
 
 func (w *kqueue) Close() error {
+	w.fds.Lock()
+	defer w.fds.Unlock()
 	if w.shared.close() {
 		return nil
 	}
@@ -302,24 +310,11 @@ func (w *kqueue) Remove(name string) error {
 }
 
 func (w *kqueue) remove(name string, unwatchFiles bool) error {
-	if w.isClosed() {
-		return nil
-	}
-
 	name = filepath.Clean(name)
-	info, ok := w.watches.byPath(name)
-	if !ok {
-		return fmt.Errorf("%w: %s", ErrNonExistentWatch, name)
-	}
-
-	err := w.register([]int{info.wd}, unix.EV_DELETE, 0)
+	isDir, err := w.closeWatch(name)
 	if err != nil {
 		return err
 	}
-
-	unix.Close(info.wd)
-
-	isDir := w.watches.remove(info.wd, name)
 
 	// Find all watched paths that are in this directory that are not external.
 	if unwatchFiles && isDir {
@@ -332,6 +327,29 @@ func (w *kqueue) remove(name string, unwatchFiles bool) error {
 		}
 	}
 	return nil
+}
+
+// closeWatch closes name's descriptor and forgets it, and reports whether it was a
+// directory. A closed Watcher has none left.
+func (w *kqueue) closeWatch(name string) (isDir bool, err error) {
+	w.fds.Lock()
+	defer w.fds.Unlock()
+	if w.isClosed() {
+		return false, nil
+	}
+
+	info, ok := w.watches.byPath(name)
+	if !ok {
+		return false, fmt.Errorf("%w: %s", ErrNonExistentWatch, name)
+	}
+
+	err = w.register([]int{info.wd}, unix.EV_DELETE, 0)
+	if err != nil {
+		return false, err
+	}
+
+	unix.Close(info.wd)
+	return w.watches.remove(info.wd, name), nil
 }
 
 func (w *kqueue) WatchList() []string {
@@ -349,8 +367,25 @@ const noteAllEvents = unix.NOTE_DELETE | unix.NOTE_WRITE | unix.NOTE_ATTRIB | un
 //
 // Returns the real path to the file which was added, with symlinks resolved.
 func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, error) {
+	name, listFiles, err := w.openWatch(name, flags, listDir)
+	if err != nil {
+		return "", err
+	}
+	if listFiles != "" {
+		if err := w.watchDirectoryFiles(listFiles); err != nil {
+			return "", err
+		}
+	}
+	return name, nil
+}
+
+// openWatch is addWatch for name alone. listFiles is the directory whose files are to be
+// watched too, or "".
+func (w *kqueue) openWatch(name string, flags uint32, listDir bool) (added, listFiles string, err error) {
+	w.fds.Lock()
+	defer w.fds.Unlock()
 	if w.isClosed() {
-		return "", ErrClosed
+		return "", "", ErrClosed
 	}
 
 	name = filepath.Clean(name)
@@ -359,12 +394,12 @@ func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, erro
 	if !alreadyWatching {
 		fi, err := os.Lstat(name)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 
 		// Don't watch sockets or named pipes.
 		if (fi.Mode()&os.ModeSocket == os.ModeSocket) || (fi.Mode()&os.ModeNamedPipe == os.ModeNamedPipe) {
-			return "", nil
+			return "", "", nil
 		}
 
 		// Follow symlinks, but only for paths added with Add(), and not paths
@@ -372,7 +407,7 @@ func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, erro
 		if !listDir && fi.Mode()&os.ModeSymlink == os.ModeSymlink {
 			link, err := os.Readlink(name)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 			if !filepath.IsAbs(link) {
 				link = filepath.Join(filepath.Dir(name), link)
@@ -383,14 +418,14 @@ func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, erro
 				// Add to watches so we don't get spurious Create events later
 				// on when we diff the directories.
 				w.watches.addLink(name, 0)
-				return link, nil
+				return link, "", nil
 			}
 
 			info.linkName = name
 			name = link
 			fi, err = os.Lstat(name)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
 		}
 
@@ -398,15 +433,17 @@ func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, erro
 			return unix.Open(name, openMode, 0)
 		})
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		info.isDir = fi.IsDir()
 	}
 
-	err := w.register([]int{info.wd}, unix.EV_ADD|unix.EV_CLEAR|unix.EV_ENABLE, flags)
+	err = w.register([]int{info.wd}, unix.EV_ADD|unix.EV_CLEAR|unix.EV_ENABLE, flags)
 	if err != nil {
-		unix.Close(info.wd)
-		return "", err
+		if !alreadyWatching { // else watches still holds it, and closes it
+			unix.Close(info.wd)
+		}
+		return "", "", err
 	}
 
 	if !alreadyWatching {
@@ -419,20 +456,17 @@ func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, erro
 		watchDir := (flags&unix.NOTE_WRITE) == unix.NOTE_WRITE &&
 			(!alreadyWatching || (info.dirFlags&unix.NOTE_WRITE) != unix.NOTE_WRITE)
 		if !w.watches.updateDirFlags(name, flags) {
-			return "", nil
+			return "", "", nil
 		}
 
 		if watchDir {
-			d := name
+			listFiles = name
 			if info.linkName != "" {
-				d = info.linkName
-			}
-			if err := w.watchDirectoryFiles(d); err != nil {
-				return "", err
+				listFiles = info.linkName
 			}
 		}
 	}
-	return name, nil
+	return name, listFiles, nil
 }
 
 // readEvents reads from kqueue and converts the received kevents into
@@ -441,6 +475,8 @@ func (w *kqueue) readEvents() {
 	defer func() {
 		close(w.Events)
 		close(w.Errors)
+		w.fds.Lock() // Close may still be using kq
+		defer w.fds.Unlock()
 		_ = unix.Close(w.kq)
 		unix.Close(w.closepipe[0])
 	}()

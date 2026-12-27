@@ -96,5 +96,12 @@ func TestWatcherLeavesOtherDescriptorsAlone(t *testing.T) {
 
 	time.Sleep(3 * time.Second)
 	close(stop)
-	wg.Wait()
+	finished := make(chan struct{})
+	go func() { wg.Wait(); close(finished) }()
+	select {
+	case <-finished:
+	case <-time.After(20 * time.Second):
+		// Its queue or its quit pipe was closed by another Watcher.
+		t.Fatal("a closed Watcher never ended")
+	}
 }
