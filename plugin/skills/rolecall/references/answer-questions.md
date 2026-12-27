@@ -33,7 +33,7 @@ company. If the Application is missing, check the title and the connected Worksp
 - `profile/master-profile.md`, `profile/projects.md` and `profile/phrasing-bank.md`.
 - The form answers, from the resource `rolecall://profile/form-answers`, which has already
   checked the file: its `answers` hold title, address, phone, links, work rights (`needs_sponsorship`
-  is a boolean), declarations, consents, diversity answers and flexible work. A key not in
+  is a boolean), declarations, consents, diversity answers, flexible work and other recurring `questions`. A key not in
   `answers` is unknown: ask the Owner, never guess. Tell the Owner each entry in `warnings`
   (an unknown key, with its line) and answer nothing from that key. If the resource is a
   `malformed` error, tell the Owner what it names (the line and key) and answer none of these
