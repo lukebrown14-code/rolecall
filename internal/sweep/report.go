@@ -9,6 +9,7 @@ package sweep
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -236,10 +237,10 @@ func ruleLines(rules store.SearchRules, filtered []FilteredRole) []string {
 	if rules.MaxPostingAgeDays > 0 {
 		active = append(active, fmt.Sprintf("posting age under %d days", rules.MaxPostingAgeDays))
 	}
-	for _, name := range sortedNames(rules.SourceAge) {
+	for _, name := range slices.Sorted(maps.Keys(rules.SourceAge)) {
 		active = append(active, fmt.Sprintf("%s: posting age under %d days", flat(name), rules.SourceAge[name]))
 	}
-	for _, name := range sortedNames(rules.MaxApplicants) {
+	for _, name := range slices.Sorted(maps.Keys(rules.MaxApplicants)) {
 		active = append(active, fmt.Sprintf("%s: at most %d applicants (checked by hand; APIs give no count)",
 			flat(name), rules.MaxApplicants[name]))
 	}
@@ -269,15 +270,6 @@ func ruleLines(rules store.SearchRules, filtered []FilteredRole) []string {
 		lines = append(lines, "")
 	}
 	return lines
-}
-
-func sortedNames(m map[string]int) []string {
-	out := make([]string, 0, len(m))
-	for name := range m {
-		out = append(out, name)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // manualLines are the Sources to search by hand, with what it takes to read them.

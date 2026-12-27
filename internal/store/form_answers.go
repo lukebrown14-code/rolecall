@@ -229,12 +229,7 @@ func formEntries(text string) ([]formEntry, error) {
 			if err != nil {
 				return fail(unreadable)
 			}
-			inner := make([]string, 0, len(pairs))
-			for k := range pairs {
-				inner = append(inner, k)
-			}
-			slices.Sort(inner)
-			for _, k := range inner {
+			for _, k := range slices.Sorted(maps.Keys(pairs)) {
 				entries = append(entries, formEntry{number, key, k, pairs[k]})
 			}
 		case isSection:

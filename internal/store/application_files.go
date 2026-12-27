@@ -43,22 +43,11 @@ func (s *Store) OpenKept(folder, name string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	file := filepath.Join(dir, parts[len(parts)-1])
-	seen, err := os.Lstat(file)
+	f, err := openRegular(file)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !seen.Mode().IsRegular() {
-		return nil, nil, &os.PathError{Op: opRead, Path: file, Err: errors.New("not a regular file")}
-	}
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, nil, err
-	}
-	// The very file looked at, so never a link put in its place since.
 	info, err := f.Stat()
-	if err == nil && !os.SameFile(seen, info) {
-		err = &os.PathError{Op: opRead, Path: file, Err: errors.New("changed while it was opened")}
-	}
 	if err == nil && s.applications != nil && parts[0] == sentDir {
 		err = s.verifySent(f)
 	}

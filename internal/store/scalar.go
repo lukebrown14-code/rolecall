@@ -12,18 +12,7 @@ func scalarToken(raw string) (string, string, error) {
 	start := len(raw) - len(strings.TrimLeft(raw, " \t"))
 	end := len(raw)
 	if start < len(raw) && raw[start] == '"' {
-		end = -1
-		for i := start + 1; i < len(raw); i++ {
-			if raw[i] == '\\' {
-				i++
-				continue
-			}
-			if raw[i] == '"' {
-				end = i + 1
-				break
-			}
-		}
-		if end < 0 {
+		if end = quotedEnd(raw, start); end < 0 {
 			return "", "", fmt.Errorf("invalid quoted scalar")
 		}
 		tail := strings.TrimLeft(raw[end:], " \t")
@@ -112,4 +101,18 @@ func quoteScalar(value string) string {
 	}
 	out.WriteByte('"')
 	return out.String()
+}
+
+// quotedEnd is the index just past the string that opens with the quote at s[start], or -1
+// when it is not closed.
+func quotedEnd(s string, start int) int {
+	for i := start + 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return -1
 }

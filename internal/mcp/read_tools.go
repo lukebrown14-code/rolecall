@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -353,7 +354,7 @@ func readApplicationFile(s *store.Store) Tool {
 			var out readApplicationFileOutput
 			name, ok := applicationFiles[in.File]
 			if !ok {
-				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("file %q is not one of: %s", in.File, strings.Join(fileNames(), ", "))}
+				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("file %q is not one of: %s", in.File, strings.Join(slices.Sorted(maps.Keys(applicationFiles)), ", "))}
 			}
 			folder, e := readableApplicationID(s, in.ID)
 			if e != nil {
@@ -369,16 +370,6 @@ func readApplicationFile(s *store.Store) Tool {
 			out = readApplicationFileOutput{ID: in.ID, File: in.File, Text: string(b)}
 			return out, nil
 		})
-}
-
-// fileNames lists read_application_file's accepted names, sorted.
-func fileNames() []string {
-	names := make([]string, 0, len(applicationFiles))
-	for name := range applicationFiles {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
 }
 
 type findDuplicatesInput struct {

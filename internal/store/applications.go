@@ -586,10 +586,7 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 			args[i] = v
 		}
 	}
-	var at, what any
-	if a.NextStep != nil {
-		at, what = a.NextStep.At, a.NextStep.What
-	}
+	at, what := a.NextStep.columns()
 	return append(args, at, what, a.Track), nil
 }
 
@@ -618,10 +615,7 @@ func (s *Store) insertRow(tx *sql.Tx, folder string, row *applicationColumnsRow)
 	if err != nil {
 		return a, err
 	}
-	var at, what any
-	if a.NextStep != nil {
-		at, what = a.NextStep.At, a.NextStep.What
-	}
+	at, what := a.NextStep.columns()
 	args := append(slices.Clone(row.values), at, what, a.Track, s.relativePath(folder))
 	// Every argument but the last two takes a plain placeholder: the Track name feeds the
 	// track_id subquery and the folder takes the closing one.

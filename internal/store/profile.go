@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -67,12 +68,7 @@ func (s *Store) Profile() (Profile, error) {
 
 // spanIndex is the position of a heading among the spans, or -1.
 func spanIndex(spans []profileSpan, heading string) int {
-	for i, span := range spans {
-		if span.heading == heading {
-			return i
-		}
-	}
-	return -1
+	return slices.IndexFunc(spans, func(span profileSpan) bool { return span.heading == heading })
 }
 
 // profileSpan is one `## ` heading and the bytes of its section: bodyStart is just after

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -49,7 +50,7 @@ func (s *Store) IgnoreLockAndKept() ([]string, error) {
 		}
 		var added []string
 		for _, line := range ignoredLines {
-			if !anyOf(have, ignoreSpellings[line]) {
+			if !slices.ContainsFunc(ignoreSpellings[line], func(spelling string) bool { return have[spelling] }) {
 				added = append(added, line)
 			}
 		}
@@ -63,13 +64,4 @@ func (s *Store) IgnoreLockAndKept() ([]string, error) {
 		text += strings.Join(added, "\n") + "\n"
 		return added, s.writePreservingMode(path, []byte(text), privateFileMode)
 	})
-}
-
-func anyOf(have map[string]bool, spellings []string) bool {
-	for _, s := range spellings {
-		if have[s] {
-			return true
-		}
-	}
-	return false
 }

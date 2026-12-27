@@ -127,3 +127,11 @@ func (s *Store) SetCloseReason(folder, reason string) error {
 
 // CloseReasons are the suggested close_reason values, in the order the move pop-up offers.
 var CloseReasons = []string{"no-response", "after-screen", "after-interview", "salary", "role-closed", "other"}
+
+// columns is what the applications table's next_at and next_what hold: NULL for no step.
+func (n *NextStep) columns() (at, what any) {
+	if n == nil {
+		return nil, nil
+	}
+	return n.At, n.What
+}

@@ -3,7 +3,6 @@ package store
 import (
 	"fmt"
 	"slices"
-	"strconv"
 )
 
 // The meta.yml keys that record what the Owner told the employer they expect to be paid.
@@ -36,17 +35,7 @@ func (a *Application) readSalary(k, v string) (handled bool, err error) {
 	s := &a.SalaryExpectation
 	switch k {
 	case keySalaryExpected:
-		if v == "" {
-			return true, nil
-		}
-		if !numberPattern.MatchString(v) {
-			return true, fmt.Errorf("invalid %s", k)
-		}
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return true, fmt.Errorf("invalid %s", k)
-		}
-		s.SalaryExpected = &f
+		return true, setNumber(&s.SalaryExpected, k, v)
 	case keySalaryBasis:
 		if v != "" && !slices.Contains(SalaryBases, v) {
 			return true, fmt.Errorf("invalid %s", k)

@@ -99,14 +99,11 @@ func recordProfessionalFact(tx *sql.Tx, v ProfileVersion, was int64) (CaptureRec
 		if seen {
 			return CaptureReceipt{}, ErrCaptureConflict
 		}
-		res, err := tx.Exec("INSERT INTO profile_records(kind) VALUES('evidence')")
+		id, err := insertProfileRecord(tx, v)
 		if err != nil {
 			return CaptureReceipt{}, err
 		}
-		v.Record, err = res.LastInsertId()
-		if err != nil {
-			return CaptureReceipt{}, err
-		}
+		return captureReceipt(tx, id, summary)
 	}
 	if err := appendVersion(tx, v); err != nil {
 		return CaptureReceipt{}, err
@@ -174,10 +171,7 @@ func (s *Store) saveFormAnswer(v ProfileVersion, section, field string, previous
 	if old == v.Text {
 		return CaptureReceipt{Summary: "Already recorded"}, nil
 	}
-	if _, err := tx.Exec("INSERT INTO profile_records(kind,document) VALUES('document',?) ON CONFLICT(document) DO NOTHING", formAnswersFile); err != nil {
-		return CaptureReceipt{}, err
-	}
-	if err := tx.QueryRow("SELECT id FROM profile_records WHERE document=?", formAnswersFile).Scan(&v.Record); err != nil {
+	if v.Record, err = documentRecord(tx, formAnswersFile); err != nil {
 		return CaptureReceipt{}, err
 	}
 	next, err := setFormAnswer(raw, section, field, v.Text)
