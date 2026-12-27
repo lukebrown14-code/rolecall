@@ -18,11 +18,9 @@ import (
 // archiveDir is the track-level folder the Watcher never looks into.
 const archiveDir = "_archive"
 
-// Changed carries the Application folders touched since the last batch, and the
-// documents written in them (DocumentKey paths), for the live writing marks.
+// Changed carries the Application folders touched since the last batch.
 type Changed struct {
 	Folders []string
-	Written []string
 }
 
 // Watcher turns file system events under jobs/ into batches of changed Application
@@ -38,7 +36,6 @@ type Watcher struct {
 	deb     *debounce.Debouncer
 	mu      sync.Mutex
 	dirs    map[string]bool // directories currently watched
-	written []string        // documents written and not yet in a batch, as DocumentKey paths
 }
 
 func Start(jobs string, window time.Duration) (*Watcher, error) {
@@ -79,7 +76,7 @@ func (w *Watcher) Batches() <-chan Changed { return w.batches }
 
 // loop never blocks on the reader, so a folder that appears while nobody reads is still
 // watched. What has not fitted in batches waits as the one batch next, which later changes
-// are merged into, each folder and document once, so it grows with the paths touched and
+// are merged into, each folder once, so it grows with the paths touched and
 // not with the number of changes.
 func (w *Watcher) loop() {
 	defer close(w.batches)
@@ -102,22 +99,12 @@ func (w *Watcher) loop() {
 			w.rescanAll()
 		case folders := <-w.ready:
 			next.Folders = merge(next.Folders, folders)
-			next.Written = merge(next.Written, w.takeWritten())
 		case out <- next:
 			next = Changed{}
 		case <-w.done:
 			return
 		}
 	}
-}
-
-// takeWritten is the documents written since it was last called.
-func (w *Watcher) takeWritten() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	written := w.written
-	w.written = nil
-	return written
 }
 
 // merge adds more to have, sorted and each once.
@@ -270,13 +257,7 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 		if !created {
 			w.forget(ev.Name)
 		}
-		folder := filepath.Join(w.jobs, p[0], p[1])
-		if f := DocumentFile(p[depthApplication:]); f != "" && (ev.Has(fsnotify.Write) || created) {
-			w.mu.Lock()
-			w.written = append(w.written, DocumentKey(folder, f))
-			w.mu.Unlock()
-		}
-		w.deb.Add(folder)
+		w.deb.Add(filepath.Join(w.jobs, p[0], p[1]))
 	}
 }
 
@@ -299,22 +280,4 @@ func (w *Watcher) forget(path string) bool {
 		}
 	}
 	return was
-}
-
-// PDFDocument identifies writes to built PDFs in out/.
-const PDFDocument = "out/"
-
-// DocumentKey names one document of one Application.
-func DocumentKey(folder, file string) string { return folder + string(filepath.Separator) + file }
-
-// DocumentFile is the chip a changed path inside an Application folder belongs to, or "" for
-// a file that is not one of the documents: "resume.md", or "out/" for a built PDF.
-func DocumentFile(parts []string) string {
-	switch {
-	case len(parts) == 1 && (parts[0] == "jd.md" || parts[0] == "resume.md" || parts[0] == "cover-letter.md"):
-		return parts[0]
-	case len(parts) == 2 && parts[0] == "out" && strings.HasSuffix(parts[1], ".pdf"):
-		return PDFDocument
-	}
-	return ""
 }

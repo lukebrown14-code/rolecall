@@ -69,29 +69,25 @@ func TestAFullQueueLosesNothingAndKeepsWatching(t *testing.T) {
 	want = append(want, fresh)
 	waitFor(t, "the delivered batches to be taken up", func() bool { return len(w.ready) == 0 })
 
-	got, written := map[string]int{}, []string{}
+	got := map[string]int{}
 	batches := 0
 	lost := func() bool {
-		return slices.ContainsFunc(want, func(f string) bool { return got[f] == 0 }) ||
-			slices.ContainsFunc(documents, func(d string) bool { return !slices.Contains(written, DocumentKey(fresh, d)) })
+		return slices.ContainsFunc(want, func(f string) bool { return got[f] == 0 })
 	}
 	for lost() {
 		select {
 		case b := <-w.Batches():
 			batches++
-			for _, list := range [][]string{b.Folders, b.Written} {
-				once := slices.Clone(list)
-				slices.Sort(once)
-				if len(slices.Compact(once)) != len(list) {
-					t.Fatalf("a batch repeats itself: %v", list)
-				}
+			once := slices.Clone(b.Folders)
+			slices.Sort(once)
+			if len(slices.Compact(once)) != len(b.Folders) {
+				t.Fatalf("a batch repeats itself: %v", b.Folders)
 			}
 			for _, f := range b.Folders {
 				got[f]++
 			}
-			written = append(written, b.Written...)
 		case <-time.After(10 * time.Second):
-			t.Fatalf("after %d batches: folders %v, written %v", batches, got, written)
+			t.Fatalf("after %d batches: folders %v", batches, got)
 		}
 	}
 	// The queued ones, the merged one, and at most the new folder's own if its window

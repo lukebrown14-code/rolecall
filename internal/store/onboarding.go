@@ -142,10 +142,7 @@ func (s *Store) UpdateOnboarding(c OnboardingChange, actor string) error {
 				return ErrProfileChanged
 			}
 			pending.Int64, draft, err = locked.stageResume(tx, c)
-			if err != nil {
-				return err
-			}
-			pending.Valid = true
+			pending.Valid = err == nil
 		case "discard":
 			if state.Name == "" {
 				return ErrProfileChanged
@@ -156,40 +153,7 @@ func (s *Store) UpdateOnboarding(c OnboardingChange, actor string) error {
 			}
 			err = markAnswered(tx, interviewQuestions[state.Step].topic)
 		case "answer", "confirm":
-			v := ProfileVersion{Kind: "evidence", Actor: actor, Text: strings.TrimSpace(c.Text)}
-			if c.Action == "answer" {
-				if state.Question == "" {
-					return ErrProfileChanged
-				}
-				v.Source, v.Reason = "Profile interview", state.Question
-				if err := markAnswered(tx, interviewQuestions[state.Step].topic); err != nil {
-					return err
-				}
-			} else {
-				if state.Name == "" {
-					return ErrProfileChanged
-				}
-				v.Source, v.Reason = state.Name, "Reviewed Resume"
-			}
-			for line := range strings.SplitSeq(v.Text, "\n") {
-				label, value, ok := strings.Cut(line, ":")
-				if !ok || strings.TrimSpace(value) == "" {
-					continue
-				}
-				for _, prompt := range interviewQuestions {
-					if strings.EqualFold(strings.TrimSpace(label), prompt.topic) {
-						if err := markAnswered(tx, prompt.topic); err != nil {
-							return err
-						}
-					}
-				}
-			}
-			if err := locked.validateFact(v); err != nil {
-				return err
-			}
-			if _, err := insertProfileRecord(tx, v); err != nil {
-				return err
-			}
+			err = locked.recordOnboardingFacts(tx, state, c, actor)
 		default:
 			return errInvalidFact
 		}
@@ -205,6 +169,44 @@ func (s *Store) UpdateOnboarding(c OnboardingChange, actor string) error {
 		}
 		return tx.Commit()
 	})
+}
+
+// recordOnboardingFacts records an interview answer, or the facts confirmed from a Resume. It
+// marks every topic the text covers ("Topic: value" lines) so the interview skips it.
+func (s *Store) recordOnboardingFacts(tx *sql.Tx, state Onboarding, c OnboardingChange, actor string) error {
+	v := ProfileVersion{Kind: "evidence", Actor: actor, Text: strings.TrimSpace(c.Text)}
+	if c.Action == "answer" {
+		if state.Question == "" {
+			return ErrProfileChanged
+		}
+		v.Source, v.Reason = "Profile interview", state.Question
+		if err := markAnswered(tx, interviewQuestions[state.Step].topic); err != nil {
+			return err
+		}
+	} else {
+		if state.Name == "" {
+			return ErrProfileChanged
+		}
+		v.Source, v.Reason = state.Name, "Reviewed Resume"
+	}
+	for line := range strings.SplitSeq(v.Text, "\n") {
+		label, value, ok := strings.Cut(line, ":")
+		if !ok || strings.TrimSpace(value) == "" {
+			continue
+		}
+		for _, prompt := range interviewQuestions {
+			if strings.EqualFold(strings.TrimSpace(label), prompt.topic) {
+				if err := markAnswered(tx, prompt.topic); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := s.validateFact(v); err != nil {
+		return err
+	}
+	_, err := insertProfileRecord(tx, v)
+	return err
 }
 
 // Publish the reference only after the original is complete. A failed commit

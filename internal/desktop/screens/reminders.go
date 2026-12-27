@@ -136,7 +136,7 @@ func (c *reminderCheck) alert(app store.Application, event int64, label, date, s
 	if at.Before(now.AddDate(0, 0, -1)) {
 		return
 	}
-	href := a.statsApplicationHref(app)
+	href := a.applicationHref(app)
 	if event != 0 {
 		href += "&tab=interviews"
 	}

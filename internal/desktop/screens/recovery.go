@@ -367,23 +367,14 @@ func (rc *recoveryController) editConfig(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// ValidateWorkspaceFolder checks an existing Workspace without migrating it.
-func ValidateWorkspaceFolder(rawPath string) (*store.Store, error) {
-	return workspaceFolder(rawPath, store.Open)
-}
-
 // OpenWorkspaceFolder validates a folder and opens it for the Desktop app, migrating if needed.
 func OpenWorkspaceFolder(rawPath string) (*store.Store, error) {
-	return workspaceFolder(rawPath, store.OpenWorkspace)
+	return OpenWorkspaceFolderReporting(rawPath, nil)
 }
 
 // OpenWorkspaceFolderReporting is OpenWorkspaceFolder telling report how a one-time import
 // of a legacy Workspace is going.
 func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgress)) (*store.Store, error) {
-	return workspaceFolder(rawPath, func(root string) (*store.Store, error) { return store.OpenWorkspaceReporting(root, report) })
-}
-
-func workspaceFolder(rawPath string, open func(string) (*store.Store, error)) (*store.Store, error) {
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" {
 		return nil, errors.New("No folder was chosen.")
@@ -405,5 +396,5 @@ func workspaceFolder(rawPath string, open func(string) (*store.Store, error)) (*
 	if !tracker.IsWorkspace(abs) {
 		return nil, fmt.Errorf("%s is not a Rolecall Workspace (no rolecall.sqlite or workspace.json found). Choose an existing Workspace folder or create a new Workspace.", abs)
 	}
-	return open(abs)
+	return store.OpenWorkspaceReporting(abs, report)
 }

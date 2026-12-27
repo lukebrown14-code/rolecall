@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -243,26 +244,11 @@ func lineEnding(text string) string {
 	return "\n"
 }
 
-// splitLines is s split into lines, each keeping its terminator.
-func splitLines(s string) []string {
-	var out []string
-	for len(s) > 0 {
-		if i := strings.IndexByte(s, '\n'); i >= 0 {
-			out = append(out, s[:i+1])
-			s = s[i+1:]
-			continue
-		}
-		out = append(out, s)
-		break
-	}
-	return out
-}
-
 // blankEdges splits s into the whole blank lines at its start, its remaining lines, and
 // the whole blank lines at its end, so a caller can keep the blank lines a section was
 // written with while replacing only its content.
 func blankEdges(s string) (lead, core, tail string) {
-	lines := splitLines(s)
+	lines := slices.Collect(strings.Lines(s))
 	start, end := 0, len(lines)
 	for start < end && strings.TrimSpace(lines[start]) == "" {
 		start++
@@ -283,16 +269,9 @@ func trimBlankText(s string) string {
 // and one line ending at the end, as a section's body is written.
 func profileBlock(s, eol string) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-	lines := strings.Split(s, "\n")
-	start, end := 0, len(lines)
-	for start < end && strings.TrimSpace(lines[start]) == "" {
-		start++
-	}
-	for end > start && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	if start == end {
+	_, core, _ := blankEdges(s)
+	if core == "" {
 		return ""
 	}
-	return strings.Join(lines[start:end], eol) + eol
+	return strings.ReplaceAll(strings.TrimSuffix(core, "\n"), "\n", eol) + eol
 }

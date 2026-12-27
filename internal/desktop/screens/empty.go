@@ -29,7 +29,7 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 		return &emptyState{
 			Heading: "No applications yet",
 			Text:    "Add your first role to get started.",
-			Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")},
+			Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
 			Actions: []link{{Label: "Open Profile", Href: a.path(profileScreen.Path)}},
 			Setup:   a.firstRunSummary(),
 		}
@@ -64,14 +64,12 @@ func (a *app) emptyList(spec *listSpec, state listState, v viewChoice, x *tracke
 		if state.text != "" {
 			e.Heading = "No matching applications for “" + state.text + "”"
 		}
-	case spec == todayList:
-		e = &emptyState{Heading: "Nothing in " + v.label, Text: "Choose another view."}
 	default:
 		// An empty view with no filter: plain "No …" heading.
 		e = &emptyState{
 			Heading: emptyViewHeading(spec, v),
 			Text:    "Choose another view.",
-			Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")},
+			Primary: &emptyAction{Label: "Add a lead", Get: a.path(addPath)},
 		}
 	}
 	if spec == searchList {

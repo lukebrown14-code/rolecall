@@ -100,41 +100,35 @@ func (a *app) ruleRows(ws store.WorkspaceSettings) []settingRow {
 
 // ruleDisplay is a rule as its row reads: the effective value and where it comes from.
 func ruleDisplay(ws store.WorkspaceSettings, rl searchRule) (value, origin string) {
-	switch {
-	case rl.Visa && rl.Key == store.VisaNeedsSponsorship:
-		if !ws.Visa.Set[rl.Key] {
-			return notSet, ""
-		}
-		return yesNo(ws.Visa.NeedsSponsorship), originOf(true)
-	case rl.Visa:
-		if !ws.Visa.Set[rl.Key] {
-			return notSet, ""
-		}
-		return strconv.Itoa(ws.Visa.MaxContractMonths), originOf(true)
-	case rl.Key == store.RuleMaxApplicants:
-		if !ws.Rules.Set[rl.Key] {
-			return notSet, ""
-		}
-		return store.FormatApplicantCaps(ws.Rules.MaxApplicants), originOf(true)
-	case rl.Key == store.RuleAmbiguousLabels:
-		if !ws.Rules.Set[rl.Key] {
-			return notSet, ""
-		}
-		return store.FormatAgeLabels(ws.Rules.AmbiguousAgeLabels), originOf(true)
+	set := ws.Rules.Set
+	if rl.Visa {
+		// Visa has its own namespace: its contract limit shares a key with the Search rule.
+		set = ws.Visa.Set
 	}
-	if !ws.Rules.Set[rl.Key] {
+	if !set[rl.Key] {
 		if rl.Default > 0 {
 			return strconv.Itoa(rl.Default), originOf(false)
 		}
 		return notSet, ""
 	}
+	origin = originOf(true)
+	switch {
+	case rl.Visa && rl.Key == store.VisaNeedsSponsorship:
+		return yesNo(ws.Visa.NeedsSponsorship), origin
+	case rl.Visa:
+		return strconv.Itoa(ws.Visa.MaxContractMonths), origin
+	}
 	switch rl.Key {
+	case store.RuleMaxApplicants:
+		return store.FormatApplicantCaps(ws.Rules.MaxApplicants), origin
+	case store.RuleAmbiguousLabels:
+		return store.FormatAgeLabels(ws.Rules.AmbiguousAgeLabels), origin
 	case store.RuleMaxPostingAge:
-		return strconv.Itoa(ws.Rules.MaxPostingAgeDays), originOf(true)
+		return strconv.Itoa(ws.Rules.MaxPostingAgeDays), origin
 	case store.RuleExpiryWarning:
-		return strconv.Itoa(ws.Rules.ExpiryWarningDays), originOf(true)
+		return strconv.Itoa(ws.Rules.ExpiryWarningDays), origin
 	case store.RuleMaxContract:
-		return strconv.Itoa(ws.Rules.MaxContractMonths), originOf(true)
+		return strconv.Itoa(ws.Rules.MaxContractMonths), origin
 	}
 	return notSet, ""
 }
@@ -160,10 +154,7 @@ func findRule(key string) (searchRule, bool) {
 // placesForm is the Places dialog, opening with value and carrying the revision it read.
 func (a *app) placesForm(value string, rev store.Revision, errMsg, conflict string) settingsForm {
 	f := field{ID: "places", Name: "places", Label: "Places", Value: value, Placeholder: "Australia, APAC",
-		Hint: "comma-separated · empty keeps every location"}
-	if errMsg != "" {
-		f.Error = errMsg
-	}
+		Hint: "comma-separated · empty keeps every location", Error: errMsg}
 	return settingsForm{
 		Title: "Edit Search area", Action: a.path("/settings/search/places"),
 		Fields:   []field{f},
@@ -182,10 +173,7 @@ func (a *app) remoteForm(remote string, rev store.Revision, errMsg, conflict str
 	if remote != store.RemoteAnywhere && remote != store.RemoteNo {
 		remote = store.RemoteInPlaces
 	}
-	box := selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Options: options, Selected: remote}
-	if errMsg != "" {
-		box.Error = errMsg
-	}
+	box := selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Options: options, Selected: remote, Error: errMsg}
 	return settingsForm{
 		Title: "Edit Remote roles", Action: a.path("/settings/search/remote"),
 		Selects:  []selectBox{box},
@@ -210,20 +198,12 @@ func (a *app) ruleForm(rl searchRule, value string, rev store.Revision, errMsg, 
 		if value == "true" {
 			selected = "true"
 		}
-		box := selectBox{ID: fieldValue, Name: fieldValue, Label: rl.Label,
-			Options: []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, Selected: selected}
-		if errMsg != "" {
-			box.Error = errMsg
-		}
-		form.Selects = []selectBox{box}
+		form.Selects = []selectBox{{ID: fieldValue, Name: fieldValue, Label: rl.Label,
+			Options: []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, Selected: selected, Error: errMsg}}
 		return form
 	}
-	f := field{ID: fieldValue, Name: fieldValue, Label: rl.Label, Value: value, Placeholder: rl.Unit,
-		Hint: "empty clears it"}
-	if errMsg != "" {
-		f.Error = errMsg
-	}
-	form.Fields = []field{f}
+	form.Fields = []field{{ID: fieldValue, Name: fieldValue, Label: rl.Label, Value: value, Placeholder: rl.Unit,
+		Hint: "empty clears it", Error: errMsg}}
 	return form
 }
 
@@ -256,9 +236,9 @@ func (a *app) savePlaces(t *template.Template) http.HandlerFunc {
 		typed := r.FormValue("places")
 		places := store.SplitPlaces(typed)
 		remote := remoteOrDefault(ws.Remote)
-		wasPlaces, wasRemote := ws.Places, ws.Remote
 		if err := a.workspace.Expect(rev).SetSearchArea(places, remote); err != nil {
-			a.refusePlaces(w, t, typed, rev, err)
+			conflict := a.conflictNow(err, "Places", func(now store.WorkspaceSettings) string { return listOrNone(now.Places) })
+			draw(w, t, "settings-form", a.placesForm(typed, rev, err.Error(), conflict))
 			return
 		}
 		msg := "Saved Search area"
@@ -266,20 +246,8 @@ func (a *app) savePlaces(t *template.Template) http.HandlerFunc {
 			msg = "Cleared Search area: every location is kept"
 		}
 		a.answerSettings(w, t, groupSearch, feedback{Message: msg,
-			Undo: a.undoLog.record("Search area as it was", a.undoSearchArea(wasPlaces, wasRemote))})
+			Undo: a.undoLog.record("Search area as it was", a.undoSearchArea(ws))})
 	}
-}
-
-// refusePlaces shows the Places form again with the typed value and, when the file changed
-// under the form, the value now on disk.
-func (a *app) refusePlaces(w http.ResponseWriter, t *template.Template, typed string, rev store.Revision, err error) {
-	conflict := ""
-	if err == store.ErrWorkspaceChanged {
-		if ws, e := a.workspace.Settings(); e == nil {
-			conflict = conflictText("Places", listOrNone(ws.Places))
-		}
-	}
-	draw(w, t, "settings-form", a.placesForm(typed, rev, err.Error(), conflict))
 }
 
 // remoteHandler serves GET /settings/search/remote.
@@ -309,19 +277,13 @@ func (a *app) saveRemote(t *template.Template) http.HandlerFunc {
 			return
 		}
 		remote := r.FormValue(remoteField)
-		wasPlaces, wasRemote := ws.Places, ws.Remote
-		if err := a.workspace.Expect(rev).SetSearchArea(wasPlaces, remote); err != nil {
-			conflict := ""
-			if err == store.ErrWorkspaceChanged {
-				if now, e := a.workspace.Settings(); e == nil {
-					conflict = conflictText(labelRemoteRoles, store.RemoteLabel(now.Remote))
-				}
-			}
+		if err := a.workspace.Expect(rev).SetSearchArea(ws.Places, remote); err != nil {
+			conflict := a.conflictNow(err, labelRemoteRoles, func(now store.WorkspaceSettings) string { return store.RemoteLabel(now.Remote) })
 			draw(w, t, "settings-form", a.remoteForm(remote, rev, err.Error(), conflict))
 			return
 		}
 		a.answerSettings(w, t, groupSearch, feedback{Message: "Saved Remote roles: " + store.RemoteLabel(remote),
-			Undo: a.undoLog.record("Remote roles as they were", a.undoSearchArea(wasPlaces, wasRemote))})
+			Undo: a.undoLog.record("Remote roles as they were", a.undoSearchArea(ws))})
 	}
 }
 
@@ -365,17 +327,12 @@ func (a *app) saveRule(t *template.Template) http.HandlerFunc {
 		was := ruleText(ws, rl)
 		expected := a.workspace.Expect(rev)
 		if err := writeRule(expected, rl, value); err != nil {
-			conflict := ""
-			if err == store.ErrWorkspaceChanged {
-				if now, e := a.workspace.Settings(); e == nil {
-					conflict = conflictText(rl.Label, displayOrNotSet(rl, ruleText(now, rl)))
-				}
-			}
+			conflict := a.conflictNow(err, rl.Label, func(now store.WorkspaceSettings) string { return displayOrNotSet(rl, ruleText(now, rl)) })
 			draw(w, t, "settings-form", a.ruleForm(rl, value, rev, err.Error(), conflict))
 			return
 		}
 		a.answerSettings(w, t, groupRules, feedback{Message: ruleSaved(rl, value),
-			Undo: a.undoLog.record(rl.Label+" back to "+displayOrNotSet(rl, was), a.undoRule(rl, was))})
+			Undo: a.undoLog.record(rl.Label+" back to "+displayOrNotSet(rl, was), a.undoSettings(func(s *store.Store) error { return writeRule(s, rl, was) }))})
 	}
 }
 
@@ -388,28 +345,9 @@ func writeRule(s *store.Store, rl searchRule, value string) error {
 	return s.SetSearchRule(rl.Key, value)
 }
 
-// undoRule puts a Rules row back as it was. The undo writes through a Store expecting the
-// file as it stands now, so it is refused rather than overwriting a change made after the
-// save.
-func (a *app) undoRule(rl searchRule, was string) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return writeRule(a.workspace.Expect(rev), rl, was)
-	}
-}
-
 // undoSearchArea puts the Search area back as it was.
-func (a *app) undoSearchArea(places []string, remote string) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).SetSearchArea(places, remoteOrDefault(remote))
-	}
+func (a *app) undoSearchArea(was store.WorkspaceSettings) func() error {
+	return a.undoSettings(func(s *store.Store) error { return s.SetSearchArea(was.Places, remoteOrDefault(was.Remote)) })
 }
 
 // ruleSaved is a Rules save's message, naming the value as typed.

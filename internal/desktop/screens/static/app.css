@@ -298,10 +298,6 @@ sup, .mono {
   text-transform: uppercase;
 }
 
-.accent {
-  color: var(--blue);
-}
-
 .error-text {
   color: var(--red);
 }
@@ -1648,9 +1644,6 @@ input:is([type="radio"], [type="checkbox"]) {
   .spread {
     grid-template-columns: minmax(0, 1fr);
     --stack-gap: 1.3rem;
-    --task-action-column: 2;
-    --task-action-align: start;
-    --task-columns: minmax(9.9rem, max-content) minmax(0, 1fr);
   }
 }
 
@@ -1658,9 +1651,6 @@ input:is([type="radio"], [type="checkbox"]) {
   .large .spread {
     grid-template-columns: minmax(0, 1fr);
     --stack-gap: 1.3rem;
-    --task-action-column: 2;
-    --task-action-align: start;
-    --task-columns: minmax(9.9rem, max-content) minmax(0, 1fr);
   }
 }
 

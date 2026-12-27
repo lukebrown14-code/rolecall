@@ -266,12 +266,7 @@ func (a *Application) readField(k, v string) error {
 	case keyAggregatorURL:
 		a.AggregatorURL = DisplayText(v)
 	case keyCloses:
-		if v != "" {
-			if _, err := time.Parse("2006-01-02", v); err != nil {
-				return fmt.Errorf("invalid closes date")
-			}
-		}
-		a.Closes = v
+		return setDate(&a.Closes, k, v)
 	case keyFit:
 		switch v {
 		case "", FitStrong, FitGood, FitMarginal, FitPoor:
@@ -280,12 +275,7 @@ func (a *Application) readField(k, v string) error {
 			return fmt.Errorf("invalid Fit")
 		}
 	case keyPosted:
-		if v != "" {
-			if _, err := time.Parse("2006-01-02", v); err != nil {
-				return fmt.Errorf("invalid posted date")
-			}
-		}
-		a.Posted = v
+		return setDate(&a.Posted, k, v)
 	case keyPostedLabel:
 		a.PostedLabel = DisplayText(v)
 	case keyApplicants:
@@ -310,20 +300,13 @@ func (a *Application) readField(k, v string) error {
 	case keyFollowedUp:
 		a.FollowedUp = readFollowedUp(v)
 	case keyFilterOverruled:
-		if v != "true" && v != "false" {
-			return fmt.Errorf("invalid filter_overruled")
-		}
-		a.FilterOverruled = v == "true"
+		return setFlag(&a.FilterOverruled, k, v)
 	case keyClosesUnclear:
-		if v != "true" && v != "false" {
-			return fmt.Errorf("invalid closes_unclear")
-		}
-		a.ClosesUnclear = v == "true"
+		return setFlag(&a.ClosesUnclear, k, v)
 	case "resume_only":
-		if v != "true" && v != "false" {
-			return fmt.Errorf("invalid resume_only")
+		if err := setFlag(&a.ResumeOnly, k, v); err != nil {
+			return err
 		}
-		a.ResumeOnly = v == "true"
 		if v == "false" && a.CoverLetterRequirement == "" {
 			a.CoverLetterRequirement = LetterRequested
 		}
@@ -333,5 +316,41 @@ func (a *Application) readField(k, v string) error {
 		}
 		a.CoverLetterRequirement = v
 	}
+	return nil
+}
+
+// setDate reads the value of a date key, which may be empty.
+func setDate(dst *string, key, v string) error {
+	if v != "" {
+		if _, err := time.Parse("2006-01-02", v); err != nil {
+			return fmt.Errorf("invalid %s date", key)
+		}
+	}
+	*dst = v
+	return nil
+}
+
+// setFlag reads the value of a true or false key.
+func setFlag(dst *bool, key, v string) error {
+	if v != "true" && v != "false" {
+		return fmt.Errorf("invalid %s", key)
+	}
+	*dst = v == "true"
+	return nil
+}
+
+// setNumber reads the value of an amount key; an empty one leaves dst as it is.
+func setNumber(dst **float64, key, v string) error {
+	if v == "" {
+		return nil
+	}
+	if !numberPattern.MatchString(v) {
+		return fmt.Errorf("invalid %s", key)
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return fmt.Errorf("invalid %s", key)
+	}
+	*dst = &f
 	return nil
 }

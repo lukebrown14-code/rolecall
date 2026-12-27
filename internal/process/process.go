@@ -36,11 +36,8 @@ type Job struct {
 // killWait bounds the wait for the output of a killed program's own children.
 const killWait = time.Second
 
-// Capture runs job to completion and captures what it printed. The program is killed
-// when ctx ends or after timeout, and Err then wraps the context's error.
-func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+// command is job ready to run, killed when ctx ends.
+func (job Job) command(ctx context.Context) *exec.Cmd {
 	c := exec.CommandContext(ctx, job.Name, job.Args...)
 	c.Dir = job.Dir
 	c.Stdin = strings.NewReader(job.Stdin)
@@ -48,6 +45,15 @@ func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult
 		c.Env = append(os.Environ(), job.Env...)
 	}
 	c.WaitDelay = killWait
+	return c
+}
+
+// Capture runs job to completion and captures what it printed. The program is killed
+// when ctx ends or after timeout, and Err then wraps the context's error.
+func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	c := job.command(ctx)
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
 	err := c.Run()
@@ -60,14 +66,8 @@ func Capture(ctx context.Context, timeout time.Duration, job Job) CapturedResult
 // RunStreaming runs a background job and streams stdout to a caller that can bound
 // and interpret it. Stderr goes to the null device.
 func RunStreaming(ctx context.Context, job Job, stdout io.Writer) error {
-	cmd := exec.CommandContext(ctx, job.Name, job.Args...)
-	cmd.Dir = job.Dir
-	cmd.Stdin = strings.NewReader(job.Stdin)
-	if len(job.Env) > 0 {
-		cmd.Env = append(os.Environ(), job.Env...)
-	}
+	cmd := job.command(ctx)
 	cmd.Stdout = stdout
-	cmd.WaitDelay = killWait
 	return cmd.Run()
 }
 

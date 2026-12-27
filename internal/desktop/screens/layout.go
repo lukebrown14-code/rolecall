@@ -3,13 +3,13 @@ package screens
 import (
 	"bytes"
 	"embed"
+	"hash/fnv"
 	"html/template"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"unicode"
-	"unicode/utf8"
 )
 
 //go:embed templates
@@ -36,40 +36,14 @@ func (a *app) parse(files ...string) *template.Template {
 	}).ParseFS(templateFiles, files...))
 }
 
-// FNV-1a 32-bit constants for allocation-free companyMotif hashing.
-const (
-	fnvOffset32 uint32 = 0x811c9dc5
-	fnvPrime32  uint32 = 0x01000193
-)
-
 // Derive a decorative mark locally so sorting, filtering and recruiter changes
 // never alter an employer's appearance or require a network lookup.
 func companyMotif(company string) string {
 	name, _, _ := strings.Cut(company, " via ")
-	name = strings.TrimSpace(name)
-	h := fnvOffset32
-	var buf [utf8.UTFMax]byte
-	for i := 0; i < len(name); {
-		b := name[i]
-		if b < utf8.RuneSelf {
-			if b >= 'A' && b <= 'Z' {
-				b += 'a' - 'A'
-			}
-			h ^= uint32(b)
-			h *= fnvPrime32
-			i++
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(name[i:])
-		n := utf8.EncodeRune(buf[:], unicode.ToLower(r))
-		for _, c := range buf[:n] {
-			h ^= uint32(c)
-			h *= fnvPrime32
-		}
-		i += size
-	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(name))))
 	motifs := [...]string{"ink", "sand", "iris", "peak", "leaf", "sand", "sky", "arc"}
-	return motifs[h%uint32(len(motifs))]
+	return motifs[h.Sum32()%uint32(len(motifs))]
 }
 
 const maxInitials = 2
@@ -79,16 +53,11 @@ func companyMark(company string) string {
 	name, _, _ := strings.Cut(company, " via ")
 	var letters [maxInitials]rune
 	count := 0
-	inWord := false
 	gotWord := false
 	for _, r := range name {
 		if unicode.IsSpace(r) {
-			inWord = false
 			gotWord = false
 			continue
-		}
-		if !inWord {
-			inWord = true
 		}
 		if !gotWord && (unicode.IsLetter(r) || unicode.IsNumber(r)) {
 			letters[count] = unicode.ToUpper(r)
@@ -155,7 +124,7 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
-		DueToday:  a.dueToday(), hrefs: a.mastheadLinks(s),
+		DueToday:  a.cachedDueToday(), hrefs: a.mastheadLinks(s),
 	})
 }
 

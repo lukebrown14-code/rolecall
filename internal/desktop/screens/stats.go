@@ -6,7 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -172,7 +172,7 @@ func (a *app) statsView(q url.Values, fresh bool) statsView {
 	now := a.clock()
 	apps, err := a.applications(fresh)
 	if err != nil {
-		return statsView{Problem: err.Error(), AddHref: a.statsAddHref()}
+		return statsView{Problem: err.Error(), AddHref: a.path(addPath)}
 	}
 	tracks, err := a.workspace.Tracks()
 	if err != nil {
@@ -186,18 +186,18 @@ func (a *app) statsView(q url.Values, fresh bool) statsView {
 		options = append(options, choice{Value: track, Label: tracker.TrackLabel(track)})
 	}
 	chosen := q.Get(paramTrack)
-	if !statsHasChoice(options, chosen) {
+	if !slices.ContainsFunc(options, func(o choice) bool { return o.Value == chosen }) {
 		chosen = ""
 	}
 	on := statsApplications(apps, chosen)
-	days := a.statsFollowUpDays()
+	days := a.followUpPeriod()
 	report := reporting.Build(on, now, days)
 	summary := reporting.SummariseWeeks(report.Weeks)
 
 	view := statsView{
 		Track:        selectBox{ID: paramTrack, Name: paramTrack, Label: wordTrack, Options: options, Selected: chosen, Bare: true},
 		TrackName:    chosen,
-		AddHref:      a.statsAddHref(),
+		AddHref:      a.path(addPath),
 		Empty:        report.Counted == 0,
 		EmptyText:    statsEmptyText(chosen),
 		Report:       report,
@@ -242,16 +242,6 @@ func statsApplications(apps []store.Application, chosen string) []store.Applicat
 		}
 	}
 	return out
-}
-
-// statsHasChoice reports whether a select's options hold a value.
-func statsHasChoice(options []choice, value string) bool {
-	for _, o := range options {
-		if o.Value == value {
-			return true
-		}
-	}
-	return false
 }
 
 // statsEmptyText is what the page says when there is nothing to report on.
@@ -345,7 +335,7 @@ func statsUnreadable(n int) string {
 	if n == 0 {
 		return ""
 	}
-	return statsPlural(n, "unreadable Application", "unreadable Applications") + ", listed as Can’t read"
+	return plural(n, "unreadable Application", "unreadable Applications") + ", listed as Can’t read"
 }
 
 // statsNow is what wants doing today, from internal/schedule: the counts as a statement,
@@ -356,13 +346,13 @@ func (a *app) statsNow(apps []store.Application, now time.Time, days int) statsN
 	var out statsNow
 	if n := len(due.FollowUps); n > 0 {
 		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%s on %s", statsPlural(n, "follow-up due", "follow-ups due"), pipelineScreen.Name),
+			Text: fmt.Sprintf("%s on %s", plural(n, "follow-up due", "follow-ups due"), pipelineScreen.Name),
 			Href: a.path(pipelineScreen.Path),
 		})
 	}
 	if n := len(due.NextSteps); n > 0 {
 		out.Phrases = append(out.Phrases, statsPhrase{
-			Text: fmt.Sprintf("%s within %d days on %s", statsPlural(n, "next step", "next steps"), schedule.SoonDays, pipelineScreen.Name),
+			Text: fmt.Sprintf("%s within %d days on %s", plural(n, "next step", "next steps"), schedule.SoonDays, pipelineScreen.Name),
 			Href: a.path(pipelineScreen.Path),
 		})
 	}
@@ -386,7 +376,7 @@ func (a *app) statsNow(apps []store.Application, now time.Time, days int) statsN
 
 // statsNowRow is one Now row: the Application as its link shows it, and what is due.
 func (a *app) statsNowRow(x store.Application, task string) statsNowRow {
-	return statsNowRow{Href: a.statsApplicationHref(x), Company: x.CompanyLabel(), Title: x.Title, Task: task}
+	return statsNowRow{Href: a.applicationHref(x), Company: x.CompanyLabel(), Title: x.Title, Task: task}
 }
 
 // statsNextStep names a next step as its row shows it: what the Owner does next, then when
@@ -415,51 +405,6 @@ func statsDay(date string, now time.Time) string {
 	return day.Format("2 Jan")
 }
 
-// statsApplicationHref is the address of one Application on the screen that lists it, as
-// the frame section of internal/desktop/screens/README.md words it: the screen's full page with the
-// Application chosen. The list screens are built alongside this one, so the address here is
-// the README's own example, /<screen>?app=<id>, with the id the Application's folder under
-// jobs/ ("SWE/fern"). A sent Application is on Pipeline; a Lead or Draft is on its own
-// screen.
-func (a *app) statsApplicationHref(x store.Application) string {
-	screen := pipelineScreen.Path
-	switch x.Status {
-	case store.StatusLead:
-		screen = leadsScreen.Path
-	case store.StatusDraft:
-		screen = draftsScreen.Path
-	}
-	return a.path(screen) + "?app=" + url.QueryEscape(statsApplicationID(a.workspace.Root(), x.Folder))
-}
-
-// statsApplicationID is an Application as the pages name it: its folder under jobs/,
-// slashed. The folder is the one thing every page can agree on.
-func statsApplicationID(root, folder string) string {
-	rel, err := filepath.Rel(filepath.Join(root, "jobs"), folder)
-	if err != nil {
-		return filepath.ToSlash(folder)
-	}
-	return filepath.ToSlash(rel)
-}
-
-// statsAddHref is the Add dialog's address. The README's dialog pattern serves one Add
-// form for every screen that offers it; the Leads screen owns the form, so Stats asks it
-// for the same dialog rather than keeping a second one.
-func (a *app) statsAddHref() string { return a.path("/leads/add") }
-
-// statsFollowUpDays keeps the Today and Stats views on the same follow-up period.
-func (a *app) statsFollowUpDays() int {
-	// config.toml is read afresh, so a change in Settings reaches Today, Pipeline and Stats
-	// at once; the value read at startup is the fallback when there is no machine.
-	if days := a.liveFollowUpDays(); days > 0 {
-		return days
-	}
-	if a.followUpDays > 0 {
-		return a.followUpDays
-	}
-	return reporting.DefaultFollowUpDays
-}
-
 // statsInsights is the gaps fit.md names most, with how many Applications name each and
 // how many not Dismissed it would unlock, read via store's CommonGaps rule.
 func (a *app) statsInsights(apps []store.Application) []statsInsight {
@@ -469,15 +414,7 @@ func (a *app) statsInsights(apps []store.Application) []statsInsight {
 	}
 	out := make([]statsInsight, 0, len(gaps))
 	for _, g := range gaps {
-		out = append(out, statsInsight{Name: g.Name, Count: g.Count, Unlocks: statsPlural(g.Unlocks, "Application", "Applications")})
+		out = append(out, statsInsight{Name: g.Name, Count: g.Count, Unlocks: plural(g.Unlocks, "Application", "Applications")})
 	}
 	return out
-}
-
-// statsPlural is a count and its wording: "1 Application", "3 Applications".
-func statsPlural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
 }

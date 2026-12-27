@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,7 +285,7 @@ func ParseAgeLabels(text string) (map[string]string, error) {
 
 // FormatApplicantCaps is max_applicants as the Owner types it: "linkedin 100, seek 50".
 func FormatApplicantCaps(caps map[string]int) string {
-	names := sortedKeys(caps)
+	names := slices.Sorted(maps.Keys(caps))
 	parts := make([]string, len(names))
 	for i, n := range names {
 		parts[i] = n + " " + strconv.Itoa(caps[n])
@@ -294,21 +295,12 @@ func FormatApplicantCaps(caps map[string]int) string {
 
 // FormatAgeLabels is ambiguous_age_labels as the Owner types it: "1mo ago = discard".
 func FormatAgeLabels(labels map[string]string) string {
-	names := sortedKeys(labels)
+	names := slices.Sorted(maps.Keys(labels))
 	parts := make([]string, len(names))
 	for i, n := range names {
 		parts[i] = n + " = " + labels[n]
 	}
 	return strings.Join(parts, ", ")
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // SetSourceEnabled turns the named Source on or off. A legacy sources object is

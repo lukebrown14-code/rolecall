@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -118,15 +119,7 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 // isNonTrack reports a folder directly under jobs/ that the folder check skips: the archive,
 // the manual Sweep records, and dot-folders.
 func isNonTrack(name string) bool {
-	if strings.HasPrefix(name, ".") {
-		return true
-	}
-	for _, skip := range nonTrackJobsEntries {
-		if name == skip {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(name, ".") || slices.Contains(nonTrackJobsEntries, name)
 }
 
 // relativePath is a Workspace path as the folder check names it: slashed and relative to

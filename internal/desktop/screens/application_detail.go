@@ -1,10 +1,10 @@
 package screens
 
 import (
+	"cmp"
 	"errors"
 	"html/template"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -189,11 +189,7 @@ func (e timelineEvent) Text() string { return join([]string{e.Date, e.Label, e.D
 
 // dialogHref is the address of a dialog or an action about one Application.
 func (a *app) dialogHref(path, id string, more ...string) string {
-	q := url.Values{paramApp: {id}}
-	for i := 0; i+1 < len(more); i += 2 {
-		q.Set(more[i], more[i+1])
-	}
-	return a.path(path) + "?" + q.Encode()
+	return a.addressOf(path, append([]string{paramApp, id}, more...)...)
 }
 
 // chosen is the Application an address names, read now, or false for one that is not
@@ -271,21 +267,21 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 			d.Latest = &noteView{Heading: last.Heading, Body: prose([]byte(last.Body))}
 		}
 	case tabJD:
-		d.Doc = a.tabFile(r.Folder, fileJD)
+		d.Doc = a.document(r.Folder, fileJD, fileJD+" is gone")
 	case tabFit:
 		d.FitHead = "Fit · " + r.FitLevel().String()
 		d.LegacyFit = r.Fit
 		d.Assessment = r.Assessment
 		d.Interest = a.interest(r)
 		if r.HasFit || r.Assessment.Fit == "" {
-			d.Doc = a.tabFile(r.Folder, fileFit)
+			d.Doc = a.document(r.Folder, fileFit, fileFit+" is gone")
 		}
 		if !r.HasFit {
 			d.Open = nil
 		}
 		d.Gap = a.gap(r)
 	case tabGaps:
-		d.Doc = a.tabFile(r.Folder, fileGaps)
+		d.Doc = a.document(r.Folder, fileGaps, fileGaps+" is gone")
 	case tabNotes:
 		if !r.HasNotes {
 			d.Open = nil
@@ -380,7 +376,9 @@ func (a *app) readingText(folder, name string) (text []byte, problem string) {
 	return nil, name + " can’t be read. A link is not followed."
 }
 
-// document is a whole file for a tab, or empty's words when it has none.
+// document is a whole file for a tab, or empty's words when it has none. A reader names its
+// file, so a tab whose file is not there says so rather than falling back to another tab
+// without a word (D21).
 func (a *app) document(folder, name, empty string) document {
 	text, problem := a.readingText(folder, name)
 	switch {
@@ -388,20 +386,6 @@ func (a *app) document(folder, name, empty string) document {
 		return document{Empty: problem}
 	case strings.TrimSpace(string(text)) == "":
 		return document{Empty: empty}
-	}
-	return document{HTML: prose(text)}
-}
-
-// tabFile is a reading tab's own file: its HTML, or the words for one that is gone or
-// empty. A reader names its file, so a tab whose file is not there says so rather than
-// falling back to another tab without a word (D21).
-func (a *app) tabFile(folder, name string) document {
-	text, problem := a.readingText(folder, name)
-	switch {
-	case problem != "":
-		return document{Empty: problem}
-	case strings.TrimSpace(string(text)) == "":
-		return document{Empty: name + " is gone"}
 	}
 	return document{HTML: prose(text)}
 }
@@ -548,12 +532,6 @@ func (a *app) adDialog(t *template.Template) http.HandlerFunc {
 			return
 		}
 		env, ws := a.env()
-		or := func(value, unknown string) string {
-			if value == "" {
-				return unknown
-			}
-			return value
-		}
 		pay, warn := tracker.PayText(r.AdFacts, ws.payFX)
 		posted := r.Posted
 		if posted != "" {
@@ -567,14 +545,14 @@ func (a *app) adDialog(t *template.Template) http.HandlerFunc {
 			closes = "Date unclear"
 		}
 		v := adDialogView{Title: r.CompanyLabel() + " · Job ad", Facts: []adRow{
-			{Label: "Employer", Value: or(r.Company, "Unknown")},
-			{Label: "Recruiter", Value: or(r.Recruiter, "Not recorded")},
-			{Label: "Source", Value: or(r.Source, "Unknown")},
-			{Label: "Terms", Value: or(tracker.TermText(r.AdFacts), "Unknown")},
-			{Label: labelSalary, Value: or(pay, "Not listed"), Warn: warn},
-			{Label: "Sponsorship", Value: or(adWord(r.Sponsorship), "Unknown")},
-			{Label: "Posted", Value: or(join([]string{posted, r.PostedLabel}), "Unknown")},
-			{Label: "Closes", Value: or(closes, "Unknown")},
+			{Label: "Employer", Value: cmp.Or(r.Company, "Unknown")},
+			{Label: "Recruiter", Value: cmp.Or(r.Recruiter, "Not recorded")},
+			{Label: "Source", Value: cmp.Or(r.Source, "Unknown")},
+			{Label: "Terms", Value: cmp.Or(tracker.TermText(r.AdFacts), "Unknown")},
+			{Label: labelSalary, Value: cmp.Or(pay, "Not listed"), Warn: warn},
+			{Label: "Sponsorship", Value: cmp.Or(adWord(r.Sponsorship), "Unknown")},
+			{Label: "Posted", Value: cmp.Or(join([]string{posted, r.PostedLabel}), "Unknown")},
+			{Label: "Closes", Value: cmp.Or(closes, "Unknown")},
 		}, URL: webAddress(r.URL), Text: r.URL, Aggregator: webAddress(r.AggregatorURL)}
 		more := func(label, value string) {
 			if value != "" {

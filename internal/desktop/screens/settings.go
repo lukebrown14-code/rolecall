@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -174,7 +175,7 @@ func (a *app) buildSettings(group string) (*settingsPage, error) {
 	}
 	if ws.Err != nil {
 		page.Error = &errorState{
-			Heading: "Settings could not reload",
+			Heading: configCouldNotReload,
 			Problem: ws.Err.Error(),
 			File:    ws.Path,
 			Line:    ws.ErrLine,
@@ -326,6 +327,31 @@ func conflictText(field, now string) string {
 	return "workspace.json changed while you were editing. " + field + " is now: " + now + ". Reload the form to edit it."
 }
 
+// conflictNow is the note a refused form carries when the settings changed under it: what
+// they hold now, as shown gives it. It is "" for any other refusal.
+func (a *app) conflictNow(err error, label string, shown func(store.WorkspaceSettings) string) string {
+	if err != store.ErrWorkspaceChanged {
+		return ""
+	}
+	now, err := a.workspace.Settings()
+	if err != nil {
+		return ""
+	}
+	return conflictText(label, shown(now))
+}
+
+// undoSettings is an undo that writes through a Store expecting the settings as they stand
+// when Undo is pressed, so it is refused rather than overwriting a change made since.
+func (a *app) undoSettings(write func(*store.Store) error) func() error {
+	return func() error {
+		rev, err := a.workspace.WorkspaceRevision()
+		if err != nil {
+			return err
+		}
+		return write(a.workspace.Expect(rev))
+	}
+}
+
 // listOrNone is a comma list, or "none" while it is empty.
 func listOrNone(list []string) string {
 	if len(list) == 0 {
@@ -355,21 +381,7 @@ func (a *app) undo(t *template.Template) http.HandlerFunc {
 			spent()
 			return
 		}
-		if target := about.moved; target != "" {
-			if folder := a.folderOf(target); folder != "" {
-				a.snapshot.dropFolders([]string{folder})
-			} else {
-				a.snapshot.drop()
-			}
-		} else if target := about.followedUp; target != "" {
-			if folder := a.folderOf(target); folder != "" {
-				a.snapshot.dropFolders([]string{folder})
-			} else {
-				a.snapshot.drop()
-			}
-		} else {
-			a.snapshot.drop()
-		}
+		a.dropSnapshot(cmp.Or(about.moved, about.followedUp))
 		fb := feedback{Message: "Undone · " + label, Where: a.undoneTo(r, about.moved)}
 		// Restore the due row only when it belongs to the current Today view.
 		if id := about.followedUp; id != "" {

@@ -148,7 +148,7 @@ func buildCV(b builds) Tool {
 				return out, err
 			}
 			defer release()
-			result, err := b.CVWithOptions(ctx, in.Name, in.Headline, documents.Options{ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
+			result, err := b.CV(ctx, in.Name, in.Headline, documents.Options{ResumePageTarget: in.ResumePageTarget, TemplatePreset: in.TemplatePreset})
 			if err != nil {
 				return out, buildError("", err)
 			}

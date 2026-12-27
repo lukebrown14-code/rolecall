@@ -131,14 +131,21 @@ func (s *Store) replaceProfile(name string, data []byte, was string) error {
 }
 
 func recordDocument(tx *sql.Tx, name string, data []byte, actor string) error {
-	if _, err := tx.Exec("INSERT INTO profile_records(kind,document) VALUES('document',?) ON CONFLICT(document) DO NOTHING", name); err != nil {
+	id, err := documentRecord(tx, name)
+	if err != nil {
 		return err
 	}
-	v := ProfileVersion{Source: "profile/" + name, Actor: actor, Text: string(data), Removed: data == nil}
-	if err := tx.QueryRow("SELECT id FROM profile_records WHERE document=?", name).Scan(&v.Record); err != nil {
-		return err
+	return appendVersion(tx, ProfileVersion{Record: id, Source: "profile/" + name, Actor: actor, Text: string(data), Removed: data == nil})
+}
+
+// documentRecord is the id of the record a Profile file's versions hang from, made on its
+// first version.
+func documentRecord(tx *sql.Tx, name string) (id int64, err error) {
+	if _, err = tx.Exec("INSERT INTO profile_records(kind,document) VALUES('document',?) ON CONFLICT(document) DO NOTHING", name); err != nil {
+		return 0, err
 	}
-	return appendVersion(tx, v)
+	err = tx.QueryRow("SELECT id FROM profile_records WHERE document=?", name).Scan(&id)
+	return id, err
 }
 
 func writeDocumentSections(tx *sql.Tx, name string, data []byte) error {

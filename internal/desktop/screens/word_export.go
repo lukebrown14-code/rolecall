@@ -61,14 +61,7 @@ func (a *app) wordDownload(w http.ResponseWriter, q *http.Request, downloads *te
 		return
 	}
 	filename := strings.Join(strings.Fields(r.Company+" "+r.Title+" "+label), " ") + ".docx"
-	if downloads != nil {
-		a.saveDownload(w, q, downloads, filename, bytes.NewReader(doc))
-		return
-	}
-	w.Header().Set("Content-Disposition", attachmentHeader(filename))
-	w.Header().Set("Content-Type", wordMIME)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(doc)
+	a.sendGenerated(w, q, downloads, filename, wordMIME, doc)
 }
 
 // makeWord packages the visible Markdown content as editable Word paragraphs and runs.

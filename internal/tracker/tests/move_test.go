@@ -476,9 +476,6 @@ func TestUndoThatFails(t *testing.T) {
 		t.Fatalf("%+v %v, %d left", res, err, b.UndoCount())
 	}
 	b.wantStatus("role", store.StatusApplied)
-	if b.ClearUndo(); b.UndoCount() != 0 {
-		t.Fatal("ClearUndo left an undo")
-	}
 }
 
 // An undo works either side of the 15-minute window. Up to it the move and its undo cancel

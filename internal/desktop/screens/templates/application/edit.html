@@ -49,12 +49,10 @@
 </form>
 {{end}}
 
-{{- /* A meta.yml that cannot be read: where, and no form. "edit-unreadable-actions" is the
-   place for Open in editor (W9). */}}
+{{- /* A meta.yml that cannot be read: where, and no form. */}}
 {{define "edit-unreadable"}}
 <div>
 {{- template "dialog-head" .Title}}
 {{- template "error-state" .Broken}}
-{{- block "edit-unreadable-actions" .}}{{end}}
 </div>
 {{- end}}

@@ -62,7 +62,7 @@ func (a *app) profileSectionForm(t *template.Template) http.HandlerFunc {
 // profileSectionFormView is the section edit form, with what was typed on a refusal.
 func (a *app) profileSectionFormView(index int, heading, text, was, refusal string) profileForm {
 	return profileForm{
-		Title: "Edit " + heading, Action: a.profileHref(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
+		Title: "Edit " + heading, Action: a.addressOf(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
 		Note: profileEditNote, Markdown: true, Text: text,
 		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
 		Actions: dialogActions{Commit: "Save section", Error: refusal},

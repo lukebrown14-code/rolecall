@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"html/template"
@@ -9,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -28,51 +26,11 @@ type downloadBatch struct {
 	paths      []string
 }
 
-// downloadBatchRegistry holds active "Download all PDFs" batches keyed by opaque random
-// tokens. Each clash step consumes its token via take() and, if another clash occurs,
-// stores the advanced batch under a fresh token via put().
-type downloadBatchRegistry struct {
-	mu      sync.Mutex
-	order   []string
-	entries map[string]*downloadBatch
-}
-
-func newDownloadBatchRegistry() *downloadBatchRegistry {
-	return &downloadBatchRegistry{entries: map[string]*downloadBatch{}}
-}
-
-func (r *downloadBatchRegistry) put(b *downloadBatch) string {
-	if b == nil {
-		return ""
+// wrote notes a file the batch wrote, once: two PDFs can share a safe name.
+func (b *downloadBatch) wrote(path string) {
+	if !slices.Contains(b.paths, path) {
+		b.paths = append(b.paths, path)
 	}
-	token := rand.Text()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.entries[token] = b
-	r.order = append(r.order, token)
-	for len(r.order) > batchMaxEntries {
-		oldest := r.order[0]
-		r.order = r.order[1:]
-		delete(r.entries, oldest)
-	}
-	return token
-}
-
-func (r *downloadBatchRegistry) take(token string) (*downloadBatch, bool) {
-	if token == "" {
-		return nil, false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	b, ok := r.entries[token]
-	if !ok {
-		return nil, false
-	}
-	delete(r.entries, token)
-	if i := slices.Index(r.order, token); i >= 0 {
-		r.order = slices.Delete(r.order, i, i+1)
-	}
-	return b, true
 }
 
 func (a *app) batchDownloadClashView(token, safeName, dir string, current, total int) downloadClashView {
@@ -94,11 +52,7 @@ func (a *app) batchDownloadClashView(token, safeName, dir string, current, total
 // downloadAllPDFs is POST /files/download-all?app=: starts a fresh batch copying every
 // built PDF of the Application into the configured Downloads folder.
 func (a *app) downloadAllPDFs(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		if !a.hasHost() {
-			http.Error(w, hostOnlyError, http.StatusNotFound)
-			return
-		}
+	return a.hostOnly(func(w http.ResponseWriter, q *http.Request) {
 		r, ok := a.chosen(q.URL.Query().Get(paramApp))
 		if !ok {
 			http.Error(w, gone, http.StatusNotFound)
@@ -110,12 +64,7 @@ func (a *app) downloadAllPDFs(t *template.Template) http.HandlerFunc {
 		}
 		dir, err := a.downloadsFolder()
 		if err != nil {
-			var dirErr *downloadDirError
-			if errors.As(err, &dirErr) {
-				draw(w, t, tmplDownloadDirError, a.downloadDirErrorView(dirErr.Dir, dirErr.Error(), true))
-				return
-			}
-			draw(w, t, tmplDownloadDirError, a.downloadDirErrorView("", configProblemText(err), false))
+			a.drawDownloadsProblem(w, t, err)
 			return
 		}
 		pdfs := slices.Clone(r.PDFs)
@@ -126,17 +75,13 @@ func (a *app) downloadAllPDFs(t *template.Template) http.HandlerFunc {
 			pdfs:   pdfs,
 		}
 		a.runBatch(w, t, b, downloadAsk)
-	}
+	})
 }
 
 // downloadAllPDFsStep is POST /files/download-all/step: advances a paused batch using the
 // Owner's clash resolution choice (skip, replace, replace_all, or stop).
 func (a *app) downloadAllPDFsStep(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		if !a.hasHost() {
-			http.Error(w, hostOnlyError, http.StatusNotFound)
-			return
-		}
+	return a.hostOnly(func(w http.ResponseWriter, q *http.Request) {
 		b, ok := a.batches.take(q.FormValue(paramBatchToken))
 		if !ok {
 			http.Error(w, "That download batch is no longer active.", http.StatusNotFound)
@@ -159,7 +104,7 @@ func (a *app) downloadAllPDFsStep(t *template.Template) http.HandlerFunc {
 		default:
 			http.Error(w, "Unknown download action.", http.StatusBadRequest)
 		}
-	}
+	})
 }
 
 func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadBatch, firstPolicy downloadPolicy) {
@@ -185,10 +130,10 @@ func (a *app) runBatch(w http.ResponseWriter, t *template.Template, b *downloadB
 			return
 		case copySaved:
 			b.saved = append(b.saved, safeName)
-			b.paths = append(b.paths, dst)
+			b.wrote(dst)
 		case copyReplaced:
 			b.replaced = append(b.replaced, safeName)
-			b.paths = append(b.paths, dst)
+			b.wrote(dst)
 		case copySkipped:
 			b.skipped = append(b.skipped, safeName)
 		}
@@ -221,28 +166,20 @@ func (a *app) batchError(w http.ResponseWriter, t *template.Template, b *downloa
 		"Could not save " + safeName + ": " + store.DisplayText(err.Error()),
 		batchSummaryMessage(b.saved, b.replaced, b.skipped, false),
 	})
-	fb := feedback{Message: msg}
-	if paths := dedupePaths(b.paths); len(paths) > 0 {
-		fb.Action = a.revealBatchAction(paths)
-	}
-	draw(w, t, "feedback", fb)
+	draw(w, t, "feedback", feedback{Message: msg, Action: a.revealBatchAction(b.paths)})
 }
 
 func (a *app) finishBatch(w http.ResponseWriter, t *template.Template, b *downloadBatch, stopped bool) {
-	fb := feedback{Message: batchSummaryMessage(b.saved, b.replaced, b.skipped, stopped)}
-	if paths := dedupePaths(b.paths); len(paths) > 0 {
-		fb.Action = a.revealBatchAction(paths)
-	}
-	draw(w, t, "feedback", fb)
+	message := batchSummaryMessage(b.saved, b.replaced, b.skipped, stopped)
+	draw(w, t, "feedback", feedback{Message: message, Action: a.revealBatchAction(b.paths)})
 }
 
 func (a *app) revealBatchAction(paths []string) *feedbackAction {
-	token := a.reveals.register(paths...)
 	name := "downloaded PDFs"
 	if len(paths) == 1 {
 		name = filepath.Base(paths[0])
 	}
-	return a.revealAction(token, name)
+	return a.revealAction(name, paths...)
 }
 
 func batchSummaryMessage(saved, replaced, skipped []string, stopped bool) string {
@@ -263,23 +200,4 @@ func batchSummaryMessage(saved, replaced, skipped []string, stopped bool) string
 		parts = append(parts, "Stopped")
 	}
 	return join(parts)
-}
-
-func dedupePaths(paths []string) []string {
-	if len(paths) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(paths))
-	out := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if p == "" {
-			continue
-		}
-		if _, dup := seen[p]; dup {
-			continue
-		}
-		seen[p] = struct{}{}
-		out = append(out, p)
-	}
-	return out
 }

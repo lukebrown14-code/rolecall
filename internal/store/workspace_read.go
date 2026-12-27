@@ -60,6 +60,10 @@ func (s *Store) Tracks() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", w.Path, err)
 	}
+	return w.tracks()
+}
+
+func (w workspace) tracks() ([]string, error) {
 	if w.Raw == nil {
 		return nil, nil
 	}

@@ -552,12 +552,7 @@ func (r *run) publishApplication(ctx context.Context, in applicationInputs, docu
 // CV builds cv/<name>.md into cv/out/<name>/, replacing what that folder held. It runs
 // every gate that needs no JD, and writes no meta.yml. headline overrides the Profile's
 // General one when not nil.
-func (b Builder) CV(ctx context.Context, name string, headline *string) (Result, error) {
-	return b.CVWithOptions(ctx, name, headline, Options{})
-}
-
-// CVWithOptions builds a CV with single-build adjustments.
-func (b Builder) CVWithOptions(ctx context.Context, name string, headline *string, opts Options) (Result, error) {
+func (b Builder) CV(ctx context.Context, name string, headline *string, opts Options) (Result, error) {
 	return b.build(ctx, opts, func(r *run) error { return r.cv(ctx, name, headline) })
 }
 

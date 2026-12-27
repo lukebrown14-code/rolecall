@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,7 +76,7 @@ func configLabel(key string) string {
 
 // configHref is a config row's Edit address.
 func (a *app) configHref(key string) string {
-	return a.path("/settings/config") + "?key=" + urlQueryEscape(key)
+	return a.path("/settings/config") + "?key=" + url.QueryEscape(key)
 }
 
 // configText is a config.toml setting's current value as its dialog opens.
@@ -151,22 +153,14 @@ func configRaw(set configSetting, cfg configfile.Config) any {
 
 // configDisplay is a written config value as a message names it.
 func configDisplay(set configSetting, value any) string {
-	if set.alert != nil {
-		for _, c := range alertChoices {
-			if value == c.Value {
-				return c.Label
-			}
+	if len(set.Choices) > 0 {
+		at := slices.IndexFunc(set.Choices, func(c choice) bool { return c.Value == fmt.Sprint(value) })
+		if at < 0 {
+			at = 0 // an unknown Theme, Text size or alert reads as its default, the first choice
 		}
-		return labelOff
+		return set.Choices[at].Label
 	}
-	switch set.Key {
-	case cfgKeyTheme:
-		return themeLabel(value.(string))
-	case cfgKeyTextSize:
-		return textSizeLabel(value.(int))
-	case cfgKeyDensity:
-		return densityLabel(value.(bool))
-	case cfgKeyFollowUp:
+	if set.Key == cfgKeyFollowUp {
 		return strconv.Itoa(value.(int)) + " " + daysUnit(value.(int))
 	}
 	return value.(string)
@@ -192,15 +186,12 @@ func (a *app) writeConfig(key string, value any) error {
 }
 
 // configForm is one config.toml row's dialog.
-func (a *app) configForm(set configSetting, value, errMsg, conflict string) settingsForm {
+func (a *app) configForm(set configSetting, value, errMsg string) settingsForm {
 	form := settingsForm{Title: "Edit " + set.Label, Action: a.path("/settings/config"),
-		Hidden: []hiddenField{{Name: fieldKey, Value: set.Key}}, Actions: dialogActions{Commit: "Save " + set.Label}, Conflict: conflict}
+		Hidden: []hiddenField{{Name: fieldKey, Value: set.Key}}, Actions: dialogActions{Commit: "Save " + set.Label}}
 	if len(set.Choices) > 0 {
-		box := selectBox{ID: fieldValue, Name: fieldValue, Label: set.Label, Options: set.Choices, Selected: value, Focus: set.Key == cfgKeyTheme}
-		if errMsg != "" {
-			box.Error = errMsg
-		}
-		form.Selects = []selectBox{box}
+		form.Selects = []selectBox{{ID: fieldValue, Name: fieldValue, Label: set.Label, Options: set.Choices, Selected: value,
+			Focus: set.Key == cfgKeyTheme, Error: errMsg}}
 		return form
 	}
 	f := field{ID: fieldValue, Name: fieldValue, Label: set.Label, Value: value, Kind: set.Kind, Placeholder: set.Placeholder, Hint: set.Hint}
@@ -224,7 +215,7 @@ func (a *app) configHandler(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: configProblemText(err)})
 			return
 		}
-		draw(w, t, "settings-form", a.configForm(set, configText(set, cfg), "", ""))
+		draw(w, t, "settings-form", a.configForm(set, configText(set, cfg), ""))
 	}
 }
 
@@ -241,7 +232,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		text := strings.TrimSpace(r.FormValue(fieldValue))
 		value, err := configValue(set, text)
 		if err != nil {
-			draw(w, t, "settings-form", a.configForm(set, text, err.Error(), ""))
+			draw(w, t, "settings-form", a.configForm(set, text, err.Error()))
 			return
 		}
 		// A config.toml that does not parse must be fixed by hand before Settings writes to it.

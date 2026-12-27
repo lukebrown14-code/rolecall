@@ -526,22 +526,7 @@ func (s *Store) watchCommitsFS(done <-chan struct{}, fsw *fsnotify.Watcher, inte
 	fallback := max(interval, commitFallbackInterval)
 	tick := time.NewTicker(fallback)
 	defer tick.Stop()
-	failed := ""
-	check := func() {
-		v, err := version()
-		if err != nil {
-			if err.Error() != failed {
-				failed = err.Error()
-				s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
-			}
-			return
-		}
-		failed = ""
-		if v != last {
-			last = v
-			refresh()
-		}
-	}
+	check := s.commitCheck(last, version, refresh)
 	var pending <-chan time.Time
 	var timer *time.Timer
 	stopTimer := func() {
@@ -583,30 +568,39 @@ func (s *Store) watchCommitsFS(done <-chan struct{}, fsw *fsnotify.Watcher, inte
 }
 
 // pollCommits calls refresh each time version, asked every interval until done, moves on
-// from last. A failing poll is recorded in the activity log once, until it succeeds or
-// fails another way, so a lasting fault does not fill the log.
+// from last.
 func (s *Store) pollCommits(done <-chan struct{}, interval time.Duration, last int64, version func() (int64, error), refresh func()) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
-	failed := ""
+	check := s.commitCheck(last, version, refresh)
 	for {
 		select {
 		case <-done:
 			return
 		case <-tick.C:
-			v, err := version()
-			if err != nil {
-				if err.Error() != failed {
-					failed = err.Error()
-					s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
-				}
-				continue
+			check()
+		}
+	}
+}
+
+// commitCheck returns a check that calls refresh when version has moved on since the one
+// before. A failing check is recorded in the activity log once, until it succeeds or fails
+// another way, so a lasting fault does not fill the log.
+func (s *Store) commitCheck(last int64, version func() (int64, error), refresh func()) func() {
+	failed := ""
+	return func() {
+		v, err := version()
+		if err != nil {
+			if err.Error() != failed {
+				failed = err.Error()
+				s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
 			}
-			failed = ""
-			if v != last {
-				last = v
-				refresh()
-			}
+			return
+		}
+		failed = ""
+		if v != last {
+			last = v
+			refresh()
 		}
 	}
 }

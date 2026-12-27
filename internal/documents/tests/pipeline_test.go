@@ -787,7 +787,7 @@ func TestBuildPublishesThroughNoSymlink(t *testing.T) {
 			before := tree(t, w.root)
 			var err error
 			if tc.cv {
-				_, err = w.builder.CV(t.Context(), "general", nil)
+				_, err = w.builder.CV(t.Context(), "general", nil, documents.Options{})
 			} else {
 				_, err = w.build(documents.Options{})
 			}
@@ -830,7 +830,7 @@ func TestACancelledBuildSaysSo(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want it to carry context.Canceled", err)
 	}
-	if _, err = w.builder.CV(ctx, "general", nil); !errors.Is(err, context.Canceled) {
+	if _, err = w.builder.CV(ctx, "general", nil, documents.Options{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want it to carry context.Canceled", err)
 	}
 }
@@ -856,7 +856,7 @@ func TestBuildCV(t *testing.T) {
 	w.write("cv/out/general/Old Name Resume.pdf", "old")
 	before := w.metaText()
 
-	result, err := w.builder.CV(t.Context(), "general", nil)
+	result, err := w.builder.CV(t.Context(), "general", nil, documents.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +880,7 @@ func TestBuildCV(t *testing.T) {
 
 	headline := "Principal Engineer"
 	for _, name := range []string{"long_version", "cv/long_version.md", "long_version.md"} {
-		if _, err := w.builder.CV(t.Context(), name, &headline); err != nil {
+		if _, err := w.builder.CV(t.Context(), name, &headline, documents.Options{}); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -923,7 +923,7 @@ func TestBuildInARelativeWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.builder.Store = s
-			cv, err := w.builder.CV(t.Context(), "general", nil)
+			cv, err := w.builder.CV(t.Context(), "general", nil, documents.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -960,7 +960,7 @@ func TestBuildCVFailures(t *testing.T) {
 			w.write("cv/general.md", pipelineResume)
 			w.write("cv/empty.md", "\n")
 			w.write("cv/bare.md", "# Alex Quinn\n")
-			_, err := w.builder.CV(t.Context(), tc.cv, tc.headline)
+			_, err := w.builder.CV(t.Context(), tc.cv, tc.headline, documents.Options{})
 			wantFailure(t, err, tc.kind, tc.want)
 			if got := w.pdfs("cv/out"); len(got) != 0 {
 				t.Errorf("cv/out = %q", got)

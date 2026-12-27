@@ -177,10 +177,7 @@ func (s *Store) editRecord(folder, attempt string, edit typedEdit) (bool, error)
 	if len(a.StatusLog) < len(was.app.StatusLog) || !slices.Equal(a.StatusLog[:len(was.app.StatusLog)], was.app.StatusLog) {
 		return false, errors.New("cannot rewrite Status history")
 	}
-	var at, what any
-	if a.NextStep != nil {
-		at, what = a.NextStep.At, a.NextStep.What
-	}
+	at, what := a.NextStep.columns()
 	args := append(slices.Clone(row.values), at, what, a.Track, was.id, was.revision)
 	tx, err := s.applications.Begin()
 	if err != nil {

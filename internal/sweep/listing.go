@@ -1,7 +1,6 @@
 package sweep
 
-// Whether saved ads are still up, for the check_listings tool: a port of the Plugin's
-// former `rules.py recheck`. It reads and writes nothing in the Workspace.
+// Whether saved ads are still up, for the check_listings tool. It reads and writes nothing in the Workspace.
 
 import (
 	"context"

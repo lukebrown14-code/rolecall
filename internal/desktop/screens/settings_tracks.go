@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,12 +78,12 @@ func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.App
 			for _, category := range searchPreferenceCategories {
 				more = append(more, a.searchPreferenceAction(t, category.Key, category.Label))
 			}
-			roleURL := a.path(trackRolePath) + "?name=" + urlQueryEscape(t)
+			roleURL := a.path(trackRolePath) + "?name=" + url.QueryEscape(t)
 			more = append(more, rowAction{Label: "Add role", Href: roleURL},
-				rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + urlQueryEscape(t)})
+				rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + url.QueryEscape(t)})
 			for _, role := range roles {
 				if role.Track == t && len(role.Titles) > 0 {
-					more = append(more, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + urlQueryEscape(role.ID)})
+					more = append(more, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + url.QueryEscape(role.ID)})
 				}
 			}
 		}
@@ -136,7 +137,7 @@ func daysUnit(n int) string {
 
 // trackRenameAction opens a Track's rename dialog.
 func (a *app) trackRenameAction(name string) rowAction {
-	return rowAction{Label: "Rename", Href: a.path("/settings/track/rename") + "?" + fieldName + "=" + urlQueryEscape(name)}
+	return rowAction{Label: "Rename", Href: a.path("/settings/track/rename") + "?" + fieldName + "=" + url.QueryEscape(name)}
 }
 
 // trackMoveAction moves a Track one place up, so the list can be reordered.
@@ -151,7 +152,7 @@ const labelRemove = "Remove"
 // so its Remove opens the Track in use dialog instead of posting.
 func (a *app) trackRemoveAction(name string, inUse bool) rowAction {
 	if inUse {
-		return rowAction{Label: labelRemove, Href: a.path("/settings/track/in-use") + "?" + fieldName + "=" + urlQueryEscape(name)}
+		return rowAction{Label: labelRemove, Href: a.path("/settings/track/in-use") + "?" + fieldName + "=" + url.QueryEscape(name)}
 	}
 	return rowAction{Label: labelRemove, Href: a.path("/settings/track/remove"), Post: true, Field: fieldName, Value: name}
 }
@@ -294,27 +295,16 @@ func joinWords(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// trackNameForm is the Add a Track and the refused Rename dialog: one Name field.
-func (a *app) trackNameForm(title, action, value, errMsg string) settingsForm {
-	f := field{ID: "track-name", Name: fieldName, Label: "Name", Value: value, Placeholder: "Data, Platform", Required: true}
-	if errMsg != "" {
-		f.Error = errMsg
-	}
-	return settingsForm{Title: title, Action: action, Fields: []field{f}, Actions: dialogActions{Commit: commitFor(action)}}
-}
-
-// commitFor is the commit button of a Track form.
-func commitFor(action string) string {
-	if strings.HasSuffix(action, "/rename") {
-		return "Review rename"
-	}
-	return "Add Track"
+// trackNameForm is the Add a Track dialog: one Name field.
+func (a *app) trackNameForm(value, errMsg string) settingsForm {
+	f := field{ID: "track-name", Name: fieldName, Label: "Name", Value: value, Placeholder: "Data, Platform", Required: true, Error: errMsg}
+	return settingsForm{Title: "Add a Track", Action: a.path("/settings/track/add"), Fields: []field{f}, Actions: dialogActions{Commit: "Add Track"}}
 }
 
 // trackNewHandler serves GET /settings/track/new.
 func (a *app) trackNewHandler(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		draw(w, t, "settings-form", a.trackNameForm("Add a Track", a.path("/settings/track/add"), "", ""))
+		draw(w, t, "settings-form", a.trackNameForm("", ""))
 	}
 }
 
@@ -324,16 +314,12 @@ func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if ws.Err != nil {
-			a.formError(w, t, nil, ws.Err)
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
-			draw(w, t, "settings-form", a.trackNameForm("Add a Track", a.path("/settings/track/add"), name, err.Error()))
+			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
 			return
 		}
 		rev, err := a.settingsRevision(r)
@@ -343,7 +329,7 @@ func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 		}
 		tracks := append(slices.Clone(ws.Tracks), name)
 		if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
-			draw(w, t, "settings-form", a.trackNameForm("Add a Track", a.path("/settings/track/add"), name, err.Error()))
+			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
 			return
 		}
 		a.answerSettings(w, t, groupTracking, feedback{Message: "Added Track " + name,
@@ -379,10 +365,7 @@ func (a *app) trackRenameHandler(t *template.Template) http.HandlerFunc {
 // renameForm is a Track's rename dialog, which goes on to a review before anything is
 // written.
 func (a *app) renameForm(old, value, errMsg string) settingsForm {
-	f := field{ID: "track-name", Name: fieldName, Label: "New name", Value: value, Required: true}
-	if errMsg != "" {
-		f.Error = errMsg
-	}
+	f := field{ID: "track-name", Name: fieldName, Label: "New name", Value: value, Required: true, Error: errMsg}
 	return settingsForm{Title: "Rename Track " + old, Action: a.path("/settings/track/rename"),
 		Fields: []field{f}, Hidden: []hiddenField{{Name: fieldOld, Value: old}},
 		Actions: dialogActions{Commit: "Review rename"}}
@@ -396,12 +379,8 @@ func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 		old := strings.TrimSpace(r.FormValue(fieldOld))
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if ws.Err != nil {
-			a.formError(w, t, nil, ws.Err)
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
 			return
 		}
 		if !slices.Contains(ws.Tracks, old) {
@@ -474,30 +453,15 @@ func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if ws.Err != nil {
-			a.formError(w, t, nil, ws.Err)
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
 			a.answerSettings(w, t, groupTracking, feedback{Message: "Can't list " + name + ": " + err.Error()})
 			return
 		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		tracks := append(slices.Clone(ws.Tracks), name)
-		if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
-			a.answerSettings(w, t, groupTracking, feedback{Message: err.Error()})
-			return
-		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: "Added Track " + name,
-			Undo: a.undoLog.record("Track "+name+" off the list again", a.undoTracks(ws.Tracks))})
+		a.saveTracks(w, r, t, ws.Tracks, append(slices.Clone(ws.Tracks), name), "Added Track "+name, "Track "+name+" off the list again")
 	}
 }
 
@@ -507,12 +471,8 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if ws.Err != nil {
-			a.formError(w, t, nil, ws.Err)
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
 			return
 		}
 		i := slices.Index(ws.Tracks, name)
@@ -527,17 +487,7 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 		}
 		tracks := slices.Clone(ws.Tracks)
 		tracks[i], tracks[to] = tracks[to], tracks[i]
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
-			a.answerSettings(w, t, groupTracking, feedback{Message: err.Error()})
-			return
-		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: "Moved Track " + name,
-			Undo: a.undoLog.record("Tracks back in their old order", a.undoTracks(ws.Tracks))})
+		a.saveTracks(w, r, t, ws.Tracks, tracks, "Moved Track "+name, "Tracks back in their old order")
 	}
 }
 
@@ -547,12 +497,8 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
 		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if ws.Err != nil {
-			a.formError(w, t, nil, ws.Err)
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
 			return
 		}
 		i := slices.Index(ws.Tracks, name)
@@ -571,29 +517,28 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		tracks := slices.Delete(slices.Clone(ws.Tracks), i, i+1)
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
-			a.answerSettings(w, t, groupTracking, feedback{Message: err.Error()})
-			return
-		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: "Removed Track " + name,
-			Undo: a.undoLog.record("Track "+name+" restored", a.undoTracks(ws.Tracks))})
+		a.saveTracks(w, r, t, ws.Tracks, tracks, "Removed Track "+name, "Track "+name+" restored")
 	}
+}
+
+// saveTracks writes the Track list and answers with saved, or with why it was refused. undone
+// names the Undo, which puts was back.
+func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, was, tracks []string, saved, undone string) {
+	rev, err := a.settingsRevision(r)
+	if err != nil {
+		a.formError(w, t, err, nil)
+		return
+	}
+	if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
+		a.answerSettings(w, t, groupTracking, feedback{Message: err.Error()})
+		return
+	}
+	a.answerSettings(w, t, groupTracking, feedback{Message: saved, Undo: a.undoLog.record(undone, a.undoTracks(was))})
 }
 
 // undoTracks puts the Track list back as it was.
 func (a *app) undoTracks(was []string) func() error {
-	return func() error {
-		rev, err := a.workspace.WorkspaceRevision()
-		if err != nil {
-			return err
-		}
-		return a.workspace.Expect(rev).SetTracks(slices.Clone(was))
-	}
+	return a.undoSettings(func(s *store.Store) error { return s.SetTracks(slices.Clone(was)) })
 }
 
 func (a *app) setTrackState(t *template.Template) http.HandlerFunc {

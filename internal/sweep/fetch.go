@@ -1,8 +1,9 @@
-// Package sweep is what reads job ads from the web, ported from the Plugin's Python: the
-// guarded HTTP fetch (httpfetch.py), the board collectors (boards.py), the aggregator
-// listing follow, the visa/clearance signals (signals.py), the Sweep's run and its report
-// (sweep.py, sweepreport.py), and reading one ad from its link (FetchAd). It reads and writes the Workspace only through
-// internal/store, which also holds the Search rules and duplicate keys it applies.
+// Package sweep is what reads job ads from the web: the guarded HTTP fetch, the board
+// collectors, the aggregator listing follow, the visa/clearance signals, the Sweep's run and
+// its report, and reading one ad from its link (FetchAd). It was ported from the Plugin's
+// Python, which is why some text rules match Python's. It reads and writes the Workspace
+// only through internal/store, which also holds the Search rules and duplicate keys it
+// applies.
 package sweep
 
 import (
@@ -22,11 +23,11 @@ import (
 )
 
 const (
-	// UserAgent is the shared guard's default User-Agent, as httpfetch.py's USER_AGENT.
+	// UserAgent is the shared guard's default User-Agent.
 	UserAgent = "Mozilla/5.0 rolecall"
-	// MaxBytes caps a body, as httpfetch.py's MAX_BYTES.
+	// MaxBytes caps a body.
 	MaxBytes = 2_000_000
-	// defaultTimeout is httpfetch.fetch's default whole-read deadline.
+	// defaultTimeout is the default whole-read deadline.
 	defaultTimeout = 20 * time.Second
 	// errorBodyLimit is how much of an HTTP error's page is kept for the access check.
 	errorBodyLimit = 4096
@@ -145,9 +146,8 @@ func (o FetchOptions) withDefaults() FetchOptions {
 // holds a user name or password is refused, and no Referer is sent on. Every failure is a
 // *FetchError.
 //
-// Unlike httpfetch.py it connects only to public addresses (documents.PublicTransport): the
-// address is checked as each connection is dialled, after the name is resolved, so a
-// loopback, private or link-local one is refused however it was reached, a redirect or a
+// It connects only to public addresses (documents.PublicTransport): the address is checked
+// as each connection is dialled, after the name is resolved, so a loopback, private or link-local one is refused however it was reached, a redirect or a
 // DNS name included. No proxy is used, which would resolve names out of the check's sight.
 func (f Fetcher) Fetch(ctx context.Context, raw string, opts FetchOptions) (string, error) {
 	page, err := f.fetchPage(ctx, raw, opts)

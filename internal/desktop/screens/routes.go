@@ -3,6 +3,7 @@ package screens
 import (
 	"embed"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -58,12 +59,12 @@ type app struct {
 	host Host
 	// reveals tracks opaque tokens for files downloaded into the Downloads folder during
 	// this server run so Reveal never accepts arbitrary paths from HTTP requests.
-	reveals *revealRegistry
+	reveals *tokenStore[[]string]
 	// server is the owning loopback Server, used to rebind the active Workspace live.
 	server *Server
 	// batches tracks in-progress "Download all PDFs" clash state machines keyed by opaque
 	// random tokens so HTTP requests never supply paths or file lists.
-	batches *downloadBatchRegistry
+	batches *tokenStore[*downloadBatch]
 }
 
 // clock is the moment a page is drawn for, in the Owner's time zone.
@@ -78,6 +79,31 @@ func (a *app) clock() time.Time {
 // random path, so an address written out by hand, such as "/leads", answers 404. Go code
 // calls a.path("/leads"), and a template writes {{path "/leads"}}.
 func (a *app) path(p string) string { return a.base + p }
+
+// addressOf builds an address under this run's path with query values.
+func (a *app) addressOf(path string, more ...string) string {
+	q := url.Values{}
+	for i := 0; i+1 < len(more); i += 2 {
+		q.Set(more[i], more[i+1])
+	}
+	if len(q) == 0 {
+		return a.path(path)
+	}
+	return a.path(path) + "?" + q.Encode()
+}
+
+// applicationHref is a saved Application as the pages name it, on the screen that lists
+// its Status: the README's /<screen>?app=<id>.
+func (a *app) applicationHref(x store.Application) string {
+	screen := pipelineScreen.Path
+	switch x.Status {
+	case store.StatusLead:
+		screen = leadsScreen.Path
+	case store.StatusDraft:
+		screen = draftsScreen.Path
+	}
+	return a.path(screen) + "?app=" + url.QueryEscape(a.id(x.Folder))
+}
 
 // screen is one entry in the masthead. Path is what path takes, not a whole address.
 type screen struct {

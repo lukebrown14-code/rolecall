@@ -1,7 +1,6 @@
 package sweep
 
-// Which Sources a Sweep fetches and which the Owner searches by hand: the source plan of
-// plugin/scripts/sweep.py and the manual-search records of manualsweep.py.
+// Which Sources a Sweep fetches and which the Owner searches by hand.
 
 import (
 	"encoding/json"

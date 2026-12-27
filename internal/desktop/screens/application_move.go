@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -317,7 +318,7 @@ func (a *app) problem(err error) string {
 	if errors.As(err, &parse) {
 		file, line := a.unreadableAt(store.Application{Malformed: parse})
 		if line > 0 {
-			return "can’t read " + file + " · line " + itoa(line)
+			return "can’t read " + file + " · line " + strconv.Itoa(line)
 		}
 		return "can’t read " + file
 	}
@@ -619,11 +620,7 @@ func (a *app) followedUp(w http.ResponseWriter, r *http.Request, t *template.Tem
 
 // followUpsLeft reports that Today still holds a follow-up.
 func (a *app) followUpsLeft(changedID string) bool {
-	if folder := a.folderOf(changedID); folder != "" {
-		a.snapshot.dropFolders([]string{folder})
-	} else {
-		a.snapshot.drop()
-	}
+	a.dropSnapshot(changedID)
 	apps, err := a.applications(false)
 	if err != nil {
 		return true // nothing is claimed about what could not be read
@@ -683,24 +680,16 @@ func (a *app) viewing(r *http.Request) *viewed {
 	if i < 0 {
 		return nil
 	}
-	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
-	data, err := a.listedFromSnapshot(v.spec, v.state)
+	apps, err := a.applications(false)
 	if err != nil {
 		return nil
 	}
+	v := &viewed{spec: listSpecs[i], state: listSpecs[i].readState(u.Query())}
+	env, ws := a.env()
+	data := a.buildList(v.spec, v.state, apps, env, ws, listParts{Queue: true}, false)
 	v.rows = rowIDs(data)
 	v.state.app, v.state.auto = data.Record, data.Head.Auto
 	return v
-}
-
-// listedFromSnapshot is a list screen read from the live snapshot.
-func (a *app) listedFromSnapshot(spec *listSpec, state listState) (listPageData, error) {
-	apps, err := a.applications(false)
-	if err != nil {
-		return listPageData{}, err
-	}
-	env, ws := a.env()
-	return a.buildList(spec, state, apps, env, ws, wholeList, false), nil
 }
 
 func rowIDs(data listPageData) (ids []string) {
@@ -745,11 +734,7 @@ type moveAnswer struct {
 // sensible row chosen when theirs has left it, and the message. The reply's own target is
 // left empty, which closes the dialog.
 func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *viewed, fb feedback) {
-	if folder := a.folderOf(fb.moved); folder != "" {
-		a.snapshot.dropFolders([]string{folder})
-	} else {
-		a.snapshot.drop()
-	}
+	a.dropSnapshot(fb.moved)
 	// The watcher tells every page of a write. Telling them here too would have this page
 	// ask for its old address while this reply is still on its way.
 	if !a.hub.watching {
@@ -760,10 +745,10 @@ func (a *app) answerChange(w http.ResponseWriter, t *template.Template, before *
 		apps, err := a.applications(false)
 		if err == nil {
 			env, ws := a.env()
-			data := a.buildList(before.spec, before.state, apps, env, ws, wholeList, false)
-			if before.state.app != "" && !slices.Contains(rowIDs(data), before.state.app) {
-				state := before.state
-				if next := neighbour(before.rows, rowIDs(data), state.app); next != "" {
+			state := before.state
+			data := a.buildList(before.spec, state, apps, env, ws, wholeList, false)
+			if ids := rowIDs(data); state.app != "" && !slices.Contains(ids, state.app) {
+				if next := neighbour(before.rows, ids, state.app); next != "" {
 					state.app, state.auto = next, false
 					data = a.buildList(before.spec, state, apps, env, ws, wholeList, false)
 				}

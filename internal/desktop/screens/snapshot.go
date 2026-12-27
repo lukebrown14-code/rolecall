@@ -74,6 +74,15 @@ func (s *snapshot) dropFolders(folders []string) {
 	s.stale.Add(1)
 }
 
+// dropSnapshot marks the Application id changed, or everything when id names none.
+func (a *app) dropSnapshot(id string) {
+	if folder := a.folderOf(id); folder != "" {
+		a.snapshot.dropFolders([]string{folder})
+		return
+	}
+	a.snapshot.drop()
+}
+
 func validateMetaInJobs(root string, app store.Application) store.Application {
 	if !store.MetaInJobs(root, app.Folder) {
 		// A meta.yml linked from elsewhere is not shown: the row says only where it is.
@@ -184,9 +193,9 @@ type workspaceFacts struct {
 func (a *app) cachedSettings() store.WorkspaceSettings {
 	s := &a.snapshot
 	watching := a.hub != nil && a.hub.watching
+	drops := s.stale.Load() // before reading, so a change made meanwhile is not taken as read
 	if watching {
 		s.mu.Lock()
-		drops := s.stale.Load()
 		if s.settingsHeld && s.settingsAt == drops {
 			ws := s.settings
 			s.mu.Unlock()
@@ -201,7 +210,7 @@ func (a *app) cachedSettings() store.WorkspaceSettings {
 	if watching {
 		s.mu.Lock()
 		s.settings = settings
-		s.settingsAt = s.stale.Load()
+		s.settingsAt = drops
 		s.settingsHeld = true
 		s.mu.Unlock()
 	}
@@ -212,25 +221,25 @@ func (a *app) cachedSettings() store.WorkspaceSettings {
 // workspace.json says. One that cannot be read gives no rules and no Tracks.
 func (a *app) env() (tracker.Env, workspaceFacts) {
 	settings := a.cachedSettings()
-	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.statsFollowUpDays()}
+	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.followUpPeriod()}
 	return env, workspaceFacts{tracks: settings.Tracks, payFX: settings.PayFX}
 }
 
 // cachedDueToday computes the masthead's due count, reusing the cached count when
 // the snapshot, local calendar day, and follow-up period have not changed.
 func (a *app) cachedDueToday() int {
+	s := &a.snapshot
+	drops := s.stale.Load() // before reading, as in cachedSettings
 	apps, err := a.applications(false)
 	if err != nil {
 		return 0
 	}
 	now := a.clock()
 	dayKey := now.Format(time.DateOnly)
-	followUp := a.statsFollowUpDays()
+	followUp := a.followUpPeriod()
 	watching := a.hub != nil && a.hub.watching
-	s := &a.snapshot
 	if watching {
 		s.mu.Lock()
-		drops := s.stale.Load()
 		if s.dueHeld && s.dueAt == drops && s.dueDay == dayKey && s.dueFollowUp == followUp {
 			n := s.dueCount
 			s.mu.Unlock()
@@ -246,7 +255,7 @@ func (a *app) cachedDueToday() int {
 		s.dueCount = n
 		s.dueDay = dayKey
 		s.dueFollowUp = followUp
-		s.dueAt = s.stale.Load()
+		s.dueAt = drops
 		s.dueHeld = true
 		s.mu.Unlock()
 	}

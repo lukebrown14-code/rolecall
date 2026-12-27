@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 )
 
 // The meta.yml keys that record what the ad itself says: who posted it, its terms and
@@ -103,20 +101,6 @@ func (a *Application) readAdFact(k, v string) (handled bool, err error) {
 		*dst = v
 		return true, nil
 	}
-	number := func(dst **float64) (bool, error) {
-		if v == "" {
-			return true, nil
-		}
-		if !numberPattern.MatchString(v) {
-			return true, fmt.Errorf("invalid %s", k)
-		}
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return true, fmt.Errorf("invalid %s", k)
-		}
-		*dst = &f
-		return true, nil
-	}
 	f := &a.AdFacts
 	switch k {
 	case keyLocation:
@@ -150,21 +134,16 @@ func (a *Application) readAdFact(k, v string) (handled bool, err error) {
 			f.TermMonths = &n
 		}
 	case keyPayMin:
-		return number(&f.PayMin)
+		return true, setNumber(&f.PayMin, k, v)
 	case keyPayMax:
-		return number(&f.PayMax)
+		return true, setNumber(&f.PayMax, k, v)
 	case keyCurrency:
 		if v != "" && !currencyPattern.MatchString(v) {
 			return true, fmt.Errorf("invalid currency")
 		}
 		f.Currency = v
 	case keyListingChecked:
-		if v != "" {
-			if _, err := time.Parse("2006-01-02", v); err != nil {
-				return true, fmt.Errorf("invalid listing_checked date")
-			}
-		}
-		f.ListingChecked = v
+		return true, setDate(&f.ListingChecked, k, v)
 	default:
 		return false, nil
 	}

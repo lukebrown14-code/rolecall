@@ -212,8 +212,8 @@ func (s *Server) SwitchWorkspace(workspace *store.Store) error {
 	a.handoffs = newHandoffs(os.Getenv("ROLECALL_HANDOFF_ADAPTER"))
 	a.undoLog = newUndoHolder(a.path)
 	a.session = tracker.NewSession(workspace, s.cfg.now)
-	a.reveals = newRevealRegistry()
-	a.batches = newDownloadBatchRegistry()
+	a.reveals = newTokenStore[[]string](revealMaxEntries)
+	a.batches = newTokenStore[*downloadBatch](batchMaxEntries)
 	nextHandler := a.routes()
 
 	s.mu.Lock()

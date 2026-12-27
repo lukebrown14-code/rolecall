@@ -58,18 +58,15 @@ type RegistrySource struct {
 // A missing file or key is the default.
 func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 	var out SweepSettings
-	rules, blockers, err := s.checkSettings(compile)
-	if err != nil {
-		return out, err
-	}
 	w, err := s.readWorkspace()
 	if err != nil {
 		return out, err
 	}
-	if w.ParseErr != nil {
-		return out, &ParseError{Path: w.Path, Reason: w.ParseErr}
+	rules, blockers, err := w.checkSettings(compile)
+	if err != nil {
+		return out, err
 	}
-	tracks, err := s.Tracks()
+	tracks, err := w.tracks()
 	var badNames *TrackListError
 	if errors.As(err, &badNames) {
 		return out, err
@@ -116,7 +113,7 @@ var registryFields = []string{
 // namedSources is the most Source names a warning spells out for one field.
 const namedSources = 3
 
-// readRegistry checks the list form of `sources` as sourceregistry.py does. Its errors name
+// readRegistry checks the list form of `sources`. Its errors name
 // an entry by its place, never by what it holds.
 func readRegistry(list []json.RawMessage) ([]RegistrySource, []string, error) {
 	out := make([]RegistrySource, 0, len(list))

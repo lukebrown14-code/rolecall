@@ -2,11 +2,26 @@ package doctor
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// setupWarnings is a line for each problem in the report, as doctor's reader sees them.
+func setupWarnings(report SetupReport) []string {
+	var out []string
+	for _, check := range report.Checks {
+		if check.Found && check.Note != "" {
+			out = append(out, fmt.Sprintf("%s (%s); %s", check.Name, check.Detail, check.Note))
+		}
+		if !check.Found {
+			out = append(out, fmt.Sprintf("%s (%s); %s", check.Name, check.Detail, check.Hint))
+		}
+	}
+	return append(out, report.Ignored...)
+}
 
 func TestCheckSetupReportsMissingDependenciesAndTemplate(t *testing.T) {
 	workspace := t.TempDir()
@@ -17,7 +32,7 @@ func TestCheckSetupReportsMissingDependenciesAndTemplate(t *testing.T) {
 	lookup := func(name string) (string, error) { return "", errors.New("not found") }
 
 	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin, GOOS: "darwin"}, lookup)
-	joined := strings.Join(report.Warnings, "\n")
+	joined := strings.Join(setupWarnings(report), "\n")
 	for _, want := range []string{
 		"typst", "brew install typst", "pandoc", "brew install pandoc", "Python 3", "brew install python",
 		"Plugin", "HankenGrotesk-400-normal.ttf",
@@ -35,7 +50,7 @@ func TestCheckSetupReportsMissingDependenciesAndTemplate(t *testing.T) {
 func TestCheckSetupGivesLinuxInstallHints(t *testing.T) {
 	lookup := func(name string) (string, error) { return "", errors.New("not found") }
 	report := CheckSetup(Setup{Workspace: t.TempDir(), Plugin: t.TempDir(), GOOS: "linux"}, lookup)
-	joined := strings.Join(report.Warnings, "\n")
+	joined := strings.Join(setupWarnings(report), "\n")
 	if strings.Contains(joined, "brew") {
 		t.Errorf("Linux hints mention brew:\n%s", joined)
 	}
@@ -52,11 +67,11 @@ func TestCheckSetupWithoutPluginWarnsOnceAndNamesConfigPath(t *testing.T) {
 	lookup := func(name string) (string, error) { return "/stub/" + name, nil }
 	cfg := "/xdg/rolecall/config.toml"
 	report := CheckSetup(Setup{Workspace: t.TempDir(), ConfigPath: cfg}, lookup)
-	joined := strings.Join(report.Warnings, "\n")
+	joined := strings.Join(setupWarnings(report), "\n")
 	if strings.Contains(joined, "fonts") {
 		t.Errorf("fonts reported without a Plugin:\n%s", joined)
 	}
-	if len(report.Warnings) != 1 {
+	if len(setupWarnings(report)) != 1 {
 		t.Errorf("want only the Plugin warning, got:\n%s", joined)
 	}
 	for _, want := range []string{"Set plugin in " + cfg} {
@@ -83,8 +98,8 @@ func TestCheckSetupFindsWorkspaceTemplateAndDependencies(t *testing.T) {
 	lookup := func(name string) (string, error) { return "/stub/" + name, nil }
 
 	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin}, lookup)
-	if len(report.Warnings) != 0 {
-		t.Errorf("warnings = %v, want none", report.Warnings)
+	if len(setupWarnings(report)) != 0 {
+		t.Errorf("warnings = %v, want none", setupWarnings(report))
 	}
 	if report.Template != "Workspace override (brand.typ)" {
 		t.Errorf("Template = %q, want Workspace override", report.Template)
@@ -111,7 +126,7 @@ func editorWarnings(t *testing.T, editor string, found map[string]bool) []string
 		return lookup(n)
 	})
 	var out []string
-	for _, w := range report.Warnings {
+	for _, w := range setupWarnings(report) {
 		if strings.Contains(w, "Editor") {
 			out = append(out, w)
 		}
@@ -156,7 +171,7 @@ func TestCheckSetupWarnsWhenEditorIsOnlyTheViFallback(t *testing.T) {
 	fallback := CheckSetup(Setup{Workspace: t.TempDir(), EditorIsFallback: true}, lookup)
 	chosen := CheckSetup(Setup{Workspace: t.TempDir(), Editor: "nano"}, lookup)
 	has := func(r SetupReport) bool {
-		for _, w := range r.Warnings {
+		for _, w := range setupWarnings(r) {
 			if strings.HasPrefix(w, "Editor") && strings.Contains(w, "vi fallback") {
 				return true
 			}
@@ -164,13 +179,13 @@ func TestCheckSetupWarnsWhenEditorIsOnlyTheViFallback(t *testing.T) {
 		return false
 	}
 	if !has(fallback) {
-		t.Errorf("no vi fallback warning: %q", fallback.Warnings)
+		t.Errorf("no vi fallback warning: %q", setupWarnings(fallback))
 	}
 	if has(chosen) {
-		t.Errorf("chosen Editor warned: %q", chosen.Warnings)
+		t.Errorf("chosen Editor warned: %q", setupWarnings(chosen))
 	}
 	// The hint names the file to edit, not the terminal app's screen for it.
-	for _, w := range fallback.Warnings {
+	for _, w := range setupWarnings(fallback) {
 		if strings.Contains(w, "This machine") || strings.Contains(w, "6 ›") {
 			t.Errorf("Editor hint names the terminal app's screen: %q", w)
 		}

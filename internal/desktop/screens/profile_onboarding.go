@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"bytes"
 	"html/template"
 	"io"
 	"net/http"
@@ -49,11 +48,5 @@ func (a *app) resumeSource(w http.ResponseWriter, q *http.Request, downloads *te
 		http.NotFound(w, q)
 		return
 	}
-	if downloads != nil {
-		a.saveDownload(w, q, downloads, name, bytes.NewReader(data))
-		return
-	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", attachmentHeader(name))
-	_, _ = w.Write(data)
+	a.sendGenerated(w, q, downloads, name, octetStreamMIME, data)
 }

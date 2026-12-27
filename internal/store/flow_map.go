@@ -48,17 +48,7 @@ func parseFlow(s string) (map[string]string, string, error) {
 		skip()
 		var value string
 		if i < len(s) && s[i] == '"' {
-			end := -1
-			for j := i + 1; j < len(s); j++ {
-				if s[j] == '\\' {
-					j++
-					continue
-				}
-				if s[j] == '"' {
-					end = j + 1
-					break
-				}
-			}
+			end := quotedEnd(s, i)
 			if end < 0 {
 				return bad("unterminated string")
 			}

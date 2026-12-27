@@ -1,6 +1,6 @@
 package sweep
 
-// The Sweep itself, a port of plugin/scripts/sweep.py: fetch every Source, keep what
+// The Sweep itself: fetch every Source, keep what
 // matches a Track and the Search area, drop roles already captured or ruled out by a
 // Search rule, flag visa signals and write jobs/sweep-candidates.md. It judges nothing
 // else; that is the Harness's triage.

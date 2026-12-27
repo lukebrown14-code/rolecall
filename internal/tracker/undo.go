@@ -246,11 +246,3 @@ func (s *Session) UndoCount() int {
 	defer s.mu.Unlock()
 	return len(s.undo)
 }
-
-// ClearUndo forgets every undo, after a change they must not reach back across: renaming a
-// Track moves the folders they name.
-func (s *Session) ClearUndo() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.undo = nil
-}

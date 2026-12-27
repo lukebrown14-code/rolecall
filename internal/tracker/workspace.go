@@ -68,7 +68,7 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 	if target == "" {
 		return CreateWorkspaceResult{}, errors.New("Workspace path is required")
 	}
-	root, err := filepath.Abs(expandHomeDir(home, target))
+	root, err := filepath.Abs(config.ExpandHome(home, target))
 	if err != nil {
 		return CreateWorkspaceResult{}, err
 	}
@@ -112,15 +112,4 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 		res.WroteConfig = true
 	}
 	return res, nil
-}
-
-// expandHomeDir turns a leading ~ or ~/ into home.
-func expandHomeDir(home, path string) string {
-	if path == "~" {
-		return home
-	}
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-	return path
 }
