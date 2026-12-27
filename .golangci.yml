@@ -50,6 +50,9 @@ linters:
         - -ST1022
         - -ST1005
   exclusions:
+    paths:
+      # A copy of another project's code, kept as its authors wrote it.
+      - ^internal/thirdparty/
     rules:
       # Test fixtures set up files and environment by hand; an unchecked MkdirAll or
       # Close in a test is not worth an explicit branch.
