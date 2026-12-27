@@ -21,7 +21,7 @@ type evidenceCorrection struct {
 
 type formAnswerInput struct {
 	evidenceInput
-	Key string `json:"key" jsonschema:"Form answer key, for example work_rights.notice"`
+	Key string `json:"key" jsonschema:"Form answer key, for example work_rights.notice or questions.drivers_licence"`
 }
 
 type formAnswerCorrection struct {

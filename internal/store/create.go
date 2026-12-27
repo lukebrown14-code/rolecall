@@ -27,9 +27,8 @@ func (s *Store) Create(fields CreateFields, now time.Time) (folder string, err e
 	}, nil, now, nil)
 }
 
-// captureKeys are the keys a new Application can start with, in file order, as
-// metawrite.py's CREATE_KEYS has them, then filter_overruled, which only an override of
-// capture_lead sets (SCHEMA.md).
+// captureKeys are the keys a new Application can start with, in file order, then
+// filter_overruled, which only an override of capture_lead sets (SCHEMA.md).
 var captureKeys = []string{keyTitle, keyCompany, keyTrack, keyURL, keyAggregatorURL, keyCloses, keyFit,
 	keyPosted, keyPostedLabel, keyApplicants, keySource,
 	keyLocation, keyWorkArrangement, keyRecruiter, keyEmploymentType, keyTermMonths, keyExtension, keySponsorship, keyPayMin, keyPayMax, keyPayUnit,

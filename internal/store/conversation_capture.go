@@ -137,6 +137,8 @@ func reusableAnswerKey(section, field string) bool {
 		return field == "flexible_work"
 	case "identity", "address", "phone", "links", "work_rights":
 		return knownFormKey(section, field)
+	case "questions":
+		return keyPattern.MatchString(field)
 	default:
 		return false
 	}

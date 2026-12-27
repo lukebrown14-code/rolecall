@@ -83,7 +83,7 @@ func adKeyOf(company, recruiter, title, jdText, adURL string) adKey {
 	}
 }
 
-// sameAd is why the saved ad theirs looks like the ad wanted, in adfacts' words, or nil.
+// sameAd is why the saved ad theirs looks like the ad wanted, or nil.
 // A search page is shared by many roles, so wanted's address is not compared when it is one.
 func sameAd(wanted, theirs adKey) []string {
 	var why []string

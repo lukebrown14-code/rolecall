@@ -25,6 +25,7 @@ var formSections = map[string][]string{
 	"declarations": nil,
 	"consents":     {"privacy_statement", "marketing_opt_ins"},
 	"diversity":    nil,
+	"questions":    nil,
 }
 
 // formSchemaKey is the top-level key that fixes the file's version.

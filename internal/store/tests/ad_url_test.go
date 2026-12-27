@@ -9,8 +9,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Go store and the Plugin key every ad URL alike and agree which are search pages:
-// plugin/tests/test_conformance.py asserts the same file.
+// Every ad URL has the key the fixture gives it, and is a search page only where it says so.
 func TestAdURLsMatchTheSharedConformanceFixture(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "conformance.json"))
 	if err != nil {

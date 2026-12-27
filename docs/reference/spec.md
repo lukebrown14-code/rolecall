@@ -58,7 +58,6 @@ rolecall/                                      <workspace>/  (private data)
 ├─ plugin/
 │  ├─ .claude-plugin/plugin.json
 │  ├─ skills/rolecall/  SKILL.md and references/ for individual workflows
-│  ├─ scripts/         meta.py, sync-github.py, migrate.py, import_csv.py
 │  ├─ templates/       resume.typ, cover-letter.typ, brand.typ, fonts/
 │  ├─ styles/au.md
 │  └─ writing-rules.md
@@ -209,5 +208,5 @@ Automated:
 - Go `mcp`: stdio MCP server tools, resources, permissions and `.previous/` backups.
 - Go `documents` and `sweep`: PDF build gates and pipeline on `fixtures/workspace` (with `pandoc`, `typst` and `pdftotext` stubbed, plus real builds when installed) and Source collection/checks.
 - Go architecture guards: `scripts/check-go.sh` (`gofmt`, `go vet`, `golangci-lint`, ADR-0003 process boundary) and import tests preventing shared packages from importing a terminal UI toolkit.
-- Python: the remaining Plugin scripts' tests (`pytest`) on `fixtures/workspace` and `fixtures/conformance.json`, plus `ruff` lint and `scripts/check-personal-data.py`.
+- Python: checks of the Plugin's skills, packaging and gazetteer (`pytest`), plus `ruff` lint and `scripts/check-personal-data.py`.
 - CI runs all checks; see [`CONTRIBUTING.md`](../../CONTRIBUTING.md).

@@ -273,6 +273,13 @@ func testConversationCapture(t *testing.T, original string) {
 	if _, err := s.FormAnswers(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("reversing first capture should restore absence: %v", err)
 	}
+	question := map[string]any{"key": "questions.drivers_licence"}
+	call("capture_form_answer", "Yes", "explicit", map[string]any{"key": "questions.bad key"}, "")
+	call("capture_form_answer", "Yes", "explicit", question, "Added")
+	migratedResource(t, s, "rolecall://profile/form-answers", `"drivers_licence":"Yes"`)
+	question["previous"] = "Yes"
+	call("correct_form_answer", "No", "explicit", question, "Corrected")
+	migratedResource(t, s, "rolecall://profile/form-answers", `"drivers_licence":"No"`)
 	says(t, d.post("/profile/history", url.Values{"kind": {"evidence"}, "action": {"remove"}, "was": {fmt.Sprint(revision("evidence"))}}), "Removed")
 	call("capture_evidence", "Led 12 projects", "explicit", nil, "")
 	if facts, err := s.DocumentEvidence(); err != nil || facts != "" {

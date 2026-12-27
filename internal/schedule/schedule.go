@@ -1,5 +1,5 @@
 // Package schedule derives deadlines, next steps and follow-ups for the Desktop app
-// and MCP. The Plugin checks the same rules against fixtures/conformance.json.
+// and MCP. fixtures/conformance.json holds the rules as test vectors.
 // Callers pass the current time in the Owner's time zone.
 package schedule
 

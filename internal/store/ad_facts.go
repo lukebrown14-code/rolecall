@@ -61,9 +61,9 @@ const (
 
 var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
 
-// The number grammar of pay_min, pay_max and term_months, as plugin/scripts/meta.py
-// checks it: plain digits with an optional decimal part, so no sign, exponent, hex, inf
-// or NaN reaches strconv. fixtures/conformance.json holds both sides to it.
+// The number grammar of pay_min, pay_max and term_months: plain digits with an optional
+// decimal part, so no sign, exponent, hex, inf or NaN reaches strconv.
+// fixtures/conformance.json holds the vectors.
 var (
 	numberPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 	wholePattern  = regexp.MustCompile(`^[0-9]+$`)

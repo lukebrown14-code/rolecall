@@ -47,8 +47,7 @@ type SearchRules struct {
 	SourceAge map[string]int
 }
 
-// WithSources is r with each Source's own max_posting_age_days, as adfacts.py reads the
-// registry. A value under 1 is not a limit and is left out.
+// WithSources is r with each Source's own max_posting_age_days. A value under 1 is not a limit and is left out.
 func (r SearchRules) WithSources(sources []Source) SearchRules {
 	r.SourceAge = map[string]int{}
 	for _, s := range sources {
@@ -68,7 +67,7 @@ func (r SearchRules) AgeLimit(source string) int {
 	return r.MaxPostingAgeDays
 }
 
-// sourceKey is the registry name a source string refers to, as adfacts.source_key:
+// sourceKey is the registry name a source string refers to:
 // "Greenhouse:canva" is "greenhouse".
 func sourceKey(source string) string {
 	name, _, _ := strings.Cut(source, ":")

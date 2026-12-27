@@ -19,7 +19,11 @@ tell the Owner and leave the Profile untouched.
    - Use `capture_form_answer` for an empty reusable field and
      `correct_form_answer` with its current value in `previous` for a
      correction. Use the exact key, such as `work_rights.notice`. Pass
-     `"true"` or `"false"` as text for sponsorship answers. Leave consents,
+     `"true"` or `"false"` as text for sponsorship answers. For a recurring question
+     no other section covers, use `questions.<key>`, with a short descriptive key such
+     as `questions.drivers_licence`. Check the existing `questions` keys first, so one
+     question is not saved twice. Never use `questions` for consents, declarations,
+     diversity or anything specific to one employer. Leave consents,
      declarations and diversity answers out of conversation capture.
    - Include a short provenance label such as “Owner conversation about project
      scope”. Omit transcripts and private details. Set `basis` to `explicit`

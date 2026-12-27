@@ -17,7 +17,7 @@ import (
 // knownDrift lists the shared conformance vectors the Go store does not meet yet, by the
 // audit finding that tracks each (reports/code-audit-2026-11-18). A listed vector is
 // skipped while it fails and fails once it passes, so whoever fixes the finding deletes
-// its entry here. plugin/tests/test_conformance.py keeps the Python list.
+// its entry here.
 var knownDrift = map[string]struct {
 	reason  string
 	vectors []string
@@ -121,8 +121,7 @@ func legacyLead(t *testing.T, root, name, meta string) string {
 	return folder
 }
 
-// The Go store and the Python reader give every fixture line the same verdict:
-// plugin/tests/test_conformance.py asserts the same file.
+// The store gives every fixture line the verdict SCHEMA.md does.
 func TestMetaLinesMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
 	root := t.TempDir()
@@ -177,7 +176,7 @@ func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 	}
 }
 
-// Create names a folder by SCHEMA's slug rule, as Python's unique_folder must.
+// Create names a folder by SCHEMA's slug rule.
 func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
 	for _, v := range c.Slugs {

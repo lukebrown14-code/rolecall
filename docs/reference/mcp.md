@@ -515,14 +515,12 @@ from a script to a tool in the same change that added the tool.
 | 2 | `check_rules`, `apply_rules`, `find_duplicates`, `profile_drift`, resources, `follow_up` on the read tools | `rules.py`, `drift.py`, `form-answers.py` (deleted) |
 | 3 | `build_documents`, `build_cv` | `build.py` (deleted) |
 | 4 | `list_sources`, `run_sweep` | `sweep.py`, `boards.py`, `aggregator.py`, `httpfetch.py`, `signals.py`, `sweepreport.py` (deleted) |
-| 5 | `import_applications` | `import_csv.py` in the skill (legacy CLI remains) |
+| 5 | `import_applications` | `import_csv.py` (deleted) |
 
-Still in `plugin/scripts/`: `meta.py` (with `metaread.py`, `metawrite.py`, `metayaml.py`,
-`workspace.py` and `workspaceio.py`), `adfacts.py`, `import_csv.py`, `migrate.py`,
-`sync-github.py` and `followup.py` (which `meta.py` imports; no skill calls it). These legacy scripts
-work only on a folder from before v1: each refuses a Workspace that has `rolecall.sqlite` or
-`.rolecall-original/`. They take no Workspace lock, so stop the Desktop app and MCP clients before
-using one. Nothing replaces `sync-github.py` yet.
+The last scripts (`meta.py`, `adfacts.py`, `import_csv.py`, `migrate.py`, `sync-github.py` and their
+shared modules) worked only on a folder from before v1 and are deleted. v0.9.0 is the last release that
+has them. No tool replaces `sync-github.py`, so nothing refreshes the GitHub fact table in
+`profile/projects.md`.
 
 ## Open questions
 

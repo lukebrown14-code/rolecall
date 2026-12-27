@@ -18,7 +18,7 @@ import (
 // scheduling rules do not meet yet, by the audit finding that tracks each
 // (reports/code-audit-2026-11-18). A listed vector is skipped while it fails and fails once
 // it passes, so whoever fixes the finding deletes its entry here.
-// plugin/tests/test_conformance.py keeps the Python list; internal/store/tests the store's.
+// internal/store/tests keeps the store's list.
 var knownDrift = map[string]struct {
 	reason  string
 	vectors []string

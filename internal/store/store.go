@@ -24,10 +24,9 @@ type Application struct {
 	ResumeBuilt, CoverLetterBuilt bool
 	// ResumeOutOfDate and CoverLetterOutOfDate report a built PDF older than its document
 	// (SCHEMA.md, Documents state), which keeps Documents from Ready. Worked out from the
-	// file times on each read, and not in the scan shape meta.py shares.
+	// file times on each read.
 	ResumeOutOfDate, CoverLetterOutOfDate bool `json:"-"`
-	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil. They
-	// are not in the scan shape meta.py shares.
+	// AttachedResume and AttachedCoverLetter are the files the Owner attached, or nil.
 	AttachedResume, AttachedCoverLetter                                  *Attached `json:"-"`
 	JDHasText, ResumeHasText, CoverLetterHasText, GapsHasText            bool
 	HasJD, HasNotes, HasFit, HasGaps, HasResume, HasCoverLetter, HasSent bool
@@ -37,7 +36,7 @@ type Application struct {
 	Assessment    RoleAssessment `json:"-"`
 	OwnerInterest Rating         `json:"-"`
 	// AggregatorURL is the listing the ad was found on, when URL is the employer's own
-	// posting. It is not part of the scan shape meta.py shares (fixtures/application-keys.json).
+	// posting.
 	AggregatorURL                                          string `json:"-"`
 	ResumeOnly                                             bool
 	CoverLetterRequirement                                 string `json:"-"`

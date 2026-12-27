@@ -65,7 +65,7 @@ func TestTheSchemaExampleReadsWhole(t *testing.T) {
 	for k := range got.Answers {
 		keys = append(keys, k)
 	}
-	want := []string{"schema", "flexible_work", "unknown_policy", "identity", "address", "phone", "links", "work_rights", "declarations", "consents"}
+	want := []string{"schema", "flexible_work", "unknown_policy", "identity", "address", "phone", "links", "work_rights", "declarations", "consents", "questions"}
 	if len(keys) != len(want) {
 		t.Errorf("answers = %v, want the keys %v", got.Answers, want)
 	}
@@ -118,6 +118,15 @@ func TestAnUnknownKeyIsWarnedAboutNamingItsLineAndLeftOut(t *testing.T) {
 	wantAnswers := map[string]any{"schema": 1, "unknown_policy": "ask", "diversity": map[string]any{"veteran": "No"}}
 	if !reflect.DeepEqual(got.Answers, wantAnswers) {
 		t.Errorf("answers = %v, want %v", got.Answers, wantAnswers)
+	}
+}
+
+func TestQuestionsTakeAnyKey(t *testing.T) {
+	got := parseAnswers(t, "questions:\n  drivers_licence: \"Yes\"\n  years_python: 5\n")
+
+	want := map[string]any{"drivers_licence": "Yes", "years_python": "5"}
+	if len(got.Warnings) != 0 || !reflect.DeepEqual(got.Answers["questions"], want) {
+		t.Errorf("questions = %v, warnings %v; want %v and none", got.Answers["questions"], got.Warnings, want)
 	}
 }
 

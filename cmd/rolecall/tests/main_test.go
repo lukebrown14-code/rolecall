@@ -32,7 +32,7 @@ func TestCLIDoctorWarnsAboutLegacyShortlist(t *testing.T) {
 	cmd := exec.Command(binary, "doctor")
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	out, _ := cmd.CombinedOutput()
-	for _, want := range []string{"WARNING: jobs/SHORTLIST.md is from an older rolecall", "migrate.py", "--dry-run"} {
+	for _, want := range []string{"WARNING: jobs/SHORTLIST.md is from an older rolecall", "v0.9.0", "migrate.py", "--dry-run"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("doctor output missing %q:\n%s", want, out)
 		}
@@ -360,7 +360,7 @@ func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), workspace+" (directory)") || !strings.Contains(string(out), "chmod 700 "+workspace) || !strings.Contains(string(out), "Template in use: Header Band (default)") || !strings.Contains(string(out), "#make-your-documents-yours") {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
 	}
-	for _, check := range []string{"typst", "pandoc", "Python 3", "Plugin path", "MCP server"} {
+	for _, check := range []string{"typst", "pandoc", "Plugin path", "MCP server"} {
 		if !strings.Contains(string(out), "WARNING: "+check) && !strings.Contains(string(out), "OK: "+check) {
 			t.Errorf("doctor output missing %s result: %q", check, out)
 		}
