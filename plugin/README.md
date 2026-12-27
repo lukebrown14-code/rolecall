@@ -8,18 +8,6 @@ interview preparation, follow-ups and help. Ask for what you want in ordinary la
 [Connect the MCP server](../docs/harnesses.md#connect-the-mcp-server) to let the skill work with
 the Workspace. Open the Desktop app with `rolecall` to review the results.
 
-## The Python scripts work only before the SQLite import
-
-`import_csv.py`, `meta.py`, `migrate.py` and `sync-github.py` are legacy tools for a Workspace
-from before v1. Each refuses a folder that has `rolecall.sqlite` or `.rolecall-original/` (both
-appear the first time Rolecall v1 opens a Workspace) with `SQLite Workspace detected. Use rolecall
-mcp or Desktop.` They cannot read or change a v1 Workspace. Nothing replaces `sync-github.py` yet.
-
-On a pre-v1 folder they take no Workspace lock (the Desktop app and `rolecall mcp` do).
-**Stop the Desktop app and every MCP client using `rolecall mcp` before running one, and start
-them again afterwards.** Otherwise a write from one can collide with a write from the other.
-This covers all of `meta.py`'s writing commands (`create`, `patch`, `append-status`).
-
 ## Registering the local marketplace (Claude Code)
 
 Register this directory as a local marketplace; edits then take effect on the next skill run
@@ -45,27 +33,16 @@ Ask Rolecall to import your CSV or TSV export. Review column, Track and Status m
 approve the preview. The skill calls `import_applications` with typed rows. The server uses
 the Workspace lock and preserves approximate Status dates and notes.
 
-For a pre-v1 folder only, `scripts/import_csv.py` is still available. See its `--help` and
-the notes above. It refuses a v1 Workspace.
-
 ## Search rules
 
 `search_rules` and the Source registry (SCHEMA.md) rule a role out without judgement. The
-Sweep (`run_sweep`) and `capture_lead` apply them to a new role (`meta.py create` does the same
-in a pre-v1 folder); `check_rules` and
+Sweep (`run_sweep`) and `capture_lead` apply them to a new role; `check_rules` and
 `apply_rules` apply them to saved Applications, through `rolecall mcp`.
 
 - `check_rules`: dry run listing the Leads a rule would dismiss, the borderline ones it keeps
   and the Drafts it would remove, with the reasons.
 - `apply_rules`: dismisses the ids the Owner confirmed, with a `filter_reason`
   (`include_drafts` for Drafts).
-
-## GitHub sync
-
-`sync-github.py` works only on a pre-v1 folder; no v1 tool refreshes the GitHub fact table yet.
-It needs the GitHub account and its in-scope repositories. They are personal
-data, so set `ROLECALL_GITHUB_OWNER` and `ROLECALL_GITHUB_REPOS` (comma-separated) instead of
-committing them.
 
 ## Fetching an ad
 
@@ -75,23 +52,6 @@ desktop app. It reads the raw page from a
 public http or https address (size and time capped), follows a known aggregator listing (Jora,
 Adzuna, Jooble ...) to the employer's posting, which becomes `url`, keeping the listing as
 `aggregator_url`, and saves nothing ([docs/reference/mcp.md](../docs/reference/mcp.md)).
-
-## One-time migration from the dashboard era
-
-`plugin/scripts/migrate.py` (pre-v1 only; it refuses a Workspace that has `rolecall.sqlite`) converts an older Workspace (job folders with `jd.md` front matter
-plus `TRACKER.md`, `SHORTLIST.md` and `DISMISSED.md`) to SCHEMA v1. Stop the Desktop app and any
-MCP client, and print the plan first; `--dry-run` writes nothing:
-
-```sh
-python3 plugin/scripts/migrate.py --data /path/to/workspace --dry-run
-python3 plugin/scripts/migrate.py --data /path/to/workspace
-```
-
-It writes `meta.yml` through the shared validating writer, keeps the `jd.md` body bytes and
-moves the dashboard-era files to a read-only `jobs/_archive/` with a `README.md` notice. Nothing
-is deleted, and a rerun skips folders that have `schema` (it adds a missing archive notice).
-Unmappable Fit values are reported for the Owner to set. The full mapping is in
-[docs/archive/history.md](../docs/archive/history.md#migration-one-time-migratepy).
 
 ## Building documents
 
@@ -138,19 +98,6 @@ Every document layers three files; later files win on tone and convention:
    personal data and never lives in this repository.
 
 No file may override the facts-only rule in `plugin/writing-rules.md`.
-
-## Script modules
-
-Each legacy CLI puts `plugin/scripts/` on `sys.path`, so it
-imports the shared modules beside it from any working directory. A module name must be a valid
-Python identifier, so shared code never lives in a script with a hyphen in its name.
-
-- `meta.py` is the meta.yml CLI and the one import other scripts use. It re-exports
-  `metayaml` (the line grammar), `metaread` (reading Applications), `metawrite` (the
-  validating writers) and `followup` (Follow-up due).
-- `adfacts` holds what an ad says — pay, terms, likely duplicates — and the Search rules an
-  ad breaks, which `meta.py create` applies.
-- `workspace` and `workspaceio` are shared by several scripts.
 
 ## Tests
 

@@ -13,7 +13,7 @@ scripts/test-pre-commit.sh                    # the pre-commit hook's own tests
 scripts/check-go.sh              # gofmt, architecture rules, go vet, golangci-lint if installed
 go test -race ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...    # known vulnerabilities in dependencies
-ruff check plugin                # Python plugin lint (needs: python3 -m pip install ruff==0.15.0 pytest==9.2.0)
+ruff check plugin                # lints the Plugin's tests (needs: python3 -m pip install ruff==0.15.0 pytest==9.2.0)
 python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py
 ```
 

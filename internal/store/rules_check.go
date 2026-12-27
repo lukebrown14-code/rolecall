@@ -204,8 +204,7 @@ func (w workspace) checkSettings(compile BlockerCompiler) (SearchRules, BlockerM
 
 // AdBlockers is the matcher of workspace.json's blockers alone, for reading an ad that is
 // not saved: no other setting can stop it. A missing or unparsable file gives the
-// defaults, as the Plugin's scripts read it; a blocker entry that cannot be read is a
-// *RulesError.
+// defaults; a blocker entry that cannot be read is a *RulesError.
 func (s *Store) AdBlockers(compile BlockerCompiler) (BlockerMatcher, error) {
 	w, err := s.readWorkspace()
 	if err != nil {
@@ -233,7 +232,7 @@ func compileBlockers(w workspace, compile BlockerCompiler) (BlockerMatcher, erro
 	return blockers, nil
 }
 
-// strictSearchRules reads search_rules and each Source's own rules as adfacts.py does,
+// strictSearchRules reads search_rules and each Source's own rules,
 // refusing a value of the wrong shape where the Settings screen's reader lets it pass.
 // Names are keyed as AgeLimit looks them up. Its errors name keys, never values.
 func strictSearchRules(raw, sources json.RawMessage) (SearchRules, error) {
@@ -330,7 +329,7 @@ func sourceRules(sources json.RawMessage, out *SearchRules) error {
 // set reports a JSON value that is present and not null.
 func set(v json.RawMessage) bool { return v != nil && string(bytes.TrimSpace(v)) != "null" }
 
-// empty reports a value adfacts.py reads as no entries at all.
+// empty reports a value that holds no entries at all.
 func empty(v json.RawMessage) bool {
 	switch string(bytes.TrimSpace(v)) {
 	case "", "null", "false", "0", `""`, "{}", "[]":

@@ -4,12 +4,12 @@ import "math"
 
 // payPerYear is how many of each pay unit make a year, for the annual estimate.
 //
-//nolint:mnd // the contract's fixed multipliers, mirrored by the Python side
+//nolint:mnd // the contract's fixed multipliers
 var payPerYear = map[string]float64{PayHour: 1976, PayDay: 230, PayWeek: 52, PayMonth: 12, PayYear: 1}
 
 // DefaultPayFX is each currency's value in AUD, used unless workspace.json pay_fx sets it.
 //
-//nolint:mnd // the contract's default rates, mirrored by the Python side
+//nolint:mnd // the contract's default rates
 var DefaultPayFX = map[string]float64{"AUD": 1, "USD": 1.55, "GBP": 1.95, "EUR": 1.65, "NZD": 0.92, "CAD": 1.12, "SGD": 1.15}
 
 // PayEstimate is an ad's pay as a yearly AUD range, and a warning when the stated unit

@@ -10,8 +10,8 @@ import (
 // jobsSegment is the commonest path of a page listing many ads.
 const jobsSegment = "jobs"
 
-// Ad URLs as SCHEMA.md "Likely duplicate" compares them, as plugin/scripts/adfacts.py
-// does. fixtures/conformance.json holds both sides to it.
+// Ad URLs as SCHEMA.md "Likely duplicate" compares them. fixtures/conformance.json holds
+// the vectors.
 var (
 	// trackingParams say how the Owner arrived, never which ad it is.
 	trackingParams = []string{"gclid", "fbclid", "msclkid", "mc_cid", "mc_eid", "trk", "trackingid", "refid",

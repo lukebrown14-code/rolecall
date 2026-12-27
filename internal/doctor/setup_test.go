@@ -34,7 +34,7 @@ func TestCheckSetupReportsMissingDependenciesAndTemplate(t *testing.T) {
 	report := CheckSetup(Setup{Workspace: workspace, Plugin: plugin, GOOS: "darwin"}, lookup)
 	joined := strings.Join(setupWarnings(report), "\n")
 	for _, want := range []string{
-		"typst", "brew install typst", "pandoc", "brew install pandoc", "Python 3", "brew install python",
+		"typst", "brew install typst", "pandoc", "brew install pandoc",
 		"Plugin", "HankenGrotesk-400-normal.ttf",
 	} {
 		if !strings.Contains(joined, want) {
@@ -54,7 +54,7 @@ func TestCheckSetupGivesLinuxInstallHints(t *testing.T) {
 	if strings.Contains(joined, "brew") {
 		t.Errorf("Linux hints mention brew:\n%s", joined)
 	}
-	for _, want := range []string{"sudo apt install pandoc", "sudo dnf install python3", "typst/typst#installation"} {
+	for _, want := range []string{"sudo apt install pandoc", "sudo dnf install pandoc", "typst/typst#installation"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}
@@ -114,7 +114,7 @@ func editorWarnings(t *testing.T, editor string, found map[string]bool) []string
 		}
 		return "", errors.New("not found")
 	}
-	all := map[string]bool{"typst": true, "pandoc": true, "python3": true, "claude": true}
+	all := map[string]bool{"typst": true, "pandoc": true, "claude": true}
 	for k, v := range found {
 		all[k] = v
 	}

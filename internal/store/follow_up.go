@@ -11,8 +11,7 @@ import (
 const keyFollowedUp = "followed_up"
 
 // readFollowedUp reads followed_up. A value that is not a YYYY-MM-DD date reads as unset
-// rather than making the file malformed: the key only times a reminder. The Python reader
-// (plugin/scripts/meta.py) reads it the same way, so the two agree on what is malformed.
+// rather than making the file malformed: the key only times a reminder.
 func readFollowedUp(v string) string {
 	if _, err := time.Parse(time.DateOnly, v); err != nil {
 		return ""

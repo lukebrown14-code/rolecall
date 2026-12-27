@@ -309,11 +309,10 @@ func (w *writer) savedAlready(keys map[string]string, jd string) (folder, why st
 	return match.Folder, "is likely the same role", nil
 }
 
-// ruleFindings is what search_rules says about a Lead before it is saved, with the split
-// `meta.py create` makes: past the age limit or over the applicant cap is broken, which
-// refuses the Lead, and a borderline age is a warning for the Owner. What the ad itself
-// says against it (a blocker, a close date gone by) is a warning too: neither script
-// refuses on those, and the Owner decides.
+// ruleFindings is what search_rules says about a Lead before it is saved: past the age
+// limit or over the applicant cap is broken, which refuses the Lead, and a borderline age
+// is a warning for the Owner. What the ad itself says against it (a blocker, a close date
+// gone by) is a warning too, and the Owner decides.
 func (w *writer) ruleFindings(keys map[string]string, jd string, now time.Time) (broken, warnings []string, err error) {
 	findings, err := w.store.CheckCapture(sweep.CompileBlockers, keys, jd, now)
 	if err != nil {
