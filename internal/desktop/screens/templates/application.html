@@ -12,10 +12,10 @@
 {{- if .App}}
 <div class="spread">
 {{template "record-heading" .}}
-{{block "record-tabs" .}}{{end}}
-<section class="spread-main">{{block "record-main" .}}{{end}}</section>
+{{template "record-tabs" .}}
+<section class="spread-main">{{template "record-main" .}}</section>
 <section class="rail" aria-label="Application tools">
-{{- block "record-rail" .}}{{end}}
+{{- template "record-rail" .}}
 </section>
 </div>
 {{- else if .Broken}}{{template "error-state" .Broken}}
@@ -29,8 +29,8 @@
 <div class="lede">
 <div class="record-labels"><span class="record-status" data-status="{{.Status}}"><i class="dot" aria-hidden="true"></i>{{.Status}}</span> <span class="muted">{{.Track}}</span></div>
 <div class="lede-actions">
-{{- block "record-edit" .}}{{end}}
-{{- block "record-actions" .}}{{end}}
+{{- template "record-edit" .}}
+{{- template "record-actions" .}}
 {{- if not .HideFocus}}<button type="button" id="focus-record" data-focus-record aria-label="Hide queue" title="Hide queue" aria-controls="rows" aria-expanded="true">{{template "icon-expand"}}{{template "icon-contract"}}</button>{{end}}
 </div>
 <div class="lede-title">
@@ -64,7 +64,7 @@
 {{- block "record-timing-edit" .}}{{end}}
 </div>
 <div class="task-description">
-{{- block "record-contact" .}}{{end}}
+{{- template "record-contact" .}}
 {{- with .Timing.Summary}}<p class="task-summary">{{.}}</p>{{end}}
 {{- with .Timing.Facts}}
 <dl class="record-facts">
@@ -75,7 +75,7 @@
 {{- end}}
 </dl>
 {{- end}}</div>
-<div class="task-actions">{{block "record-timing" .}}{{end}}</div>
+<div class="task-actions">{{template "record-timing" .}}</div>
 {{- if .FollowUpIsDue}}<span id="task-due" class="visually-hidden">{{.Timing.Heading}} {{.Timing.Date}}{{with .Timing.When}} · {{.}}{{end}}</span>{{end}}
 {{- with .Timing.Guidance}}<small id="task-guidance" class="task-guidance{{if $.FollowUpIsDue}} visually-hidden{{end}}">{{.}}</small>{{end}}
 </section>

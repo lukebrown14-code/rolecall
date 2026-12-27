@@ -2,6 +2,7 @@ package sweep
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -163,27 +164,12 @@ func titleCase(s string) string {
 // milliseconds), or "".
 func PostedDate(value any) string {
 	switch v := value.(type) {
-	case nil:
-		return ""
 	case string:
 		return matchPosted(v)
-	case bool:
-		return ""
 	case float64:
 		return epochMillis(v)
-	case json.Number:
-		f, err := v.Float64()
-		if err != nil {
-			return ""
-		}
-		return epochMillis(f)
-	case int:
-		return epochMillis(float64(v))
-	case int64:
-		return epochMillis(float64(v))
-	default:
-		return matchPosted(fmt.Sprint(v))
 	}
+	return ""
 }
 
 // The epoch-millisecond bounds of Python's datetime range, so an out-of-range time reads
@@ -270,25 +256,37 @@ func (f Fetcher) GetQuiet(ctx context.Context, url string, timeout time.Duration
 
 // ---------------------------------------------------------------- collectors
 
-// FromGreenhouse reads one board's public jobs API, ad text included.
-func FromGreenhouse(slug string, get Getter) ([]Candidate, error) {
-	raw, err := get(fmt.Sprintf("https://boards-api.greenhouse.io/v1/boards/%s/jobs?content=true", slug))
+// boardJSON fetches a board API's answer as decoded JSON. source names it in an error.
+func boardJSON(get Getter, source, url string) (any, error) {
+	raw, err := get(url)
 	if err != nil {
 		return nil, err
 	}
-	data, err := ParseJSON(raw, "greenhouse:"+slug)
+	return ParseJSON(raw, source)
+}
+
+// postings are the JSON objects among a board's first items, up to the cap.
+func postings(items []any) []map[string]any {
+	var out []map[string]any
+	for _, item := range capped(items) {
+		if posting, ok := item.(map[string]any); ok {
+			out = append(out, posting)
+		}
+	}
+	return out
+}
+
+// FromGreenhouse reads one board's public jobs API, ad text included.
+func FromGreenhouse(slug string, get Getter) ([]Candidate, error) {
+	data, err := boardJSON(get, "greenhouse:"+slug, fmt.Sprintf("https://boards-api.greenhouse.io/v1/boards/%s/jobs?content=true", slug))
 	if err != nil {
 		return nil, err
 	}
 	var out []Candidate
-	for _, item := range capped(listField(data, "jobs")) {
-		j, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, j := range postings(listField(data, "jobs")) {
 		out = append(out, Candidate{
 			Title:    text(j["title"]),
-			Company:  firstNonEmpty(text(j["company_name"]), DisplayName(slug)),
+			Company:  cmp.Or(text(j["company_name"]), DisplayName(slug)),
 			Location: text(nested(j["location"], "name")),
 			URL:      text(j["absolute_url"]),
 			Closes:   text(j["application_deadline"]),
@@ -302,20 +300,12 @@ func FromGreenhouse(slug string, get Getter) ([]Candidate, error) {
 
 // FromAshby reads one board's posting API; the ad text prefers the HTML.
 func FromAshby(slug string, get Getter) ([]Candidate, error) {
-	raw, err := get(fmt.Sprintf("https://api.ashbyhq.com/posting-api/job-board/%s?includeCompensation=true", slug))
-	if err != nil {
-		return nil, err
-	}
-	data, err := ParseJSON(raw, "ashby:"+slug)
+	data, err := boardJSON(get, "ashby:"+slug, fmt.Sprintf("https://api.ashbyhq.com/posting-api/job-board/%s?includeCompensation=true", slug))
 	if err != nil {
 		return nil, err
 	}
 	var out []Candidate
-	for _, item := range capped(listField(data, "jobs")) {
-		j, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, j := range postings(listField(data, "jobs")) {
 		content := StripHTML(text(j["descriptionHtml"]))
 		if content == "" {
 			content = text(j["descriptionPlain"])
@@ -335,11 +325,7 @@ func FromAshby(slug string, get Getter) ([]Candidate, error) {
 
 // FromLever reads one board's postings; an error object is a dead source, not an empty one.
 func FromLever(slug string, get Getter) ([]Candidate, error) {
-	raw, err := get(fmt.Sprintf("https://api.lever.co/v0/postings/%s?mode=json", slug))
-	if err != nil {
-		return nil, err
-	}
-	data, err := ParseJSON(raw, "lever:"+slug)
+	data, err := boardJSON(get, "lever:"+slug, fmt.Sprintf("https://api.lever.co/v0/postings/%s?mode=json", slug))
 	if err != nil {
 		return nil, err
 	}
@@ -355,18 +341,14 @@ func FromLever(slug string, get Getter) ([]Candidate, error) {
 		return nil, NewSourceError(fmt.Sprintf("lever:%s: unexpected response", slug), "")
 	}
 	var out []Candidate
-	for _, item := range capped(items) {
-		j, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, j := range postings(items) {
 		out = append(out, Candidate{
 			Title:    text(j["text"]),
 			Company:  DisplayName(slug),
 			Location: text(nested(j["categories"], "location")),
 			URL:      text(j["hostedUrl"]),
 			Posted:   PostedDate(j["createdAt"]),
-			Content:  StripHTML(firstNonEmpty(text(j["descriptionPlain"]), text(j["description"]))),
+			Content:  StripHTML(cmp.Or(text(j["descriptionPlain"]), text(j["description"]))),
 			Source:   "lever:" + slug,
 		})
 	}
@@ -376,20 +358,12 @@ func FromLever(slug string, get Getter) ([]Candidate, error) {
 // FromSmartRecruiters reads one board's postings; wantsContent decides which postings
 // earn a second fetch for their ad body.
 func FromSmartRecruiters(slug string, get Getter, quiet Quiet, wantsContent func(string) bool) ([]Candidate, error) {
-	raw, err := get(fmt.Sprintf("https://api.smartrecruiters.com/v1/companies/%s/postings?limit=100", slug))
-	if err != nil {
-		return nil, err
-	}
-	data, err := ParseJSON(raw, "smartrecruiters:"+slug)
+	data, err := boardJSON(get, "smartrecruiters:"+slug, fmt.Sprintf("https://api.smartrecruiters.com/v1/companies/%s/postings?limit=100", slug))
 	if err != nil {
 		return nil, err
 	}
 	var out []Candidate
-	for _, item := range capped(listField(data, "content")) {
-		j, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
+	for _, j := range postings(listField(data, "content")) {
 		loc, _ := j["location"].(map[string]any)
 		title := text(j["name"])
 		content := ""
@@ -398,7 +372,7 @@ func FromSmartRecruiters(slug string, get Getter, quiet Quiet, wantsContent func
 		}
 		out = append(out, Candidate{
 			Title:   title,
-			Company: firstNonEmpty(text(nested(j["company"], "name")), DisplayName(slug)),
+			Company: cmp.Or(text(nested(j["company"], "name")), DisplayName(slug)),
 			Location: joinNonEmpty(", ", text(loc["city"]), text(loc["region"]),
 				strings.ToUpper(text(loc["country"]))),
 			URL:     fmt.Sprintf("https://jobs.smartrecruiters.com/%s/%s", slug, idText(j["id"])),
@@ -623,15 +597,6 @@ func firstTruthy(vals ...any) any {
 		}
 	}
 	return nil
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func joinNonEmpty(sep string, parts ...string) string {

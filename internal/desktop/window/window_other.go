@@ -1,45 +1,52 @@
-//go:build !linux && !darwin && !nogui
+//go:build nogui || (!linux && !darwin)
 
 package window
 
 import "context"
 
-// Window is a placeholder native window handle on platforms without a native shell yet.
+// Window is a placeholder handle in builds that have no desktop window.
 type Window struct{}
+
+// noWindow is why there is no window: the nogui build tag, or a platform without a shell yet.
+func noWindow() error {
+	if BuiltWithGUI() {
+		return ErrUnsupported
+	}
+	return ErrNoGUI
+}
 
 // New creates a Window handle.
 func New() *Window { return &Window{} }
 
-// Run returns ErrUnsupported on platforms that do not yet have a native window shell.
+// Run returns the noWindow error.
 func (w *Window) Run(_ context.Context, opts Options) error {
 	if _, _, err := normalizeOptions(opts); err != nil {
 		return err
 	}
-	return ErrUnsupported
+	return noWindow()
 }
 
-// PickFolder returns ErrUnsupported on platforms without a native shell yet.
+// PickFolder returns the noWindow error.
 func (w *Window) PickFolder(_ context.Context, _, _ string) (string, bool, error) {
-	return "", false, ErrUnsupported
+	return "", false, noWindow()
 }
 
-// Reveal returns ErrUnsupported on platforms without a native shell yet.
-func (w *Window) Reveal(_ ...string) error { return ErrUnsupported }
+// Reveal returns the noWindow error.
+func (w *Window) Reveal(_ ...string) error { return noWindow() }
 
-// OpenExternal validates an https:// URL and returns ErrUnsupported on platforms without
-// a native shell yet.
+// OpenExternal validates an https:// URL and returns the noWindow error.
 func (w *Window) OpenExternal(rawURL string) error {
 	if !isExternalHTTPS(rawURL) {
 		return ErrExternalURL
 	}
-	return ErrUnsupported
+	return noWindow()
 }
 
-// SetAppearance returns ErrUnsupported on platforms without a native shell yet.
-func (w *Window) SetAppearance(_ string) error { return ErrUnsupported }
+// SetAppearance returns the noWindow error.
+func (w *Window) SetAppearance(_ string) error { return noWindow() }
 
-// Appearance returns the default appearance mode on unsupported platforms.
+// Appearance returns the default appearance mode in builds without a window.
 func (w *Window) Appearance() string { return AppearanceSystem }
 
-// Reload returns ErrUnsupported on platforms without a native shell yet.
-func (w *Window) Reload() error { return ErrUnsupported }
+// Reload returns the noWindow error.
+func (w *Window) Reload() error { return noWindow() }

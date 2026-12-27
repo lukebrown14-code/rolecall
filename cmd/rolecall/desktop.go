@@ -37,25 +37,32 @@ func listenDesktop(dir string) (*screens.Server, error) {
 		return nil, err
 	}
 
-	// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
-	// follow a change in Settings at once; the value read here is only the first one.
-	return listenWorkspace(workspace,
+	return listenWorkspace(workspace, configOptions(home, workspace.Root(), workspace.Root(), cfg)...)
+}
+
+// configOptions are what the screens take from config.toml, for the Workspace at root. dir is
+// the --dir each later read of the file is given.
+func configOptions(home, dir, root string, cfg config.Config) []screens.Option {
+	return []screens.Option{
+		// config.toml is read afresh on each page, so Follow-up days and the Appearance rows
+		// follow a change in Settings at once; the value read here is only the first one.
 		screens.WithFollowUpDays(cfg.FollowUpDays),
 		screens.WithMachine(screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
-			return config.Load(home, workspace.Root())
+			return config.Load(home, dir)
 		}}),
 		// What the first-run summary checks, when the Workspace holds no Applications.
 		screens.WithSetup(doctor.Setup{
-			Workspace: workspace.Root(), Plugin: cfg.Plugin,
+			Workspace: root, Plugin: cfg.Plugin,
 			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
 			ConfigPath: config.Path(home),
-		}, nil))
+		}, nil),
+	}
 }
 
 // resolveDesktopLaunch decides whether the native Desktop app opens a Workspace directly
 // (auto-creating ~/rolecall on first run when config.toml has no workspace) or opens the
 // in-window recovery view instead of failing to start.
-func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *screens.Recovery, error) {
+func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *screens.Recovery) {
 	cfg, err := config.Load(home, dir)
 	var fe *config.FileError
 	switch {
@@ -63,7 +70,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 		if dir != "" {
 			ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
 			if valErr == nil {
-				return ws, cfg, nil, nil
+				return ws, cfg, nil
 			}
 			return nil, cfg, &screens.Recovery{
 				Kind:         screens.RecoveryMissingWorkspace,
@@ -71,7 +78,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 				Path:         cfg.Workspace,
 				Detail:       valErr.Error(),
 				ConfigBroken: true,
-			}, nil
+			}
 		}
 		return nil, cfg, &screens.Recovery{
 			Kind:         screens.RecoveryBrokenConfig,
@@ -81,7 +88,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 			Line:         fe.Line,
 			Column:       fe.Column,
 			ConfigBroken: true,
-		}, nil
+		}
 	case errors.Is(err, config.ErrNoWorkspace):
 		starter := filepath.Join(home, defaultStarterDir)
 		opts := tracker.CreateWorkspaceOptions{Switch: tracker.IsWorkspace(starter)}
@@ -92,7 +99,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 				Home:   home,
 				Path:   starter,
 				Detail: createErr.Error(),
-			}, nil
+			}
 		}
 		loaded, loadErr := config.Load(home, "")
 		if loadErr == nil {
@@ -107,9 +114,9 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 				Home:   home,
 				Path:   res.Root,
 				Detail: openErr.Error(),
-			}, nil
+			}
 		}
-		return ws, cfg, nil, nil
+		return ws, cfg, nil
 	case err != nil:
 		return nil, cfg, &screens.Recovery{
 			Kind:         screens.RecoveryBrokenConfig,
@@ -117,7 +124,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 			Path:         config.Path(home),
 			Detail:       err.Error(),
 			ConfigBroken: true,
-		}, nil
+		}
 	}
 
 	ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
@@ -127,37 +134,19 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 			Home:   home,
 			Path:   cfg.Workspace,
 			Detail: valErr.Error(),
-		}, nil
+		}
 	}
-	return ws, cfg, nil, nil
+	return ws, cfg, nil
 }
 
 // startDesktopServer resolves first-run creation or recovery and binds the loopback server.
 func startDesktopServer(home, dir string, options ...screens.Option) (*screens.Server, error) {
-	ws, cfg, rec, err := resolveDesktopLaunch(home, dir)
-	if err != nil {
-		return nil, err
-	}
-	cfgPath := config.Path(home)
-	baseOpts := []screens.Option{
-		screens.WithFollowUpDays(cfg.FollowUpDays),
-		screens.WithMachine(screens.Machine{Path: cfgPath, Read: func() (config.Config, error) {
-			return config.Load(home, "")
-		}}),
-		screens.WithSetup(doctor.Setup{
-			Workspace: cfg.Workspace, Plugin: cfg.Plugin,
-			Editor: cfg.Editor, EditorIsFallback: cfg.EditorSource == config.SourceDefault,
-			ConfigPath: cfgPath,
-		}, nil),
-	}
-	allOpts := append(baseOpts, options...)
+	ws, cfg, rec := resolveDesktopLaunch(home, dir)
+	allOpts := append(configOptions(home, "", cfg.Workspace, cfg), options...)
 	if rec != nil {
 		var retry func() (*store.Store, *screens.Recovery, error)
 		retry = func() (*store.Store, *screens.Recovery, error) {
-			nextWS, _, nextRec, launchErr := resolveDesktopLaunch(home, dir)
-			if launchErr != nil {
-				return nil, nil, launchErr
-			}
+			nextWS, _, nextRec := resolveDesktopLaunch(home, dir)
 			if nextRec != nil {
 				nextRec.Retry = retry
 				return nil, nextRec, nil
