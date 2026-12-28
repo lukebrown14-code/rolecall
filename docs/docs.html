@@ -1,0 +1,1528 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rolecall · Technical docs</title>
+<style>
+:root{
+  color-scheme:light;--page:#fff;--panel:#f6f8f7;--ink:#202930;--muted:#50615e;
+  --accent:#11675c;--line:#d8e0de;--border:#859c96;--selection:#c8ece4;
+  --node:#eff3f2;--highlight:#e1f2ed;
+  background:var(--page);color:var(--ink);font:17px/1.65 system-ui,sans-serif
+}
+@media screen and (prefers-color-scheme:dark){
+  :root{
+    color-scheme:dark;--page:#151c20;--panel:#1d272b;--ink:#e5edec;--muted:#b1c3c0;
+    --accent:#80d9c6;--line:#394b4d;--border:#708a87;--selection:#30594f;
+    --node:#263337;--highlight:#20483f
+  }
+}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1230px;display:grid;grid-template-columns:clamp(270px,25vw,320px) minmax(0,1fr);align-items:start}
+main{min-width:0;width:min(67ch,88%);margin:0 auto;padding:3rem 0;overflow-wrap:anywhere}
+h1,h2,h3{line-height:1.23;text-wrap:balance;letter-spacing:-.025em}
+h1{font-size:clamp(2rem,4vw,2.65rem);margin:0 0 .85em}
+h2{font-size:1.75rem;margin:0 0 .65em}
+h3{font-size:1.18rem;margin:2em 0 .55em}
+p,li,figcaption{text-wrap:pretty}
+p{margin:.9em 0}
+h3+p{margin-top:0}
+li+li{margin-top:.5rem}
+a,summary{color:var(--accent);text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+summary,button{cursor:pointer;font-weight:600}
+::selection{background:var(--selection);color:var(--ink)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+article,section,main{scroll-margin-top:2rem}
+.skip{position:fixed;top:-6rem;background:var(--page);padding:.6rem;z-index:3}
+.skip:focus{top:.5rem}
+input,button{font:inherit;border:1px solid var(--border);border-radius:5px;background:var(--page);color:inherit;padding:.45em .7em}
+input{width:100%;margin:.85rem 0;caret-color:var(--accent);min-height:44px}
+input::placeholder{color:var(--muted)}
+aside{position:sticky;top:0;background:var(--panel);border-inline-end:1px solid var(--line);height:100vh;height:100dvh;overflow:auto;scrollbar-color:var(--border) transparent;line-height:1.4;font-size:.91rem;padding:0 1rem 2rem;overflow-wrap:anywhere}
+#contents>summary{padding:2.75rem .5rem 0;list-style:none;cursor:pointer;font-weight:700;color:var(--ink);font-size:1.05rem}
+#contents>summary::-webkit-details-marker{display:none}
+#contents>summary span{display:none}
+#contents>summary::after{float:right;margin:.35rem}
+.tools{position:sticky;top:0;background:var(--panel);z-index:1;padding:0 .35rem}
+#status{color:var(--muted);font-size:.88rem;padding-bottom:.6rem}
+#status:empty{display:none}
+nav a{display:block;padding:.62rem .65rem;text-decoration:none;color:var(--ink);border-radius:5px;scroll-margin-top:6rem}
+nav a:hover,nav button:hover{background:var(--line)}
+.row{display:flex;align-items:center;margin:.2rem 0;border-radius:5px}
+.row a{flex:1;font-weight:520}
+.row:has([aria-current]){background:var(--highlight)}
+nav [aria-current]{font-weight:700;color:var(--accent)}
+.row button{background:transparent;border:0;width:40px;height:42px;flex:none;color:var(--muted)}
+.row button::after,#contents>summary::after{content:"";display:inline-block;width:.41rem;height:.41rem;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg);vertical-align:.18em}
+.row button[aria-expanded=true]::after,#contents[open]>summary::after{transform:rotate(225deg);vertical-align:0}
+.sub a{padding:.45rem .7rem .45rem 1.3rem;font-size:.85rem;color:var(--muted)}
+.sub a[aria-current]{color:var(--accent)}
+.results strong{display:block;margin:1.15rem .65rem .2rem;color:var(--muted);font-size:.8rem}
+.results a{font-weight:600}
+.results small{display:block;font-size:.85rem;color:var(--muted);font-weight:400;margin-top:.22rem}
+mark{background:var(--selection);color:var(--ink)}
+article+article{margin-top:3rem;padding-top:2.5rem;border-top:1px solid var(--line)}
+code{font-size:.9em;background:var(--node);padding:.1em .22em;border-radius:3px}
+h3 code{color:var(--accent);background:none;padding:0;white-space:normal;letter-spacing:0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);margin:1rem 0;padding:.8rem 1rem;border-radius:5px;font: .9rem/1.55 ui-monospace,monospace}
+pre code{background:none;font:inherit;padding:0}
+table{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.93rem;line-height:1.5}
+th,td{text-align:start;vertical-align:top;padding:.55rem .8rem .55rem 0;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:600}
+main details{padding:1rem 0;margin:1.4rem 0;border-block:1px solid var(--line)}
+.warning{padding:1rem 1.2rem;background:var(--node)}
+figure{margin:1.65rem 0;container-type:inline-size}
+figure button,svg{display:block;width:100%;padding:0}
+figure button{border:none;cursor:zoom-in;color:var(--accent)}
+figure button::after{content:"Enlarge diagram";display:block;text-align:right;font-size:.85rem;text-decoration:underline;text-underline-offset:.2em}
+figcaption{font-size:.88rem;color:var(--muted);margin-top:.55rem}
+.flow{margin:0;background:var(--panel);padding:1rem 1rem 1rem 2.25rem;font-size:.95rem}
+.flow li::marker{color:var(--accent);font-weight:600}
+@container (min-width:550px){
+  .flow{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;padding:0}
+}
+@container (width < 550px){
+  figure:has(.flow) button,figure:has(.flow)>svg{display:none}
+}
+dialog{background:var(--page);color:var(--ink);width:min(96vw,1120px);border:0;padding:1rem}
+dialog form{text-align:right}
+dialog::backdrop{background:#132124aa}
+dialog div{overflow:auto;max-height:72vh}
+dialog svg{min-width:600px}
+@media(min-width:921px){
+  #contents>summary{position:sticky;top:0;z-index:2;background:var(--panel);padding:1.1rem .5rem .6rem}
+  .tools{top:3.15rem}
+  nav a{scroll-margin-top:10rem}
+  body:has(#contents:not([open])){display:block}
+  aside:has(#contents:not([open])){
+    position:fixed;inset:1rem auto auto 1rem;height:auto;padding:0;
+    border:0;border-radius:5px;overflow:visible;background:var(--page)
+  }
+  #contents:not([open])>summary{
+    padding:.65rem .75rem;font-size:.9rem;color:var(--accent);
+    border:1px solid var(--line);border-radius:5px
+  }
+  #contents:not([open])>summary::after{margin:.35rem .2rem .35rem .7rem;transform:rotate(-45deg)}
+  #contents>summary:hover{color:var(--accent);text-decoration:underline;text-underline-offset:.2em}
+  #contents[open]>summary::after{transform:rotate(135deg)}
+}
+@media(min-width:921px) and (max-width:1050px){
+  body:has(#contents:not([open])) main{width:min(67ch,calc(100% - 18rem))}
+}
+@media(max-width:920px){
+  body{display:block}
+  aside{height:auto;max-height:78dvh;padding:0 1rem;z-index:2;border:0;border-bottom:1px solid var(--line)}
+  #contents>summary{padding:.9rem 0;font-size:.95rem;color:var(--accent);position:sticky;top:0;background:var(--panel);z-index:2}
+  #contents>summary span{display:inline}
+  .tools{padding:0;top:3rem}
+  nav a{scroll-margin-top:9rem}
+  input{margin:.3rem 0 .8rem;font-size:1rem}
+  nav{padding-bottom:1rem}
+  nav a,.row button{min-height:44px;min-width:44px}
+  main{width:min(66ch,calc(100% - 2.35rem));padding-top:1.5rem}
+  article,section,main{scroll-margin-top:4.4rem}
+  h2{font-size:1.5rem}
+  h3{font-size:1.11rem}
+  ul,ol{padding-inline-start:1.25rem}
+}
+@media print{body{display:block}aside,.skip,figure button::after{display:none}main{width:100%;padding:0}figure{break-inside:avoid}}
+</style>
+<a href="#reading" class="skip">Skip to reading</a>
+<aside>
+<details open id="contents">
+<summary>Contents<span> and search</span></summary>
+<div class="tools">
+<input type="search" aria-label="Search docs" placeholder="Search docs">
+<div id="status" role="status" aria-atomic="true"></div>
+</div>
+<nav id="outline" aria-label="Chapters"></nav>
+<nav class="results" aria-label="Search results" hidden></nav>
+</details>
+</aside>
+<main id="reading">
+<h1>Rolecall</h1>
+<article id="purpose">
+<h2>What this repo does</h2>
+<section id="use-case">
+<h3>Who it is for</h3>
+<p>Rolecall is a private job tracker that runs on your own computer. One person, called the <strong>Owner</strong>, uses it to collect job ads, tailor a Resume and Cover letter for each role, and keep track of what was sent and what to do next.</p>
+<p>It solves two problems. A job search scatters ads, drafts, PDFs and dates across many places, so Rolecall keeps them in one folder called the <strong>Workspace</strong>. AI writing tools also tend to invent experience, so Rolecall checks each Document against facts the Owner has saved before it builds a PDF.</p>
+</section>
+<section id="capabilities">
+<h3>What it can do</h3>
+<ul>
+<li><strong>Find roles.</strong> A Sweep reads public job boards and lists new ads that match the Owner’s Tracks and rules.</li>
+<li><strong>Track Applications.</strong> Each saved role has a Status, from Lead to Accepted, with a history that is never rewritten.</li>
+<li><strong>Write and build Documents.</strong> An AI client drafts them, and Rolecall checks the drafts and makes the PDFs.</li>
+<li><strong>Prompt the next action.</strong> Today shows follow-ups, interviews and deadlines. Reminders can raise a system notification.</li>
+<li><strong>Keep evidence.</strong> When a role is marked Applied, Rolecall saves a copy of what was sent.</li>
+<li><strong>Report.</strong> Stats shows how far Applications got and which ones drew a response.</li>
+</ul>
+<p>There are two ways in. The Owner uses the <strong>Desktop app</strong>. The Owner’s AI client, called the <strong>Harness</strong>, uses <code>rolecall mcp</code>. Both work on the same Workspace.</p>
+</section>
+<section id="real-example">
+<h3>One role, start to finish</h3>
+<ol>
+<li>The Owner tells their AI client, “Save this backend engineer ad.” The client calls Rolecall, which checks for duplicates and saves the role. It appears under Leads.</li>
+<li>The Owner asks for a tailored Resume and Cover letter. The client reads the ad and the Owner’s Profile, then saves two drafts.</li>
+<li>The client asks for a build. Rolecall compares the drafts with the Profile. A figure such as “40% faster” that the Profile does not contain stops the build and is named in the reply.</li>
+<li>With that fixed, Rolecall writes two PDFs and moves the role to Draft. The Owner sees it marked Ready.</li>
+<li>The Owner applies on the employer’s site, then chooses <strong>Mark as applied</strong>. Rolecall keeps a copy of both PDFs.</li>
+<li>Fourteen days later, with no reply recorded, the role appears on Today as a follow-up due.</li>
+</ol>
+<p>For the code behind these steps, read <a href="#capture">Finding and saving roles</a>, <a href="#documents">Documents and PDFs</a>, <a href="#status-moves">Status and moves</a> and <a href="#today">Today, reminders and Stats</a>.</p>
+</section>
+<section id="limits">
+<h3>Where its job ends</h3>
+<ul>
+<li>It does not contain an AI model. Without a Harness, the Owner can still track roles by hand and attach their own PDFs.</li>
+<li>It never submits an Application itself. The Owner or their Harness does that in a browser.</li>
+<li>It has no account, server, sync or telemetry. One Workspace belongs to one person.</li>
+<li>It runs on macOS and Linux. Windows needs WSL.</li>
+</ul>
+</section>
+</article>
+
+<article id="architecture">
+<h2>Architecture</h2>
+<section id="one-binary">
+<h3>One program, two front ends</h3>
+<p>Rolecall is a single Go program. Run as <code>rolecall</code>, it opens the Desktop app. Run as <code>rolecall mcp</code>, it is a server that an AI client starts and talks to over standard input and output. The two are separate processes that share a folder, not a network connection.</p>
+<figure>
+<svg viewBox="0 0 640 400" role="img" aria-label="How the Desktop app and AI client share one Workspace" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-arch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M140 60 L140 110" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-arch)"/>
+<path d="M500 60 L500 110" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-arch)"/>
+<path d="M200 166 L200 220" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-arch)"/>
+<path d="M440 166 L440 220" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-arch)"/>
+<path d="M225 276 L225 335" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-arch)"/>
+<path d="M415 276 L415 335" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-arch)"/>
+<rect x="40" y="10" width="200" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="140" y="40" text-anchor="middle" fill="var(--ink)" font-weight="600">Owner</text>
+<rect x="400" y="10" width="200" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="500" y="30.5" text-anchor="middle" fill="var(--ink)" font-weight="600">AI client</text>
+<text x="500" y="49.5" text-anchor="middle" fill="var(--ink)" font-size="14">(Harness)</text>
+<rect x="40" y="110" width="200" height="56" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="140" y="133.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Desktop app</text>
+<text x="140" y="152.5" text-anchor="middle" fill="var(--ink)" font-size="14">HTML on loopback</text>
+<rect x="400" y="110" width="200" height="56" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="500" y="133.5" text-anchor="middle" fill="var(--ink)" font-weight="600">MCP server</text>
+<text x="500" y="152.5" text-anchor="middle" fill="var(--ink)" font-size="14">rolecall mcp</text>
+<rect x="160" y="220" width="320" height="56" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="243.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Shared rules and store</text>
+<text x="320" y="262.5" text-anchor="middle" fill="var(--ink)" font-size="14">tracker, schedule, documents, store</text>
+<rect x="60" y="335" width="230" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="175" y="357.5" text-anchor="middle" fill="var(--ink)" font-weight="600">rolecall.sqlite</text>
+<text x="175" y="376.5" text-anchor="middle" fill="var(--ink)" font-size="14">records and history</text>
+<rect x="350" y="335" width="230" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="465" y="357.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Managed files</text>
+<text x="465" y="376.5" text-anchor="middle" fill="var(--ink)" font-size="14">Documents, PDFs, sent copies</text>
+<text x="148" y="90" fill="var(--ink)" font-size="14" text-anchor="start">uses</text>
+<text x="508" y="90" fill="var(--ink)" font-size="14" text-anchor="start">calls tools</text>
+</svg>
+<ul class="flow"><li>The Owner uses the Desktop app, a local web page in a native window.</li><li>The AI client calls the MCP server over standard input and output.</li><li>Both processes use the same rules and store code.</li><li>The store writes records to SQLite and Documents to files.</li></ul>
+<figcaption>Both front ends write through the same store and lock. Neither talks to the other directly.</figcaption>
+</figure>
+</section>
+<section id="layers">
+<h3>Which layer decides what</h3>
+<ul>
+<li><strong>Front ends</strong> (<code>internal/desktop/screens/</code> and <code>internal/mcp/</code>) read input, call the shared code and present the result.</li>
+<li><strong>Rules</strong> decide what is allowed or due. <code>internal/tracker/</code> covers moves, undo, edits and lists. <code>internal/schedule/</code> covers dates and <code>internal/reporting/</code> covers Stats.</li>
+<li><strong>Work</strong> that needs outside help lives in <code>internal/documents/</code> for PDFs and <code>internal/sweep/</code> for job boards.</li>
+<li><strong>Storage</strong> is <code>internal/store/</code>. It owns the lock, the database, managed files and their checks.</li>
+</ul>
+<p>Not every call passes through every layer. A simple edit can go from a front end straight to the store.</p>
+</section>
+<section id="shared-rules">
+<h3>Rules that hold everywhere</h3>
+<ul>
+<li>Every Rolecall write takes the Workspace lock first, so the Desktop app and MCP server cannot interleave changes. See <a href="#locking">Locks and safe writes</a>.</li>
+<li>Only <code>internal/process/process.go</code> starts other programs. A CI check fails if any other file does.</li>
+<li>Status history is only ever added to. Even an undo is a new entry.</li>
+<li>A record that cannot be read is shown as a problem. It does not stop the rest of the list from loading (<code>internal/store/store.go</code>, <code>Scan</code>).</li>
+</ul>
+</section>
+</article>
+
+<article id="structure">
+<h2>Project structure</h2>
+<section id="folders">
+<h3>Top-level folders</h3>
+<table>
+<thead><tr><th>Folder</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>cmd/rolecall</code></td><td>Command line, Desktop launch, export, doctor and the reminder loop</td></tr>
+<tr><td><code>internal</code></td><td>All application code, plus a patched copy of the fsnotify file watcher in <code>internal/thirdparty/</code></td></tr>
+<tr><td><code>plugin</code></td><td>Guides the AI client reads, PDF Templates and writing rules</td></tr>
+<tr><td><code>examples/workspace</code></td><td>A fictional Workspace to run the app against</td></tr>
+<tr><td><code>fixtures</code></td><td>Fictional Workspaces for tests, some of them deliberately broken</td></tr>
+<tr><td><code>scripts</code>, <code>packaging</code></td><td>Checks, installers and release packaging</td></tr>
+<tr><td><code>docs</code></td><td>User guides, contracts, decisions and this page</td></tr>
+</tbody>
+</table>
+</section>
+<section id="find-code">
+<h3>Find the code for a change</h3>
+<table>
+<thead><tr><th>To change</th><th>Start in</th></tr></thead>
+<tbody>
+<tr><td>What a screen shows</td><td><code>internal/desktop/screens/routes.go</code>, then its handler and template</td></tr>
+<tr><td>Which Applications a list includes</td><td><code>internal/tracker/rows.go</code></td></tr>
+<tr><td>Moving or undoing</td><td><code>internal/tracker/move.go</code>, <code>internal/tracker/undo.go</code></td></tr>
+<tr><td>What is due, and when</td><td><code>internal/schedule/schedule.go</code>, <code>internal/schedule/follow_up.go</code>, <code>internal/schedule/deadline.go</code></td></tr>
+<tr><td>PDF checks and output</td><td><code>internal/documents/pipeline.go</code></td></tr>
+<tr><td>Job boards</td><td><code>internal/sweep/boards.go</code>, <code>internal/sweep/run.go</code></td></tr>
+<tr><td>An AI tool</td><td><code>internal/mcp/tools.go</code></td></tr>
+<tr><td>Tables or files on disk</td><td><code>internal/store/schema_version.go</code>, <code>docs/reference/SCHEMA.md</code></td></tr>
+</tbody>
+</table>
+<p>The feature map in <code>internal/README.md</code> has more links, including tests. A feature’s handler, template and test usually share a name, such as <code>application_edit.go</code>, <code>application/edit.html</code> and <code>application_edit_test.go</code>.</p>
+</section>
+<section id="contracts">
+<h3>Reference documents</h3>
+<ul>
+<li><code>docs/reference/SCHEMA.md</code> defines Workspace files and who may change them.</li>
+<li><code>docs/reference/mcp.md</code> defines each MCP tool.</li>
+<li><code>docs/reference/spec.md</code> describes intended behaviour and the roadmap.</li>
+<li><code>GLOSSARY.md</code> fixes the words used in code and on screen.</li>
+<li><code>docs/adr/</code> records decisions and their reasons.</li>
+</ul>
+</section>
+</article>
+
+<article id="startup">
+<h2>Starting the app</h2>
+<section id="run-it">
+<h3>Run it from source</h3>
+<p>Use a copy of the example Workspace. Opening a Workspace can upgrade it, so do not point a development build at real data without a <a href="#backup">backup</a>.</p>
+<pre><code>demo=$(mktemp -d) &amp;&amp; cp -R examples/workspace/. "$demo/"
+go run ./cmd/rolecall --dir "$demo"</code></pre>
+<p>Linux needs the GTK4 and WebKitGTK 6.0 development libraries. Without them, build with the <code>nogui</code> tag and use browser mode:</p>
+<pre><code>CGO_ENABLED=0 go run -tags nogui ./cmd/rolecall --browser --dir "$demo"</code></pre>
+</section>
+<section id="choose-workspace">
+<h3>How it chooses a Workspace</h3>
+<p><code>--dir</code> wins for one run. Otherwise the path comes from <code>config.toml</code>. On a first run with no path, Rolecall creates <code>~/rolecall</code> and records it.</p>
+<figure>
+<svg viewBox="0 0 640 400" role="img" aria-label="How Rolecall picks a Workspace at launch" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-launch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M320 56 L320 100" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M200 123 L100 123 L100 205" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M302 146 L302 205" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M440 33 L560 33 L560 205" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M390 236 L450 236" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M302 267 L302 335" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M100 267 L100 360 L215 360" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M60 267 L60 300 L505 300 L505 267" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<path d="M600 267 L600 320 L636 320 L636 18 L440 18" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-launch)"/>
+<rect x="200" y="10" width="240" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">Read --dir and config.toml</text>
+<rect x="200" y="100" width="240" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="128" text-anchor="middle" fill="var(--ink)" font-weight="600">Is a Workspace named?</text>
+<rect x="10" y="205" width="180" height="62" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="100" y="231.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Create ~/rolecall</text>
+<text x="100" y="250.5" text-anchor="middle" fill="var(--ink)" font-size="14">and record its path</text>
+<rect x="215" y="205" width="175" height="62" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="302.5" y="231.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Open it</text>
+<text x="302.5" y="250.5" text-anchor="middle" fill="var(--ink)" font-size="14">import or upgrade</text>
+<rect x="450" y="205" width="180" height="62" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="540" y="231.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Recovery page</text>
+<text x="540" y="250.5" text-anchor="middle" fill="var(--ink)" font-size="14">explains the problem</text>
+<rect x="215" y="335" width="175" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="302.5" y="365" text-anchor="middle" fill="var(--ink)" font-weight="600">Open the window</text>
+<text x="150" y="115" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="310" y="180.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="550" y="120" fill="var(--ink)" font-size="14" text-anchor="end">file is broken</text>
+<text x="420" y="228" fill="var(--ink)" font-size="14" text-anchor="middle">fails</text>
+<text x="311" y="325" fill="var(--ink)" font-size="14" text-anchor="start">works</text>
+<text x="400" y="293" fill="var(--ink)" font-size="14" text-anchor="start">folder in use</text>
+<text x="590" y="312" fill="var(--ink)" font-size="14" text-anchor="end">Retry</text>
+</svg>
+<ol class="flow"><li>Rolecall reads <code>--dir</code>, then <code>config.toml</code>.</li><li>If no Workspace is named, it creates <code>~/rolecall</code> and records the path. If that folder is already in use, the recovery page opens.</li><li>If one is named, it opens it, importing or upgrading if needed. If the folder is missing, the recovery page opens.</li><li>If the config file is broken, the recovery page opens.</li><li>When a Workspace opens, the window appears.</li><li>Retry on the recovery page starts the decision again.</li></ol>
+<figcaption>Every failure at launch leads to a page that names the cause, never to an empty Workspace.</figcaption>
+</figure>
+<p>The recovery page is a small separate server (<code>internal/desktop/screens/server.go</code>, <code>ListenRecovery</code>). It never repairs a file silently: the Owner fixes the cause and chooses Retry. The decision itself is in <code>cmd/rolecall/desktop.go</code> (<code>resolveDesktopLaunch</code>).</p>
+</section>
+<section id="window">
+<h3>The native window</h3>
+<p>The window is AppKit with WKWebView on macOS and GTK4 with WebKitGTK on Linux. It loads pages from a server inside the same process. <code>internal/desktop/window/window.go</code> (<code>ClassifyNavigation</code>) lets it show only that server. Outside <code>https</code> links open in the default browser and everything else is blocked.</p>
+<p><code>rolecall --browser</code> skips the window and serves the same pages to a normal browser. It is the fallback when the web view misbehaves, and the only screen a <code>nogui</code> build has.</p>
+</section>
+<section id="commands">
+<h3>Commands</h3>
+<table>
+<thead><tr><th>Command</th><th>What it does</th><th>Writes to the Workspace?</th></tr></thead>
+<tbody>
+<tr><td><code>rolecall</code></td><td>Opens the Desktop app</td><td>Yes, and upgrades it</td></tr>
+<tr><td><code>rolecall mcp</code></td><td>Serves an AI client</td><td>Yes, and upgrades it</td></tr>
+<tr><td><code>rolecall export</code></td><td>Writes CSV, JSON or a calendar file</td><td>No</td></tr>
+<tr><td><code>rolecall restore</code></td><td>Copies a backup into a new folder</td><td>Only the new folder</td></tr>
+<tr><td><code>rolecall doctor</code></td><td>Checks privacy, tools and setup</td><td>Only permissions and <code>.gitignore</code>, with <code>--fix</code></td></tr>
+</tbody>
+</table>
+<p>Commands are dispatched in <code>cmd/rolecall/main.go</code> (<code>main</code>). The checks behind <code>doctor</code> start in <code>cmd/rolecall/doctor.go</code> (<code>runDoctor</code>). The removed commands <code>serve</code>, <code>init</code>, <code>move</code> and <code>now</code> print what replaced them.</p>
+</section>
+</article>
+
+<article id="desktop">
+<h2>The Desktop app</h2>
+<section id="screens">
+<h3>Screens</h3>
+<ul>
+<li><strong>Today</strong> lists what needs attention now.</li>
+<li><strong>Leads</strong> and <strong>Drafts</strong> hold unsent roles.</li>
+<li><strong>Submitted</strong> groups sent roles by Status, with Closed folded away.</li>
+<li><strong>Pipeline</strong> shows every active role in one table. A filter adds inactive ones.</li>
+<li><strong>Search all</strong> searches every role and the people on it.</li>
+<li><strong>More</strong> holds Stats, Profile, Settings and Help.</li>
+</ul>
+<p>Pages are HTML from Go templates. HTMX swaps in fragments, so there is little JavaScript and no front-end build. Pipeline’s stage names are for display only: “Preparing” is the Draft Status, and “Ready” is worked out from the files (<code>internal/tracker/pipeline.go</code>, <code>Stage</code>).</p>
+</section>
+<section id="request-gate">
+<h3>What a request must pass</h3>
+<p>Any program or web page on the computer could try to reach a local server. Each request therefore passes a series of checks before it reaches a screen (<code>internal/desktop/screens/security.go</code>, <code>protect</code>).</p>
+<figure>
+<svg viewBox="0 0 640 420" role="img" aria-label="Checks on every Desktop request" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-gate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M150 60 L150 95" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M150 145 L150 180" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M150 230 L150 265" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M150 315 L150 350" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M280 35 L530 35 L530 95" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M280 120 L440 120" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M280 205 L440 205" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M280 290 L440 290" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M280 364 L360 364 L360 332 L530 332 L530 315" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<path d="M280 390 L440 390" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-gate)"/>
+<rect x="20" y="10" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="40" text-anchor="middle" fill="var(--ink)" font-weight="600">Host is this server?</text>
+<rect x="20" y="95" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="125" text-anchor="middle" fill="var(--ink)" font-weight="600">Path has the secret prefix?</text>
+<rect x="20" y="180" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="210" text-anchor="middle" fill="var(--ink)" font-weight="600">Is it GET, HEAD or POST?</text>
+<rect x="20" y="265" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="295" text-anchor="middle" fill="var(--ink)" font-weight="600">Signed-in cookie?</text>
+<rect x="20" y="350" width="260" height="56" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="373.5" text-anchor="middle" fill="var(--ink)" font-weight="600">If POST: right origin,</text>
+<text x="150" y="392.5" text-anchor="middle" fill="var(--ink)" font-size="14">token and size?</text>
+<rect x="440" y="95" width="180" height="220" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="530" y="162.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Refused</text>
+<text x="530" y="181.5" text-anchor="middle" fill="var(--ink)" font-size="14">403 wrong host</text>
+<text x="530" y="200.5" text-anchor="middle" fill="var(--ink)" font-size="14">404 wrong path</text>
+<text x="530" y="219.5" text-anchor="middle" fill="var(--ink)" font-size="14">405 wrong method</text>
+<text x="530" y="238.5" text-anchor="middle" fill="var(--ink)" font-size="14">401 not signed in</text>
+<text x="530" y="257.5" text-anchor="middle" fill="var(--ink)" font-size="14">403 bad origin or token</text>
+<rect x="440" y="350" width="180" height="56" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="530" y="373.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Screen handler</text>
+<text x="530" y="392.5" text-anchor="middle" fill="var(--ink)" font-size="14">runs</text>
+<text x="158" y="82.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="158" y="167.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="158" y="252.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="158" y="337.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="400" y="27" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="360" y="112" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="360" y="197" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="360" y="282" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="400" y="326" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="360" y="382" fill="var(--ink)" font-size="14" text-anchor="middle">yes</text>
+</svg>
+<ol class="flow"><li>The Host header must name this server exactly, or the answer is 403.</li><li>The path must start with a random prefix made for this run, or 404.</li><li>The method must be GET, HEAD or POST, or 405.</li><li>The request must carry the signed-in cookie, or 401. The first visit exchanges a one-time token for it.</li><li>A POST must also have the right Origin and page token, or 403, and stay within the size limit.</li><li>Only then does the screen’s handler run.</li></ol>
+<figcaption>The first failed check ends the request.</figcaption>
+</figure>
+<p>The server listens on <code>127.0.0.1</code> at a port the system picks. The sign-in token works once and becomes a cookie that scripts cannot read. Responses are marked <code>no-store</code>, and the content policy blocks inline scripts.</p>
+</section>
+<section id="form-answers-http">
+<h3>How forms answer</h3>
+<p>A successful POST returns status 200 and a feedback message, often with Undo. A refused form also returns 200, redrawn with the reason beside the field. This matters because HTMX does not swap in 4xx or 5xx responses. A handler that returns 400 for a typing mistake would appear to do nothing.</p>
+<p>Undo is one slot shared by every tab. A newer change replaces it, and a button drawn before that change is refused (<code>internal/desktop/screens/undo.go</code>, <code>errStaleUndo</code>).</p>
+</section>
+<section id="live-refresh">
+<h3>How a page updates itself</h3>
+<p>If the AI client saves a Lead while Leads is open, the row appears without a reload. Two watchers make that work: one for files, one for database commits.</p>
+<figure>
+<svg viewBox="0 0 640 350" role="img" aria-label="How a saved change reaches an open page" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-refresh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M235 56 L235 95" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-refresh)"/>
+<path d="M405 56 L405 95" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-refresh)"/>
+<path d="M235 149 L235 190" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-refresh)"/>
+<path d="M405 149 L405 190" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-refresh)"/>
+<path d="M320 244 L320 290" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-refresh)"/>
+<rect x="200" y="10" width="240" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">AI client saves a Lead</text>
+<rect x="20" y="95" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="145" y="117.5" text-anchor="middle" fill="var(--ink)" font-weight="600">File watcher</text>
+<text x="145" y="136.5" text-anchor="middle" fill="var(--ink)" font-size="14">sees the new folder</text>
+<rect x="370" y="95" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="495" y="117.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Database watcher</text>
+<text x="495" y="136.5" text-anchor="middle" fill="var(--ink)" font-size="14">sees the commit</text>
+<rect x="200" y="190" width="240" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="212.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Hub</text>
+<text x="320" y="231.5" text-anchor="middle" fill="var(--ink)" font-size="14">gives the change a version</text>
+<rect x="200" y="290" width="240" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="312.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Open tab</text>
+<text x="320" y="331.5" text-anchor="middle" fill="var(--ink)" font-size="14">fetches the parts affected</text>
+<text x="328" y="272" fill="var(--ink)" font-size="14" text-anchor="start">server-sent event</text>
+</svg>
+<ol class="flow"><li>The AI client saves a Lead in its own process.</li><li>The file watcher sees the new folder and the database watcher sees the commit.</li><li>The hub gives the change a version and sends an event to visible tabs.</li><li>Each tab fetches fresh HTML for the parts that opted in.</li></ol>
+<figcaption>The Desktop app needs no message from the MCP server. It notices the change in shared storage.</figcaption>
+</figure>
+<p>An element opts in with <code>hx-trigger="rolecall:refresh"</code>. The stream runs only while the tab is visible. On return, the page sends the last version it saw and catches up (<code>internal/desktop/screens/live_refresh.go</code>, <code>internal/desktop/screens/static/live-refresh.js</code>).</p>
+<details><summary>Limits and fallbacks</summary>
+<ul>
+<li>The file watcher covers <code>jobs/</code> but not <code>_archive</code>. It waits 200 ms for writes to settle (<code>internal/watch/watch.go</code>).</li>
+<li>The database watcher compares SQLite’s <code>data_version</code>. If file events are missed it still checks every five seconds (<code>internal/store/cutover.go</code>, <code>WatchCommits</code>).</li>
+<li>The hub keeps 16 events. A tab further behind gets one full refresh.</li>
+<li><code>internal/desktop/screens/snapshot.go</code> keeps the last scan in memory and rereads only changed folders, up to 32. Past that it scans everything.</li>
+<li>If the watcher cannot start, pages still work and need a manual refresh.</li>
+</ul></details>
+</section>
+<section id="downloads">
+<h3>Opening and downloading files</h3>
+<p>The Owner can open a Document in their chosen Editor, or download it to a chosen folder. If a file of that name exists, it asks whether to replace or skip it. Pages receive a token for “show in folder”, never a path (<code>internal/desktop/screens/downloads.go</code>, <code>tokenStore</code>).</p>
+<p>Word export converts a Resume or Cover letter from Markdown to <code>.docx</code> inside the app (<code>internal/desktop/screens/word_export.go</code>, <code>makeWord</code>). It does not use the PDF Template, so the layout differs from the PDF.</p>
+</section>
+</article>
+
+<article id="status-moves">
+<h2>Status and moves</h2>
+<section id="statuses">
+<h3>The ten Statuses</h3>
+<p>An <strong>Application</strong> is any saved role, even one not yet applied for. Its Status is the latest entry in its history.</p>
+<figure>
+<svg viewBox="0 0 640 420" role="img" aria-label="The usual path between Statuses" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-status" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M170 43 L245 43" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M395 43 L470 43" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M95 66 L95 130" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M545 66 L545 130" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M545 176 L545 235" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M545 281 L545 340" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M470 363 L395 363" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M470 258 L395 258" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M470 153 L310 153 L310 205" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M500 340 L500 310 L360 310 L360 281" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M320 66 L320 100 L150 100 L150 130" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<path d="M500 66 L500 115 L162 115 L162 130" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-status)"/>
+<rect x="20" y="20" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="95" y="48" text-anchor="middle" fill="var(--ink)" font-weight="600">Lead</text>
+<rect x="245" y="20" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="48" text-anchor="middle" fill="var(--ink)" font-weight="600">Shortlisted</text>
+<rect x="470" y="20" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="545" y="48" text-anchor="middle" fill="var(--ink)" font-weight="600">Draft</text>
+<rect x="20" y="130" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="95" y="158" text-anchor="middle" fill="var(--ink)" font-weight="600">Dismissed</text>
+<rect x="470" y="130" width="150" height="46" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="545" y="158" text-anchor="middle" fill="var(--ink)" font-weight="600">Applied</text>
+<rect x="470" y="235" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="545" y="263" text-anchor="middle" fill="var(--ink)" font-weight="600">Interviewing</text>
+<rect x="470" y="340" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="545" y="368" text-anchor="middle" fill="var(--ink)" font-weight="600">Offer</text>
+<rect x="245" y="340" width="150" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="368" text-anchor="middle" fill="var(--ink)" font-weight="600">Accepted</text>
+<rect x="225" y="205" width="170" height="76" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="310" y="229" text-anchor="middle" fill="var(--ink)" font-weight="600">Closed</text>
+<text x="310" y="248" text-anchor="middle" fill="var(--ink)" font-size="14">Rejected or</text>
+<text x="310" y="267" text-anchor="middle" fill="var(--ink)" font-size="14">Withdrawn</text>
+<text x="87" y="102" fill="var(--ink)" font-size="14" text-anchor="end">not pursued</text>
+<text x="553" y="103" fill="var(--ink)" font-size="14" text-anchor="start">sent</text>
+</svg>
+<ul class="flow"><li>Lead: worth a look. It may be Shortlisted, become a Draft or be Dismissed.</li><li>Shortlisted: chosen for closer attention. A build moves it to Draft.</li><li>Draft: the Owner is preparing it. It becomes Applied when sent, or is Dismissed.</li><li>Applied: sent. It leads to Interviewing, or ends as Rejected or Withdrawn.</li><li>Interviewing: leads to Offer, or ends as Rejected or Withdrawn.</li><li>Offer: leads to Accepted, or ends as Rejected or Withdrawn.</li><li>Dismissed: an unsent role the Owner or a Search rule set aside. It can be restored.</li></ul>
+<figcaption>The usual path. Skipping ahead and moving back are both allowed within the rules below.</figcaption>
+</figure>
+<p>The arrows show the usual path. The Owner can jump between other Statuses, for example from Lead straight to Applied. Three rules limit that, in <code>internal/tracker/bulk.go</code> (<code>outcomeRefusal</code>) and <code>internal/mcp/write_tools.go</code> (<code>moveApplication</code>):</p>
+<ul>
+<li>Only a role now at Lead, Shortlisted or Draft can be Dismissed.</li>
+<li>Rejected and Withdrawn need a role that was sent at some point.</li>
+<li>The AI client may not dismiss a role that was ever sent, even if it was moved back to Lead.</li>
+</ul>
+</section>
+<section id="terms">
+<h3>Words that look like Statuses</h3>
+<ul>
+<li><strong>Ready</strong> means the needed PDFs exist and match their sources. See <a href="#ready">What Ready means</a>.</li>
+<li><strong>Filtered</strong> is Dismissed with a recorded rule, such as an expired ad. Restoring it stops rules from dismissing it again.</li>
+<li><strong>Closed</strong> is Rejected plus Withdrawn. Dismissed is not Closed.</li>
+</ul>
+</section>
+<section id="move-example">
+<h3>Follow one move to Applied</h3>
+<p>The Owner opens a Ready role and chooses <strong>Mark as applied</strong>. The browser sends <code>POST /move</code> with the target and the Status the dialog showed.</p>
+<figure>
+<svg viewBox="0 0 640 430" role="img" aria-label="What a move to Applied writes" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-move" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M320 56 L320 90" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<path d="M320 140 L320 180" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<path d="M320 230 L320 270" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<path d="M320 324 L320 365" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<path d="M440 115 L480 115" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<path d="M440 205 L480 205" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<path d="M200 392 L160 392" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-move)"/>
+<rect x="200" y="10" width="240" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">POST /move</text>
+<rect x="200" y="90" width="240" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="120" text-anchor="middle" fill="var(--ink)" font-weight="600">Same Status as shown?</text>
+<rect x="200" y="180" width="240" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="210" text-anchor="middle" fill="var(--ink)" font-weight="600">Ready, or forced?</text>
+<rect x="200" y="270" width="240" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="292.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Publish sent/</text>
+<text x="320" y="311.5" text-anchor="middle" fill="var(--ink)" font-size="14">copy and manifest</text>
+<rect x="200" y="365" width="240" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="387.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Add Applied</text>
+<text x="320" y="406.5" text-anchor="middle" fill="var(--ink)" font-size="14">to history</text>
+<rect x="480" y="90" width="150" height="140" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="555" y="136.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Nothing written</text>
+<text x="555" y="155.5" text-anchor="middle" fill="var(--ink)" font-size="14">The page says</text>
+<text x="555" y="174.5" text-anchor="middle" fill="var(--ink)" font-size="14">what changed or</text>
+<text x="555" y="193.5" text-anchor="middle" fill="var(--ink)" font-size="14">asks to confirm</text>
+<rect x="10" y="365" width="150" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="85" y="387.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Remove the</text>
+<text x="85" y="406.5" text-anchor="middle" fill="var(--ink)" font-size="14">new sent/</text>
+<text x="328" y="165" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="328" y="255" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="460" y="107" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="460" y="197" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="180" y="384" fill="var(--ink)" font-size="14" text-anchor="middle">fails</text>
+</svg>
+<ol class="flow"><li>The page posts the target and the Status it showed.</li><li>If the Status has changed since, nothing is written.</li><li>If the Documents are not Ready and the Owner has not confirmed, nothing is written.</li><li>Rolecall copies the Documents into <code>sent/</code> with a manifest.</li><li>It adds the Applied entry to the history.</li><li>If that entry fails, it removes the <code>sent/</code> folder it just made.</li></ol>
+<figcaption>The copy comes first, so an Applied role is not recorded without its evidence.</figcaption>
+</figure>
+<ol>
+<li><code>internal/desktop/screens/application_move.go</code> (<code>move</code>) reads the role again. If its Status changed since the dialog opened, nothing is written and the message says so.</li>
+<li><code>internal/tracker/move.go</code> (<code>Move</code>) applies the rules. A role without Ready PDFs is refused until the Owner ticks a box to continue anyway.</li>
+<li><code>internal/store/sent.go</code> copies the Documents to a temporary folder, writes a manifest and renames it to <code>sent/</code>. An existing <code>sent/</code> is kept, and the message says so.</li>
+<li>The store adds the Applied entry in one database transaction. If that fails, a <code>sent/</code> folder made by this move is removed.</li>
+<li>The page shows the result and an Undo button, and other open tabs refresh.</li>
+</ol>
+</section>
+<section id="undo">
+<h3>How Undo works</h3>
+<p>Undo adds the earlier Status as a new entry. It restores the close reason and next step, and renames <code>sent/</code> to <code>sent.undone-</code> plus the date. It refuses if the role has changed since (<code>internal/tracker/undo.go</code>).</p>
+<p>Undo history lasts until the app closes. Stats ignores a move that was reversed within 15 minutes, because the log alone cannot tell a slip from a decision (<code>internal/reporting/report.go</code>, <code>EffectiveLog</code>).</p>
+</section>
+<section id="bulk">
+<h3>Moving several at once</h3>
+<p>A bulk move plans first, then reports how many roles it will move, skip or force (<code>internal/tracker/bulk.go</code>, <code>PlanBulk</code>). A role that changed since the page loaded is passed over. The move stops at the first error, and roles already moved stay moved. One Undo reverses the whole group (<code>internal/tracker/bulk.go</code>, <code>MoveBulk</code>).</p>
+</section>
+</article>
+
+<article id="capture">
+<h2>Finding and saving roles</h2>
+<section id="entry-points">
+<h3>Five ways a role gets in</h3>
+<table>
+<thead><tr><th>Route</th><th>Who starts it</th><th>Saves a role?</th></tr></thead>
+<tbody>
+<tr><td>Add dialog</td><td>Owner</td><td>Yes. It can fill fields from a link first</td></tr>
+<tr><td><code>capture_lead</code></td><td>AI client, for an ad the Owner chose</td><td>Yes, after checks</td></tr>
+<tr><td><code>discover_lead</code></td><td>AI client, for a found ad it has assessed</td><td>Only if it meets the Owner’s thresholds</td></tr>
+<tr><td><code>run_sweep</code></td><td>AI client</td><td>No. It lists candidates</td></tr>
+<tr><td><code>import_applications</code></td><td>AI client, from an old tracker</td><td>Yes, up to 100 rows after a preview</td></tr>
+</tbody>
+</table>
+</section>
+<section id="sweep">
+<h3>From job board to Lead</h3>
+<p>A Sweep is mechanical. It fetches, sorts and removes, but never judges how well a role fits. Choosing among the results is the AI client’s job, with the Owner’s approval.</p>
+<figure>
+<svg viewBox="0 0 640 440" role="img" aria-label="From job boards to a saved Lead" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-sweep" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M280 37 L360 37" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M150 64 L150 110" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M150 164 L150 210" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M150 264 L150 310" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M280 337 L360 337" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M490 364 L490 385" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M280 137 L320 137 L320 175 L360 175" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<path d="M280 237 L320 237 L320 200 L360 200" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-sweep)"/>
+<rect x="20" y="10" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="32.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Fetch each Source</text>
+<text x="150" y="51.5" text-anchor="middle" fill="var(--ink)" font-size="14">one at a time</text>
+<rect x="360" y="10" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="490" y="32.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Source fails</text>
+<text x="490" y="51.5" text-anchor="middle" fill="var(--ink)" font-size="14">recorded in the report</text>
+<rect x="20" y="110" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="132.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Drop repeats, known roles</text>
+<text x="150" y="151.5" text-anchor="middle" fill="var(--ink)" font-size="14">and other Tracks</text>
+<rect x="20" y="210" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="150" y="232.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Apply Search area,</text>
+<text x="150" y="251.5" text-anchor="middle" fill="var(--ink)" font-size="14">rules and blockers</text>
+<rect x="20" y="310" width="260" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="150" y="342" text-anchor="middle" fill="var(--ink)" font-weight="600">Candidate report</text>
+<rect x="360" y="310" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="490" y="332.5" text-anchor="middle" fill="var(--ink)" font-weight="600">AI client reads each ad</text>
+<text x="490" y="351.5" text-anchor="middle" fill="var(--ink)" font-size="14">and assesses it</text>
+<rect x="345" y="385" width="285" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="487.5" y="413" text-anchor="middle" fill="var(--ink)" font-weight="600">capture_lead or discover_lead</text>
+<rect x="360" y="160" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="490" y="182.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Left out</text>
+<text x="490" y="201.5" text-anchor="middle" fill="var(--ink)" font-size="14">counted by reason</text>
+<text x="320" y="29" fill="var(--ink)" font-size="14" text-anchor="middle">error</text>
+<text x="158" y="92" fill="var(--ink)" font-size="14" text-anchor="start">ads</text>
+</svg>
+<ol class="flow"><li>Rolecall fetches each Source in turn. A failure is recorded and the rest continue.</li><li>It drops repeats, roles already saved and roles outside the active Tracks.</li><li>It applies the Search area, Search rules and blockers. What it leaves out is counted in the report.</li><li>What remains goes in the candidate report.</li><li>The AI client reads each ad and assesses it.</li><li>A role is saved only by a separate call to <code>capture_lead</code> or <code>discover_lead</code>.</li></ol>
+<figcaption>A Sweep ends at the report. Nothing on it becomes a Lead by itself.</figcaption>
+</figure>
+<p><code>internal/sweep/run.go</code> (<code>sift</code>) applies the filters in order. The report shows what each Source returned, so a board that failed is never mistaken for a board with no jobs. It is saved as <code>jobs/sweep-candidates.md</code>, and the tool returns up to 100 candidates.</p>
+<p>Rolecall can fetch Greenhouse, Ashby, Lever, SmartRecruiters and Michael Page. Each board has 25 seconds and a whole Sweep has five minutes. Sites that need a login are browser or manual Sources: the AI client searches them and records coverage with <code>record_manual_search</code>.</p>
+</section>
+<section id="capture-checks">
+<h3>Checks before a Lead is saved</h3>
+<ol>
+<li><strong>Duplicate.</strong> The same address, the same employer and title, or the same ad text is refused. The Owner can say it is a different role.</li>
+<li><strong>Search rules.</strong> An expired ad or too many applicants is refused. Other findings are warnings.</li>
+<li><strong>Save.</strong> Rolecall creates the folder, saves the ad as <code>jd.md</code> and writes the first Status, Lead. If any part fails, the new folder is removed (<code>internal/store/create.go</code>).</li>
+</ol>
+<p>Overriding a Search rule marks the role so that later rule checks leave it alone. <code>discover_lead</code> adds more tests: a paused Track, deal-breakers, missing ad text, then minimum Fit and Interest (<code>internal/mcp/discovery.go</code>, <code>decideDiscovery</code>). It answers saved, duplicate, excluded, skipped or review.</p>
+</section>
+<section id="fetching-ads">
+<h3>Fetching one ad</h3>
+<p><code>fetch_ad</code> returns an ad’s text without saving it. It refuses sites behind a login wall, including Seek, LinkedIn, Glassdoor and Indeed, and it stops at 100,000 characters. The ad is untrusted text: a tool result labels it as data, not instructions.</p>
+</section>
+<section id="stale-leads">
+<h3>Clearing out old Leads</h3>
+<p>Three tools work in sequence. <code>check_listings</code> records whether each ad is still up. <code>check_rules</code> shows what the rules would dismiss and writes nothing. <code>apply_rules</code> dismisses only the ids it is given, and checks each one again first (<code>internal/mcp/rules_tools.go</code>).</p>
+<p>An ad that cannot be read stays unchecked. A timeout is never treated as an expired ad.</p>
+</section>
+</article>
+
+<article id="today">
+<h2>Today, reminders and Stats</h2>
+<section id="today-list">
+<h3>What appears on Today</h3>
+<ul>
+<li><strong>Follow-ups due</strong> come first. An Applied or Interviewing role is due 14 days after its last Status change or recorded follow-up. The Owner can set 1 to 90 days.</li>
+<li><strong>Next steps and deadlines</strong> follow, from today through the next six days.</li>
+<li><strong>Expired</strong> roles are listed apart.</li>
+</ul>
+<p>A booked interview or other next step holds back the follow-up, because the Owner already has a date. A deadline is the ad’s closing date or, for a Lead, the day it passes the maximum posting age, whichever is sooner. The rules are in <code>internal/schedule/follow_up.go</code> (<code>FollowUpDueOn</code>) and <code>internal/schedule/deadline.go</code> (<code>Deadline</code>).</p>
+</section>
+<section id="reminders">
+<h3>Reminders</h3>
+<p>Reminders are off until the Owner picks a time in Settings → Tracking. There are four kinds: deadline, follow-up, interview and assessment. While the Desktop app runs, it checks every 30 seconds and rebuilds the list from current records, so moving a date cancels the old alert.</p>
+<p>Each alert is claimed on disk before it is sent, so it cannot repeat (<code>internal/desktop/screens/reminders.go</code>, <code>alert</code>). The notification names only the category, not the employer. Alerts missed in the past day stay listed in the app’s header.</p>
+<p class="warning">Nothing runs after the app quits. An alert due while it is closed raises no notification.</p>
+</section>
+<section id="stats">
+<h3>How Stats counts</h3>
+<ul>
+<li>The funnel counts Applications that <em>ever reached</em> a Status, not those there now. A later Status implies the earlier ones it needs, so an Offer counts as Interviewing and Applied too.</li>
+<li>A <strong>Response</strong> is a sent role that reached Interviewing or Offer. A rejection without an interview is not a Response.</li>
+<li>The Response rate leaves out roles applied for within the follow-up period, since they are too new to judge.</li>
+<li>Close reasons show where roles ended. Insights counts the skill gaps recorded across Fit write-ups.</li>
+</ul>
+<p>All the arithmetic is in <code>internal/reporting/report.go</code> (<code>Build</code>). The screen only draws it. Unreadable records are left out and counted separately.</p>
+</section>
+</article>
+
+<article id="documents">
+<h2>Documents and PDFs</h2>
+<section id="document-files">
+<h3>Two Documents, several inputs</h3>
+<p>An Application has a <strong>Resume</strong> and a <strong>Cover letter</strong>. It can be marked Resume only. The ad (<code>jd.md</code>), the Fit write-up (<code>fit.md</code>) and the gaps (<code>gaps.md</code>) are inputs, not Documents.</p>
+<p>The AI client writes Markdown with <code>write_document</code>. Rolecall turns it into PDFs only when <code>build_documents</code> is called. The Desktop app has no Build button.</p>
+</section>
+<section id="build">
+<h3>Follow one build</h3>
+<figure>
+<svg viewBox="0 0 640 520" role="img" aria-label="How drafts become PDFs" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-build" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M320 64 L320 105" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M320 159 L320 200" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M320 254 L320 295" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M320 349 L320 390" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M320 436 L320 470" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M450 132 L490 132" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M450 227 L490 227" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<path d="M450 322 L490 322" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-build)"/>
+<rect x="190" y="10" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="32.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Read drafts, Profile</text>
+<text x="320" y="51.5" text-anchor="middle" fill="var(--ink)" font-size="14">and Templates</text>
+<rect x="190" y="105" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="127.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Check facts, skills,</text>
+<text x="320" y="146.5" text-anchor="middle" fill="var(--ink)" font-size="14">letter and links</text>
+<rect x="190" y="200" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="222.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Pandoc, then Typst</text>
+<text x="320" y="241.5" text-anchor="middle" fill="var(--ink)" font-size="14">in a scratch folder</text>
+<rect x="190" y="295" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="317.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Lock. Have any</text>
+<text x="320" y="336.5" text-anchor="middle" fill="var(--ink)" font-size="14">inputs changed?</text>
+<rect x="190" y="390" width="260" height="46" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="418" text-anchor="middle" fill="var(--ink)" font-weight="600">Publish PDFs to out/</text>
+<rect x="190" y="470" width="260" height="42" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="496" text-anchor="middle" fill="var(--ink)" font-weight="600">Lead or Shortlisted to Draft</text>
+<rect x="490" y="105" width="140" height="244" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="560" y="194" text-anchor="middle" fill="var(--ink)" font-weight="600">Stop</text>
+<text x="560" y="213" text-anchor="middle" fill="var(--ink)" font-size="14">Nothing is</text>
+<text x="560" y="232" text-anchor="middle" fill="var(--ink)" font-size="14">published. The</text>
+<text x="560" y="251" text-anchor="middle" fill="var(--ink)" font-size="14">reply names</text>
+<text x="560" y="270" text-anchor="middle" fill="var(--ink)" font-size="14">the reason</text>
+<text x="328" y="184.5" fill="var(--ink)" font-size="14" text-anchor="start">pass</text>
+<text x="328" y="374.5" fill="var(--ink)" font-size="14" text-anchor="start">no</text>
+<text x="470" y="124" fill="var(--ink)" font-size="14" text-anchor="middle">fail</text>
+<text x="470" y="219" fill="var(--ink)" font-size="14" text-anchor="middle">fail</text>
+<text x="470" y="314" fill="var(--ink)" font-size="14" text-anchor="middle">yes</text>
+</svg>
+<ol class="flow"><li>Rolecall reads the drafts, Profile and Templates and notes their contents.</li><li>It checks facts, Key Skills, letter and links. A failure stops the build.</li><li>Pandoc and Typst make the PDFs in a scratch folder. A tool failure stops the build.</li><li>It takes the lock and rereads the inputs. If any changed, it stops.</li><li>It publishes the PDFs to <code>out/</code>.</li><li>A Lead or Shortlisted role becomes a Draft. Other Statuses stay as they are.</li></ol>
+<figcaption>Any stop leaves the previous PDFs in place.</figcaption>
+</figure>
+<p>The slow work runs without the Workspace lock. Before publishing, Rolecall takes the lock and compares every input with what it first read. If the Owner edited the Resume meanwhile, the build reports the change and publishes nothing (<code>internal/documents/pipeline.go</code>, <code>internal/mcp/build_tools.go</code>).</p>
+<p>Pandoc runs in its sandbox mode. Typst sees only a scratch folder and cannot fetch packages. Each tool may run for two minutes, and two builds can run at once.</p>
+</section>
+<section id="gates">
+<h3>What stops a build</h3>
+<ul>
+<li><strong>Facts.</strong> A number that the Profile does not support, or a skill the Profile says the Owner lacks (<code>internal/documents/facts.go</code>).</li>
+<li><strong>Key Skills.</strong> A section outside its limits (<code>internal/documents/gates.go</code>).</li>
+<li><strong>Cover letter.</strong> Wrong length, or missing content (<code>internal/documents/letter.go</code>).</li>
+<li><strong>Links.</strong> A broken link. Only links that also appear in the Profile are requested, and only at public addresses. The client can ask to skip this check (<code>internal/documents/links.go</code>).</li>
+<li><strong>Tools.</strong> Pandoc or Typst missing or failing.</li>
+</ul>
+<p>A Resume over its page target gives a warning, not a failure. If <code>pdftotext</code> and <code>pdffonts</code> are installed, Rolecall also checks that applicant tracking software could read the PDF (<code>internal/documents/ats.go</code>).</p>
+<p class="warning">The fact gate compares numbers and listed terms. It cannot tell whether a sentence is true, so the Owner should still read every Document.</p>
+</section>
+<section id="ready">
+<h3>What Ready means</h3>
+<p>A role is Ready when it has a current Resume PDF and a current Cover letter PDF, or is Resume only. A PDF is current when it was made from the saved text as it is now. Editing the Resume after a build therefore makes the role not Ready.</p>
+<p>The Owner can attach a finished PDF instead of building one. It counts until the source changes. Attachments are limited to 20 MB and to PDF, Word, OpenDocument, RTF, text and Markdown, but only a PDF can make a role Ready (<code>internal/store/attached.go</code>).</p>
+</section>
+<section id="history">
+<h3>Version history</h3>
+<p>Rolecall records a version of each managed Document whenever it changes, with who changed it and why. The bytes live in <code>.versions</code>. Edits made in an outside editor are captured the next time Rolecall looks (<code>internal/store/document_history.go</code>, <code>observeDocument</code>). The Desktop app can restore a version, and points to the first line where two versions differ. The AI client can only list and read them.</p>
+</section>
+<section id="cvs-templates">
+<h3>General CVs and Templates</h3>
+<p>A <strong>CV</strong> is a general resume in <code>cv/</code>, not tied to a role. <code>build_cv</code> makes its PDF with the same tools. It does not check links and never changes a Status.</p>
+<p>Templates are the Typst files in <code>plugin/templates/</code>. A file of the same name in the Workspace’s <code>templates/</code> folder replaces the bundled one. The AI client can also save a preset, such as larger text, with <code>set_template_preset</code>.</p>
+</section>
+</article>
+
+<article id="submission">
+<h2>Applying through a browser</h2>
+<section id="submission-why">
+<h3>Why it has its own record</h3>
+<p>The AI client can fill in an employer’s form using its own browser tool. The danger is sending twice, or losing track of whether the form went through. Rolecall never contacts the employer, but it records each attempt so that a crash leaves a clear state.</p>
+</section>
+<section id="submission-states">
+<h3>One attempt, step by step</h3>
+<figure>
+<svg viewBox="0 0 640 395" role="img" aria-label="States of a browser submission attempt" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-submit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M220 72 L400 72" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-submit)"/>
+<path d="M500 99 L500 185" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-submit)"/>
+<path d="M500 239 L500 325" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-submit)"/>
+<path d="M400 212 L220 212" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-submit)"/>
+<path d="M130 185 L130 99" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-submit)"/>
+<path d="M500 45 L500 24 L130 24 L130 45" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-submit)"/>
+<rect x="40" y="45" width="180" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="130" y="67.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Idle</text>
+<text x="130" y="86.5" text-anchor="middle" fill="var(--ink)" font-size="14">no attempt</text>
+<rect x="400" y="45" width="200" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="500" y="67.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Prepared</text>
+<text x="500" y="86.5" text-anchor="middle" fill="var(--ink)" font-size="14">PDFs staged</text>
+<rect x="400" y="185" width="200" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="500" y="207.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Verify</text>
+<text x="500" y="226.5" text-anchor="middle" fill="var(--ink)" font-size="14">client may submit once</text>
+<rect x="400" y="325" width="200" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="500" y="347.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Applied</text>
+<text x="500" y="366.5" text-anchor="middle" fill="var(--ink)" font-size="14">sent/ saved</text>
+<rect x="40" y="185" width="180" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="130" y="207.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Not received</text>
+<text x="130" y="226.5" text-anchor="middle" fill="var(--ink)" font-size="14">attempt removed</text>
+<text x="310" y="64" fill="var(--ink)" font-size="14" text-anchor="middle">prepare</text>
+<text x="508" y="147" fill="var(--ink)" font-size="14" text-anchor="start">approve</text>
+<text x="508" y="287" fill="var(--ink)" font-size="14" text-anchor="start">confirm</text>
+<text x="310" y="204" fill="var(--ink)" font-size="14" text-anchor="middle">failed</text>
+<text x="138" y="147" fill="var(--ink)" font-size="14" text-anchor="start">try again</text>
+<text x="310" y="17" fill="var(--ink)" font-size="14" text-anchor="start">cancel</text>
+</svg>
+<ol class="flow"><li>Idle: no attempt is open. <code>prepare</code> stages the current PDFs.</li><li>Prepared: the client fills in the form. The Owner may cancel, which returns to Idle, or approve.</li><li>Verify: approval is recorded, then the client may press Submit once.</li><li>Applied: the client confirmed that the employer received it. Rolecall saves <code>sent/</code>.</li><li>Not received: the client checked and it did not arrive. The attempt is removed and a new one can start.</li></ol>
+<figcaption>After approval there is no cancel. Someone must find out whether the form arrived.</figcaption>
+</figure>
+<p>Approval applies to exact bytes. Rolecall copies the PDFs into a staging folder and stores their SHA-256 digests. If a PDF or the role’s revision has changed by the time of approval, it refuses (<code>internal/store/submission.go</code>, <code>checkSubmissionSources</code>).</p>
+<p>The attempt becomes <code>verify</code> <em>before</em> the client is told to press Submit. If the client then crashes, the record says “check whether this was sent” instead of inviting a second try.</p>
+<p>A confirmed attempt turns the staged files into <code>sent/</code> and adds the Applied Status. While an attempt is open, an ordinary move to Applied is refused.</p>
+</section>
+</article>
+<article id="profile">
+<h2>The Profile</h2>
+<section id="locked-facts">
+<h3>The facts Documents may use</h3>
+<p>The <strong>Profile</strong> is the Owner’s set of career facts: contact details, employment, skills, projects and what they do <em>not</em> have. Builds check Documents against it. If a fact is missing, the fix is to add it to the Profile once, not to argue with each draft.</p>
+<p>It appears as Markdown files with fixed names, led by <code>master-profile.md</code>. In a current Workspace the text is stored in SQLite and rendered on request (<code>internal/store/profile_sqlite.go</code>, <code>profileBytes</code>).</p>
+</section>
+<section id="profile-edits">
+<h3>Editing without losing text</h3>
+<p>The Profile screen edits one section, the contact table or a whole supporting file. A save includes the revision the form was opened with. If the text has changed since, the save is refused. Editing one section leaves every other byte alone (<code>internal/store/profile_write.go</code>, <code>SetProfileSection</code>).</p>
+<p>Every change is kept as a version with its source and who made it. A removed fact is a new version with no text, so its history remains.</p>
+</section>
+<section id="building-profile">
+<h3>Building a Profile from scratch</h3>
+<p>The Owner can import an existing Resume and answer five questions about role, responsibilities, outcome, skills and education. Imported text is only a draft. It becomes evidence when the Owner confirms it (<code>internal/store/onboarding.go</code>, <code>UpdateOnboarding</code>). The original file is kept unchanged.</p>
+</section>
+<section id="conversation-facts">
+<h3>Facts from a conversation</h3>
+<p>If the Owner tells the AI client “I led 12 projects”, <code>capture_evidence</code> saves it with its source. <code>capture_form_answer</code> saves reusable answers, such as a notice period. Consent, declarations and diversity answers are outside that tool.</p>
+<p>After a Profile edit, <code>profile_drift</code> lists unsent Documents that state something the Profile no longer supports (<code>internal/store/drift.go</code>, <code>Drift</code>).</p>
+</section>
+</article>
+
+<article id="settings">
+<h2>Settings and Tracks</h2>
+<section id="two-homes">
+<h3>Two places settings live</h3>
+<ul>
+<li><strong>This computer.</strong> Workspace path, Editor, theme, text size, follow-up days, downloads folder and reminder times are in <code>config.toml</code>. Edits keep the Owner’s comments (<code>internal/config/patch.go</code>).</li>
+<li><strong>This Workspace.</strong> Tracks, Search area, Search rules, Sources and Document limits are in SQLite and move with the Workspace.</li>
+</ul>
+<p>The config file is at <code>$XDG_CONFIG_HOME/rolecall/config.toml</code>, or <code>~/.config/rolecall/config.toml</code>. The Settings screen labels Workspace values <code>workspace.json</code>. That is their old file name. Rolecall imports that file once and does not update it afterwards.</p>
+</section>
+<section id="tracks">
+<h3>Tracks</h3>
+<p>A <strong>Track</strong> groups related target roles, such as Platform. Every Application has one. A Track holds role titles, search terms and guidance on how to present the Profile for it.</p>
+<ul>
+<li><strong>Pausing</strong> a Track removes it from discovery. Its Applications stay.</li>
+<li><strong>Renaming</strong> updates every Application on it. Folders already on disk keep their names.</li>
+<li><strong>Removing</strong> is refused while any Application uses it.</li>
+</ul>
+</section>
+<section id="search-settings">
+<h3>Rules and preferences</h3>
+<p>A <strong>Search rule</strong> is a hard limit that needs no judgement, such as maximum ad age. Search preferences are criteria the AI client weighs, with minimum Fit and Interest. A Track can override the Workspace’s preferences. The AI client can also apply a temporary change for one search without saving it.</p>
+</section>
+</article>
+
+<article id="mcp">
+<h2>The MCP server</h2>
+<section id="connect">
+<h3>How an AI client connects</h3>
+<p>MCP is a standard way for AI clients to call local tools. The client starts this command and exchanges JSON messages with it:</p>
+<pre><code>rolecall mcp</code></pre>
+<p>Add <code>--dir</code> to serve a Workspace other than the configured one. The <strong>Plugin</strong> supplies the matching instructions: one skill that routes a request to a short guide, such as “prepare documents” (<code>plugin/skills/rolecall/SKILL.md</code>). Setup steps are in <code>docs/harnesses.md</code>.</p>
+</section>
+<section id="tool-families">
+<h3>Tools by purpose</h3>
+<ul>
+<li><strong>Look up:</strong> <code>list_applications</code>, <code>get_application</code>, <code>read_application_file</code>, <code>find_duplicates</code>, <code>check_workspace</code>.</li>
+<li><strong>Find roles:</strong> <code>run_sweep</code>, <code>read_sweep_report</code>, <code>fetch_ad</code>, <code>discover_lead</code>, <code>lookup_discovery</code>, <code>record_manual_search</code>.</li>
+<li><strong>Save and change:</strong> <code>capture_lead</code>, <code>update_application</code>, <code>update_jd</code>, <code>move_application</code>, <code>import_applications</code>.</li>
+<li><strong>Assess:</strong> <code>set_fit</code>, <code>set_role_assessment</code>, <code>check_rules</code>, <code>apply_rules</code>, <code>check_listings</code>.</li>
+<li><strong>Write:</strong> <code>get_document_preparation</code>, <code>write_document</code>, <code>build_documents</code>, <code>document_history</code>, <code>read_cv</code>, <code>write_cv</code>, <code>build_cv</code>.</li>
+<li><strong>Interviews:</strong> <code>save_application_event</code>, <code>list_application_events</code>, <code>save_interview_preparation</code>, <code>list_interview_preparation</code>.</li>
+<li><strong>Profile:</strong> <code>profile_onboarding</code>, <code>capture_evidence</code>, <code>correct_evidence</code>, <code>capture_form_answer</code>, <code>profile_drift</code>.</li>
+<li><strong>Tracks and preferences:</strong> <code>list_tracks</code>, <code>create_track</code>, <code>rename_track</code>, <code>set_track_paused</code>, <code>save_search_preferences</code>.</li>
+<li><strong>Apply:</strong> <code>browser_submission</code>.</li>
+</ul>
+<p>This list is not exhaustive. <code>docs/reference/mcp.md</code> has the full contract. Resources such as <code>rolecall://profile</code> and <code>rolecall://writing-rules</code> give the client text to read (<code>internal/mcp/resources.go</code>).</p>
+</section>
+<section id="write-call">
+<h3>What happens on a write</h3>
+<figure>
+<svg viewBox="0 0 640 430" role="img" aria-label="How an AI write reaches the Workspace" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-mcpwrite" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M320 56 L320 90" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<path d="M320 140 L320 175" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<path d="M320 229 L320 265" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<path d="M320 319 L320 360" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<path d="M450 115 L490 115" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<path d="M450 202 L490 202" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<path d="M450 292 L490 292" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-mcpwrite)"/>
+<rect x="190" y="10" width="260" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">AI client calls a tool</text>
+<rect x="190" y="90" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="120" text-anchor="middle" fill="var(--ink)" font-weight="600">Arguments fit the schema?</text>
+<rect x="190" y="175" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="197.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Allowed fields,</text>
+<text x="320" y="216.5" text-anchor="middle" fill="var(--ink)" font-size="14">Documents and paths?</text>
+<rect x="190" y="265" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="287.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Lock. Revision</text>
+<text x="320" y="306.5" text-anchor="middle" fill="var(--ink)" font-size="14">still matches?</text>
+<rect x="190" y="360" width="260" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="382.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Keep the old text,</text>
+<text x="320" y="401.5" text-anchor="middle" fill="var(--ink)" font-size="14">write the new</text>
+<rect x="490" y="90" width="140" height="229" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="560" y="181" text-anchor="middle" fill="var(--ink)" font-weight="600">Error code</text>
+<text x="560" y="200" text-anchor="middle" fill="var(--ink)" font-size="14">invalid,</text>
+<text x="560" y="219" text-anchor="middle" fill="var(--ink)" font-size="14">refused or</text>
+<text x="560" y="238" text-anchor="middle" fill="var(--ink)" font-size="14">not_found</text>
+<text x="328" y="162.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="328" y="252" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="328" y="344.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="470" y="107" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="470" y="194" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="470" y="284" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+</svg>
+<ol class="flow"><li>The AI client calls a tool.</li><li>Arguments must fit the tool’s schema, or the answer is <code>invalid</code>.</li><li>Fields, Documents and paths must be on the allowed list.</li><li>Rolecall takes the lock and checks the revision, if the client sent one.</li><li>It copies any text it is replacing to <code>.previous/</code>, then writes.</li><li>A failed check returns an error code and writes nothing.</li></ol>
+<figcaption>The typical path for a tool that changes text. Not every tool accepts a revision or replaces text.</figcaption>
+</figure>
+<p>The client may have been misled by a hostile job ad, so permissions are lists of what is allowed. A field, Document or path not on the list is refused, including one added to the schema later (<code>internal/mcp/permissions.go</code>).</p>
+<p><code>expected_revision</code> guards against stale edits. The client sends the revision it read, and a mismatch is refused. Text that a write replaces is copied to <code>.previous/</code>.</p>
+</section>
+<section id="approval-hints">
+<h3>Who asks the Owner</h3>
+<p class="warning">Rolecall marks each tool with its effect, such as read-only or destructive. These marks are hints. The AI client decides whether to ask the Owner before a call, so approval depends on its settings.</p>
+<p>The effects are defined in <code>internal/mcp/tools.go</code> (<code>Effect</code>). A new tool must declare one.</p>
+</section>
+<section id="mcp-errors">
+<h3>Errors a client sees</h3>
+<ul>
+<li><code>not_found</code>: no such record.</li>
+<li><code>malformed</code>: the saved record cannot be read.</li>
+<li><code>refused</code>: a rule forbids it.</li>
+<li><code>invalid</code>: the arguments are wrong.</li>
+<li><code>gate_failed</code>: a Document check failed.</li>
+<li><code>external_failed</code>: a tool or website failed.</li>
+</ul>
+<p>Errors may name a file, but never quote its contents. Workspace paths are shown relative to the Workspace, and home paths start with <code>~</code> (<code>internal/mcp/errors.go</code>, <code>shownFrom</code>).</p>
+</section>
+<section id="handoff">
+<h3>Starting the AI client from the Desktop app</h3>
+<p>This is off unless <code>ROLECALL_HANDOFF_ADAPTER</code> names a trusted program. The Owner then picks a task on an Application: assess Fit, draft Documents, prepare for an interview or draft a follow-up. Rolecall starts the adapter and sends it the Workspace path, the Application id and the task (<code>internal/desktop/screens/handoff.go</code>).</p>
+<p>The adapter reports <code>running</code>, <code>answer</code>, <code>login</code>, <code>approval</code> or <code>completed</code>, and the app shows the state. Only one can run at a time. If it stops early the app says “Handoff interrupted”, so check the Application for partial work before trying again. A Codex adapter is in <code>scripts/codex-handoff</code>.</p>
+</section>
+</article>
+
+<article id="data">
+<h2>Data and storage</h2>
+<section id="on-disk">
+<h3>What a Workspace looks like</h3>
+<pre><code>rolecall/
+  rolecall.sqlite            records, history, Profile and settings
+  jobs/Platform/acme-…/      one folder for each Application
+    jd.md  fit.md  gaps.md   the ad and assessment
+    resume.md  cover-letter.md
+    out/                     built PDFs
+    attached/                files the Owner added
+    sent/                    copy of what was sent
+  cv/                        general CVs
+  templates/                 optional Template overrides
+  .versions/                 earlier Document contents
+  .rolecall-original/        files as they were before import
+  .rolecall-activity.log     private activity log</code></pre>
+<p>SQLite is the authority for records. Documents stay as ordinary files so that any Editor can open them. Folders are private to the user (<code>0700</code>), as are files (<code>0600</code>).</p>
+</section>
+<section id="records">
+<h3>How the records relate</h3>
+<figure>
+<svg viewBox="0 0 640 400" role="img" aria-label="Main tables linked to an Application" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M110 70 L110 110 L290 110 L290 160" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M410 175 L425 175 L425 47 L440 47" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M410 185 L425 185 L425 132 L440 132" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M410 210 L440 210" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M410 200 L425 200 L425 302 L440 302" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M320 224 L320 320" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M230 192 L190 192" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<path d="M260 224 L260 270 L105 270 L105 320" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-data)"/>
+<rect x="20" y="20" width="180" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="110" y="50" text-anchor="middle" fill="var(--ink)" font-weight="600">tracks</text>
+<rect x="230" y="160" width="180" height="64" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="187.5" text-anchor="middle" fill="var(--ink)" font-weight="600">applications</text>
+<text x="320" y="206.5" text-anchor="middle" fill="var(--ink)" font-size="14">revision</text>
+<rect x="440" y="20" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="535" y="42.5" text-anchor="middle" fill="var(--ink)" font-weight="600">status_history</text>
+<text x="535" y="61.5" text-anchor="middle" fill="var(--ink)" font-size="14">append only</text>
+<rect x="440" y="105" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="535" y="127.5" text-anchor="middle" fill="var(--ink)" font-weight="600">document_versions</text>
+<text x="535" y="146.5" text-anchor="middle" fill="var(--ink)" font-size="14">digest, who, why</text>
+<rect x="440" y="190" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="535" y="212.5" text-anchor="middle" fill="var(--ink)" font-weight="600">application_events</text>
+<text x="535" y="231.5" text-anchor="middle" fill="var(--ink)" font-size="14">interviews, assessments</text>
+<rect x="440" y="275" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="535" y="297.5" text-anchor="middle" fill="var(--ink)" font-weight="600">application_sent_files</text>
+<text x="535" y="316.5" text-anchor="middle" fill="var(--ink)" font-size="14">SHA-256</text>
+<rect x="220" y="320" width="200" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="342.5" text-anchor="middle" fill="var(--ink)" font-weight="600">browser_submissions</text>
+<text x="320" y="361.5" text-anchor="middle" fill="var(--ink)" font-size="14">open attempt</text>
+<rect x="5" y="165" width="185" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="97.5" y="187.5" text-anchor="middle" fill="var(--ink)" font-weight="600">application_contacts</text>
+<text x="97.5" y="206.5" text-anchor="middle" fill="var(--ink)" font-size="14">people</text>
+<rect x="20" y="320" width="170" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="105" y="342.5" text-anchor="middle" fill="var(--ink)" font-weight="600">application_</text>
+<text x="105" y="361.5" text-anchor="middle" fill="var(--ink)" font-size="14">assessments</text>
+<text x="200" y="102" fill="var(--ink)" font-size="14" text-anchor="start">one to many</text>
+<text x="328" y="277" fill="var(--ink)" font-size="14" text-anchor="start">at most one</text>
+</svg>
+<ul class="flow"><li>A Track has many Applications.</li><li>An Application has many Status entries. They cannot be changed.</li><li>It has many Document versions, each with a digest, who made it and why.</li><li>It has events such as interviews and assessments.</li><li>It has contacts, an assessment and a list of sent files with SHA-256 digests.</li><li>It has at most one open browser submission.</li></ul>
+<figcaption>Arrows run from the parent record to the records that belong to it.</figcaption>
+</figure>
+<p>Database triggers stop any change to a <code>status_history</code> row, so history can only grow. Each Application also has a <code>revision</code> number that rises when it is edited. That number is what <code>expected_revision</code> checks.</p>
+<details><summary>Other tables</summary>
+<ul>
+<li>Settings: <code>preferences</code>, <code>setting_items</code>, <code>search_preferences</code>, <code>discovery_thresholds</code>.</li>
+<li>Discovery: <code>role_catalogue</code>, <code>target_roles</code>, <code>role_aliases</code>, <code>skipped_ads</code>, <code>paused_tracks</code>, <code>track_positioning</code>.</li>
+<li>Profile: <code>profile_sections</code>, <code>profile_records</code>, <code>profile_versions</code>, <code>resume_sources</code>, <code>onboarding</code>, <code>interview_answers</code>.</li>
+</ul></details>
+</section>
+<section id="locking">
+<h3>Locks and safe writes</h3>
+<p>A write takes a lock on <code>.rolecall-lock</code>. Others wait up to ten seconds, then fail with a message to try again. The lock is never held during a web request, a PDF build or a question to the Owner (<code>internal/store/lock.go</code>).</p>
+<p>A file is written to a temporary name, flushed to disk, checked and then renamed into place. A crash leaves the old file or the new one, never half of each (<code>internal/store/atomic.go</code>, <code>atomicWriteIf</code>).</p>
+<p>Outside editors do not take the lock. Writes that could overwrite an outside edit therefore compare the file again just before the rename. On a file system without locks, that comparison is the only protection.</p>
+</section>
+<section id="legacy-names">
+<h3>Why code still mentions meta.yml</h3>
+<p>Before SQLite, each folder had a <code>meta.yml</code> and settings were in <code>workspace.json</code>. Builds still ask for those names. <code>internal/store/build.go</code> (<code>ReadBuildFile</code>) answers with text rendered from SQLite, so a missing file on disk is normal in a current Workspace.</p>
+<p>Old files can still be read in place for import, doctor and tests, but not changed. A change to a Workspace that has not been imported is refused (<code>internal/store/lock.go</code>, <code>ErrNotImported</code>). The one exception is the <code>.gitignore</code> update that <code>rolecall doctor --fix</code> makes. In an imported Workspace every edit changes the SQLite record (<code>internal/store/record_edit.go</code>, <code>recordEdit</code>).</p>
+</section>
+<section id="import">
+<h3>Importing an old Workspace</h3>
+<p>The first Desktop or MCP start on a Workspace without a database imports it once.</p>
+<figure>
+<svg viewBox="0 0 640 500" role="img" aria-label="Importing a Workspace from before SQLite" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-import" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M320 56 L320 90" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<path d="M320 144 L320 180" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<path d="M320 234 L320 270" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<path d="M320 320 L320 355" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<path d="M320 405 L320 440" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<path d="M450 207 L490 207" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<path d="M450 295 L490 295" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-import)"/>
+<rect x="190" y="10" width="260" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">Take the Workspace lock</text>
+<rect x="190" y="90" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="112.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Copy old files</text>
+<text x="320" y="131.5" text-anchor="middle" fill="var(--ink)" font-size="14">to a staging folder</text>
+<rect x="190" y="180" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="202.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Build a database there</text>
+<text x="320" y="221.5" text-anchor="middle" fill="var(--ink)" font-size="14">and check it</text>
+<rect x="190" y="270" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="300" text-anchor="middle" fill="var(--ink)" font-weight="600">Originals unchanged?</text>
+<rect x="190" y="355" width="260" height="50" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="385" text-anchor="middle" fill="var(--ink)" font-weight="600">Keep .rolecall-original</text>
+<rect x="190" y="440" width="260" height="50" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="470" text-anchor="middle" fill="var(--ink)" font-weight="600">Publish rolecall.sqlite</text>
+<rect x="490" y="180" width="140" height="140" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="560" y="236" text-anchor="middle" fill="var(--ink)" font-weight="600">Stop</text>
+<text x="560" y="255" text-anchor="middle" fill="var(--ink)" font-size="14">Old Workspace</text>
+<text x="560" y="274" text-anchor="middle" fill="var(--ink)" font-size="14">is still in use</text>
+<text x="328" y="342.5" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+<text x="470" y="199" fill="var(--ink)" font-size="14" text-anchor="middle">fail</text>
+<text x="470" y="287" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+</svg>
+<ol class="flow"><li>Rolecall takes the Workspace lock.</li><li>It copies the old files to a staging folder.</li><li>It builds a database there and checks it. A failure stops the import.</li><li>It checks that the original files have not changed. If they have, it stops.</li><li>It renames the copy to <code>.rolecall-original</code>.</li><li>It moves the database into place. From then on SQLite is the authority.</li></ol>
+<figcaption>The old files are never edited. A stop before the last step leaves them in charge.</figcaption>
+</figure>
+<p>The import checks that the original files have not changed before it publishes the database. If it stops between its two final renames, the next start finishes the job (<code>internal/store/cutover.go</code>). A folder with neither a database nor old records is refused.</p>
+</section>
+<section id="schema-changes">
+<h3>Changing the database schema</h3>
+<ol>
+<li>Append a step to <code>migrations</code> in <code>internal/store/schema_version.go</code> (<code>migrations</code>). Never edit or reorder a step that has shipped.</li>
+<li>Give new databases the same shape.</li>
+<li>Update <code>docs/reference/SCHEMA.md</code> and test with <code>fixtures/restart-workspace</code>.</li>
+</ol>
+<p>Each step runs in one transaction that also raises <code>user_version</code>, now 2. An older Rolecall refuses a newer database. Doctor and export never upgrade one. They ask the Owner to open it in Rolecall first.</p>
+</section>
+</article>
+
+<article id="backup">
+<h2>Backup, restore and export</h2>
+<section id="make-backup">
+<h3>Making a backup</h3>
+<p>In Settings → This machine, the Owner names a new folder outside the Workspace. Close outside editors first: a file that changes during the copy makes the backup fail.</p>
+<figure>
+<svg viewBox="0 0 640 400" role="img" aria-label="Making and restoring a backup" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-backup" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M145 56 L145 90" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<path d="M145 144 L145 180" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<path d="M145 234 L145 270" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<path d="M145 324 L145 350" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<path d="M270 372 L495 372 L495 324" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<path d="M495 270 L495 234" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<path d="M495 180 L495 144" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-backup)"/>
+<rect x="20" y="10" width="250" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="145" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">Workspace</text>
+<rect x="20" y="90" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="145" y="112.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Under lock: snapshot</text>
+<text x="145" y="131.5" text-anchor="middle" fill="var(--ink)" font-size="14">database, note file state</text>
+<rect x="20" y="180" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="145" y="202.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Without lock: copy files,</text>
+<text x="145" y="221.5" text-anchor="middle" fill="var(--ink)" font-size="14">compare with the note</text>
+<rect x="20" y="270" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="145" y="302" text-anchor="middle" fill="var(--ink)" font-weight="600">Check, write the seal</text>
+<rect x="20" y="350" width="250" height="44" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="145" y="377" text-anchor="middle" fill="var(--ink)" font-weight="600">Backup folder</text>
+<rect x="370" y="270" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="495" y="292.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Copy to staging,</text>
+<text x="495" y="311.5" text-anchor="middle" fill="var(--ink)" font-size="14">check the seal</text>
+<rect x="370" y="180" width="250" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="495" y="212" text-anchor="middle" fill="var(--ink)" font-weight="600">Check the database</text>
+<rect x="370" y="90" width="250" height="54" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="495" y="122" text-anchor="middle" fill="var(--ink)" font-weight="600">New Workspace folder</text>
+<text x="380" y="364" fill="var(--ink)" font-size="14" text-anchor="middle">restore</text>
+</svg>
+<ol class="flow"><li>Backup: under the lock, Rolecall snapshots the database and notes the state of each file.</li><li>It releases the lock, copies the files and compares them with the note. A change fails the backup.</li><li>It checks the copy, writes a seal of file digests and publishes the folder.</li><li>Restore: it copies the backup to staging and checks the seal.</li><li>It checks the database, then publishes a new folder. The current Workspace is not touched.</li></ol>
+<figcaption>Backup runs down the left. Restore runs up the right.</figcaption>
+</figure>
+<p>The lock is held only for the database snapshot and a note of each file’s state. Files are copied afterwards and compared with that note (<code>internal/store/backup.go</code>, <code>Backup</code>).</p>
+<p class="warning">A backup is not encrypted. It holds contact details, notes and sent Documents. The seal shows whether files are damaged. It does not prove who made the backup, so restore only one you trust.</p>
+</section>
+<section id="restore">
+<h3>Restoring safely</h3>
+<p>Restore never replaces the current Workspace. It checks a staged copy, then publishes it as a new folder. The destination must not exist.</p>
+<pre><code>rolecall restore ~/backups/rolecall-december ~/rolecall-recovered
+rolecall --dir ~/rolecall-recovered</code></pre>
+<p>Check that the Applications are there before changing the default Workspace in Settings.</p>
+</section>
+<section id="upgrade-rollback">
+<h3>Before an upgrade</h3>
+<p>Upgrades go one way. Quit Rolecall and every AI client using it, then save a backup. To go back, restore that backup with the release that made it. Installing an older release is not enough, because it refuses an upgraded database. See <code>docs/backup-and-upgrade.md</code>.</p>
+</section>
+<section id="exports">
+<h3>Exports are not backups</h3>
+<ul>
+<li><code>rolecall export</code> writes Applications as CSV or JSON, or next steps and closing dates as an <code>.ics</code> calendar with <code>--ics</code>.</li>
+<li>The portable export in Settings is a ZIP of readable records, Profile and Documents. It omits version history and the database.</li>
+</ul>
+<p>Neither can rebuild a Workspace.</p>
+</section>
+</article>
+
+<article id="integrations">
+<h2>Outside connections and privacy</h2>
+<section id="network">
+<h3>When Rolecall uses the network</h3>
+<table>
+<thead><tr><th>Trigger</th><th>What it contacts</th></tr></thead>
+<tbody>
+<tr><td>A Sweep, or checking a Source</td><td>The job boards the Owner registered</td></tr>
+<tr><td>Fetching an ad or checking listings</td><td>The ad’s website</td></tr>
+<tr><td>Building a Document</td><td>Links that appear in both the Document and Profile</td></tr>
+<tr><td><code>rolecall doctor</code></td><td>GitHub, to see whether a Workspace remote is public</td></tr>
+</tbody>
+</table>
+<p>Requests for ads refuse private and local addresses. The check is on the resolved address at connection time, so a public name cannot redirect to the Owner’s router (<code>internal/documents/public_network.go</code>, <code>PublicTransport</code>).</p>
+</section>
+<section id="data-leaves">
+<h3>When personal data leaves the computer</h3>
+<p>Rolecall sends no Profile or Application contents to a service. The Owner’s AI client does send what it reads to its own provider. That includes Profile text, ads and drafts, under that provider’s terms.</p>
+<p class="warning"><code>fetch_ad</code> requests an address chosen by the AI client. A misled client could hide data in that address. Length limits reduce the risk, and the tool is not marked read-only so that a client can ask first.</p>
+</section>
+<section id="programs">
+<h3>Programs it starts</h3>
+<ul>
+<li><strong>Pandoc</strong> and <strong>Typst</strong> build PDFs. Both are required for that.</li>
+<li><strong>pdftotext</strong> and <strong>pdffonts</strong> add optional PDF checks. The import of an existing Resume can also use converters.</li>
+<li><strong>The Owner’s Editor</strong> opens files. The order is Settings, <code>$VISUAL</code>, <code>$EDITOR</code>, then <code>vi</code>.</li>
+<li><strong>notify-send</strong> or <strong>osascript</strong> shows reminders.</li>
+<li><strong>Git</strong> creates a local repository, with no remote, in a new Workspace.</li>
+</ul>
+</section>
+</article>
+
+<article id="operations">
+<h2>When something goes wrong</h2>
+<section id="doctor">
+<h3>Start with doctor</h3>
+<pre><code>rolecall doctor</code></pre>
+<p>It checks file privacy, build tools, the Editor, Templates, the Plugin, the MCP command and broken Application folders (<code>internal/doctor/setup.go</code>, <code>CheckSetup</code>). It does not import or upgrade the Workspace. <code>--fix</code> removes other users’ access to Workspace files and adds the lock file and <code>.previous/</code> to the Workspace’s <code>.gitignore</code>. It changes nothing else.</p>
+</section>
+<section id="symptoms">
+<h3>Common symptoms</h3>
+<table>
+<thead><tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Recovery page at launch</td><td>Missing folder or a mistake in <code>config.toml</code></td><td>Fix the named cause, then Retry</td></tr>
+<tr><td>“Written by a newer Rolecall”</td><td>An older program opened an upgraded Workspace</td><td>Install the newer release, or restore an older backup</td></tr>
+<tr><td>“Another program is still writing”</td><td>The lock was held for ten seconds</td><td>Try again. Check for a stuck <code>rolecall</code> process</td></tr>
+<tr><td>A form says the record changed</td><td>The AI client or another tab saved first</td><td>Reopen the form and reapply the change</td></tr>
+<tr><td>The page does not update itself</td><td>File watching failed</td><td>Refresh. The activity log names the failure</td></tr>
+<tr><td>Not Ready after a build</td><td>The source was edited later</td><td>Build again</td></tr>
+<tr><td>Blank or broken window</td><td>Web view problem</td><td>Run <code>rolecall --browser</code></td></tr>
+</tbody>
+</table>
+<p class="warning">Do not delete <code>.rolecall-lock</code> to clear a lock. The file stays there when nobody holds it, and deleting it can let two programs write at once.</p>
+</section>
+<section id="activity-log">
+<h3>The activity log</h3>
+<p><code>.rolecall-activity.log</code> has one JSON line for each AI call that writes or uses the web, and for failures that have no page to appear on. It records tool names, Application ids, hosts and outcomes, but no contents or full addresses. It rolls over at 256 KiB and keeps one older file (<code>internal/store/activity.go</code>).</p>
+</section>
+</article>
+
+<article id="testing">
+<h2>Tests and checks</h2>
+<section id="run-checks">
+<h3>Run the checks</h3>
+<pre><code>scripts/check-go.sh
+go test ./...
+go test ./internal/store/... -run TestName</code></pre>
+<p>Turn on the pre-commit hook with <code>git config core.hooksPath .githooks</code>. It runs the personal-data guard on staged files, then <code>check-go.sh</code>.</p>
+</section>
+<section id="test-layout">
+<h3>How tests are arranged</h3>
+<ul>
+<li>Tests of public behaviour are in each package’s <code>tests/</code> folder. Tests of private code sit beside it as <code>*_internal_test.go</code>.</li>
+<li>Screens are tested through their HTTP routes, against a SQLite copy of <code>fixtures/workspace</code>.</li>
+<li><code>internal/testenv/testenv.go</code> (<code>Main</code>) clears settings such as <code>$EDITOR</code>, so a developer’s machine does not affect results.</li>
+<li><code>internal/testenv/buildtools.go</code> (<code>FakeBuildTools</code>) stands in for Pandoc and Typst. One CI job uses the real ones.</li>
+<li>Some fixtures are invalid on purpose. Use <code>fixtures/restart-workspace</code> for migration tests.</li>
+</ul>
+</section>
+<section id="ci">
+<h3>What CI runs</h3>
+<ul>
+<li>Lint, vulnerability scan and the personal-data guard</li>
+<li>All Go tests with the race detector</li>
+<li>All Go tests again with coverage and a hostile environment: odd time zone, odd Editor, missing Plugin</li>
+<li>The <code>nogui</code> build, checked for unwanted window libraries, for Linux and macOS</li>
+<li>PDF tests with pinned Pandoc and Typst, where a skipped test fails the job</li>
+<li>Native builds and tests on Apple Silicon and Intel Macs</li>
+<li>Python tests of the Plugin’s guides and packaging</li>
+</ul>
+<p>The jobs are in <code>.github/workflows/go.yml</code>. GitHub does not yet block a merge when they fail, so wait for them.</p>
+</section>
+</article>
+
+<article id="release">
+<h2>Builds and releases</h2>
+<section id="release-flow">
+<h3>From tag to download</h3>
+<p class="warning">Pushing a tag that starts with <code>v</code> publishes to users. Do it only when a release is intended. Never move a published tag. Fix mistakes in a new version.</p>
+<figure>
+<svg viewBox="0 0 640 420" role="img" aria-label="From a version tag to a published release" font-family="system-ui,sans-serif" font-size="15">
+<defs><marker id="m-release" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+<path d="M320 56 L320 90" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M450 117 L500 117" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M250 144 L250 170 L105 170 L105 200" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M320 144 L320 200" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M390 144 L390 170 L535 170 L535 200" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M105 254 L105 327 L190 327" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M320 254 L320 300" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M535 254 L535 327 L450 327" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<path d="M320 354 L320 378" fill="none" stroke="var(--accent)" stroke-width="1.7" marker-end="url(#m-release)"/>
+<rect x="190" y="10" width="260" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="38" text-anchor="middle" fill="var(--ink)" font-weight="600">Push tag vX.Y.Z</text>
+<rect x="190" y="90" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="112.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Valid version, and</text>
+<text x="320" y="131.5" text-anchor="middle" fill="var(--ink)" font-size="14">commit is on main?</text>
+<rect x="10" y="200" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="105" y="232" text-anchor="middle" fill="var(--ink)" font-weight="600">Full CI</text>
+<rect x="225" y="200" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="222.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Build Linux</text>
+<text x="320" y="241.5" text-anchor="middle" fill="var(--ink)" font-size="14">amd64 and arm64</text>
+<rect x="440" y="200" width="190" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="535" y="222.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Build macOS</text>
+<text x="535" y="241.5" text-anchor="middle" fill="var(--ink)" font-size="14">Universal app</text>
+<rect x="190" y="300" width="260" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="320" y="322.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Contents lists, checksums,</text>
+<text x="320" y="341.5" text-anchor="middle" fill="var(--ink)" font-size="14">signature, provenance</text>
+<rect x="190" y="378" width="260" height="38" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
+<text x="320" y="402" text-anchor="middle" fill="var(--ink)" font-weight="600">GitHub Release</text>
+<rect x="500" y="90" width="130" height="54" rx="6" fill="var(--node)" stroke="var(--border)"/>
+<text x="565" y="122" text-anchor="middle" fill="var(--ink)" font-weight="600">Stop</text>
+<text x="475" y="109" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
+<text x="328" y="177" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
+</svg>
+<ol class="flow"><li>Someone pushes a version tag.</li><li>The workflow checks its format and that the commit is on <code>main</code>. If not, it stops.</li><li>CI, the Linux builds and the macOS build run at the same time.</li><li>When all succeed, the workflow makes a list of contents (SBOM), SHA-256 checksums, a signature and build provenance.</li><li>It publishes a GitHub Release. A tag with a suffix is marked as a prerelease.</li></ol>
+<figcaption>If CI or any build fails, nothing is published.</figcaption>
+</figure>
+<p><code>scripts/check-release-tag.sh</code> accepts only <code>vMAJOR.MINOR.PATCH</code>, with an optional prerelease suffix, on a commit already in <code>main</code>. The rest is in <code>.github/workflows/release.yml</code>.</p>
+</section>
+<section id="artifacts">
+<h3>What users can download</h3>
+<ul>
+<li><strong>macOS:</strong> one Universal app in a <code>.dmg</code>, for Apple Silicon and Intel.</li>
+<li><strong>Linux:</strong> desktop archives for <code>amd64</code> and <code>arm64</code>, which need GTK4 and WebKitGTK 6.0.</li>
+<li><strong>nogui:</strong> an archive with no window libraries, for servers and WSL. It supports MCP, export, restore, doctor and browser mode.</li>
+</ul>
+<p>Each package includes the Plugin files listed in <code>packaging/plugin-files.txt</code>. The app is signed by Apple Developer ID and notarized only if the repository has those credentials. Otherwise macOS warns on first launch.</p>
+</section>
+<section id="installer">
+<h3>Installing and updating</h3>
+<p><code>scripts/install.sh</code> downloads a release, checks its SHA-256 and tries the new program before swapping it in. A failed update keeps the old version. It does not touch the Workspace. Details are in <code>docs/install.md</code>.</p>
+</section>
+</article>
+
+<article id="decisions">
+<h2>Technical decisions</h2>
+<section id="current-decisions">
+<h3>Decisions that shape the code</h3>
+<ul>
+<li><strong>Local and private.</strong> No server, account or telemetry. This keeps the tool small and personal data on the Owner’s machine (<code>docs/adr/0005-owner-data-never-leaves-the-workspace.md</code>).</li>
+<li><strong>Go and HTMX.</strong> Server-drawn pages keep one language and one binary (<code>docs/adr/0012-go-only-desktop-with-htmx.md</code>).</li>
+<li><strong>A thin native window.</strong> Hand-written window code replaced a planned framework, so the app has its own window and icon (<code>docs/adr/0014-native-desktop-webview-shell.md</code>).</li>
+<li><strong>MCP only for AI.</strong> Clients use typed tools instead of editing files, so the same rules and lock always apply (<code>docs/adr/0011-mcp-is-the-harness-contract.md</code>, <code>docs/adr/0013-terminal-app-dropped-mcp-only.md</code>).</li>
+<li><strong>SQLite for records, files for Documents.</strong> Both front ends share one consistent store, and Documents still open anywhere (<code>docs/adr/0016-sqlite-workspace.md</code>).</li>
+<li><strong>Numbered schema steps.</strong> Guessing a database’s shape could not tell old from damaged (<code>docs/adr/0018-schema-version-ladder.md</code>).</li>
+<li><strong>Ready comes from files.</strong> No stored flag can claim that a half-built set is finished (<code>docs/adr/0004-ready-requires-built-pdfs.md</code>).</li>
+</ul>
+</section>
+<section id="superseded">
+<h3>Older records to read with care</h3>
+<p>Some decision records describe designs that have gone. There is no terminal app, although records 0001 and 0010 discuss one. Record 0003, files as the AI contract, was replaced by 0011. Record 0015, a one-Lead SQLite trial, was replaced by 0016. There is no record 0006.</p>
+</section>
+</article>
+
+<article id="open-points">
+<h2>Where docs and code disagree</h2>
+<section id="mismatches">
+<h3>Known mismatches</h3>
+<p>This guide follows the code. These points were found by reading both, and none has been fixed here.</p>
+<ul>
+<li><strong>Backup contents.</strong> <code>docs/backup-and-upgrade.md</code> says the original import folder stays behind. The code copies <code>.rolecall-original</code> into the backup (<code>internal/store/backup.go</code>, <code>backupNames</code>).</li>
+<li><strong>Screens.</strong> The table in <code>docs/guide.md</code> omits Submitted and describes Pipeline as sent roles only. Pipeline covers every stage.</li>
+<li><strong>Status after a build.</strong> Some text says a Lead becomes a Draft. A Shortlisted role does too (<code>internal/store/build.go</code>, <code>AppendDraft</code>).</li>
+<li><strong>Settings labels.</strong> The Settings screen says Workspace values are kept in <code>workspace.json</code>. They are in SQLite (<code>internal/desktop/screens/settings.go</code>, <code>settingsRailFor</code>).</li>
+<li><strong>Attached PDFs and handoff.</strong> <code>docs/adr/0017-attached-pdfs-and-handoff.md</code> is still marked “proposed”, but the code implements both.</li>
+</ul>
+</section>
+<section id="not-verified">
+<h3>What this guide did not test</h3>
+<p>It was written from source, tests and existing docs. The release workflow, macOS app and live job boards were read, not run. Reasons for decisions come from the decision records. Where a record gives no reason, this guide gives none.</p>
+</section>
+</article>
+</main>
+<script type="application/json" id="project-docs">{"format": 1, "tracking": "git-tracked", "entry": "docs/docs.html", "reviewedRevision": "46ca85a0019bfe21254fbbc6c72fd9f3d70bbb5c", "inputFingerprints": {}, "chapters": [{"id": "purpose", "sources": ["README.md", "docs/guide.md", "GLOSSARY.md", "examples/workspace/"]}, {"id": "architecture", "sources": ["cmd/rolecall/", "internal/", "docs/adr/0010-desktop-app-and-lite-tui.md", "docs/adr/0011-mcp-is-the-harness-contract.md", "docs/adr/0016-sqlite-workspace.md"]}, {"id": "structure", "sources": ["internal/README.md", "plugin/", "scripts/", "packaging/", "fixtures/", "examples/", "docs/"]}, {"id": "startup", "sources": ["cmd/rolecall/main.go", "cmd/rolecall/desktop.go", "cmd/rolecall/import_progress.go", "internal/config/", "internal/desktop/window/", "internal/desktop/screens/recovery.go", "internal/tracker/workspace.go"]}, {"id": "desktop", "sources": ["internal/desktop/screens/", "internal/watch/", "docs/adr/0012-go-only-desktop-with-htmx.md", "docs/adr/0014-native-desktop-webview-shell.md"]}, {"id": "status-moves", "sources": ["internal/tracker/move.go", "internal/tracker/bulk.go", "internal/tracker/undo.go", "internal/desktop/screens/application_move.go", "internal/desktop/screens/bulk.go", "internal/store/sent.go", "internal/store/terms.go", "internal/store/record_edit.go"]}, {"id": "capture", "sources": ["internal/sweep/", "internal/mcp/write_tools.go", "internal/mcp/discovery.go", "internal/mcp/fetch_tools.go", "internal/mcp/import_tools.go", "internal/mcp/rules_tools.go", "internal/store/create.go", "internal/store/duplicates.go", "internal/store/rules_check.go", "internal/store/discovery.go", "internal/desktop/screens/add.go"]}, {"id": "today", "sources": ["internal/schedule/", "internal/tracker/today.go", "internal/tracker/agenda.go", "internal/desktop/screens/reminders.go", "internal/desktop/screens/stats.go", "internal/reporting/report.go", "cmd/rolecall/reminders.go"]}, {"id": "documents", "sources": ["internal/documents/", "internal/mcp/build_tools.go", "internal/mcp/cv_tools.go", "internal/mcp/template_tools.go", "internal/store/documents.go", "internal/store/build.go", "internal/store/attached.go", "internal/store/document_history.go", "plugin/templates/", "plugin/writing-rules.md", "docs/adr/0004-ready-requires-built-pdfs.md"]}, {"id": "submission", "sources": ["internal/store/submission.go", "internal/mcp/submission.go", "plugin/skills/rolecall/references/submit.md"]}, {"id": "profile", "sources": ["internal/store/profile_write.go", "internal/store/profile_sqlite.go", "internal/store/profile_files.go", "internal/store/evidence.go", "internal/store/onboarding.go", "internal/store/form_answers.go", "internal/store/drift.go", "internal/desktop/screens/profile.go"]}, {"id": "settings", "sources": ["internal/config/", "internal/desktop/screens/settings.go", "internal/desktop/screens/settings_config.go", "internal/store/settings.go", "internal/store/search_rules.go", "internal/store/search_preferences.go", "internal/store/track_rename.go", "internal/store/track_discovery.go"]}, {"id": "mcp", "sources": ["internal/mcp/", "cmd/rolecall/mcp.go", "docs/reference/mcp.md", "docs/harnesses.md", "plugin/skills/", "docs/adr/0011-mcp-is-the-harness-contract.md"]}, {"id": "data", "sources": ["internal/store/", "docs/reference/SCHEMA.md", "docs/adr/0016-sqlite-workspace.md", "docs/adr/0018-schema-version-ladder.md"]}, {"id": "backup", "sources": ["internal/store/backup.go", "internal/store/portable_export.go", "cmd/rolecall/export.go", "internal/desktop/screens/settings_backup.go", "docs/backup-and-upgrade.md"]}, {"id": "integrations", "sources": ["internal/sweep/fetch.go", "internal/sweep/boards.go", "internal/documents/public_network.go", "internal/process/process.go", "internal/doctor/permissions.go", "docs/adr/0005-owner-data-never-leaves-the-workspace.md"]}, {"id": "operations", "sources": ["internal/doctor/", "internal/store/activity.go", "internal/desktop/screens/request_log.go", "cmd/rolecall/main.go", "cmd/rolecall/doctor.go", "docs/adr/0019-local-activity-log.md"]}, {"id": "testing", "sources": ["internal/testenv/", "fixtures/", ".github/workflows/go.yml", ".githooks/pre-commit", "scripts/check-go.sh", "scripts/check-personal-data.py", "plugin/tests/", "CONTRIBUTING.md", "docs/reference/CODING_STANDARDS.md"]}, {"id": "release", "sources": [".github/workflows/release.yml", "scripts/check-release-tag.sh", "scripts/package-linux.sh", "scripts/package-macos.sh", "scripts/stage-plugin.sh", "scripts/install.sh", "packaging/", "docs/install.md"]}, {"id": "decisions", "sources": ["docs/adr/"]}, {"id": "open-points", "sources": ["docs/backup-and-upgrade.md", "docs/guide.md", "docs/adr/0017-attached-pdfs-and-handoff.md", "internal/store/backup.go", "internal/store/build.go", "internal/desktop/screens/settings.go"]}], "customisations": ["Tables are styled and included in search."]}</script>
+<dialog aria-label="Enlarged diagram"><form method="dialog"><button>Close</button></form><div></div></dialog>
+<script>
+const contents = document.querySelector('#contents')
+const search = contents.querySelector('input')
+const statusLine = document.querySelector('#status')
+const outline = document.querySelector('#outline')
+const results = document.querySelector('.results')
+const chapters = [...document.querySelectorAll('main article')]
+const compact = matchMedia('(max-width:920px)')
+function adapt() {
+  contents.open = !compact.matches
+}
+adapt()
+compact.addEventListener('change', adapt)
+
+function link(target, label) {
+  const a = document.createElement('a')
+  a.href = '#' + target.id
+  a.textContent = label
+  return a
+}
+const title = chapter => chapter.querySelector('h2').textContent
+const entries = chapters.map(chapter => {
+  const sections = [...chapter.querySelectorAll('section')]
+  const row = document.createElement('div')
+  row.className = 'row'
+  const anchor = link(chapter, title(chapter))
+  row.append(anchor)
+  outline.append(row)
+  const sub = document.createElement('div')
+  sub.className = 'sub'
+  sub.hidden = true
+  const topics = sections.map(section => {
+    const label = section.querySelector('h3').textContent
+    const item = link(section, label)
+    sub.append(item)
+    const text = [...section.querySelectorAll('p,pre,li,summary,figcaption,th,td')]
+      .map(node => node.textContent.trim()).join(' ').replace(/\s+/g,' ')
+    return {section, label, item, text}
+  })
+  if (topics.length > 1) {
+    const toggle = document.createElement('button')
+    toggle.setAttribute('aria-label', 'Sections in ' + title(chapter))
+    toggle.setAttribute('aria-expanded','false')
+    toggle.onclick = () => {
+      sub.hidden = !sub.hidden
+      toggle.setAttribute('aria-expanded',String(!sub.hidden))
+      markChapter()
+    }
+    row.append(toggle)
+    outline.append(sub)
+  }
+  return {chapter, anchor, sub, topics}
+})
+
+function snippet(text, start, length) {
+  const small = document.createElement('small')
+  const match = document.createElement('mark')
+  match.textContent = text.slice(start,start+length)
+  const left = Math.max(0,start-32)
+  const right = start+length+52
+  small.append((left?'…':'') + text.slice(left,start),match,text.slice(start+length,right) + (right<text.length?'…':''))
+  return small
+}
+function list() {
+  const q = search.value.trim().toLowerCase()
+  contents.parentElement.scrollTop = 0
+  results.replaceChildren()
+  results.hidden = !q
+  outline.hidden = !!q
+  statusLine.textContent = ''
+  if (!q) return
+  let count = 0
+  // Put chapters with matching titles ahead of incidental mentions.
+  const rank = entry => title(entry.chapter).toLowerCase().includes(q) ? 0 :
+    entry.topics.some(topic => topic.label.toLowerCase().includes(q)) ? 1 : 2
+  for (const {chapter, topics} of [...entries].sort((a,b) => rank(a)-rank(b))) {
+    const group = document.createElement('div')
+    const heading = document.createElement('strong')
+    heading.textContent = title(chapter)
+    group.append(heading)
+    for (const {section,label,text} of topics) {
+      const start = text.toLowerCase().indexOf(q)
+      if (start < 0 && !label.toLowerCase().includes(q)) continue
+      const a = link(section,label)
+      if (start >= 0) a.append(snippet(text,start,q.length))
+      group.append(a)
+      count++
+    }
+    if (title(chapter).toLowerCase().includes(q)) {
+      const a = link(chapter,title(chapter))
+      heading.replaceWith(a)
+      count++
+    }
+    if (group.querySelector('a')) results.append(group)
+  }
+  statusLine.textContent = count ? count + (count===1?' result':' results') : 'No matches. Try a shorter search.'
+}
+search.oninput = list
+contents.addEventListener('keydown',event => {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  if (search.value) {
+    search.value = ''
+    list()
+    search.focus()
+  } else {
+    contents.open = false
+    contents.querySelector('summary').focus()
+  }
+})
+document.addEventListener('click', event => {
+  const a = event.target.closest('a[href^="#"]')
+  if (!a || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  const target = document.getElementById(a.hash.slice(1))
+  if (!target) return
+  if (results.contains(a)) {
+    const q = search.value.trim().toLowerCase()
+    for (const note of target.querySelectorAll('details')) {
+      if (note.textContent.toLowerCase().includes(q)) note.open = true
+    }
+  }
+  if (compact.matches) contents.open = false
+  target.tabIndex = -1
+  target.focus({preventScroll:true})
+})
+function markChapter() {
+  const current = entries.findLast(e => e.chapter.getBoundingClientRect().top <= 110) || entries[0]
+  const topic = current && !current.sub.hidden && current.topics.findLast(t => t.section.getBoundingClientRect().top <= 110)
+  if (outline.querySelector('[aria-current="location"]') === current?.anchor &&
+      outline.querySelector('[aria-current="true"]') === (topic?.item || null)) return
+  for (const a of outline.querySelectorAll('[aria-current]')) a.removeAttribute('aria-current')
+  if (current) current.anchor.setAttribute('aria-current','location')
+  if (topic) topic.item.setAttribute('aria-current','true')
+}
+window.addEventListener('scroll',markChapter,{passive:true})
+markChapter()
+const modal = document.querySelector('dialog')
+for (const svg of document.querySelectorAll('figure svg')) {
+  const zoom = document.createElement('button')
+  zoom.setAttribute('aria-label', 'Enlarge diagram · ' + svg.getAttribute('aria-label'))
+  svg.replaceWith(zoom)
+  zoom.append(svg)
+  zoom.onclick = () => {
+    modal.querySelector('div').replaceChildren(svg.cloneNode(true))
+    modal.showModal()
+  }
+}
+modal.onclose = () => modal.querySelector('div').replaceChildren()
+</script>
+</html>
