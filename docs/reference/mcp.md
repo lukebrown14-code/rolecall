@@ -437,6 +437,12 @@ address a misled client wrote could carry the Owner's details away: the gate res
 `not checked: not in the Profile`. A redirect from a Profile link is followed, to public
 addresses only.
 
+### Feedback
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `record_feedback` | `note`, 1 to 1,000 characters | `path` | appends one line, with the date and app version, to `.rolecall-feedback.md` in the Workspace, creating it (`0600`) on the first note. Cuts an address to its host. `refused` when the file reaches 256 KiB. No tool or resource reads it (ADR-0020) |
+
 ### Status
 
 | Tool | Input | Notes |

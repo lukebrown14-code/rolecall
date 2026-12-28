@@ -36,10 +36,10 @@ var backupCopying func()
 // re-imported.
 var backupNames = []string{".versions", resumeSourcesDir, originalDir}
 
-// activityNames are the activity log's files. A backup copies them as they are when its
-// files are checked, apart from the check: the log grows while Rolecall runs, and the
-// database refers to nothing in it.
-var activityNames = []string{ActivityFile, activityKept}
+// activityNames are the activity log's files and the feedback notes. A backup copies them
+// as they are when its files are checked, apart from the check: they grow while Rolecall
+// runs, and the database refers to nothing in them.
+var activityNames = []string{ActivityFile, activityKept, FeedbackFile}
 
 // sealedNames are the parts a backup's seal covers beside the Workspace contract.
 var sealedNames = append([]string{".versions", resumeSourcesDir, databaseName, originalDir}, activityNames...)
@@ -96,7 +96,7 @@ func (s *Store) Backup(dest string) error {
 	})
 }
 
-// copyActivity copies the activity log's files under root, as they are now, to stage.
+// copyActivity copies activityNames under root, as they are now, to stage.
 func copyActivity(root, stage string) error {
 	for _, name := range activityNames {
 		data, err := readRegular(filepath.Join(root, name))

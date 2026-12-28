@@ -44,6 +44,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, conversationTools(w)...)
 	}
 	tools = append(tools, importTool(w))
+	// Feedback (docs/reference/mcp.md → Feedback): record_feedback.
+	tools = append(tools, recordFeedback(s, o.version))
 	// CVs (docs/reference/mcp.md → Read, Write): read_cv and write_cv.
 	tools = append(tools, cvTools(w)...)
 	// Search rules and drift (docs/reference/mcp.md → Search, Write): check, apply and drift.

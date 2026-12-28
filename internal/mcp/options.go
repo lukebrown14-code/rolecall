@@ -16,6 +16,7 @@ type Option func(*options)
 type options struct {
 	fetcher sweep.Fetcher
 	record  func(FetchRecord)
+	version string
 }
 
 // WithFetcher sets how fetch_ad, run_sweep and check_listings reach the web. Production
@@ -24,8 +25,13 @@ func WithFetcher(f sweep.Fetcher) Option {
 	return func(o *options) { o.fetcher = f }
 }
 
+// WithVersion sets the app version record_feedback notes beside each note.
+func WithVersion(version string) Option {
+	return func(o *options) { o.version = version }
+}
+
 func optionsOf(opts []Option) options {
-	o := options{}
+	o := options{version: "dev"}
 	for _, opt := range opts {
 		opt(&o)
 	}

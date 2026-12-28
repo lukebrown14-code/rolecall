@@ -111,17 +111,22 @@ var addressPattern = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+`)
 // activityError is text cut to one line of at most activityErrorLimit characters, each
 // address in it cut to its host.
 func activityError(text string) string {
-	text = addressPattern.ReplaceAllStringFunc(text, func(link string) string {
-		if u, err := url.Parse(link); err == nil && u.Host != "" {
-			return u.Scheme + "://" + u.Host
-		}
-		return "<address>"
-	})
+	text = hostOnly(text)
 	text = strings.Join(strings.Fields(text), " ")
 	if utf8.RuneCountInString(text) > activityErrorLimit {
 		text = string([]rune(text)[:activityErrorLimit]) + "…"
 	}
 	return text
+}
+
+// hostOnly is text with each address in it cut to its host.
+func hostOnly(text string) string {
+	return addressPattern.ReplaceAllStringFunc(text, func(link string) string {
+		if u, err := url.Parse(link); err == nil && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+		return "<address>"
+	})
 }
 
 // activityHosts is hosts sorted without repeats, cut to activityHostLimit with a count of
