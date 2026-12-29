@@ -16,6 +16,10 @@ would be deleted by an update.
   Workspace, named `<workspace>-backup-v<version>-<date>-<time>`. If the backup
   fails, the upgrade does not run and the Workspace does not open.
 - Rolecall never removes these backups.
+- A Rolecall that was already open when a newer one upgraded the database, such
+  as `rolecall mcp` in a running AI chat, refuses every write from then on and
+  says to restart or reconnect. Each write checks the database version under the
+  Workspace lock, which an upgrade also holds.
 - A Workspace, backup or restored copy cannot be inside the program folder
   (`Rolecall.app` or `share/rolecall`). `install.sh` stops before changing
   anything if it finds Workspace data there.
@@ -25,4 +29,6 @@ would be deleted by an update.
 The folder that holds the Workspace must be writable and have room for a copy
 at upgrade time. A failed upgrade that is retried saves another backup each
 time. Anyone who already keeps a Workspace in the program folder must move it
-before Rolecall opens or updates.
+before Rolecall opens or updates. An open AI chat cannot save after an upgrade
+until it is reconnected. Releases from before this check do not stop writing, so
+quitting them before an update still matters.

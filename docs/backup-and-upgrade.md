@@ -58,6 +58,10 @@ Rolecall refuses to open one there, and `install.sh` stops without changing anyt
   `rolecall.sqlite was written by a newer Rolecall (Workspace version N; this Rolecall reads up to
   version M). Install that Rolecall again, or restore a backup made with this one`. A v1 release from
   before the ladder reports `incomplete or unsupported Workspace version` instead.
+- **A Rolecall that was already open during the upgrade**, such as `rolecall mcp` in an AI chat, keeps
+  running the old program. It refuses every change until you restart it: quit and reopen Rolecall, or
+  reconnect its MCP server in your AI client (in Claude Code, `/mcp`). Releases before this check do
+  not refuse, so quit them first.
 - **`doctor` and `export` on a database that still needs upgrading** never upgrade it. They stop with
   `rolecall.sqlite is from an older Rolecall (Workspace version N; this Rolecall uses version M). Open
   the Workspace once in Rolecall to upgrade it, then retry`.
