@@ -19,9 +19,10 @@ func SplitPlaces(s string) []string {
 
 // RemoteLabels are the Remote rules of search_area as the Owner reads them.
 var RemoteLabels = map[string]string{
-	RemoteInPlaces: "count if in my Places",
-	RemoteAnywhere: "count from anywhere",
-	RemoteNo:       "never count",
+	RemoteInPlaces:  "count if in my Places",
+	RemoteInCountry: "count if in my country",
+	RemoteAnywhere:  "count from anywhere",
+	RemoteNo:        "never count",
 }
 
 // RemoteLabel is search_area.remote as the Owner reads it; a missing value means the
