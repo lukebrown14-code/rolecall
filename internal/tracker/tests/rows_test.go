@@ -233,3 +233,35 @@ func TestCountingDoesNotAllocateListsAsMatchesGrow(t *testing.T) {
 		t.Fatalf("count allocations grew from %v to %v", one, many)
 	}
 }
+
+func TestLeadsPreferredPlaceBreaksDeadlineTies(t *testing.T) {
+	in := func(place, fit string) func(*store.Application) {
+		return func(a *store.Application) { a.Location, a.Fit = place, fit }
+	}
+	apps := []store.Application{
+		role("sooner-away", store.StatusLead, "2026-06-01", closes("2026-06-18"), in("Melbourne", "")),
+		role("later-home", store.StatusLead, "2026-06-02", closes("2026-06-30"), in("Sydney", store.FitStrong)),
+		role("same-away", store.StatusLead, "2026-06-03", closes("2026-06-25"), in("Sydneyham", store.FitStrong)),
+		role("same-home", store.StatusLead, "2026-06-04", closes("2026-06-25"), in("sydney NSW", store.FitPoor)),
+		role("open-away", store.StatusLead, "2026-06-05", in("Melbourne", store.FitStrong)),
+		role("open-home", store.StatusLead, "2026-06-06", in("Sydney", store.FitPoor)),
+	}
+	rows := func(preferred string, s tracker.Sort) []string {
+		q := query(tracker.Leads, tracker.ViewLeads)
+		q.Env.PreferredPlace, q.Sort = preferred, s
+		return names(tracker.NewIndex(apps).Rows(q))
+	}
+	for _, c := range []struct {
+		preferred string
+		sort      tracker.Sort
+		want      []string
+	}{
+		{"", tracker.SortDeadline, []string{"sooner-away", "same-away", "same-home", "later-home", "open-away", "open-home"}},
+		{"Sydney", tracker.SortDeadline, []string{"sooner-away", "same-home", "same-away", "later-home", "open-home", "open-away"}},
+		{"Sydney", tracker.SortNewest, []string{"open-home", "open-away", "same-home", "same-away", "later-home", "sooner-away"}},
+	} {
+		if got := rows(c.preferred, c.sort); !slices.Equal(got, c.want) {
+			t.Errorf("preferred %q sort %d: got %v, want %v", c.preferred, c.sort, got, c.want)
+		}
+	}
+}

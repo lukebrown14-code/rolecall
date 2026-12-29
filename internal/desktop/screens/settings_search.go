@@ -46,6 +46,8 @@ func (a *app) searchRows(ws store.WorkspaceSettings) []settingRow {
 	return []settingRow{
 		{Label: "Places", Value: places, Origin: originOf(ws.Set["search_area"]),
 			Actions: []rowAction{a.editAction(a.path("/settings/search/places"))}},
+		{Label: labelPreferredPlace, Value: cmp.Or(ws.PreferredPlace, noPreferredPlace), Origin: originOf(ws.PreferredPlace != ""),
+			Actions: []rowAction{a.editAction(a.path("/settings/search/preferred"))}},
 		{Label: labelRemoteRoles, Value: store.RemoteLabel(ws.Remote), Origin: originOf(ws.Set["search_area"]),
 			Actions: []rowAction{a.editAction(a.path("/settings/search/remote"))}},
 		{Label: "Blockers", Value: strconv.Itoa(ws.Blockers), Origin: originOf(ws.Blockers > 0), ReadOnly: true,
@@ -180,6 +182,72 @@ func (a *app) remoteForm(remote string, rev store.Revision, errMsg, conflict str
 		Hidden:   []hiddenField{{Name: hiddenRevision, Value: string(rev)}},
 		Actions:  dialogActions{Commit: "Save Remote roles"},
 		Conflict: conflict,
+	}
+}
+
+// The preferred place's row label, form field and empty choice.
+const (
+	labelPreferredPlace = "Preferred place"
+	preferredField      = "preferred_place"
+	noPreferredPlace    = "None"
+)
+
+// preferredForm is the Preferred place dialog: one of the Places, or none.
+func (a *app) preferredForm(places []string, selected string, rev store.Revision, errMsg, conflict string) settingsForm {
+	options := []choice{{Value: "", Label: noPreferredPlace}}
+	for _, place := range places {
+		options = append(options, choice{Value: place, Label: place})
+	}
+	box := selectBox{ID: preferredField, Name: preferredField, Label: labelPreferredPlace, Options: options, Selected: selected,
+		Hint: "only changes the order of roles · matches the place name as the ad writes it", Error: errMsg}
+	return settingsForm{
+		Title: "Edit Preferred place", Action: a.path("/settings/search/preferred"),
+		Selects:  []selectBox{box},
+		Hidden:   []hiddenField{{Name: hiddenRevision, Value: string(rev)}},
+		Actions:  dialogActions{Commit: "Save Preferred place"},
+		Conflict: conflict,
+	}
+}
+
+// preferredHandler serves GET /settings/search/preferred.
+func (a *app) preferredHandler(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ws, rev, err := a.workspace.SettingsRevision()
+		if err != nil || ws.Err != nil {
+			a.formError(w, t, err, ws.Err)
+			return
+		}
+		draw(w, t, "settings-form", a.preferredForm(ws.Places, ws.PreferredPlace, rev, "", ""))
+	}
+}
+
+// savePreferred is POST /settings/search/preferred. None clears it.
+func (a *app) savePreferred(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ws, err := a.workspace.Settings()
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		rev, err := a.settingsRevision(r)
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		place := r.FormValue(preferredField)
+		if err := a.workspace.Expect(rev).SetPreferredPlace(place); err != nil {
+			conflict := a.conflictNow(err, labelPreferredPlace, func(now store.WorkspaceSettings) string {
+				return cmp.Or(now.PreferredPlace, noPreferredPlace)
+			})
+			draw(w, t, "settings-form", a.preferredForm(ws.Places, place, rev, err.Error(), conflict))
+			return
+		}
+		msg := "Saved Preferred place: " + place
+		if place == "" {
+			msg = "Cleared Preferred place"
+		}
+		a.answerSettings(w, t, groupSearch, feedback{Message: msg,
+			Undo: a.undoLog.record("Preferred place back to "+cmp.Or(ws.PreferredPlace, noPreferredPlace), a.undoSearchArea(ws))})
 	}
 }
 
@@ -347,7 +415,9 @@ func writeRule(s *store.Store, rl searchRule, value string) error {
 
 // undoSearchArea puts the Search area back as it was.
 func (a *app) undoSearchArea(was store.WorkspaceSettings) func() error {
-	return a.undoSettings(func(s *store.Store) error { return s.SetSearchArea(was.Places, remoteOrDefault(was.Remote)) })
+	return a.undoSettings(func(s *store.Store) error {
+		return s.RestoreSearchArea(was.Places, remoteOrDefault(was.Remote), was.PreferredPlace)
+	})
 }
 
 // ruleSaved is a Rules save's message, naming the value as typed.

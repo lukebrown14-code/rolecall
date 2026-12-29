@@ -74,7 +74,11 @@ func (s *settings) file() string {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	out := map[string]any{"tracks": ws.Tracks, "search_area": map[string]any{"places": ws.Places, "remote": ws.Remote}}
+	area := map[string]any{"places": ws.Places, "remote": ws.Remote}
+	if ws.PreferredPlace != "" {
+		area["preferred_place"] = ws.PreferredPlace
+	}
+	out := map[string]any{"tracks": ws.Tracks, "search_area": area}
 	rules := map[string]any{}
 	for key, value := range map[string]any{
 		store.RuleMaxPostingAge: ws.Rules.MaxPostingAgeDays, store.RuleExpiryWarning: ws.Rules.ExpiryWarningDays,
@@ -170,7 +174,7 @@ func TestSettingsDirectoryAndGroups(t *testing.T) {
 	}
 
 	search := s.get("/settings?group=Search")
-	for _, label := range []string{"Places", "Remote roles", "Blockers"} {
+	for _, label := range []string{"Places", "Preferred place", "Remote roles", "Blockers"} {
 		if !strings.Contains(search, label) {
 			t.Errorf("Search has no %q row", label)
 		}

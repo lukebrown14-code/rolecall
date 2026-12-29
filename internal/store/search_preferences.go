@@ -210,11 +210,19 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 		}
 		// Global location is the existing Search area, also used by Sweep.
 		if track == "" && patch.Location != nil {
-			value := changes[PreferenceLocation].String
+			// The location patch holds no preferred place, so carry the Workspace's over.
+			w, err := sqliteWorkspace(tx, s.root)
+			if err != nil {
+				return err
+			}
+			value, err := searchAreaValue(patch.Location.Places, patch.Location.Remote, settingsFrom(w).PreferredPlace)
+			if err != nil {
+				return err
+			}
 			if _, err := tx.Exec("DELETE FROM preferences WHERE name='search_area'"); err != nil {
 				return err
 			}
-			if err := putSetting(tx, "search_area", json.RawMessage(value)); err != nil {
+			if err := putSetting(tx, "search_area", value); err != nil {
 				return err
 			}
 			changes[PreferenceLocation] = sql.NullString{}

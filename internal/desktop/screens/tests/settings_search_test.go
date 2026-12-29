@@ -84,3 +84,62 @@ func TestSettingsRuleWritesAndRefusals(t *testing.T) {
 		t.Errorf("an unknown rule key said %q", out)
 	}
 }
+
+func TestSettingsPreferredPlace(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	s.post("/settings/search/places", url.Values{"places": {"Sydney, Melbourne"}})
+	preferred := func() string {
+		t.Helper()
+		_, after, found := strings.Cut(s.file(), `"preferred_place": "`)
+		if !found {
+			return ""
+		}
+		value, _, _ := strings.Cut(after, `"`)
+		return value
+	}
+	undo := func(out string) {
+		t.Helper()
+		if got := s.post("/undo?n="+undoSeq(t, out), nil); !strings.Contains(got, "Undone ·") {
+			t.Fatalf("undo said %q", got)
+		}
+	}
+	save := func(place, want string) (out string) {
+		t.Helper()
+		if out = s.post("/settings/search/preferred", url.Values{"preferred_place": {place}}); !strings.Contains(out, want) {
+			t.Fatalf("saving %q said %q", place, out)
+		}
+		if got := preferred(); got != place {
+			t.Fatalf("preferred place = %q, want %q", got, place)
+		}
+		return out
+	}
+	form := s.get("/settings/search/preferred")
+	for _, want := range []string{">None</option>", ">Melbourne</option>", "only changes the order"} {
+		if !strings.Contains(form, want) {
+			t.Errorf("the form lacks %q: %s", want, form)
+		}
+	}
+	save("Sydney", "Saved Preferred place: Sydney")
+	undo(save("", "Cleared Preferred place"))
+	if preferred() != "Sydney" {
+		t.Fatalf("undo left %q", preferred())
+	}
+	// Removing the place clears it, and undoing that brings it back.
+	removed := s.post("/settings/search/places", url.Values{"places": {"Melbourne"}})
+	if preferred() != "" {
+		t.Fatalf("removed place still preferred: %q", preferred())
+	}
+	undo(removed)
+	if preferred() != "Sydney" {
+		t.Fatalf("undo of Places left %q", preferred())
+	}
+	s.post("/settings/search/remote", url.Values{"remote": {"no"}})
+	if preferred() != "Sydney" {
+		t.Fatalf("changing Remote roles left %q", preferred())
+	}
+	before := s.file()
+	if out := s.post("/settings/search/preferred", url.Values{"preferred_place": {"Perth"}}); !strings.Contains(out, "must be one of your Places") || s.file() != before {
+		t.Errorf("a place outside the Places was accepted: %s", out)
+	}
+}

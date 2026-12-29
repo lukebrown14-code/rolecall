@@ -227,3 +227,56 @@ func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
 		t.Errorf("kept %d roles, want 1: %+v", len(result.ToAssess), result.ToAssess)
 	}
 }
+
+func TestRunOrdersByThePreferredPlaceWithoutChangingWhatIsKept(t *testing.T) {
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		var postings []string
+		for i, p := range []struct{ title, location, text string }{
+			{"Software Engineer A", "Melbourne", "A permanent role."},
+			{"Software Engineer B", "Sydney, NSW", "A permanent role."},
+			{"Software Engineer C", "Melbourne", "A 6-month contract."},
+			{"Software Engineer D", "Sydneyham", "A permanent role."},
+			{"Software Engineer E", "sydney", "A permanent role."},
+			{"Software Engineer F", "London", "A permanent role."},
+		} {
+			postings = append(postings, fmt.Sprintf(`{"text":%q,"hostedUrl":"https://jobs.example.test/%d","categories":{"location":%q},"descriptionPlain":%q}`,
+				p.title, i, p.location, p.text))
+		}
+		return ok(r, "["+strings.Join(postings, ",")+"]"), nil
+	})
+	titles := func(preferred string) []string {
+		t.Helper()
+		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":["Sydney","Australia"]`+preferred+`},`+
+			`"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+		result, err := web.Run(t.Context(), s, sweep.Request{Plugin: plugin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, _, err := s.ReadSweepReport(0, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		at := 0
+		for _, role := range result.ToAssess {
+			letter := strings.TrimPrefix(role.Title, "Software Engineer ")
+			out = append(out, letter)
+			next := strings.Index(string(report), "### "+role.Title)
+			if next < at {
+				t.Errorf("the report does not keep the order at %s", role.Title)
+			}
+			at = next
+		}
+		return out
+	}
+	if got, want := titles(""), []string{"C", "A", "B", "D", "E"}; !slices.Equal(got, want) {
+		t.Errorf("without a preferred place: %v, want %v", got, want)
+	}
+	if got, want := titles(`,"preferred_place":"Sydney"`), []string{"C", "B", "E", "A", "D"}; !slices.Equal(got, want) {
+		t.Errorf("with Sydney preferred: %v, want %v", got, want)
+	}
+}
