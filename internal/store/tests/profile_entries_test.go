@@ -178,6 +178,11 @@ func TestProfileEntrySourceKeepsItsHeading(t *testing.T) {
 	if err := entries.SetSource(1, "Two"); !errors.Is(err, store.ErrProfileEntryHeading) {
 		t.Errorf("a job with no heading: %v", err)
 	}
+	for _, open := range []string{"### Two\n\n## Three", "### Two\n\n```\ncode", "### Two\n\n```\ncode\n```\n## Three\n~~~"} {
+		if err := entries.SetSource(1, open); !errors.Is(err, store.ErrProfileEntryOpen) {
+			t.Errorf("%q: %v", open, err)
+		}
+	}
 	if err := entries.SetSource(1, "\r\n### Two\r\n\r\nProse.\r\n"); err != nil || entries.Text() != "### One\n\n### Two\n\nProse." {
 		t.Errorf("%v %q", err, entries.Text())
 	}

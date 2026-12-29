@@ -1,35 +1,61 @@
-{{- /* profile-main (*profilePage): the content pane, swapped out of band after a write. */}}
-{{define "profile-main"}}<div id="profile-main"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{- /* profile-part (*profilePage): the sheet, for every part but a list of entries. */}}
+{{define "profile-part"}}
 {{- if .Error}}{{template "error-state" .Error}}
 {{- else if eq .View "onboarding"}}{{template "onboarding" .Onboarding}}
 {{- else if .View}}{{template "profile-history" .}}
 {{- else if .Missing}}{{template "state" .Missing}}
-{{- else}}{{template "profile-chosen" .Chosen}}{{end}}
-</div>{{end}}
-
-{{- /* profile-chosen (profileChosen): the heading with its Edit action, the Markdown, and
-   the file the selection is in. */}}
-{{define "profile-chosen"}}
-<div class="sub">
-<h2>{{.Name}}</h2>
-{{- with .Edit}}<button type="button" class="button-outline profile-edit" hx-get="{{.}}" hx-target="#dialog-body" aria-label="{{or $.EditLabel "Edit"}} {{$.Name}}">{{template "icon-edit"}}{{or $.EditLabel "Edit"}}</button>{{end}}
-</div>
-{{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
+{{- else}}
+{{- template "profile-head" .}}
+{{- with .Editor}}{{template "profile-editor" .}}{{end}}
+{{- with .Text}}
 {{- if .HTML}}{{.HTML}}
 {{- else}}<p class="muted">{{.Empty}}</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}{{end}}
-{{- with .Guide}}{{template "profile-guide" .}}{{end}}
-{{- with .PDF}}<p class="profile-pdf">{{if hasHost}}<button type="button" class="link" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Name}}</button>{{else}}<a class="link" href="{{.Download}}" download>{{.Name}}</a>{{end}} <span class="muted">built PDF</span></p>{{end}}
+{{- with .Next}}<p class="muted profile-next">{{.}}</p>{{end}}
+{{- end}}
+{{- with .CV}}{{template "profile-cv" .}}{{end}}
 <small class="origin">{{.Origin}}</small>
+{{- end}}
 {{end}}
 
-{{- /* profile-guide (*profileGuide): the sections a Contact-only Profile still needs. */}}
-{{define "profile-guide"}}
-<section class="profile-guide" aria-label="The rest of your Profile">
-<p class="muted">{{.Intro}}</p>
-{{- with .Entries}}
-<dl>
-{{- range .}}<dt>{{.Heading}}</dt><dd>{{.How}}</dd>{{end}}
-</dl>
+{{- /* profile-head (*profilePage): the part's name, how to edit it, and the line that answers a
+   change to it. */}}
+{{define "profile-head"}}
+<header class="profile-head" data-setting="{{.ID}}">
+<div class="cluster cluster-between cluster-wrap">
+<h2>{{.Title}}</h2>
+{{- with .Edit}}<a class="button button-outline" id="{{$.ID}}-edit" href="{{.}}">{{template "icon-edit"}}{{or $.EditLabel "Edit"}}<span class="visually-hidden"> {{$.Title}}</span></a>{{end}}
+</div>
+{{- with .Warning}}<p class="warning" role="status">{{.}}</p>{{end}}
+{{- if not .Editor}}{{template "profile-status" .}}{{end}}
+</header>
+{{end}}
+
+{{- /* profile-status: the line that answers a form, for anything with Status and Saved. */}}
+{{define "profile-status"}}
+<div class="setting-status" id="{{.Status}}">
+{{- with .Saved}}<p class="setting-saved">Saved. <button type="button" class="link" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo: {{.Label}}" data-refocus>Undo</button></p>{{end -}}
+</div>
+{{end}}
+
+{{- /* profile-editor (*profileEditor): the Contact's fields or a part's Markdown. Its address
+   says it is open, so a live refresh draws it again and the text typed is carried across. */}}
+{{define "profile-editor"}}
+<form class="profile-editor" id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none" autocomplete="off" novalidate>
+<input type="hidden" name="was" value="{{.Was}}">
+<p class="muted">{{.Note}}</p>
+{{- if .Fields}}
+<div class="profile-fields">
+{{- range .Fields}}
+<label for="{{.ID}}">{{.Label}}</label>
+<input id="{{.ID}}" name="{{.Name}}" type="{{or .Kind "text"}}" value="{{.Value}}" aria-describedby="{{$.Status}}"{{if .Autofocus}} autofocus{{end}}>
 {{- end}}
-</section>
+</div>
+{{- end}}
+{{- if .Markdown}}
+<textarea class="profile-source" id="{{.ID}}-text" name="text" aria-label="{{.Label}}, as Markdown" placeholder="{{.Placeholder}}" spellcheck="true" aria-describedby="{{.Status}}" autofocus>
+{{.Text}}</textarea>
+{{- end}}
+<div class="setting-status" id="{{.Status}}"></div>
+<div class="cluster cluster-wrap"><button type="submit" class="button-primary">{{.Commit}}</button><a class="link" href="{{.Back}}" data-abandon>Cancel</a></div>
+</form>
 {{end}}

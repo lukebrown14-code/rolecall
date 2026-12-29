@@ -2,6 +2,7 @@ package screens
 
 import (
 	"cmp"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -374,8 +375,15 @@ func refuse(w http.ResponseWriter, t *template.Template, id string, err error) {
 	if err == store.ErrWorkspaceChanged {
 		message = "Your settings changed while this was saving. Try again."
 	}
-	draw(w, t, "setting-refused", refusal{ID: id, Error: sentence(message)})
+	var field fieldError
+	errors.As(err, &field)
+	draw(w, t, "setting-refused", refusal{ID: id, Error: sentence(message), Field: field.Name})
 }
+
+// fieldError is a refusal about one field of a form with several, which is then marked.
+type fieldError struct{ Name, Problem string }
+
+func (f fieldError) Error() string { return f.Problem }
 
 // refuseOvertaken offers both values when the one drawn was changed by someone else.
 func refuseOvertaken(w http.ResponseWriter, t *template.Template, p post, shown string, now ...string) {

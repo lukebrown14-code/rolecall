@@ -40,7 +40,7 @@ Profile, Settings (and Undo).
 | Pipeline | Applications across Tracks, with shared filters and Table or Board views |
 | Search all | every Application, found by company, title or person |
 | More › Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
-| Profile | the Contact, each Profile section and the CVs; each can be edited, and a built CV downloads here |
+| Profile | the Contact, each Profile section and the CVs; each section can be edited, each job, project and course has its own box, and a built CV downloads here |
 | More › Settings | Job search, Job boards, Listing limits, Tracks and Documents, then this computer’s Appearance, Reminders, Folders and editor, and Backup and export |
 | More › Help | the words and marks the app draws |
 

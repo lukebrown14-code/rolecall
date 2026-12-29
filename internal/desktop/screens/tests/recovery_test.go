@@ -126,11 +126,7 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 	put(t, filepath.Join(root, "profile/master-profile.md"), "## Experience\nBuilt bridges\n")
 	ws := openProduction(t, root)
 	owner := signedInMover(t, startWithStore(t, ws), root)
-	doc, err := ws.ReadMasterProfile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	says(t, owner.post("/profile/section?section=0", url.Values{"was": {doc.Revision()}, "text": {"Designed bridges"}}), "Experience saved")
+	says(t, owner.post("/profile/section?section=Experience", url.Values{"was": {editorWas(t, owner.get("/profile?section=Experience&edit=1"))}, "text": {"Designed bridges"}}), "Experience saved")
 	call := restartClient(t, openProduction(t, root))
 	write := func(text string) {
 		call("write_document", map[string]any{"id": restartID, "kind": "resume", "markdown": text})
@@ -139,7 +135,7 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 	const selected = "%PDF-1.7\nselected\n%%EOF"
 	const attachment = "attached/resume/Selected.pdf"
 	put(t, filepath.Join(folder, attachment), selected)
-	if _, err = ws.Move(folder, store.StatusApplied, time.Now()); err != nil {
+	if _, err := ws.Move(folder, store.StatusApplied, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	write("Later draft")

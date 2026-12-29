@@ -4,6 +4,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +12,65 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The attachment belongs to the rail. Leave the selected Profile view and
-// any open editor in place when the general CV changes.
-func (a *app) answerProfileCV(w http.ResponseWriter, t *template.Template, fb feedback) {
-	draw(w, t, "profile-rail", &profilePage{OOB: true, Rail: a.profileRail()})
-	draw(w, t, "feedback", fb)
+// profileCVView is one CV: its Markdown and built PDF and, for the general CV, the file the
+// Owner attached to send as it is.
+type profileCVView struct {
+	Attach *profileAttachment
+	HTML   template.HTML
+	Empty  string
+	PDF    *fileLink
 }
+
+// profileAttachment is the general CV's one attached file and the controls for it.
+type profileAttachment struct {
+	Upload   string
+	Attached *fileLink
+	Remove   string
+	Accept   string
+	MaxBytes int
+}
+
+func (a *app) profileCVPage(page *profilePage, part profilePart, read *profileRead) {
+	view := &profileCVView{Empty: "Nothing here yet. Ask your AI client to write this CV."}
+	if part.CV == generalCV {
+		view.Attach = a.profileAttachment()
+	}
+	page.Origin = "cv/" + part.CV + ".md"
+	if cv := profileCVNamed(read.CVs, part.CV); cv != nil {
+		page.Origin, view.HTML = cv.Path, proseOf(cv.Body)
+		if cv.PDF != "" {
+			view.PDF = &fileLink{Name: cv.PDF, Download: a.addressOf(profileCVDownloadPath, "kind", kindPDF, profileCVParam, cv.Name)}
+		}
+		if cv.Stale {
+			page.Warning = cv.PDF + " is older than " + cv.FileName() + ". Ask your AI client to build it again."
+		}
+	}
+	page.CV = view
+}
+
+// profileAttachment reads the general CV's attached file.
+func (a *app) profileAttachment() *profileAttachment {
+	slot := &profileAttachment{Upload: a.addressOf(profileCVAttachPath), Accept: strings.Join(store.AttachedTypes, ","), MaxBytes: store.MaxAttachedSize}
+	held, err := a.workspace.Attached(store.CVSlot())
+	if err != nil || held == nil {
+		return slot
+	}
+	slot.Attached = &fileLink{Name: held.Name, Download: a.addressOf(profileCVDownloadPath, "kind", kindAttached)}
+	if readable(held.Name) {
+		slot.Attached.Read = a.addressOf(profileCVReadPath, "kind", kindAttached)
+	}
+	slot.Upload = a.addressOf(profileCVAttachPath, profileWas, held.Version())
+	slot.Remove = a.addressOf(profileCVRemovePath, profileWas, held.Version())
+	return slot
+}
+
+// answerProfileCV redraws the general CV's page after its attached file changed.
+func (a *app) answerProfileCV(w http.ResponseWriter, t *template.Template, fb feedback) {
+	a.answerProfile(w, t, url.Values{profileCVParam: {generalCV}}, fb)
+}
+
+// profileCVTarget puts the Undo of such a change on that page.
+var profileCVTarget = undoTarget{setting: profilePart{CV: generalCV}.id()}
 
 // profileCVAttach is POST /profile/cv/attach: it keeps a copy of the one file sent as the
 // general CV, in place of the one there.
@@ -26,7 +80,7 @@ func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
 		filename, part, err := uploadedFile(q)
 		var undo *undoAction
 		if err == nil {
-			undo = a.undoLog.change(func() (string, undoFunc) {
+			undo = a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 				_, err = a.session.Attach(store.CVSlot(), filename, part, was)
 				if err != nil {
 					return "", nil
@@ -68,7 +122,7 @@ func (a *app) profileCVRemove(t *template.Template) http.HandlerFunc {
 		}
 		was := q.URL.Query().Get(profileWas)
 		var removeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
+		undo := a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 			removeErr = a.session.RemoveAttached(store.CVSlot(), was)
 			if removeErr != nil {
 				return "", nil

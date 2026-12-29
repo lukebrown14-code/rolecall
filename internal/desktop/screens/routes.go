@@ -188,7 +188,7 @@ func (a *app) routes() http.Handler {
 
 	// Profile shares the desk frame with Settings.
 	// It draws "state" for a missing Profile, so it parses empty.html too.
-	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile-page/*.html", "templates/empty.html")
+	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile-page/*.html", "templates/settings/controls.html", "templates/empty.html")
 	a.profileRoutes(r, profileT)
 
 	// Settings: a directory of pages and one page of settings changed in place. Adding or

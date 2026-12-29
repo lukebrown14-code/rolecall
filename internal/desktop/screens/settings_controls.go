@@ -174,10 +174,12 @@ func cssID(name string) string {
 
 // refusal is what a row's status line says when nothing was saved: why, or for a request
 // that was never going to save anything, what it found (Note). Now is set when the value
-// changed meanwhile: the Owner then picks which to keep.
+// changed meanwhile: the Owner then picks which to keep. Field names the one at fault, when
+// the form has others.
 type refusal struct {
 	ID, Error string
 	Note      string
 	Now, Over string
 	Form      string
+	Field     string
 }

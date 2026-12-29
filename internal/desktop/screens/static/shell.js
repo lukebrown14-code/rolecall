@@ -9,7 +9,15 @@
      #dialog-body           a swap opens the dialog, an empty one closes it
      [data-draft]           unsaved text the page must not replace or drop quietly
      [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
-     form[data-typed]       fields that show Save and Cancel ([data-save]) once edited
+     form[data-typed]       fields that show Save and Cancel ([data-save]) once edited; Escape
+                            cancels too, unless it is "keep", for a form that holds a lot
+     [data-list-box]        a list ([data-list]) a form edits before saving: [data-list-add],
+                            [data-list-up] and [data-list-remove] act on it, <template> is a new
+                            item, and [data-n] is a name with the item's number for its #
+     form[data-settled]     waits until its article holds no other unsaved text; with "rename",
+                            only when it changes the name
+     details[data-once]     a form that folds away once it is saved or cancelled
+     a[data-abandon]        a link that means to leave unsaved text behind
      [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
   "use strict";
@@ -54,24 +62,29 @@
 
   // Redrawing the page after one form is saved must not take the text out of another. htmx
   // moves an element marked hx-preserve across a swap whole, with the values its form was
-  // drawn with, so saving it later still notices a change made meanwhile.
+  // drawn with, so saving it later still notices a change made meanwhile. False means the new
+  // page has no place for one of them.
   function keepDrafts(detail, sender) {
     var kept = drafts().filter(function (form) { return form !== sender; });
     if (!kept.length) {
-      return;
+      return true;
     }
     var answer = new DOMParser().parseFromString(detail.serverResponse, "text/html");
-    kept.forEach(function (form) {
+    var placed = kept.filter(function (form) {
       var drawn = answer.getElementById(form.id);
       if (drawn) {
         drawn.setAttribute("hx-preserve", "true");
       }
+      return drawn;
     });
     detail.serverResponse = answer.body.innerHTML;
+    return placed.length === kept.length;
   }
 
   function showSave(form) {
-    form.querySelector("[data-save]").hidden = !edited(form);
+    if (form.hasAttribute("data-typed")) {
+      form.querySelector("[data-save]").hidden = !hasDraft(form);
+    }
   }
 
   function fieldsOf(form) {
@@ -81,12 +94,66 @@
   // Cancel puts a typed field back to what was drawn and takes its refusal away.
   function cancel(form) {
     form.reset();
+    all(form, "[data-list][data-draft]").forEach(function (list) {
+      list.innerHTML = list.drawn;
+      list.removeAttribute("data-draft");
+    });
     showSave(form);
     fieldsOf(form).forEach(function (field) {
       field.removeAttribute("aria-invalid");
-      all(byId(field.getAttribute("aria-describedby")), ".error-text, .setting-conflict").forEach(function (note) { note.remove(); });
+      var status = byId(field.getAttribute("aria-describedby"));
+      if (status) {
+        all(status, ".error-text, .setting-conflict").forEach(function (note) { note.remove(); });
+      }
     });
-    fieldsOf(form)[0].focus();
+    var fold = form.closest("details[data-once]");
+    if (fold) {
+      fold.open = false;
+      fold.querySelector("summary").focus();
+    } else if (fieldsOf(form).length) {
+      fieldsOf(form)[0].focus();
+    }
+  }
+
+  // A list edited before it is saved. What was drawn is kept for Cancel.
+  function changeList(button) {
+    var box = button.closest("[data-list-box]");
+    var list = box.querySelector("[data-list]");
+    var item = button.closest("[data-list] > *");
+    var focus = box.querySelector("[data-list-text]") || box.querySelector("[data-list-add]");
+    if (!list.hasAttribute("data-draft")) {
+      list.drawn = list.innerHTML;
+    }
+    if (button.hasAttribute("data-list-up")) {
+      item.previousElementSibling.before(item);
+      focus = item.previousElementSibling ? button : item.querySelector("textarea");
+    } else if (button.hasAttribute("data-list-remove")) {
+      item.remove();
+    } else {
+      item = box.querySelector("template").content.firstElementChild.cloneNode(true);
+      var typed = box.querySelector("[data-list-text]");
+      if (typed) {
+        var text = typed.value.trim();
+        if (!text) {
+          typed.focus();
+          return;
+        }
+        item.querySelector("span").textContent = text;
+        item.querySelector("input").value = text;
+        item.querySelector("button").setAttribute("aria-label", "Remove " + text);
+        typed.value = "";
+      }
+      list.append(item);
+      focus = typed || item.querySelector("textarea");
+    }
+    Array.from(list.children).forEach(function (child, i) {
+      all(child, "[data-n]").forEach(function (part) {
+        part.setAttribute("aria-label", part.getAttribute("data-n").replace("#", i + 1));
+      });
+    });
+    list.setAttribute("data-draft", "");
+    showSave(button.form);
+    focus.focus();
   }
 
   document.addEventListener("input", function (event) {
@@ -97,6 +164,10 @@
   });
 
   document.addEventListener("click", function (event) {
+    var change = event.target.closest("[data-list-add], [data-list-up], [data-list-remove]");
+    if (change) {
+      changeList(change);
+    }
     var button = event.target.closest("[data-cancel], [data-take-theirs]");
     if (!button) {
       return;
@@ -112,10 +183,14 @@
   document.addEventListener("htmx:oobAfterSwap", function (event) {
     var status = event.detail.target;
     if (status && status.matches(".setting-status")) {
-      var refused = status.querySelector(".error-text") !== null;
+      var refused = status.querySelector(".error-text");
+      var only = refused && refused.getAttribute("data-field");
       all(document, '[aria-describedby="' + status.id + '"]').forEach(function (field) {
-        if (refused && field.form && edited(field.form)) {
+        if (refused && field.form && (only ? field.name === only : edited(field.form))) {
           field.setAttribute("aria-invalid", "true");
+          if (only) {
+            field.focus();
+          }
         } else {
           field.removeAttribute("aria-invalid");
         }
@@ -126,7 +201,7 @@
   // A link away from unsaved text asks first.
   document.addEventListener("click", function (event) {
     var link = event.target.closest("a[href]");
-    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || link.target || link.hasAttribute("download") ||
+    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || link.target || link.hasAttribute("download") || link.hasAttribute("data-abandon") ||
         link.getAttribute("href").charAt(0) === "#" || !drafts().length) {
       return;
     }
@@ -139,6 +214,21 @@
       }
     };
     ask.showModal();
+  }, true);
+
+  // Removing or renaming an entry leaves unsaved text in its other menus nowhere to go.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    var kind = form.getAttribute("data-settled");
+    if (kind === null || kind === "rename" && form.elements.name.value === form.elements.name.defaultValue) {
+      return;
+    }
+    var box = form.closest("article");
+    if (drafts().some(function (other) { return other !== form && box.contains(other); })) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      tell("Save or cancel the other changes in this box first.");
+    }
   }, true);
 
   // The server says how the page should look after a change to it, so nothing is reloaded.
@@ -164,7 +254,7 @@
       onEscape(event, dialog);
       return;
     }
-    var typed = event.key === "Escape" && event.target.closest("form[data-typed]");
+    var typed = event.key === "Escape" && event.target.closest('form[data-typed=""]');
     if (typed && edited(typed)) {
       event.preventDefault();
       cancel(typed);
@@ -233,14 +323,18 @@
     if (page) {
       var row = document.activeElement.closest("[data-setting]");
       request.settingRow = row && row.getAttribute("data-setting");
-      keepDrafts(event.detail, request.elt);
+      var kept = keepDrafts(event.detail, request.elt);
     }
     // Live refresh never takes away what someone is writing.
-    if (cause && cause.type === REFRESH && target !== page && hasDraft(target)) {
+    if (cause && cause.type === REFRESH && (target === page ? !kept : hasDraft(target))) {
       event.detail.shouldSwap = false;
       return;
     }
-    request.openDetails = all(page || target, "details[open][id]").map(function (d) { return d.id; });
+    // Menus left open stay open, unless this one is done.
+    var once = request.elt.closest("details[data-once]");
+    request.openDetails = all(page || target, "details[open][id]").filter(function (d) {
+      return d !== once;
+    }).map(function (d) { return d.id; });
   });
 
   document.addEventListener("htmx:afterSwap", function (event) {
@@ -370,6 +464,10 @@
       error.textContent = message;
       return;
     }
+    tell(message);
+  }
+
+  function tell(message) {
     var box = document.createElement("div");
     box.className = "feedback-box";
     box.textContent = message;

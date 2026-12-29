@@ -110,14 +110,16 @@ func TestEvidenceOwnerHistory(t *testing.T) {
 	}
 }
 
+// editorWas is what a Profile editor was drawn with, which its save sends back.
+func editorWas(t *testing.T, page string) string {
+	t.Helper()
+	return hiddenValue(t, page, "was")
+}
+
 func TestProfileDocumentHistory(t *testing.T) {
 	t.Parallel()
-	d, s := evidenceWorkspace(t, "")
-	doc, err := s.ReadMasterProfile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	says(t, d.post("/profile/section?section=0", url.Values{"was": {doc.Revision()}, "text": {"Designed bridges"}}), "Experience saved")
+	d, _ := evidenceWorkspace(t, "")
+	says(t, d.post("/profile/section?section=Experience", url.Values{"was": {editorWas(t, d.get("/profile?section=Experience&edit=1"))}, "text": {"Designed bridges"}}), "Experience saved")
 	page := d.get("/profile?view=document")
 	match := regexp.MustCompile(`(?s)name="was" value="([0-9]+)".*?name="restore" value="([0-9]+)"`).FindStringSubmatch(page)
 	if match == nil {
@@ -132,15 +134,11 @@ func TestProfileDocumentHistory(t *testing.T) {
 }
 
 func TestProfileHistoryPreviewIsBoundedAndEscaped(t *testing.T) {
-	d, s := evidenceWorkspace(t, "")
-	doc, err := s.ReadMasterProfile()
-	if err != nil {
-		t.Fatal(err)
-	}
+	d, _ := evidenceWorkspace(t, "")
 	const tail = "End of the full revision"
 	source := "### Selected facts\n\n**Built bridges**\n\n<img src=x onerror=alert(1)>\n\n[Unsafe](javascript:alert(1))\n\n" +
 		strings.Repeat("Another short detail.\n\n", 30) + tail
-	says(t, d.post("/profile/section?section=0", url.Values{"was": {doc.Revision()}, "text": {source}}), "Experience saved")
+	says(t, d.post("/profile/section?section=Experience", url.Values{"was": {editorWas(t, d.get("/profile?section=Experience&edit=1"))}, "text": {source}}), "Experience saved")
 	page := d.get("/profile?view=document")
 	preview := between(t, page, `<div class="version-preview">`, `<details class="version-source">`)
 	raw := between(t, page, `<pre class="version-text">`, "</pre>")

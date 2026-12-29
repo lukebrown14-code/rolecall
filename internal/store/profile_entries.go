@@ -76,6 +76,9 @@ type ProfileEntries struct {
 // it would join it to the entry above.
 var ErrProfileEntryHeading = errors.New("keep the first line's ### heading or bullet, so this stays an entry of its own")
 
+// ErrProfileEntryOpen reports an entry's Markdown that would take in what follows it.
+var ErrProfileEntryOpen = errors.New("leave out ## headings and close every ``` block, so the rest of your Profile stays as it is")
+
 const (
 	blockStart = "### "
 	entryDash  = " — "
@@ -251,12 +254,16 @@ func (p *ProfileEntries) Text() string {
 // Set changes the lines of entry i that e has different values for.
 func (p *ProfileEntries) Set(i int, e ProfileEntry) { p.List[i].Source = p.kind.write(p.List[i], e) }
 
-// SetSource replaces entry i's Markdown.
+// SetSource replaces entry i's Markdown. A section heading in it, or code left open, is
+// refused: the entries and sections below would no longer be read as they were.
 func (p *ProfileEntries) SetSource(i int, source string) error {
 	source = trimBlankText(strings.ReplaceAll(source, "\r\n", "\n"))
 	start, _, _ := strings.Cut(source, "\n")
 	if p.kind.bullets && !isBullet(start) || !p.kind.bullets && !strings.HasPrefix(start, blockStart) {
 		return ErrProfileEntryHeading
+	}
+	if below := profileSpans(source + "\n## Below\n"); len(below) != 1 || below[0].start <= len(source) {
+		return ErrProfileEntryOpen
 	}
 	p.List[i].Source = source
 	return nil

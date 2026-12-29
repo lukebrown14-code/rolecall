@@ -24,7 +24,7 @@ remaining CLI commands.
 | Pipeline | Sent Applications: Applied, Interviewing, Offer and Closed, and follow-ups due |
 | Search all | Every Application, by company, title or person |
 | More › Stats | Funnel, response rate, applied per week, by Track, close reasons, and the gaps that would unlock most roles |
-| Profile | Your Contact, Profile sections and CVs, each editable; PDFs of a CV download here |
+| Profile | Your Contact, sections, jobs, projects and courses, each editable on its own; your CVs and their PDFs |
 | More › Settings | What you are looking for, job boards, listing limits, Tracks and document lengths; then this computer’s appearance, reminders, folders, backup and export. Each name shows its current value |
 | More › Help | The words and marks the app uses |
 
@@ -80,7 +80,8 @@ An AI client is optional. Without one:
 - Stats shows your funnel (how many ever reached each Status; the views count where they are
   now), Response rate and applications per week. Closed means Rejected or Withdrawn; Dismissed
   is counted on its own.
-- Write your Profile by hand from **Profile**.
+- Write your Profile by hand from **Profile**. Under Experience, Projects and Education, each job,
+  project or course has its own box: open a part, change it and save it.
 - To build PDFs, write `resume.md` and `cover-letter.md` in the Application's folder and ask an
   AI client to build them, or run the build through MCP. The desktop app does not build.
   Documents are checked against your Profile, so keep it current.

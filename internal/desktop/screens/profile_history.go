@@ -10,28 +10,10 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-func (a *app) loadProfileHistory(page *profilePage, view string) error {
-	if !a.workspace.HasProfileHistory() {
-		return nil
-	}
-	for _, link := range []struct{ key, name string }{
-		{onboardingView, "Start or resume Profile"},
-		{"evidence", "Professional evidence"},
-		{"answers", "Reusable answers"},
-		{"private", "Private context"},
-		{profileDocumentView, "Profile history"},
-	} {
-		if view == link.key {
-			page.View = view
-		}
-		page.Views = append(page.Views, profileEntry{
-			Name: link.name, Href: a.profilePick(paramView, link.key), Current: view == link.key,
-		})
-	}
-	switch page.View {
-	case "":
-		return nil
-	case onboardingView:
+// loadProfileView reads what the page's setup or evidence view shows.
+func (a *app) loadProfileView(page *profilePage) error {
+	view := page.View
+	if view == onboardingView {
 		var err error
 		page.Onboarding, err = a.workspace.Onboarding()
 		return err

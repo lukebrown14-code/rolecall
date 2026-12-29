@@ -18,7 +18,7 @@ is a picture to match, not code to copy.
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
 | `templates/lists/` | Add and bulk dialogs, Today dashboard, filters, Pipeline table and board |
 | `templates/application/` | Reading tabs, files, people, interviews, edit and move controls |
-| `templates/profile-page/` | Directory, selected section, CV, editor, history and setup |
+| `templates/profile-page/` | Selected part and its editor, boxes for jobs, projects and courses, CV, history and setup |
 | `templates/settings/` | Settings and their controls, dialogs, backup, restore and export |
 | `templates/stats/` | Report sections |
 | `static/app.css` | Tokens, then every shared style |
@@ -38,7 +38,7 @@ stable when moving markup.
 | List routes and page assembly | `lists.go` | `list.html` and `lists/` |
 | List filters and selection | `list_state.go`, `list_rows.go`, `list_labels.go` | `lists/filters.html` |
 | Application details and actions | `application.go`, `application_detail.go`, `application_edit.go`, `application_move.go` | `application.html` and `application/` |
-| Profile | `profile.go`, `profile_edit.go`, `profile_file.go`, `profile_cv.go`, `profile_history.go` | `profile.html` and `profile-page/` |
+| Profile | `profile.go` (directory, pages, answers), `profile_edit.go` (sections, Contact), `profile_entries.go` (jobs, projects, courses), `profile_file.go`, `profile_cv.go`, `profile_history.go` | `profile.html` and `profile-page/` |
 | Settings | `settings.go` (pages, answers), `settings_controls.go`, then one `settings_*.go` per page | `settings.html` and `settings/` |
 | Live refresh | `live_refresh.go` | `layout.html` loads `static/live-refresh.js` |
 | Downloads | `downloads.go`, `downloads_copy.go`, `downloads_batch.go` | `downloads.html` |
@@ -85,6 +85,7 @@ template, such as a dialog form or feedback.
 optionally `desk-actions`. `desk-nav` draws a directory with values that folds into a menu in a
 narrow window. Stats defines `content` with `.scroll > .workspace`.
 
+Settings and Profile share `static/screens/controls.css` and `templates/settings/controls.html`.
 Profile keeps Refresh, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.
 
 ## Settings
@@ -101,6 +102,29 @@ A page is a list of `setting`: a label, why it matters and its controls
   someone else changed meanwhile is not lost.
 - Another form's unsaved text survives the redraw because `#settings-desk` has
   `data-keep-drafts` and each form a stable `id` (`cssID` makes one from the Owner's words).
+
+## Profile
+
+A part's address names it (`?section=Experience`, `?file=projects.md`, `?cv=general`), and
+`&edit=1` opens its editor. A saved change answers with `a.answerProfile`, which redraws
+`#profile-desk` out of band and puts Saved and Undo beside the part or menu whose id the change gave.
+
+Experience, Projects and Education are boxes of small forms, all posted to `/profile/entry`.
+`store.ParseProfileEntries` reads and patches their Markdown. A box's ids come from the entry's
+name (`entryKeys`), so an open menu or a draft stays with its job when the order changes.
+
+What `shell.js` does for these forms:
+
+| Attribute | Effect |
+|---|---|
+| `data-typed` | Shows `data-save` once edited. Empty: Escape cancels. `keep`: Escape does not, as there is more than one field to lose |
+| `data-list-box` | Holds a `data-list`, a `template` for a new item, and `data-list-add`, `-up` and `-remove` buttons. Nothing is saved until Save |
+| `data-settled` | Waits until the box has no other unsaved text. `rename`: only when the name changes |
+| `data-once` | A `details` that folds away once its form is saved or cancelled |
+| `data-abandon` | A link that may leave unsaved text behind |
+| `data-field` | On a refusal: the one field at fault |
+
+A live refresh with no place for a draft (its job was removed elsewhere) waits.
 
 ## Fragments
 
