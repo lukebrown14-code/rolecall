@@ -25,7 +25,7 @@ func trustedLine(link string) string {
 }
 
 func unsavedLine(link string) string {
-	return "WARNING: " + link + " not checked: a client added it to the Profile; the Owner must save it in Rolecall before it is checked."
+	return "WARNING: " + link + " not checked: the Owner did not add it to the Profile; to trust it, remove it in Rolecall and save, then add it back and save."
 }
 
 // linkWorkspace is a build session whose imported projects.md holds ownerLink, whose Lead's
@@ -71,7 +71,7 @@ func clientAddsLink(t *testing.T, session *sdk.ClientSession) profileFileOut {
 
 // A build fetches only the Profile links the Owner saved or imported (ADR-0022). A link a
 // client adds through MCP, by any route, waits until the Owner saves a file that holds it.
-func TestBuildTrustsOnlyProfileLinksTheOwnerSaved(t *testing.T) {
+func TestBuildTrustsOnlyProfileLinksTheOwnerAdded(t *testing.T) {
 	t.Run("imported links are trusted", func(t *testing.T) {
 		session, _ := linkWorkspace(t)
 		wantLines(t, gateLines(t, session), trustedLine(ownerLink), "WARNING: "+clientLink+" not checked: not in the Profile.")
@@ -133,15 +133,15 @@ func TestBuildTrustsOnlyProfileLinksTheOwnerSaved(t *testing.T) {
 		}))
 		wantLines(t, gateLines(t, session), "WARNING: "+clientLink+" not checked: not in the Profile.")
 	})
-	t.Run("an Owner save of the file trusts it", func(t *testing.T) {
+	t.Run("an Owner save that keeps it does not trust it", func(t *testing.T) {
 		session, owner := linkWorkspace(t)
 		with := clientAddsLink(t, session)
 		if _, err := owner.WriteProfileFile("projects.md", with.Text+"\nChecked by the Owner.\n", with.Revision); err != nil {
 			t.Fatal(err)
 		}
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), trustedLine(clientLink))
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
 	})
-	t.Run("an Owner save of another section trusts it", func(t *testing.T) {
+	t.Run("an Owner save of another section does not trust it", func(t *testing.T) {
 		session, owner := linkWorkspace(t)
 		read := readProfile(t, session, "master-profile.md")
 		decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
@@ -152,6 +152,54 @@ func TestBuildTrustsOnlyProfileLinksTheOwnerSaved(t *testing.T) {
 		if _, _, err := owner.SetProfileSection(sectionIndex(t, read, "Headlines"), "| Track | Headline |\n| :-- | :-- |\n| SWE | Full Stack Software Engineer |\n| General | Engineer |\n", read.Revision); err != nil {
 			t.Fatal(err)
 		}
-		wantLines(t, gateLines(t, session), trustedLine(clientLink))
+		wantLines(t, gateLines(t, session), unsavedLine(clientLink))
 	})
+	t.Run("the Owner removing it, saving, adding it back and saving trusts it", func(t *testing.T) {
+		session, owner := linkWorkspace(t)
+		with := clientAddsLink(t, session)
+		without := ownerSaves(t, owner, ownerLink+"\n", with.Revision)
+		ownerSaves(t, owner, with.Text, without.Revision())
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), trustedLine(clientLink))
+	})
+	t.Run("an undo of the Owner removing it does not trust it", func(t *testing.T) {
+		session, owner := linkWorkspace(t)
+		with := clientAddsLink(t, session)
+		if err := owner.PutProfileFileBack("projects.md", ownerSaves(t, owner, ownerLink+"\n", with.Revision)); err != nil {
+			t.Fatal(err)
+		}
+		if got := readProfile(t, session, "projects.md"); got.Text != with.Text {
+			t.Fatalf("undone projects.md = %q, want %q", got.Text, with.Text)
+		}
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+	})
+	t.Run("a client re-adding it after the Owner removed it", func(t *testing.T) {
+		session, owner := linkWorkspace(t)
+		with := clientAddsLink(t, session)
+		ownerSaves(t, owner, ownerLink+"\n", with.Revision)
+		clientAddsLink(t, session)
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+	})
+	t.Run("an Owner restore of a version holding it does not trust it", func(t *testing.T) {
+		session, owner := linkWorkspace(t)
+		with := clientAddsLink(t, session)
+		ownerSaves(t, owner, ownerLink+"\n", with.Revision)
+		history := decode[profileHistoryOut](t, callTool(t, session, "profile_history", map[string]any{"file": "projects.md"}))
+		if err := owner.ChangeProfileRecord(store.ProfileChange{Action: "restore", Kind: "document", Was: history.Versions[0].Version, Restore: history.Versions[1].Version}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readProfile(t, session, "projects.md"); got.Text != with.Text {
+			t.Fatalf("restored projects.md = %q, want %q", got.Text, with.Text)
+		}
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+	})
+}
+
+// ownerSaves saves projects.md as the Owner does in Desktop.
+func ownerSaves(t *testing.T, owner *store.Store, text, was string) store.ProfileFileEdit {
+	t.Helper()
+	edit, err := owner.WriteProfileFile("projects.md", text, was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return edit
 }

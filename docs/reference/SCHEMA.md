@@ -15,7 +15,8 @@ Rolecall never synchronises subsequent edits back to those records.
 `.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
 the activity log ([ADR 0019](../adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
-with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`.
+with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`, and for a
+Profile write `file` and `version`, the file name and the version it recorded.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
@@ -433,9 +434,11 @@ under the same rules as the Desktop editor, or the text under one `##` heading w
 read, and `rolecall.sqlite` keeps the version it replaced and records the new one as the
 `Harness`'s, not the `Owner`'s. `restore_profile_version` brings back an earlier version of a
 file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. The
-builds fetch only the Profile links that a version the Owner saved, or the imported text, also
-holds: a link only a `Harness` version holds is not checked until the Owner saves a file holding
-it in Desktop, where a section edit, undo or restore counts as that save (ADR-0022). Resume and Cover letter text, `fit.md` and built
+builds fetch only the Profile links the Owner or the import added: a version adds the links it
+holds that the version before it did not, and only an Owner save in Desktop or the import trusts
+them. A link a `Harness` version added, one already there when the Owner saved another section,
+and one an undo or restore brought back are not checked until the Owner removes it, saves, adds it
+back and saves (ADR-0022). Resume and Cover letter text, `fit.md` and built
 PDFs stay out of the Desktop app's reach.
 
 ### Contact table

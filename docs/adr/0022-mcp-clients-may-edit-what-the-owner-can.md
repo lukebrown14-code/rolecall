@@ -24,7 +24,8 @@ the Profile files and professional facts first (#465), then form answers, Tracks
   files and facts use their SQLite version history, and a tool restores any version;
 - takes the Workspace lock, goes through `internal/store`, and takes names from an allow-list in
   `internal/mcp/permissions.go`, never a free-form path;
-- leaves an activity log record without file contents (ADR-0019);
+- leaves an activity log record without file contents (ADR-0019), naming the Profile file and
+  version it wrote;
 - records a Profile version it writes as the `Harness`'s, never the `Owner`'s.
 
 Status history stays append-only, Applications are never deleted or archived, `_archive/` stays
@@ -42,23 +43,32 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
   they notice it. Consents, declarations and diversity answers need the Owner's explicit
   instruction for that value, and the server cannot verify that either. Nothing here submits an
   application.
-- **A link a client adds is not trusted until the Owner saves it.** The builds fetch a Document's
-  link only when `master-profile.md` or `projects.md` holds it now, and a version of that file the
-  Owner saved or that was imported holds it too. Otherwise a steered client could plant an address
-  that carries the Owner's details away, then build. So:
-  - a whole-file or section replace, or a Contact `LinkedIn` or `GitHub`, through MCP is a
-    `Harness` version and trusts nothing new;
-  - a client's edit on top of an Owner version keeps the Owner's links and adds none;
-  - `restore_profile_version` appends a `Harness` version too, so restoring a client's version
-    cannot launder its links, and restoring an Owner's version only brings back links the Owner
-    saved;
+- **A link is trusted only when the Owner or an import added it.** The builds fetch a Document's
+  link only when `master-profile.md` or `projects.md` holds it now and a version that added it
+  was the Owner's or the import's. Otherwise a steered client could plant an address that carries
+  the Owner's details away, then build. Each file's versions are walked oldest first, and a
+  version adds the links it holds that the version before it did not:
+  - an Owner save or the import trusts the links it adds, and nothing else. The Desktop app saves
+    `master-profile.md` a section or the Contact at a time but records the whole file, so a link
+    that was already there stays untrusted, whichever part the Owner saved;
+  - a client's version, by a whole-file or section replace, a Contact `LinkedIn` or `GitHub`, or
+    `restore_profile_version`, trusts nothing, so a client re-adding a link the Owner removed
+    gains nothing;
+  - an undo, or a restore of a chosen version, in Desktop trusts nothing either: it brings back
+    text, not trust. Its version's reason (`Undo`, `Restored version N`) says so, with no
+    schema change. An Owner who undoes the removal of their own link keeps it trusted, as they
+    added it earlier;
   - onboarding answers and professional facts never authorize a fetch.
 
-  An Owner save in Desktop of a file that holds the link, a section edit, an undo or a restore
-  included, counts as the Owner adding it, as does the text a file held at import. A file with no
-  version at all predates its history and counts as the Owner's. The gate results name an
-  untrusted link as not checked until the Owner saves it, and the rule rests on MCP writes being
-  recorded as the `Harness`'s, so every client write must go through the MCP writer's Store.
+  So an Owner who wants a client's link checked removes it in Desktop and saves, then adds it
+  back and saves; the gate results say so for each link they skip. A link the Owner once added
+  stays trusted whenever a file holds it, even one a client puts back after the Owner removed it:
+  the Owner added that address themselves. A file with no version at all predates its history and
+  counts as the Owner's.
+- **The rule holds only for writes through the MCP server.** It rests on every client write
+  being recorded as the `Harness`'s, through the MCP writer's Store. A client with shell access
+  to the Owner's machine, or to `rolecall.sqlite`, can write the Profile or its history directly
+  and bypass it, as it can bypass every rule here.
 - The Owner sees `Harness` beside each version a client wrote, in Desktop and in
   `profile_history`, and can restore any earlier version.
 - A client can attach a file, which counts toward Ready and can be sent. It is a destructive

@@ -248,5 +248,5 @@ func (s *Store) PutProfileFileBack(name string, e ProfileFileEdit) error {
 	if err := checkProfileFileName(name); err != nil {
 		return err
 	}
-	return s.exclusively(func(tx *Store) error { return tx.replaceProfile(name, e.before, e.wrote) })
+	return s.exclusively(func(tx *Store) error { return tx.replaceProfileFor(name, e.before, e.wrote, reasonUndo) })
 }
