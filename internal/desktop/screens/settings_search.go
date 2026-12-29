@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -167,12 +168,10 @@ func (a *app) placesForm(value string, rev store.Revision, errMsg, conflict stri
 // remoteForm is the Remote rule dialog.
 func (a *app) remoteForm(remote string, rev store.Revision, errMsg, conflict string) settingsForm {
 	options := make([]choice, 0, len(store.RemoteLabels))
-	for _, value := range []string{store.RemoteInPlaces, store.RemoteAnywhere, store.RemoteNo} {
+	for _, value := range store.RemoteRules {
 		options = append(options, choice{Value: value, Label: store.RemoteLabels[value]})
 	}
-	if remote != store.RemoteAnywhere && remote != store.RemoteNo {
-		remote = store.RemoteInPlaces
-	}
+	remote = remoteOrDefault(remote)
 	box := selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Options: options, Selected: remote, Error: errMsg}
 	return settingsForm{
 		Title: "Edit Remote roles", Action: a.path("/settings/search/remote"),
@@ -391,8 +390,7 @@ func ruleText(ws store.WorkspaceSettings, rl searchRule) string {
 
 // remoteOrDefault is a written Remote rule, or the default when the key is unset.
 func remoteOrDefault(remote string) string {
-	switch remote {
-	case store.RemoteInPlaces, store.RemoteAnywhere, store.RemoteNo:
+	if slices.Contains(store.RemoteRules, remote) {
 		return remote
 	}
 	return store.RemoteInPlaces

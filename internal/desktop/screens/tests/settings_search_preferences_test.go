@@ -120,6 +120,16 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 		t.Fatal("reset did not restore only the selected category")
 	}
 
+	location := desktop.get(path + "?category=location&track=Platform")
+	says(t, location, `value="in-country"`, "In my country")
+	says(t, desktop.post(path, url.Values{
+		"track": {"Platform"}, "category": {"location"}, "rev": {preferenceRevision(t, location)},
+		"places": {"Melbourne"}, "remote": {"in-country"},
+	}), "Saved search preferences")
+	if got := get("Platform"); got.Effective.Location.Remote != store.RemoteInCountry {
+		t.Fatalf("Platform remote = %q, want in-country", got.Effective.Location.Remote)
+	}
+
 	call("rename_track", map[string]any{"name": "Software", "new_name": "Engineering"})
 	reopened, err := openProduction(t, root).SearchPreferences("Engineering")
 	if err != nil || reopened.Effective.Salary == nil || *reopened.Effective.Salary != "AUD 150,000 per year" {

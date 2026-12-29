@@ -3,6 +3,8 @@ package store_test
 import (
 	"reflect"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 func TestSetSearchAreaKeepsOtherSettings(t *testing.T) {
@@ -26,5 +28,19 @@ func TestSetSearchAreaRefusesABadRemote(t *testing.T) {
 	}
 	if ws, _ := s.Settings(); !reflect.DeepEqual(ws.Places, []string{"Old"}) || ws.Remote != "no" {
 		t.Fatalf("a refused write changed the area: %+v", ws)
+	}
+}
+
+func TestSearchAreaAcceptsInCountry(t *testing.T) {
+	s := settingsStore(t, `{"search_area":{"places":["Old"],"remote":"no"}}`)
+	if err := s.SetSearchArea([]string{"Melbourne"}, store.RemoteInCountry); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := s.Settings(); ws.Remote != "in-country" {
+		t.Fatalf("remote = %q", ws.Remote)
+	}
+	patch := store.SearchPreferenceValues{Location: &store.SearchArea{Places: []string{"Melbourne"}, Remote: "in-country"}}
+	if err := patch.Validate(nil); err != nil {
+		t.Fatal(err)
 	}
 }
