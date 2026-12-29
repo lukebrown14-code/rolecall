@@ -231,7 +231,8 @@ func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
  WHEN p.value='[]' THEN json_group_array(json(i.value) ORDER BY i.position)
  ELSE json_group_object(i.name,json(i.value) ORDER BY i.position)
  END FROM preferences p LEFT JOIN setting_items i ON p.name=i.preference
- GROUP BY p.name ORDER BY p.name`)
+ WHERE p.name<>?
+ GROUP BY p.name ORDER BY p.name`, settingsHistoryKey)
 	if err != nil {
 		return w, err
 	}
@@ -265,10 +266,7 @@ func (s *Store) changeSetting(key string, value json.RawMessage) error {
 	if s.workspaceChanged(w) {
 		return ErrWorkspaceChanged
 	}
-	if _, err = tx.Exec("DELETE FROM preferences WHERE name=?", key); err != nil {
-		return err
-	}
-	if err = putSetting(tx, key, value); err != nil {
+	if err = s.replaceSetting(tx, key, w.Values[key], value); err != nil {
 		return err
 	}
 	return tx.Commit()

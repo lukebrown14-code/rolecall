@@ -1,0 +1,608 @@
+package store
+
+// An AI client's settings writes (docs/reference/mcp.md → Workspace settings), and the
+// version history every writer of a setting keeps, so a replaced value can be put back.
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// settingsHistoryKey is the preference that holds every version of the settings. It is not
+// a setting: sqliteWorkspace leaves it out, so no settings read, revision or write sees it.
+const settingsHistoryKey = "settings_history"
+
+// The settings ChangeSettings writes, apart from the Build gates and templatePreset.
+const (
+	settingSearchArea   = "search_area"
+	settingSearchRules  = "search_rules"
+	settingBlockers     = "blockers"
+	settingDropBlockers = "drop_default_blockers"
+)
+
+// actorUnrecorded is who wrote a value that was there before its history began.
+const actorUnrecorded = "unrecorded"
+
+// maxSettingBytes is the most a client writes to one setting.
+const maxSettingBytes = 64 << 10
+
+// ErrSourceUnconfirmed refuses a change that adds, changes or enables a Source without
+// the caller saying the Owner asked for it.
+var ErrSourceUnconfirmed = errors.New("adding, changing or enabling a Source needs confirmation")
+
+// SettingError is a value a setting does not take. Reason names keys and places in the
+// value, never what it holds.
+type SettingError struct{ Key, Reason string }
+
+func (e *SettingError) Error() string { return e.Key + ": " + e.Reason }
+
+// SettingVersion is one value a setting has held. A nil Value means it was not set.
+type SettingVersion struct {
+	Version int64           `json:"version"`
+	Key     string          `json:"key"`
+	Value   json.RawMessage `json:"value,omitempty"`
+	Actor   string          `json:"actor"`
+	At      string          `json:"at"`
+}
+
+// SettingHistory is every version of the settings, oldest first.
+func (s *Store) SettingHistory() ([]SettingVersion, error) {
+	if s.settingsDB == nil {
+		return nil, ErrNotImported
+	}
+	tx, err := s.settingsDB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return settingHistory(tx)
+}
+
+func settingHistory(tx *sql.Tx) ([]SettingVersion, error) {
+	var raw []byte
+	err := tx.QueryRow("SELECT value FROM preferences WHERE name=?", settingsHistoryKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []SettingVersion
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("settings history: %w", err)
+	}
+	return out, nil
+}
+
+// recordSetting adds to the history, in the transaction that changes key from before to
+// after. A before the history does not end with is added first, so it can be put back.
+// Tracks have their own tools, and the trusted links are never copied anywhere.
+func recordSetting(tx *sql.Tx, key string, before, after json.RawMessage, actor string) error {
+	if key == "tracks" || key == trustedLinksKey || sameSetting(before, after) {
+		return nil
+	}
+	history, err := settingHistory(tx)
+	if err != nil {
+		return err
+	}
+	var latest *SettingVersion
+	next := int64(1)
+	for i, v := range history {
+		if v.Key == key {
+			latest = &history[i]
+		}
+		next = v.Version + 1
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	if latest == nil || !sameSetting(latest.Value, before) {
+		history = append(history, SettingVersion{Version: next, Key: key, Value: before, Actor: actorUnrecorded, At: at})
+		next++
+	}
+	history = append(history, SettingVersion{Version: next, Key: key, Value: after, Actor: actor, At: at})
+	raw, err := json.Marshal(history)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("INSERT INTO preferences VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", settingsHistoryKey, string(raw))
+	return err
+}
+
+// sameSetting reports two values of a setting that say the same; nil is one not set.
+func sameSetting(a, b json.RawMessage) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return sameSettingsJSON(a, b)
+}
+
+// replaceSetting writes one setting, or removes it for a nil value, and records it.
+func (s *Store) replaceSetting(tx *sql.Tx, key string, before, value json.RawMessage) error {
+	if _, err := tx.Exec("DELETE FROM preferences WHERE name=?", key); err != nil {
+		return err
+	}
+	if value != nil {
+		if err := putSetting(tx, key, value); err != nil {
+			return err
+		}
+	}
+	return recordSetting(tx, key, before, value, s.versionActor())
+}
+
+// SettingsChange is one write of an AI client's to the settings.
+type SettingsChange struct {
+	// Revision is the one the values were read at (SettingsRevision).
+	Revision Revision
+	// Values replace whole settings by key; a nil value or JSON null removes one. Only
+	// the keys checkSetting knows are taken.
+	Values map[string]json.RawMessage
+	// Restoring says Values are earlier versions, which need only be what Rolecall can
+	// read, not what a client may newly write.
+	Restoring bool
+	// Confirmed says the Owner asked for the Source changes among Values.
+	Confirmed bool
+	Compile   BlockerCompiler
+}
+
+// ChangeSettings checks and writes every value in one transaction under the Workspace
+// lock, and returns the keys that changed. One refused value writes nothing.
+func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
+	if s.settingsDB == nil {
+		return nil, ErrNotImported
+	}
+	return writing(s, func(s *Store) ([]string, error) {
+		tx, err := s.settingsDB.Begin()
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		w, err := sqliteWorkspace(tx, s.root)
+		if err != nil {
+			return nil, err
+		}
+		if revisionOf(w.Raw) != change.Revision {
+			return nil, ErrWorkspaceChanged
+		}
+		current := settingsFrom(w)
+		if current.Err != nil {
+			// The error can quote the file, so only the file is named.
+			return nil, &RulesError{Path: w.Path, Reason: "the settings cannot be read, so nothing was written"}
+		}
+		next := workspace{Path: w.Path, Raw: w.Raw, Values: maps.Clone(w.Values)}
+		var changed []string
+		for _, key := range slices.Sorted(maps.Keys(change.Values)) {
+			value, err := change.value(key, w)
+			if err != nil {
+				return nil, err
+			}
+			if value == nil {
+				delete(next.Values, key)
+			} else {
+				next.Values[key] = value
+			}
+			if !sameSetting(w.Values[key], value) {
+				changed = append(changed, key)
+			}
+		}
+		after := settingsFrom(next)
+		// The gates limit each other, so they are judged as they will be together.
+		for _, key := range changed {
+			if n, ok := after.gate(key); ok {
+				if err := checkGate(key, n, after); err != nil {
+					return nil, &SettingError{key, err.Error()}
+				}
+			}
+		}
+		if after.Err != nil {
+			return nil, &SettingError{strings.Join(changed, ", "), "Rolecall could not read the settings with this value"}
+		}
+		for _, key := range changed {
+			if err := s.replaceSetting(tx, key, w.Values[key], next.Values[key]); err != nil {
+				return nil, err
+			}
+		}
+		return changed, tx.Commit()
+	})
+}
+
+// gate is the effective value of the Build gate key.
+func (ws WorkspaceSettings) gate(key string) (int, bool) {
+	n, ok := map[string]int{
+		GateResumePages: ws.ResumePageTarget, GateLetterCap: ws.LetterWordCap, GateLetterMin: ws.LetterWordMin,
+		GateSkillsMin: ws.KeySkillsMin, GateSkillsMax: ws.KeySkillsMax,
+	}[key]
+	return n, ok
+}
+
+// value is the checked value to store for key, nil to remove it.
+func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) {
+	value, before := c.Values[key], w.Values[key]
+	if !set(value) {
+		value = nil
+	}
+	refuse := func(reason string) (json.RawMessage, error) { return nil, &SettingError{key, reason} }
+	if value != nil && !c.Restoring {
+		if sameSetting(before, value) {
+			return before, nil
+		}
+		if len(value) > maxSettingBytes {
+			return refuse("is too large: at most 64 KiB")
+		}
+	}
+	var err error
+	switch key {
+	case settingsSources:
+		return c.sources(value, before, w.Values[settingSearchRules])
+	case settingSearchArea:
+		if value != nil {
+			value, err = checkSearchArea(value, before, c.Restoring)
+		}
+	case settingSearchRules:
+		if value != nil {
+			err = checkSearchRules(value, before, w.Values[settingsSources], c.Restoring)
+		}
+	case settingBlockers, settingDropBlockers:
+		if value != nil {
+			err = checkBlockerSetting(key, value, c.Compile)
+		}
+	case GateResumePages, GateLetterCap, GateLetterMin, GateSkillsMin, GateSkillsMax:
+		if value != nil {
+			_, err = whole(value, key, 0)
+		}
+	case templatePresetKey:
+		if value != nil {
+			preset, ok := jsonText(value)
+			if !ok {
+				return refuse("wants text")
+			}
+			err = CheckTemplatePreset(preset)
+		}
+	default:
+		return refuse("is not a setting a client can write")
+	}
+	if err != nil {
+		return refuse(err.Error())
+	}
+	return value, nil
+}
+
+var errSettingShape = errors.New("does not have the shape SCHEMA.md gives it")
+
+// plainText reports text a Desktop form could hold: trimmed, not blank, on one line and
+// without any of the characters that separate one entry from the next there.
+func plainText(text, separators string) bool {
+	return text != "" && text == strings.TrimSpace(text) && !strings.ContainsAny(text, separators) &&
+		!strings.ContainsFunc(text, unicode.IsControl)
+}
+
+// checkSearchArea is value as it is stored. A write that leaves preferred_place out keeps
+// the one there, while places still names it.
+func checkSearchArea(value, before json.RawMessage, restoring bool) (json.RawMessage, error) {
+	keys, fields, err := orderedObject(value)
+	if err != nil {
+		return nil, errSettingShape
+	}
+	var area struct {
+		Places    []string `json:"places"`
+		Remote    string   `json:"remote"`
+		Preferred *string  `json:"preferred_place"`
+	}
+	if json.Unmarshal(value, &area) != nil || slices.ContainsFunc(area.Places, func(p string) bool { return strings.TrimSpace(p) == "" }) {
+		return nil, errors.New("wants places, a list of names that are not blank, and remote, text")
+	}
+	if area.Remote != "" && !slices.Contains(RemoteRules, area.Remote) {
+		return nil, errors.New("remote must be in-places, in-country, anywhere or no")
+	}
+	if restoring {
+		return value, nil
+	}
+	if slices.ContainsFunc(keys, func(k string) bool { return k != "places" && k != "remote" && k != "preferred_place" }) {
+		return nil, errors.New("takes only places, remote and preferred_place")
+	}
+	if area.Places == nil || area.Remote == "" {
+		return nil, errors.New("wants both places and remote")
+	}
+	var old struct {
+		Places    []string `json:"places"`
+		Preferred any      `json:"preferred_place"`
+	}
+	_ = json.Unmarshal(before, &old)
+	for _, p := range area.Places {
+		if !slices.Contains(old.Places, p) && !plainText(p, ",") {
+			return nil, errors.New("each new place is one name, without commas or surrounding spaces")
+		}
+	}
+	preferred := ""
+	if _, given := fields["preferred_place"]; !given {
+		preferred, _ = old.Preferred.(string)
+	} else if area.Preferred != nil && *area.Preferred != "" {
+		preferred = *area.Preferred
+		if placeAmong(preferred, area.Places) == "" {
+			return nil, errors.New("preferred_place must be one of places")
+		}
+	}
+	return searchAreaValue(area.Places, area.Remote, preferred)
+}
+
+// searchRuleKeys are the keys of search_rules.
+var searchRuleKeys = []string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}
+
+// checkSearchRules holds search_rules to both readers, the Sweep's and the Settings
+// screen's. A new value also takes no key or name Desktop could not write.
+func checkSearchRules(value, before, sources json.RawMessage, restoring bool) error {
+	keys, fields, err := orderedObject(value)
+	if err != nil {
+		return errSettingShape
+	}
+	if _, err := strictSearchRules(value, sources); err != nil {
+		return err
+	}
+	rules, err := decodeSearchRules(value)
+	if err != nil {
+		return errSettingShape
+	}
+	if restoring {
+		return nil
+	}
+	_, old, _ := orderedObject(before)
+	for _, key := range keys {
+		if !slices.Contains(searchRuleKeys, key) && !sameSetting(old[key], fields[key]) {
+			return errors.New("takes only " + strings.Join(searchRuleKeys, ", "))
+		}
+	}
+	for name := range rules.MaxApplicants {
+		if !plainText(name, ",") {
+			return errors.New("each max_applicants name is one Source name, without commas")
+		}
+	}
+	for label := range rules.AmbiguousAgeLabels {
+		if !plainText(label, ",=") {
+			return errors.New("each ambiguous_age_labels label is one line without commas or =")
+		}
+	}
+	return nil
+}
+
+func checkBlockerSetting(key string, value json.RawMessage, compile BlockerCompiler) error {
+	if compile == nil {
+		return errors.New("cannot be checked")
+	}
+	var err error
+	if key == settingBlockers {
+		var list []any
+		if json.Unmarshal(value, &list) != nil {
+			return errors.New("wants a list of texts or [pattern, label] pairs")
+		}
+		_, err = compile(list, nil)
+	} else {
+		var dropped []string
+		if json.Unmarshal(value, &dropped) != nil {
+			return errors.New("wants a list of default blocker names")
+		}
+		_, err = compile(nil, dropped)
+	}
+	return err // the compiler names the entry and never quotes it
+}
+
+// sourceEntry is one Source of either form of `sources`.
+type sourceEntry struct {
+	name   string
+	raw    json.RawMessage
+	fields map[string]json.RawMessage
+}
+
+// sourceEntries reads sources in either form, the older object one entry per platform. An
+// entry that cannot be read is left out.
+func sourceEntries(raw json.RawMessage) []sourceEntry {
+	if !set(raw) {
+		return nil
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		keys, targets, err := orderedObject(raw)
+		if err != nil {
+			return nil
+		}
+		for _, platform := range keys {
+			item, err := json.Marshal(map[string]any{keySourceName: platform, keySourceType: SourceAPI, keySourcePlatform: platform, keySourceTargets: targets[platform]})
+			if err == nil {
+				list = append(list, item)
+			}
+		}
+	}
+	var out []sourceEntry
+	for _, item := range list {
+		_, fields, err := orderedObject(item)
+		if err != nil {
+			continue
+		}
+		name, _ := jsonText(fields["name"])
+		out = append(out, sourceEntry{name, item, fields})
+	}
+	return out
+}
+
+// meaning is the entry's fields without those that only spell out a default.
+func (e sourceEntry) meaning() map[string]any {
+	out := map[string]any{}
+	for key, raw := range e.fields {
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		var v any
+		if d.Decode(&v) != nil || v == nil || (key == "enabled" && v == true) || (key == keySourceAccess && v == AccessUnknown) {
+			continue
+		}
+		out[key] = v
+	}
+	return out
+}
+
+// onlyDisables reports that next is was, switched off or as it stood.
+func onlyDisables(was, next sourceEntry) bool {
+	a, b := was.meaning(), next.meaning()
+	if b["enabled"] == false {
+		delete(a, "enabled")
+		delete(b, "enabled")
+	}
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && bytes.Equal(x, y)
+}
+
+func findEntry(entries []sourceEntry, name string) (sourceEntry, bool) {
+	i := slices.IndexFunc(entries, func(e sourceEntry) bool { return e.name == name })
+	if i < 0 {
+		return sourceEntry{}, false
+	}
+	return entries[i], true
+}
+
+// sources checks a new value of `sources` and works out, from the value stored, whether it
+// adds, changes or enables a Source. Removing the key brings back the default Sources, so
+// that needs confirming too. A write is stored as the list, keeping the keys this build
+// does not know on the entries it names again.
+func (c SettingsChange) sources(value, before, rules json.RawMessage) (json.RawMessage, error) {
+	refuse := func(reason string) (json.RawMessage, error) { return nil, &SettingError{settingsSources, reason} }
+	confirmed := func(out json.RawMessage) (json.RawMessage, error) {
+		if c.Confirmed || sameSetting(before, out) {
+			return out, nil
+		}
+		return nil, ErrSourceUnconfirmed
+	}
+	if value == nil {
+		return confirmed(nil)
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(value, &list) != nil {
+		if _, err := readPlatformTargets(value); err != nil {
+			return refuse(strings.TrimPrefix(err.Error(), "sources: "))
+		}
+	}
+	old, entries := sourceEntries(before), sourceEntries(value)
+	if !c.Restoring {
+		list = []json.RawMessage{}
+		for i, entry := range entries {
+			if was, ok := findEntry(old, entry.name); ok {
+				for _, key := range slices.Sorted(maps.Keys(was.fields)) {
+					if _, given := entry.fields[key]; !given && !slices.Contains(registryFields, key) {
+						next, err := setObjectKey(entry.raw, key, was.fields[key])
+						if err != nil {
+							return nil, err
+						}
+						entry.raw, entry.fields[key] = next, was.fields[key]
+					}
+				}
+				if sameSetting(was.raw, entry.raw) {
+					entry.raw = was.raw
+				}
+				entries[i] = entry
+			}
+			list = append(list, entry.raw)
+		}
+		// An entry that is not an object is left out above, so it is refused here.
+		var given []json.RawMessage
+		if json.Unmarshal(value, &given) == nil && len(given) != len(list) {
+			return refuse("each Source wants a name")
+		}
+		out, err := json.Marshal(list)
+		if err != nil {
+			return nil, err
+		}
+		value = out
+	}
+	if json.Unmarshal(value, &list) == nil {
+		if _, _, err := readRegistry(list); err != nil {
+			return refuse(err.Error())
+		}
+		if len(decodeSources(value)) != len(list) {
+			return refuse("a field of a Source has the wrong type")
+		}
+	}
+	if _, err := strictSearchRules(rules, value); err != nil {
+		return refuse(err.Error())
+	}
+	needs := false
+	for i, entry := range entries {
+		was, ok := findEntry(old, entry.name)
+		if ok && onlyDisables(was, entry) {
+			continue
+		}
+		needs = true
+		if !c.Restoring {
+			if reason := checkNewSource(entry, was); reason != "" {
+				return refuse(fmt.Sprintf("sources[%d]: %s", i, reason))
+			}
+		}
+	}
+	// An empty list over no key removes the default Sources and adds none.
+	if needs {
+		return confirmed(value)
+	}
+	return value, nil
+}
+
+// checkNewSource is why an entry a client adds or changes is not one Desktop's form could
+// write, or "". A field left as it was is not judged again.
+func checkNewSource(entry, was sourceEntry) string {
+	changed := func(key string) bool {
+		raw, ok := entry.fields[key]
+		return ok && set(raw) && !sameSetting(was.fields[key], raw)
+	}
+	for key := range entry.fields {
+		if changed(key) && !slices.Contains(registryFields, key) {
+			return "has a field SCHEMA.md does not give a Source"
+		}
+	}
+	if changed(keySourceName) && !plainText(entry.name, "") {
+		return "name is one line without surrounding spaces"
+	}
+	if changed(keySourceURL) {
+		address, ok := jsonText(entry.fields[keySourceURL])
+		if !ok || address != "" && (!plainText(address, " ") || URLKey(address) == "") {
+			return "url must be a full http:// or https:// address"
+		}
+	}
+	if kind, _ := jsonText(entry.fields[keySourceType]); kind != SourceAPI && (changed(keySourcePlatform) || changed(keySourceTargets)) {
+		return "only an api Source has a platform and targets"
+	}
+	if changed(keySourceTargets) {
+		targets, ok := targetList(entry.fields[keySourceTargets])
+		if !ok || slices.ContainsFunc(targets, func(t string) bool { return !plainText(t, ",") }) {
+			return "targets is a list of board names, without commas"
+		}
+	}
+	if changed("rules") {
+		var rules map[string]int
+		if json.Unmarshal(entry.fields["rules"], &rules) != nil {
+			return "rules wants whole numbers"
+		}
+		for key := range rules {
+			if key != RuleMaxApplicants && key != RuleMaxPostingAge {
+				return "rules takes only max_applicants and max_posting_age_days"
+			}
+		}
+	}
+	return ""
+}
+
+// SettingValues is every setting that is set, with the revision of exactly these values.
+// The trusted links are left out: no client reads them (ADR-0022).
+func (s *Store) SettingValues() (map[string]json.RawMessage, Revision, error) {
+	w, err := s.readWorkspace()
+	if err != nil {
+		return nil, "", err
+	}
+	if w.ParseErr != nil {
+		return nil, "", &ParseError{Path: w.Path, Reason: w.ParseErr}
+	}
+	values := maps.Clone(w.Values)
+	delete(values, trustedLinksKey)
+	return values, revisionOf(w.Raw), nil
+}

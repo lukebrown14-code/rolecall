@@ -377,10 +377,17 @@ func (s *Store) UpdateSource(name string, src Source) error {
 }
 
 // sourceFormKeys are the keys of a Source its form edits; UpdateSource keeps every other.
-var sourceFormKeys = []string{"name", "type", "platform", "targets", keySourceURL, "access"}
+var sourceFormKeys = []string{keySourceName, keySourceType, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess}
 
-// keySourceURL is a Source's search page.
-const keySourceURL = "url"
+// The keys of a Source named more than once; keySourceURL is its search page.
+const (
+	keySourceName     = "name"
+	keySourcePlatform = "platform"
+	keySourceTargets  = "targets"
+	keySourceType     = "type"
+	keySourceURL      = "url"
+	keySourceAccess   = "access"
+)
 
 // sourceFields is a Source's JSON keys and values; an empty optional key is absent.
 func sourceFields(src Source) (map[string]json.RawMessage, error) {

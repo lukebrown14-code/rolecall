@@ -33,35 +33,43 @@ func (s *Store) SetGate(key, text string) error {
 		if err != nil || n < 0 {
 			return errors.New("enter a whole number")
 		}
-		switch key {
-		case GateResumePages:
-			if err := CheckResumePageTarget(n); err != nil {
-				return err
-			}
-		case GateLetterCap:
-			if n <= 0 {
-				return errors.New("the maximum words must be above 0")
-			}
-			if n <= ws.LetterWordMin {
-				return fmt.Errorf("the maximum words must be above the minimum (%d)", ws.LetterWordMin)
-			}
-		case GateLetterMin:
-			if n >= ws.LetterWordCap {
-				return fmt.Errorf("the minimum words must be below the maximum (%d)", ws.LetterWordCap)
-			}
-		case GateSkillsMin:
-			if n > ws.KeySkillsMax {
-				return fmt.Errorf("Key Skills minimum must be at most the maximum (%d)", ws.KeySkillsMax)
-			}
-		case GateSkillsMax:
-			if n < ws.KeySkillsMin {
-				return fmt.Errorf("Key Skills maximum must be at least the minimum (%d)", ws.KeySkillsMin)
-			}
-		default:
-			return fmt.Errorf("unknown gate %q", key)
+		if err := checkGate(key, n, ws); err != nil {
+			return err
 		}
 		return s.setWorkspaceKey(key, []byte(strconv.Itoa(n)))
 	})
+}
+
+// checkGate is why the gate key does not take n beside the other gates of ws, or nil.
+func checkGate(key string, n int, ws WorkspaceSettings) error {
+	switch key {
+	case GateResumePages:
+		if err := CheckResumePageTarget(n); err != nil {
+			return err
+		}
+	case GateLetterCap:
+		if n <= 0 {
+			return errors.New("the maximum words must be above 0")
+		}
+		if n <= ws.LetterWordMin {
+			return fmt.Errorf("the maximum words must be above the minimum (%d)", ws.LetterWordMin)
+		}
+	case GateLetterMin:
+		if n >= ws.LetterWordCap {
+			return fmt.Errorf("the minimum words must be below the maximum (%d)", ws.LetterWordCap)
+		}
+	case GateSkillsMin:
+		if n > ws.KeySkillsMax {
+			return fmt.Errorf("Key Skills minimum must be at most the maximum (%d)", ws.KeySkillsMax)
+		}
+	case GateSkillsMax:
+		if n < ws.KeySkillsMin {
+			return fmt.Errorf("Key Skills maximum must be at least the minimum (%d)", ws.KeySkillsMin)
+		}
+	default:
+		return fmt.Errorf("unknown gate %q", key)
+	}
+	return nil
 }
 
 // CheckResumePageTarget validates saved targets and single-build overrides.

@@ -52,6 +52,8 @@ type Activity struct {
 	// never its contents. Version alone is a professional fact's.
 	File    string `json:"file,omitempty"`
 	Version int64  `json:"version,omitempty"`
+	// Settings are the keys of the settings a write changed: never their values.
+	Settings []string `json:"settings,omitempty"`
 	// Outcome is ok, or a short failure code.
 	Outcome string `json:"outcome"`
 	// Error is the failure as its caller described it, with any address cut to its host.
