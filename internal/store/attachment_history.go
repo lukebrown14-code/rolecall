@@ -98,7 +98,7 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 	} else if err = d.setAttachmentSource(slot.folder, slot.document, time.Time{}); err != nil {
 		return nil, 0, err
 	}
-	version, err := d.record(s.applications, next.data, "Owner", reason, true)
+	version, err := d.record(s.applications, next.data, s.versionActor(), reason, true)
 	return d, version, err
 }
 

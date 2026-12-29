@@ -349,6 +349,31 @@ func allowedProfileFile(name string) *Error {
 	return nil
 }
 
+// formAnswersName is form-answers.yml as profile_history and restore_profile_version take
+// it. Its answers are written one at a time with set_form_answer and remove_form_answer.
+const formAnswersName = "form-answers.yml"
+
+// sensitiveFormSections hold the answers only the Owner's explicit instruction for that
+// value may change. A call says it has one with confirmed, which the server cannot check.
+var sensitiveFormSections = []string{"consents", "declarations", "diversity"}
+
+// needsInstruction reports that key is an answer of sensitiveFormSections.
+func needsInstruction(key string) bool {
+	section, _, nested := strings.Cut(key, ".")
+	return nested && slices.Contains(sensitiveFormSections, section)
+}
+
+// deletableDocuments are the Markdown files delete_document takes, by the names of
+// applicationFiles. It also takes a built PDF, as out/<name>.
+var deletableDocuments = agentDocuments
+
+// attachableDocuments are the Documents attach_file and remove_attached_file take.
+var attachableDocuments = []string{store.AttachedResume, store.AttachedCoverLetter}
+
+// maxAttachedByClient is the largest file a client attaches: base64 of a larger one nears
+// the 16 MiB a message may be.
+const maxAttachedByClient = 10 << 20
+
 // The meta.yml keys only editRules and guardEdit name.
 const (
 	keySchema       = "schema"

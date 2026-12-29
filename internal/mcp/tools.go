@@ -27,6 +27,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, readTools(s, followUpDays)...)
 	if s.HasDocumentHistory() {
 		tools = append(tools, documentHistory(s))
+		// Removing and restoring (docs/reference/mcp.md → Documents and attached files).
+		tools = append(tools, documentTools(w)...)
 		// Application details (docs/reference/mcp.md → Application details): edit and restore.
 		tools = append(tools, applicationEditTools(w)...)
 		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
@@ -46,6 +48,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, conversationTools(w)...)
 		// Profile (docs/reference/mcp.md → Profile): read, replace, retire and restore.
 		tools = append(tools, profileTools(w)...)
+		// Form answers (docs/reference/mcp.md → Form answers): read, set and remove.
+		tools = append(tools, formAnswerTools(w)...)
 	}
 	tools = append(tools, importTool(w))
 	// Feedback (docs/reference/mcp.md → Feedback): record_feedback.
@@ -58,6 +62,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, listingTools(w, o.fetcher)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
+		// Deleting and restoring (docs/reference/mcp.md → Deleting and restoring).
+		tools = append(tools, deletedTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
 		tools = append(tools, searchPreferenceTools(s, w)...)
 		if s.SupportsAssessments() {

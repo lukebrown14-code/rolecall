@@ -33,6 +33,8 @@ type readCVOutput struct {
 	Name string `json:"name"`
 	Path string `json:"path" jsonschema:"the file read, relative to the Workspace"`
 	Text string `json:"text"`
+	// Revision is of the file's bytes, for delete_cv and restore_deleted_item.
+	Revision store.Revision `json:"revision" jsonschema:"pass it to delete_cv"`
 }
 
 // readCV is docs/reference/mcp.md's read_cv. It takes the names write_cv does, and reads no more than
@@ -58,7 +60,8 @@ func readCV(s *store.Store) Tool {
 			if err != nil {
 				return out, about(path, err)
 			}
-			return readCVOutput{Name: name, Path: "cv/" + name + ".md", Text: store.DocumentText(string(b))}, nil
+			return readCVOutput{Name: name, Path: "cv/" + name + ".md", Text: store.DocumentText(string(b)),
+				Revision: store.RevisionOf(b)}, nil
 		})
 }
 

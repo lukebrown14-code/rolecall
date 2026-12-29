@@ -37,6 +37,9 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Resume my Profile interview", "create-profile", "profile_onboarding"),
     ("Remove the Kubernetes claim from my Profile", "edit-profile", "replace_profile_section"),
     ("Undo that Profile change", "edit-profile", "restore_profile_version"),
+    ("Delete my cover letter for Acme", "remove", "delete_document"),
+    ("Withdraw my marketing consent", "remove", "set_form_answer"),
+    ("Delete my Design Track", "remove", "delete_track"),
     ("Only search for roles posted in the last two weeks", "settings", "update_settings"),
     ("Undo that settings change", "settings", "restore_setting"),
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
@@ -141,6 +144,13 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("edit-profile", (
         "read_profile_file", "replace_profile_section", "replace_profile_file", "list_evidence",
         "retire_evidence", "profile_history", "restore_profile_version", "profile_drift",
+    )),
+    ("remove", (
+        "read_form_answers", "set_form_answer", "remove_form_answer", "profile_history", "restore_profile_version",
+        "document_history", "delete_document", "attach_file", "remove_attached_file", "restore_document_version",
+        "list_tracks", "delete_track", "delete_target_role", "set_track_paused", "read_cv", "delete_cv",
+        "read_general_cv_file", "attach_general_cv_file", "remove_general_cv_file", "list_deleted_items",
+        "restore_deleted_item",
     )),
     ("edit-application", (
         "get_application", "edit_application", "set_interest", "read_application_file", "edit_notes",

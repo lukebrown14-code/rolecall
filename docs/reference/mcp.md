@@ -125,12 +125,16 @@ local user and may use your Harness's provider according to that Harness's setti
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
   holds exactly what this server process last wrote to it, the copy already there stays, so a
-  client's drafts do not push out the Owner's version. Only the Owner restores a copy.
+  client's drafts do not push out the Owner's version. Only the Owner restores a copy from
+  `.previous/`. A CV's replaced texts are also all kept for `restore_deleted_item`.
 - **Document history.** With migrated Applications, `document_history` accepts `id` and
   `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
-  first with the version ID, actor, reason, recording time, SHA-256 digest and current
-  flag. Supply a numeric `version` to also receive its `text`. The operation can append
-  an external edit. Use Desktop to compare and restore versions.
+  first with the version ID, actor, reason, recording time, SHA-256 digest, current
+  flag and an attached file's `attachment_name`, and `files`, every file of the Application
+  that has a history, deleted ones included. `file` may also be `attached-resume`,
+  `attached-cover-letter` or a built PDF as `out/<name>`. Supply a numeric `version` to also
+  receive its `text`, refused for a PDF or other binary file. The operation can append
+  an external edit. `restore_document_version` or Desktop brings a version back.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005). A path in the Workspace is
@@ -175,7 +179,7 @@ local user and may use your Harness's provider according to that Harness's setti
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
 | `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
-| `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
+| `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
 | `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
 
@@ -511,10 +515,56 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 | `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
 | `retire_evidence` | `version` | `record`, `version`, `summary` | `destructiveHint`. `version` is the fact's current one from `list_evidence`. Documents and `rolecall://profile` stop using the fact |
 | `profile_history` | `file?`, `version?` | `versions` (`version`, `record`, `actor`, `source`, `reason?`, `created`, `removed`, `text?`), `text?` | read-only. Newest first. Without `file`, the professional facts with their text, retired ones included. With `file` and `version`, that version's text |
-| `restore_profile_version` | `file?`, `was`, `version` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
+| `restore_profile_version` | `file?`, `was`, `version`, `confirmed?` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
 
 Removing a claim from a file leaves any professional fact that states it, which Documents still
-use: retire that fact too. form-answers.yml and private context are outside these tools.
+use: retire that fact too. Private context is outside these tools. `profile_history` and
+`restore_profile_version` also take `form-answers.yml`; a restore that would change a consents,
+declarations or diversity answer is `refused` without `confirmed: true`.
+
+### Form answers
+
+In a SQLite Profile Workspace, a client reads, changes and removes any one answer, only when the
+Owner asks in this session (ADR-0022). `key` is `flexible_work` or `section.key` (SCHEMA.md,
+`form-answers.yml`). A `consents`, `declarations` or `diversity` answer needs the Owner's explicit
+instruction for that specific value and `confirmed: true`. The server cannot verify the
+instruction.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings` | read-only. `answers` and `warnings` as in the resource. A missing file has the revision `""` |
+| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line |
+| `remove_form_answer` | `key`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Removes that answer's line. `not_found` when there is none |
+
+### Documents and attached files
+
+In a Workspace with Document history. Each change needs `was`, the current version
+`document_history` marks, or `0` when the file is not there, and refuses any other. What it
+replaces or removes stays in that history. The copy of what was sent, `sent/`, is never touched.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `delete_document` | `id`, `file`, `was` | `id`, `file`, `version`, `warning?` | `destructiveHint`. `file` is `resume`, `cover-letter`, `gaps`, `follow-up`, `prep`, `answers` or a built PDF as `out/<name>`. Warns when a built PDF of the Document is left |
+| `restore_document_version` | `id`, `file`, `version`, `was` | `id`, `file`, `version` | `destructiveHint`. Any file `document_history` takes, deleted and removed ones included |
+| `attach_file` | `id`, `document`, `name`, `content_base64`, `was` | `id`, `file`, `version` | `destructiveHint`. `document` is `resume` or `cover-letter`. Replaces the attached file. SCHEMA.md's rules for attached files apply, and at most 10 MiB |
+| `remove_attached_file` | `id`, `document`, `was` | `id`, `file`, `version` | `destructiveHint` |
+
+### Deleting and restoring
+
+For what has no version history. Each delete or replacement first keeps a copy in the Workspace
+(SCHEMA.md, `deleted_items`), and is refused if it cannot. Each needs the revision or version
+read, and refuses any other.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and remembered skips |
+| `delete_target_role` | `id`, `revision` | `deleted_item` | `destructiveHint` |
+| `delete_cv` | `name`, `revision` | `deleted_item` | `destructiveHint`. Removes `cv/<name>.md` and the PDF and DOCX files in `cv/out/<name>/` |
+| `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |
+| `attach_general_cv_file` | `name`, `content_base64`, `version` | `name`, `size`, `version`, `deleted_item?` | `destructiveHint`. Replaces the file in `cv/attached/`, by SCHEMA.md's rules, at most 10 MiB |
+| `remove_general_cv_file` | `version` | `deleted_item` | `destructiveHint` |
+| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv` or `cv_file`; replaced CVs and files are listed too |
+| `restore_deleted_item` | `deleted_item`, `current?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item |
 
 ### Application details
 
@@ -570,7 +620,7 @@ changes its `track` field.
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `list_tracks` | — | Ordered Tracks, pause state and editable roles with their revisions |
+| `list_tracks` | — | Ordered Tracks, pause state and editable roles, with a revision for each Track and role |
 | `create_track` | `name` | Appends a Track |
 | `rename_track` | `name`, `new_name` | Renames the same Track |
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |

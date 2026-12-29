@@ -75,7 +75,7 @@ func hasTable(t *testing.T, root, name string) bool {
 // The shapes a version-1 database has had, each older one built on the one after it.
 var (
 	// f10a597, the first release with the shared database: today's tables, version 1.
-	shapeF10a597 = []string{"PRAGMA user_version=1"}
+	shapeF10a597 = []string{"DROP TABLE deleted_items", "PRAGMA user_version=1"}
 	// Before onboarding and Track settings.
 	shapeBeforeSettings = append(shapeF10a597,
 		"DROP TABLE interview_answers", "DROP TABLE onboarding", "DROP TABLE resume_sources",
