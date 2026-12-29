@@ -85,44 +85,23 @@ func linkKey(u string) string {
 }
 
 // profileLinks are the keys of the addresses the Profile holds: fetched are the ones the
-// Owner added, and unsaved the rest, which are not fetched until the Owner adds them
+// Owner trusts, and untrusted the rest, which are not fetched until the Owner trusts them
 // (ADR-0022).
-type profileLinks struct{ fetched, unsaved map[string]bool }
+type profileLinks struct{ fetched, untrusted map[string]bool }
 
 // links are p's profileLinks.
 func (p Profile) links() profileLinks {
-	links := profileLinks{fetched: linksOf(p.Master, p.Projects), unsaved: map[string]bool{}}
+	links := profileLinks{fetched: linksOf(p.Master, p.Projects), untrusted: map[string]bool{}}
 	if !p.Versioned {
 		return links
 	}
-	added := ownerAdded(p.History)
 	for key := range links.fetched {
-		if !added[key] {
+		if !p.Trusted[key] {
 			delete(links.fetched, key)
-			links.unsaved[key] = true
+			links.untrusted[key] = true
 		}
 	}
 	return links
-}
-
-// ownerAdded are the keys of the links the Owner added: each one a version that Adds holds
-// and the version of the same file before it did not. A link already there when the Owner
-// saves, whichever part they changed, is not one they added.
-func ownerAdded(history []store.LinkVersion) map[string]bool {
-	added := map[string]bool{}
-	before := map[string]map[string]bool{}
-	for _, v := range history {
-		links := linksOf(v.Text, "")
-		if v.Adds {
-			for key := range links {
-				if !before[v.File][key] {
-					added[key] = true
-				}
-			}
-		}
-		before[v.File] = links
-	}
-	return added
 }
 
 // linksOf are the keys of the addresses master and projects hold: the ones written out in
@@ -263,17 +242,17 @@ func probeAll(ctx context.Context, transport http.RoundTripper, urls []string) m
 // checkLinks fails on a dead link in the documents, and warns of one that could not be
 // verified or of a network that is down. Only a link the Owner added to the Profile,
 // profile.fetched, is fetched: for any other there is no request and no name lookup, only a
-// note, which for one of profile.unsaved asks for the Owner to save it.
+// note, which for one of profile.untrusted asks for the Owner to trust it.
 func checkLinks(ctx context.Context, transport http.RoundTripper, documents []document, profile profileLinks) (notes []string, err error) {
 	found := make([][]string, len(documents))
-	var all, unlisted, unsaved []string
+	var all, unlisted, untrusted []string
 	for i, d := range documents {
 		for _, u := range urlsIn(d.text) {
 			switch key := linkKey(u); {
 			case profile.fetched[key]:
 				found[i] = append(found[i], key)
-			case profile.unsaved[key]:
-				unsaved = append(unsaved, u)
+			case profile.untrusted[key]:
+				untrusted = append(untrusted, u)
 			default:
 				unlisted = append(unlisted, u)
 			}
@@ -286,8 +265,8 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 	if ctx.Err() != nil {
 		return nil, &Failure{Kind: ExternalFailed, Message: "the link check was stopped", Err: ctx.Err()}
 	}
-	notes = append(uncheckedNotes(unique(unsaved), notSaved), uncheckedNotes(unique(unlisted), notInProfile)...)
-	unlisted = append(unlisted, unsaved...)
+	notes = append(uncheckedNotes(unique(untrusted), notTrusted), uncheckedNotes(unique(unlisted), notInProfile)...)
+	unlisted = append(unlisted, untrusted...)
 
 	// Offline is when every link that was tried gave no answer: the network being down,
 	// not a dead link. A local link was never tried.
@@ -330,7 +309,7 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 // Why a link was not fetched, as uncheckedNotes say it.
 const (
 	notInProfile = "not in the Profile"
-	notSaved     = "the Owner did not add it to the Profile; to trust it, remove it in Rolecall and save, then add it back and save"
+	notTrusted   = "the Owner has not trusted it; they can trust it in Rolecall, Profile → Links to check"
 )
 
 // uncheckedNotes name the links that were not fetched, and why.

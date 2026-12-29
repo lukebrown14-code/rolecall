@@ -29,10 +29,3 @@ func (s *Store) versionActor() string {
 	}
 	return cmp.Or(s.actor, actorOwner)
 }
-
-// The reasons of the Profile versions that bring back earlier text: an undo, and a restore
-// of a chosen version ("Restored version 12"). Neither trusts a link it brings back.
-const (
-	reasonUndo     = "Undo"
-	reasonRestored = "Restored version "
-)

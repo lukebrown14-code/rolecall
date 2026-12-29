@@ -44,7 +44,7 @@ func importProfile(tx *sql.Tx, s *Store) error {
 			return err
 		}
 		if name != formAnswersFile {
-			if err = recordDocument(tx, name, doc.data, actorImport, ""); err != nil {
+			if err = recordDocument(tx, name, doc.data, actorImport); err != nil {
 				return err
 			}
 		}
@@ -107,12 +107,6 @@ func (s *Store) storedProfile(name string) (ProfileDoc, error) {
 }
 
 func (s *Store) replaceProfile(name string, data []byte, was string) error {
-	return s.replaceProfileFor(name, data, was, "")
-}
-
-// replaceProfileFor is replaceProfile with the reason its version records: reasonUndo for
-// an undo, which brings back text and never the trust of a link (ADR-0022).
-func (s *Store) replaceProfileFor(name string, data []byte, was, reason string) error {
 	tx, err := s.settingsDB.Begin()
 	if err != nil {
 		return err
@@ -128,7 +122,7 @@ func (s *Store) replaceProfileFor(name string, data []byte, was, reason string) 
 	if err = writeDocumentSections(tx, name, data); err != nil {
 		return err
 	}
-	if err = recordDocument(tx, name, data, s.versionActor(), reason); err != nil {
+	if err = recordDocument(tx, name, data, s.versionActor()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -143,12 +137,12 @@ func profileChanged(name string) error {
 	return ErrProfileFileChanged
 }
 
-func recordDocument(tx *sql.Tx, name string, data []byte, actor, reason string) error {
+func recordDocument(tx *sql.Tx, name string, data []byte, actor string) error {
 	id, err := documentRecord(tx, name)
 	if err != nil {
 		return err
 	}
-	return appendVersion(tx, ProfileVersion{Record: id, Source: "profile/" + name, Actor: actor, Reason: reason, Text: string(data), Removed: data == nil})
+	return appendVersion(tx, ProfileVersion{Record: id, Source: "profile/" + name, Actor: actor, Text: string(data), Removed: data == nil})
 }
 
 // documentRecord is the id of the record a Profile file's versions hang from, made on its
@@ -188,22 +182,16 @@ func (s *Store) profileBytes(name string) ([]byte, error) {
 // linkedProfileFiles are the Profile files whose links the Document build fetches.
 var linkedProfileFiles = []string{masterProfileName, "projects.md"}
 
-// LinkVersion is one version of master-profile.md or projects.md, for the link check.
-type LinkVersion struct {
-	// File is the file's name, and Text what the version holds ("" for a file removed).
-	File, Text string
-	// Adds reports a version whose new links the Owner added: one the Owner saved or that
-	// was imported. A client's version adds none, and nor does an undo or a restore, which
-	// bring back text, never the trust of a link.
-	Adds bool
-}
+// ProfileText is the text of one version of a Profile file.
+type ProfileText struct{ File, Text string }
 
-// ProfileLinkVersions is every version of master-profile.md and projects.md, each file's
-// oldest first, for the link check (ADR-0022): a link is trusted only when a version that
-// Adds holds it and the version before it did not. A file whose text predates its history,
-// with no version at all, is one version that Adds. versioned is false for a Workspace with
-// no Profile history, whose files no client can write.
-func (s *Store) ProfileLinkVersions() (versions []LinkVersion, versioned bool, err error) {
+// ProfileLinkSeed is the text of master-profile.md and projects.md that seeds the Owner's
+// trusted links before they first trust one (trusted_links.go, ADR-0022): each version the
+// Owner saved or that was imported before the file's first Harness version, the first a client
+// wrote. No client wrote these, and no Rolecall before ADR-0022 let a client write a Profile
+// file. A file whose text predates its history, with no version at all, gives its text.
+// versioned is false for a Workspace with no Profile history, whose files no client can write.
+func (s *Store) ProfileLinkSeed() (texts []ProfileText, versioned bool, err error) {
 	if !s.HasProfileHistory() {
 		return nil, false, nil
 	}
@@ -213,32 +201,37 @@ func (s *Store) ProfileLinkVersions() (versions []LinkVersion, versioned bool, e
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, name := range linkedProfileFiles {
-		rows, err := tx.Query(`SELECT coalesce(v.content,''),v.actor,v.reason FROM profile_versions v JOIN profile_records r ON r.id=v.record
- WHERE r.kind='document' AND r.document=? ORDER BY v.id`, name)
-		if err != nil {
+		var versions int
+		if err := tx.QueryRow(`SELECT count(*) FROM profile_versions v JOIN profile_records r ON r.id=v.record
+ WHERE r.kind='document' AND r.document=?`, name).Scan(&versions); err != nil {
 			return nil, true, err
 		}
-		found := 0
-		for rows.Next() {
-			var text, actor, reason string
-			if err := rows.Scan(&text, &actor, &reason); err != nil {
-				_ = rows.Close()
-				return nil, true, err
-			}
-			adds := (actor == actorOwner || actor == actorImport) && reason != reasonUndo && !strings.HasPrefix(reason, reasonRestored)
-			versions = append(versions, LinkVersion{File: name, Text: text, Adds: adds})
-			found++
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return nil, true, err
-		}
-		if found == 0 {
+		if versions == 0 {
 			doc, err := sqlProfile(tx, name)
 			if err != nil {
 				return nil, true, err
 			}
-			versions = append(versions, LinkVersion{File: name, Text: string(doc.data), Adds: true})
+			texts = append(texts, ProfileText{File: name, Text: string(doc.data)})
+			continue
+		}
+		rows, err := tx.Query(`SELECT v.content FROM profile_versions v JOIN profile_records r ON r.id=v.record
+ WHERE r.kind='document' AND r.document=?1 AND v.actor IN (?2,?3) AND v.content IS NOT NULL
+ AND v.id < coalesce((SELECT min(h.id) FROM profile_versions h WHERE h.record=r.id AND h.actor NOT IN (?2,?3)), 9223372036854775807)
+ ORDER BY v.id`, name, actorOwner, actorImport)
+		if err != nil {
+			return nil, true, err
+		}
+		for rows.Next() {
+			var text string
+			if err := rows.Scan(&text); err != nil {
+				_ = rows.Close()
+				return nil, true, err
+			}
+			texts = append(texts, ProfileText{File: name, Text: text})
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, true, err
 		}
 	}
-	return versions, true, nil
+	return texts, true, nil
 }

@@ -17,12 +17,11 @@ import (
 // Evidence supports factual claims only. It never authorizes network requests.
 type Profile struct {
 	Master, Projects, Evidence string
-	// History, when Versioned, is every version of the two files, each file's oldest first
-	// (store.ProfileLinkVersions). A link of the Profile is fetched only when a version the
-	// Owner saved or imported added it, so a link a client added, or that an undo or restore
-	// brought back, waits for the Owner to add it themselves (ADR-0022). A Profile that is not
-	// Versioned has no client edits, and all its links are the Owner's.
-	History   []store.LinkVersion
+	// Trusted, when Versioned, are the keys of the Profile links the Owner trusts
+	// (trustedLinks): a link of the Profile is fetched only when it is one of them, so a link
+	// a client added waits for the Owner to trust it in Rolecall (ADR-0022). A Profile that is
+	// not Versioned has no client edits, and all its links are the Owner's.
+	Trusted   map[string]bool
 	Versioned bool
 }
 

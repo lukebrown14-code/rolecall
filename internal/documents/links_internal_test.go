@@ -270,3 +270,18 @@ type roundTrip func(*http.Request) int
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: f(r), Header: http.Header{}, Body: http.NoBody, Request: r}, nil
 }
+
+// A link the Desktop app offers to trust shows every hidden or lookalike character.
+func TestShownAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://plain.example.test/a":         "https://plain.example.test/a",
+		"https://\u0430pple.example.test/":     "https://[U+0430]pple.example.test/",
+		"https://zw.example.test/x\u200by":     "https://zw.example.test/x[U+200B]y",
+		"https://tag.example.test/\U000E0041x": "https://tag.example.test/[U+E0041]x",
+		"https://space.example.test/a b":       "https://space.example.test/a[U+0020]b",
+	} {
+		if got := shownAddress(in); got != want {
+			t.Errorf("shownAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

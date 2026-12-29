@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -73,6 +74,8 @@ type profilePage struct {
 	Onboarding store.Onboarding
 	View       string
 	Records    []profileRecord
+	// Links are the Profile links the Owner has not trusted, for the links view.
+	Links []documents.ProfileLink
 	// Error is a Profile that could not be read: the page says so alone.
 	Error *errorState
 	// Missing is a Workspace with no master-profile.md: the empty state.
@@ -159,6 +162,7 @@ func (a *app) profileRoutes(r router, t *template.Template) {
 	r.post(onboardingImportPath, a.onboard(t))
 	r.post("/profile/onboarding", a.onboard(t))
 	r.post("/profile/history", a.changeProfileRecord(t))
+	r.post(profileLinksPath, a.trustProfileLink(t))
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.get(profileSectionFormPath, a.profileSectionForm(t))
 	r.post(profileSectionFormPath, a.saveProfileSection(t))
