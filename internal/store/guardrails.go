@@ -68,7 +68,16 @@ const guardrailUnset = GuardrailAsk
 // Stricter is whichever of m and other lets a client do less. A mode that is not known is
 // Block.
 func (m GuardrailMode) Stricter(other GuardrailMode) GuardrailMode {
-	return guardrailModes[max(min(slices.Index(guardrailModes, m), slices.Index(guardrailModes, other)), 0)]
+	if other.freedom() < m.freedom() {
+		m = other
+	}
+	return guardrailModes[m.freedom()]
+}
+
+// freedom is m's place in guardrailModes: the higher, the more a client may do. A mode that
+// is not known has Block's.
+func (m GuardrailMode) freedom() int {
+	return max(slices.Index(guardrailModes, m), 0)
 }
 
 // ErrGuardrailNotOwner refuses a change to a Guardrail from anyone but the Owner.
