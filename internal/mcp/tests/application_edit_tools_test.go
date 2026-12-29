@@ -482,3 +482,30 @@ func TestApplicationEditToolAnnotations(t *testing.T) {
 		}
 	}
 }
+
+// Trusted links are the Owner's alone (ADR-0022): no edit of an Application adds one.
+func TestApplicationEditsNeverTrustALink(t *testing.T) {
+	session, owner := linkWorkspace(t)
+	const id = "SWE/acme"
+	clientAddsLink(t, session) // in the Profile, so only trust decides whether a build fetches it
+	got := failureOf(t, callTool(t, session, "edit_application", map[string]any{
+		"id": id, "expected_revision": getApp(t, session, id).Revision,
+		"fields": map[string]any{"trusted_links": clientLink},
+	}))
+	if got.Code != mcp.Refused {
+		t.Errorf("editing trusted_links = %+v, want refused", got)
+	}
+	editApp(t, session, id, map[string]any{"url": clientLink, "contacts": []any{map[string]any{"name": "Sam", "url": clientLink}}})
+	decode[applicationEditOut](t, callTool(t, session, "set_interest", map[string]any{
+		"id": id, "expected_revision": getApp(t, session, id).Revision, "interest": "High",
+	}))
+	decode[notesOut](t, editNotes(t, session, id, clientLink, ""))
+	for _, v := range history(t, session, id).Versions {
+		decode[map[string]any](t, restoreApp(t, session, id, v.Version))
+	}
+	links, set, err := owner.TrustedLinks()
+	if err != nil || set || len(links) != 0 {
+		t.Fatalf("trusted links = %q, set %v, %v", links, set, err)
+	}
+	wantLines(t, gateLines(t, session), untrustedLine(clientLink))
+}
