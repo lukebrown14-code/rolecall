@@ -53,3 +53,9 @@ func TestHelpHasNoColourLiterals(t *testing.T) {
 		}
 	}
 }
+
+// Help describes all three modes of an AI guardrail and says which one applies at first.
+func TestHelpDescribesEveryGuardrailMode(t *testing.T) {
+	t.Parallel()
+	says(t, settingsStart(t).get("/help"), "Block refuses", "Ask each time has the client ask you first, and is where each one starts", "Allow lets it go ahead")
+}

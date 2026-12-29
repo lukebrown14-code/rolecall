@@ -77,7 +77,7 @@ func TestGuardrailsPageShowsEachOneAndItsMode(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	page := s.get(guardrailsPage)
-	says(t, page, "<h2>AI guardrails</h2>", ">AI guardrails<small>All ask each time</small>", "Block", "Ask each time", "Allow", "everyday work",
+	says(t, page, "<h2>AI guardrails</h2>", ">AI guardrails<small>All ask each time</small>", "Block", "Ask each time", "Allow", "everyday work", "Each one starts at Ask each time",
 		"answer an Ask each time prompt automatically, so it is weaker than Block")
 	at := 0
 	for _, g := range []struct{ id, name, covers string }{
@@ -166,7 +166,7 @@ func TestLooseningAGuardrailNeedsTheWarningAccepted(t *testing.T) {
 	s.setGuardrail("form_answers", "block")
 
 	w := s.ask("/settings/guardrail", url.Values{"guardrail": {"form_answers"}, "mode": {"allow"}})
-	says(t, w.body, "Accept the risk", "Form answers", "The answers you reuse on application forms.", "Block", "Allow")
+	says(t, w.body, "Accept the risk", "Form answers", "It could change or remove the answers you reuse on application forms, without asking you.", "Block", "Allow")
 	if w.retarget != "#dialog-body" || w.reswap != "innerHTML" {
 		t.Errorf("the warning is sent to %q by %q, so it cannot open the dialog", w.retarget, w.reswap)
 	}
@@ -191,9 +191,15 @@ func TestTheWarningSaysWhetherTheOwnerIsStillAsked(t *testing.T) {
 	s := settingsStart(t)
 	s.post(guardrailsAllPath, url.Values{"mode": {"block"}})
 	asks := s.ask(guardrailsAllPath, url.Values{"mode": {"ask"}}).body
-	says(t, asks, "Accept the risk", "<b>Profile</b>: Block to Ask each time", "once you approve each change")
-	silent(t, asks, "without you being asked")
-	says(t, s.ask(guardrailsAllPath, url.Values{"mode": {"allow"}}).body, "without you being asked")
+	says(t, asks, "Accept the risk", "<b>Profile</b>: Block to Ask each time", "once you approve each change",
+		"It could change your Profile and the facts in it, once you approve.")
+	silent(t, asks, "without you being asked", "without asking you", "goes ahead")
+	allows := s.ask(guardrailsAllPath, url.Values{"mode": {"allow"}}).body
+	says(t, allows, "without you being asked", "It could change your Profile and the facts in it, without asking you.")
+	silent(t, allows, "once you approve", "goes ahead")
+	if n := strings.Count(allows, "It could "); n != len(store.Guardrails) {
+		t.Errorf("the warning says what the AI could do for %d Guardrails, want each of the six:\n%s", n, allows)
+	}
 }
 
 // Making a Guardrail stricter takes effect at once, with nothing to accept.
@@ -366,8 +372,9 @@ func TestGuardrailsPageSaysWhatIsAlwaysProtectedAndTheLimits(t *testing.T) {
 	t.Parallel()
 	page := settingsStart(t).get(guardrailsPage)
 	protected := settingRow(t, page, "guardrail-protected")
-	says(t, protected, "Always protected", "Trusted links", "Status history", "Applications can never be deleted", "back up, restore or switch Workspaces",
-		"Revision checks", "kept copies", "confirmed: true", "approval before an application is submitted")
+	says(t, protected, "Always protected", "Only you can trust a link", "Status history", "can never delete one", "Backups and Workspaces",
+		"cannot save over", "keeps the copies", "has to confirm that you asked", "your approval before")
+	silent(t, protected, "confirmed: true", "Revision")
 	limits := settingRow(t, page, "guardrail-limits")
 	says(t, limits, "do not stop an AI client that has direct access to the Workspace files", "answer", "automatically")
 }

@@ -30,11 +30,10 @@ const settleAttempts = 3
 
 // guardrailModeLabel is a mode as the Owner reads it.
 func guardrailModeLabel(mode store.GuardrailMode) string {
-	i := slices.IndexFunc(guardrailChoices, func(c choice) bool { return c.Value == string(mode) })
-	if i < 0 {
-		return string(mode)
+	if c, offered := guardrailChoice(mode); offered {
+		return c.Label
 	}
-	return guardrailChoices[i].Label
+	return string(mode)
 }
 
 // loosens reports whether going from one mode to another lets a client do more.
@@ -50,7 +49,7 @@ type guardrailWarning struct {
 }
 
 // guardrailRisk is one Guardrail the change loosens.
-type guardrailRisk struct{ Name, Covers, From, To, Effect string }
+type guardrailRisk struct{ Name, From, To, Could string }
 
 // changeGuardrails makes change in force when it is safe to, and otherwise says why not. It
 // is the whole of what a mode button and Set all do. row is the setting that answers a
@@ -93,8 +92,12 @@ func guardrailRisks(now, change map[store.Guardrail]store.GuardrailMode) []guard
 	for _, g := range store.Guardrails {
 		to, asked := change[g]
 		if asked && loosens(now[g], to) {
-			risks = append(risks, guardrailRisk{Name: g.Name(), Covers: guardrailCovers[g],
-				From: guardrailModeLabel(now[g]), To: guardrailModeLabel(to), Effect: guardrailEffect(to)})
+			unlessAsked := "without asking you."
+			if to == store.GuardrailAsk {
+				unlessAsked = "once you approve."
+			}
+			risks = append(risks, guardrailRisk{Name: g.Name(), From: guardrailModeLabel(now[g]), To: guardrailModeLabel(to),
+				Could: "It could " + guardrailCould[g] + ", " + unlessAsked})
 		}
 	}
 	return risks
@@ -152,30 +155,30 @@ func (a *app) guardrailsAllRow(modes map[store.Guardrail]store.GuardrailMode) se
 // transaction, with one warning when any of them loosens.
 func (a *app) saveAllGuardrails(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		value := r.FormValue(fieldMode)
-		i := slices.IndexFunc(guardrailChoices, func(c choice) bool { return c.Value == value })
-		if i < 0 {
+		mode := store.GuardrailMode(r.FormValue(fieldMode))
+		picked, offered := guardrailChoice(mode)
+		if !offered {
 			draw(w, t, "feedback", feedback{Message: noSuchSetting})
 			return
 		}
 		change := map[store.Guardrail]store.GuardrailMode{}
 		for _, g := range store.Guardrails {
-			change[g] = store.GuardrailMode(value)
+			change[g] = mode
 		}
-		a.changeGuardrails(w, r, t, guardrailsAll, a.path(guardrailAllPath), []hiddenField{{Name: fieldMode, Value: value}}, change, "Set all: "+guardrailChoices[i].Label)
+		a.changeGuardrails(w, r, t, guardrailsAll, a.path(guardrailAllPath), []hiddenField{{Name: fieldMode, Value: picked.Value}}, change, "Set all: "+picked.Label)
 	}
 }
 
 // guardrailLimits close the page: what no mode lifts, and what Guardrails cannot stop.
 var guardrailLimits = []setting{
 	{ID: "guardrail-protected", Label: "Always protected", Why: "Allow does not lift any of these.", Controls: []control{{Items: []string{
-		"Trusted links.",
-		"Status history only ever grows.",
-		"Applications can never be deleted by an AI client.",
-		"An AI client cannot back up, restore or switch Workspaces.",
-		"Revision checks and kept copies of what is replaced.",
-		"Destructive changes still need confirmed: true.",
-		"The approval before an application is submitted.",
+		"Links in your Profile. Only you can trust a link, so Rolecall never opens one your AI client added until you have checked it.",
+		"Your Status history. It only ever grows, so you can always see what happened and when.",
+		"Your Applications. An AI client can never delete one.",
+		"Backups and Workspaces. An AI client cannot back up, restore or switch them, so you can always go back.",
+		"Your newer changes. An AI client that read an older copy of your settings or a Profile file cannot save over them, and Rolecall still keeps the copies it makes of what is replaced.",
+		"The changes that matter most, such as deleting a Track. Your AI client has to confirm that you asked for one, which guards against a slip. Rolecall cannot check that you did.",
+		"Submitting an application. Your AI client needs your approval before it sends one to an employer.",
 	}}}},
 	{ID: "guardrail-limits", Label: "What Guardrails do not cover", Controls: []control{{Items: []string{
 		"Some AI clients can answer an Ask each time prompt automatically, so it is weaker than Block. Only Block rests on Rolecall alone.",
