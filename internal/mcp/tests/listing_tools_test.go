@@ -20,6 +20,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type listingResult struct {
@@ -448,5 +449,6 @@ func listingSession(t *testing.T, root string, web mcp.Option) *sdk.ClientSessio
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.Tools(s, defaultDays, web))
 }

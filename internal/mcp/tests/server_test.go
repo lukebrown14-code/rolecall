@@ -202,6 +202,7 @@ func malformedMeta(t *testing.T) (meta string, parse error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	apps, err := s.Scan()
 	if err != nil || len(apps) != 1 || apps[0].Malformed == nil {
 		t.Fatalf("Scan = %+v, %v; want a malformed Application", apps, err)

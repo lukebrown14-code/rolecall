@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 const (
@@ -76,7 +77,8 @@ func TestGuardrailsPageShowsEachOneAndItsMode(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	page := s.get(guardrailsPage)
-	says(t, page, "<h2>AI guardrails</h2>", ">AI guardrails<small>All allowed</small>", "Block", "Allow", "everyday work")
+	says(t, page, "<h2>AI guardrails</h2>", ">AI guardrails<small>All ask each time</small>", "Block", "Ask each time", "Allow", "everyday work",
+		"answer an Ask each time prompt automatically, so it is weaker than Block")
 	at := 0
 	for _, g := range []struct{ id, name, covers string }{
 		{"profile", "Profile", "facts"}, {"form_answers", "Form answers", "answers"}, {"applications", "Applications", "Status"},
@@ -90,9 +92,9 @@ func TestGuardrailsPageShowsEachOneAndItsMode(t *testing.T) {
 		row := settingRow(t, page, "guardrail-"+g.id)
 		// The buttons are a named group that says which is pressed, for a screen reader, and
 		// real submit buttons, for the keyboard.
-		says(t, row, `<div class="setting-label">`+g.name+`</div>`, g.covers, "goes ahead", `role="group" aria-label="`+g.name+`"`,
-			`<button type="submit" class="choice"`, `aria-pressed="false">Block</button>`)
-		if pressed(row) != "Allow" || strings.Contains(row, "Ask each time") {
+		says(t, row, `<div class="setting-label">`+g.name+`</div>`, g.covers, "asks you first", `role="group" aria-label="`+g.name+`"`,
+			`<button type="submit" class="choice"`, `aria-pressed="false">Block</button>`, `aria-pressed="false">Allow</button>`)
+		if pressed(row) != "Ask each time" {
 			t.Errorf("%s shows %q pressed:\n%s", g.name, pressed(row), row)
 		}
 	}
@@ -105,12 +107,19 @@ func TestAGuardrailIsSetFromItsButtons(t *testing.T) {
 	says(t, answer, "Form answers: Block")
 	row := settingRow(t, answer, "guardrail-form_answers")
 	says(t, row, "refuses")
-	if pressed(row) != "Block" || s.mode(store.GuardrailFormAnswers) != store.GuardrailBlock || s.mode(store.GuardrailProfile) != store.GuardrailAllow {
+	if pressed(row) != "Block" || s.mode(store.GuardrailFormAnswers) != store.GuardrailBlock || s.mode(store.GuardrailProfile) != store.GuardrailAsk {
 		t.Errorf("after Block, the row shows %q and the Workspace holds %q", pressed(row), s.mode(store.GuardrailFormAnswers))
 	}
 	says(t, s.get(guardrailsPage), ">AI guardrails<small>1 of 6 blocked</small>")
 
+	answer = s.loosen(s.setGuardrail("form_answers", "ask"), "form_answers", "ask")
+	says(t, answer, "Form answers: Ask each time")
+	if row := settingRow(t, answer, "guardrail-form_answers"); pressed(row) != "Ask each time" || s.mode(store.GuardrailFormAnswers) != store.GuardrailAsk {
+		t.Errorf("after Ask each time, the row shows %q and the Workspace holds %q", pressed(row), s.mode(store.GuardrailFormAnswers))
+	}
+
 	says(t, s.loosen(s.setGuardrail("form_answers", "allow"), "form_answers", "allow"), "Form answers: Allow")
+	says(t, s.get(guardrailsPage), ">AI guardrails<small>5 of 6 ask each time</small>")
 	if got := s.mode(store.GuardrailFormAnswers); got != store.GuardrailAllow {
 		t.Errorf("after Allow the Workspace holds %q", got)
 	}
@@ -141,25 +150,11 @@ func TestAGuardrailTakesOnlyTheModesOffered(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	s.setGuardrail("profile", "block")
-	for _, bad := range [][2]string{{"profile", "ask"}, {"profile", ""}, {"profile", "open"}, {"other", "allow"}, {"", "allow"}} {
+	for _, bad := range [][2]string{{"profile", "Ask"}, {"profile", ""}, {"profile", "open"}, {"other", "allow"}, {"", "allow"}} {
 		says(t, s.setGuardrail(bad[0], bad[1]), "There is no such setting.")
 	}
 	if got := s.mode(store.GuardrailProfile); got != store.GuardrailBlock {
 		t.Errorf("Profile = %q, want it still at block", got)
-	}
-}
-
-// A mode this page does not offer is said in words, with no button shown as chosen.
-func TestAStoredAskSaysWhatItDoes(t *testing.T) {
-	t.Parallel()
-	s := settingsStart(t)
-	if err := another(t, s.root).SetGuardrailModes(map[store.Guardrail]store.GuardrailMode{store.GuardrailTracks: store.GuardrailAsk}); err != nil {
-		t.Fatal(err)
-	}
-	row := settingRow(t, s.get(guardrailsPage), "guardrail-tracks")
-	says(t, row, "Ask each time", "refuses")
-	if pressed(row) != "" {
-		t.Errorf("Ask shows %q as chosen", pressed(row))
 	}
 }
 
@@ -187,6 +182,18 @@ func TestLooseningAGuardrailNeedsTheWarningAccepted(t *testing.T) {
 	if got := s.mode(store.GuardrailFormAnswers); got != store.GuardrailAllow {
 		t.Errorf("after Accept the risk the Workspace holds %q", got)
 	}
+}
+
+// Going from Block to Ask each time loosens, and its warning does not say the Owner is no
+// longer asked.
+func TestTheWarningSaysWhetherTheOwnerIsStillAsked(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	s.post(guardrailsAllPath, url.Values{"mode": {"block"}})
+	asks := s.ask(guardrailsAllPath, url.Values{"mode": {"ask"}}).body
+	says(t, asks, "Accept the risk", "<b>Profile</b>: Block to Ask each time", "once you approve each change")
+	silent(t, asks, "without you being asked")
+	says(t, s.ask(guardrailsAllPath, url.Values{"mode": {"allow"}}).body, "without you being asked")
 }
 
 // Making a Guardrail stricter takes effect at once, with nothing to accept.
@@ -303,6 +310,7 @@ func TestSetAllAsksOnceAndWritesAllSix(t *testing.T) {
 func TestSetAllShowsMixedAndOneGuardrailCanStillChange(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
+	testenv.AllowGuardrails(t, another(t, s.root))
 	says(t, s.get(guardrailsPage), ">Set all<")
 	if row := settingRow(t, s.get(guardrailsPage), "guardrail-all"); pressed(row) != "Allow" || strings.Contains(row, "Mixed") {
 		t.Errorf("with all six at Allow, Set all shows %q:\n%s", pressed(row), row)

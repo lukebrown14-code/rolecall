@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -26,6 +27,7 @@ func TestSecondRoundPreparationUsesEvidenceAndKeepsPreviousRounds(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	defer func() { _ = s.Close() }()
 	session := newSession(t, s, pluginDir(t))
 	saveEvent := func(title, at, notes string) store.ApplicationEvent {

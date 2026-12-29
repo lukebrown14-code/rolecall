@@ -18,7 +18,8 @@ line per MCP write or fetch, Desktop server error and background failure,
 with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`, for a
 Profile write `file` and `version`, the file name and the version it recorded, and for a
 settings write `settings`, the keys it changed. A call an AI guardrail refused has
-`guardrail`, its name. A mode the Owner changed is an event `guardrail` with `guardrail` and
+`guardrail`, its name, and as `outcome` `blocked`, `declined`, `cannot_ask` or `changed`.
+An answer that matches no waiting prompt has the `outcome` `unapproved` and names none. A mode the Owner changed is an event `guardrail` with `guardrail` and
 `mode`, the new mode.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
@@ -379,8 +380,9 @@ Each entry is a flow map on one line:
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
 **AI guardrails** (ADR-0024). Within what the MCP row allows, the Owner sets each of six kinds of
-change to Block or Allow: Profile, Form answers, Applications, Documents and files, Tracks, and
-Search and settings. The MCP server refuses a change at Block. [mcp.md](mcp.md#guardrails) lists
+change to Block, Ask each time or Allow: Profile, Form answers, Applications, Documents and files,
+Tracks, and Search and settings. The MCP server refuses a change at Block, and at Ask each time makes
+one only once the Owner approves it in the AI client. [mcp.md](mcp.md#guardrails) lists
 the tools each one covers and the everyday work that none does. Only the Desktop app changes a
 mode, and no mode relaxes a rule in this section.
 
@@ -617,10 +619,9 @@ every Profile link.
 
 `ai_guardrails` is the preference holding the modes of the AI guardrails (ADR-0024): an object
 with any of the keys `profile`, `form_answers`, `applications`, `documents`, `tracks` and
-`settings`, each `block`, `ask` or `allow`. A missing key, or a missing preference, is `allow`
-until Ask each time works. A preference that is not an object is `block` for all six, and any
-other value of a key is `block` for that one. `ask` refuses the change for now, and Desktop does
-not offer it. Only the Desktop app writes the preference: the store refuses a client's write, and
+`settings`, each `block`, `ask` or `allow`. A missing key, or a missing preference, is `ask`.
+A preference that is not an object is `block` for all six, and any
+other value of a key is `block` for that one. Only the Desktop app writes the preference: the store refuses a client's write, and
 it is never on a settings allow-list. `get_settings` returns the modes apart from the settings.
 Backups carry it in `rolecall.sqlite`; the portable export leaves it out. An older Rolecall
 ignores it.

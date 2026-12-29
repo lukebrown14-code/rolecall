@@ -29,6 +29,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 const (
@@ -155,6 +156,7 @@ func sweepSession(t *testing.T, root, plugin string, options ...mcp.Option) *sdk
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.SweepTools(s, plugin, options...))
 }
 
@@ -421,6 +423,7 @@ func TestRunSweepBoundsWhatItReturns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	_, err = newSession(t, s, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://search/sweep-report"})
 	wantResourceErrorCode(t, err, "refused")
 
@@ -636,6 +639,7 @@ func TestPausedTracksLeaveMCPDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	defer func() { _ = s.Close() }()
 	session := connect(t, append(mcp.Tools(s, defaultDays, web), mcp.SweepTools(s, pluginDir(t), web)...))
 	callTool(t, session, "set_track_paused", map[string]any{"name": "SWE", "paused": true})
@@ -671,6 +675,7 @@ func TestManageTracksThroughMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	defer func() { _ = s.Close() }()
 	session := connect(t, mcp.Tools(s, defaultDays))
 	call := func(name string, args any) {

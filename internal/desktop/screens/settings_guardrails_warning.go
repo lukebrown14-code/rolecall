@@ -3,6 +3,7 @@ package screens
 import (
 	"errors"
 	"html/template"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -29,9 +30,6 @@ const settleAttempts = 3
 
 // guardrailModeLabel is a mode as the Owner reads it.
 func guardrailModeLabel(mode store.GuardrailMode) string {
-	if mode == store.GuardrailAsk {
-		return "Ask each time"
-	}
 	i := slices.IndexFunc(guardrailChoices, func(c choice) bool { return c.Value == string(mode) })
 	if i < 0 {
 		return string(mode)
@@ -47,6 +45,8 @@ type guardrailWarning struct {
 	Action string
 	Hidden []hiddenField
 	Risks  []guardrailRisk
+	// Asks reports that nothing in Risks goes to Allow, so the Owner is still asked.
+	Asks bool
 }
 
 // guardrailRisk is one Guardrail the change loosens.
@@ -70,7 +70,8 @@ func (a *app) changeGuardrails(w http.ResponseWriter, r *http.Request, t *templa
 		if risks := guardrailRisks(now, change); len(risks) > 0 && !accepted(r, seen) {
 			w.Header().Set("HX-Retarget", "#dialog-body")
 			w.Header().Set("HX-Reswap", "innerHTML")
-			draw(w, t, "guardrail-warning", guardrailWarning{Action: action, Risks: risks, Hidden: warningFields(fields, seen)})
+			draw(w, t, "guardrail-warning", guardrailWarning{Action: action, Risks: risks, Hidden: warningFields(fields, seen),
+				Asks: !slices.Contains(slices.Collect(maps.Values(change)), store.GuardrailAllow)})
 			return
 		}
 		switch err := a.workspace.SetGuardrailModesFrom(seen, change); {
@@ -177,7 +178,7 @@ var guardrailLimits = []setting{
 		"The approval before an application is submitted.",
 	}}}},
 	{ID: "guardrail-limits", Label: "What Guardrails do not cover", Controls: []control{{Items: []string{
-		"Some AI clients can answer an Ask each time prompt automatically. Only Block rests on Rolecall alone.",
+		"Some AI clients can answer an Ask each time prompt automatically, so it is weaker than Block. Only Block rests on Rolecall alone.",
 		"Guardrails do not stop an AI client that has direct access to the Workspace files. It can change them without Rolecall.",
 	}}}},
 }

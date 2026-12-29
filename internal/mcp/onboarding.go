@@ -35,7 +35,9 @@ func (w *writer) onboard(in onboardingInput) (store.Onboarding, error) {
 			}
 			c.Original = data
 		}
-		if err := w.store.UpdateOnboarding(c, "Harness"); err != nil {
+		if err := w.store.UpdateOnboarding(c, "Harness"); store.WouldWrite(err) {
+			return store.Onboarding{}, err
+		} else if err != nil {
 			return store.Onboarding{}, refused
 		}
 	}

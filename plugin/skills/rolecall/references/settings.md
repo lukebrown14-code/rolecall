@@ -27,6 +27,8 @@ it; `""` clears it.
 `guardrails` in the same result says which kinds of change the Owner lets you make: `block`, `ask`
 or `allow`. No tool changes these. When the Owner wants one changed, point to More › Settings ›
 AI guardrails. With **Search and settings** at `block`, say so instead of calling `update_settings`.
+At `ask`, the client prompts the Owner for each call, so put related changes in one call. Do not
+retry one the Owner declines.
 
 ## Sources
 

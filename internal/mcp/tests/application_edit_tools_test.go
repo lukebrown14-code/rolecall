@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type applicationRead struct {
@@ -566,6 +567,7 @@ func TestRestoreRefusesAKeyNoEditMayWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	defer func() { _ = s.Close() }()
 	version, err := s.EditApplication(filepath.Join(root, "jobs", filepath.FromSlash(id)),
 		store.ApplicationEdit{Fields: map[string]string{"filter_overruled": "true"}}, "test")

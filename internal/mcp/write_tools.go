@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
@@ -30,6 +32,8 @@ import (
 type writer struct {
 	store *store.Store
 	turn  turn
+	// asks are the changes put to the Owner that wait for an answer (approvals.go).
+	asks *asks
 }
 
 // turn holds one value while a call writes. It is a sync.Locker for the builds. A call
@@ -52,7 +56,7 @@ func (w *writer) exclusively(ctx context.Context, change func(*writer) error) er
 	case <-ctx.Done():
 		return errWriteCancelled
 	}
-	err := w.store.Exclusively(ctx, func(s *store.Store) error { return change(&writer{store: s.AsHarness(), turn: w.turn}) })
+	err := w.store.Exclusively(ctx, func(s *store.Store) error { return change(&writer{store: s.AsHarness(), turn: w.turn, asks: w.asks}) })
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return errWriteCancelled
 	}
@@ -81,7 +85,7 @@ var writers sync.Map
 
 // Its Store records the versions it writes as the Harness's, never the Owner's.
 func writerFor(s *store.Store) *writer {
-	w, _ := writers.LoadOrStore(s, &writer{store: s.AsHarness(), turn: make(turn, 1)})
+	w, _ := writers.LoadOrStore(s, &writer{store: s.AsHarness(), turn: make(turn, 1), asks: newAsks()})
 	return w.(*writer)
 }
 
@@ -111,17 +115,14 @@ func writeTools(w *writer) []Tool {
 
 // writeTool is NewTool for a tool that writes: run has the Workspace to itself, from its
 // first read to its last write (writer.exclusively), so it does nothing slow. This is the one
-// place the Owner's Guardrails are checked, in that same turn.
+// place the Owner's Guardrails are checked, in that same turn (writer.guarded).
 func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
-	return newTool(name, description, effect, func(ctx context.Context, in In) (out Out, err error) {
-		err = w.exclusively(ctx, func(w *writer) (err error) {
-			if err := checkGuardrails(w.store, name, in); err != nil {
-				return err
-			}
+	return newTool(name, description, effect, func(ctx context.Context, req *sdk.CallToolRequest, in In) (out Out, question *sdk.CallToolResult, err error) {
+		question, err = w.guarded(ctx, req, name, in, func(w *writer) (err error) {
 			out, err = run(w, in)
 			return err
 		})
-		return out, err
+		return out, question, err
 	})
 }
 

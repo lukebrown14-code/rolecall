@@ -36,6 +36,7 @@ func TestOnboardingReview(t *testing.T) {
 func onboardingCall(t *testing.T, s *store.Store, args map[string]any, refused bool) string {
 	t.Helper()
 	a, b := sdk.NewInMemoryTransports()
+	testenv.AllowGuardrails(t, s)
 	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
 	session, err := server.Connect(t.Context(), b, nil)
 	if err != nil {

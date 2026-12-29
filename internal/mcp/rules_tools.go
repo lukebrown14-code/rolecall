@@ -132,6 +132,9 @@ func applyRules(w *writer) Tool {
 				}
 				result := ruleResult{ID: id}
 				finding, e := dismissByRule(s, id, found, in.IncludeDrafts, now)
+				if e != nil && e.rehearsed {
+					return out, e
+				}
 				if e != nil {
 					result.Code, result.Message = e.Code, e.Error()
 				} else {

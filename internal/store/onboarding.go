@@ -259,14 +259,14 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 		return 0, "", errInvalidFact
 	}
 	dir := filepath.Join(s.root, resumeSourcesDir)
-	if err := os.Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := s.fs().Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, os.ErrExist) {
 		return 0, "", err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() {
 		return 0, "", errInvalidFact
 	}
-	f, err := os.CreateTemp(dir, "resume-*"+filepath.Ext(c.Name))
+	f, err := s.fs().CreateTemp(dir, "resume-*"+filepath.Ext(c.Name))
 	if err != nil {
 		return 0, "", err
 	}

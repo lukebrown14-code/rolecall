@@ -70,7 +70,10 @@ CREATE TRIGGER immutable_update BEFORE UPDATE ON status_history BEGIN SELECT RAI
 CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAISE(ABORT,'immutable history'); END;
 `
 
-func workspaceDB(root string) (*sql.DB, error) {
+func workspaceDB(root string) (*sql.DB, error) { return openWorkspaceDB(root, "") }
+
+// openWorkspaceDB is workspaceDB with more connection options, each starting with &.
+func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	path, err := Absolute(filepath.Join(root, "rolecall.sqlite"))
 	if err != nil {
 		return nil, err
@@ -82,7 +85,7 @@ func workspaceDB(root string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)" + options}
 	return sql.Open("sqlite", u.String())
 }
 

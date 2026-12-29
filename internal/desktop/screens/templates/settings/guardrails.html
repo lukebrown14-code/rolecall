@@ -6,7 +6,7 @@
 <form hx-post="{{.Action}}" hx-target="#dialog-body">
 {{template "dialog-head" "Let your AI change more?"}}
 <div id="guardrail-risk">
-<p class="warning" role="alert">Your AI client could then change the following{{if gt (len .Risks) 1}} without you being asked{{end}}. A misleading job ad could steer it into a change you never asked for.</p>
+<p class="warning" role="alert">Your AI client could then change the following{{if .Asks}} once you approve each change, and some clients can approve for you{{else}} without you being asked{{end}}. A misleading job ad could steer it into a change you never asked for.</p>
 <ul class="guardrail-risks">
 {{- range .Risks}}
 <li><b>{{.Name}}</b>: {{.From}} to {{.To}}. {{.Covers}} {{.Effect}}</li>

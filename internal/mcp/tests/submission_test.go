@@ -9,6 +9,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 const browserPDF = "%PDF-1.7\nSynthetic resume\n%%EOF"
@@ -32,6 +33,7 @@ func browserWorkspace(t *testing.T) (*store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	t.Cleanup(func() { _ = s.Close() })
 	return s, folder
 }
@@ -113,6 +115,7 @@ func TestBrowserSubmissionTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, reopened)
 	defer reopened.Close()
 	session := connect(t, mcp.Tools(reopened, defaultDays))
 	got := callTool(t, session, "get_application", map[string]any{"id": "SWE/fern"}).StructuredContent.(map[string]any)

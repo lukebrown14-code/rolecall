@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	_ "modernc.org/sqlite"
 )
@@ -193,6 +194,7 @@ func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
 }
 
 func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *sdk.CallToolResult {
+	testenv.AllowGuardrails(t, ws)
 	clientSide, serverSide := sdk.NewInMemoryTransports()
 	server, err := mcp.NewServer("test", mcp.Tools(ws, func() int { return 14 })).Connect(t.Context(), serverSide, nil)
 	if err != nil {

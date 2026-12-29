@@ -187,6 +187,9 @@ func (w *writer) retireEvidence(in retireInput) (profileChangeOutput, error) {
 	if errors.Is(err, store.ErrProfileChanged) {
 		return profileChangeOutput{}, &Error{Code: Refused, Reason: "that is not a fact's current version. Read list_evidence again and retry"}
 	}
+	if store.WouldWrite(err) {
+		return profileChangeOutput{}, err
+	}
 	if err != nil {
 		return profileChangeOutput{}, &Error{Code: Refused, Reason: "that fact is already retired, or cannot be retired"}
 	}

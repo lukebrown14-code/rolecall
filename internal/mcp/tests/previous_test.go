@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 const owners = "The Owner's own words.\n"
@@ -89,6 +90,7 @@ func TestWhatAToolReplacesIsKeptOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testenv.AllowGuardrails(t, s)
 			call(newSession(t, s, ""), "Draft six.\n", "Draft five.\n", true)
 			entries, err := os.ReadDir(filepath.Dir(kept))
 			if err != nil || len(entries) != 1 {

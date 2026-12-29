@@ -11,6 +11,9 @@ import (
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // The full scanner fixture includes deliberately malformed Applications.
@@ -32,6 +35,14 @@ func commandWorkspace(t *testing.T) string {
 func twoServers(t *testing.T) (servers []*sdk.ClientSession, root, bin string) {
 	t.Helper()
 	root, bin = commandWorkspace(t), binary(t)
+	owner, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testenv.AllowGuardrails(t, owner)
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		session, end := stdioSession(t, bin, root)
 		t.Cleanup(end)
