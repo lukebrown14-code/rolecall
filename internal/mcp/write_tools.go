@@ -52,7 +52,7 @@ func (w *writer) exclusively(ctx context.Context, change func(*writer) error) er
 	case <-ctx.Done():
 		return errWriteCancelled
 	}
-	err := w.store.Exclusively(ctx, func(s *store.Store) error { return change(&writer{store: s, turn: w.turn}) })
+	err := w.store.Exclusively(ctx, func(s *store.Store) error { return change(&writer{store: s.AsHarness(), turn: w.turn}) })
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return errWriteCancelled
 	}
@@ -79,8 +79,9 @@ const keepsPrevious = " The version replaced is kept in .previous/ beside the fi
 // made apart, take turns on the same lock.
 var writers sync.Map
 
+// Its Store records the versions it writes as the Harness's, never the Owner's.
 func writerFor(s *store.Store) *writer {
-	w, _ := writers.LoadOrStore(s, &writer{store: s, turn: make(turn, 1)})
+	w, _ := writers.LoadOrStore(s, &writer{store: s.AsHarness(), turn: make(turn, 1)})
 	return w.(*writer)
 }
 

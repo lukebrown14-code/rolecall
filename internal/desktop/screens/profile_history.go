@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -20,6 +21,7 @@ func (a *app) loadProfileHistory(page *profilePage, view string) error {
 		{"answers", "Reusable answers"},
 		{"private", "Private context"},
 		{profileDocumentView, "Profile history"},
+		{profileLinksView, "Links to check"},
 	} {
 		if view == link.key {
 			page.View = view
@@ -34,6 +36,10 @@ func (a *app) loadProfileHistory(page *profilePage, view string) error {
 	case onboardingView:
 		var err error
 		page.Onboarding, err = a.workspace.Onboarding()
+		return err
+	case profileLinksView:
+		var err error
+		page.Links, err = documents.UntrustedProfileLinks(a.workspace)
 		return err
 	}
 	versions, err := a.workspace.ProfileHistory(view)
@@ -99,5 +105,29 @@ func (a *app) changeProfileRecord(t *template.Template) http.HandlerFunc {
 			return
 		}
 		a.answerProfile(w, t, url.Values{paramView: {c.Kind}}, feedback{Message: "Profile updated"})
+	}
+}
+
+// profileLinksView lists the Profile links the Owner has not trusted, each with "Trust this
+// link" (ADR-0022): a Document build fetches only the links the Owner trusts.
+const (
+	profileLinksView = "links"
+	profileLinksPath = "/profile/links"
+	profileLinkParam = "link"
+)
+
+// trustProfileLink is POST /profile/links: the Owner trusts one link the view listed, which a
+// build may then fetch. It is the only writer of the trusted links.
+func (a *app) trustProfileLink(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, q *http.Request) {
+		if err := documents.TrustProfileLink(a.workspace, q.PostFormValue(profileLinkParam)); err != nil {
+			message := "That link could not be trusted. Your changes were not saved."
+			if errors.Is(err, documents.ErrNotProfileLink) {
+				message = "That link is no longer in the Profile, or is already trusted. Refresh and try again."
+			}
+			draw(w, t, "feedback", feedback{Message: message})
+			return
+		}
+		a.answerProfile(w, t, url.Values{paramView: {profileLinksView}}, feedback{Message: "Link trusted"})
 	}
 }

@@ -170,7 +170,7 @@ func TestProfileLinks(t *testing.T) {
 		Master: "## Contact\n\n| LinkedIn | `linkedin.com/in/alexquinn` |\n| GitHub | https://github.com/alexquinn |\n" +
 			"| Location | bare.example.test |\n\nSee `https://a.example.test/one`, (https://a.example.test/two).\n",
 		Projects: "[Site](https://b.example.test)\n",
-	}.links()
+	}.links().fetched
 	want := []string{"https://linkedin.com/in/alexquinn", "https://github.com/alexquinn",
 		"https://a.example.test/one", "https://a.example.test/two", "https://b.example.test/"}
 	for _, link := range want {
@@ -248,7 +248,7 @@ func TestMessagesCutALongLinkShort(t *testing.T) {
 		fmt.Fprintf(&many, "https://b.example.test/%d ", i)
 	}
 	documents := []document{{name: resumeName, text: long + " " + many.String()}}
-	notes, err := checkLinks(t.Context(), nil, documents, nil)
+	notes, err := checkLinks(t.Context(), nil, documents, profileLinks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestMessagesCutALongLinkShort(t *testing.T) {
 	}
 
 	gone := roundTrip(func(*http.Request) int { return http.StatusNotFound })
-	_, err = checkLinks(t.Context(), gone, documents[:1], map[string]bool{long: true})
+	_, err = checkLinks(t.Context(), gone, documents[:1], profileLinks{fetched: map[string]bool{long: true}})
 	if err == nil || len(err.Error()) > 1_000 || !strings.Contains(err.Error(), "HTTP Error 404: Not Found") {
 		t.Errorf("the dead link's message: %.1000v", err)
 	}
@@ -269,4 +269,19 @@ type roundTrip func(*http.Request) int
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: f(r), Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+}
+
+// A link the Desktop app offers to trust shows every hidden or lookalike character.
+func TestShownAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://plain.example.test/a":         "https://plain.example.test/a",
+		"https://\u0430pple.example.test/":     "https://[U+0430]pple.example.test/",
+		"https://zw.example.test/x\u200by":     "https://zw.example.test/x[U+200B]y",
+		"https://tag.example.test/\U000E0041x": "https://tag.example.test/[U+E0041]x",
+		"https://space.example.test/a b":       "https://space.example.test/a[U+0020]b",
+	} {
+		if got := shownAddress(in); got != want {
+			t.Errorf("shownAddress(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

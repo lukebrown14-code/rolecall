@@ -88,6 +88,30 @@ func checkProfileFileName(name string) error {
 	return nil
 }
 
+// ErrProfileDocumentName reports a name that is not one of ProfileDocuments.
+var ErrProfileDocumentName = errors.New("is not a Profile file an AI client may write")
+
+// ProfileDocuments are the Profile files an AI client may read and replace, whole or one
+// section at a time: master-profile.md, then EditableProfileFiles. form-answers.yml has its
+// own writers.
+func ProfileDocuments() []string { return append([]string{masterProfileName}, profileFileNames...) }
+
+// checkProfileDocument refuses any name but one of ProfileDocuments, whatever else it is.
+func checkProfileDocument(name string) error {
+	if !slices.Contains(ProfileDocuments(), name) {
+		return &os.PathError{Op: opWrite, Path: name, Err: ErrProfileDocumentName}
+	}
+	return nil
+}
+
+// ReadProfileDocument is ReadProfileFile for any of ProfileDocuments.
+func (s *Store) ReadProfileDocument(name string) (ProfileDoc, error) {
+	if err := checkProfileDocument(name); err != nil {
+		return ProfileDoc{}, err
+	}
+	return s.readProfileDoc(name)
+}
+
 // ReadProfileFile reads one of the three Profile files for its editor: the bytes as they are
 // and the revision that names them, never through a link. A missing file is no document
 // (Exists false) and no error, so the editor can make it. A name outside the three is
@@ -174,6 +198,20 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 	if err := checkProfileFileName(name); err != nil {
 		return ProfileFileEdit{}, err
 	}
+	return s.writeProfileFile(name, text, was)
+}
+
+// ReplaceProfileDocument is WriteProfileFile for any of ProfileDocuments: an AI client's
+// way to replace a whole Profile file. A master-profile.md holding another revision than
+// was is ErrProfileChanged.
+func (s *Store) ReplaceProfileDocument(name, text, was string) (ProfileFileEdit, error) {
+	if err := checkProfileDocument(name); err != nil {
+		return ProfileFileEdit{}, err
+	}
+	return s.writeProfileFile(name, text, was)
+}
+
+func (s *Store) writeProfileFile(name, text, was string) (ProfileFileEdit, error) {
 	path := filepath.Join(s.root, "profile", name)
 	if err := editableText([]byte(text)); err != nil {
 		return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: path, Err: err}
@@ -184,7 +222,7 @@ func (s *Store) WriteProfileFile(name, text, was string) (ProfileFileEdit, error
 			return ProfileFileEdit{}, err
 		}
 		if cur.Revision() != was {
-			return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: path, Err: ErrProfileFileChanged}
+			return ProfileFileEdit{}, &os.PathError{Op: opWrite, Path: path, Err: profileChanged(name)}
 		}
 		eol := "\n"
 		if cur.Exists() {

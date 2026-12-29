@@ -48,6 +48,10 @@ type Activity struct {
 	// Hosts are the hosts a tool that reaches the web contacted, sorted, at most
 	// activityHostLimit of them.
 	Hosts []string `json:"hosts,omitempty"`
+	// File and Version name the Profile file a write changed, and the version it recorded:
+	// never its contents. Version alone is a professional fact's.
+	File    string `json:"file,omitempty"`
+	Version int64  `json:"version,omitempty"`
 	// Outcome is ok, or a short failure code.
 	Outcome string `json:"outcome"`
 	// Error is the failure as its caller described it, with any address cut to its host.
