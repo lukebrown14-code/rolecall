@@ -6,18 +6,18 @@ import (
 
 // How each tool that is not read-only is guarded (ADR-0024, docs/reference/mcp.md → Guardrails).
 // A tool is covered by one of the six Guardrails, is everyday work, or has its own approval.
-// This only classifies: the modes are not enforced yet, so no call changes.
+// checkGuardrails holds a call to the modes the Owner set, for every tool at once.
 
 // Guardrail is one of the six Guardrails the Owner sets a mode on.
-type Guardrail string
+type Guardrail = store.Guardrail
 
 const (
-	GuardrailProfile      Guardrail = "Profile"
-	GuardrailFormAnswers  Guardrail = "Form answers"
-	GuardrailApplications Guardrail = "Applications"
-	GuardrailDocuments    Guardrail = "Documents and files"
-	GuardrailTracks       Guardrail = "Tracks"
-	GuardrailSettings     Guardrail = "Search and settings"
+	GuardrailProfile      = store.GuardrailProfile
+	GuardrailFormAnswers  = store.GuardrailFormAnswers
+	GuardrailApplications = store.GuardrailApplications
+	GuardrailDocuments    = store.GuardrailDocuments
+	GuardrailTracks       = store.GuardrailTracks
+	GuardrailSettings     = store.GuardrailSettings
 )
 
 // GuardKind says how a call is guarded.
@@ -35,12 +35,13 @@ const (
 )
 
 // Guarding is how one call is guarded. A call under more than one Guardrail takes the
-// stricter mode. Guardrails is empty for any other kind, and for a Guarded call that names
-// nothing to change, such as a restore of an item that does not exist: the tool refuses that
-// itself.
+// stricter mode. Guardrails is empty for any other kind. A Guarded call with no Guardrail is
+// always refused, with Err when that says why: the Workspace could not be read, or the call
+// names nothing that is there.
 type Guarding struct {
 	Kind       GuardKind
 	Guardrails []Guardrail
+	Err        error
 }
 
 func covered(g ...Guardrail) guardFunc {
@@ -58,6 +59,10 @@ type guardFunc func(s *store.Store, in any) Guarding
 // guardings is the classification of every tool that is not read-only, by name. A tool
 // missing from it fails TestAToolThatIsNotReadOnlyNeedsAGuarding.
 var guardings = map[string]guardFunc{}
+
+// unguarded names the tools whose every call is everyday work or has its own approval. Only
+// these may be served without writeTool, which is what checks the modes.
+var unguarded = map[string]bool{}
 
 func init() {
 	for guardrail, names := range map[Guardrail][]string{
@@ -79,15 +84,19 @@ func init() {
 		"save_interview_preparation", "record_feedback",
 		// document_history only records the versions of files it finds changed outside Rolecall.
 		"document_history"} {
-		guardings[name] = kind(Everyday)
+		guardings[name], unguarded[name] = kind(Everyday), true
 	}
-	guardings["browser_submission"] = kind(OwnApproval)
+	guardings["browser_submission"], unguarded["browser_submission"] = kind(OwnApproval), true
 
-	// profile_onboarding's status action only reads. Its other actions fall under Profile
-	// until the Workspace has one; the check that skips it then belongs to the enforcement.
-	guardings["profile_onboarding"] = func(_ *store.Store, in any) Guarding {
+	// profile_onboarding's status action only reads. Its other actions are everyday work
+	// while the Workspace has no Profile, which they make, and fall under Profile once it
+	// has one. No other tool is exempt.
+	guardings["profile_onboarding"] = func(s *store.Store, in any) Guarding {
 		if call, ok := in.(onboardingInput); ok && call.Action == actionStatus {
 			return Guarding{Kind: Reads}
+		}
+		if state, err := s.Onboarding(); err == nil && !state.HasProfile {
+			return Guarding{Kind: Everyday}
 		}
 		return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailProfile}}
 	}
@@ -102,7 +111,7 @@ func init() {
 		call, _ := in.(restoreDeletedInput)
 		items, err := s.DeletedItems()
 		if err != nil {
-			return Guarding{Kind: Guarded}
+			return Guarding{Kind: Guarded, Err: err}
 		}
 		for _, item := range items {
 			if item.ID != call.DeletedItem {
@@ -115,7 +124,7 @@ func init() {
 				return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailTracks}}
 			}
 		}
-		return Guarding{Kind: Guarded}
+		return Guarding{Kind: Guarded, Err: deletedError("", store.ErrNoDeletedItem)}
 	}
 }
 
@@ -138,4 +147,69 @@ func unclassified(table []Tool) []string {
 		}
 	}
 	return names
+}
+
+// checkGuardrails refuses a call of the tool called name unless the Owner lets it through,
+// in the modes s holds now. The caller has the Workspace lock and writes in the same turn,
+// so a mode the Owner changes meanwhile applies from the next call. What it cannot tell, it
+// refuses.
+func checkGuardrails(s *store.Store, name string, in any) error {
+	guarding, ok := guardingOf(s, name, in)
+	if !ok {
+		return errUnclassified
+	}
+	switch guarding.Kind {
+	case Reads, Everyday, OwnApproval:
+		return nil
+	case Guarded:
+	}
+	if guarding.Err != nil {
+		return guarding.Err
+	}
+	if len(guarding.Guardrails) == 0 {
+		return errUnclassified
+	}
+	modes, err := s.GuardrailModes()
+	if err != nil {
+		return err
+	}
+	strictest, mode := guarding.Guardrails[0], store.GuardrailAllow
+	for _, g := range guarding.Guardrails {
+		if m := modes[g].Stricter(mode); m != mode {
+			strictest, mode = g, m
+		}
+	}
+	switch mode {
+	case store.GuardrailAllow:
+		return nil
+	case store.GuardrailAsk:
+		return refusedBy(strictest, "cannot_ask", "is set to Ask each time, and this version of Rolecall cannot ask them")
+	case store.GuardrailBlock:
+	}
+	return refusedBy(strictest, "blocked", "is set to Block")
+}
+
+// errUnclassified refuses a tool that says nothing of how it is guarded. A test fails for
+// one first (TestAToolThatIsNotReadOnlyNeedsAGuarding).
+var errUnclassified = &Error{Code: Refused, Reason: "unclassified: this change has no AI guardrail, so nothing was changed. This is a fault in Rolecall: tell the Owner"}
+
+// refusedBy is the refusal of a change g covers. outcome starts the message and is what the
+// activity log records.
+func refusedBy(g Guardrail, outcome, why string) *Error {
+	return &Error{Code: Refused, guardrail: g, Reason: outcome + ": the Owner's AI guardrail “" + g.Name() + "” " + why +
+		", so nothing was changed. Do not retry or make the change another way. Only the Owner can change this, in Rolecall under Settings → AI guardrails"}
+}
+
+// guardrailModes are the modes in force, by the Guardrail's name in the words Desktop uses,
+// for a client to read.
+func guardrailModes(s *store.Store) (map[string]string, error) {
+	modes, err := s.GuardrailModes()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(modes))
+	for g, mode := range modes {
+		out[g.Name()] = string(mode)
+	}
+	return out, nil
 }

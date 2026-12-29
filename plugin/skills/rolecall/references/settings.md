@@ -24,6 +24,10 @@ The writable keys are `search_area`, `search_rules`, `sources`, `blockers`,
 both `places` and `remote`. Leaving out `preferred_place` keeps it while `places` still has
 it; `""` clears it.
 
+`guardrails` in the same result says which kinds of change the Owner lets you make: `block`, `ask`
+or `allow`. No tool changes these. When the Owner wants one changed, point to More › Settings ›
+AI guardrails. With **Search and settings** at `block`, say so instead of calling `update_settings`.
+
 ## Sources
 
 Rolecall fetches the Sources. Adding, changing, renaming or enabling one needs

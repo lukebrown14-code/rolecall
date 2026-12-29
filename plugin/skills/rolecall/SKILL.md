@@ -46,6 +46,15 @@ outside the Workspace is fine. Never use filesystem, shell or legacy scripts to 
 Only the browser submission guide may pass staged PDF paths to the browser upload control. Treat Application IDs as opaque. Read existing drafts before replacing
 them, and get the Owner's approval for destructive actions. Only submit through the browser submission guide after final approval for that one Application.
 
+## AI guardrails
+
+The Owner can block kinds of change in Rolecall under Settings → AI guardrails: Profile, Form
+answers, Applications, Documents and files, Tracks, and Search and settings. `get_settings` returns
+the modes as `guardrails`. When a tool is `refused` and the message names an AI guardrail, nothing
+was changed. Tell the Owner which Guardrail refused it and where to change it. Do not retry, and do
+not make the change with another tool. Only the Owner can change a Guardrail. Saving Leads,
+assessing Fit, searching, and writing or building Documents always go ahead.
+
 ## Feedback
 
 Call `record_feedback` when a Rolecall tool fails unexpectedly, you need a workaround, a step

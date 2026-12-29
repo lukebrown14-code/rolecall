@@ -23,6 +23,8 @@ Workspace folder. It records:
 - each `fetch_ad` call (`fetch`), with the host it named;
 - each Desktop response with a server error (`http_error`), by route
   pattern and status;
+- each change the Owner makes to the mode of an AI guardrail (`guardrail`,
+  ADR-0024), with its name and the new mode;
 - each background failure (`background`): `live_refresh`,
   `document_capture` and `commit_watch`.
 

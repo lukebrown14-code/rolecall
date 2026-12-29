@@ -95,7 +95,8 @@ A page is a list of `setting`: a label, why it matters and its controls
 `settingsSections` and a setting to its page's Build function.
 
 - Answer a saved change with `a.answerSaved`. It redraws the page out of band and puts Saved
-  and Undo beside the setting whose `ID` you give.
+  and Undo beside the setting whose `ID` you give. An AI guardrail's mode uses
+  `a.answerSettings` instead: it offers no Undo, which could loosen it without a warning.
 - Answer a refused one with `refuse`. It fills the setting's status line and leaves the page
   alone, so what was typed stays.
 - For a typed field, call `overtaken` first and `refuseOvertaken` when it is true, so a value
