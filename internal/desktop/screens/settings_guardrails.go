@@ -71,6 +71,7 @@ func (a *app) guardrailsValue(read *settingsRead) string {
 }
 
 func (a *app) guardrailsPage(page *settingsPage, read *settingsRead) error {
+	page.Settings = append(page.Settings, a.guardrailsAllRow(read.guardrails))
 	for _, g := range store.Guardrails {
 		mode := read.guardrails[g]
 		row := choices(post{ID: guardrailID(g), Action: a.path(guardrailPath), Hidden: []hiddenField{{Name: fieldGuardrail, Value: string(g)}}},
@@ -78,6 +79,7 @@ func (a *app) guardrailsPage(page *settingsPage, read *settingsRead) error {
 		page.Settings = append(page.Settings, setting{ID: guardrailID(g), Label: g.Name(), Why: guardrailCovers[g],
 			Controls: []control{row, {Note: guardrailEffect(mode)}}})
 	}
+	page.Settings = append(page.Settings, guardrailLimits...)
 	return nil
 }
 
@@ -91,15 +93,7 @@ func (a *app) saveGuardrail(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: noSuchSetting})
 			return
 		}
-		_, expected, err := a.currentSettings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if err := expected.SetGuardrailModes(map[store.Guardrail]store.GuardrailMode{g: store.GuardrailMode(value)}); err != nil {
-			refuse(w, t, guardrailID(g), err)
-			return
-		}
-		a.answerSettings(w, r, t, settingsView{Page: pageGuardrails}, feedback{Message: "Saved · " + g.Name() + ": " + guardrailChoices[i].Label})
+		a.changeGuardrails(w, r, t, guardrailID(g), a.path(guardrailPath), []hiddenField{{Name: fieldGuardrail, Value: string(g)}, {Name: fieldMode, Value: value}},
+			map[store.Guardrail]store.GuardrailMode{g: store.GuardrailMode(value)}, g.Name()+": "+guardrailChoices[i].Label)
 	}
 }

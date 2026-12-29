@@ -79,6 +79,11 @@ func (s *Store) GuardrailModes() (map[Guardrail]GuardrailMode, error) {
 	if err == nil && w.ParseErr != nil {
 		err = &ParseError{Path: w.Path, Reason: w.ParseErr}
 	}
+	return modesInForce(w, err), err
+}
+
+// modesInForce is the mode in force for each Guardrail in w, or Block for all when err is set.
+func modesInForce(w workspace, err error) map[Guardrail]GuardrailMode {
 	stored, readable := storedGuardrails(w)
 	modes := make(map[Guardrail]GuardrailMode, len(Guardrails))
 	for _, g := range Guardrails {
@@ -91,7 +96,7 @@ func (s *Store) GuardrailModes() (map[Guardrail]GuardrailMode, error) {
 			modes[g] = storedMode(raw)
 		}
 	}
-	return modes, err
+	return modes
 }
 
 // storedGuardrails is the preference in w by Guardrail, and whether it could be read. One
@@ -120,6 +125,10 @@ func storedMode(raw json.RawMessage) GuardrailMode {
 // they were in force as. Only the Owner's Store may call it: a Store from AsHarness or
 // KeepingPrevious, which clients write through, is refused.
 func (s *Store) SetGuardrailModes(change map[Guardrail]GuardrailMode) error {
+	return s.setGuardrailModes(nil, change)
+}
+
+func (s *Store) setGuardrailModes(was, change map[Guardrail]GuardrailMode) error {
 	if s.versionActor() != actorOwner {
 		return ErrGuardrailNotOwner
 	}
@@ -133,6 +142,11 @@ func (s *Store) SetGuardrailModes(change map[Guardrail]GuardrailMode) error {
 		w, err := tx.readWorkspace()
 		if err != nil {
 			return err
+		}
+		if was != nil {
+			if err := guardrailsStillAre(w, was, change); err != nil {
+				return err
+			}
 		}
 		stored, readable := storedGuardrails(w)
 		next := map[string]json.RawMessage{}
