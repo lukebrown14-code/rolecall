@@ -324,3 +324,19 @@ func ownPath(root, path string, kind fs.FileMode) *Error {
 	}
 	return &Error{Code: Refused, Path: path, Reason: "is not the kind of file this tool writes"}
 }
+
+// agentProfileFiles are the Profile files the Profile tools read and write, by these names
+// only: whole with replace_profile_file, one `##` section with replace_profile_section, or
+// back to an earlier version with restore_profile_version. form-answers.yml has its own tools.
+var agentProfileFiles = []string{"master-profile.md", "projects.md", "writing-preferences.md", "phrasing-bank.md"}
+
+// profileFileList is agentProfileFiles as a client is told them.
+var profileFileList = strings.Join(agentProfileFiles, ", ")
+
+// allowedProfileFile refuses a name that is not one of agentProfileFiles: never a path.
+func allowedProfileFile(name string) *Error {
+	if !slices.Contains(agentProfileFiles, name) {
+		return &Error{Code: Invalid, Reason: "file must be one of " + profileFileList}
+	}
+	return nil
+}

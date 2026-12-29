@@ -60,3 +60,23 @@
 <label>Related Application (optional)<input name="application" placeholder="Track/folder" value="{{with .}}{{.Application}}{{end}}"></label>
 <label>Reason (optional)<input name="reason" maxlength="1000"></label>
 {{end}}
+
+{{- /* profile-links ([]documents.ProfileLink): the Profile links the Owner has not trusted,
+   each as the exact address a build would fetch, with Trust this link. */}}
+{{define "profile-links"}}
+<section class="profile-history" hx-swap="none">
+<header class="sub"><h2>Links to check</h2></header>
+<p>Document builds check only the Profile links you trust. These links are in the Profile, but you have not trusted them, so builds do not check them. A client may have added one. Trust a link only if you know it is yours, and check its address character by character.</p>
+{{range .}}
+<article>
+<p><code class="link-address">{{.Address}}</code></p>
+{{- if ne .Shown .Address}}
+<p class="warning">This address holds characters that are hidden or look like others: <code class="link-address">{{.Shown}}</code></p>{{end}}
+<form hx-post="{{path "/profile/links"}}">
+<input type="hidden" name="link" value="{{.Address}}">
+<button class="button-outline">Trust this link</button>
+</form>
+</article>
+{{else}}<p class="muted">Every link in the Profile is trusted.</p>{{end}}
+</section>
+{{end}}

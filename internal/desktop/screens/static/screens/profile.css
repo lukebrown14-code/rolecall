@@ -399,6 +399,10 @@
   overflow-wrap: anywhere;
 }
 
+.link-address {
+  overflow-wrap: anywhere;
+}
+
 .version-source {
   color: var(--gray);
 }

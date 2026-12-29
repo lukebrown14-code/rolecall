@@ -123,6 +123,7 @@ func TestProfileDirectoryMarksTheDisplayedDestination(t *testing.T) {
 		{"?view=answers", "?view=answers", "Reusable answers", "Reusable answers"},
 		{"?view=private&section=Experience", "?view=private", "Private context", "Private context"},
 		{"?view=document", "?view=document", "Profile history", "Profile history"},
+		{"?view=links", "?view=links", "Links to check", "Links to check"},
 		{"", "", "Contact", "Contact"},
 		{"?section=Contact", "", "Contact", "Contact"},
 		{"?section=Experience", "?section=Experience", "Experience", "Experience"},

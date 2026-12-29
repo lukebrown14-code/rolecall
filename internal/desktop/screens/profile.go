@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -98,6 +99,7 @@ var profileGroups = []profilePartsGroup{
 		{Name: "Professional evidence", View: "evidence"},
 		{Name: "Reusable answers", View: "answers"},
 		{Name: "Private context", View: "private"},
+		{Name: "Links to check", View: profileLinksView},
 		{Name: "Profile history", View: profileDocumentView},
 	}},
 }
@@ -123,10 +125,12 @@ type profilePage struct {
 	View       string
 	Onboarding store.Onboarding
 	Records    []profileRecord
-	Text       *profileText
-	Editor     *profileEditor
-	Entries    *profileEntriesView
-	CV         *profileCVView
+	// Links are the Profile links the Owner has not trusted, for the links view.
+	Links   []documents.ProfileLink
+	Text    *profileText
+	Editor  *profileEditor
+	Entries *profileEntriesView
+	CV      *profileCVView
 
 	// Edit is the address of this page as an editor, or "" when it cannot be edited.
 	Edit, EditLabel string
@@ -178,6 +182,7 @@ func (a *app) profileRoutes(r router, t *template.Template) {
 	r.post(onboardingImportPath, a.onboard(t))
 	r.post("/profile/onboarding", a.onboard(t))
 	r.post("/profile/history", a.changeProfileRecord(t))
+	r.post(profileLinksPath, a.trustProfileLink(t))
 	r.get(profileScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.profilePageHandler(w, q, t) })
 	r.post(profileSectionFormPath, a.saveProfileSection(t))
 	r.post(profileEntryPath, a.changeProfileEntry(t))

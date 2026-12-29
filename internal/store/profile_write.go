@@ -113,13 +113,33 @@ func (s *Store) readMasterProfileText() (string, error) {
 // lines around the section are kept as found; the body's own line endings become the
 // file's. The read, the compare and the write are one change under the Workspace lock.
 func (s *Store) SetProfileSection(index int, body, was string) (before []byte, wrote string, err error) {
+	return s.setProfileSection(masterProfileName, index, body, was)
+}
+
+// SetProfileDocumentSection is SetProfileSection for any of ProfileDocuments: an AI
+// client's way to change one section of a Profile file and leave the rest byte for byte. A
+// file holding another revision than was is ErrProfileChanged for master-profile.md and
+// ErrProfileFileChanged for the others.
+func (s *Store) SetProfileDocumentSection(name string, index int, body, was string) (wrote string, err error) {
+	if err := checkProfileDocument(name); err != nil {
+		return "", err
+	}
+	_, wrote, err = s.setProfileSection(name, index, body, was)
+	return wrote, err
+}
+
+func (s *Store) setProfileSection(name string, index int, body, was string) (before []byte, wrote string, err error) {
 	err = s.exclusively(func(tx *Store) error {
-		text, readErr := tx.readMasterProfileText()
+		doc, readErr := tx.readProfileDoc(name)
 		if readErr != nil {
 			return readErr
 		}
-		if profileRevision([]byte(text)) != was {
-			return ErrProfileChanged
+		if !doc.Exists() {
+			return &os.PathError{Op: opRead, Path: filepath.Join(tx.root, "profile", name), Err: os.ErrNotExist}
+		}
+		text := string(doc.data)
+		if profileRevision(doc.data) != was {
+			return profileChanged(name)
 		}
 		spans := profileSpans(text)
 		if index < 0 || index >= len(spans) {
@@ -128,10 +148,10 @@ func (s *Store) SetProfileSection(index int, body, was string) (before []byte, w
 		span := spans[index]
 		lead, _, tail := blankEdges(text[span.bodyStart:span.bodyEnd])
 		out := text[:span.bodyStart] + lead + profileBlock(body, lineEnding(text)) + tail + text[span.bodyEnd:]
-		if writeErr := tx.replaceProfile(masterProfileName, []byte(out), was); writeErr != nil {
+		if writeErr := tx.replaceProfile(name, []byte(out), was); writeErr != nil {
 			return writeErr
 		}
-		before, wrote = []byte(text), profileRevision([]byte(out))
+		before, wrote = doc.data, profileRevision([]byte(out))
 		return nil
 	})
 	return before, wrote, err
@@ -216,4 +236,16 @@ func profileBlock(s, eol string) string {
 		return ""
 	}
 	return strings.ReplaceAll(strings.TrimSuffix(core, "\n"), "\n", eol) + eol
+}
+
+// Headings are the file's `##` section headings in order, as the section writers count
+// them, for display: the index of one names the section SetProfileDocumentSection writes. A
+// file with none has no sections to write one at a time.
+func (p ProfileDoc) Headings() []string {
+	spans := profileSpans(string(p.data))
+	out := make([]string, 0, len(spans))
+	for _, span := range spans {
+		out = append(out, DisplayText(span.heading))
+	}
+	return out
 }

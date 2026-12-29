@@ -77,6 +77,10 @@ _Avoid_: personal details, master profile (for the whole set)
 The Owner's name and how to reach them, printed on every document: Name and Email are required; Phone, Location, LinkedIn, GitHub and Work rights are optional. Part of the Profile. Only ever the Owner's: someone the Owner writes to about an Application is a Person.
 _Avoid_: personal details, identity
 
+**Trusted link**:
+A Profile link the Owner trusts, so a Document build may fetch it to check it. The links in the Profile before a client first edited it are trusted; any other link waits until the Owner chooses **Trust this link** in the Desktop app. After the first trust, no save and no client grants trust (ADR 0022).
+_Avoid_: saved link, approved link
+
 **Experience**:
 One employment entry in the Profile: employer, dates, approved titles, bullets.
 _Avoid_: job, role (for these)
@@ -227,7 +231,7 @@ An Application sent without a cover letter, by choice. It is Ready with the resu
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor. MCP is the Workspace contract (ADR 0011). The optional Handoff passes task and status metadata.
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor, or asks the Harness to save them through MCP (ADR 0022). MCP is the Workspace contract (ADR 0011). The optional Handoff passes task and status metadata.
 _Avoid_: built-in AI, AI integration
 
 **Harness**:

@@ -46,11 +46,7 @@ func (s *Store) WriteDocument(folder, name string, data []byte) error {
 		if d.before != nil && slices.Equal(d.before, data) {
 			return nil
 		}
-		actor := "Owner"
-		if s.keepsPrevious {
-			actor = "Harness"
-		}
-		return d.publish(data, actor, "Edited", mode)
+		return d.publish(data, s.versionActor(), "Edited", mode)
 	})
 }
 

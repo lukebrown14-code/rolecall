@@ -150,8 +150,10 @@ type ProfileChange struct {
 	Was, Restore                                    int64
 }
 
-// ChangeProfileRecord is the Owner's editor. A version identifies exactly one
-// record. Even a forged restore must stay within that record and its privacy class.
+// ChangeProfileRecord adds, edits, removes or restores one Profile record: the Owner's
+// editor, and an AI client's through AsHarness, whose versions name the Harness. A version
+// identifies exactly one record. Even a forged restore must stay within that record and its
+// privacy class.
 func (s *Store) ChangeProfileRecord(c ProfileChange) error {
 	return s.exclusively(func(locked *Store) error { return locked.changeRecord(c) })
 }
@@ -160,7 +162,7 @@ func (s *Store) changeRecord(c ProfileChange) error {
 	if !s.HasProfileHistory() {
 		return errInvalidFact
 	}
-	v := ProfileVersion{Kind: c.Kind, Actor: "Owner", Text: c.Text, Source: c.Source, Application: c.Application, Reason: c.Reason}
+	v := ProfileVersion{Kind: c.Kind, Actor: s.versionActor(), Text: c.Text, Source: c.Source, Application: c.Application, Reason: c.Reason}
 	if c.Action == "add" {
 		_, err := s.addRecord(v)
 		return err

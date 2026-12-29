@@ -34,5 +34,6 @@ tell the Owner and leave the Profile untouched.
 4. Give a short review summary naming what was added, corrected or already
    present, with its source. List any questions still open. Avoid repeating
    sensitive answer values in the summary. The Owner can review and reverse
-   changes in Desktop under Profile, in Evidence or Reusable answers. Restoring
+   changes in Desktop under Profile, in Evidence or Reusable answers. To retire
+   a fact or undo a change for them, use [Edit the Profile](edit-profile.md). Restoring
    a reusable-answer version restores the answer set shown in that version.

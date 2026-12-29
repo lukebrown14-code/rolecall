@@ -2,6 +2,7 @@
 {{define "profile-part"}}
 {{- if .Error}}{{template "error-state" .Error}}
 {{- else if eq .View "onboarding"}}{{template "onboarding" .Onboarding}}
+{{- else if eq .View "links"}}{{template "profile-links" .Links}}
 {{- else if .View}}{{template "profile-history" .}}
 {{- else if .Missing}}{{template "state" .Missing}}
 {{- else}}

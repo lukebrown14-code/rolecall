@@ -15,7 +15,15 @@ import (
 // headlines, Experience, the Key Skills pool); Projects is profile/projects.md.
 // Read both once per Build, so every gate sees the same text.
 // Evidence supports factual claims only. It never authorizes network requests.
-type Profile struct{ Master, Projects, Evidence string }
+type Profile struct {
+	Master, Projects, Evidence string
+	// Trusted, when Versioned, are the keys of the Profile links the Owner trusts
+	// (trustedLinks): a link of the Profile is fetched only when it is one of them, so a link
+	// a client added waits for the Owner to trust it in Rolecall (ADR-0022). A Profile that is
+	// not Versioned has no client edits, and all its links are the Owner's.
+	Trusted   map[string]bool
+	Versioned bool
+}
 
 // Contact is the Owner's Contact, read by the store's reader.
 type Contact struct {
