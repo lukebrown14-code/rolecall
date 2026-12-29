@@ -64,7 +64,7 @@ func readProfile(t *testing.T, session *sdk.ClientSession, file string) profileF
 // sectionBody is the text under heading in text, up to the next `## ` heading.
 func sectionBody(t *testing.T, text, heading string) string {
 	t.Helper()
-	_, rest, ok := strings.Cut(text, "\n## "+heading+"\n")
+	_, rest, ok := strings.Cut("\n"+text, "\n## "+heading+"\n")
 	if !ok {
 		t.Fatalf("no section %q", heading)
 	}

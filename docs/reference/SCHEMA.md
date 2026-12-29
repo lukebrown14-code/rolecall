@@ -405,7 +405,10 @@ under the same rules as the Desktop editor, or the text under one `##` heading w
 `replace_profile_section`, keeping every other byte. Each write needs the revision the client
 read, and `rolecall.sqlite` keeps the version it replaced and records the new one as the
 `Harness`'s, not the `Owner`'s. `restore_profile_version` brings back an earlier version of a
-file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. Resume and Cover letter text, `fit.md` and built
+file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. The
+builds fetch only the Profile links that a version the Owner saved, or the imported text, also
+holds: a link only a `Harness` version holds is not checked until the Owner saves a file holding
+it in Desktop, where a section edit, undo or restore counts as that save (ADR-0022). Resume and Cover letter text, `fit.md` and built
 PDFs stay out of the Desktop app's reach.
 
 ### Contact table

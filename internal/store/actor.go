@@ -8,6 +8,8 @@ import "cmp"
 const (
 	actorOwner   = "Owner"
 	actorHarness = "Harness"
+	// actorImport is the text a file held when the Workspace was imported: the Owner's.
+	actorImport = "Import"
 )
 
 // AsHarness is s for an AI client's writes: every Profile version written through it names

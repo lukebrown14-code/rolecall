@@ -292,6 +292,9 @@ func (b Builder) start(opts Options) (*run, error) {
 	if profile.Projects, err = r.read(filepath.Join(r.root, "profile", "projects.md")); err != nil {
 		return nil, err
 	}
+	if profile.Saved, profile.Versioned, err = b.Store.OwnerProfileTexts(); err != nil {
+		return nil, unusable(err)
+	}
 	style, err := os.ReadFile(filepath.Join(r.plugin, "styles", "au.md"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, unusable(err)

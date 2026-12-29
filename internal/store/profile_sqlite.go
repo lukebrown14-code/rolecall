@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func importProfile(tx *sql.Tx, s *Store) error {
 			return err
 		}
 		if name != formAnswersFile {
-			if err = recordDocument(tx, name, doc.data, "Import"); err != nil {
+			if err = recordDocument(tx, name, doc.data, actorImport); err != nil {
 				return err
 			}
 		}
@@ -176,4 +177,54 @@ func (s *Store) profileBytes(name string) ([]byte, error) {
 		err = &os.PathError{Op: opRead, Path: path, Err: os.ErrNotExist}
 	}
 	return doc.data, err
+}
+
+// linkedProfileFiles are the Profile files whose links the Document build fetches.
+var linkedProfileFiles = []string{masterProfileName, "projects.md"}
+
+// OwnerProfileTexts is the text of every version of master-profile.md and projects.md that
+// the Owner saved or that was imported, for the link check (ADR-0022): a link a client added
+// is fetched only once the Owner saves a version that holds it. A file whose text predates
+// its history, with no version at all, counts as the Owner's as it is. versioned is false
+// for a Workspace with no Profile history, whose files no client can write.
+func (s *Store) OwnerProfileTexts() (texts []string, versioned bool, err error) {
+	if !s.HasProfileHistory() {
+		return nil, false, nil
+	}
+	tx, err := s.settingsDB.Begin()
+	if err != nil {
+		return nil, true, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, name := range linkedProfileFiles {
+		rows, err := tx.Query(`SELECT DISTINCT v.content FROM profile_versions v JOIN profile_records r ON r.id=v.record
+ WHERE r.kind='document' AND r.document=? AND v.actor IN (?,?) AND v.content IS NOT NULL`, name, actorOwner, actorImport)
+		if err != nil {
+			return nil, true, err
+		}
+		for rows.Next() {
+			var text string
+			if err := rows.Scan(&text); err != nil {
+				_ = rows.Close()
+				return nil, true, err
+			}
+			texts = append(texts, text)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, true, err
+		}
+		var history bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM profile_versions v JOIN profile_records r ON r.id=v.record
+ WHERE r.kind='document' AND r.document=?)`, name).Scan(&history); err != nil {
+			return nil, true, err
+		}
+		if !history {
+			doc, err := sqlProfile(tx, name)
+			if err != nil {
+				return nil, true, err
+			}
+			texts = append(texts, string(doc.data))
+		}
+	}
+	return texts, true, nil
 }

@@ -15,7 +15,16 @@ import (
 // headlines, Experience, the Key Skills pool); Projects is profile/projects.md.
 // Read both once per Build, so every gate sees the same text.
 // Evidence supports factual claims only. It never authorizes network requests.
-type Profile struct{ Master, Projects, Evidence string }
+type Profile struct {
+	Master, Projects, Evidence string
+	// Saved, when Versioned, is the text of every version of the two files the Owner saved
+	// or imported (store.OwnerProfileTexts). A link of the Profile is fetched only when one
+	// of them holds it too, so a link a client added waits for the Owner to save it
+	// (ADR-0022). A Profile that is not Versioned has no client edits, and all its links are
+	// the Owner's.
+	Saved     []string
+	Versioned bool
+}
 
 // Contact is the Owner's Contact, read by the store's reader.
 type Contact struct {

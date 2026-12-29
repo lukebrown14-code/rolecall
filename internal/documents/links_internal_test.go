@@ -170,7 +170,7 @@ func TestProfileLinks(t *testing.T) {
 		Master: "## Contact\n\n| LinkedIn | `linkedin.com/in/alexquinn` |\n| GitHub | https://github.com/alexquinn |\n" +
 			"| Location | bare.example.test |\n\nSee `https://a.example.test/one`, (https://a.example.test/two).\n",
 		Projects: "[Site](https://b.example.test)\n",
-	}.links()
+	}.links().fetched
 	want := []string{"https://linkedin.com/in/alexquinn", "https://github.com/alexquinn",
 		"https://a.example.test/one", "https://a.example.test/two", "https://b.example.test/"}
 	for _, link := range want {
@@ -248,7 +248,7 @@ func TestMessagesCutALongLinkShort(t *testing.T) {
 		fmt.Fprintf(&many, "https://b.example.test/%d ", i)
 	}
 	documents := []document{{name: resumeName, text: long + " " + many.String()}}
-	notes, err := checkLinks(t.Context(), nil, documents, nil)
+	notes, err := checkLinks(t.Context(), nil, documents, profileLinks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestMessagesCutALongLinkShort(t *testing.T) {
 	}
 
 	gone := roundTrip(func(*http.Request) int { return http.StatusNotFound })
-	_, err = checkLinks(t.Context(), gone, documents[:1], map[string]bool{long: true})
+	_, err = checkLinks(t.Context(), gone, documents[:1], profileLinks{fetched: map[string]bool{long: true}})
 	if err == nil || len(err.Error()) > 1_000 || !strings.Contains(err.Error(), "HTTP Error 404: Not Found") {
 		t.Errorf("the dead link's message: %.1000v", err)
 	}

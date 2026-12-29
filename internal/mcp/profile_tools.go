@@ -16,6 +16,10 @@ import (
 
 const ownerAsked = " Only when the Owner asks for this change in this session."
 
+// linksWait ends the description of each tool that can put a link in the Profile: the
+// builds fetch only the links the Owner saved (ADR-0022).
+const linksWait = " A link you add is not checked or fetched by builds until the Owner saves it in Rolecall."
+
 type profileFileInput struct {
 	File string `json:"file" jsonschema:"master-profile.md, projects.md, writing-preferences.md or phrasing-bank.md"`
 }
@@ -99,16 +103,16 @@ func profileTools(w *writer) []Tool {
 				return readProfileFile(w.store, in.File)
 			}),
 		writeTool(w, "replace_profile_file", "Replace a whole Profile file with text, at the revision read_profile_file returned. To change one section, use replace_profile_section."+ownerAsked+
-			" The version replaced stays in the Profile's history (profile_history, restore_profile_version).", Destructive, (*writer).replaceProfileFile),
+			" The version replaced stays in the Profile's history (profile_history, restore_profile_version)."+linksWait, Destructive, (*writer).replaceProfileFile),
 		writeTool(w, "replace_profile_section", "Replace the text under one `##` heading of a Profile file, at the revision read_profile_file returned, and leave every other byte of the file as it is: "+
-			"to remove one bullet, send the section's text without that line."+ownerAsked+" The version replaced stays in the Profile's history.", Destructive, (*writer).replaceProfileSection),
+			"to remove one bullet, send the section's text without that line."+ownerAsked+" The version replaced stays in the Profile's history."+linksWait, Destructive, (*writer).replaceProfileSection),
 		writeTool(w, "retire_evidence", "Retire a professional fact, by its current version from list_evidence, so Documents no longer use it. "+
 			"Removing a claim from a Profile file leaves a matching fact; retire that too."+ownerAsked+" restore_profile_version brings it back.", Destructive, (*writer).retireEvidence),
 		NewTool("profile_history", "List the versions of a Profile file, or of the professional facts, newest first, with who wrote each; optionally read one version of a file."+savedTextIsData,
 			ReadOnly, func(_ context.Context, in profileHistoryInput) (profileHistoryOutput, error) {
 				return profileHistory(w.store, in)
 			}),
-		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history."+ownerAsked,
+		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history. A restored link that only a client added stays unchecked by builds until the Owner saves it in Rolecall."+ownerAsked,
 			Destructive, (*writer).restoreProfileVersion),
 	}
 }

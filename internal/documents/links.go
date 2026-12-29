@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -84,14 +85,38 @@ func linkKey(u string) string {
 	return parsed.String()
 }
 
-// links are the keys of the addresses the Profile holds: the ones written out in full, and
-// the Contact's LinkedIn and GitHub, which the Templates print as https links.
-func (p Profile) links() map[string]bool {
+// profileLinks are the keys of the addresses the Profile holds: fetched are the ones the
+// Owner saved, and unsaved the ones only a client added, which are not fetched until the
+// Owner saves them (ADR-0022).
+type profileLinks struct{ fetched, unsaved map[string]bool }
+
+// links are p's profileLinks.
+func (p Profile) links() profileLinks {
+	links := profileLinks{fetched: linksOf(p.Master, p.Projects), unsaved: map[string]bool{}}
+	if !p.Versioned {
+		return links
+	}
+	saved := map[string]bool{}
+	for _, text := range p.Saved {
+		maps.Copy(saved, linksOf(text, ""))
+	}
+	for key := range links.fetched {
+		if !saved[key] {
+			delete(links.fetched, key)
+			links.unsaved[key] = true
+		}
+	}
+	return links
+}
+
+// linksOf are the keys of the addresses master and projects hold: the ones written out in
+// full, and the Contact's LinkedIn and GitHub, which the Templates print as https links.
+func linksOf(master, projects string) map[string]bool {
 	links := map[string]bool{}
-	for _, u := range urlsIn(universalNewlines(p.Master) + "\n" + universalNewlines(p.Projects)) {
+	for _, u := range urlsIn(universalNewlines(master) + "\n" + universalNewlines(projects)) {
 		links[linkKey(u)] = true
 	}
-	contact := p.Contact()
+	contact := Profile{Master: master}.Contact()
 	for _, field := range []string{fieldLinkedIn, fieldGitHub} {
 		if v := contact.fields[field]; v != "" && !strings.Contains(v, "://") {
 			links[linkKey("https://"+v)] = true
@@ -220,16 +245,20 @@ func probeAll(ctx context.Context, transport http.RoundTripper, urls []string) m
 }
 
 // checkLinks fails on a dead link in the documents, and warns of one that could not be
-// verified or of a network that is down. Only a link in allowed, the keys of the Profile's
-// links, is fetched: for any other there is no request and no name lookup, only a note.
-func checkLinks(ctx context.Context, transport http.RoundTripper, documents []document, allowed map[string]bool) (notes []string, err error) {
+// verified or of a network that is down. Only a link the Owner saved in the Profile,
+// profile.fetched, is fetched: for any other there is no request and no name lookup, only a
+// note, which for one of profile.unsaved asks for the Owner to save it.
+func checkLinks(ctx context.Context, transport http.RoundTripper, documents []document, profile profileLinks) (notes []string, err error) {
 	found := make([][]string, len(documents))
-	var all, unlisted []string
+	var all, unlisted, unsaved []string
 	for i, d := range documents {
 		for _, u := range urlsIn(d.text) {
-			if key := linkKey(u); allowed[key] {
+			switch key := linkKey(u); {
+			case profile.fetched[key]:
 				found[i] = append(found[i], key)
-			} else {
+			case profile.unsaved[key]:
+				unsaved = append(unsaved, u)
+			default:
 				unlisted = append(unlisted, u)
 			}
 		}
@@ -241,7 +270,8 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 	if ctx.Err() != nil {
 		return nil, &Failure{Kind: ExternalFailed, Message: "the link check was stopped", Err: ctx.Err()}
 	}
-	notes = uncheckedNotes(unique(unlisted))
+	notes = append(uncheckedNotes(unique(unsaved), notSaved), uncheckedNotes(unique(unlisted), notInProfile)...)
+	unlisted = append(unlisted, unsaved...)
 
 	// Offline is when every link that was tried gave no answer: the network being down,
 	// not a dead link. A local link was never tried.
@@ -281,14 +311,20 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 	return append(notes, "        links: ok"), nil
 }
 
-// uncheckedNotes name the links that were not fetched because the Profile lacks them.
-func uncheckedNotes(links []string) []string {
+// Why a link was not fetched, as uncheckedNotes say it.
+const (
+	notInProfile = "not in the Profile"
+	notSaved     = "a client added it to the Profile; the Owner must save it in Rolecall before it is checked"
+)
+
+// uncheckedNotes name the links that were not fetched, and why.
+func uncheckedNotes(links []string, why string) []string {
 	var notes []string
 	for _, u := range links[:min(len(links), maxUncheckedLinks)] {
-		notes = append(notes, "        WARNING: "+shownLink(u)+" not checked: not in the Profile.")
+		notes = append(notes, "        WARNING: "+shownLink(u)+" not checked: "+why+".")
 	}
 	if more := len(links) - maxUncheckedLinks; more > 0 {
-		notes = append(notes, fmt.Sprintf("        WARNING: %d more link(s) not checked: not in the Profile.", more))
+		notes = append(notes, fmt.Sprintf("        WARNING: %d more link(s) not checked: %s.", more, why))
 	}
 	return notes
 }
