@@ -88,9 +88,8 @@ func (a *app) settingsFileButton(kind, name string, line int) *editorButton {
 	return &editorButton{Href: a.path("/files/edit") + "?" + q.Encode(), Label: "Open in editor", Name: name}
 }
 
-// terminalEditorNote is what Settings › This machine and Open in editor say about a terminal
-// Editor: the Desktop app has no terminal of its own to run one in (docs/archive/desktop-parity.md
-// X4). Settings shows it beside the Editor row, and Open in editor names the file with it.
+// terminalEditorNote is what Open in editor says about a terminal Editor, with the file's name:
+// the Desktop app has no terminal of its own to run one in (docs/archive/desktop-parity.md X4).
 const terminalEditorNote = "Choose an Editor that opens in its own window. Terminal editors (vi, nano) cannot open from here."
 
 // openHref is the address of the POST that opens a file, or "" when nothing names one. A

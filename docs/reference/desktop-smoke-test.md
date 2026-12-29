@@ -153,12 +153,12 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - Pick a PDF or Markdown file; the upload completes and the file appears.
   - Cancel the panel once and confirm nothing is uploaded.
 - [ ] **Downloads, Reveal and folder pickers**
-  - The Settings › Downloads row opens a **Choose Downloads folder** sheet; choose a
-    folder and confirm the row shows it.
+  - Settings › Folders and editor › **Save downloads to** opens a **Choose Downloads folder** sheet; choose a
+    folder and confirm the setting shows it.
   - Download a built PDF, then click **Reveal** in the toast: Finder opens with the file
     selected.
   - **Download all PDFs** on a record copies every PDF; Reveal selects them in Finder.
-  - Settings › **Switch Workspace…** opens a folder sheet; pick another Workspace and the
+  - Settings › Folders and editor › **Switch Workspace…** opens a folder sheet; pick another Workspace and the
     window reloads on it.
 - [ ] **Appearance**
   - Set Appearance to Dark, then Light: the title bar and the open panel follow at once.
