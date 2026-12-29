@@ -1,6 +1,6 @@
 ---
 name: rolecall
-description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save or correct facts and reusable answers from a conversation, edit, remove or restore Profile text and facts, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, customise or reset the Document Template, assist with a browser submission, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
+description: Use Rolecall for the Owner's job search and Applications. Import a job tracker or draft a Profile from a CV, save or correct facts and reusable answers from a conversation, edit, remove or restore Profile text and facts, correct or restore an Application's details, notes and Interest, save a job ad, search for roles, explore adjacent careers, refine Track positioning or improve a Resume with evidence-based advice, assess Fit, look up saved Applications and which ones need chasing, tailor or build Documents, customise or reset the Document Template, assist with a browser submission, draft form answers or record a stated salary, prepare for an interview, draft a follow-up, or explain how to use Rolecall.
 ---
 
 # Rolecall
@@ -25,6 +25,7 @@ Ask a focused question if the intended action or Application is ambiguous.
 | “Remember that I led 12 projects” or “Correct my saved notice period.” | [Capture from a conversation](references/capture-conversation.md) |
 | “Remove the Kubernetes claim from my Profile” or “Undo that Profile change.” | [Edit the Profile](references/edit-profile.md) |
 | “Save this job ad so I can look at it later.” | [Capture a job](references/capture-job.md) |
+| “Correct the location on my Acme application” or “Add this to my Acme notes.” | [Edit an Application](references/edit-application.md) |
 | “Find platform engineering jobs around Melbourne.” | [Find jobs](references/find-jobs.md) |
 | “Show me the Leads I’ve already saved” or “Which applications should I chase this week?” | [Look up Applications](references/lookup.md) |
 | “What other roles could I target?” or “Change how I present my Platform experience.” | [Explore Tracks and positioning](references/track-positioning.md) |

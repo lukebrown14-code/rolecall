@@ -369,7 +369,8 @@ func (w *writer) updateApplication(in updateApplicationInput) (updateApplication
 	if err != nil {
 		return out, err
 	}
-	if err := w.store.Patch(a.Folder, keys); err != nil {
+	// What it replaces is kept, for restore_application_version.
+	if _, err := w.store.EditApplication(a.Folder, store.ApplicationEdit{Fields: keys}, "update_application"); err != nil {
 		return out, about(a.Folder, err)
 	}
 	return updateApplicationOutput{ID: in.ID, Updated: slices.Sorted(maps.Keys(keys))}, nil

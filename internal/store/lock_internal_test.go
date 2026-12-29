@@ -142,6 +142,13 @@ var writers = map[string]func(s *Store, folder string) error{
 	"ReplaceJD":      func(s *Store, f string) error { return s.ReplaceJD(f, "# New\n", "full") },
 	"ReplaceFit":     func(s *Store, f string) error { return s.ReplaceFit(f, []byte("Fits.\n"), "Good") },
 	"EnsureNotes":    func(s *Store, f string) error { return s.EnsureNotes(f) },
+	"EditApplication": func(s *Store, f string) error {
+		return only(s.EditApplication(f, ApplicationEdit{Fields: map[string]string{"closes": "2026-12-01"}}, "test"))
+	},
+	"EditNotes": func(s *Store, f string) error {
+		_, _, err := s.EditNotes(f, []byte("A note.\n"), "", "test")
+		return err
+	},
 	"AddNote": func(s *Store, f string) error {
 		_, _, err := s.AddNote(f, "3 Oct 2026", "A note", "")
 		return err

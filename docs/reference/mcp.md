@@ -174,7 +174,7 @@ local user and may use your Harness's provider according to that Harness's setti
 | `list_applications` | `status?`, `track?`, `fit?`, `query?` (title/company text), `follow_up_due?` | id, title, company, track, Status, Fit, closes, Ready steps, malformed flag, `follow_up` |
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
 | `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
-| `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
+| `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text, and for `notes` its `revision` for `edit_notes` |
 | `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
 | `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
@@ -458,6 +458,24 @@ history, so nothing it replaces is lost. Its activity log record names the tool,
 
 Removing a claim from a file leaves any professional fact that states it, which Documents still
 use: retire that fact too. form-answers.yml and private context are outside these tools.
+
+### Application details
+
+A client corrects an Application's details and notes only when the Owner asks for that change in
+this session (ADR-0022). Every write needs the revision the client read and refuses a stale one,
+and keeps what it replaces first (SCHEMA.md, Application details over MCP). The activity log
+names the tool and the Application, never a value.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `edit_application` | `id`, `expected_revision`, `fields` | `id`, `updated`, `version?`, `revision` | `destructiveHint`. Every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`; `next_step` is `{at, what}`, `contacts` the whole list (at most 50), `null` clears. `fit` needs ad text, `close_reason` a Rejected or Withdrawn Application, and `filter_reason` is only corrected or cleared |
+| `set_interest` | `id`, `expected_revision`, `interest` | as `edit_application` | `destructiveHint`. `High`, `Medium`, `Low`, or `""` to use the prediction again |
+| `edit_notes` | `id`, `text`, `expected_revision` | `id`, `revision`, `changed`, `version?` | `destructiveHint`. Replaces `notes.md`, at most 1 MiB; `""` empties it. `expected_revision` is from `read_application_file`, or `""` when there is no `notes.md`, which it then makes |
+| `application_history` | `id`, `version?` | `versions` (`version`, `file`, `changed?`, `values?`, `actor`, `tool`, `recorded`), `text?` | read-only. Newest first. `values` are what a change to the record replaced; `version` adds the text of a `notes` version |
+| `restore_application_version` | `id`, `version`, `expected_revision` | `id`, `file`, `version?` | `destructiveHint`. Puts that version's values, or the bytes of `notes.md`, back, keeping what it replaces. `expected_revision` is the Application's for `record`, the notes' for `notes`. Refused for a renamed or removed Track, or a value its guard no longer allows |
+
+`update_application` keeps what it replaces too, so `application_history` lists it. The Status
+history is not part of any version, so no restore changes it.
 
 ### Feedback
 

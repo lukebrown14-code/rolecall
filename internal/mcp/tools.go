@@ -27,6 +27,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, readTools(s, followUpDays)...)
 	if s.HasDocumentHistory() {
 		tools = append(tools, documentHistory(s))
+		// Application details (docs/reference/mcp.md → Application details): edit and restore.
+		tools = append(tools, applicationEditTools(w)...)
 		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
 	}
 	// Write tools (docs/reference/mcp.md): capture, update, Fit, Documents and Status. permissions.go
