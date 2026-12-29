@@ -573,3 +573,55 @@ func TestInstallSaysWhenOnlyTheChecksumWasChecked(t *testing.T) {
 		t.Fatalf("output should say the signature was not verified\n%s", out)
 	}
 }
+
+// An update replaces the program folder, so it must stop when a Workspace is inside it.
+func TestInstallRefusesToDeleteAWorkspaceInTheProgramFolder(t *testing.T) {
+	e := newInstallEnv(t, "Linux", "x86_64")
+	e.tarball("rolecall_linux_amd64.tar.gz")
+	if out, err := e.run(); err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	for _, folder := range []string{"rolecall", "rolecall.previous", "rolecall.new"} {
+		data := filepath.Join(e.home, ".local", "share", folder, "mine", "rolecall.sqlite")
+		if err := os.MkdirAll(filepath.Dir(data), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(data, []byte("records"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := e.run()
+		if err == nil || !strings.Contains(out, "inside the program folder") {
+			t.Errorf("%s: want a refusal, got err=%v\n%s", folder, err, out)
+		}
+		if _, err := os.Stat(data); err != nil {
+			t.Fatalf("%s: the update removed the Workspace: %v", folder, err)
+		}
+		if err := os.RemoveAll(filepath.Dir(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInstallMacRefusesToDeleteAWorkspaceInTheApp(t *testing.T) {
+	e := newInstallEnv(t, "Darwin", "arm64")
+	e.fakeMacApp()
+	e.publish("rolecall_macos_universal.dmg", []byte("dmg"))
+	appDir := filepath.Join(e.home, "Apps")
+	if out, err := e.run("ROLECALL_APP_DIR=" + appDir); err != nil {
+		t.Fatalf("install failed: %v\n%s", err, out)
+	}
+	data := filepath.Join(appDir, "Rolecall.app", "mine", "workspace.json")
+	if err := os.MkdirAll(filepath.Dir(data), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.run("ROLECALL_APP_DIR=" + appDir)
+	if err == nil || !strings.Contains(out, "inside the program folder") {
+		t.Fatalf("want a refusal, got err=%v\n%s", err, out)
+	}
+	if _, err := os.Stat(data); err != nil {
+		t.Fatalf("the update removed the Workspace: %v", err)
+	}
+}

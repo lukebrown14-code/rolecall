@@ -28,7 +28,8 @@
 # Upgrades never leave you without a working install. The new release is unpacked beside the
 # old one, its binary must run (`rolecall --version`) and its Plugin must be present, and only
 # then are the two renamed into place; the old one is deleted last. If the script is killed
-# mid-swap, running it again restores the previous install first. Workspace data is never touched.
+# mid-swap, running it again restores the previous install first. Workspace data is never touched:
+# if a Workspace is inside the program folder, the script stops before changing anything.
 set -eu
 
 repo="lukebrown14-code/rolecall"
@@ -94,6 +95,16 @@ recover_swap() {
     mv "$1.previous" "$1" && echo "Restored the previous install at $1 (an earlier install was interrupted)."
   fi
   rm -rf "$1.new"
+}
+
+# An update replaces the whole program folder. If the Owner keeps a Workspace in $1, stop
+# before anything there is moved or removed.
+refuse_user_data() {
+  [ -d "$1" ] || return 0
+  found=$(find "$1" \( -name rolecall.sqlite -o -name workspace.json \) | head -n 1)
+  [ -z "$found" ] || fail "your Rolecall data is inside the program folder, which an update deletes:
+  ${found%/*}
+Nothing was changed. Move that folder somewhere else, such as your home folder, then run this again."
 }
 
 # Point link $2 at $1 without a moment when $2 is missing (ln -sf unlinks, then creates).
@@ -269,6 +280,9 @@ install_macos_app() {
   mkdir -p "$app_dir" "$bin_dir"
   # Stage beside the destination so the final step is a rename, and prove the new app runs
   # before the old one is touched.
+  for dir in "$app_path" "$app_path.previous" "$app_path.new"; do
+    refuse_user_data "$dir"
+  done
   recover_swap "$app_path"
   staged="$app_path.new"
   cp -R "$mount/Rolecall.app" "$staged"
@@ -370,6 +384,9 @@ main() {
 
   # Replace a previous install, but never delete a directory rolecall did not create.
   mkdir -p "$prefix/share" "$bin_dir"
+  for dir in "$home_dir" "$home_dir.previous" "$home_dir.new"; do
+    refuse_user_data "$dir"
+  done
   recover_swap "$home_dir"
   if [ -e "$home_dir" ] && [ ! -f "$home_dir/rolecall" ]; then
     fail "$home_dir exists and is not a rolecall install; remove it or set ROLECALL_PREFIX"
