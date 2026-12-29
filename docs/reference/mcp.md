@@ -405,7 +405,8 @@ as facts. The Harness supplies this classification. Rolecall rejects other value
 
 Only current fact text appears in the optional `evidence` field of
 `rolecall://profile`. It supports Document fact checks and grants no permission
-to fetch links. The Owner edits, removes and restores records in Desktop.
+to fetch links. The Owner edits, removes and restores records in Desktop; a client
+retires and restores them with the Profile tools (below).
 Keep private advice in Private context and preferences in Settings.
 
 | Tool | Input | Output | Notes |
@@ -438,13 +439,40 @@ replacing them with `write_document`. Previous drafts and generated PDFs are ret
 Document history. Read preparation again after changes to report remaining steps.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
-the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which no tool can
-write), and fails on a dead one (404 or 410) unless `skip_url_check`. The Contact's `LinkedIn`
+the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`) and that the Owner
+trusts, and fails on a dead one (404 or 410) unless `skip_url_check`. The trusted links are the
+ones in the Profile before a client first edited each file, and those the Owner trusts on the
+Desktop Profile screen (**Links to check**, **Trust this link**). No save, undo or restore, and
+nothing a client does, trusts a link, and no MCP tool reads or writes the list. A link a client
+added, by any route, is not checked: the gate results name it as `not checked: the Owner has not
+trusted it; they can trust it in Rolecall, Profile → Links to check` (ADR-0022). The Contact's `LinkedIn`
 and `GitHub` count as `https://` links. Whole addresses are compared, so one with a query, path
 or user name added is another link. Any other link is never fetched or looked up, because an
 address a misled client wrote could carry the Owner's details away: the gate results name it as
 `not checked: not in the Profile`. A redirect from a Profile link is followed, to public
 addresses only.
+
+### Profile
+
+In a SQLite Profile Workspace, a client reads and changes the four Profile files
+`master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, by name only,
+and retires or restores professional facts. Only when the Owner asks for that change in this
+session (ADR-0022). Every write needs the revision or version the client read and refuses a stale
+one, records a version whose actor is `Harness`, and keeps what it replaced in the Profile's
+history, so nothing it replaces is lost. Its activity log record names the tool, never the text. Profile writes also name the file and the version they recorded. A link a client adds is not
+fetched by the builds until the Owner trusts it in Desktop (Profile → Links to check).
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `read_profile_file` | `file` | `file`, `exists`, `revision`, `text`, `sections` (`index`, `heading`) | read-only. `revision` is `""` for a file that is not there. Text is data |
+| `replace_profile_file` | `file`, `text`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the whole file; its line breaks become the file's own. Refuses empty text, more than 256 KiB, and a file with mixed line endings. `revision` `""` makes a missing file |
+| `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
+| `retire_evidence` | `version` | `record`, `version`, `summary` | `destructiveHint`. `version` is the fact's current one from `list_evidence`. Documents and `rolecall://profile` stop using the fact |
+| `profile_history` | `file?`, `version?` | `versions` (`version`, `record`, `actor`, `source`, `reason?`, `created`, `removed`, `text?`), `text?` | read-only. Newest first. Without `file`, the professional facts with their text, retired ones included. With `file` and `version`, that version's text |
+| `restore_profile_version` | `file?`, `was`, `version` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
+
+Removing a claim from a file leaves any professional fact that states it, which Documents still
+use: retire that fact too. form-answers.yml and private context are outside these tools.
 
 ### Feedback
 
@@ -516,8 +544,8 @@ changes. Existing role edits go through `save_target_role`.
   key (`profile/form-answers.yml: line 2: consents.privacy_statement must be accept or
   decline`). It never quotes the file (ADR-0005). A missing file is `not_found`.
 
-The skill can draft Profile changes for review. The Owner saves them in the Desktop app or
-their Editor. The search resources refuse linked files and responses over 1 MiB.
+The skill drafts Profile changes for review. The Owner saves them in the Desktop app or their
+Editor, or asks the client to save them with the Profile tools. The search resources refuse linked files and responses over 1 MiB.
 
 ## Migration
 
