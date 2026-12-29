@@ -21,6 +21,12 @@ Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
 export serves it.
 
+`.rolecall-feedback.md` holds notes about improving Rolecall
+([ADR 0020](../adr/0020-local-feedback-notes.md)): one Markdown list item each,
+with the date, app version and note. `record_feedback` creates it private
+(`0600`) and only appends. Backups and restores carry it; no MCP tool, resource
+or export serves it. The Owner may edit or delete it.
+
 ## Legacy import and field names
 
 Below, `workspace.json`, `meta.yml` and structured Profile files describe

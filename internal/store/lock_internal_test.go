@@ -218,6 +218,7 @@ var writers = map[string]func(s *Store, folder string) error{
 	"SetTracks":        func(s *Store, _ string) error { return s.SetTracks([]string{"SWE"}) },
 	"AddTrack":         func(s *Store, _ string) error { return s.AddTrack("Design") },
 	"RenameTrack":      func(s *Store, _ string) error { return only(s.RenameTrack("SWE", "Platform")) },
+	"RecordFeedback":   func(s *Store, _ string) error { return s.RecordFeedback("A note.", "test") },
 	"WriteManualSweep": func(s *Store, _ string) error { return only(s.WriteManualSweep("one.json", []byte("[]\n"))) },
 	"WriteSweepReport": func(s *Store, _ string) error { return only(s.WriteSweepReport([]byte("{}\n"))) },
 	"Exclusively": func(s *Store, f string) error {
