@@ -111,3 +111,27 @@ func TestPlaceMatcherWholeWords(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchAreaAcceptsInCountry(t *testing.T) {
+	s := settingsStore(t, `{"search_area":{"places":["Old"],"remote":"no"}}`)
+	if err := s.SetSearchArea([]string{"Melbourne"}, store.RemoteInCountry); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := s.Settings(); ws.Remote != "in-country" {
+		t.Fatalf("remote = %q", ws.Remote)
+	}
+	// The preferred place and in-country are kept together, whichever is written last.
+	if err := s.SetPreferredPlace("Melbourne"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSearchArea([]string{"Melbourne", "Perth"}, store.RemoteInCountry); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := s.Settings(); ws.Remote != "in-country" || ws.PreferredPlace != "Melbourne" {
+		t.Fatalf("settings = %+v", ws)
+	}
+	patch := store.SearchPreferenceValues{Location: &store.SearchArea{Places: []string{"Melbourne"}, Remote: "in-country"}}
+	if err := patch.Validate(nil); err != nil {
+		t.Fatal(err)
+	}
+}

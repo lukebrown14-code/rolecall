@@ -112,7 +112,7 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 	empty := ""
 	arrangements := []string{}
 	remote := ws.Remote
-	if !slices.Contains([]string{RemoteInPlaces, RemoteAnywhere, RemoteNo}, remote) {
+	if !slices.Contains(RemoteRules, remote) {
 		remote = RemoteInPlaces
 	}
 	result.Effective = SearchPreferenceValues{
@@ -257,10 +257,8 @@ func (v SearchPreferenceValues) Validate(sources []string) error {
 		return searchPreferenceError("choose a minimum Fit and optional minimum Interest from Low, Medium or High")
 	}
 	if v.Location != nil {
-		switch v.Location.Remote {
-		case RemoteInPlaces, RemoteAnywhere, RemoteNo:
-		default:
-			return searchPreferenceError("choose a remote policy: in-places, anywhere or no")
+		if !slices.Contains(RemoteRules, v.Location.Remote) {
+			return searchPreferenceError("choose a remote policy: in-places, in-country, anywhere or no")
 		}
 	}
 	if v.Arrangement != nil {

@@ -311,7 +311,7 @@ Each Track inherits categories it has never edited or has reset.
 | `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
 
 `values` supports `salary` (text including currency and pay period), `location` (`places` and
-`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+`remote`: `in-places`, `in-country`, `anywhere` or `no`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
 Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
 Supply the full replacement for each category you change. An omitted category keeps its
 previous value. An empty Sources list selects no Sources. The global location also updates

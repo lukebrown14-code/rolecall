@@ -4,19 +4,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // The Remote rules of search_area.
 const (
 	RemoteInPlaces = "in-places"
-	RemoteAnywhere = "anywhere"
-	RemoteNo       = "no"
+	// RemoteInCountry also keeps a remote role open to the country of any Place.
+	RemoteInCountry = "in-country"
+	RemoteAnywhere  = "anywhere"
+	RemoteNo        = "no"
 )
+
+// RemoteRules are the Remote rules, in the order the Owner is offered them.
+var RemoteRules = []string{RemoteInPlaces, RemoteInCountry, RemoteAnywhere, RemoteNo}
 
 // SetSearchArea writes the search_area key of workspace.json: where roles must be. Every
 // other key keeps its value and place; an invalid file is never written over. remote is
-// one of in-places, anywhere or no. The preferred place stays while places still names it.
+// one of RemoteRules. The preferred place stays while places still names it.
 func (s *Store) SetSearchArea(places []string, remote string) error {
 	return s.exclusively(func(s *Store) error {
 		ws, err := s.Settings()
@@ -30,10 +36,8 @@ func (s *Store) SetSearchArea(places []string, remote string) error {
 // RestoreSearchArea is SetSearchArea with the preferred place given, which is dropped
 // unless places names it. It puts an earlier Search area back.
 func (s *Store) RestoreSearchArea(places []string, remote, preferred string) error {
-	switch remote {
-	case RemoteInPlaces, RemoteAnywhere, RemoteNo:
-	default:
-		return fmt.Errorf("remote must be in-places, anywhere or no, not %q", remote)
+	if !slices.Contains(RemoteRules, remote) {
+		return fmt.Errorf("remote must be in-places, in-country, anywhere or no, not %q", remote)
 	}
 	value, err := searchAreaValue(places, remote, preferred)
 	if err != nil {

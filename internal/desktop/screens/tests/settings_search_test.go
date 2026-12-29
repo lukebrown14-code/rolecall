@@ -21,6 +21,11 @@ func TestSettingsSearchWrites(t *testing.T) {
 	if ws := s.file(); !strings.Contains(ws, `"remote": "anywhere"`) {
 		t.Errorf("Remote roles did not land: %s", ws)
 	}
+	says(t, s.get("/settings/search/remote"), `value="in-country"`, "count if in my country")
+	says(t, s.post("/settings/search/remote", url.Values{"remote": {"in-country"}}), "Saved Remote roles: count if in my country")
+	if ws := s.file(); !strings.Contains(ws, `"remote": "in-country"`) {
+		t.Errorf("In my country did not land: %s", ws)
+	}
 	// A refused Remote rule keeps the typed value and the file.
 	before := s.file()
 	out := s.post("/settings/search/remote", url.Values{"remote": {"sideways"}})

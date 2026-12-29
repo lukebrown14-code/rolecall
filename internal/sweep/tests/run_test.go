@@ -161,6 +161,58 @@ func TestRunAppliesTheSearchArea(t *testing.T) {
 	}
 }
 
+// Under in-country a remote role may name the country of a Place; other roles may not.
+func TestRunKeepsRemoteRolesInMyCountry(t *testing.T) {
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The shipped gazetteer lists no name under two countries.
+	ambiguous := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ambiguous, "gazetteer.json"), []byte(`{"countries":{
+		"Freedonia":{"places":["Springfield"]},"Sylvania":{"places":["Springfield"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const cities = `"Melbourne","Sydney"`
+	cases := []struct {
+		plugin, places, location string
+		kept                     bool
+	}{
+		{plugin, cities, "Remote", true},
+		{plugin, cities, "Remote, Australia", true},
+		{plugin, cities, "Remote - AU", true},
+		{plugin, cities, "Remote (Perth)", true},
+		{plugin, cities, "Remote, APAC", true},
+		{plugin, cities, "Remote - US or Australia", true},
+		{plugin, cities, "Remote - Gotham", true},
+		{plugin, cities, "Remote - US only", false},
+		{plugin, cities, "Remote, EMEA", false},
+		{plugin, cities, "Perth, WA", false},
+		{plugin, cities, "Hybrid - Australia", false},
+		{plugin, `"melbourne"`, "Remote, Australia", true},
+		{plugin, `"USA"`, "Remote, United States", true},
+		{plugin, `"APAC"`, "Remote, Australia", true},
+		{plugin, `"APAC"`, "Remote, US", false},
+		{plugin, `"Gotham"`, "Remote, Australia", false},
+		{ambiguous, `"Springfield"`, "Remote, Freedonia", false},
+		{ambiguous, `"Springfield"`, "Remote, Sylvania", false},
+	}
+	for _, c := range cases {
+		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":[`+c.places+`],"remote":"in-country"},`+
+			`"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+		web := serve(func(r *http.Request) (*http.Response, error) {
+			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1","categories":{"location":"`+c.location+`"}}]`), nil
+		})
+		result, err := web.Run(t.Context(), s, sweep.Request{Plugin: c.plugin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := len(result.ToAssess) == 1; kept != c.kept {
+			t.Errorf("places %s, %q: kept %t, want %t", c.places, c.location, kept, c.kept)
+		}
+	}
+}
+
 // An ad URL is compared by the store's key (SCHEMA.md, Ad URL): tracking parameters are
 // dropped, but the parameter naming the ad is not, as sweep.py's norm_url drops it.
 func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {

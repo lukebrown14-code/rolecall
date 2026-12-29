@@ -22,6 +22,8 @@ const gazetteerFile = "gazetteer.json"
 type area struct {
 	places []*regexp.Regexp
 	named  map[string]bool
+	// home are the lower-case countries of the Places, under store.RemoteInCountry.
+	home   map[string]bool
 	remote string
 	rows   []gazetteerRow
 	// codes are the Place names covering each ISO country code, for "San Jose, CR".
@@ -62,7 +64,7 @@ func newArea(places []string, remote, plugin string) (*area, error) {
 	if err := json.Unmarshal(data, &gazetteer); err != nil {
 		return nil, &store.RulesError{Path: path, Reason: "is not a gazetteer"}
 	}
-	a := &area{named: map[string]bool{}, remote: remote, codes: map[string][]string{}}
+	a := &area{named: map[string]bool{}, home: map[string]bool{}, remote: remote, codes: map[string][]string{}}
 	for _, p := range places {
 		if name := strings.ToLower(strings.TrimSpace(p)); name != "" {
 			a.places = append(a.places, wholeWord(name))
@@ -78,7 +80,13 @@ func newArea(places []string, remote, plugin string) (*area, error) {
 		}
 		a.rows = append(a.rows, gazetteerRow{wholeWord(group), true, covers})
 	}
+	// countriesOf are the countries listing a name, alias or place, for home.
+	countriesOf := map[string][]string{}
 	for country, entry := range gazetteer.Countries {
+		for _, term := range slices.Concat([]string{country}, entry.Aliases, entry.Places) {
+			key := strings.ToLower(term)
+			countriesOf[key] = append(countriesOf[key], strings.ToLower(country))
+		}
 		names := append([]string{strings.ToLower(country)}, groups[country]...)
 		for _, term := range append([]string{country}, entry.Aliases...) {
 			a.rows = append(a.rows, gazetteerRow{wholeWord(term), true, names})
@@ -88,6 +96,14 @@ func newArea(places []string, remote, plugin string) (*area, error) {
 		}
 		if entry.Code != "" {
 			a.codes[entry.Code] = names
+		}
+	}
+	if remote == store.RemoteInCountry {
+		for name := range a.named {
+			// A region or unknown Place has no country; a name in several is ambiguous.
+			if countries := countriesOf[name]; len(countries) == 1 {
+				a.home[countries[0]] = true
+			}
 		}
 	}
 	return a, nil
@@ -118,7 +134,8 @@ func (a *area) judge(location string) (keep, recognised bool) {
 	if place == "" {
 		return true, false
 	}
-	if remoteWord.MatchString(place) {
+	remote := remoteWord.MatchString(place)
+	if remote {
 		switch a.remote {
 		case store.RemoteAnywhere:
 			return true, true
@@ -155,6 +172,6 @@ func (a *area) judge(location string) (keep, recognised bool) {
 		return true, !slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(workWords, w) })
 	}
 	return slices.ContainsFunc(mentions, func(r gazetteerRow) bool {
-		return slices.ContainsFunc(r.names, func(n string) bool { return a.named[n] })
+		return slices.ContainsFunc(r.names, func(n string) bool { return a.named[n] || remote && a.home[n] })
 	}), true
 }
