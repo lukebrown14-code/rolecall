@@ -40,7 +40,7 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 			Destructive, (*writer).setAssessment))
 	}
 	if s.HasProfileHistory() {
-		tools = append(tools, writeTool(w, "profile_onboarding", "Read status to resume the Profile interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
+		tools = append(tools, writeTool(w, "profile_onboarding", "Read status first. If has_profile is true, review or update that Profile with the Owner instead of starting the interview. Otherwise resume the interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
 		tools = append(tools, conversationTools(w)...)
 	}
 	tools = append(tools, importTool(w))
