@@ -632,6 +632,7 @@ the key named, and the Settings screen refuses it.
 |---|---|---|
 | `places` | array of strings | countries, regions, states or cities, e.g. `Australia`, `APAC`, `Sydney`. Matched ignoring case |
 | `remote` | `in-places` \| `in-country` \| `anywhere` \| `no` | whether remote roles count. Default `in-places`: a remote role is kept when it names a Place or no known place. `in-country` also keeps a remote role that names the country of any Place, somewhere in that country, or a region containing it |
+| `preferred_place` | string | optional; one of `places`. Changes order, never which roles are kept. A role matches when its location names it as a whole word, ignoring case. A Sweep lists roles with favourable signals first, then roles in this place, then by title. Among Leads with the same deadline, or none, those in this place come first. Removing the place from `places` clears it |
 
 A missing `search_area` means no filter: the Sweep keeps every location and reports
 `no Search area set: all locations kept`. A built-in gazetteer (`plugin/gazetteer.json`) maps

@@ -27,11 +27,13 @@ type WorkspaceSettings struct {
 	Tracks           []string
 	Places           []string
 	Remote           string
-	LetterWordCap    int
-	LetterWordMin    int
-	KeySkillsMin     int
-	KeySkillsMax     int
-	Sources          int // entries in sources
+	// PreferredPlace is the one of Places whose roles are listed first, or "".
+	PreferredPlace string
+	LetterWordCap  int
+	LetterWordMin  int
+	KeySkillsMin   int
+	KeySkillsMax   int
+	Sources        int // entries in sources
 	// Rules are the Search rules; SourceList is the sources registry, a legacy object
 	// read as one api Source per platform.
 	Rules      SearchRules
@@ -112,11 +114,15 @@ func settingsFrom(w workspace) WorkspaceSettings {
 	var area struct {
 		Places []string `json:"places"`
 		Remote string   `json:"remote"`
+		// Preferred is any so that a value of the wrong shape only names no Place.
+		Preferred any `json:"preferred_place"`
 	}
 	if !decode("search_area", &area) {
 		return out
 	}
 	out.Places, out.Remote = area.Places, area.Remote
+	preferred, _ := area.Preferred.(string)
+	out.PreferredPlace = placeAmong(preferred, area.Places)
 	out.Set = map[string]bool{}
 	if _, ok := w.Values["search_area"]; ok {
 		out.Set["search_area"] = true

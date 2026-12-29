@@ -196,6 +196,8 @@ func (a *app) routes() http.Handler {
 	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
 	r.get("/settings/search/places", a.placesHandler(settingsT))
 	r.post("/settings/search/places", a.savePlaces(settingsT))
+	r.get("/settings/search/preferred", a.preferredHandler(settingsT))
+	r.post("/settings/search/preferred", a.savePreferred(settingsT))
 	r.get("/settings/search/remote", a.remoteHandler(settingsT))
 	r.post("/settings/search/remote", a.saveRemote(settingsT))
 	r.get("/settings/rule", a.ruleHandler(settingsT))

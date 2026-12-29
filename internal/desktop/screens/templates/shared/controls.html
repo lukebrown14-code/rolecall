@@ -33,11 +33,13 @@
 {{- else}}
 <div class="field">
 <label for="{{.ID}}">{{.Label}}</label>
-<select id="{{.ID}}" name="{{.Name}}"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{end}}{{if or .Error .Focus}} autofocus{{end}}>
+<select id="{{.ID}}" name="{{.Name}}"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{else if .Hint}} aria-describedby="{{.ID}}-hint"{{end}}{{if or .Error .Focus}} autofocus{{end}}>
 {{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Selected}} selected{{end}}>{{.Label}}</option>{{end -}}
 </select>
 {{- if .Error}}
 <span class="error-text" id="{{.ID}}-error">{{.Error}}</span>
+{{- else if .Hint}}
+<small class="field-hint" id="{{.ID}}-hint">{{.Hint}}</small>
 {{- end}}
 </div>
 {{- end}}

@@ -221,7 +221,7 @@ func (a *app) cachedSettings() store.WorkspaceSettings {
 // workspace.json says. One that cannot be read gives no rules and no Tracks.
 func (a *app) env() (tracker.Env, workspaceFacts) {
 	settings := a.cachedSettings()
-	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.followUpPeriod()}
+	env := tracker.Env{Root: a.workspace.Root(), Rules: settings.Rules, Now: a.clock(), FollowUpDays: a.followUpPeriod(), PreferredPlace: settings.PreferredPlace}
 	return env, workspaceFacts{tracks: settings.Tracks, payFX: settings.PayFX}
 }
 
