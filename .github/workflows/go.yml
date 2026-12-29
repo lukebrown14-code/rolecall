@@ -191,19 +191,18 @@ jobs:
 
   # The AppKit + WKWebView shell (ADR-0014). Apple Silicon builds both architectures and runs
   # the full Go suite; the slower Intel runner verifies native x86_64 CGo/AppKit and CLI packages.
+  # Pull requests skip Apple Silicon, since GitHub often has no such runner free. main and
+  # releases still run it.
   macos:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
-        include:
-          - runner: macos-15
-            archs: "arm64 amd64"
-            packages: "./..."
-          - runner: macos-15-intel
-            archs: "amd64"
-            packages: "./internal/desktop/window/... ./cmd/rolecall/..."
+        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15", "macos-15-intel"]') }}
     runs-on: ${{ matrix.runner }}
+    # Not matrix.include, which would add a runner left out above back in.
+    env:
+      ARCHS: ${{ matrix.runner == 'macos-15' && 'arm64 amd64' || 'amd64' }}
+      PACKAGES: ${{ matrix.runner == 'macos-15' && './...' || './internal/desktop/window/... ./cmd/rolecall/...' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -211,11 +210,11 @@ jobs:
           go-version-file: go.mod
       - if: matrix.runner == 'macos-15'
         run: scripts/check-go.sh
-      - name: Build the native window (${{ matrix.archs }})
+      - name: Build the native window (${{ env.ARCHS }})
         run: |
           out=$(mktemp -d)
           trap 'rm -rf "$out"' EXIT
-          for arch in ${{ matrix.archs }}; do
+          for arch in $ARCHS; do
             CGO_ENABLED=1 GOARCH="$arch" go build -o "$out/rolecall-$arch" ./cmd/rolecall
             want=$arch
             [ "$arch" = amd64 ] && want=x86_64
@@ -232,7 +231,7 @@ jobs:
               fi
             done
           done
-      - run: go test ${{ matrix.packages }}
+      - run: go test $PACKAGES
       - name: Smoke test the native reminder command
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
         env:
