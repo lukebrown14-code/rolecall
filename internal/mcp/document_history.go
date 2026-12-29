@@ -24,7 +24,7 @@ func documentHistory(s *store.Store) Tool {
 			return out, e
 		}
 		name := applicationFiles[in.File]
-		if name == "" || in.File == "notes" {
+		if name == "" || in.File == fileNotes {
 			return out, &Error{Code: Invalid, Reason: "expected a managed Document or Input"}
 		}
 		versions, err := s.DocumentHistory(folder, name)

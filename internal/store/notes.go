@@ -27,6 +27,9 @@ func (n Notes) Revision() string {
 	return string(revisionOf(n.data))
 }
 
+// Text is notes.md as a screen or a client reads it (DocumentText).
+func (n Notes) Text() string { return DocumentText(string(n.data)) }
+
 // ReadNotes reads notes.md of the Application in folder, never through a link.
 func (s *Store) ReadNotes(folder string) (Notes, error) {
 	if err := s.application(folder); err != nil {

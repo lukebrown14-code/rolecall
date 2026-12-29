@@ -40,6 +40,8 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Only search for roles posted in the last two weeks", "settings", "update_settings"),
     ("Undo that settings change", "settings", "restore_setting"),
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
+    ("Correct the location on my Acme application", "edit-application", "edit_application"),
+    ("Add this to my Acme notes", "edit-application", "edit_notes"),
     ("Find platform engineering jobs around Melbourne", "find-jobs", "run_sweep"),
     ("Show me the Leads I’ve already saved", "lookup", "list_applications"),
     ("Which applications should I chase this week?", "lookup", "list_applications"),
@@ -139,6 +141,10 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("edit-profile", (
         "read_profile_file", "replace_profile_section", "replace_profile_file", "list_evidence",
         "retire_evidence", "profile_history", "restore_profile_version", "profile_drift",
+    )),
+    ("edit-application", (
+        "get_application", "edit_application", "set_interest", "read_application_file", "edit_notes",
+        "application_history", "restore_application_version", "move_application",
     )),
     ("settings", ("get_settings", "update_settings", "restore_setting", "get_search_preferences")),
     ("find-jobs", ("lookup_discovery", "discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
