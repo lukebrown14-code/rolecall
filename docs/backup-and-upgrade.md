@@ -27,6 +27,17 @@ Only restore trusted backups. Checksums detect damage but do not prove origin.
 Treat an upgrade as one-way and keep a copy so you can go back. Rolling back means restoring data
 that an older release can read. Installing the older binary does not do that.
 
+### What an update does with your data
+
+An update replaces the program, not your Workspace. When a release changes the database format,
+Rolecall first saves a backup beside the Workspace, such as
+`~/rolecall-backup-v1-20261229-101500.000`. If it cannot save one, it does not upgrade or open the
+Workspace. Rolecall never removes these backups. Delete old ones yourself; keep them as private as
+the Workspace.
+
+Never keep a Workspace inside the program folder (`Rolecall.app` or `~/.local/share/rolecall`).
+Rolecall refuses to open one there, and `install.sh` stops without changing anything.
+
 ### Before you upgrade
 
 1. Quit Rolecall and any AI client running `rolecall mcp`, so no older writer is running when the new
