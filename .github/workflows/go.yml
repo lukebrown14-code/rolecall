@@ -195,11 +195,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        # Apple Silicon (macos-15) is left out for v0.10.1: GitHub had no runner free.
+        runner: [macos-15-intel]
         include:
-          - runner: macos-15
-            archs: "arm64 amd64"
-            packages: "./..."
           - runner: macos-15-intel
             archs: "amd64"
             packages: "./internal/desktop/window/... ./cmd/rolecall/..."
