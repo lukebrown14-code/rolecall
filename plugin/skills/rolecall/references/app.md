@@ -1,6 +1,6 @@
 # How the Rolecall app works
 
-Reference for Rolecall help. For the words and marks the app draws, its **More › Settings ›
+Reference for Rolecall help. For the words and marks the app draws, its **More ›
 Help** page is authoritative; for the Owner's own paths, `rolecall doctor` is.
 
 ## Setup
@@ -12,7 +12,7 @@ to select a specific Workspace. `rolecall doctor` checks your local setup and
 The Harness starts `rolecall mcp` over stdio and works with your selected Workspace through
 its tools. Both interfaces can run together. Follow the
 [Harness setup guide](https://github.com/lukebrown14-code/rolecall/blob/main/docs/harnesses.md)
-to connect them. Set up your Contact in More › Profile. You can ask Rolecall to help draft the
+to connect them. Set up your Contact in Profile. You can ask Rolecall to help draft the
 rest of your Profile for review.
 
 ## Workspace layout
@@ -40,8 +40,9 @@ Profile, Settings (and Undo).
 | Pipeline | Applications across Tracks, with shared filters and Table or Board views |
 | Search all | every Application, found by company, title or person |
 | More › Stats | the funnel, Response rate, applied per week, By Track, Closure and Insights |
-| More › Profile | the Contact, each Profile section and the CVs; each can be edited, and a built CV downloads here |
-| More › Settings | Appearance, Search, Rules, Sources, Documents, Tracking, This machine, and Help |
+| Profile | the Contact, each Profile section and the CVs; each section can be edited, each job, project and course has its own box, and a built CV downloads here |
+| More › Settings | Job search, Job boards, Listing limits, Tracks and Documents, then this computer’s Appearance, Reminders, Folders and editor, and Backup and export |
+| More › Help | the words and marks the app draws |
 
 On a list screen the queue is on the left and the chosen Application on the right: filter by
 company or title, change the view, Track or sort, and use **Select** to act on several rows at
@@ -50,7 +51,8 @@ URL, and it warns before saving a likely duplicate). **Edit** changes the detail
 (a date and what it is) and a Person. **Move** changes the Status; **Dismiss** sets Dismissed;
 **Undo** reverses the last change. Files open in the Owner's Editor and PDFs download. The app has
 no keyboard shortcuts, no command palette and no Build button. It updates when files change;
-Profile has a **Refresh** button and Settings a **Rescan** button that re-read the Workspace.
+Profile has a **Refresh** button and Settings › Folders and editor a **Reload files** button
+that re-read the Workspace.
 
 ## Statuses
 
@@ -68,7 +70,7 @@ date shows its age, and warns as it nears the age limit.
 nearing the posting age limit, soonest first, then the passed ones, then those whose date was
 unclear in the ad. A Lead or Draft shows its pay as an annual AUD estimate (flagged when a figure
 looks mislabelled, such as $900 an hour), its contract term against the visa cap in Settings ›
-Rules, whether it needs sponsorship, and "ad summary only" when `jd.md` is not the full ad. An
+Job search, whether it needs sponsorship, and "ad summary only" when `jd.md` is not the full ad. An
 agency ad reads "AGL via Chandler Macleod". **Insights**, at the end of Stats, counts the gaps
 listed across every `fit.md` and how many Applications each would unlock. **Follow-up due** is a
 reminder on an Applied or Interviewing Application that has gone `follow_up_days` (default 14)
@@ -89,11 +91,10 @@ not satisfy PDF readiness. Use Document history to review or restore a previous 
 
 ## Settings
 
-Edit Tracks, Search area, Search rules, Sources and document limits in **More › Settings**.
-**Rules**
-sets the age limit for postings, the applicant cap per Source, how borderline labels such as
-"1mo ago" are decided and the preferred contract length. **Sources** lists every place the Sweep
-or the AI client searches; add, edit, turn off or check one there (a check records its access
+Change what to search for, Job boards, Tracks and document lengths in **More › Settings**. Each
+setting is changed where it is shown. **Listing limits** sets the age limit for postings, the
+preferred contract length and how borderline labels such as "1mo ago" are decided. **Job boards**
+lists every place the Sweep or the AI client searches, with its applicant limit; add, edit, turn off or check one there (a check records its access
 status: works, 403, login wall or cloudflare, and makes one network request). A changed rule
 removes nothing by itself: the search workflow runs a dry run (`check_rules`) and asks before
 dismissing.
@@ -101,8 +102,8 @@ dismissing.
 Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace:
 
 - the desktop app edits `theme`, `text_size`, `compact_rows`, `follow_up_days` and `editor`
-  (Appearance, Tracking and This machine), and shows `workspace` without an edit button;
-- Tracking also edits `deadline_alert`, `follow_up_alert`, `interview_alert` and
+  (Appearance, Reminders, and Folders and editor), and shows `workspace` without an edit button;
+- Reminders also edits `deadline_alert`, `follow_up_alert`, `interview_alert` and
   `assessment_alert`. Each can be Off, at the time, 15 minutes before, 1 hour before or
   1 day before. Desktop must be running to send the reminder.
 - `plugin` names the Plugin folder when the executable is not beside it;
@@ -120,7 +121,7 @@ needs a wait flag, such as `code --wait`.
 - **The skills say the tools are not connected.** The MCP server is not added to that client, or
   `rolecall` is not on its `PATH`, or the binary is v0.7.x. See `docs/harnesses.md`.
 - **The app changes live** when files under `jobs/` change; `workspace.json` and `profile/` are
-  re-read when their screen opens, and Refresh (Profile) or Rescan (Settings) re-reads on request.
+  re-read when their screen opens, and Refresh (Profile) or Reload files (Settings › Folders and editor) re-reads on request.
 - **A row reads "Can't read …"**: its `meta.yml` is malformed; the row says the line and fix.
 - **A write is refused with "changed since you opened this".** Another program, such as the AI
   client, changed the file first. Reopen the Application and try again; nothing was lost.

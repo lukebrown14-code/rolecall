@@ -15,8 +15,9 @@ Rolecall never synchronises subsequent edits back to those records.
 `.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
 the activity log ([ADR 0019](../adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
-with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`, and for a
-Profile write `file` and `version`, the file name and the version it recorded.
+with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`, for a
+Profile write `file` and `version`, the file name and the version it recorded, and for a
+settings write `settings`, the keys it changed.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
@@ -358,10 +359,10 @@ Each entry is a flow map on one line:
 
 | Writer | May write | Must not |
 |---|---|---|
-| Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table or one section at a time, keeping the rest byte for byte; `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the settings listed below | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
+| Desktop app | creates folders. Writes any key through Add / Edit (`next_step` and `contacts` included; Add and Edit have Location and Work arrangement, which write `location` and `work_arrangement`, and an empty one writes no key or empties it), `followed_up` when the Owner records a follow-up, and `close_reason` from Move or Edit. Appends any Status, and on Applied freezes `sent/`. Writes `jd.md` from Add / Edit, `notes.md`, `attached/` and `cv/attached/`; in `profile/master-profile.md`, the Contact table, one section, or one job, project or course at a time, keeping the rest byte for byte (it adds an expected section that is missing); `profile/projects.md`, `profile/writing-preferences.md` and `profile/phrasing-bank.md` as whole files from its built-in editor (see Profile: it makes one that is missing, in a `profile/` that is there); and in `workspace.json` the settings listed below | touch docs, `fit.md`, `out/`, anything else in `cv/`, or any other file in `profile/` |
 | `rolecall export` | nothing in the Workspace. Read-only. `export` writes only where the Owner's `--out` names | any file under the Workspace |
-| Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, and any other detail of an Application, its Owner Interest and `notes.md`, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
-| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/`, or private context; `_archive/`; anything reached through a symlink |
+| Agent (skills) | creates folders through MCP with `capture_lead` or `import_applications`. Import may copy the Owner's original notes into a new Application, never by hand. Writes `title` `company` `track` `url` `aggregator_url` `closes` `fit` `resume_only` `cover_letter_requirement` `posted` `posted_label` `applicants` `source` `jd_completeness`, and the `salary_*` keys with what the Owner says they gave, plus docs, `fit.md`, `follow-up.md`, `prep.md` and `answers.md`, and through MCP the four Profile files and professional facts, and any other detail of an Application, its Owner Interest and `notes.md`, and the settings `update_settings` takes, when the Owner asks in that session | append to `status_log`, except a new folder's first `Lead` entry (for `import_applications`, the entries of the Owner's own export, all `approx: true`), a rule dismissal the Owner confirmed after a `check_rules` dry run, a confirmed browser submission through `browser_submission` after explicit final approval, or when the Owner explicitly asks in that session; then it uses `move_application` (which also freezes `sent/` on Applied) |
+| MCP server (`rolecall mcp`), for an MCP client | what the Agent row allows, checked by the server: anything else is refused, a key added later included. `capture_lead` creates a folder with its first `Lead` entry and `added_by: agent`, and may also write what the ad says (`location`, `work_arrangement`, `recruiter`, `employment_type`, `term_months`, `extension`, `sponsorship`, `pay_*`, `currency`, `closes_unclear`, `search_query`), then only, and `filter_overruled: true` on that new folder when the Owner asked for an ad to be saved despite a Search rule or a likely duplicate. `update_application` patches the Agent row's keys except `fit`, which `set_fit` writes with `fit.md`, and `jd_completeness`, which `update_jd` writes with the `jd.md` it describes. `write_document` replaces `resume.md`, `cover-letter.md`, `gaps.md`, `follow-up.md`, `prep.md` or `answers.md`. `write_cv` writes `cv/<name>.md` (below), replacing one already there only when the call says `replace`, and no other file in `cv/`. The Profile tools write `profile/master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, whole or one section at a time, retire and restore professional facts, and restore an earlier version of those files, each at the revision or version read, recording the version as the `Harness`'s (see Profile). `edit_application` writes every `meta.yml` key but `status_log`, `schema`, `added_by` and `filter_overruled`, `set_interest` the Owner's Interest and `edit_notes` `notes.md` (below, Application details over MCP). `write_document`, `update_jd`, `set_fit` and `write_cv` first copy the version they replace to `.previous/` beside it, and refuse the write when they cannot. `move_application` appends a Status and freezes `sent/` on Applied, requiring Ready documents unless explicitly forced. It dismisses only a Lead or Draft that has never been sent. `apply_rules` dismisses a Lead or Draft a Search rule rules out, with `filter_reason` and `filter_note`. `update_settings` and `restore_setting` write only the settings `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`, `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`, at the revision read, and a change that adds, changes or enables a Source only with `confirmed: true` (the server cannot verify the Owner asked). `check_listings` writes `listing` and `listing_checked` on a Lead. `record_manual_search` adds one new file under `jobs/manual-sweeps/` (below). `build_documents` builds an Application's PDFs into `out/` and appends `Draft` to a Lead it builds (the `build_documents` row below); `build_cv` builds `cv/<name>.md` into `cv/out/<name>/` and appends no Status | any other key; `status_log` except through `capture_lead`, `move_application`, `apply_rules` and `build_documents` (`Draft` only); any other file in `profile/`, or private context; `_archive/`; anything reached through a symlink |
 | the folder check (`check_workspace`, `rolecall doctor`) | nothing. Read-only: names a track or Application folder that is a symlink (`symlink, not read`; no reader follows a link, wherever it leads, so what is behind it is never opened), lists folders under `jobs/` without `meta.yml`, and, among Applications not Dismissed, an empty `jd.md`, a `fit` set while it is empty, a `url` that is a search page and a `url` another has. `rolecall doctor` shows its first five | any file |
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
@@ -404,7 +405,40 @@ reformatting.
 ## Profile
 
 `profile/` belongs to the Owner and the agent. Its files are free Markdown, apart from the
-Contact table below and `form-answers.yml` (after it). The desktop app can edit Contact and individual Profile sections.
+Contact table below and `form-answers.yml` (after it). The desktop app can edit Contact, individual Profile sections, and the
+jobs, projects and courses in them one at a time.
+
+It reads an entry in its own box when the entry has this layout, which it also writes:
+
+```markdown
+## Experience
+
+### Employer — Place
+
+**Dates:** 2022 – Present
+**Canonical title:** Software Engineer
+**Approved variants:** Backend Engineer, Platform Engineer
+
+- One thing done, which may wrap
+  onto indented lines.
+
+## Education
+
+### Course — School
+
+**Dates:** 2016 – 2018
+
+- An optional detail.
+
+## Projects
+
+- **Name** — What it is.
+```
+
+Every part but the name may be left out. The layout is not required: an entry that holds
+anything else is kept as it is, and is edited as its own Markdown. That text may not hold a
+`## ` heading or an unclosed code block, which would change what follows it. A change to an
+entry rewrites only the lines whose values changed.
 
 The Desktop app also writes three of the other files, `projects.md`, `writing-preferences.md`
 and `phrasing-bank.md`, and no other file in `profile/`, from the editor on its Profile screen.
@@ -526,7 +560,14 @@ overwritten.
 In SQLite Workspaces the same settings are stored as preferences in `rolecall.sqlite`.
 An explicit `templatePreset` of `default` or `large_text` selects the shipped Template.
 When the preference is absent, existing Workspace Template overrides can apply.
-The Harness writes the preset through `set_template_preset`.
+The Harness writes the preset through `set_template_preset` or `update_settings`, and the
+other keys listed under "Who may change what" through `update_settings`.
+
+`settings_history` is the preference holding every earlier value of the settings, with who
+wrote each (`Owner`, `Harness`, or `unrecorded` for a value older than the history). Every
+writer adds to it in the transaction that changes a setting. It is not a setting: no settings
+read, revision or write includes it. Tracks and `trusted_links` are never in it. Backups
+carry it; the portable export leaves it out. An older Rolecall keeps it but adds nothing.
 
 `trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
 keys it: the address with its host in lower case, without the scheme's usual port, and with
@@ -605,7 +646,7 @@ A field set to `null` is the same as one left out. No other field is read. The S
 ```
 
 The Sweep fetches the enabled `api` entries and lists every other one in its report for the
-agent to search. The Settings screen's Sources section lists, adds, tests and disables
+agent to search. Settings → Job boards lists, adds, tests and disables
 entries; a write converts the older object form to the list, keeping every Platform and
 target. Checking a Source tests one entry and reports its access status.
 The Sweep report expands `search_url` once per configured Place, URL-encoding the location.
@@ -755,9 +796,8 @@ export `create-profile` imported stays there untouched.
   writes no `meta.yml` and no Status.
 - The headline is the Profile's `General` row in its `## Headlines` table, unless
   `headline` names one. With neither, the build fails and says which to add.
-- The Profile screen lists each CV, `general` first, with actions to download its PDF and open
-  the Markdown in the Editor (CVs are built by `build_cv`). A CV edited after its last build is
-  marked ⚠.
+- The Profile screen lists each CV, `general` first, and downloads its PDF (CVs are built by
+  `build_cv`). A CV edited after its last build says its PDF is out of date.
 - `cv/attached/` holds the general CV as the Owner's own file, at most one, by the rules of
   [Attached files](#attached-files). It is not a CV in the `cv/<name>.md` sense: it is never
   listed or built with them, whatever its name.

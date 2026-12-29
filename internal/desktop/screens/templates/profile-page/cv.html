@@ -1,35 +1,33 @@
-{{- /* profile-rail (*profilePage): the attachments panel and what Refresh does. */}}
-{{define "profile-rail"}}<div id="profile-rail"{{if .OOB}} hx-swap-oob="true"{{end}}>
-<div class="rail-block">
-<h2>Attachments</h2>
-{{template "profile-slot" .Rail}}
-</div>
-<div class="rail-block">
-<h2>Profile folder</h2>
-<p class="muted">Changes in <code>profile/</code> appear here automatically. Use Refresh to reload while editing evidence.</p>
-</div>
-</div>{{end}}
-
-{{- /* profile-slot (profileRail): the general CV's one file. */}}
-{{define "profile-slot"}}
+{{- /* profile-cv (*profileCVView): a CV's Markdown and built PDF and, for the general CV, the
+   file the Owner attached. */}}
+{{define "profile-cv"}}
+{{- with .Attach}}
+<section class="setting">
+<h3 class="setting-label">Attached file</h3>
+<p class="setting-why">Your own CV, kept as it is, for when you send one without tailoring it.</p>
 <div class="profile-file" data-slot="cv">
-<div class="cluster cluster-between">
-<strong>General CV</strong>
+{{- with .Attached}}<p>{{.Name}}</p>{{else}}<p class="muted">Nothing attached. Drop a file here or choose one.</p>{{end}}
+<div class="setting-controls">
+{{- with .Attached}}
+{{- with .Read}}<button type="button" class="button-outline" id="cv-read" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
+{{- if hasHost}}<button type="button" class="button-outline" id="cv-download" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the general CV">Download</button>{{else}}<a class="button button-outline" id="cv-download" href="{{.Download}}" download aria-label="Download the general CV">Download</a>{{end}}
+{{- end}}
 <form class="profile-attach" hx-post="{{.Upload}}" hx-encoding="multipart/form-data" hx-trigger="change" hx-swap="none" data-max-bytes="{{.MaxBytes}}">
-<label class="{{if .Attached}}link small{{else}}button button-outline profile-attach-new{{end}}">{{if .Attached}}Replace{{else}}＋ Attach{{end}}
-<input type="file" class="visually-hidden" id="profile-cv-file" name="file" accept="{{.Accept}}" aria-label="{{if .Attached}}Replace{{else}}Attach{{end}} the general CV">
+<label class="button button-outline">{{if .Attached}}Replace{{else}}Attach a file{{end}}
+<input type="file" class="visually-hidden" id="profile-cv-file" name="file" accept="{{.Accept}}" aria-label="{{if .Attached}}Replace{{else}}Attach{{end}} the general CV" data-instant>
 </label>
 </form>
+{{- if .Attached}}<button type="button" class="link" id="cv-remove" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>{{end}}
 </div>
-{{- if .Attached}}
-<div class="profile-filename"><span>{{.Attached.Name}}</span></div>
-<div class="cluster cluster-wrap">
-{{- with .Attached.Read}}<button type="button" class="link small" hx-get="{{.}}" hx-target="#dialog-body">Read</button>{{end}}
-{{- if hasHost}}<button type="button" class="link small" hx-post="{{.Attached.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download the general CV">Download</button>{{else}}<a class="link small" href="{{.Attached.Download}}" download aria-label="Download the general CV">Download</a>{{end}}
-<button type="button" class="link small" hx-get="{{.Remove}}" hx-target="#dialog-body" aria-label="Remove the general CV">Remove</button>
 </div>
-{{- else}}<small class="profile-drop">Drop a file here</small>{{end}}
-</div>
+</section>
+{{- end}}
+<section class="setting">
+{{- if .Attach}}<h3 class="setting-label">Working copy</h3>
+<p class="setting-why">Your AI client writes this one from your Profile.</p>{{end}}
+{{- with .PDF}}<div class="setting-controls">{{if hasHost}}<button type="button" class="button-outline" hx-post="{{.Download}}" hx-target="#dialog-body" hx-swap="innerHTML" aria-label="Download {{.Name}}">Download PDF</button>{{else}}<a class="button button-outline" href="{{.Download}}" download aria-label="Download {{.Name}}">Download PDF</a>{{end}}<span class="muted">{{.Name}}</span></div>{{end}}
+{{- if .HTML}}{{.HTML}}{{else}}<p class="muted">{{.Empty}}</p>{{end}}
+</section>
 {{end}}
 
 {{- /* profile-cv-remove (removeView): the question before the general CV's copy goes. */}}

@@ -213,6 +213,19 @@ func (s *Store) AdBlockers(compile BlockerCompiler) (BlockerMatcher, error) {
 	return compileBlockers(w, compile)
 }
 
+// BlockerList is what lists the labels of the blockers a Workspace applies, from the same two
+// keys a BlockerCompiler reads.
+type BlockerList func(configured []any, dropped []string) ([]string, error)
+
+// BlockerLabels names every blocker in force, the defaults included, for showing the Owner.
+func (s *Store) BlockerLabels(list BlockerList) (labels []string, err error) {
+	_, err = s.AdBlockers(func(configured []any, dropped []string) (BlockerMatcher, error) {
+		labels, err = list(configured, dropped)
+		return nil, err
+	})
+	return labels, err
+}
+
 func compileBlockers(w workspace, compile BlockerCompiler) (BlockerMatcher, error) {
 	refuse := func(reason string) (BlockerMatcher, error) {
 		return nil, &RulesError{Path: w.Path, Reason: reason}

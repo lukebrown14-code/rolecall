@@ -27,7 +27,7 @@ type Machine struct {
 // configFileName is what the rail and the rows call this computer's settings file.
 const configFileName = "config.toml"
 
-// The config.toml keys the Appearance, Tracking and This machine rows edit.
+// The config.toml keys this computer's pages edit.
 const (
 	cfgKeyTheme     = "theme"
 	cfgKeyTextSize  = "text_size"
@@ -41,11 +41,11 @@ const (
 const (
 	labelTheme           = "Theme"
 	labelTextSize        = "Text size"
-	labelDensity         = "List density"
-	labelFollowUp        = "Follow-up due after"
-	labelWorkspace       = "Workspace"
-	labelEditor          = "Editor"
-	labelDownloads       = "Downloads"
+	labelDensity         = "List spacing"
+	labelFollowUp        = "Follow up after"
+	labelWorkspace       = "Workspace folder"
+	labelEditor          = "Open files with"
+	labelDownloads       = "Save downloads to"
 	labelSwitchWorkspace = "Switch Workspace…"
 
 	settingsWorkspaceSwitchPath = "/settings/workspace/switch"
@@ -207,76 +207,38 @@ func configWarning(cfg configfile.Config, key string) string {
 	return ""
 }
 
-// sourceLabel is a config source as the Owner reads it: config.toml, $VISUAL, $EDITOR,
-// $ROLECALL_PLUGIN or default.
-func sourceLabel(src string) string {
-	switch src {
-	case configfile.SourceConfig, configfile.SourceVisual, configfile.SourceEditor, configfile.SourcePlugin, configfile.SourceDefault:
-		return src
+// Folders and editor
+
+func (a *app) filesValue(read *settingsRead) string {
+	if editor := configfile.ResolveEditor(read.cfg.Editor); tracker.TerminalEditor(editor) || !a.editorOnPath(editor) {
+		return "Editor needs changing"
 	}
-	return configFileName
+	return "Editor: " + configfile.ResolveEditor(read.cfg.Editor)
 }
 
-// Appearance
-
-// appearanceRows are Theme, Text size and List density, each in effect now.
-func (a *app) appearanceRows(cfg configfile.Config) []settingRow {
-	row := func(key string, written bool) settingRow {
-		set, _ := configSettingByKey(key)
-		return settingRow{Label: set.Label, Value: configDisplay(set, configRaw(set, cfg)), Origin: settingOrigin(configFileName, written),
-			Warning: configWarning(cfg, key), Actions: []rowAction{a.editAction(a.configHref(key))}}
-	}
-	return []settingRow{
-		row(cfgKeyTheme, cfg.ThemeSource == configfile.SourceConfig),
-		row(cfgKeyTextSize, cfg.TextSizeSource == configfile.SourceConfig),
-		row(cfgKeyDensity, cfg.CompactRowsSource == configfile.SourceConfig),
-	}
-}
-
-// This machine
-
-// machineSettings lists the Workspace path (read-only in browser mode, switchable via the
-// native folder picker when a Desktop host is present), then the Editor, and — when running
-// inside a native Desktop host — the Downloads folder with a native folder picker. In
-// browser mode (no host) Switch Workspace… and Downloads stay hidden, and Harness and Plugin
-// stay absent in both modes. Existing values in config.toml are left untouched by every
-// other row's save.
-func (a *app) machineSettings(page *settingsPage) {
-	page.BackupPaths = backupPathFields
-	cfg, err := a.machineConfig()
-	if err != nil {
-		page.Error = a.configProblem(err)
-		return
-	}
-	rows := []settingRow{
-		a.workspaceRow(cfg),
-		a.editorRow(cfg),
-	}
+// filesPage is the Workspace folder, the Editor and, inside a native Desktop host, the
+// Downloads folder. A browser has its own Downloads folder and cannot pick one, so there the
+// folder is left out and the Workspace is read-only.
+func (a *app) filesPage(page *settingsPage, read *settingsRead) error {
+	page.Settings = []setting{a.workspaceSetting(), a.editorSetting(read.cfg)}
 	if a.hasHost() {
-		rows = append(rows, a.downloadsRow(cfg))
+		page.Settings = append(page.Settings, a.downloadsSetting(read.cfg))
 	}
-	page.Rows = rows
+	page.Settings = append(page.Settings, setting{ID: "reload", Label: "Changed files outside Rolecall?", Why: "Read the Workspace again from disk.",
+		Controls: []control{{Actions: []rowAction{{Label: "Reload files", Href: a.path("/rescan"), Post: true}}}}})
+	return nil
 }
 
-// workspaceRow is the Workspace row in Settings › This machine. In browser mode it stays
-// read-only ("fixed this session"); when a native Desktop host is present it offers
-// Switch Workspace… to rebind the running Server live without restarting.
-func (a *app) workspaceRow(cfg configfile.Config) settingRow {
-	if !a.hasHost() {
-		return settingRow{Label: labelWorkspace, Value: a.workspace.Root(), ReadOnly: true, Reason: "fixed this session"}
+// workspaceSetting shows the folder that is open. A native Desktop host can switch to
+// another without a restart.
+func (a *app) workspaceSetting() setting {
+	row := setting{ID: "workspace", Label: labelWorkspace, Why: "All your applications live here.", Controls: []control{{Note: a.workspace.Root()}}}
+	if a.hasHost() {
+		row.Controls[0].Actions = []rowAction{{Label: labelSwitchWorkspace, Href: a.path(settingsWorkspaceSwitchPath), Post: true}}
+	} else {
+		row.Why += " To open another, start Rolecall with --dir and its path."
 	}
-	origin := configFileName
-	if cfg.WorkspaceSource == configfile.SourceFlag {
-		origin = configfile.SourceFlag
-	} else if cfg.WorkspaceSource != "" {
-		origin = sourceLabel(cfg.WorkspaceSource)
-	}
-	return settingRow{
-		Label:   labelWorkspace,
-		Value:   a.workspace.Root(),
-		Origin:  origin,
-		Actions: []rowAction{{Label: labelSwitchWorkspace, Href: a.path(settingsWorkspaceSwitchPath), Post: true}},
-	}
+	return row
 }
 
 // switchWorkspace is POST /settings/workspace/switch: opens the native folder picker,
@@ -337,34 +299,26 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// editorNotOnPath is the warning for an Editor whose program cannot be found. It never
-// stops a save: the Owner may be setting it up.
-const editorNotOnPath = "not found on PATH"
-
-// editorRow is the Editor in effect and where it comes from: config.toml, $VISUAL, $EDITOR
-// or the vi default (configfile.ResolveEditor), so an Editor the Owner never set still
-// reads as what will open a file. It says plainly that a terminal Editor cannot open from
-// here, and warns on the row when the Editor in effect is one. A command that is not on
-// PATH adds a warning too.
-func (a *app) editorRow(cfg configfile.Config) settingRow {
+// editorSetting is the Editor as typed and, when the Owner never set one, what will open a
+// file instead. It says plainly when the Editor in effect cannot open one from here. None of
+// this stops a save: the Owner may be setting it up.
+func (a *app) editorSetting(cfg configfile.Config) setting {
+	set, _ := configSettingByKey(cfgKeyEditor)
+	row := a.configRow(set, cfg)
 	editor := configfile.ResolveEditor(cfg.Editor)
-	source := cfg.EditorSource
-	if source == "" {
-		source = configfile.SourceDefault
-		if cfg.Editor != "" {
-			source = configfile.SourceConfig
+	if cfg.Editor == "" {
+		from := ""
+		if cfg.EditorSource == configfile.SourceVisual || cfg.EditorSource == configfile.SourceEditor {
+			from = ", from " + cfg.EditorSource
 		}
+		row.Why += " Now using " + editor + from + "."
 	}
-	row := settingRow{Label: configLabel(cfgKeyEditor), Value: editor, Origin: sourceLabel(source),
-		Detail: terminalEditorNote, Actions: []rowAction{a.editAction(a.configHref(cfgKeyEditor))}}
 	switch {
-	case configWarning(cfg, cfgKeyEditor) != "":
-		row.Warning = configWarning(cfg, cfgKeyEditor)
+	case row.Warning != "":
 	case tracker.TerminalEditor(editor):
-		// The note already says why on the row; no need to repeat it as a Detail.
-		row.Warning, row.Detail = terminalEditorNote, ""
+		row.Warning = editor + " runs in a terminal, so Rolecall can’t open files with it. Choose an editor with its own window, such as code --wait."
 	case !a.editorOnPath(editor):
-		row.Warning = editorNotOnPath
+		row.Warning = "Rolecall can’t find " + editor + " on this computer. Check the command, or that the editor is installed."
 	}
 	return row
 }

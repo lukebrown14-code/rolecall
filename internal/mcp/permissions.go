@@ -472,3 +472,19 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 	}
 	return &out, nil
 }
+
+// settingTemplatePreset is the setting set_template_preset writes too.
+const settingTemplatePreset = "templatePreset"
+
+// agentSettings are the settings update_settings and restore_setting write. Tracks have
+// their own tools, and trusted_links, the Owner's alone (ADR-0022), is never one of them.
+var agentSettings = []string{"search_area", "search_rules", "sources", "blockers", "drop_default_blockers",
+	store.GateLetterCap, store.GateLetterMin, store.GateSkillsMin, store.GateSkillsMax, store.GateResumePages, settingTemplatePreset}
+
+// allowedSetting refuses a key that is not one of agentSettings.
+func allowedSetting(key string) *Error {
+	if !slices.Contains(agentSettings, key) {
+		return &Error{Code: Refused, Reason: "only these settings can be written: " + strings.Join(agentSettings, ", ")}
+	}
+	return nil
+}

@@ -37,6 +37,8 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Resume my Profile interview", "create-profile", "profile_onboarding"),
     ("Remove the Kubernetes claim from my Profile", "edit-profile", "replace_profile_section"),
     ("Undo that Profile change", "edit-profile", "restore_profile_version"),
+    ("Only search for roles posted in the last two weeks", "settings", "update_settings"),
+    ("Undo that settings change", "settings", "restore_setting"),
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
     ("Correct the location on my Acme application", "edit-application", "edit_application"),
     ("Add this to my Acme notes", "edit-application", "edit_notes"),
@@ -144,6 +146,7 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
         "get_application", "edit_application", "set_interest", "read_application_file", "edit_notes",
         "application_history", "restore_application_version", "move_application",
     )),
+    ("settings", ("get_settings", "update_settings", "restore_setting", "get_search_preferences")),
     ("find-jobs", ("lookup_discovery", "discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):

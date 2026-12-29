@@ -111,7 +111,7 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 
 // registryFields is every field SCHEMA.md gives a registry entry.
 var registryFields = []string{
-	"name", "type", "platform", "targets", keySourceURL, "access", "enabled", "age_format",
+	keySourceName, keySourceType, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess, "enabled", "age_format",
 	"applicants_format", "notes", "search_url", "last_swept", "rules", "role_ids",
 }
 

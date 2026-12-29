@@ -78,7 +78,7 @@ func TestMigratedSettings(t *testing.T) {
 	}
 	m := signedInMover(t, startWithStore(t, s), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, desktop.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}), "Saved Max posting age: 45 days")
+	says(t, desktop.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"45"}}), "Saved · Skip ads older than: 45 days")
 	reader := migratedSettings(t, root)
 	migratedResource(t, reader, "rolecall://settings", "Cloud", "Melbourne", `"max_posting_age_days":45`, `"custom":33`, `"needs_sponsorship":false`)
 	ws, err := reader.Settings()
@@ -213,10 +213,15 @@ func TestPauseTrackFromDesktop(t *testing.T) {
 	s := migratedSettings(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
 	d := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, d.get("/settings?group=Tracking"), "Pause search")
-	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"true"}}), "Resume search")
-	says(t, d.get("/settings?group=Tracking"), "Paused")
-	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"false"}}), "Pause search")
+	const on, off = `aria-checked="true" aria-label="Search for SWE roles"`, `aria-checked="false" aria-label="Search for SWE roles"`
+	says(t, d.get("/settings?page=tracks"), on, "Searching")
+	paused := d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"true"}})
+	says(t, paused, off, "Paused")
+	// Undo puts the search back as it was, whichever way it was switched.
+	says(t, d.post("/undo?n="+undoSeq(t, paused), nil), "Undone ·")
+	says(t, d.get("/settings?page=tracks"), on)
+	d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"true"}})
+	says(t, d.post("/settings/track/state", url.Values{"name": {"SWE"}, "paused": {"false"}}), on)
 }
 
 func TestSharedTracksAcrossMigrations(t *testing.T) {
@@ -304,7 +309,8 @@ func TestEditTrackRolesFromDesktop(t *testing.T) {
 	if out := migratedResource(t, reader, "rolecall://search/roles", `"roles":[]`); strings.Contains(out, "Data Platform Engineer") {
 		t.Fatal("paused alias is in the discovery resource")
 	}
-	says(t, d.get("/settings?group=Tracking"), "Edit Data Engineer", "Resume search")
+	says(t, d.get("/settings?page=tracks&track=Data"), "Edit role Data Engineer", "Data Platform Engineer")
+	says(t, d.post("/settings/track/remove", url.Values{"name": {"Data"}}), "target role")
 	d.post("/settings/track/state", url.Values{"name": {"Data"}, "paused": {"false"}})
 	migratedResource(t, reader, "rolecall://search/roles", "Data Platform Engineer")
 }

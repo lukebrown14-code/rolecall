@@ -19,7 +19,7 @@ An Owner should be able to tell which company is open, what needs attention and 
 | Pipeline | Comparison across all Tracks and stages | Full width. Start with the Table. Keep Board available. |
 | Search all | Matches across the Workspace, including people | Use the same record. Back restores the originating screen, filters, scroll and selection. |
 | Stats | Reporting across Applications | Use the width for aligned comparisons. Distinguish current counts from ever reached. |
-| Profile and Settings | Facts and preferences | Use a short directory, an editable sheet and a secondary column for files or explanations. |
+| Profile and Settings | Facts and preferences | Use a short directory and an editable sheet. The [Settings and Profile prototype](../settings/README.md) supersedes the pictures here. |
 
 ## Colors
 
@@ -51,7 +51,7 @@ Use the [bundled Hanken Grotesk](../../plugin/templates/fonts/OFL.txt) for contr
 
 At 1280 × 800 the masthead occupies 76px. The 395px queue includes its gutters. The sheet ends 18px from the window edge. Use 28px vertical and 39px horizontal padding inside it. Leave 326px for submitted files. Give remaining width to the content.
 
-1. Put the Rolecall mark, Today, Leads, Drafts, Submitted and Pipeline in order. Only Today has a global count. Keep Search all and More at the right. More holds Stats, Profile, Settings and the last available Undo.
+1. Put the Rolecall mark, Today, Leads, Drafts, Submitted and Pipeline in order. Only Today has a global count. Keep Search all, Profile and More at the right. More holds Settings, Stats, Help, the theme and the last available Undo.
 2. Keep the queue heading, summary, Filter, view, Track and sort above the scrolling rows. Keep Select in the footer. A row has a 36px company mark or monogram, company and status, role, then the most useful person, action or date.
 3. Start the sheet with Status and Track opposite Edit, Move and expand. Follow with company, role and Job ad. Align date, person and a small outlined action on the next line. Let facts wrap as units.
 4. Put Overview, Description, Fit, Gaps, Notes and Activity directly below. Preserve contextual tabs such as Interviews. Overview gives the left column to recent activity and the latest note. A single rule separates the file column.

@@ -71,7 +71,7 @@ Other options are in [docs/install.md](docs/install.md): the `.dmg`, release tar
 ## Quick start
 
 1. Run `rolecall`, or open Rolecall from your app launcher. It creates your Workspace at `~/rolecall`.
-2. Open **More › Profile** and fill in your name and email.
+2. Open **Profile** and fill in your name and email.
 3. Open **Leads** and choose **Add a Lead**. Type the job title and company, or paste the ad's URL and choose **Fetch the ad**.
 4. As the application moves on, use **Move** to change its Status.
 

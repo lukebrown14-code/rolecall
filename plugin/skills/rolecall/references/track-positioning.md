@@ -20,6 +20,6 @@ before writing. Report what was saved.
 
 For an explicit manual positioning edit, read `get_track_positioning`, carry
 forward any fields the Owner did not ask to change, and save the complete result
-with `save_track_positioning`. The Owner can also use Settings → Tracking →
-Edit positioning in Desktop. Treat these fields as presentation guidance for
+with `save_track_positioning`. The Owner can also use Settings → Tracks →
+the Track → How to present you in Desktop. Treat these fields as presentation guidance for
 one Track. Keep the shared Profile factual and follow its rules on using evidence.

@@ -19,7 +19,7 @@ var profileFileNames = []string{"projects.md", "writing-preferences.md", "phrasi
 // the page.
 func fileForm(t *testing.T, s signed, name string) (action, was, page string) {
 	t.Helper()
-	page = s.get("/profile/file?file="+url.QueryEscape(name), "")
+	page = s.get("/profile?edit=1&file="+url.QueryEscape(name), "")
 	return address(t, page, "hx-post", "/profile/file"), hiddenValue(t, page, "was"), page
 }
 
@@ -77,28 +77,26 @@ func TestProfileFilesEachHaveAnEditButtonAndTheCVsAndMasterDoNotGainOne(t *testi
 	s := startLists(t, root)
 	for _, name := range profileFileNames[:2] {
 		page := s.get("/profile?file="+name, "")
-		if !strings.Contains(page, `hx-get="`+s.base+`/profile/file?file=`+name+`"`) || !strings.Contains(page, ">Edit</button>") {
+		if !strings.Contains(page, `href="`+s.base+`/profile?edit=1&amp;file=`+name+`"`) || !strings.Contains(page, "</svg>Edit<") {
 			t.Errorf("%s has no Edit button: %s", name, page)
 		}
 	}
 	// A file that is not there yet is in the directory and can be made.
 	page := s.get("/profile?file=phrasing-bank.md", "")
-	if !strings.Contains(page, ">Create</button>") || !strings.Contains(page, `file?file=phrasing-bank.md`) {
-		t.Errorf("a missing file has no Create button: %s", page)
-	}
-	if got := profileEntries(t, page)["phrasing-bank.md"]; got != "○" {
-		t.Errorf("a missing file's mark = %q, want ○", got)
+	says(t, page, "</svg>Create<", "This file is not there yet")
+	if got := profileNav(t, page)["Phrasing bank"]; got != "Not written yet" {
+		t.Errorf("a missing file says %q", got)
 	}
 	// The CV and the master profile are not made editable by this.
-	if cv := s.get("/profile?cv=general", ""); strings.Contains(cv, "/profile/file") {
+	if cv := s.get("/profile?cv=general", ""); strings.Contains(cv, "edit=1") {
 		t.Error("a CV is editable as a Profile file")
 	}
-	if master := s.get("/profile?file=master-profile.md", ""); strings.Contains(master, "/profile/file") {
+	if master := s.get("/profile?file=master-profile.md", ""); strings.Contains(master, "master-profile.md&amp;") {
 		t.Error("master-profile.md is offered to the file editor")
 	}
 }
 
-func TestProfileFileEditorHoldsTheWholeFileWithDiscardAndCancel(t *testing.T) {
+func TestProfileFileEditorHoldsTheWholeFile(t *testing.T) {
 	t.Parallel()
 	text := "\n\n# Projects  \n\n\ttabbed <b>&amp;</b>\n\n\n"
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": text})
@@ -107,7 +105,7 @@ func TestProfileFileEditorHoldsTheWholeFileWithDiscardAndCancel(t *testing.T) {
 	if got := textareaText(t, page); got != text {
 		t.Errorf("the textarea holds %q, want the whole file %q", got, text)
 	}
-	for _, want := range []string{"Edit projects.md", ">Save file</button>", ">Cancel</button>", "Discard changes?", "data-discard", "Keep editing"} {
+	for _, want := range []string{"This is the whole file.", ">Save Project notes</button>", ">Cancel</a>", "data-keep-drafts"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the editor does not show %q", want)
 		}
@@ -136,7 +134,7 @@ func TestProfileFileSaveIsByteExactAndUndoRestoresTheExactBytes(t *testing.T) {
 			// A browser sends every break as CRLF and drops nothing else.
 			typed := "# Projects\r\n\r\nNew  \r\n\r\n\ttabbed\r\n\r\n"
 			done := s.form(action, url.Values{"text": {typed}, "was": {rev}})
-			if !strings.Contains(done, "projects.md saved") || !strings.Contains(done, "Undo") {
+			if !strings.Contains(done, "Project notes saved") || !strings.Contains(done, "Undo") {
 				t.Fatalf("the answer: %s", done)
 			}
 			eol := "\n"
@@ -152,7 +150,7 @@ func TestProfileFileSaveIsByteExactAndUndoRestoresTheExactBytes(t *testing.T) {
 			}
 			// Undo puts the exact bytes back, through the shared holder.
 			undone := s.form(address(t, done, "hx-post", "/undo"), nil)
-			if !strings.Contains(undone, "Profile · projects.md saved") {
+			if !strings.Contains(undone, "Profile · Project notes saved") {
 				t.Errorf("the Undo answer: %s", undone)
 			}
 			if got := profileFile(t, root, "projects.md"); got != was {
@@ -168,7 +166,7 @@ func TestProfileFileSaveOfTheSameTextWritesNothing(t *testing.T) {
 	s := startLists(t, root)
 	action, rev, _ := fileForm(t, s, "projects.md")
 	done := s.form(action, url.Values{"text": {"a\r\nb\r\n"}, "was": {rev}})
-	if !strings.Contains(done, "No changes to projects.md") || strings.Contains(done, "Undo") {
+	if !strings.Contains(done, "No changes to Project notes") || strings.Contains(done, "Undo") {
 		t.Errorf("the answer: %s", done)
 	}
 	if got := profileFile(t, root, "projects.md"); got != "a\nb\n" {
@@ -199,21 +197,15 @@ func TestProfileFileSaveRefusesAChangedFileAndKeepsTheDraft(t *testing.T) {
 	action, rev, _ := fileForm(t, s, "projects.md")
 	otherWritesProfileFile(t, root, "projects.md", projectsFile+"edited by hand\n")
 	answer := s.form(action, url.Values{"text": {"my careful draft <&>"}, "was": {rev}})
-	if !strings.Contains(answer, "profile/projects.md changed since you opened this") {
-		t.Errorf("the refusal does not name the problem: %s", answer)
-	}
-	if got := textareaText(t, answer); got != "my careful draft <&>" {
-		t.Errorf("the refusal keeps %q, not the draft", got)
-	}
-	if !strings.Contains(answer, `aria-invalid="true"`) || !strings.Contains(answer, "data-draft") {
-		t.Error("the refused draft is not marked, so Cancel would not ask first")
-	}
+	says(t, answer, "This changed while you were editing.", "edited by hand")
+	// Only the status line is answered, so the text typed stays where it is.
+	silent(t, answer, "<textarea", "my careful draft")
 	if got := profileFile(t, root, "projects.md"); got != projectsFile+"edited by hand\n" {
 		t.Fatalf("the changed file was overwritten: %q", got)
 	}
 	// A file that went, and one that appeared since the editor read none, are changes too.
 	sqlExec(t, root, "DELETE FROM profile_sections WHERE document='projects.md'")
-	if answer := s.form(action, url.Values{"text": {"x"}, "was": {rev}}); !strings.Contains(answer, "changed since you opened this") {
+	if answer := s.form(action, url.Values{"text": {"x"}, "was": {rev}}); !strings.Contains(answer, "This changed while you were editing.") {
 		t.Errorf("a file that went: %s", answer)
 	}
 	if hasProfileFile(t, root, "projects.md") {
@@ -235,7 +227,7 @@ func TestProfileFileEditorOnlyReachesTheThreeFilesByName(t *testing.T) {
 		"/etc/passwd", "projects.md/", "./projects.md", `..\projects.md`, "PROJECTS.md", "projects.md%00",
 		"projects.md\n", "", "%2e%2e%2fcv%2fgeneral.md", ".previous/projects.md", "<script>alert(1)</script>",
 	} {
-		get, page := s.fetch(s.base + "/profile/file?file=" + url.QueryEscape(name))
+		get, page := s.fetch(s.base + "/profile?edit=1&file=" + url.QueryEscape(name))
 		if get.StatusCode != http.StatusOK || strings.Contains(page, "<textarea") || strings.Contains(page, "alert(1)") {
 			t.Errorf("GET file=%q: %d %s", name, get.StatusCode, page)
 		}
@@ -272,18 +264,18 @@ func TestProfileFileEditorCreatesAMissingFileAndUndoRemovesIt(t *testing.T) {
 	root := profileWorkspace(t, contactMaster, nil)
 	s := startLists(t, root)
 	action, rev, page := fileForm(t, s, "writing-preferences.md")
-	if rev != "" || !strings.Contains(page, "Create writing-preferences.md") || !strings.Contains(page, ">Create file</button>") {
-		t.Errorf("the editor for a missing file: rev %q %s", rev, page)
+	if got := textareaText(t, page); got != "" {
+		t.Errorf("the editor for a missing file holds %q", got)
 	}
 	done := s.form(action, url.Values{"text": {"# Writing\r\n\r\nPlain.\r\n"}, "was": {rev}})
-	if !strings.Contains(done, "writing-preferences.md created") {
+	if !strings.Contains(done, "Writing preferences saved") {
 		t.Fatalf("the answer: %s", done)
 	}
 	if got := profileFile(t, root, "writing-preferences.md"); got != "# Writing\n\nPlain.\n" {
 		t.Errorf("the new file = %q", got)
 	}
-	if entries := profileEntries(t, s.get("/profile?file=writing-preferences.md", "")); entries["writing-preferences.md"] != "" {
-		t.Errorf("the directory still marks the file as missing: %v", entries)
+	if nav := profileNav(t, s.get("/profile", "")); nav["Writing preferences"] != "" {
+		t.Errorf("the directory still says the file is missing: %v", nav)
 	}
 	s.form(address(t, done, "hx-post", "/undo"), nil)
 	if hasProfileFile(t, root, "writing-preferences.md") {
@@ -296,7 +288,7 @@ func TestProfileFileEditorRefusesWhatItCannotKeepExactly(t *testing.T) {
 	// A file that is not UTF-8 never gets into a Workspace, so only the mixed endings can be held.
 	root := profileWorkspace(t, contactMaster, map[string]string{"profile/projects.md": "a\r\nb\nc\n"})
 	s := startLists(t, root)
-	if page := s.get("/profile/file?file=projects.md", ""); strings.Contains(page, "<textarea") || !strings.Contains(page, "mixes LF and CRLF") {
+	if page := s.get("/profile?edit=1&file=projects.md", ""); strings.Contains(page, "<textarea") || !strings.Contains(page, "mixes LF and CRLF") {
 		t.Errorf("a file of mixed endings opens: %s", page)
 	}
 	// Text with a NUL is refused, and nothing is written.
@@ -328,8 +320,8 @@ func TestProfileFileSaveWithNoTextOrAnOversizedBodyWritesNothing(t *testing.T) {
 	// Text over the file limit but inside the body limit is refused with the draft kept.
 	big := strings.Repeat("a", 300<<10)
 	answer := s.form(action, url.Values{"text": {big}, "was": {rev}})
-	if !strings.Contains(answer, "256 KiB") || !strings.Contains(answer, big[:100]) {
-		t.Errorf("an over-long text is not refused with its draft: %.300s", answer)
+	if !strings.Contains(answer, "256 KiB") || strings.Contains(answer, "<textarea") {
+		t.Errorf("an over-long text is not refused beside its editor: %.300s", answer)
 	}
 	if got := profileFile(t, root, "projects.md"); got != "keep\n" {
 		t.Errorf("projects.md = %q", got)
@@ -344,7 +336,7 @@ func TestProfileFileHostileContentIsEscapedEverywhere(t *testing.T) {
 	if strings.Contains(s.get("/profile?file=projects.md", ""), "javascript:") {
 		t.Error("a javascript: link is drawn")
 	}
-	for _, page := range []string{s.get("/profile?file=projects.md", ""), s.get("/profile/file?file=projects.md", "")} {
+	for _, page := range []string{s.get("/profile?file=projects.md", ""), s.get("/profile?edit=1&file=projects.md", "")} {
 		for _, bad := range []string{"<script>alert", "<img src=x", `href="javascript:`} {
 			if strings.Contains(page, bad) {
 				t.Errorf("the page draws %q raw", bad)

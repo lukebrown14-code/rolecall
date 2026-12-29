@@ -57,6 +57,9 @@ type SearchPreferences struct {
 	Effective   SearchPreferenceValues `json:"effective"`
 	Origins     map[string]string      `json:"origins"`
 	SourceNames []string               `json:"source_names"`
+	// Saved names the categories this scope holds itself rather than by default, so an undo
+	// can tell "written" from "never set". It is left out of the revision and of MCP.
+	Saved map[string]bool `json:"-"`
 }
 
 // Each entry points to the optional typed value for a persisted category.
@@ -86,7 +89,7 @@ func (s *Store) SearchPreferences(track string) (SearchPreferences, error) {
 }
 
 func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, sql.NullInt64, error) {
-	result := SearchPreferences{Track: track, Origins: map[string]string{}, SourceNames: []string{}}
+	result := SearchPreferences{Track: track, Origins: map[string]string{}, SourceNames: []string{}, Saved: map[string]bool{}}
 	var id sql.NullInt64
 	if track != "" {
 		id.Valid = true
@@ -153,6 +156,9 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 			if scope.Valid {
 				result.Origins[category] = "override"
 			}
+			if scope.Valid == id.Valid {
+				result.Saved[category] = true
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -172,6 +178,42 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 
 // SaveSearchPreferences applies selected changes and resets in one transaction.
 func (s *Store) SaveSearchPreferences(track string, revision Revision, patch SearchPreferenceValues, reset []string) error {
+	if track == "" && len(reset) > 0 {
+		return searchPreferenceError(resetNeedsTrack)
+	}
+	return s.saveSearchPreferences(track, revision, patch, reset)
+}
+
+const resetNeedsTrack = "reset requires a Track and a category without a replacement value"
+
+// RestoreSearchPreference puts one category back as was held it, for an undo. A category that
+// had only its default goes back to having only its default.
+func (s *Store) RestoreSearchPreference(was SearchPreferences, category string) error {
+	return s.exclusively(func(s *Store) error {
+		now, err := s.SearchPreferences(was.Track)
+		if err != nil {
+			return err
+		}
+		if !was.Saved[category] {
+			return s.saveSearchPreferences(was.Track, now.Revision, SearchPreferenceValues{}, []string{category})
+		}
+		all, err := json.Marshal(searchPreferenceCategories(&was.Effective)[category])
+		if err != nil {
+			return err
+		}
+		var patch SearchPreferenceValues
+		field, ok := searchPreferenceCategories(&patch)[category]
+		if !ok {
+			return ErrSearchPreferencesInvalid
+		}
+		if err := json.Unmarshal(all, field); err != nil {
+			return err
+		}
+		return s.saveSearchPreferences(was.Track, now.Revision, patch, nil)
+	})
+}
+
+func (s *Store) saveSearchPreferences(track string, revision Revision, patch SearchPreferenceValues, reset []string) error {
 	if !s.ManagesTrackDiscovery() {
 		return searchPreferenceError("requires migrated settings")
 	}
@@ -203,8 +245,8 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 			}
 		}
 		for _, category := range reset {
-			if _, ok := fields[category]; !ok || changes[category].Valid || track == "" {
-				return searchPreferenceError("reset requires a Track and a category without a replacement value")
+			if _, ok := fields[category]; !ok || changes[category].Valid {
+				return searchPreferenceError(resetNeedsTrack)
 			}
 			changes[category] = sql.NullString{}
 		}
@@ -219,10 +261,7 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec("DELETE FROM preferences WHERE name='search_area'"); err != nil {
-				return err
-			}
-			if err := putSetting(tx, "search_area", value); err != nil {
+			if err := s.replaceSetting(tx, settingSearchArea, w.Values[settingSearchArea], value); err != nil {
 				return err
 			}
 			changes[PreferenceLocation] = sql.NullString{}

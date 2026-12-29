@@ -1,48 +1,127 @@
 package screens
 
 import (
+	"cmp"
+	"errors"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// Sources: the registry the Sweep reads. The list, add, edit, enable, disable, remove and
-// check. Saving a Source rewrites its form fields in place and never changes whether it is
-// on; every key rolecall does not know is kept (store.UpdateSource).
+// Job boards are the Source registry: where a search looks. A board is on or off; one that is
+// on can be left out of searches or limited by applicants. Saving a Source rewrites its form
+// fields in place and never changes whether it is on; every key rolecall does not know is
+// kept (store.UpdateSource).
 
-// sourceRows are the Sources group's rows: each Source with its actions, then the add
-// button (page.Add).
-func (a *app) sourceRows(ws store.WorkspaceSettings) []settingRow {
-	rows := make([]settingRow, len(ws.SourceList))
-	for i, src := range ws.SourceList {
-		remove := rowAction{Label: labelRemove, Href: a.path("/settings/source/remove"), Post: true, Field: fieldName, Value: src.Name}
-		rows[i] = settingRow{
-			Label:  src.Name,
-			Value:  onOff(src.On()),
-			Detail: sourceDetail(src),
-			Access: sourceAccessLabel(src.Access),
-			Remove: &remove,
-			Actions: []rowAction{
-				a.editAction(a.path("/settings/source/edit") + "?name=" + url.QueryEscape(src.Name)),
-				{Label: sourceToggleVerb(src), Href: a.path("/settings/source/toggle"), Post: true, Field: fieldName, Value: src.Name},
-				{Label: "Check access", Href: a.path("/settings/source/check"), Post: true, Field: fieldName, Value: src.Name,
-					Indicator: "check-" + strconv.Itoa(i), Progress: "Checking " + src.Name + "…"},
-			},
+const (
+	sourceTogglePath = "/settings/source/toggle"
+	sourceCapPath    = "/settings/source/limit"
+	sourceRemovePath = "/settings/source/remove"
+	sourceCheckPath  = "/settings/source/check"
+	sourceEditPath   = "/settings/source/edit"
+	sourceNewPath    = "/settings/source/new"
+)
+
+func sourceID(name string) string { return "board-" + cssID(name) }
+
+func (a *app) jobBoardsValue(read *settingsRead) string {
+	on := 0
+	for _, src := range read.ws.SourceList {
+		if src.On() {
+			on++
 		}
 	}
-	return rows
+	if len(read.ws.SourceList) == 0 {
+		return "None yet"
+	}
+	return strconv.Itoa(on) + " of " + strconv.Itoa(len(read.ws.SourceList)) + " on"
 }
 
-// sourceDetail describes the registry entry independently of its on/off state and access.
-func sourceDetail(src store.Source) string {
-	if src.Type == store.SourceAPI {
-		return strings.Join([]string{src.Type, src.Platform, plural(len(src.Targets), "target", "targets")}, " · ")
+func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
+	for _, src := range read.ws.SourceList {
+		page.Settings = append(page.Settings, a.sourceSetting(read, src))
 	}
-	return src.Type
+	// A limit can outlive the board it was for. It is shown so that it can be lifted.
+	for _, name := range slices.Sorted(maps.Keys(read.ws.Rules.MaxApplicants)) {
+		if _, ok := findSource(read.ws, name); !ok {
+			row := setting{ID: sourceID(name), Label: name, Why: "This board is no longer listed, but its applicant limit is still saved."}
+			row.Controls = []control{a.sourceCap(row.ID, name, read.ws)}
+			page.Settings = append(page.Settings, row)
+		}
+	}
+	if len(read.ws.SourceList) == 0 {
+		page.Empty = "No job boards yet. Add a board or a company’s own careers page, and your AI client will look there."
+	}
+	page.Add = &rowAction{Label: "Add a job board", Href: a.path(sourceNewPath)}
+	return nil
+}
+
+func (a *app) sourceSetting(read *settingsRead, src store.Source) setting {
+	id := sourceID(src.Name)
+	named := []hiddenField{{Name: fieldName, Value: src.Name}}
+	row := setting{ID: id, Label: src.Name, Why: sourceHow(src) + " " + sourceAccessLabel(src.Access) + "."}
+	row.Switch = &switchControl{post: post{ID: id + "-on", Row: id, Action: a.path(sourceTogglePath), Hidden: named},
+		Name: fieldValue, Value: switchValue(!src.On()), Label: src.Name, On: src.On(), State: onOff(src.On())}
+	if src.On() {
+		used := slices.Contains(*read.prefs.Effective.Sources, src.Name)
+		use := &checkControl{post: post{ID: id + "-use", Row: id, Action: a.path(preferencePath),
+			Hidden: []hiddenField{{Name: fieldKey, Value: store.PreferenceSources}, {Name: fieldRow, Value: id}}},
+			Name: fieldAdd, Value: src.Name, Label: "Include in searches", On: used}
+		if used {
+			use.Name = fieldRemove
+		}
+		row.Controls = append(row.Controls, control{Check: use})
+		if own, ok := src.Rules[store.RuleMaxApplicants]; ok {
+			row.Controls = append(row.Controls, control{Note: "Skips ads with more than " + plural(own, "applicant", "applicants") + ", from this board’s own rules."})
+		} else {
+			row.Controls = append(row.Controls, a.sourceCap(id, src.Name, read.ws))
+		}
+		if own, ok := src.Rules[store.RuleMaxPostingAge]; ok {
+			row.Controls = append(row.Controls, control{Note: "Skips ads older than " + plural(own, "day", "days") + ", from this board’s own rules."})
+		}
+	} else {
+		row.Controls = append(row.Controls, control{Note: "Not searched while it is off."})
+	}
+	row.Controls = append(row.Controls, control{Actions: []rowAction{
+		{Label: "Check access (goes online)", AccessibleName: "Check access to " + src.Name + " (goes online)", Href: a.path(sourceCheckPath), Post: true, Quiet: true,
+			Field: fieldName, Value: src.Name, Indicator: id + "-checking", Progress: "Checking " + src.Name + "…"},
+		{Label: "Edit details", AccessibleName: "Edit details of " + src.Name, Href: a.path(sourceEditPath) + "?name=" + url.QueryEscape(src.Name), Quiet: true},
+		{Label: labelRemove, AccessibleName: "Remove " + src.Name, Href: a.path(sourceRemovePath), Post: true, Quiet: true, Field: fieldName, Value: src.Name},
+	}})
+	return row
+}
+
+// sourceCap is the most applicants an ad from one board may have.
+func (a *app) sourceCap(row, name string, ws store.WorkspaceSettings) control {
+	return typed(post{ID: row + "-limit", Row: row, Action: a.path(sourceCapPath), Hidden: []hiddenField{{Name: fieldName, Value: name}}},
+		typedInput{Value: capText(ws, name), Lead: "Skip ads with more than", Unit: "applicants", Label: "Applicant limit for " + name, Number: true})
+}
+
+// capText is a board's applicant limit as typed, or "" for none. Names match in any case.
+func capText(ws store.WorkspaceSettings, source string) string {
+	for name, most := range ws.Rules.MaxApplicants {
+		if strings.EqualFold(name, source) {
+			return strconv.Itoa(most)
+		}
+	}
+	return ""
+}
+
+// sourceHow says how a board is read, in words.
+func sourceHow(src store.Source) string {
+	switch src.Type {
+	case store.SourceAPI:
+		return "Read through the " + src.Platform + " API, " + plural(len(src.Targets), "company", "companies") + "."
+	case store.SourceBrowser:
+		return "Read in a browser."
+	}
+	return "Checked by hand."
 }
 
 func sourceAccessLabel(access string) string {
@@ -50,17 +129,17 @@ func sourceAccessLabel(access string) string {
 	case "works":
 		return "Reachable"
 	case "403":
-		return "Forbidden (403)"
+		return "Refuses automatic visits (403)"
 	case "login wall":
-		return "Sign-in required"
+		return "Needs you to sign in"
 	case "cloudflare":
-		return "Cloudflare challenge"
+		return "Blocked by a Cloudflare check"
 	default:
-		return "Unknown"
+		return "Not checked yet"
 	}
 }
 
-// onOff is whether a Source is on, as its row reads.
+// onOff is whether something is on, in words; switchValue is the same as a form sends it.
 func onOff(on bool) string {
 	if on {
 		return "On"
@@ -68,13 +147,7 @@ func onOff(on bool) string {
 	return labelOff
 }
 
-// sourceToggleVerb is what the toggle action does: "Turn off" or "Turn on".
-func sourceToggleVerb(src store.Source) string {
-	if src.On() {
-		return "Turn off"
-	}
-	return "Turn on"
-}
+func switchValue(on bool) string { return strings.ToLower(onOff(on)) }
 
 // sourceForm is the add and edit dialog of a Source, opening with src's values. old is the
 // name it had, empty while adding.
@@ -118,7 +191,7 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 		Fields:   []field{name, platform, targets, sourceURL},
 		Selects:  []selectBox{typeBox, accessBox},
 		Hidden:   []hiddenField{{Name: "old", Value: old}, {Name: hiddenRevision, Value: string(rev)}},
-		Actions:  dialogActions{Commit: "Save source"},
+		Actions:  dialogActions{Commit: "Save job board"},
 		Conflict: conflict,
 	}
 }
@@ -131,7 +204,7 @@ func (a *app) sourceNewHandler(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		draw(w, t, "settings-form", a.sourceForm("Add a Source", "", store.Source{Type: store.SourceBrowser}, rev, "", ""))
+		draw(w, t, "settings-form", a.sourceForm("Add a job board", "", store.Source{Type: store.SourceBrowser}, rev, "", ""))
 	}
 }
 
@@ -148,7 +221,7 @@ func (a *app) sourceEditHandler(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: noSuchSource})
 			return
 		}
-		draw(w, t, "settings-form", a.sourceForm("Edit Source "+src.Name, src.Name, src, rev, "", ""))
+		draw(w, t, "settings-form", a.sourceForm("Edit "+src.Name, src.Name, src, rev, "", ""))
 	}
 }
 
@@ -182,107 +255,127 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			a.refuseSource(w, t, old, src, rev, err)
 			return
 		}
-		title := "Added Source " + src.Name
-		var undo *undoAction
-		if old == "" {
-			undo = a.undoLog.record("Source "+src.Name+" removed", a.undoSettings(func(s *store.Store) error { return s.RemoveSource(src.Name) }))
-		} else {
-			title = "Saved Source " + src.Name
+		done := saved{ID: sourceID(src.Name), Message: "Added " + src.Name, Undo: src.Name + " removed",
+			Back: a.undoSettings(func(s *store.Store) error { return s.RemoveSource(src.Name) })}
+		if old != "" {
 			// Undo looks the entry up by the name it has now and puts its old fields back,
 			// the name included, so a rename is undone too.
-			undo = a.undoLog.record("Source "+old+" as it was", a.undoSettings(func(s *store.Store) error { return s.UpdateSource(src.Name, previous) }))
+			done.Message, done.Undo = "Saved "+src.Name, old+" as it was"
+			done.Back = a.undoSettings(func(s *store.Store) error { return s.UpdateSource(src.Name, previous) })
 		}
-		a.answerSettings(w, t, groupSources, feedback{Message: title, Undo: undo})
+		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, done)
 	}
 }
 
 // refuseSource shows the Source form again with the typed values and, when the file
 // changed under the form, a note of what is on disk.
 func (a *app) refuseSource(w http.ResponseWriter, t *template.Template, old string, src store.Source, rev store.Revision, err error) {
-	title := "Add a Source"
+	title := "Add a job board"
 	if old != "" {
-		title = "Edit Source " + old
+		title = "Edit " + old
 	}
 	conflict := ""
 	if err == store.ErrWorkspaceChanged {
-		conflict = "workspace.json changed while you were editing. Reload the form and try again."
+		conflict = "Your settings changed while you were editing. Close this and open it again to see them."
 	}
 	draw(w, t, "settings-form", a.sourceForm(title, old, src, rev, err.Error(), conflict))
 }
 
-// toggleSource is POST /settings/source/toggle: it turns one Source off or on, and offers
-// Undo. It never changes anything else.
+// sourceChange is what every POST for one board starts from: the settings, a Store that
+// writes only while they stand, and the board named. ok is false once it has answered.
+func (a *app) sourceChange(w http.ResponseWriter, r *http.Request, t *template.Template) (ws store.WorkspaceSettings, expected *store.Store, src store.Source, ok bool) {
+	ws, expected, err := a.currentSettings()
+	if err != nil {
+		a.formError(w, t, err, nil)
+		return ws, expected, src, false
+	}
+	if src, ok = findSource(ws, r.FormValue(fieldName)); !ok {
+		draw(w, t, "feedback", feedback{Message: noSuchSource})
+	}
+	return ws, expected, src, ok
+}
+
+// toggleSource is POST /settings/source/toggle: it turns one board on or off, as value says.
+// It never changes anything else.
 func (a *app) toggleSource(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.FormValue(fieldName)
-		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		src, ok := findSource(ws, name)
+		_, expected, src, ok := a.sourceChange(w, r, t)
 		if !ok {
-			draw(w, t, "feedback", feedback{Message: noSuchSource})
 			return
 		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
+		on := r.FormValue(fieldValue) == switchValue(true)
+		if err := expected.SetSourceEnabled(src.Name, on); err != nil {
+			refuse(w, t, sourceID(src.Name), err)
 			return
 		}
-		on := !src.On()
-		if err := a.workspace.Expect(rev).SetSourceEnabled(src.Name, on); err != nil {
-			a.answerSettings(w, t, groupSources, feedback{Message: err.Error()})
-			return
-		}
-		word := map[bool]string{true: "on", false: valueOff}
-		a.answerSettings(w, t, groupSources, feedback{Message: "Turned " + word[on] + " " + src.Name,
-			Undo: a.undoLog.record(src.Name+" back "+word[!on], a.undoSettings(func(s *store.Store) error { return s.SetSourceEnabled(src.Name, !on) }))})
+		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: sourceID(src.Name),
+			Message: "Turned " + switchValue(on) + " " + src.Name, Undo: src.Name + " back " + switchValue(!on),
+			Back: a.undoSettings(func(s *store.Store) error { return s.SetSourceEnabled(src.Name, !on) })})
 	}
 }
 
-// removeSource is POST /settings/source/remove: it takes a Source off the registry and
-// offers Undo, which puts every key it had back.
-func (a *app) removeSource(t *template.Template) http.HandlerFunc {
+// saveSourceCap is POST /settings/source/limit: the most applicants an ad from one board may
+// have. Empty text lifts the limit. The board need not be listed any more.
+func (a *app) saveSourceCap(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.FormValue(fieldName)
-		ws, err := a.workspace.Settings()
+		ws, expected, err := a.currentSettings()
 		if err != nil {
 			a.formError(w, t, err, nil)
 			return
 		}
-		if _, ok := findSource(ws, name); !ok {
-			draw(w, t, "feedback", feedback{Message: noSuchSource})
+		name := r.FormValue(fieldName)
+		id, was := sourceID(name), capText(ws, name)
+		if overtaken(r, was) {
+			refuseOvertaken(w, t, post{ID: id + "-limit", Row: id}, was, was)
+			return
+		}
+		text := strings.TrimSpace(r.FormValue(fieldValue))
+		most, err := strconv.Atoi(cmp.Or(text, "0"))
+		if err != nil || most < 0 || (most == 0 && text != "") {
+			refuse(w, t, id, errors.New("enter a whole number above 0, or leave it empty for no limit"))
+			return
+		}
+		if err := expected.SetApplicantCap(name, most); err != nil {
+			refuse(w, t, id, err)
+			return
+		}
+		before, _ := strconv.Atoi(was)
+		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: id, Message: "Saved the applicant limit for " + name,
+			Undo: "Applicant limit for " + name + " back to " + cmp.Or(was, "none"),
+			Back: a.undoSettings(func(s *store.Store) error { return s.SetApplicantCap(name, before) })})
+	}
+}
+
+// removeSource is POST /settings/source/remove: it takes a board off the registry and offers
+// Undo, which puts every key it had back.
+func (a *app) removeSource(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, expected, src, ok := a.sourceChange(w, r, t)
+		if !ok {
 			return
 		}
 		raw, err := a.workspace.SourcesRaw()
+		if err == nil {
+			err = expected.RemoveSource(src.Name)
+		}
 		if err != nil {
-			a.formError(w, t, err, nil)
+			refuse(w, t, sourceID(src.Name), err)
 			return
 		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		if err := a.workspace.Expect(rev).RemoveSource(name); err != nil {
-			a.answerSettings(w, t, groupSources, feedback{Message: err.Error()})
-			return
-		}
-		a.answerSettings(w, t, groupSources, feedback{Message: "Removed Source " + name,
-			Undo: a.undoLog.record("Source "+name+" restored", a.undoSettings(func(s *store.Store) error { return s.SetSourcesRaw(raw) }))})
+		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: sourceID(src.Name), Message: "Removed " + src.Name,
+			Undo: src.Name + " restored", Back: a.undoSettings(func(s *store.Store) error { return s.SetSourcesRaw(raw) })})
 	}
 }
 
-// checkSource is POST /settings/source/check: it fetches one Source in Go through the
-// Sweep's guarded transport, refusing local and private addresses, bounded in time and
-// writing nothing. It reports the access and the count in words.
+// checkSource is POST /settings/source/check: it fetches one board in Go through the Sweep's
+// guarded transport, refusing local and private addresses, bounded in time and writing
+// nothing. It says beside the board what it found.
 func (a *app) checkSource(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.FormValue(fieldName)
 		check, err := a.fetcher.CheckSource(r.Context(), a.workspace, name)
 		if err != nil {
-			a.answerSettings(w, t, groupSources, feedback{Message: err.Error()})
+			refuse(w, t, sourceID(name), err)
 			return
 		}
 		msg := check.Name + ": " + check.Access
@@ -292,7 +385,7 @@ func (a *app) checkSource(t *template.Template) http.HandlerFunc {
 		if check.Note != "" {
 			msg += " · " + check.Note
 		}
-		a.answerSettings(w, t, groupSources, feedback{Message: msg})
+		draw(w, t, "setting-refused", refusal{ID: sourceID(name), Note: msg})
 	}
 }
 

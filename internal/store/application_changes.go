@@ -36,6 +36,10 @@ type ApplicationChange struct {
 	// Replaced is nil for a change to notes.md, and Notes is nil for one to the record.
 	Replaced *ApplicationEdit
 	Notes    []byte
+	// Name is the file the version is of. Err is why what was kept cannot be read, when it
+	// cannot: one damaged version does not hide the others.
+	Name string
+	Err  error
 }
 
 func (e ApplicationEdit) empty() bool {
@@ -194,30 +198,27 @@ func (s *Store) ApplicationChanges(folder string) ([]ApplicationChange, error) {
 	}
 	defer func() { _ = rows.Close() }()
 	var changes []ApplicationChange
-	var names []string
 	for rows.Next() {
 		var c ApplicationChange
-		var name string
-		if err = rows.Scan(&c.Version, &name, &c.Actor, &c.Reason, &c.Recorded); err != nil {
+		if err = rows.Scan(&c.Version, &c.Name, &c.Actor, &c.Reason, &c.Recorded); err != nil {
 			return nil, err
 		}
-		changes, names = append(changes, c), append(names, name)
+		changes = append(changes, c)
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
 	for i := range changes {
-		d := managedDocument{s: s, appID: record.id, name: names[i]}
-		data, err := d.read(changes[i].Version)
-		if err != nil {
-			return nil, err
-		}
-		if names[i] == notesFile {
-			changes[i].Notes = append([]byte{}, data...)
-			continue
-		}
-		if err = json.Unmarshal(data, &changes[i].Replaced); err != nil {
-			return nil, err
+		c := &changes[i]
+		d := managedDocument{s: s, appID: record.id, name: c.Name}
+		data, err := d.read(c.Version)
+		switch {
+		case err != nil:
+			c.Err = err
+		case c.Name == notesFile:
+			c.Notes = append([]byte{}, data...)
+		default:
+			c.Err = json.Unmarshal(data, &c.Replaced)
 		}
 	}
 	return changes, nil

@@ -66,6 +66,7 @@ type applicationVersion struct {
 	Actor    string         `json:"actor"`
 	Tool     string         `json:"tool"`
 	Recorded string         `json:"recorded"`
+	Damaged  bool           `json:"damaged,omitempty" jsonschema:"what was kept cannot be read, so it cannot be restored"`
 }
 
 type applicationHistoryOutput struct {
@@ -233,7 +234,15 @@ func applicationHistory(s *store.Store, in applicationHistoryInput) (application
 	}
 	for _, c := range changes {
 		v := applicationVersion{Version: c.Version, File: fileNotes, Actor: c.Actor, Tool: c.Reason, Recorded: c.Recorded}
-		if c.Replaced != nil {
+		if c.Err != nil {
+			if c.Version == in.Version {
+				return applicationHistoryOutput{}, about(folder, c.Err)
+			}
+			v.Damaged = true
+			if c.Name != fileNotes {
+				v.File = fileRecord
+			}
+		} else if c.Replaced != nil {
 			v.File, v.Values = fileRecord, replacedValues(*c.Replaced)
 			v.Changed = slices.Sorted(maps.Keys(v.Values))
 		} else if c.Version == in.Version {
@@ -294,6 +303,9 @@ func (w *writer) restoreApplication(in restoreApplicationInput) (restoreApplicat
 	if i < 0 {
 		return out, &Error{Code: NotFound, Path: a.Folder, Reason: "has no such version. Read application_history"}
 	}
+	if changes[i].Err != nil {
+		return out, about(a.Folder, changes[i].Err)
+	}
 	out = restoreApplicationOutput{ID: in.ID, File: fileRecord}
 	replaced := changes[i].Replaced
 	if replaced == nil {
@@ -309,6 +321,12 @@ func (w *writer) restoreApplication(in restoreApplicationInput) (restoreApplicat
 	}
 	if a, err = w.current(in.ID, in.ExpectedRevision); err != nil {
 		return restoreApplicationOutput{}, err
+	}
+	// A kept version is held to the keys an edit may write, whatever wrote it.
+	for key := range replaced.Fields {
+		if _, ok := editRules[key]; !ok {
+			return restoreApplicationOutput{}, &Error{Code: Refused, Path: a.Folder, Reason: "that version holds a key this tool may not write"}
+		}
 	}
 	// A Track renamed or deleted since is no longer one to go back to.
 	if track, ok := replaced.Fields[keyTrack]; ok {

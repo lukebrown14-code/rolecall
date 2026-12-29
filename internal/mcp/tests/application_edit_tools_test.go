@@ -14,6 +14,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 type applicationRead struct {
@@ -44,6 +45,7 @@ type applicationHistoryOut struct {
 		Values  map[string]any `json:"values"`
 		Actor   string         `json:"actor"`
 		Tool    string         `json:"tool"`
+		Damaged bool           `json:"damaged"`
 	} `json:"versions"`
 	Text *string `json:"text"`
 }
@@ -508,4 +510,73 @@ func TestApplicationEditsNeverTrustALink(t *testing.T) {
 		t.Fatalf("trusted links = %q, set %v, %v", links, set, err)
 	}
 	wantLines(t, gateLines(t, session), untrustedLine(clientLink))
+}
+
+// One kept version that cannot be read is marked, and the others still restore.
+func TestADamagedVersionDoesNotHideTheOthers(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopy(t)
+	const id = "SWE/lead-contract"
+	original := getApp(t, session, id).Meta["title"]
+	first := editApp(t, session, id, map[string]any{"title": "Second"}).Version
+	kept, err := filepath.Glob(filepath.Join(root, ".versions", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := editApp(t, session, id, map[string]any{"title": "Third"}).Version
+	all, err := filepath.Glob(filepath.Join(root, ".versions", "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := 0
+	for _, file := range all {
+		if slices.Contains(kept, file) {
+			continue
+		}
+		damaged++
+		if err := os.Chmod(file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if damaged != 1 {
+		t.Fatalf("damaged %d snapshots, want 1", damaged)
+	}
+	versions := history(t, session, id).Versions
+	if len(versions) != 2 || !versions[0].Damaged || versions[1].Damaged || versions[1].Values["title"] != original {
+		t.Fatalf("history = %+v, want only the newest marked damaged", versions)
+	}
+	if got := restoreApp(t, session, id, second); !got.IsError {
+		t.Error("a damaged version was restored")
+	}
+	decode[map[string]any](t, restoreApp(t, session, id, first))
+	if got := getApp(t, session, id).Meta["title"]; got != original {
+		t.Errorf("title = %v, want %v", got, original)
+	}
+}
+
+// A version that holds a key no edit may write is not a way to write it.
+func TestRestoreRefusesAKeyNoEditMayWrite(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopy(t)
+	const id = "SWE/lead-contract"
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	version, err := s.EditApplication(filepath.Join(root, "jobs", filepath.FromSlash(id)),
+		store.ApplicationEdit{Fields: map[string]string{"filter_overruled": "true"}}, "test")
+	if err != nil || version == 0 {
+		t.Fatalf("version = %d, %v", version, err)
+	}
+	before := recordText(t, root, id)
+	if got := failureOf(t, restoreApp(t, session, id, version)); got.Code != mcp.Refused {
+		t.Errorf("restore = %+v, want refused", got)
+	}
+	if recordText(t, root, id) != before {
+		t.Error("a refused restore changed the record")
+	}
 }

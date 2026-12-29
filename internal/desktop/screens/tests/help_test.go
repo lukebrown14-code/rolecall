@@ -6,13 +6,12 @@ import (
 	"testing"
 )
 
-// The Desktop app's Help page (W14): the Settings frame's own page, reached from its
-// directory. Its words and glyphs come from help.go's tables, never from the template.
+// The Desktop app's Help page (W14), under More. Its words and glyphs come from help.go's tables, never from the template.
 
 func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	page := s.get("/settings/help")
+	page := s.get("/help")
 	for _, heading := range []string{"Where things are", "Words", "Glyphs", "Document meters"} {
 		if !strings.Contains(page, "<h2>"+heading+"</h2>") {
 			t.Errorf("the Help page has no %s heading", heading)
@@ -30,22 +29,6 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 	}
 	says(t, page, "<h1>Help</h1>", `href="#words"`, "Choose Applied for Applications awaiting a response", "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
 		"Home or End", "Escape", "return to the list", "More still offers Undo last change")
-}
-
-// Help is reachable from the Settings directory, as the design's "Help and commands" row
-// has it.
-func TestHelpIsReachableFromTheSettingsDirectory(t *testing.T) {
-	t.Parallel()
-	s := settingsStart(t)
-	page := s.get("/settings")
-	nav := between(t, page, `<nav class="directory"`, `</nav>`)
-	if !strings.Contains(nav, `href="`+s.base+"/settings/help\"") || !strings.Contains(nav, ">Help</a>") {
-		t.Errorf("the Settings directory has no Help link:\n%s", nav)
-	}
-	// Following it answers the Help page.
-	if got := s.get("/settings/help"); !strings.Contains(got, "<h2>Words</h2>") {
-		t.Error("the Help link does not answer the Help page")
-	}
 }
 
 // The page's words and glyphs come from help.go's tables: the template holds none of them.

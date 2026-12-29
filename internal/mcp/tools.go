@@ -114,6 +114,9 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 				if versioned, ok := any(out).(profileWrite); ok && err == nil {
 					a.File, a.Version = versioned.recorded()
 				}
+				if settings, ok := any(out).(settingsWrite); ok && err == nil {
+					a.Settings = settings.changedSettings()
+				}
 				if shown != nil {
 					a.Error = shown.Error()
 				}
@@ -132,6 +135,10 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 type profileWrite interface {
 	recorded() (file string, version int64)
 }
+
+// settingsWrite is the result of a tool that writes settings, whose activity record names
+// the keys, never the values.
+type settingsWrite interface{ changedSettings() []string }
 
 // hostSet is the hosts a call reached. Its fetches can run in parallel.
 type hostSet struct {

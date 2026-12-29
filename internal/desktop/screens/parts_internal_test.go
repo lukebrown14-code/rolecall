@@ -30,6 +30,8 @@ type showcaseQueue struct {
 }
 
 type showcaseDesk struct {
+	Nav     deskNav
+	Choice  *choiceControl
 	Fields  []field
 	Selects []selectBox
 	Meters  []meter
@@ -96,6 +98,9 @@ func showcase(t *testing.T) map[string]string {
 
 	statuses := []choice{{"", "Choose status"}, {"Draft", "Draft"}, {"Applied", "Applied"}}
 	desk := showcaseDesk{
+		Nav: deskNav{Label: "Profile sections", Current: "Contact", Groups: []deskGroup{{Name: "About you", Links: []deskLink{
+			{Name: "Contact", Value: "Ada Quill", Href: "#main", Current: true}, {Name: "Headlines", Href: "#main"}}}}},
+		Choice: choices(post{ID: "theme", Action: a.path("/settings/config")}, "Theme", "value", []choice{{"light", "Light"}, {"dark", "Dark"}}, "dark").Choice,
 		Fields: []field{
 			{ID: "company", Name: "company", Label: "Company", Value: "Fern & Fig", Required: true},
 			{ID: "closes", Name: "closes", Label: "Closing date", Value: "31 Feb", Error: "Enter a valid date, for example 15 Dec."},
@@ -149,7 +154,8 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<strong id="pane-name">Fern &amp; Fig</strong>`,
 		},
 		"desk.html": {
-			`<nav class="directory" aria-label="Profile sections">`,
+			`<nav class="directory desk-nav" aria-label="Profile sections">`, `<a href="#main" aria-current="page">Contact<small>Ada Quill</small></a>`, `<a href="#main">Headlines</a>`,
+			`<button type="submit" class="choice" id="theme-1" name="value" value="dark" aria-pressed="true">Dark</button>`,
 			`<input id="closes" name="closes" type="text" value="31 Feb" placeholder="" aria-invalid="true" aria-describedby="closes-error" autofocus>`,
 			`<span class="error-text" id="closes-error">Enter a valid date, for example 15 Dec.</span>`,
 			`aria-describedby="url-hint">`, `<textarea id="note" name="note"`,
