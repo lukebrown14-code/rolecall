@@ -400,7 +400,7 @@ version. Undo puts the exact earlier bytes back, or removes a file the save made
 changed since. The agent's and the Owner's access to these files is unchanged.
 
 The MCP server writes the same four files, `master-profile.md` included, and no other file in
-`profile/`, when the Owner asks a client to (ADR-0021): a whole file with `replace_profile_file`,
+`profile/`, when the Owner asks a client to (ADR-0022): a whole file with `replace_profile_file`,
 under the same rules as the Desktop editor, or the text under one `##` heading with
 `replace_profile_section`, keeping every other byte. Each write needs the revision the client
 read, and `rolecall.sqlite` keeps the version it replaced and records the new one as the

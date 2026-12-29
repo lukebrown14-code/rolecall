@@ -431,7 +431,7 @@ Document history. Read preparation again after changes to report remaining steps
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
 the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which a client writes
-only through the destructive Profile tools, ADR-0021), and fails on a dead one (404 or 410) unless `skip_url_check`. The Contact's `LinkedIn`
+only through the destructive Profile tools, ADR-0022), and fails on a dead one (404 or 410) unless `skip_url_check`. The Contact's `LinkedIn`
 and `GitHub` count as `https://` links. Whole addresses are compared, so one with a query, path
 or user name added is another link. Any other link is never fetched or looked up, because an
 address a misled client wrote could carry the Owner's details away: the gate results name it as
@@ -443,7 +443,7 @@ addresses only.
 In a SQLite Profile Workspace, a client reads and changes the four Profile files
 `master-profile.md`, `projects.md`, `writing-preferences.md` and `phrasing-bank.md`, by name only,
 and retires or restores professional facts. Only when the Owner asks for that change in this
-session (ADR-0021). Every write needs the revision or version the client read and refuses a stale
+session (ADR-0022). Every write needs the revision or version the client read and refuses a stale
 one, records a version whose actor is `Harness`, and keeps what it replaced in the Profile's
 history, so nothing it replaces is lost. Its activity log record names the tool, never the text.
 
