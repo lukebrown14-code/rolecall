@@ -109,6 +109,24 @@ func profileSpans(text string) []profileSpan {
 	return spans
 }
 
+// ProfilePart is one part of a Profile file as it is written, HTML comments included. The
+// text before the first `## ` heading is the part with no Heading.
+type ProfilePart struct{ Heading, Text string }
+
+// ProfileParts divides text at the headings an editor can change (ProfileSectionsOf).
+func ProfileParts(text string) []ProfilePart {
+	spans := profileSpans(text)
+	end := len(text)
+	if len(spans) > 0 {
+		end = spans[0].start
+	}
+	parts := []ProfilePart{{Text: trimBlankText(text[:end])}}
+	for _, span := range spans {
+		parts = append(parts, ProfilePart{span.heading, trimBlankText(text[span.bodyStart:span.bodyEnd])})
+	}
+	return parts
+}
+
 // ProfileSectionsOf returns the same sections that the editor can change.
 // A free-form profile with no headings is one section.
 func ProfileSectionsOf(text string) []ProfileSection {

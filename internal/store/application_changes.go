@@ -89,6 +89,25 @@ func replacedBy(was, next *applicationColumnsRow) ApplicationEdit {
 	return old
 }
 
+// PreviewEdit is what EditApplication would replace, and what with, for the same edit: a
+// value the record sets by itself, such as the Cover letter requirement that follows
+// resume_only, is in both. It writes nothing.
+func (s *Store) PreviewEdit(folder string, edit ApplicationEdit) (before, after ApplicationEdit, err error) {
+	was, err := s.applicationRow(folder)
+	if err != nil {
+		return before, after, err
+	}
+	next := was.row.editable()
+	if err := edit.apply(next); err != nil {
+		return before, after, err
+	}
+	before, after = replacedBy(was.row, next), replacedBy(next, was.row)
+	if interest := was.app.OwnerInterest; edit.Interest != nil && *edit.Interest != interest {
+		before.Interest, after.Interest = &interest, edit.Interest
+	}
+	return before, after, nil
+}
+
 // EditApplication applies edit to the Application in folder, first keeping what it
 // replaces, and refuses when that cannot be kept. reason says what made the change. The
 // version returned names what was kept, and is 0 when the edit changes nothing. The Status

@@ -156,18 +156,24 @@ func (w *writer) changeSettings(plugin string, change store.SettingsChange) (set
 	}
 	change.Compile = sweep.CompileBlockers
 	changed, err := w.store.ChangeSettings(change)
-	var refused *store.SettingError
-	switch {
-	case errors.Is(err, store.ErrWorkspaceChanged):
-		return out, &Error{Code: Refused, Reason: settingsStale}
-	case errors.Is(err, store.ErrSourceUnconfirmed):
-		return out, &Error{Code: Refused, Reason: "this adds, changes or enables a Source, so it needs confirmed: true, which is only for a change the Owner explicitly asked for"}
-	case errors.As(err, &refused):
-		return out, &Error{Code: Invalid, Reason: refused.Error()}
-	case err != nil:
-		return out, err
+	if err != nil {
+		return out, settingsError(err)
 	}
 	out.Changed = append(out.Changed, changed...)
 	_, out.Revision, err = w.store.SettingsRevision()
 	return out, err
+}
+
+// settingsError is err from a settings write, or the preview of one, as the client sees it.
+func settingsError(err error) error {
+	var refused *store.SettingError
+	switch {
+	case errors.Is(err, store.ErrWorkspaceChanged):
+		return &Error{Code: Refused, Reason: settingsStale}
+	case errors.Is(err, store.ErrSourceUnconfirmed):
+		return &Error{Code: Refused, Reason: "this adds, changes or enables a Source, so it needs confirmed: true, which is only for a change the Owner explicitly asked for"}
+	case errors.As(err, &refused):
+		return &Error{Code: Invalid, Reason: refused.Error()}
+	}
+	return err
 }

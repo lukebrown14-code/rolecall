@@ -120,36 +120,42 @@ func (w *writer) current(id, revision string) (store.Application, error) {
 	return w.applicationAt(id, revision)
 }
 
-func (w *writer) editApplication(in editApplicationInput) (applicationEditOutput, error) {
-	var out applicationEditOutput
-	if len(in.Fields) == 0 {
-		return out, &Error{Code: Invalid, Reason: "fields must hold at least one key"}
-	}
-	scalars := maps.Clone(in.Fields)
+// applicationEdit is the edit fields ask for, a client's keys and values.
+func (w *writer) applicationEdit(fields map[string]any) (store.ApplicationEdit, error) {
 	var edit store.ApplicationEdit
+	if len(fields) == 0 {
+		return edit, &Error{Code: Invalid, Reason: "fields must hold at least one key"}
+	}
+	scalars := maps.Clone(fields)
 	var e *Error
 	if v, ok := scalars[keyNextStep]; ok {
 		if edit.NextStep, e = editNextStep(v); e != nil {
-			return out, e
+			return edit, e
 		}
 		delete(scalars, keyNextStep)
 	}
 	if v, ok := scalars[keyContacts]; ok {
 		if edit.Contacts, e = editContacts(v); e != nil {
-			return out, e
+			return edit, e
 		}
 		delete(scalars, keyContacts)
 	}
 	keys, err := w.values(editRules, scalars)
+	edit.Fields = keys
+	return edit, err
+}
+
+func (w *writer) editApplication(in editApplicationInput) (applicationEditOutput, error) {
+	var out applicationEditOutput
+	edit, err := w.applicationEdit(in.Fields)
 	if err != nil {
 		return out, err
 	}
-	edit.Fields = keys
 	a, err := w.current(in.ID, in.ExpectedRevision)
 	if err != nil {
 		return out, err
 	}
-	if e = guardEdit(a, keys, false); e != nil {
+	if e := guardEdit(a, edit.Fields, false); e != nil {
 		return out, e
 	}
 	return w.keptEdit(in.ID, a, edit, "edit_application", slices.Sorted(maps.Keys(in.Fields)))
@@ -161,7 +167,7 @@ func (w *writer) setInterest(in setInterestInput) (applicationEditOutput, error)
 		return applicationEditOutput{}, err
 	}
 	rating := store.Rating(in.Interest)
-	return w.keptEdit(in.ID, a, store.ApplicationEdit{Interest: &rating}, "set_interest", []string{"interest"})
+	return w.keptEdit(in.ID, a, store.ApplicationEdit{Interest: &rating}, "set_interest", []string{argInterest})
 }
 
 // keptEdit writes edit to a, keeping what it replaces, and says what changed.

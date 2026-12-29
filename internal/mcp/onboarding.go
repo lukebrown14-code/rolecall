@@ -13,6 +13,12 @@ const toolOnboarding = "profile_onboarding"
 // actionStatus is the one onboarding action that only reads.
 const actionStatus = "status"
 
+// The two actions that carry on the interview.
+const (
+	stepAnswer = "answer"
+	stepSkip   = "skip"
+)
+
 // The first onboarding step is exempt from the Profile Guardrail, and the fact it records
 // ends that. So that the first interview is not cut off, the session that made the first
 // exempt step may still answer or skip its remaining questions at Ask each time. The
@@ -42,7 +48,7 @@ func (w *writer) beginsInterview(req *sdk.CallToolRequest, name string, in any, 
 // began it. The caller has found the mode is not Block.
 func (w *writer) interviewing(req *sdk.CallToolRequest, name string, in any) bool {
 	step, ok := in.(onboardingInput)
-	if name != toolOnboarding || !ok || (step.Action != "answer" && step.Action != "skip") {
+	if name != toolOnboarding || !ok || (step.Action != stepAnswer && step.Action != stepSkip) {
 		return false
 	}
 	w.asks.mu.Lock()

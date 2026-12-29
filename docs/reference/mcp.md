@@ -228,10 +228,13 @@ The server asks through MCP elicitation, in form mode with no fields to fill in.
   Saving another Application meanwhile does not matter. The tools that take a revision of all
   settings, or of a whole file, still refuse when anything in it changed.
 - **Nothing is locked while the Owner decides**, so Desktop and other calls can save.
-- **The prompt is the server's own text.** It names the Guardrail, the change, the item and each new
-  value. Values are in quotes, on one line, at most 200 characters, without control, hidden or
-  text-direction characters, and it says when one was shortened or left out. A file is given by
-  its size.
+- **The prompt is the server's own text.** It names the Guardrail, the change and the item.
+  - It names each value the change clears, including one cleared because the call left it out, and
+    gives the old and new value of each that changes. A value that stays the same is not shown.
+  - What is cleared comes first. After 30 lines it says how many more changes are not shown.
+  - Values are in quotes, on one line, at most 200 characters, without control, hidden or
+    text-direction characters, and it says when one was shortened. A long text that changes is
+    shown from where the old and new differ. A file is given by its size.
 - **Some clients can answer a prompt without the Owner**, so Ask each time is weaker than Block.
 
 A test fails for a new tool that is not read-only and has no row here, and the server refuses its
