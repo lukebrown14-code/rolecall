@@ -201,6 +201,7 @@ func (a *app) routes() http.Handler {
 	r.post(agePath, a.saveAge(settingsT))
 	r.post(gatePath, a.saveGate(settingsT))
 	r.post(guardrailPath, a.saveGuardrail(settingsT))
+	r.post(guardrailAllPath, a.saveAllGuardrails(settingsT))
 	r.get(sourceNewPath, a.sourceNewHandler(settingsT))
 	r.get(sourceEditPath, a.sourceEditHandler(settingsT))
 	r.post("/settings/source/save", a.saveSource(settingsT))

@@ -1,0 +1,23 @@
+{{- /* guardrail-warning (guardrailWarning): the dialog that says what a looser AI guardrail
+   lets the AI change. Nothing is saved until Accept the risk. Focus starts on Cancel, the safe
+   choice, and Cancel's description is the warning, so a screen reader hears it with the
+   button. */}}
+{{define "guardrail-warning"}}
+<form hx-post="{{.Action}}" hx-target="#dialog-body">
+{{template "dialog-head" "Let your AI change more?"}}
+<div id="guardrail-risk">
+<p class="warning" role="alert">Your AI client could then change the following{{if gt (len .Risks) 1}} without you being asked{{end}}. A misleading job ad could steer it into a change you never asked for.</p>
+<ul class="guardrail-risks">
+{{- range .Risks}}
+<li><b>{{.Name}}</b>: {{.From}} to {{.To}}. {{.Covers}} {{.Effect}}</li>
+{{- end}}
+</ul>
+</div>
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+<p class="error-text" role="alert" data-dialog-error></p>
+<div class="dialog-end">
+<button type="submit" form="dialog-close" autofocus aria-describedby="guardrail-risk">Cancel</button>
+<button type="submit" class="button-primary">Accept the risk</button>
+</div>
+</form>
+{{end}}

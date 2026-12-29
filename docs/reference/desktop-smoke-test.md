@@ -64,6 +64,16 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - Switch across Today, Leads, Applications, Profile, Stats, Settings, and Help.
   - Open an Application detail screen and switch tabs (Overview, JD, Fit, Gaps, Notes,
     Activity).
+- [ ] **AI guardrails warning**
+  - Open Settings › AI guardrails. Press **Block** on Tracks: it saves at once, with no warning.
+  - Press **Allow** on Tracks. A dialog opens with focus on **Cancel**; Tab reaches
+    **Accept the risk** and the ✕, and a screen reader reads the risk with Cancel. Press Escape: the
+    dialog closes and Tracks still shows Block. Repeat with Cancel and with ✕.
+  - Press **Allow** again, then **Accept the risk**: Tracks shows Allow and the page says Saved,
+    with no Undo.
+  - Press **Block** on Profile, then **Allow** on **Set all**: one warning lists every Guardrail
+    that loosens. **Accept the risk** saves all six. Press **Block** on one Guardrail and confirm
+    **Set all** shows Mixed.
 - [ ] **Live refresh (SSE)**
   - Keep an Application or Leads screen visible.
   - Edit a file in `"$WS/jobs/"` from another terminal (for example, append a line to a
@@ -140,6 +150,16 @@ TMPDIR="$TMPDIR_CHECK" /tmp/rolecall --dir "$WS"
   - Switch across Today, Leads, Applications, Profile, Stats, Settings, and Help.
   - Open an Application detail screen and switch tabs (Overview, JD, Fit, Gaps, Notes,
     Activity).
+- [ ] **AI guardrails warning**
+  - Open Settings › AI guardrails. Press **Block** on Tracks: it saves at once, with no warning.
+  - Press **Allow** on Tracks. A dialog opens with focus on **Cancel**; Tab reaches
+    **Accept the risk** and the ✕, and a screen reader reads the risk with Cancel. Press Escape: the
+    dialog closes and Tracks still shows Block. Repeat with Cancel and with ✕.
+  - Press **Allow** again, then **Accept the risk**: Tracks shows Allow and the page says Saved,
+    with no Undo.
+  - Press **Block** on Profile, then **Allow** on **Set all**: one warning lists every Guardrail
+    that loosens. **Accept the risk** saves all six. Press **Block** on one Guardrail and confirm
+    **Set all** shows Mixed.
 - [ ] **Live refresh (SSE)**
   - Keep an Application or Leads screen visible, append a line to a `notes.md` under
     `"$WS/jobs/"` from Terminal, and confirm the view refreshes without a reload.
