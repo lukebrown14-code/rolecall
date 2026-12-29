@@ -213,10 +213,25 @@ var writers = map[string]func(s *Store, folder string) error{
 	"UpdateSource": func(s *Store, _ string) error {
 		return s.UpdateSource("lever", Source{Name: "lever", Type: "api", Platform: "lever", Targets: []string{"another"}})
 	},
-	"RemoveSource":     func(s *Store, _ string) error { return s.RemoveSource("lever") },
-	"SetSourcesRaw":    func(s *Store, _ string) error { return s.SetSourcesRaw(json.RawMessage(`[]`)) },
-	"SetTracks":        func(s *Store, _ string) error { return s.SetTracks([]string{"SWE"}) },
-	"AddTrack":         func(s *Store, _ string) error { return s.AddTrack("Design") },
+	"RemoveSource":  func(s *Store, _ string) error { return s.RemoveSource("lever") },
+	"SetSourcesRaw": func(s *Store, _ string) error { return s.SetSourcesRaw(json.RawMessage(`[]`)) },
+	"SetTracks":     func(s *Store, _ string) error { return s.SetTracks([]string{"SWE"}) },
+	"AddTrack":      func(s *Store, _ string) error { return s.AddTrack("Design") },
+	"ChangeFormAnswer": func(s *Store, _ string) error {
+		value := "Available now"
+		return only(s.ChangeFormAnswer("work_rights.notice", &value, ""))
+	},
+	"DeleteDocument": func(s *Store, f string) error {
+		// Queried, not listed: DocumentHistory would take the lock itself.
+		var version int64
+		if s.applications != nil {
+			if err := s.applications.QueryRow(`SELECT max(v.id) FROM document_versions v JOIN applications a ON a.id=v.application_id
+ WHERE a.folder=? AND v.name=?`, s.relativePath(f), resumeFile).Scan(&version); err != nil {
+				return err
+			}
+		}
+		return s.DeleteDocument(f, resumeFile, version)
+	},
 	"RenameTrack":      func(s *Store, _ string) error { return only(s.RenameTrack("SWE", "Platform")) },
 	"RecordFeedback":   func(s *Store, _ string) error { return s.RecordFeedback("A note.", "test") },
 	"WriteManualSweep": func(s *Store, _ string) error { return only(s.WriteManualSweep("one.json", []byte("[]\n"))) },

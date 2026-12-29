@@ -27,6 +27,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, readTools(s, followUpDays)...)
 	if s.HasDocumentHistory() {
 		tools = append(tools, documentHistory(s))
+		// Removing and restoring (docs/reference/mcp.md → Documents and attached files).
+		tools = append(tools, documentTools(w)...)
 		tools = append(tools, writeTool(w, "browser_submission", "Check status before preparing current PDFs. Only submit_once permits one browser click after explicit Owner approval. Verify any uncertain outcome before confirm or not_received. Never retry automatically.", Destructive, (*writer).browserSubmission))
 	}
 	// Write tools (docs/reference/mcp.md): capture, update, Fit, Documents and Status. permissions.go
@@ -44,6 +46,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 		tools = append(tools, conversationTools(w)...)
 		// Profile (docs/reference/mcp.md → Profile): read, replace, retire and restore.
 		tools = append(tools, profileTools(w)...)
+		// Form answers (docs/reference/mcp.md → Form answers): read, set and remove.
+		tools = append(tools, formAnswerTools(w)...)
 	}
 	tools = append(tools, importTool(w))
 	// Feedback (docs/reference/mcp.md → Feedback): record_feedback.

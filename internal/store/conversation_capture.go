@@ -191,19 +191,6 @@ func (s *Store) saveFormAnswer(v ProfileVersion, section, field string, previous
 	if answerValue(values[field]) != v.Text {
 		return CaptureReceipt{}, errInvalidFact
 	}
-	var history bool
-	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM profile_versions WHERE record=?)", v.Record).Scan(&history); err != nil {
-		return CaptureReceipt{}, err
-	}
-	if !history {
-		baseline := ProfileVersion{Record: v.Record, Actor: "Import", Source: "profile/" + formAnswersFile, Text: raw, Removed: !doc.Exists()}
-		if err := appendVersion(tx, baseline); err != nil {
-			return CaptureReceipt{}, err
-		}
-	}
-	if err := writeDocumentSections(tx, formAnswersFile, []byte(next)); err != nil {
-		return CaptureReceipt{}, err
-	}
 	key := field
 	if section != "" {
 		key = section + "." + field
@@ -213,7 +200,7 @@ func (s *Store) saveFormAnswer(v ProfileVersion, section, field string, previous
 		summary = "Corrected reusable answer"
 	}
 	v.Text, v.Reason = next, summary+" ("+key+", "+v.Reason+")"
-	if err := appendVersion(tx, v); err != nil {
+	if err := replaceFormAnswers(tx, doc, v); err != nil {
 		return CaptureReceipt{}, err
 	}
 	receipt, err := captureReceipt(tx, v.Record, summary)

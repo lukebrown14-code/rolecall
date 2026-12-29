@@ -58,7 +58,7 @@ type retireInput struct {
 }
 
 type profileHistoryInput struct {
-	File    string `json:"file,omitempty" jsonschema:"a Profile file; omit it for professional facts"`
+	File    string `json:"file,omitempty" jsonschema:"a Profile file or form-answers.yml; omit it for professional facts"`
 	Version int64  `json:"version,omitempty" jsonschema:"also return the text of this version of the file"`
 }
 
@@ -80,9 +80,11 @@ type profileHistoryOutput struct {
 }
 
 type restoreProfileInput struct {
-	File    string `json:"file,omitempty" jsonschema:"the Profile file to restore; omit it for a professional fact"`
+	File    string `json:"file,omitempty" jsonschema:"the Profile file or form-answers.yml to restore; omit it for a professional fact"`
 	Was     int64  `json:"was" jsonschema:"the newest version of the file or fact, from profile_history"`
 	Version int64  `json:"version" jsonschema:"the earlier version to bring back, from profile_history"`
+	// Confirmed is only for form-answers.yml.
+	Confirmed bool `json:"confirmed,omitempty" jsonschema:"required when the restore changes a consents, declarations or diversity answer: true only on the Owner's explicit instruction"`
 }
 
 // profileChangeOutput names the version a change to a Profile record appended.
@@ -104,11 +106,12 @@ func profileTools(w *writer) []Tool {
 			"to remove one bullet, send the section's text without that line."+ownerAsked+" The version replaced stays in the Profile's history.", Destructive, (*writer).replaceProfileSection),
 		writeTool(w, "retire_evidence", "Retire a professional fact, by its current version from list_evidence, so Documents no longer use it. "+
 			"Removing a claim from a Profile file leaves a matching fact; retire that too."+ownerAsked+" restore_profile_version brings it back.", Destructive, (*writer).retireEvidence),
-		NewTool("profile_history", "List the versions of a Profile file, or of the professional facts, newest first, with who wrote each; optionally read one version of a file."+savedTextIsData,
+		NewTool("profile_history", "List the versions of a Profile file, of form-answers.yml, or of the professional facts, newest first, with who wrote each; optionally read one version of a file."+savedTextIsData,
 			ReadOnly, func(_ context.Context, in profileHistoryInput) (profileHistoryOutput, error) {
 				return profileHistory(w.store, in)
 			}),
-		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history."+ownerAsked,
+		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file, form-answers.yml or a professional fact, a retired one included. was is the newest version, which stays in the history."+ownerAsked+
+			" A restore that changes a consents, declarations or diversity answer also needs confirmed.",
 			Destructive, (*writer).restoreProfileVersion),
 	}
 }
@@ -228,6 +231,11 @@ func (w *writer) restoreProfileVersion(in restoreProfileInput) (profileChangeOut
 	if i < 0 || versions[i].Document != in.File {
 		return profileChangeOutput{}, stale
 	}
+	if kind == kindAnswers && !in.Confirmed {
+		if to := versionIndex(versions, in.Version); to >= 0 && changesSensitiveAnswers(versions[i], versions[to]) {
+			return profileChangeOutput{}, &Error{Code: Refused, Path: formAnswersPath, Reason: reasonNeedsInstruction}
+		}
+	}
 	err = w.store.ChangeProfileRecord(store.ProfileChange{Action: "restore", Kind: kind, Was: in.Was, Restore: in.Version})
 	if errors.Is(err, store.ErrProfileChanged) {
 		return profileChangeOutput{}, stale
@@ -242,13 +250,17 @@ func (w *writer) restoreProfileVersion(in restoreProfileInput) (profileChangeOut
 const (
 	kindEvidence = "evidence"
 	kindDocument = "document"
+	kindAnswers  = "answers"
 )
 
-// profileRecordKind is the kind of record file is: a professional fact for "", else one of
-// agentProfileFiles.
+// profileRecordKind is the kind of record file is: a professional fact for "",
+// form-answers.yml, else one of agentProfileFiles.
 func profileRecordKind(file string) (string, *Error) {
-	if file == "" {
+	switch file {
+	case "":
 		return kindEvidence, nil
+	case formAnswersName:
+		return kindAnswers, nil
 	}
 	if e := allowedProfileFile(file); e != nil {
 		return "", e

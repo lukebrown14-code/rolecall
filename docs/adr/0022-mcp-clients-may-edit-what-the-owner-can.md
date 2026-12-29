@@ -48,5 +48,9 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
   client send an address it wrote after asking.
 - The Owner sees `Harness` beside each version a client wrote, in Desktop and in
   `profile_history`, and can restore any earlier version.
+- A client can attach a file, which counts toward Ready and can be sent. It is a destructive
+  call, and the Owner still approves a submission.
+- What has no history stays out of a client's reach until it can be restored: deleting a Track,
+  a role family, a CV or the general CV's attached file.
 - `docs/reference/mcp.md`, SCHEMA.md, `permissions.go` and the Plugin guides change with each
   stage's tools.

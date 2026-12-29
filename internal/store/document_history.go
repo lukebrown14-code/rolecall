@@ -24,7 +24,7 @@ CREATE TABLE document_versions (
 CREATE INDEX document_history ON document_versions(application_id,name,id);`
 
 type DocumentVersion struct {
-	AttachmentName string `json:"-"`
+	AttachmentName string `json:"attachment_name,omitempty"`
 	ID             int64  `json:"id"`
 	Actor          string `json:"actor"`
 	Reason         string `json:"reason"`
@@ -327,7 +327,7 @@ func (s *Store) RestoreDocument(folder, name string, id, expected int64) error {
 				return err
 			}
 		}
-		return d.publish(data, "Owner", fmt.Sprintf("Restored version %d", id), mode)
+		return d.publish(data, s.versionActor(), fmt.Sprintf("Restored version %d", id), mode)
 	})
 }
 

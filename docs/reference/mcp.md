@@ -128,9 +128,12 @@ local user and may use your Harness's provider according to that Harness's setti
   client's drafts do not push out the Owner's version. Only the Owner restores a copy.
 - **Document history.** With migrated Applications, `document_history` accepts `id` and
   `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
-  first with the version ID, actor, reason, recording time, SHA-256 digest and current
-  flag. Supply a numeric `version` to also receive its `text`. The operation can append
-  an external edit. Use Desktop to compare and restore versions.
+  first with the version ID, actor, reason, recording time, SHA-256 digest, current
+  flag and an attached file's `attachment_name`, and `files`, every file of the Application
+  that has a history, deleted ones included. `file` may also be `attached-resume`,
+  `attached-cover-letter` or a built PDF as `out/<name>`. Supply a numeric `version` to also
+  receive its `text`, refused for a PDF or other binary file. The operation can append
+  an external edit. `restore_document_version` or Desktop brings a version back.
 - **Errors** are tool results with `isError: true` and a stable `code`
   (`not_found`, `malformed`, `refused`, `invalid`, `gate_failed`, `external_failed`) plus a
   message that names paths, never file contents (ADR-0005). A path in the Workspace is
@@ -454,10 +457,42 @@ history, so nothing it replaces is lost. Its activity log record names the tool,
 | `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
 | `retire_evidence` | `version` | `record`, `version`, `summary` | `destructiveHint`. `version` is the fact's current one from `list_evidence`. Documents and `rolecall://profile` stop using the fact |
 | `profile_history` | `file?`, `version?` | `versions` (`version`, `record`, `actor`, `source`, `reason?`, `created`, `removed`, `text?`), `text?` | read-only. Newest first. Without `file`, the professional facts with their text, retired ones included. With `file` and `version`, that version's text |
-| `restore_profile_version` | `file?`, `was`, `version` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
+| `restore_profile_version` | `file?`, `was`, `version`, `confirmed?` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
 
 Removing a claim from a file leaves any professional fact that states it, which Documents still
-use: retire that fact too. form-answers.yml and private context are outside these tools.
+use: retire that fact too. Private context is outside these tools. `profile_history` and
+`restore_profile_version` also take `form-answers.yml`; a restore that would change a consents,
+declarations or diversity answer is `refused` without `confirmed: true`.
+
+### Form answers
+
+In a SQLite Profile Workspace, a client reads, changes and removes any one answer, only when the
+Owner asks in this session (ADR-0022). `key` is `flexible_work` or `section.key` (SCHEMA.md,
+`form-answers.yml`). A `consents`, `declarations` or `diversity` answer needs the Owner's explicit
+instruction for that specific value and `confirmed: true`. The server cannot verify the
+instruction.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings` | read-only. `answers` and `warnings` as in the resource. A missing file has the revision `""` |
+| `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line |
+| `remove_form_answer` | `key`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Removes that answer's line. `not_found` when there is none |
+
+### Documents and attached files
+
+In a Workspace with Document history. Each change needs `was`, the current version
+`document_history` marks, or `0` when the file is not there, and refuses any other. What it
+replaces or removes stays in that history. The copy of what was sent, `sent/`, is never touched.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `delete_document` | `id`, `file`, `was` | `id`, `file`, `version`, `warning?` | `destructiveHint`. `file` is `resume`, `cover-letter`, `gaps`, `follow-up`, `prep`, `answers` or a built PDF as `out/<name>`. Warns when a built PDF of the Document is left |
+| `restore_document_version` | `id`, `file`, `version`, `was` | `id`, `file`, `version` | `destructiveHint`. Any file `document_history` takes, deleted and removed ones included |
+| `attach_file` | `id`, `document`, `name`, `content_base64`, `was` | `id`, `file`, `version` | `destructiveHint`. `document` is `resume` or `cover-letter`. Replaces the attached file. SCHEMA.md's rules for attached files apply, and at most 10 MiB |
+| `remove_attached_file` | `id`, `document`, `was` | `id`, `file`, `version` | `destructiveHint` |
+
+No tool deletes a Track, a role family, a CV or the general CV's attached file: the Workspace
+keeps no history to restore them from.
 
 ### Feedback
 
