@@ -6,21 +6,11 @@ import (
 )
 
 // The Help page (DESIGN.md, "Secondary workspaces"; design/COVERAGE.md, "Help and
-// commands"): the Settings frame's own page, reached from its directory. It draws where
-// things are, rolecall's own words and the marks the Desktop app draws. It neither reads
-// the Workspace nor writes anything.
-
-// helpPath is the Help page's address, under Settings; helpGroup is its name in the
-// Settings directory.
-const (
-	helpPath  = "/settings/help"
-	helpGroup = "Help"
-)
+// commands"), under More. It draws where things are, rolecall's own words and the marks the
+// Desktop app draws. It neither reads the Workspace nor writes anything.
 
 // helpPage is what the Help frame draws.
 type helpPage struct {
-	// Groups is the Settings directory, Help marked current.
-	Groups []settingsGroup
 	// Where describes the app's controls.
 	Where []helpTerm
 	// Words are rolecall's own words; Glyphs the marks the Desktop app draws. Both come
@@ -52,6 +42,9 @@ var helpWhere = []helpTerm{
 	{"Bulk actions", "Use Select to move visible records together."},
 	{"Schedule", "Open a date for that day’s schedule."},
 	{"Narrow windows", "Use the list link above an open record to return to the list."},
+	{"Settings", "Open More, then Settings. Each page name shows what it is set to now. Buttons and switches save at once; typed text shows Save when you edit it."},
+	{"Theme", "Open More and choose System, Light or Dark."},
+	{"Profile", "The facts your AI client writes from."},
 	{"More menu", "Use Up and Down to move between items, Home or End to jump, and Escape to close the menu."},
 	{"Undo", "After the confirmation fades, More still offers Undo last change."},
 }
@@ -91,14 +84,13 @@ var helpMeters = []helpMeter{
 
 // helpRoutes registers the Help page. It has no writes, so it registers no POST.
 func (a *app) helpRoutes(r router, t *template.Template) {
-	r.get(helpPath, a.helpPageHandler(t))
+	r.get(helpScreen.Path, a.helpPageHandler(t))
 }
 
-// helpPageHandler serves GET /settings/help.
+// helpPageHandler serves GET /help.
 func (a *app) helpPageHandler(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		a.render(w, t, settingsScreen, &helpPage{
-			Groups: a.directory(helpGroup),
+		a.render(w, t, helpScreen, &helpPage{
 			Where:  helpWhere,
 			Words:  helpWords,
 			Glyphs: helpGlyphs,

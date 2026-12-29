@@ -283,7 +283,7 @@ func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
 		}}
 		r := startIn(t, root, screens.WithMachine(machine), screens.WithExternal(e.external()))
 		s := signed{r, r.signIn()}
-		page := s.get("/settings?group=This%20machine", "")
+		page := s.get("/settings?page=folders-and-editor", "")
 		if !strings.Contains(page, "Open in editor config.toml") {
 			t.Fatalf("the broken config.toml offers no editor: %s", page)
 		}

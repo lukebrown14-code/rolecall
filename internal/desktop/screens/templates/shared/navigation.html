@@ -8,10 +8,15 @@
 {{- end}}
 </nav>
 <div hx-get="{{path "/reminders"}}" data-rolecall-reminders hx-trigger="rolecall:refresh" aria-live="polite"></div>
+<div class="masthead-end">
 {{- with .Search}}
 <a class="masthead-link masthead-search" aria-label="{{.Name}}" title="{{.Name}}" href="{{$.Href .}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{template "icon-search"}}<span>{{.Name}}</span></a>
 {{- end}}
+{{- with .Profile}}
+<a class="masthead-link" href="{{path .Path}}"{{if eq .Path $.Screen.Path}} aria-current="page"{{end}}>{{.Name}}</a>
+{{- end}}
 <button type="button" class="masthead-link masthead-more" popovertarget="more-panel"{{if .InMore}} data-current{{end}}>More{{template "icon-chevron"}}</button>
+</div>
 </header>
 {{end}}
 
@@ -20,9 +25,10 @@
 <div id="more-panel" class="more-panel" popover>
 <nav aria-label="More screens">
 {{- range $i, $screen := .More}}
-<a href="{{path $screen.Path}}"{{if eq $screen.Path $.Screen.Path}} aria-current="page"{{end}}{{if eq $i 0}} autofocus{{end}}>{{$screen.Name}}</a>
+<a href="{{path $screen.Path}}"{{if eq $screen.Path $.Screen.Path}} aria-current="page"{{end}}{{if eq $i 0}} autofocus{{end}}>{{$screen.Name}}{{if eq $screen.Name "Settings"}}<small>Search, reminders, appearance</small>{{end}}</a>
 {{- end}}
 </nav>
+{{template "theme-slot" .Theme}}
 {{template "undo-slot" .Undo}}
 </div>
 {{end}}

@@ -61,9 +61,9 @@ func TestPortableExportBeforeAndAfterRestore(t *testing.T) {
 	verify := func(t *testing.T, browser signed, workspace string) {
 		t.Helper()
 		before := restartFile(t, workspace, "rolecall.sqlite")
-		page := browser.get("/settings?group=Export", "")
-		says(t, page, "contact details", "Download ZIP", "For recovery, use a Workspace backup")
-		says(t, browser.get("/settings?group=This%20machine", ""), "Save backup", "Restore a copy", "unencrypted")
+		page := browser.get("/settings?page=backup-and-export", "")
+		says(t, page, "contact details", "Download ZIP", "You can’t restore from it: use a backup for that",
+			"Save backup", "Restore a copy", "not encrypted")
 		entries := readPortableDownload(t, browser, page)
 		if entries["documents/resume-sources/"+sources[0].Name()] != "original\x00PDF" {
 			t.Fatal("missing onboarding original")

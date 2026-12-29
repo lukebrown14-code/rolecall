@@ -53,3 +53,12 @@
 {{- end}}
 </div>
 {{- end}}
+
+{{- /* choice-control (choiceControl): a short set of buttons that save at once. Settings and
+   the theme under More both use it. */}}
+{{- define "choice-control"}}
+<form id="f-{{.ID}}" class="choices" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
+{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{- range .Options}}<button type="submit" class="choice" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-pressed="{{.On}}">{{.Label}}</button>{{end -}}
+</form>
+{{- end}}

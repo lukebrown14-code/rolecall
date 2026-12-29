@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,17 +38,24 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 		return prefs
 	}
 
-	const path = "/settings/search-preferences"
-	form := desktop.get(path + "?category=search")
-	revision := preferenceRevision(t, form)
-	says(t, desktop.post(path, url.Values{
-		"category": {"search"}, "rev": {revision}, "avoid": {"Java-heavy roles. Occasional Java is fine."},
-	}), "Saved search preferences")
+	savePreference := func(track, key, value string) string {
+		return desktop.post("/settings/preference", url.Values{"track": {track}, "key": {key}, "value": {value}})
+	}
+	share := func(track, category, mode string) string {
+		return desktop.post("/settings/track/override", url.Values{"track": {track}, "category": {category}, "mode": {mode}})
+	}
+	// chosen is what a Track's page says of one category: shared with Job search, or its own.
+	chosen := func(track, label string) string {
+		_, after, _ := strings.Cut(desktop.get("/settings?page=tracks&track="+track), `role="group" aria-label="`+label+`"`)
+		return pressed(after)
+	}
+	says(t, savePreference("", "avoid", "Java-heavy roles. Occasional Java is fine."), "Saved · Avoid")
 	inherited := call("get_search_preferences", map[string]any{"track": "Software"})
 	says(t, inherited, "Java-heavy roles. Occasional Java is fine.", "Melbourne", "Local board", "inherited")
-	says(t, desktop.get("/settings?group=Search"), path)
-	says(t, desktop.get("/settings?group=Tracking"), path, "Software", "Platform")
-	says(t, desktop.get(path+"?category=search&track=Software"), "Inherited from global defaults", "Occasional Java is fine.")
+	says(t, desktop.get("/settings"), "Occasional Java is fine.")
+	if got := chosen("Software", "What to look for"); got != "Same as Job search" {
+		t.Fatalf("Software shows %q before it has its own", got)
+	}
 
 	software := get("Software")
 	save := map[string]any{
@@ -86,10 +93,10 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 		platform.Effective.Search.DealBreaker != "" || platform.Origins["search"] != "inherited" {
 		t.Fatalf("Software preference leaked to Platform: %+v", platform.Effective.Search)
 	}
-	searchForm := desktop.get(path + "?category=search&track=Software")
-	says(t, searchForm, "Track override", "Reset to global defaults", "Production ownership", "Occasional Java is fine", "Java-heavy roles")
-	says(t, desktop.get(path+"?category=salary&track=Software"), "AUD 150,000 per year")
-	says(t, desktop.get(path+"?category=location&track=Software"), "Sydney", "Track override")
+	if got := chosen("Software", "What to look for"); got != "Different for Software" {
+		t.Fatalf("Software shows %q with its own preferences", got)
+	}
+	says(t, desktop.get("/settings?page=tracks&track=Software"), "Production ownership", "Occasional Java is fine", "Java-heavy roles", "AUD 150,000 per year", "Remove Sydney")
 
 	var temporary struct {
 		Effective    store.SearchPreferenceValues `json:"effective"`
@@ -111,23 +118,30 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 		t.Fatal("one-off request changed saved preferences")
 	}
 
-	says(t, desktop.post(path, url.Values{
-		"track": {"Software"}, "category": {"search"}, "rev": {preferenceRevision(t, searchForm)}, "reset": {"true"},
-	}), "Reset to global defaults")
+	shared := share("Software", "search", "same")
+	says(t, shared, "Software · What to look for: same as Job search")
 	reset := get("Software")
 	if reset.Origins["search"] != "inherited" || reset.Origins["salary"] != "override" ||
 		reset.Effective.Search.Avoid != platform.Effective.Search.Avoid {
 		t.Fatal("reset did not restore only the selected category")
 	}
+	// Sharing it again was a mistake: Undo brings the Track's own words back.
+	says(t, desktop.post("/undo?n="+undoSeq(t, shared), nil), "Undone ·")
+	if back := get("Software"); back.Origins["search"] != "override" || back.Effective.Search.Required != "Production ownership" {
+		t.Fatalf("undo left %+v from %s", back.Effective.Search, back.Origins["search"])
+	}
 
-	location := desktop.get(path + "?category=location&track=Platform")
-	says(t, location, `value="in-country"`, "In my country")
-	says(t, desktop.post(path, url.Values{
-		"track": {"Platform"}, "category": {"location"}, "rev": {preferenceRevision(t, location)},
-		"places": {"Melbourne"}, "remote": {"in-country"},
-	}), "Saved search preferences")
+	// Made different, a category starts as a copy and is then the Track's own.
+	share("Platform", "location", "different")
+	if got := get("Platform"); got.Origins["location"] != "override" || !slices.Equal(got.Effective.Location.Places, []string{"Melbourne"}) {
+		t.Fatalf("Platform started from %+v (%s)", got.Effective.Location, got.Origins["location"])
+	}
+	says(t, savePreference("Platform", "remote", "in-country"), "Saved · Platform · Remote roles")
 	if got := get("Platform"); got.Effective.Location.Remote != store.RemoteInCountry {
 		t.Fatalf("Platform remote = %q, want in-country", got.Effective.Location.Remote)
+	}
+	if got := get("SWE"); got.Effective.Location.Remote == store.RemoteInCountry {
+		t.Fatal("Platform's Remote roles leaked to SWE")
 	}
 
 	call("rename_track", map[string]any{"name": "Software", "new_name": "Engineering"})
@@ -135,15 +149,6 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 	if err != nil || reopened.Effective.Salary == nil || *reopened.Effective.Salary != "AUD 150,000 per year" {
 		t.Fatalf("Track rename or Workspace reopen lost the override: %v", err)
 	}
-}
-
-func preferenceRevision(t *testing.T, form string) string {
-	t.Helper()
-	match := regexp.MustCompile(`name="rev" value="([^"]+)"`).FindStringSubmatch(form)
-	if match == nil {
-		t.Fatalf("search preference form has no revision: %.400s", strings.TrimSpace(form))
-	}
-	return match[1]
 }
 
 func preferenceClient(t *testing.T, root string) func(string, map[string]any, bool) string {

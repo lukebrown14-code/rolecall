@@ -12,6 +12,9 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+// labelLocation is a Contact field in the file and on the form.
+const labelLocation = "Location"
+
 // profileContactFields are the Contact form's fields, in the order the Contact table lists
 // them (store.contactFields). Key is the field's name in the file.
 var profileContactFields = []struct {

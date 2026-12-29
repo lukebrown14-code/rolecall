@@ -5,6 +5,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,107 @@ const (
 	roleEvidenceField = "evidence"
 	roleGapsField     = "gaps"
 )
+
+const trackOverridePath = "/settings/track/override"
+
+// trackCategories are what a Track can search differently by, as its page lists them.
+var trackCategories = []struct{ Key, Label string }{
+	{store.PreferenceThresholds, "Lowest Fit and Interest"},
+	{store.PreferenceLocation, "Places and remote roles"},
+	{store.PreferenceArrangement, labelArrangement},
+	{store.PreferenceSalary, labelSalary},
+	{store.PreferenceSources, labelBoards},
+	{store.PreferenceSearch, "What to look for"},
+}
+
+// trackPage is one Track: what it searches differently, the roles it aims for and how it
+// presents the Owner.
+func (a *app) trackPage(page *settingsPage, read *settingsRead, name, uses string, inUse bool) error {
+	prefs, err := a.workspace.SearchPreferences(name)
+	if err != nil {
+		return err
+	}
+	roles, err := a.workspace.TargetRoles()
+	if err != nil {
+		return err
+	}
+	positioning, err := a.workspace.TrackPositioning(name)
+	if err != nil {
+		return err
+	}
+	page.Title, page.Back = name, &link{Label: "Back to Tracks", Href: a.settingsHref(settingsView{Page: pageTracks})}
+	page.Intro = sentence(uses) + " It uses your Job search settings unless you change them here."
+	for _, category := range trackCategories {
+		id := cssID(name) + "-own-" + category.Key
+		mode := modeSame
+		if prefs.Origins[category.Key] == "override" {
+			mode = modeDifferent
+		}
+		row := setting{ID: id, Label: category.Label, Controls: []control{choices(
+			post{ID: id, Action: a.path(trackOverridePath), Hidden: []hiddenField{{Name: paramTrack, Value: name}, {Name: fieldCategory, Value: category.Key}}},
+			category.Label, fieldMode, []choice{{Value: modeSame, Label: "Same as Job search"}, {Value: modeDifferent, Label: "Different for " + name}}, mode)}}
+		if mode == modeSame {
+			row.Controls = append(row.Controls, control{Note: "Now: " + preferenceWords(read.prefs.Effective, category.Key)})
+		} else {
+			row.Inside = a.preferenceSettings(prefs, category.Key)
+			if len(row.Inside) == 1 {
+				row.Inside[0].Label = "" // the row above already names it
+			}
+		}
+		page.Settings = append(page.Settings, row)
+	}
+
+	roleURL := a.path(trackRolePath) + "?name=" + url.QueryEscape(name)
+	add := setting{ID: trackID(name) + "-roles", Heading: "Roles and pitch", Label: "Target roles", Why: "The job titles this Track looks for."}
+	for _, role := range roles {
+		if role.Track == name && len(role.Titles) > 0 {
+			line := setting{ID: trackID(name) + "-role-" + cssID(role.ID), Label: role.Titles[0], Why: strings.Join(role.Titles[1:], ", ")}
+			line.Controls = []control{{Actions: []rowAction{{Label: "Edit role", AccessibleName: "Edit role " + role.Titles[0],
+				Href: roleURL + "&" + roleIDField + "=" + url.QueryEscape(role.ID), Quiet: true}}}}
+			add.Inside = append(add.Inside, line)
+		}
+	}
+	add.Controls = []control{{Actions: []rowAction{{Label: "Add a role", Href: roleURL}}}}
+	pitch := setting{ID: trackID(name) + "-pitch", Label: "How to present you", Why: "Emphasis, tone and what to leave out.",
+		Controls: []control{{Actions: []rowAction{{Label: "Edit", AccessibleName: "Edit how to present you for " + name, Href: a.path(trackPositioningPath) + "?name=" + url.QueryEscape(name)}}}}}
+	if positioning.Emphasis+positioning.Tone+positioning.Restrictions == "" {
+		pitch.Why += " Nothing written yet."
+		pitch.Controls[0].Actions[0].Label, pitch.Controls[0].Actions[0].AccessibleName = "Write", "Write how to present you for "+name
+	}
+	own := setting{ID: trackID(name), Label: "This Track", Why: "You can remove a Track once no application uses it.",
+		Controls: []control{{Actions: []rowAction{
+			{Label: "Rename", AccessibleName: "Rename " + name, Href: a.path(trackRenamePath) + "?" + fieldName + "=" + url.QueryEscape(name), Quiet: true},
+			a.trackRemoveAction(name, inUse)}}}}
+	page.Settings = append(page.Settings, add, pitch, own)
+	return nil
+}
+
+// saveTrackOverride is POST /settings/track/override: whether a Track shares one category
+// with Job search. A category made different starts as a copy, so nothing changes until the
+// Owner changes it.
+func (a *app) saveTrackOverride(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		track, category, mode := r.FormValue(paramTrack), r.FormValue(fieldCategory), r.FormValue(fieldMode)
+		i := slices.IndexFunc(trackCategories, func(c struct{ Key, Label string }) bool { return c.Key == category })
+		if i < 0 || track == "" || (mode != modeSame && mode != modeDifferent) {
+			draw(w, t, "feedback", feedback{Message: noSuchSetting})
+			return
+		}
+		prefs, err := a.workspace.SearchPreferences(track)
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		label := forTrack(track, trackCategories[i].Label)
+		done := saved{ID: cssID(track) + "-own-" + category, Message: label + ": same as Job search", Undo: label + " as it was"}
+		if mode == modeSame {
+			a.writePreference(w, r, t, prefs, category, done, store.SearchPreferenceValues{}, []string{category})
+			return
+		}
+		done.Message = label + ": different for " + track
+		a.writePreference(w, r, t, prefs, category, done, onlyCategory(cloneValues(prefs.Effective), category), nil)
+	}
+}
 
 func (a *app) trackRoleHandler(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +196,7 @@ func (a *app) saveTrackRole(t *template.Template) http.HandlerFunc {
 			draw(w, t, "settings-form", a.trackRoleForm(role, err.Error()))
 			return
 		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: "Saved role " + strings.TrimSpace(role.ID)})
+		a.answerSettings(w, r, t, settingsView{Page: pageTracks, Track: role.Track}, feedback{Message: "Saved role " + strings.TrimSpace(role.ID)})
 	}
 }
 
@@ -117,8 +219,8 @@ func (a *app) trackPositioningHandler(t *template.Template) http.HandlerFunc {
 }
 
 func (a *app) positioningForm(name string, p store.TrackPositioning, problem string) settingsForm {
-	return settingsForm{Title: "Edit positioning for " + name, Action: a.path(trackPositioningPath),
-		Actions: dialogActions{Commit: "Save positioning"}, Conflict: problem,
+	return settingsForm{Title: "How to present you for " + name, Action: a.path(trackPositioningPath),
+		Actions: dialogActions{Commit: "Save"}, Conflict: problem,
 		Hidden: []hiddenField{{Name: fieldName, Value: name}, {Name: hiddenRevision, Value: strconv.FormatInt(p.Revision, 10)}},
 		Fields: []field{
 			{ID: "emphasis", Name: "emphasis", Label: "Emphasis", Kind: kindTextarea, Value: p.Emphasis},
@@ -141,6 +243,6 @@ func (a *app) saveTrackPositioning(t *template.Template) http.HandlerFunc {
 			draw(w, t, "settings-form", a.positioningForm(name, p, err.Error()))
 			return
 		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: "Saved positioning for " + name})
+		a.answerSettings(w, r, t, settingsView{Page: pageTracks, Track: name}, feedback{Message: "Saved how to present you for " + name})
 	}
 }

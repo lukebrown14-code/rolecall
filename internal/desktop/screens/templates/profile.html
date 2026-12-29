@@ -7,13 +7,15 @@
 
 {{define "desk-actions"}}{{template "rescan" .Screen.Rescan}}{{end}}
 
-{{define "desk-directory"}}{{template "profile-directory" .Data}}{{end}}
-
-{{define "desk-main"}}{{template "profile-main" .Data}}{{end}}
-
-{{define "desk-rail-label"}}Profile files{{end}}
-
-{{define "desk-rail"}}{{template "profile-rail" .Data}}{{end}}
+{{define "desk"}}
+<div class="desk" data-rolecall-profile hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="[data-rolecall-profile]" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
+<nav class="directory" aria-label="Profile sections">{{template "profile-directory" .Data}}</nav>
+<div class="desk-sheet">
+<div class="desk-main">{{template "profile-main" .Data}}</div>
+<aside class="rail" aria-label="Profile files">{{template "profile-rail" .Data}}</aside>
+</div>
+</div>
+{{end}}
 
 {{- /* profile-answer (profileAnswer): a POST's success. Every element is out of band, so
    the dialog closes and the part the write changed is shown. */}}

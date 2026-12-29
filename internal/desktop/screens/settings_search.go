@@ -2,414 +2,116 @@ package screens
 
 import (
 	"cmp"
+	"errors"
 	"html/template"
+	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/sweep"
 )
 
-// Search (Places and the Remote rule) and Rules (each Search rule and the visa limits).
-// Blockers are shown read-only, as design/COVERAGE.md says: the list is edited in
-// workspace.json by hand.
+// Job search is what the Owner is looking for: where, how, for how much and what to keep.
+// Listing limits are the rules an ad is skipped by.
 
-// searchRule is one Rules row: its workspace.json key, its label, the unit it counts, and
-// the effective value while unset. Visa marks a key of workspace.json's visa rather than
-// search_rules.
-type searchRule struct {
-	Key, Label, Unit string
-	Visa             bool
-	Default          int
+// everywhere is what no Places means.
+const everywhere = "Everywhere"
+
+// jobSearchValue is Job search in the directory: the first place and how many more.
+func (a *app) jobSearchValue(read *settingsRead) string {
+	if len(read.ws.Places) == 0 {
+		return everywhere
+	}
+	first := read.ws.Places[0]
+	if more := len(read.ws.Places) - 1; more > 0 {
+		first += " +" + strconv.Itoa(more)
+	}
+	return first
 }
 
-// searchRules are the Rules rows in the design's order: the Search rules, then the visa
-// limits.
-var searchRules = []searchRule{
-	{Key: store.RuleMaxPostingAge, Label: "Max posting age", Unit: "days"},
-	{Key: store.RuleExpiryWarning, Label: "Expiry warning", Unit: "days", Default: store.DefaultExpiryWarningDays},
-	{Key: store.RuleMaxApplicants, Label: "Applicant caps"},
-	{Key: store.RuleAmbiguousLabels, Label: "Ambiguous age labels"},
-	{Key: store.RuleMaxContract, Label: "Max contract length", Unit: "months"},
-	{Key: store.VisaNeedsSponsorship, Label: "Needs sponsorship", Visa: true},
-	{Key: store.VisaMaxContract, Label: "Contract cap (visa)", Unit: "months", Visa: true},
-}
+// jobSearchPage is what every Track searches by unless it says otherwise.
+func (a *app) jobSearchPage(page *settingsPage, read *settingsRead) error {
+	page.Intro = searchSentence(read.prefs.Effective)
+	add := func(rows ...setting) { page.Settings = append(page.Settings, rows...) }
 
-// searchRows are the Search group's rows: Places, the Remote rule, then the read-only
-// Blockers count.
-func (a *app) searchRows(ws store.WorkspaceSettings) []settingRow {
-	places := strings.Join(ws.Places, ", ")
-	if places == "" {
-		places = "every location"
-	}
-	return []settingRow{
-		{Label: "Places", Value: places, Origin: originOf(ws.Set["search_area"]),
-			Actions: []rowAction{a.editAction(a.path("/settings/search/places"))}},
-		{Label: labelPreferredPlace, Value: cmp.Or(ws.PreferredPlace, noPreferredPlace), Origin: originOf(ws.PreferredPlace != ""),
-			Actions: []rowAction{a.editAction(a.path("/settings/search/preferred"))}},
-		{Label: labelRemoteRoles, Value: store.RemoteLabel(ws.Remote), Origin: originOf(ws.Set["search_area"]),
-			Actions: []rowAction{a.editAction(a.path("/settings/search/remote"))}},
-		{Label: "Blockers", Value: strconv.Itoa(ws.Blockers), Origin: originOf(ws.Blockers > 0), ReadOnly: true,
-			Reason: "read-only · signals that rule a role out"},
-	}
-}
-
-// globalPreferenceRows shows effective values from the same snapshot as the edit forms.
-// Places and Remote roles already have their own rows.
-func (a *app) globalPreferenceRows(prefs store.SearchPreferences) []settingRow {
-	effective := prefs.Effective
-	interest := "any Interest"
-	if minimum := effective.Thresholds.MinimumInterest; minimum != "" {
-		interest = "minimum Interest " + minimum.String()
-	}
-	criteria := []string{}
-	for _, rule := range []struct{ Value, Label string }{
-		{effective.Search.Required, "Required"}, {effective.Search.Prefer, "Prefer"},
-		{effective.Search.Avoid, "Avoid"}, {effective.Search.DealBreaker, "Deal-breaker"},
-	} {
-		if rule.Value != "" {
-			criteria = append(criteria, rule.Label)
+	area := a.preferenceSettings(read.prefs, store.PreferenceLocation)
+	add(area[0], a.preferredSetting(read.ws))
+	add(area[1:]...)
+	add(a.preferenceSettings(read.prefs, store.PreferenceArrangement)...)
+	add(a.preferenceSettings(read.prefs, store.PreferenceSalary)...)
+	for _, rule := range searchRules {
+		if rule.Visa {
+			add(a.ruleSetting(read.ws, rule))
 		}
 	}
-	values := map[string]string{
-		store.PreferenceThresholds:  "Minimum Fit " + effective.Thresholds.MinimumFit.String() + " · " + interest,
-		store.PreferenceSalary:      cmp.Or(*effective.Salary, "No salary constraint"),
-		store.PreferenceArrangement: cmp.Or(strings.Join(*effective.Arrangement, ", "), "Any arrangement"),
-		store.PreferenceSources:     cmp.Or(strings.Join(*effective.Sources, ", "), "No Sources selected"),
-		store.PreferenceSearch:      cmp.Or(strings.Join(criteria, ", "), "No criteria set"),
-	}
-	var rows []settingRow
-	for _, category := range searchPreferenceCategories {
-		if category.Key != store.PreferenceLocation {
-			rows = append(rows, settingRow{Label: category.Label, Value: values[category.Key], Origin: "Workspace default",
-				Actions: []rowAction{a.searchPreferenceAction("", category.Key, "Edit")}})
-		}
-	}
-	return rows
+	keep := a.preferenceSettings(read.prefs, store.PreferenceThresholds)
+	keep[0].Heading = "What to keep"
+	add(keep...)
+	add(a.preferenceSettings(read.prefs, store.PreferenceSearch)...)
+	add(a.blockerSetting())
+	return nil
 }
 
-// ruleRows are the Rules group's rows: each Search rule, then the visa limits.
-func (a *app) ruleRows(ws store.WorkspaceSettings) []settingRow {
-	rows := make([]settingRow, len(searchRules))
-	for i, rl := range searchRules {
-		value, origin := ruleDisplay(ws, rl)
-		rows[i] = settingRow{Label: rl.Label, Value: value, Unit: unitUnless(origin, rl.Unit), Origin: origin,
-			Actions: []rowAction{a.editAction(a.path("/settings/rule") + "?key=" + url.QueryEscape(rl.Key))}}
+// searchSentence says in one line what the whole page adds up to.
+func searchSentence(v store.SearchPreferenceValues) string {
+	where := "every location"
+	if len(v.Location.Places) > 0 {
+		where = joinWords(v.Location.Places)
 	}
-	return rows
+	arrangement := "any arrangement"
+	if chosen := *v.Arrangement; len(chosen) > 0 {
+		arrangement = strings.Join(chosen, " or ") + " only"
+	}
+	fit := "Fit " + string(v.Thresholds.MinimumFit) + " or higher"
+	if v.Thresholds.MinimumFit == store.RatingHigh {
+		fit = "High Fit only"
+	}
+	salary := "No salary limit."
+	if *v.Salary != "" {
+		salary = "Salary: " + strings.TrimSuffix(*v.Salary, ".") + "."
+	}
+	return "Looking in " + where + ", " + arrangement + ", " + fit + ". " + salary
 }
 
-// ruleDisplay is a rule as its row reads: the effective value and where it comes from.
-func ruleDisplay(ws store.WorkspaceSettings, rl searchRule) (value, origin string) {
-	set := ws.Rules.Set
-	if rl.Visa {
-		// Visa has its own namespace: its contract limit shares a key with the Search rule.
-		set = ws.Visa.Set
-	}
-	if !set[rl.Key] {
-		if rl.Default > 0 {
-			return strconv.Itoa(rl.Default), originOf(false)
-		}
-		return notSet, ""
-	}
-	origin = originOf(true)
-	switch {
-	case rl.Visa && rl.Key == store.VisaNeedsSponsorship:
-		return yesNo(ws.Visa.NeedsSponsorship), origin
-	case rl.Visa:
-		return strconv.Itoa(ws.Visa.MaxContractMonths), origin
-	}
-	switch rl.Key {
-	case store.RuleMaxApplicants:
-		return store.FormatApplicantCaps(ws.Rules.MaxApplicants), origin
-	case store.RuleAmbiguousLabels:
-		return store.FormatAgeLabels(ws.Rules.AmbiguousAgeLabels), origin
-	case store.RuleMaxPostingAge:
-		return strconv.Itoa(ws.Rules.MaxPostingAgeDays), origin
-	case store.RuleExpiryWarning:
-		return strconv.Itoa(ws.Rules.ExpiryWarningDays), origin
-	case store.RuleMaxContract:
-		return strconv.Itoa(ws.Rules.MaxContractMonths), origin
-	}
-	return notSet, ""
-}
-
-// unitUnless drops the unit while a value reads notSet.
-func unitUnless(origin, unit string) string {
-	if origin == "" {
-		return ""
-	}
-	return unit
-}
-
-// findRule is the Rules row a key names.
-func findRule(key string) (searchRule, bool) {
-	for _, rl := range searchRules {
-		if rl.Key == key {
-			return rl, true
-		}
-	}
-	return searchRule{}, false
-}
-
-// placesForm is the Places dialog, opening with value and carrying the revision it read.
-func (a *app) placesForm(value string, rev store.Revision, errMsg, conflict string) settingsForm {
-	f := field{ID: "places", Name: "places", Label: "Places", Value: value, Placeholder: "Australia, APAC",
-		Hint: "comma-separated · empty keeps every location", Error: errMsg}
-	return settingsForm{
-		Title: "Edit Search area", Action: a.path("/settings/search/places"),
-		Fields:   []field{f},
-		Hidden:   []hiddenField{{Name: hiddenRevision, Value: string(rev)}},
-		Actions:  dialogActions{Commit: "Save Search area"},
-		Conflict: conflict,
-	}
-}
-
-// remoteForm is the Remote rule dialog.
-func (a *app) remoteForm(remote string, rev store.Revision, errMsg, conflict string) settingsForm {
-	options := make([]choice, 0, len(store.RemoteLabels))
-	for _, value := range store.RemoteRules {
-		options = append(options, choice{Value: value, Label: store.RemoteLabels[value]})
-	}
-	remote = remoteOrDefault(remote)
-	box := selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Options: options, Selected: remote, Error: errMsg}
-	return settingsForm{
-		Title: "Edit Remote roles", Action: a.path("/settings/search/remote"),
-		Selects:  []selectBox{box},
-		Hidden:   []hiddenField{{Name: hiddenRevision, Value: string(rev)}},
-		Actions:  dialogActions{Commit: "Save Remote roles"},
-		Conflict: conflict,
-	}
-}
-
-// The preferred place's row label, form field and empty choice.
+// The preferred place's label, form field and empty choice.
 const (
 	labelPreferredPlace = "Preferred place"
 	preferredField      = "preferred_place"
 	noPreferredPlace    = "None"
+	idPreferred         = "preferred"
+	preferredPath       = "/settings/search/preferred"
 )
 
-// preferredForm is the Preferred place dialog: one of the Places, or none.
-func (a *app) preferredForm(places []string, selected string, rev store.Revision, errMsg, conflict string) settingsForm {
+func (a *app) preferredSetting(ws store.WorkspaceSettings) setting {
 	options := []choice{{Value: "", Label: noPreferredPlace}}
-	for _, place := range places {
+	for _, place := range ws.Places {
 		options = append(options, choice{Value: place, Label: place})
 	}
-	box := selectBox{ID: preferredField, Name: preferredField, Label: labelPreferredPlace, Options: options, Selected: selected,
-		Hint: "only changes the order of roles · matches the place name as the ad writes it", Error: errMsg}
-	return settingsForm{
-		Title: "Edit Preferred place", Action: a.path("/settings/search/preferred"),
-		Selects:  []selectBox{box},
-		Hidden:   []hiddenField{{Name: hiddenRevision, Value: string(rev)}},
-		Actions:  dialogActions{Commit: "Save Preferred place"},
-		Conflict: conflict,
-	}
-}
-
-// preferredHandler serves GET /settings/search/preferred.
-func (a *app) preferredHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ws, rev, err := a.workspace.SettingsRevision()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
-			return
-		}
-		draw(w, t, "settings-form", a.preferredForm(ws.Places, ws.PreferredPlace, rev, "", ""))
-	}
+	return setting{ID: idPreferred, Label: labelPreferredPlace, Why: "Its roles are listed first. It never hides a role.",
+		Controls: []control{choices(post{ID: idPreferred, Action: a.path(preferredPath)}, labelPreferredPlace, preferredField, options, ws.PreferredPlace)}}
 }
 
 // savePreferred is POST /settings/search/preferred. None clears it.
 func (a *app) savePreferred(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		rev, err := a.settingsRevision(r)
+		ws, expected, err := a.currentSettings()
 		if err != nil {
 			a.formError(w, t, err, nil)
 			return
 		}
 		place := r.FormValue(preferredField)
-		if err := a.workspace.Expect(rev).SetPreferredPlace(place); err != nil {
-			conflict := a.conflictNow(err, labelPreferredPlace, func(now store.WorkspaceSettings) string {
-				return cmp.Or(now.PreferredPlace, noPreferredPlace)
-			})
-			draw(w, t, "settings-form", a.preferredForm(ws.Places, place, rev, err.Error(), conflict))
+		if err := expected.SetPreferredPlace(place); err != nil {
+			refuse(w, t, idPreferred, err)
 			return
 		}
-		msg := "Saved Preferred place: " + place
-		if place == "" {
-			msg = "Cleared Preferred place"
-		}
-		a.answerSettings(w, t, groupSearch, feedback{Message: msg,
-			Undo: a.undoLog.record("Preferred place back to "+cmp.Or(ws.PreferredPlace, noPreferredPlace), a.undoSearchArea(ws))})
+		a.answerSaved(w, r, t, settingsView{Page: pageJobSearch}, saved{ID: idPreferred,
+			Message: "Saved · " + labelPreferredPlace + ": " + cmp.Or(place, noPreferredPlace),
+			Undo:    labelPreferredPlace + " back to " + cmp.Or(ws.PreferredPlace, noPreferredPlace),
+			Back:    a.undoSearchArea(ws)})
 	}
-}
-
-// ruleForm is one Rules row's dialog. Needs sponsorship chooses Yes or No; every other
-// row takes text, and empty clears it.
-func (a *app) ruleForm(rl searchRule, value string, rev store.Revision, errMsg, conflict string) settingsForm {
-	form := settingsForm{
-		Title: "Edit " + rl.Label, Action: a.path("/settings/rule"),
-		Hidden:   []hiddenField{{Name: "key", Value: rl.Key}, {Name: hiddenRevision, Value: string(rev)}},
-		Actions:  dialogActions{Commit: "Save " + rl.Label},
-		Conflict: conflict,
-	}
-	if rl.Key == store.VisaNeedsSponsorship {
-		// The effective value while unset is No, as the row reads it.
-		selected := "false"
-		if value == "true" {
-			selected = "true"
-		}
-		form.Selects = []selectBox{{ID: fieldValue, Name: fieldValue, Label: rl.Label,
-			Options: []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, Selected: selected, Error: errMsg}}
-		return form
-	}
-	form.Fields = []field{{ID: fieldValue, Name: fieldValue, Label: rl.Label, Value: value, Placeholder: rl.Unit,
-		Hint: "empty clears it", Error: errMsg}}
-	return form
-}
-
-// placesHandler serves GET /settings/search/places.
-func (a *app) placesHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ws, rev, err := a.workspace.SettingsRevision()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
-			return
-		}
-		draw(w, t, "settings-form", a.placesForm(strings.Join(ws.Places, ", "), rev, "", ""))
-	}
-}
-
-// savePlaces is POST /settings/search/places. Empty places clears the Search area; the
-// Remote rule it does not change is carried over.
-func (a *app) savePlaces(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		typed := r.FormValue("places")
-		places := store.SplitPlaces(typed)
-		remote := remoteOrDefault(ws.Remote)
-		if err := a.workspace.Expect(rev).SetSearchArea(places, remote); err != nil {
-			conflict := a.conflictNow(err, "Places", func(now store.WorkspaceSettings) string { return listOrNone(now.Places) })
-			draw(w, t, "settings-form", a.placesForm(typed, rev, err.Error(), conflict))
-			return
-		}
-		msg := "Saved Search area"
-		if len(places) == 0 {
-			msg = "Cleared Search area: every location is kept"
-		}
-		a.answerSettings(w, t, groupSearch, feedback{Message: msg,
-			Undo: a.undoLog.record("Search area as it was", a.undoSearchArea(ws))})
-	}
-}
-
-// remoteHandler serves GET /settings/search/remote.
-func (a *app) remoteHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ws, rev, err := a.workspace.SettingsRevision()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
-			return
-		}
-		draw(w, t, "settings-form", a.remoteForm(ws.Remote, rev, "", ""))
-	}
-}
-
-// saveRemote is POST /settings/search/remote. The Places it does not change are carried
-// over.
-func (a *app) saveRemote(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		remote := r.FormValue(remoteField)
-		if err := a.workspace.Expect(rev).SetSearchArea(ws.Places, remote); err != nil {
-			conflict := a.conflictNow(err, labelRemoteRoles, func(now store.WorkspaceSettings) string { return store.RemoteLabel(now.Remote) })
-			draw(w, t, "settings-form", a.remoteForm(remote, rev, err.Error(), conflict))
-			return
-		}
-		a.answerSettings(w, t, groupSearch, feedback{Message: "Saved Remote roles: " + store.RemoteLabel(remote),
-			Undo: a.undoLog.record("Remote roles as they were", a.undoSearchArea(ws))})
-	}
-}
-
-// ruleHandler serves GET /settings/rule?key=….
-func (a *app) ruleHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		rl, ok := findRule(r.URL.Query().Get("key"))
-		if !ok {
-			http.Error(w, "There is no such Search rule.", http.StatusNotFound)
-			return
-		}
-		ws, rev, err := a.workspace.SettingsRevision()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
-			return
-		}
-		draw(w, t, "settings-form", a.ruleForm(rl, ruleText(ws, rl), rev, "", ""))
-	}
-}
-
-// saveRule is POST /settings/rule: one Search rule or visa key, from its typed text. Empty
-// text clears it; a refused value writes nothing.
-func (a *app) saveRule(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		rl, ok := findRule(r.FormValue("key"))
-		if !ok {
-			draw(w, t, "feedback", feedback{Message: "There is no such Search rule."})
-			return
-		}
-		ws, err := a.workspace.Settings()
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
-		value := r.FormValue(fieldValue)
-		was := ruleText(ws, rl)
-		expected := a.workspace.Expect(rev)
-		if err := writeRule(expected, rl, value); err != nil {
-			conflict := a.conflictNow(err, rl.Label, func(now store.WorkspaceSettings) string { return displayOrNotSet(rl, ruleText(now, rl)) })
-			draw(w, t, "settings-form", a.ruleForm(rl, value, rev, err.Error(), conflict))
-			return
-		}
-		a.answerSettings(w, t, groupRules, feedback{Message: ruleSaved(rl, value),
-			Undo: a.undoLog.record(rl.Label+" back to "+displayOrNotSet(rl, was), a.undoSettings(func(s *store.Store) error { return writeRule(s, rl, was) }))})
-	}
-}
-
-// writeRule applies one Rules write through the store, so the value is validated by the
-// core rules.
-func writeRule(s *store.Store, rl searchRule, value string) error {
-	if rl.Visa {
-		return s.SetVisa(rl.Key, value)
-	}
-	return s.SetSearchRule(rl.Key, value)
 }
 
 // undoSearchArea puts the Search area back as it was.
@@ -417,45 +119,6 @@ func (a *app) undoSearchArea(was store.WorkspaceSettings) func() error {
 	return a.undoSettings(func(s *store.Store) error {
 		return s.RestoreSearchArea(was.Places, remoteOrDefault(was.Remote), was.PreferredPlace)
 	})
-}
-
-// ruleSaved is a Rules save's message, naming the value as typed.
-func ruleSaved(rl searchRule, value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "Cleared " + rl.Label
-	}
-	shown := value
-	if rl.Key == store.VisaNeedsSponsorship {
-		shown = yesNo(value == "true")
-	}
-	msg := "Saved " + rl.Label + ": " + shown
-	if rl.Unit != "" {
-		msg += " " + rl.Unit
-	}
-	return msg
-}
-
-// displayOrNotSet is a rule's typed text for an undo's name, or notSet when it was
-// empty.
-func displayOrNotSet(rl searchRule, value string) string {
-	if strings.TrimSpace(value) == "" {
-		return notSet
-	}
-	if rl.Key == store.VisaNeedsSponsorship {
-		return yesNo(value == "true")
-	}
-	if rl.Unit != "" {
-		return value + " " + rl.Unit
-	}
-	return value
-}
-
-// ruleText is a Rules row as its form opens: the typed value, empty while unset.
-func ruleText(ws store.WorkspaceSettings, rl searchRule) string {
-	if rl.Visa {
-		return store.VisaText(ws.Visa, rl.Key)
-	}
-	return store.RuleText(ws.Rules, rl.Key)
 }
 
 // remoteOrDefault is a written Remote rule, or the default when the key is unset.
@@ -466,16 +129,223 @@ func remoteOrDefault(remote string) string {
 	return store.RemoteInPlaces
 }
 
-// formError answers a form request for a workspace.json that cannot be read or parsed,
-// naming the file and line and never its contents.
-func (a *app) formError(w http.ResponseWriter, t *template.Template, ioErr, parseErr error) {
-	problem := parseErr
-	if ioErr != nil {
-		problem = ioErr
+// blockerSetting lists what rules an ad out by itself. The list can be read here but not
+// changed: your AI client applies it, and there is no editor for it yet.
+func (a *app) blockerSetting() setting {
+	row := setting{ID: "blockers", Label: "Automatic rule-outs", Why: "Rolecall drops an ad that says any of these. View only for now."}
+	labels, err := a.workspace.BlockerLabels(sweep.BlockerLabels)
+	switch {
+	case err != nil:
+		row.Warning = store.DisplayText(err.Error())
+	case len(labels) == 0:
+		row.Controls = []control{{Note: "None. No ad is dropped by itself."}}
+	default:
+		items := make([]string, len(labels))
+		for i, label := range labels {
+			items[i] = strings.TrimSuffix(sentence(label), ".")
+		}
+		row.Controls = []control{{Items: items}}
 	}
-	message := "rolecall could not read workspace.json."
-	if problem != nil {
-		message = problem.Error()
+	return row
+}
+
+// searchRule is one typed number an ad is judged by: its key, its label, the unit it counts
+// and the value in effect while unset. Visa marks a visa limit rather than a Search rule.
+type searchRule struct {
+	Key, Label, Why, Unit string
+	Visa                  bool
+	Default               int
+}
+
+var searchRules = []searchRule{
+	{Key: store.VisaNeedsSponsorship, Label: "I need visa sponsorship", Visa: true},
+	{Key: store.VisaMaxContract, Label: "Longest contract my visa allows", Why: "Leave empty if there is no limit.", Unit: "months", Visa: true},
+	{Key: store.RuleMaxPostingAge, Label: "Skip ads older than", Why: "Leave empty for no limit.", Unit: "days"},
+	{Key: store.RuleExpiryWarning, Label: "Warn before an ad expires", Why: "Shown on Leads.", Unit: "days before", Default: store.DefaultExpiryWarningDays},
+	{Key: store.RuleMaxContract, Label: "Longest contract", Why: "Longer contracts are filtered out. Leave empty for no limit.", Unit: "months"},
+}
+
+// ID is the rule's row. Visa has its own namespace: its contract limit shares a key with the
+// Search rule.
+func (rl searchRule) ID() string {
+	if rl.Visa {
+		return "visa-" + rl.Key
 	}
-	draw(w, t, "feedback", feedback{Message: message})
+	return "rule-" + rl.Key
+}
+
+// findRule is the rule a row's id names.
+func findRule(id string) (searchRule, bool) {
+	i := slices.IndexFunc(searchRules, func(rl searchRule) bool { return rl.ID() == id })
+	if i < 0 {
+		return searchRule{}, false
+	}
+	return searchRules[i], true
+}
+
+const rulePath = "/settings/rule"
+
+func (a *app) ruleSetting(ws store.WorkspaceSettings, rl searchRule) setting {
+	row := setting{ID: rl.ID(), Label: rl.Label, Why: rl.Why}
+	p := post{ID: rl.ID(), Action: a.path(rulePath), Hidden: []hiddenField{{Name: fieldKey, Value: rl.ID()}}}
+	if rl.Key == store.VisaNeedsSponsorship {
+		value := ruleText(ws, rl)
+		if value == "" {
+			row.Why = "Not answered yet."
+		}
+		row.Controls = []control{choices(p, rl.Label, fieldValue, []choice{{Value: "true", Label: "Yes"}, {Value: "false", Label: "No"}}, value)}
+		return row
+	}
+	row.Controls = []control{typed(p, typedInput{Value: ruleShown(ws, rl), Label: rl.Label, Unit: rl.Unit, Number: true})}
+	return row
+}
+
+// saveRule is POST /settings/rule: one rule from its typed text. Empty text clears it; a
+// refused value writes nothing.
+func (a *app) saveRule(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rl, ok := findRule(r.FormValue(fieldKey))
+		if !ok {
+			draw(w, t, "feedback", feedback{Message: noSuchSetting})
+			return
+		}
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		if now := ruleShown(ws, rl); overtaken(r, now) {
+			refuseOvertaken(w, t, post{ID: rl.ID()}, now, now)
+			return
+		}
+		value, was := strings.TrimSpace(r.FormValue(fieldValue)), ruleText(ws, rl)
+		if err := writeRule(expected, rl, value); err != nil {
+			refuse(w, t, rl.ID(), err)
+			return
+		}
+		home := settingsView{Page: pageLimits}
+		if rl.Visa {
+			home.Page = pageJobSearch
+		}
+		a.answerSaved(w, r, t, home, saved{ID: rl.ID(), Message: "Saved · " + rl.Label + ": " + ruleWords(rl, value),
+			Undo: rl.Label + " back to " + ruleWords(rl, was),
+			Back: a.undoSettings(func(s *store.Store) error { return writeRule(s, rl, was) })})
+	}
+}
+
+// writeRule applies one rule through the store, so the value is checked by the core rules.
+func writeRule(s *store.Store, rl searchRule, value string) error {
+	if rl.Visa {
+		return s.SetVisa(rl.Key, value)
+	}
+	return s.SetSearchRule(rl.Key, value)
+}
+
+// ruleText is a rule as typed, empty while unset; ruleShown is the value in effect.
+func ruleText(ws store.WorkspaceSettings, rl searchRule) string {
+	if rl.Visa {
+		return store.VisaText(ws.Visa, rl.Key)
+	}
+	return store.RuleText(ws.Rules, rl.Key)
+}
+
+func ruleShown(ws store.WorkspaceSettings, rl searchRule) string {
+	if text := ruleText(ws, rl); text != "" || rl.Default == 0 {
+		return text
+	}
+	return strconv.Itoa(rl.Default)
+}
+
+// ruleWords is a rule's typed text in a message.
+func ruleWords(rl searchRule, value string) string {
+	switch {
+	case value == "" && rl.Key == store.VisaNeedsSponsorship:
+		return "not answered"
+	case value == "" && rl.Default > 0:
+		return strconv.Itoa(rl.Default) + " " + rl.Unit
+	case value == "":
+		return "no limit"
+	case rl.Key == store.VisaNeedsSponsorship:
+		return yesNo(value == "true")
+	}
+	return value + " " + rl.Unit
+}
+
+// Listing limits
+
+func (a *app) limitsValue(read *settingsRead) string {
+	if days := read.ws.Rules.MaxPostingAgeDays; days > 0 {
+		return "Up to " + strconv.Itoa(days) + " " + daysUnit(days) + " old"
+	}
+	return "No age limit"
+}
+
+func (a *app) limitsPage(page *settingsPage, read *settingsRead) error {
+	for _, rule := range searchRules {
+		if !rule.Visa {
+			page.Settings = append(page.Settings, a.ruleSetting(read.ws, rule))
+		}
+	}
+	page.Settings = append(page.Settings, a.agesSetting(read.ws))
+	return nil
+}
+
+const (
+	idAges     = "ages"
+	labelAges  = "Unclear ad ages"
+	agePath    = "/settings/age"
+	fieldLabel = "label"
+)
+
+// ageActions are what can be done with an ad of an unclear age, as buttons.
+var ageActions = []choice{{Value: store.LabelKeep, Label: "Keep"}, {Value: store.LabelDiscard, Label: labelSkip}}
+
+// agesSetting is one line per vague age: what to do with it, and a way to forget it.
+func (a *app) agesSetting(ws store.WorkspaceSettings) setting {
+	row := setting{ID: idAges, Label: labelAges, Why: "Some job boards give only a vague age. Choose what to do with each one."}
+	for _, label := range slices.Sorted(maps.Keys(ws.Rules.AmbiguousAgeLabels)) {
+		p := post{ID: idAges + "-" + cssID(label), Action: a.path(agePath), Hidden: []hiddenField{{Name: fieldLabel, Value: label}}}
+		line := setting{ID: p.ID, Label: "“" + label + "”",
+			Controls: []control{choices(p, label, fieldValue, ageActions, ws.Rules.AmbiguousAgeLabels[label])}}
+		line.Controls[0].Actions = []rowAction{{Label: labelRemove, AccessibleName: "Remove " + label, Href: a.path(agePath) + "?" + fieldRemove + "=1",
+			Post: true, Quiet: true, Field: fieldLabel, Value: label}}
+		row.Inside = append(row.Inside, line)
+	}
+	add := typed(post{ID: idAges, Action: a.path(agePath)}, typedInput{Label: "Add an age", Placeholder: "Add an age, like 1mo ago"})
+	add.Typed.Inputs[0].Name, add.Typed.Was = fieldLabel, ""
+	add.Typed.Commit = []choiceOption{{ID: idAges + "-keep", Name: fieldValue, Value: store.LabelKeep, Label: "Add and keep these ads"},
+		{ID: idAges + "-skip", Name: fieldValue, Value: store.LabelDiscard, Label: "Add and skip these ads"}}
+	row.Controls = []control{add}
+	return row
+}
+
+// saveAge is POST /settings/age: what to do with one vague age, or remove=1 to forget it.
+func (a *app) saveAge(t *template.Template) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		label := strings.Join(strings.Fields(r.FormValue(fieldLabel)), " ")
+		id, action := idAges, r.FormValue(fieldValue)
+		was, known := ws.Rules.AmbiguousAgeLabels[label]
+		message := "Saved “" + label + "”"
+		if r.FormValue(fieldRemove) != "" {
+			action, message = "", "Removed “"+label+"”"
+		} else if known {
+			id = idAges + "-" + cssID(label)
+		}
+		if action == "" && r.FormValue(fieldRemove) == "" {
+			err = errors.New("choose Keep or Skip")
+		} else {
+			err = expected.SetAgeLabel(label, action)
+		}
+		if err != nil {
+			refuse(w, t, id, err)
+			return
+		}
+		a.answerSaved(w, r, t, settingsView{Page: pageLimits}, saved{ID: id, Message: message, Undo: "“" + label + "” as it was",
+			Back: a.undoSettings(func(s *store.Store) error { return s.SetAgeLabel(label, was) })})
+	}
 }

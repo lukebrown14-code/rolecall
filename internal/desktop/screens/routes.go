@@ -123,11 +123,12 @@ var (
 	searchScreen    = screen{Name: "Search all", Path: "/search"}
 	statsScreen     = screen{Name: "Stats", Path: "/stats"}
 	profileScreen   = screen{Name: "Profile", Path: "/profile", Rescan: "Refresh"}
-	settingsScreen  = screen{Name: "Settings", Path: "/settings", Rescan: "Rescan"}
+	settingsScreen  = screen{Name: "Settings", Path: "/settings"}
+	helpScreen      = screen{Name: "Help", Path: "/help"}
 
-	// The masthead's two groups; Search all stands between them.
+	// The masthead's two groups; Search all and Profile stand between them.
 	workScreens = []screen{todayScreen, leadsScreen, draftsScreen, submittedScreen, pipelineScreen}
-	moreScreens = []screen{statsScreen, profileScreen, settingsScreen}
+	moreScreens = []screen{settingsScreen, statsScreen, helpScreen}
 )
 
 // router registers routes by method. A pattern without a method would also answer GET,
@@ -176,9 +177,12 @@ func (a *app) routes() http.Handler {
 	r.get("/events", a.events)
 	r.post("/rescan", a.rescan)
 
+	// Undo, which every page has, redraws Settings when that is the page open.
+	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings/*.html")
+
 	a.reminderRoutes(r)
 	a.handoffRoutes(r)
-	a.listRoutes(r) // Today, Leads, Drafts, Submitted, Pipeline and Search all
+	a.listRoutes(r, settingsT) // Today, Leads, Drafts, Submitted, Pipeline and Search all
 	stats := a.parse("templates/stats.html", "templates/stats/*.html")
 	r.get(statsScreen.Path, func(w http.ResponseWriter, q *http.Request) { a.statsPage(w, q, stats) })
 
@@ -187,54 +191,43 @@ func (a *app) routes() http.Handler {
 	profileT := a.parse("templates/desk.html", "templates/profile.html", "templates/profile-page/*.html", "templates/empty.html")
 	a.profileRoutes(r, profileT)
 
-	// Settings (W13a): the desk frame, its directory, and the Search, Rules and Sources
-	// groups. The frame is parsed once; every group's form is one of its templates.
-	settingsT := a.parse("templates/desk.html", "templates/settings.html", "templates/settings/*.html")
+	// Settings: a directory of pages and one page of settings changed in place. Adding or
+	// editing something with several fields opens a dialog; everything else is one POST.
 	partsT := a.parse()
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
-	r.get(searchPreferencesPath, a.searchPreferencesHandler(settingsT))
-	r.post(searchPreferencesPath, a.saveSearchPreferences(settingsT))
-	r.get("/settings/search/places", a.placesHandler(settingsT))
-	r.post("/settings/search/places", a.savePlaces(settingsT))
-	r.get("/settings/search/preferred", a.preferredHandler(settingsT))
-	r.post("/settings/search/preferred", a.savePreferred(settingsT))
-	r.get("/settings/search/remote", a.remoteHandler(settingsT))
-	r.post("/settings/search/remote", a.saveRemote(settingsT))
-	r.get("/settings/rule", a.ruleHandler(settingsT))
-	r.post("/settings/rule", a.saveRule(settingsT))
-	r.get("/settings/source/new", a.sourceNewHandler(settingsT))
-	r.get("/settings/source/edit", a.sourceEditHandler(settingsT))
+	r.post(preferencePath, a.savePreference(settingsT))
+	r.post(preferredPath, a.savePreferred(settingsT))
+	r.post(rulePath, a.saveRule(settingsT))
+	r.post(agePath, a.saveAge(settingsT))
+	r.post(gatePath, a.saveGate(settingsT))
+	r.get(sourceNewPath, a.sourceNewHandler(settingsT))
+	r.get(sourceEditPath, a.sourceEditHandler(settingsT))
 	r.post("/settings/source/save", a.saveSource(settingsT))
-	r.post("/settings/source/toggle", a.toggleSource(settingsT))
-	r.post("/settings/source/remove", a.removeSource(settingsT))
-	r.post("/settings/source/check", a.checkSource(settingsT))
-	// Settings (W13b): Documents (the Build gates), Tracking (Tracks and Follow-up days),
-	// This machine (config.toml) and Appearance (theme, text size, density).
-	r.get("/settings/gate", a.gateHandler(settingsT))
-	r.post("/settings/gate", a.saveGate(settingsT))
-	r.get("/settings/track/new", a.trackNewHandler(settingsT))
+	r.post(sourceTogglePath, a.toggleSource(settingsT))
+	r.post(sourceCapPath, a.saveSourceCap(settingsT))
+	r.post(sourceRemovePath, a.removeSource(settingsT))
+	r.post(sourceCheckPath, a.checkSource(settingsT))
+	r.get(trackNewPath, a.trackNewHandler(settingsT))
 	r.post("/settings/track/add", a.addTrack(settingsT))
-	r.post("/settings/track/state", a.setTrackState(settingsT))
+	r.post(trackStatePath, a.setTrackState(settingsT))
+	r.post(trackOverridePath, a.saveTrackOverride(settingsT))
 	r.get(trackRolePath, a.trackRoleHandler(settingsT))
 	r.post(trackRolePath, a.saveTrackRole(settingsT))
 	r.get(trackPositioningPath, a.trackPositioningHandler(settingsT))
 	r.post(trackPositioningPath, a.saveTrackPositioning(settingsT))
-	r.get("/settings/track/rename", a.trackRenameHandler(settingsT))
-	r.post("/settings/track/rename", a.renameTrack(settingsT))
-	r.post("/settings/track/adopt", a.adoptTrack(settingsT))
-	r.post("/settings/track/move", a.moveTrack(settingsT))
-	r.get("/settings/track/in-use", a.trackInUseHandler(settingsT))
-	r.post("/settings/track/remove", a.removeTrack(settingsT))
-	r.get("/settings/config", a.configHandler(settingsT))
-	r.post("/settings/config", a.saveConfig(settingsT))
+	r.get(trackRenamePath, a.trackRenameHandler(settingsT))
+	r.post(trackRenamePath, a.renameTrack(settingsT))
+	r.post(trackAdoptPath, a.adoptTrack(settingsT))
+	r.post(trackMovePath, a.moveTrack(settingsT))
+	r.get(trackInUsePath, a.trackInUseHandler(settingsT))
+	r.post(trackRemovePath, a.removeTrack(settingsT))
+	r.post(configPath, a.saveConfig(settingsT))
 	r.post("/settings/backup", a.saveBackup)
 	r.post("/settings/restore", a.restoreBackup)
 	r.post(backupPickPath, a.pickBackupFolder(settingsT))
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))
 
-	// Help (W14): the Settings frame's own page, reached from its directory.
-	helpT := a.parse("templates/desk.html", "templates/help.html")
-	a.helpRoutes(r, helpT)
+	a.helpRoutes(r, a.parse("templates/desk.html", "templates/help.html"))
 
 	a.editorRoutes(r, partsT) // open one file of an Application in the Owner's Editor
 	downloadsT := a.parse("templates/downloads.html")

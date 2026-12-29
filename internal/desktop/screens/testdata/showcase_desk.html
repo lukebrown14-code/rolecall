@@ -5,8 +5,16 @@
 <button type="button" class="button-outline" hx-get="{{path "/dialog"}}" hx-target="#dialog-body">Open dialog</button>
 <button type="button" class="button-outline" hx-post="{{path "/feedback"}}" hx-swap="none">Show feedback</button>
 {{end}}
-{{define "desk-directory"}}<a href="#main" aria-current="page">Contact</a><a href="#main">Headlines</a><a href="#main">Experience</a>{{end}}
-{{define "desk-main"}}
+{{define "desk"}}
+<div class="desk">
+{{template "desk-nav" .Data.Nav}}
+<div class="desk-sheet">
+<div class="desk-main">{{template "showcase-main" .}}</div>
+<aside class="rail" aria-label="Profile files">{{template "showcase-rail" .}}</aside>
+</div>
+</div>
+{{end}}
+{{define "showcase-main"}}
 <div class="sub"><h2>Facts and fields</h2><button type="button" class="button-outline">Edit</button></div>
 <div class="fact"><strong>Name</strong><div>Ada Quill<small>From the Profile</small></div><button type="button" class="link">Edit</button></div>
 <div class="fact"><strong>Location</strong><div>Melbourne, VIC</div><span></span></div>
@@ -30,6 +38,8 @@
 <a class="button button-outline" href="#main">Link as button</a>
 <button type="button" class="button-outline" disabled>Disabled</button>
 </div>
+<div class="sub"><h2>Choices</h2></div>
+{{template "choice-control" .Data.Choice}}
 <div class="sub"><h2>Meters and report</h2></div>
 <div class="stack">
 <div class="cluster cluster-wrap">{{range .Data.Meters}}{{template "meter" .}}{{end}}</div>
@@ -39,7 +49,7 @@
 {{template "state" .Data.Empty}}
 {{template "error-state" .Data.Error}}
 {{end}}
-{{define "desk-rail"}}
+{{define "showcase-rail"}}
 <div class="rail-block"><h3>Profile files</h3><p>master-profile.md</p></div>
 <div class="rail-block"><h3>Undo</h3><p>The slot under More, filled:</p>{{template "undo-button" .Data.Undo}}</div>
 {{end}}

@@ -131,8 +131,8 @@ func segments(filled, total int) []bool {
 type dialogActions struct{ Commit, Error string }
 
 // undoAction is a change that can be undone: Label names it and its Application, and Href
-// takes the POST that undoes it.
-type undoAction struct{ Label, Href string }
+// takes the POST that undoes it. Setting is the id of the setting it changed, if it was one.
+type undoAction struct{ Label, Href, Setting string }
 
 // feedbackAction is an action button on a feedback toast, such as Reveal.
 type feedbackAction struct {
@@ -147,6 +147,9 @@ type feedback struct {
 	// Where is the screen and view a changed Application went to, when the change took it
 	// out of the list the Owner is on.
 	Where *link
+	// Quiet has the message read out but not shown, when the page says it where the change
+	// was made.
+	Quiet bool
 	// moved is the Application a change moved, so answerChange can tell whether it left
 	// the list and fill Where.
 	moved          string
