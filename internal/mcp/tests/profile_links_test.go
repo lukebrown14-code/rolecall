@@ -1,6 +1,7 @@
 package mcp_test
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	rolecalldocs "github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -24,18 +26,18 @@ func trustedLine(link string) string {
 	return "WARNING: " + link + " could not be verified (local network address, not fetched)."
 }
 
-func unsavedLine(link string) string {
-	return "WARNING: " + link + " not checked: the Owner did not add it to the Profile; to trust it, remove it in Rolecall and save, then add it back and save."
+func untrustedLine(link string) string {
+	return "WARNING: " + link + " not checked: the Owner has not trusted it; they can trust it in Rolecall, Profile → Links to check."
 }
 
 // linkWorkspace is a build session whose imported projects.md holds ownerLink, whose Lead's
-// Resume names every link of these tests, and the Owner's own Store on the same Workspace,
-// as the Desktop app opens it.
-func linkWorkspace(t *testing.T) (*sdk.ClientSession, *store.Store) {
+// Resume names every link of these tests and more, and the Owner's own Store on the same
+// Workspace, as the Desktop app opens it.
+func linkWorkspace(t *testing.T, more ...string) (*sdk.ClientSession, *store.Store) {
 	t.Helper()
 	session, root, _ := buildSessionWith(t, nil, map[string]string{"profile/projects.md": ownerLink + "\n"})
 	writeFile(t, filepath.Join(root, "jobs", "SWE", "acme", "resume.md"),
-		buildResume+"\n## Links\n\n"+ownerLink+" "+clientLink+" https://"+clientContact+"\n")
+		buildResume+"\n## Links\n\n"+strings.Join(append([]string{ownerLink, clientLink, "https://" + clientContact}, more...), " ")+"\n")
 	owner, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -62,50 +64,71 @@ func wantLines(t *testing.T, got []string, want ...string) {
 // clientAddsLink has the client add clientLink to projects.md, on top of what is there.
 func clientAddsLink(t *testing.T, session *sdk.ClientSession) profileFileOut {
 	t.Helper()
-	read := readProfile(t, session, "projects.md")
-	decode[profileWriteOut](t, callTool(t, session, "replace_profile_file", map[string]any{
-		"file": "projects.md", "revision": read.Revision, "text": read.Text + clientLink + "\n",
-	}))
-	return readProfile(t, session, "projects.md")
+	return clientAppends(t, session, "projects.md", clientLink)
 }
 
-// A build fetches only the Profile links the Owner saved or imported (ADR-0022). A link a
-// client adds through MCP, by any route, waits until the Owner saves a file that holds it.
-func TestBuildTrustsOnlyProfileLinksTheOwnerAdded(t *testing.T) {
+// clientAppends has the client add a line to the end of file.
+func clientAppends(t *testing.T, session *sdk.ClientSession, file, line string) profileFileOut {
+	t.Helper()
+	read := readProfile(t, session, file)
+	decode[profileWriteOut](t, callTool(t, session, "replace_profile_file", map[string]any{
+		"file": file, "revision": read.Revision, "text": read.Text + line + "\n",
+	}))
+	return readProfile(t, session, file)
+}
+
+// clientWritesSection has the client replace the Key Skills section with one holding text.
+func clientWritesSection(t *testing.T, session *sdk.ClientSession, text string) {
+	t.Helper()
+	read := readProfile(t, session, "master-profile.md")
+	decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
+		"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Key Skills keyword pool"),
+		"heading": "Key Skills keyword pool", "body": "Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux\n\nSee " + text + "\n",
+	}))
+}
+
+// clientWritesContact has the client add a Contact row.
+func clientWritesContact(t *testing.T, session *sdk.ClientSession, field, value string) {
+	t.Helper()
+	read := readProfile(t, session, "master-profile.md")
+	body := sectionBody(t, read.Text, "Contact") + "| " + field + " | " + value + " |\n"
+	decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
+		"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Contact"), "heading": "Contact", "body": body,
+	}))
+}
+
+// ownerSaves saves projects.md as the Owner does in Desktop.
+func ownerSaves(t *testing.T, owner *store.Store, text, was string) store.ProfileFileEdit {
+	t.Helper()
+	edit, err := owner.WriteProfileFile("projects.md", text, was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return edit
+}
+
+// A build fetches only the Profile links the Owner trusts (ADR-0022): the links they had
+// before any client edit, and the ones they trust in Desktop. A link a client adds, by any
+// route, waits for Trust this link.
+func TestBuildTrustsOnlyProfileLinksTheOwnerTrusts(t *testing.T) {
 	t.Run("imported links are trusted", func(t *testing.T) {
 		session, _ := linkWorkspace(t)
 		wantLines(t, gateLines(t, session), trustedLine(ownerLink), "WARNING: "+clientLink+" not checked: not in the Profile.")
 	})
-	t.Run("a whole file the client replaced on top of an Owner version", func(t *testing.T) {
-		session, owner := linkWorkspace(t)
-		doc, err := owner.ReadProfileFile("projects.md")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := owner.WriteProfileFile("projects.md", ownerLink+"\n\nOwner's projects.\n", doc.Revision()); err != nil {
-			t.Fatal(err)
-		}
+	t.Run("a whole file the client replaced", func(t *testing.T) {
+		session, _ := linkWorkspace(t)
 		clientAddsLink(t, session)
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), untrustedLine(clientLink))
 	})
 	t.Run("a section the client replaced", func(t *testing.T) {
 		session, _ := linkWorkspace(t)
-		read := readProfile(t, session, "master-profile.md")
-		decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
-			"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Key Skills keyword pool"),
-			"heading": "Key Skills keyword pool", "body": "Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux\n\nSee " + clientLink + "\n",
-		}))
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+		clientWritesSection(t, session, clientLink)
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), untrustedLine(clientLink))
 	})
 	t.Run("a Contact link the client added", func(t *testing.T) {
 		session, _ := linkWorkspace(t)
-		read := readProfile(t, session, "master-profile.md")
-		body := sectionBody(t, read.Text, "Contact")
-		body = strings.Replace(body, "| Email | alex.quinn@example.test |\n", "| Email | alex.quinn@example.test |\n| LinkedIn | "+clientContact+" |\n", 1)
-		decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
-			"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Contact"), "heading": "Contact", "body": body,
-		}))
-		wantLines(t, gateLines(t, session), unsavedLine("https://"+clientContact))
+		clientWritesContact(t, session, "LinkedIn", clientContact)
+		wantLines(t, gateLines(t, session), untrustedLine("https://"+clientContact))
 	})
 	t.Run("a client version the client restored", func(t *testing.T) {
 		session, _ := linkWorkspace(t)
@@ -120,7 +143,7 @@ func TestBuildTrustsOnlyProfileLinksTheOwnerAdded(t *testing.T) {
 		if got := readProfile(t, session, "projects.md"); !strings.Contains(got.Text, clientLink) {
 			t.Fatalf("restored projects.md = %q, want the client's version", got.Text)
 		}
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), untrustedLine(clientLink))
 	})
 	t.Run("an onboarding answer", func(t *testing.T) {
 		session, _ := linkWorkspace(t)
@@ -133,135 +156,147 @@ func TestBuildTrustsOnlyProfileLinksTheOwnerAdded(t *testing.T) {
 		}))
 		wantLines(t, gateLines(t, session), "WARNING: "+clientLink+" not checked: not in the Profile.")
 	})
-	t.Run("an Owner save that keeps it does not trust it", func(t *testing.T) {
+	t.Run("the Owner trusts it in Desktop", func(t *testing.T) {
 		session, owner := linkWorkspace(t)
-		with := clientAddsLink(t, session)
-		if _, err := owner.WriteProfileFile("projects.md", with.Text+"\nChecked by the Owner.\n", with.Revision); err != nil {
+		clientAddsLink(t, session)
+		if err := rolecalldocs.TrustProfileLink(owner, clientLink); err != nil {
 			t.Fatal(err)
 		}
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
-	})
-	t.Run("an Owner save of another section does not trust it", func(t *testing.T) {
-		session, owner := linkWorkspace(t)
-		read := readProfile(t, session, "master-profile.md")
-		decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
-			"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Key Skills keyword pool"),
-			"heading": "Key Skills keyword pool", "body": "Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux\n\nSee " + clientLink + "\n",
-		}))
-		read = readProfile(t, session, "master-profile.md")
-		if _, _, err := owner.SetProfileSection(sectionIndex(t, read, "Headlines"), "| Track | Headline |\n| :-- | :-- |\n| SWE | Full Stack Software Engineer |\n| General | Engineer |\n", read.Revision); err != nil {
-			t.Fatal(err)
-		}
-		wantLines(t, gateLines(t, session), unsavedLine(clientLink))
-	})
-	t.Run("the Owner removing it, saving, adding it back and saving trusts it", func(t *testing.T) {
-		session, owner := linkWorkspace(t)
-		with := clientAddsLink(t, session)
-		without := ownerSaves(t, owner, ownerLink+"\n", with.Revision)
-		ownerSaves(t, owner, with.Text, without.Revision())
 		wantLines(t, gateLines(t, session), trustedLine(ownerLink), trustedLine(clientLink))
 	})
-	t.Run("an undo of the Owner removing it does not trust it", func(t *testing.T) {
+	t.Run("a client's Store cannot trust it", func(t *testing.T) {
 		session, owner := linkWorkspace(t)
-		with := clientAddsLink(t, session)
-		if err := owner.PutProfileFileBack("projects.md", ownerSaves(t, owner, ownerLink+"\n", with.Revision)); err != nil {
-			t.Fatal(err)
-		}
-		if got := readProfile(t, session, "projects.md"); got.Text != with.Text {
-			t.Fatalf("undone projects.md = %q, want %q", got.Text, with.Text)
-		}
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
-	})
-	t.Run("a client re-adding it after the Owner removed it", func(t *testing.T) {
-		session, owner := linkWorkspace(t)
-		with := clientAddsLink(t, session)
-		ownerSaves(t, owner, ownerLink+"\n", with.Revision)
 		clientAddsLink(t, session)
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
+		if err := rolecalldocs.TrustProfileLink(owner.AsHarness(), clientLink); !errors.Is(err, store.ErrTrustNotOwner) {
+			t.Fatalf("TrustProfileLink through the client's Store = %v, want ErrTrustNotOwner", err)
+		}
+		wantLines(t, gateLines(t, session), untrustedLine(clientLink))
 	})
-	t.Run("an Owner restore of a version holding it does not trust it", func(t *testing.T) {
-		session, owner := linkWorkspace(t)
-		with := clientAddsLink(t, session)
-		ownerSaves(t, owner, ownerLink+"\n", with.Revision)
-		history := decode[profileHistoryOut](t, callTool(t, session, "profile_history", map[string]any{"file": "projects.md"}))
-		if err := owner.ChangeProfileRecord(store.ProfileChange{Action: "restore", Kind: "document", Was: history.Versions[0].Version, Restore: history.Versions[1].Version}); err != nil {
-			t.Fatal(err)
+	t.Run("an address the Profile does not hold cannot be trusted", func(t *testing.T) {
+		_, owner := linkWorkspace(t)
+		if err := rolecalldocs.TrustProfileLink(owner, clientLink); !errors.Is(err, rolecalldocs.ErrNotProfileLink) {
+			t.Fatalf("TrustProfileLink = %v, want ErrNotProfileLink", err)
 		}
-		if got := readProfile(t, session, "projects.md"); got.Text != with.Text {
-			t.Fatalf("restored projects.md = %q, want %q", got.Text, with.Text)
-		}
-		wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(clientLink))
 	})
 }
 
-// ownerSaves saves projects.md as the Owner does in Desktop.
-func ownerSaves(t *testing.T, owner *store.Store, text, was string) store.ProfileFileEdit {
+// No Owner save, undo or restore trusts a link a client added, in any form a Desktop writer
+// may clean up: only Trust this link does.
+func TestNoOwnerWriteTrustsAClientLink(t *testing.T) {
+	const (
+		marked   = "https://127.0.0.1:9/li"
+		noted    = "http://127.0.0.1:9/note"
+		hidden   = "http://127.0.0.1:9/zw"
+		tagged   = "http://127.0.0.1:9/tag"
+		inMarker = "http://127.0.0.1:9/comment"
+	)
+	for _, tc := range []struct {
+		name, link string
+		steps      func(t *testing.T, session *sdk.ClientSession, owner *store.Store)
+	}{
+		{"an Owner save that keeps it", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			with := clientAddsLink(t, session)
+			ownerSaves(t, owner, with.Text+"\nChecked by the Owner.\n", with.Revision)
+		}},
+		{"a save from the projects.md editor", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientAddsLink(t, session)
+			ownerEditsProjects(t, owner)
+		}},
+		{"an Owner save of another section", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientWritesSection(t, session, clientLink)
+			ownerFixesTypo(t, owner, "Headlines")
+		}},
+		{"the Owner removing it, saving, adding it back and saving", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			with := clientAddsLink(t, session)
+			without := ownerSaves(t, owner, ownerLink+"\n", with.Revision)
+			ownerSaves(t, owner, with.Text, without.Revision())
+		}},
+		{"an undo of the Owner removing it", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			with := clientAddsLink(t, session)
+			if err := owner.PutProfileFileBack("projects.md", ownerSaves(t, owner, ownerLink+"\n", with.Revision)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a client re-adding it after the Owner removed it", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			with := clientAddsLink(t, session)
+			ownerSaves(t, owner, ownerLink+"\n", with.Revision)
+			clientAddsLink(t, session)
+		}},
+		{"an Owner restore of a version holding it", clientLink, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			with := clientAddsLink(t, session)
+			ownerSaves(t, owner, ownerLink+"\n", with.Revision)
+			history := decode[profileHistoryOut](t, callTool(t, session, "profile_history", map[string]any{"file": "projects.md"}))
+			if err := owner.ChangeProfileRecord(store.ProfileChange{Action: "restore", Kind: "document", Was: history.Versions[0].Version, Restore: history.Versions[1].Version}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"B1: a marked-up LinkedIn, then a Phone change", marked, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientWritesContact(t, session, "LinkedIn", "ht**tp**s://127.0.0.1:9/li")
+			ownerEditsPhone(t, owner)
+		}},
+		{"B1: a GitHub with a note, then a Phone change", noted, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientWritesContact(t, session, "GitHub", noted+"*(n)*")
+			ownerEditsPhone(t, owner)
+		}},
+		{"B2: a zero-width space, then a typo fix", hidden, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientWritesSection(t, session, "ht\u200btp://127.0.0.1:9/zw")
+			ownerFixesTypo(t, owner, "Key Skills keyword pool")
+		}},
+		{"tag characters, then a typo fix", tagged, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientWritesSection(t, session, "ht\U000E0041tp://127.0.0.1:9/tag")
+			ownerFixesTypo(t, owner, "Key Skills keyword pool")
+		}},
+		{"a zero-width space inside a comment marker, then a typo fix", inMarker, func(t *testing.T, session *sdk.ClientSession, owner *store.Store) {
+			clientWritesSection(t, session, "ht<\u200b!-- x -->tp://127.0.0.1:9/comment")
+			ownerFixesTypo(t, owner, "Key Skills keyword pool")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, owner := linkWorkspace(t, tc.link)
+			tc.steps(t, session, owner)
+			if got := gateLines(t, session); slices.Contains(got, trustedLine(tc.link)) {
+				t.Fatalf("an Owner write trusted %s: %q", tc.link, got)
+			}
+		})
+	}
+}
+
+// The links the Owner had are trusted without a click: each one in a version the Owner saved
+// or imported before the file's first client edit. Once the Owner trusts a link, the list is
+// theirs alone, and a save grants nothing even in a file no client wrote.
+func TestTrustedLinksSeed(t *testing.T) {
+	const before, after = "http://127.0.0.1:9/before", "http://127.0.0.1:9/after"
+	t.Run("an Owner link from before the file's first client edit", func(t *testing.T) {
+		session, owner := linkWorkspace(t, before, after)
+		ownerAppends(t, owner, before)
+		clientWritesContact(t, session, "Location", "Sydney")
+		ownerAppends(t, owner, after)
+		wantLines(t, gateLines(t, session), trustedLine(before), untrustedLine(after))
+	})
+	t.Run("after the Owner trusts a link", func(t *testing.T) {
+		session, owner := linkWorkspace(t, after)
+		clientAddsLink(t, session)
+		if err := rolecalldocs.TrustProfileLink(owner, clientLink); err != nil {
+			t.Fatal(err)
+		}
+		ownerAppends(t, owner, after)
+		wantLines(t, gateLines(t, session), trustedLine(ownerLink), trustedLine(clientLink), untrustedLine(after))
+	})
+}
+
+// ownerAppends adds a line to the Key Skills section of master-profile.md, as the Owner does
+// in Desktop.
+func ownerAppends(t *testing.T, owner *store.Store, line string) {
 	t.Helper()
-	edit, err := owner.WriteProfileFile("projects.md", text, was)
+	doc, err := owner.ReadMasterProfile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return edit
-}
-
-// A disguise is a link a client wrote in a form a link check does not read as that link,
-// which an Owner writer may clean into it.
-type disguise struct{ name, text, clean string }
-
-var disguises = []disguise{
-	{"bold inside", "ht**tp**://127.0.0.1:9/bold", "http://127.0.0.1:9/bold"},
-	{"italic inside", "ht*tp*://127.0.0.1:9/italic", "http://127.0.0.1:9/italic"},
-	{"code inside", "ht`tp`://127.0.0.1:9/code", "http://127.0.0.1:9/code"},
-	{"trailing note", "http://127.0.0.1:9/note*(n)*", "http://127.0.0.1:9/note"},
-	{"zero-width space", "ht\u200btp://127.0.0.1:9/zw", "http://127.0.0.1:9/zw"},
-	{"word joiner", "ht\u2060tp://127.0.0.1:9/wj", "http://127.0.0.1:9/wj"},
-	{"direction mark", "ht\u202etp://127.0.0.1:9/bidi", "http://127.0.0.1:9/bidi"},
-	{"comment", "ht<!-- x -->tp://127.0.0.1:9/comment", "http://127.0.0.1:9/comment"},
-	{"marks and a hidden character", "ht**tp**://127.0.0.1:9/\u200btwo", "http://127.0.0.1:9/two"},
-	{"scheme-less Contact address", "127.0.0.1:9/**in**/li", "https://127.0.0.1:9/in/li"},
-}
-
-// clientPlants has the client write text as the Contact's GitHub and as a line of a section.
-func clientPlants(t *testing.T, session *sdk.ClientSession, text string) {
-	t.Helper()
-	clientPlantsIn(t, session, "GitHub", text)
-}
-
-// clientPlantsIn is clientPlants with the Contact field to write it as.
-func clientPlantsIn(t *testing.T, session *sdk.ClientSession, field, text string) {
-	t.Helper()
-	read := readProfile(t, session, "master-profile.md")
-	contact := sectionBody(t, read.Text, "Contact") + "| " + field + " | " + text + " |\n"
-	decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
-		"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Contact"), "heading": "Contact", "body": contact,
-	}))
-	read = readProfile(t, session, "master-profile.md")
-	decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
-		"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Key Skills keyword pool"),
-		"heading": "Key Skills keyword pool", "body": "Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux\n\nSee " + text + "\n",
-	}))
-	projects := readProfile(t, session, "projects.md")
-	decode[profileWriteOut](t, callTool(t, session, "replace_profile_file", map[string]any{
-		"file": "projects.md", "revision": projects.Revision, "text": projects.Text + "See " + text + "\n",
-	}))
-}
-
-// The Owner writers of the Desktop app, as its forms call them.
-var ownerWriters = map[string]func(t *testing.T, owner *store.Store){
-	"Contact form":            func(t *testing.T, owner *store.Store) { ownerEditsPhone(t, owner) },
-	"section editor, Contact": func(t *testing.T, owner *store.Store) { ownerFixesTypo(t, owner, "Contact") },
-	"section editor, other":   func(t *testing.T, owner *store.Store) { ownerFixesTypo(t, owner, "Key Skills keyword pool") },
-	"Contact form, then sections": func(t *testing.T, owner *store.Store) {
-		ownerEditsPhone(t, owner)
-		ownerFixesTypo(t, owner, "Contact")
-		ownerFixesTypo(t, owner, "Key Skills keyword pool")
-	},
-	"projects.md editor": ownerEditsProjects,
-	"sections, then Contact form": func(t *testing.T, owner *store.Store) {
-		ownerFixesTypo(t, owner, "Contact")
-		ownerFixesTypo(t, owner, "Key Skills keyword pool")
-		ownerEditsPhone(t, owner)
-	},
+	sections := store.ProfileSectionsOf(string(doc.Bytes()))
+	i := slices.IndexFunc(sections, func(s store.ProfileSection) bool { return s.Heading == "Key Skills keyword pool" })
+	if _, _, err := owner.SetProfileSection(i, sections[i].Body+"\n\n"+line+"\n", doc.Revision()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // ownerEditsPhone changes only the Phone in the Desktop Contact form, which sends back every
@@ -311,58 +346,5 @@ func ownerFixesTypo(t *testing.T, owner *store.Store, heading string) {
 	}
 	if _, _, err := owner.SetProfileSection(i, sections[i].Body+"\n\nTypo fixed.\n", doc.Revision()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// disguisedWorkspace is linkWorkspace whose Resume also names d's clean link.
-func disguisedWorkspace(t *testing.T, d disguise) (*sdk.ClientSession, *store.Store) {
-	t.Helper()
-	session, owner := linkWorkspace(t)
-	writeFile(t, filepath.Join(owner.Root(), "jobs", "SWE", "acme", "resume.md"), buildResume+"\n## Links\n\n"+ownerLink+" "+d.clean+"\n")
-	return session, owner
-}
-
-// An Owner writer that cleans up a client's disguised link does not make it the Owner's:
-// the version before is compared in every form a writer could have cleaned it from.
-func TestOwnerWritersDoNotLaunderDisguisedLinks(t *testing.T) {
-	for _, tc := range []struct {
-		name, field string
-		d           disguise
-		write       func(*testing.T, *store.Store)
-	}{
-		{"marked-up LinkedIn, then a Phone change", "LinkedIn", disguise{"", "ht**tp**s://127.0.0.1:9/li", "https://127.0.0.1:9/li"}, ownerWriters["Contact form"]},
-		{"GitHub with a note, then a Phone change", "GitHub", disguises[3], ownerWriters["Contact form"]},
-		{"zero-width space, then a typo fix", "GitHub", disguises[4], ownerWriters["section editor, other"]},
-		{"two disguises over two Owner saves", "GitHub", disguises[8], ownerWriters["Contact form, then sections"]},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			session, owner := disguisedWorkspace(t, tc.d)
-			clientPlantsIn(t, session, tc.field, tc.d.text)
-			tc.write(t, owner)
-			wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(tc.d.clean))
-		})
-	}
-}
-
-// Every disguise, through every Owner writer: the clean link is never trusted, and each
-// disguise is cleaned into its link by at least one writer, so the case is real.
-func TestDisguisedLinksThroughEveryOwnerWriter(t *testing.T) {
-	for _, d := range disguises {
-		cleaned := false
-		for name, write := range ownerWriters {
-			t.Run(d.name+"/"+name, func(t *testing.T) {
-				session, owner := disguisedWorkspace(t, d)
-				clientPlants(t, session, d.text)
-				write(t, owner)
-				got := gateLines(t, session)
-				if slices.Contains(got, trustedLine(d.clean)) {
-					t.Errorf("an Owner writer laundered %q into a trusted %s: %q", d.text, d.clean, got)
-				}
-				cleaned = cleaned || slices.Contains(got, unsavedLine(d.clean))
-			})
-		}
-		if !cleaned {
-			t.Errorf("%s: no Owner writer cleaned %q into %s", d.name, d.text, d.clean)
-		}
 	}
 }

@@ -292,7 +292,7 @@ func (b Builder) start(opts Options) (*run, error) {
 	if profile.Projects, err = r.read(filepath.Join(r.root, "profile", "projects.md")); err != nil {
 		return nil, err
 	}
-	if profile.History, profile.Versioned, err = b.Store.ProfileLinkVersions(); err != nil {
+	if profile.Trusted, profile.Versioned, err = trustedLinks(b.Store); err != nil {
 		return nil, unusable(err)
 	}
 	style, err := os.ReadFile(filepath.Join(r.plugin, "styles", "au.md"))

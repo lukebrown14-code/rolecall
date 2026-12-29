@@ -10,9 +10,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"html"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,7 +20,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -88,133 +85,23 @@ func linkKey(u string) string {
 }
 
 // profileLinks are the keys of the addresses the Profile holds: fetched are the ones the
-// Owner added, and unsaved the rest, which are not fetched until the Owner adds them
+// Owner trusts, and untrusted the rest, which are not fetched until the Owner trusts them
 // (ADR-0022).
-type profileLinks struct{ fetched, unsaved map[string]bool }
+type profileLinks struct{ fetched, untrusted map[string]bool }
 
 // links are p's profileLinks.
 func (p Profile) links() profileLinks {
-	links := profileLinks{fetched: linksOf(p.Master, p.Projects), unsaved: map[string]bool{}}
+	links := profileLinks{fetched: linksOf(p.Master, p.Projects), untrusted: map[string]bool{}}
 	if !p.Versioned {
 		return links
 	}
-	added := ownerAdded(p.History)
 	for key := range links.fetched {
-		if !added[key] {
+		if !p.Trusted[key] {
 			delete(links.fetched, key)
-			links.unsaved[key] = true
+			links.untrusted[key] = true
 		}
 	}
 	return links
-}
-
-// ownerAdded are the keys of the links the Owner added: each one a version that Adds holds
-// and the version of the same file before it did not, in any form. A link already there when
-// the Owner saves, whichever part they changed and however an Owner writer cleaned it up, is
-// not one they added.
-func ownerAdded(history []store.LinkVersion) map[string]bool {
-	added := map[string]bool{}
-	before := map[string]priorLinks{}
-	for _, v := range history {
-		if v.Adds {
-			prior := before[v.File]
-			for key := range fileLinks(v.File, v.Text) {
-				if !prior.holds(key) {
-					added[key] = true
-				}
-			}
-		}
-		before[v.File] = priorOf(v.File, v.Text)
-	}
-	return added
-}
-
-// fileLinks are the keys of the links one version of file holds. Only master-profile.md has
-// a Contact.
-func fileLinks(file, text string) map[string]bool {
-	if file == projectsFile {
-		return linksOf("", text)
-	}
-	return linksOf(text, "")
-}
-
-// projectsFile is the Profile file with no Contact.
-const projectsFile = "projects.md"
-
-// priorLinks is the version before an Owner's, to tell a link the Owner added from one an
-// Owner writer only cleaned up: the Contact form drops Markdown marks and notes from every
-// row, the section editor drops comments and hidden characters, and the editors change line
-// endings. It errs towards "already there", as wrongly untrusting a link is safe and wrongly
-// trusting one is not: a link is held when its address, stripped as plain is, appears
-// anywhere in the version stripped the same way.
-type priorLinks struct {
-	keys  map[string]bool
-	plain string
-}
-
-// htmlComments are the comments the section editor leaves out of what it saves.
-var htmlComments = regexp.MustCompile(`(?s)<!--.*?-->`)
-
-func priorOf(file, text string) priorLinks {
-	uncommented := htmlComments.ReplaceAllString(text, "")
-	variants := []string{text, uncommented, html.UnescapeString(uncommented)}
-	p := priorLinks{keys: map[string]bool{}}
-	var plain strings.Builder
-	for _, variant := range variants {
-		maps.Copy(p.keys, fileLinks(file, variant))
-		maps.Copy(p.keys, fileLinks(file, withoutMarks(variant)))
-		plain.WriteString(plainOf(variant))
-	}
-	p.plain = plain.String()
-	return p
-}
-
-// holds reports that key was in the version, in any form plain finds.
-func (p priorLinks) holds(key string) bool {
-	if p.keys[key] {
-		return true
-	}
-	address := key
-	if parsed, err := url.Parse(key); err == nil && parsed.Host != "" {
-		parsed.Scheme = ""
-		address = strings.TrimPrefix(parsed.String(), "//")
-	}
-	forms := []string{address}
-	if unescaped, err := url.PathUnescape(address); err == nil {
-		forms = append(forms, unescaped)
-	}
-	for _, form := range forms {
-		if strings.Contains(p.plain, strings.TrimSuffix(plainOf(form), "/")) {
-			return true
-		}
-	}
-	return false
-}
-
-// ignored is a rune an Owner writer may drop from inside a link: Markdown's marks and escape,
-// and every control, format (zero-width, direction, BOM) and combining character.
-func ignored(r rune) bool {
-	return strings.ContainsRune("*_`~\\", r) || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me, unicode.Zl, unicode.Zp)
-}
-
-// withoutMarks is text without the runes an Owner writer may drop.
-func withoutMarks(text string) string {
-	return strings.Map(func(r rune) rune {
-		if ignored(r) && r != '\n' {
-			return -1
-		}
-		return r
-	}, text)
-}
-
-// plainOf is text in lower case without ignored runes or spaces, for holds to compare.
-func plainOf(text string) string {
-	return strings.Map(func(r rune) rune {
-		if ignored(r) || unicode.IsSpace(r) {
-			return -1
-		}
-		return unicode.ToLower(r)
-	}, text)
 }
 
 // linksOf are the keys of the addresses master and projects hold: the ones written out in
@@ -355,17 +242,17 @@ func probeAll(ctx context.Context, transport http.RoundTripper, urls []string) m
 // checkLinks fails on a dead link in the documents, and warns of one that could not be
 // verified or of a network that is down. Only a link the Owner added to the Profile,
 // profile.fetched, is fetched: for any other there is no request and no name lookup, only a
-// note, which for one of profile.unsaved asks for the Owner to save it.
+// note, which for one of profile.untrusted asks for the Owner to trust it.
 func checkLinks(ctx context.Context, transport http.RoundTripper, documents []document, profile profileLinks) (notes []string, err error) {
 	found := make([][]string, len(documents))
-	var all, unlisted, unsaved []string
+	var all, unlisted, untrusted []string
 	for i, d := range documents {
 		for _, u := range urlsIn(d.text) {
 			switch key := linkKey(u); {
 			case profile.fetched[key]:
 				found[i] = append(found[i], key)
-			case profile.unsaved[key]:
-				unsaved = append(unsaved, u)
+			case profile.untrusted[key]:
+				untrusted = append(untrusted, u)
 			default:
 				unlisted = append(unlisted, u)
 			}
@@ -378,8 +265,8 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 	if ctx.Err() != nil {
 		return nil, &Failure{Kind: ExternalFailed, Message: "the link check was stopped", Err: ctx.Err()}
 	}
-	notes = append(uncheckedNotes(unique(unsaved), notSaved), uncheckedNotes(unique(unlisted), notInProfile)...)
-	unlisted = append(unlisted, unsaved...)
+	notes = append(uncheckedNotes(unique(untrusted), notTrusted), uncheckedNotes(unique(unlisted), notInProfile)...)
+	unlisted = append(unlisted, untrusted...)
 
 	// Offline is when every link that was tried gave no answer: the network being down,
 	// not a dead link. A local link was never tried.
@@ -422,7 +309,7 @@ func checkLinks(ctx context.Context, transport http.RoundTripper, documents []do
 // Why a link was not fetched, as uncheckedNotes say it.
 const (
 	notInProfile = "not in the Profile"
-	notSaved     = "the Owner did not add it to the Profile; to trust it, remove it in Rolecall and save, then add it back and save"
+	notTrusted   = "the Owner has not trusted it; they can trust it in Rolecall, Profile → Links to check"
 )
 
 // uncheckedNotes name the links that were not fetched, and why.

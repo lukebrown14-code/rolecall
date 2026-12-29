@@ -18,8 +18,8 @@ import (
 const ownerAsked = " Only when the Owner asks for this change in this session."
 
 // linksWait ends the description of each tool that can put a link in the Profile: the
-// builds fetch only the links the Owner added (ADR-0022).
-const linksWait = " A link you add is not checked or fetched by builds until the Owner adds it themselves: they must remove it in Rolecall and save, then add it back and save."
+// builds fetch only the links the Owner trusts (ADR-0022).
+const linksWait = " A link you add is not checked or fetched by builds until the Owner trusts it in Rolecall (Profile, Links to check, Trust this link); no save does that."
 
 type profileFileInput struct {
 	File string `json:"file" jsonschema:"master-profile.md, projects.md, writing-preferences.md or phrasing-bank.md"`
@@ -118,7 +118,7 @@ func profileTools(w *writer) []Tool {
 			ReadOnly, func(_ context.Context, in profileHistoryInput) (profileHistoryOutput, error) {
 				return profileHistory(w.store, in)
 			}),
-		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history. A restore trusts no link it brings back: builds check one only once the Owner has added it themselves."+ownerAsked,
+		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history. A restore trusts no link it brings back: builds check one only once the Owner trusts it in Rolecall (Profile, Links to check, Trust this link)."+ownerAsked,
 			Destructive, (*writer).restoreProfileVersion),
 	}
 }

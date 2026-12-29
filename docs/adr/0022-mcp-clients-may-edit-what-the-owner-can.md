@@ -43,36 +43,31 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
   they notice it. Consents, declarations and diversity answers need the Owner's explicit
   instruction for that value, and the server cannot verify that either. Nothing here submits an
   application.
-- **A link is trusted only when the Owner or an import added it.** The builds fetch a Document's
-  link only when `master-profile.md` or `projects.md` holds it now and a version that added it
-  was the Owner's or the import's. Otherwise a steered client could plant an address that carries
-  the Owner's details away, then build. Each file's versions are walked oldest first, and a
-  version adds the links it holds that the version before it did not hold in any form. Owner
-  writers clean text: the Contact form drops Markdown marks and `*(notes)*` from every row, and
-  the section editor drops comments and hidden characters. So the version before is compared
-  loosely, on purpose: without comments, entities, Markdown marks, control, format and combining
-  characters, spaces or case, a link whose address appears anywhere in it was already there.
-  Wrongly untrusting a link is safe; wrongly trusting one is not. The cost: a short address whose
-  text already appears inside other text of the file, such as `ab.io` in `fab.io`, stays
-  untrusted. A disguise therefore stays
-  untrusted however many Owner saves clean it, one step at a time:
-  - an Owner save or the import trusts the links it adds, and nothing else. The Desktop app saves
-    `master-profile.md` a section or the Contact at a time but records the whole file, so a link
-    that was already there stays untrusted, whichever part the Owner saved;
-  - a client's version, by a whole-file or section replace, a Contact `LinkedIn` or `GitHub`, or
-    `restore_profile_version`, trusts nothing, so a client re-adding a link the Owner removed
-    gains nothing;
-  - an undo, or a restore of a chosen version, in Desktop trusts nothing either: it brings back
-    text, not trust. Its version's reason (`Undo`, `Restored version N`) says so, with no
-    schema change. An Owner who undoes the removal of their own link keeps it trusted, as they
-    added it earlier;
-  - onboarding answers and professional facts never authorize a fetch.
-
-  So an Owner who wants a client's link checked removes it in Desktop and saves, then adds it
-  back and saves; the gate results say so for each link they skip. A link the Owner once added
-  stays trusted whenever a file holds it, even one a client puts back after the Owner removed it:
-  the Owner added that address themselves. A file with no version at all predates its history and
-  counts as the Owner's.
+- **A link is fetched only when the Owner trusts it.** The builds fetch a Document's link only
+  when `master-profile.md` or `projects.md` holds it now and it is on the Owner's trusted links,
+  the `trusted_links` preference in `rolecall.sqlite`, keyed as a build keys a link. Otherwise a
+  steered client could plant an address that carries the Owner's details away, then build.
+  - The Owner trusts a link with **Trust this link** on the Desktop Profile screen's **Links to
+    check**. It shows the exact address a build would fetch, and spells out each character
+    outside ASCII as its code point, such as `[U+200B]`, so a hidden or lookalike character is
+    plain to see. It trusts only an address the Profile holds now.
+  - Nothing else grants trust: no save in Desktop or the Editor, no undo or restore, no
+    onboarding answer or professional fact, and nothing a client does. An earlier rule compared
+    each Owner save with the version before it; reviews found Owner writers that clean a
+    client's disguised link into a real one (the Contact form drops Markdown marks and notes,
+    the section editor hidden and tag characters and comments), so it was replaced, not patched.
+  - No MCP tool, resource or settings tool reads or writes the list, and #468's settings
+    allow-list must never include `trusted_links`. The store refuses a change from a Store a
+    client writes through (`AsHarness`, `KeepingPrevious`).
+  - Existing Workspaces need no clicks for the links they had. Until the Owner first trusts a
+    link, the list is absent and the links of each file's versions recorded as `Owner` or
+    `Import` before its first `Harness` version stand in for it: text no client wrote, as no
+    Rolecall before this one let a client write a Profile file. A file with no version at all
+    predates its history and counts too. The Owner's first **Trust this link** writes those links
+    into the list, and from then on only the list counts. Until then, an Owner save of a file
+    no client has written still adds its links. No text is compared.
+  - A Workspace with no Profile history has no client edits and trusts every Profile link, as
+    before. Backups carry the list; the portable export holds no settings and leaves it out.
 - **The rule holds only for writes through the MCP server.** It rests on every client write
   being recorded as the `Harness`'s, through the MCP writer's Store. A client with shell access
   to the Owner's machine, or to `rolecall.sqlite`, can write the Profile or its history directly

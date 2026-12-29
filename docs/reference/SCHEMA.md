@@ -407,12 +407,9 @@ under the same rules as the Desktop editor, or the text under one `##` heading w
 read, and `rolecall.sqlite` keeps the version it replaced and records the new one as the
 `Harness`'s, not the `Owner`'s. `restore_profile_version` brings back an earlier version of a
 file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. The
-builds fetch only the Profile links the Owner or the import added: a version adds the links it
-holds that the version before it did not hold in any form (disguised links an Owner writer cleans
-up included), and only an Owner save in Desktop or the import trusts
-them. A link a `Harness` version added, one already there when the Owner saved another section,
-and one an undo or restore brought back are not checked until the Owner removes it, saves, adds it
-back and saves (ADR-0022). Resume and Cover letter text, `fit.md` and built
+builds fetch only the Profile links the Owner trusts: the links in the Profile before a client
+first edited each file, and those the Owner trusts with **Trust this link** in the Desktop
+app's **Links to check**. No save, undo, restore or client write trusts a link (ADR-0022). Resume and Cover letter text, `fit.md` and built
 PDFs stay out of the Desktop app's reach.
 
 ### Contact table
@@ -515,6 +512,17 @@ In SQLite Workspaces the same settings are stored as preferences in `rolecall.sq
 An explicit `templatePreset` of `default` or `large_text` selects the shipped Template.
 When the preference is absent, existing Workspace Template overrides can apply.
 The Harness writes the preset through `set_template_preset`.
+
+`trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
+keys it: the address with its host in lower case, without the scheme's usual port, and with
+every character outside ASCII percent-encoded (ADR-0022). Until the Owner first chooses
+**Trust this link**, the preference is absent and the links of the Profile versions recorded as
+`Owner` or `Import` before each file's first `Harness` version stand in for it; that first
+choice writes them into the list with the new link. Only the Desktop app's **Trust this link**
+writes it. No MCP tool or settings tool reads or writes it, and it is never on a settings
+allow-list. Backups carry it in `rolecall.sqlite`; the portable export, which holds no
+settings, leaves it out. A Workspace with no Profile history has no client edits and trusts
+every Profile link.
 
 Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
 in one SQLite transaction it changes the `track` of every Application on it, `tracks` and the

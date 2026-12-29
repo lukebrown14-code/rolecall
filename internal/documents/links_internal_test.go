@@ -1,8 +1,6 @@
 package documents
 
 import (
-	"github.com/lukebrown14-code/rolecall/internal/store"
-
 	"bufio"
 	"errors"
 	"fmt"
@@ -273,22 +271,17 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: f(r), Header: http.Header{}, Body: http.NoBody, Request: r}, nil
 }
 
-// The Owner adds a link when their version holds it and the one before held it in no form;
-// projects.md has no Contact, so a table there names no address.
-func TestOwnerAdded(t *testing.T) {
-	const master, projects = "master-profile.md", "projects.md"
-	added := ownerAdded([]store.LinkVersion{
-		{File: master, Text: "## Contact\n\n| GitHub | ht**tp**s://planted.example.test/a |\n", Adds: false},
-		{File: master, Text: "## Contact\n\n| GitHub | https://planted.example.test/a |\n\nhttps://new.example.test/b\n", Adds: true},
-		{File: projects, Text: "## Contact\n\n| LinkedIn | table.example.test/c |\n", Adds: true},
-	})
-	for link, want := range map[string]bool{
-		"https://planted.example.test/a": false,
-		"https://new.example.test/b":     true,
-		"https://table.example.test/c":   false,
+// A link the Desktop app offers to trust shows every hidden or lookalike character.
+func TestShownAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://plain.example.test/a":         "https://plain.example.test/a",
+		"https://\u0430pple.example.test/":     "https://[U+0430]pple.example.test/",
+		"https://zw.example.test/x\u200by":     "https://zw.example.test/x[U+200B]y",
+		"https://tag.example.test/\U000E0041x": "https://tag.example.test/[U+E0041]x",
+		"https://space.example.test/a b":       "https://space.example.test/a[U+0020]b",
 	} {
-		if added[link] != want {
-			t.Errorf("added[%s] = %v, want %v", link, added[link], want)
+		if got := shownAddress(in); got != want {
+			t.Errorf("shownAddress(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
