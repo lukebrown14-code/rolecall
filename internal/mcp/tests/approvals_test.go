@@ -17,7 +17,9 @@ import (
 )
 
 // The two ways a client is asked: in the result of the call, and while the call waits.
-var protocols = map[string]string{"asked in the result": "2026-07-28", "asked within the call": "2025-11-25"}
+const embedded = "2026-07-28"
+
+var protocols = map[string]string{"asked in the result": embedded, "asked within the call": "2025-11-25"}
 
 // owner is the Owner at an AI client: it answers each question, and keeps what it was asked.
 type owner struct {
@@ -145,8 +147,14 @@ func TestAnApprovedChangeIsMade(t *testing.T) {
 				if r := lastRecord(t, desktop.Root()); r["source"] != call.tool || r["outcome"] != "ok" {
 					t.Errorf("record = %v, want %s ok", r, call.tool)
 				}
-				if n := len(activityOf(t, desktop.Root(), call.tool)); n != 1 {
-					t.Errorf("%d records of one call, want 1: asking is not a write", n)
+				records := activityOf(t, desktop.Root(), call.tool)
+				if protocol == embedded {
+					// The call that asked ended without a change, so it has a record of its own.
+					if len(records) != 2 || records[0]["outcome"] != "asked" || records[0]["guardrail"] != call.guardrail.Name() || records[0]["event"] != "mcp_tool" {
+						t.Errorf("records = %v, want one that asked under %s and one ok", records, call.guardrail.Name())
+					}
+				} else if len(records) != 1 {
+					t.Errorf("%d records of one call that waited, want 1", len(records))
 				}
 			})
 		}
@@ -569,6 +577,18 @@ func TestAnApprovalCoversOnlyWhatWasAsked(t *testing.T) {
 		t.Errorf("a decline at Allow = %+v", got)
 	}
 	refused("an answer nobody asked for, at Allow", session, "create_track", args{"name": "Second"}, "", yes)
+}
+
+// A question nobody answers leaves a trace that names the Application and the Guardrail, and
+// nothing the client proposed.
+func TestAnUnansweredQuestionIsRecorded(t *testing.T) {
+	t.Parallel()
+	session, desktop := rounds(t)
+	round(t, session, "update_application", args{"id": guardedApp, "fields": args{"title": unlogged}}, "", nil)
+	r := lastRecord(t, desktop.Root())
+	if r["source"] != "update_application" || r["outcome"] != "asked" || r["guardrail"] != "Applications" || r["application"] != guardedApp || r["error"] != "" {
+		t.Errorf("record = %v, want update_application asked under Applications", r)
+	}
 }
 
 func TestTheSameCallTwiceNeedsTwoApprovals(t *testing.T) {

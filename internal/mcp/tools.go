@@ -111,16 +111,20 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 	if effect != ReadOnly && !unguarded(name) {
 		run = func(context.Context, In) (out Out, err error) { return out, errUnclassified }
 	}
-	return newTool(name, description, effect, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (Out, *sdk.CallToolResult, error) {
+	return newTool(name, description, effect, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (Out, *questionResult, error) {
 		out, err := run(ctx, in)
 		return out, nil, err
 	})
 }
 
+// outcomeAsked is the activity record's outcome of a call that ended with a question.
+const outcomeAsked = "asked"
+
 // newTool is NewTool without that refusal, for writeTool, which checks the Guardrails itself.
 // run may give a question for the client to put to the Owner in place of a result. The call
-// has then done nothing yet, so it is not recorded; the one that brings the answer is.
-func newTool[In, Out any](name, description string, effect Effect, run func(context.Context, *sdk.CallToolRequest, In) (Out, *sdk.CallToolResult, error)) Tool {
+// has then changed nothing, and is recorded as asked in case no answer comes; the call that
+// brings the answer has a record of its own.
+func newTool[In, Out any](name, description string, effect Effect, run func(context.Context, *sdk.CallToolRequest, In) (Out, *questionResult, error)) Tool {
 	annotations := effect.annotations()
 	return Tool{name: name, effect: effect, add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
@@ -131,7 +135,10 @@ func newTool[In, Out any](name, description string, effect Effect, run func(cont
 			}
 			out, question, err := run(ctx, req, in)
 			if question != nil && err == nil {
-				return question, out, nil
+				if record != nil {
+					record(store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Guardrail: question.guardrail.Name(), Outcome: outcomeAsked})
+				}
+				return question.CallToolResult, out, nil
 			}
 			var shown *Error
 			if err != nil {

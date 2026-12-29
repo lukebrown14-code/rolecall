@@ -19,8 +19,10 @@ with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `err
 Profile write `file` and `version`, the file name and the version it recorded, and for a
 settings write `settings`, the keys it changed. A call an AI guardrail refused has
 `guardrail`, its name, and as `outcome` `blocked`, `declined`, `cannot_ask` or `changed`.
-An answer that matches no waiting prompt has the `outcome` `unapproved` and names none. A mode the Owner changed is an event `guardrail` with `guardrail` and
-`mode`, the new mode.
+A call that ended with a prompt for the Owner has `guardrail` and the `outcome` `asked`, and the
+call that brings the answer has its own line. An answer that comes too late, or matches no waiting
+prompt, has the `outcome` `unapproved`; only a late one names its `guardrail`. A mode the Owner
+changed is an event `guardrail` with `guardrail` and `mode`, the new mode.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or

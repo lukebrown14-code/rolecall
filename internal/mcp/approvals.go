@@ -65,8 +65,15 @@ type asks struct {
 
 func newAsks() *asks { return &asks{wait: askWait, pending: map[string]asked{}} }
 
+// questionResult is a call that ended with a question for the client to put to the Owner in
+// place of a result, and the Guardrail that asks it.
+type questionResult struct {
+	*sdk.CallToolResult
+	guardrail Guardrail
+}
+
 // put remembers p as asked in answer to req and returns the question for the client.
-func (a *asks) put(req *sdk.CallToolRequest, in any, p proposal) (*sdk.CallToolResult, error) {
+func (a *asks) put(req *sdk.CallToolRequest, in any, p proposal) (*questionResult, error) {
 	call, err := callDigest(req.Params.Name, in)
 	if err != nil {
 		return nil, err
@@ -80,22 +87,26 @@ func (a *asks) put(req *sdk.CallToolRequest, in any, p proposal) (*sdk.CallToolR
 		}
 	}
 	a.pending[token] = asked{proposal: p, session: req.Session, call: call, expires: now.Add(a.wait)}
-	return &sdk.CallToolResult{InputRequests: sdk.InputRequestMap{approvalID: question(p)}, RequestState: token}, nil
+	result := &sdk.CallToolResult{InputRequests: sdk.InputRequestMap{approvalID: question(p)}, RequestState: token}
+	return &questionResult{result, p.guardrail}, nil
 }
 
 // take is the proposal whose answer req carries, once: the token is spent whatever the
-// answer is. It reports ok false when nothing waits under the token, or what waits was asked
-// of another session, tool or arguments, or too long ago.
-func (a *asks) take(req *sdk.CallToolRequest, in any) (p proposal, ok bool) {
+// answer is. It is an error when nothing waits under the token, or what waits was asked of
+// another session, tool or arguments, or too long ago. Only the last names the Guardrail.
+func (a *asks) take(req *sdk.CallToolRequest, in any) (proposal, error) {
 	call, err := callDigest(req.Params.Name, in)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	q, found := a.pending[req.Params.RequestState]
 	delete(a.pending, req.Params.RequestState)
-	if err != nil || !found || q.session != req.Session || q.call != call || time.Now().After(q.expires) {
-		return proposal{}, false
+	if err != nil || !found || q.session != req.Session || q.call != call {
+		return proposal{}, errUnapproved
 	}
-	return q.proposal, true
+	if time.Now().After(q.expires) {
+		return proposal{}, refusedBy(q.guardrail, "unapproved", "asked them, and the answer came too late", askInstead)
+	}
+	return q.proposal, nil
 }
 
 // callDigest is a digest of a call: its tool and its input as run is given it, so however a
@@ -136,18 +147,18 @@ var errUnapproved = &Error{Code: Refused, Reason: "unapproved: no question put t
 // guarded runs a call of the tool called name, as far as the Owner's Guardrails let it. The
 // result it gives, if any, is the question the client must put to the Owner before it calls
 // again.
-func (w *writer) guarded(ctx context.Context, req *sdk.CallToolRequest, name string, in any, run func(*writer) error) (*sdk.CallToolResult, error) {
+func (w *writer) guarded(ctx context.Context, req *sdk.CallToolRequest, name string, in any, run func(*writer) error) (*questionResult, error) {
 	// An answer is only ever to a question of this process's, whatever the modes are now.
 	if answered(req) && !unguarded(name) {
-		p, ok := w.asks.take(req, in)
-		if !ok {
-			return nil, errUnapproved
+		p, err := w.asks.take(req, in)
+		if err != nil {
+			return nil, err
 		}
 		given, _ := req.Params.InputResponses[approvalID].(*sdk.ElicitResult)
 		if err := notApproved(p.guardrail, given); err != nil {
 			return nil, err
 		}
-		_, err := w.attempt(ctx, req, name, in, run, &p)
+		_, err = w.attempt(ctx, req, name, in, run, &p)
 		return nil, err
 	}
 	p, err := w.attempt(ctx, req, name, in, run, nil)

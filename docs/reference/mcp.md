@@ -122,7 +122,7 @@ local user and may use your Harness's provider according to that Harness's setti
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
   path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail
-  refused names the Guardrail and why (Guardrails, below). Read tools add nothing. No tool or
+  refused, or asked the Owner about, names the Guardrail and the outcome (Guardrails, below). Read tools add nothing. No tool or
   resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
@@ -187,13 +187,14 @@ guardrails** (ADR-0024). The server checks the mode on every call of a tool the 
   mode that cannot be read, or is not one of the three, is Block.
 - The mode is read under the Workspace lock, in the same turn as the write, so one the Owner
   changes applies to the next call of a session already open.
-- A refusal names the Guardrail, except `unapproved:`. A client tells the Owner, and neither retries nor makes the
+- A refusal names the Guardrail, except `unapproved:`. A late answer does name it, while the server still knows what it asked. A client tells the Owner, and neither retries nor makes the
   change another way.
 - `get_settings` returns the modes as `guardrails`, by name, apart from `values`. No tool writes
   them, and no settings history holds them.
 - The activity log records a refused call with the Guardrail and the outcome below, and each mode
-  the Owner changes. It never records the values a client proposed. A round that only asks is not
-  recorded.
+  the Owner changes. It never records the values a client proposed. From protocol `2026-07-28`, a
+  call that ends with a prompt is recorded with the Guardrail and the outcome `asked`, so a prompt
+  nobody answers leaves a trace. The call that brings the answer is recorded on its own.
 
 A Guardrail's refusal has the code `refused` and a message that starts with one of these:
 

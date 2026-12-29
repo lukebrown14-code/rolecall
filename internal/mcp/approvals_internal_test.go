@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,6 +104,15 @@ func TestNoAnswerInTimeWritesNothing(t *testing.T) {
 			ElicitationHandler: func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error) { return accept, nil }})
 		result, err := client.CallTool(t.Context(), create)
 		refusedLate(t, s, result, err, "unapproved")
+		// The server still knew what it had asked, so the record names the Guardrail.
+		log, err := os.ReadFile(filepath.Join(s.Root(), store.ActivityFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+		if last := lines[len(lines)-1]; !strings.Contains(last, `"guardrail":"Tracks","outcome":"unapproved"`) {
+			t.Errorf("record = %s, want unapproved under Tracks", last)
+		}
 		// One never answered is dropped when the next is put.
 		if n := len(writerFor(s).asks.pending); n != 0 {
 			t.Errorf("%d questions still wait", n)
