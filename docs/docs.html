@@ -854,7 +854,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 </section>
 <section id="profile-edits">
 <h3>Editing without losing text</h3>
-<p>The Profile screen edits one section, the contact table or a whole supporting file. A save includes the revision the form was opened with. If the text has changed since, the save is refused. Editing one section leaves every other byte alone (<code>internal/store/profile_write.go</code>, <code>SetProfileSection</code>).</p>
+<p>The Profile screen edits one section, the contact table, a whole supporting file, or one part of one job, project or course (<code>internal/store/profile_entries.go</code>, <code>ParseProfileEntries</code>). A save includes the revision the form was opened with. If the text has changed since, the save is refused. If the form edits one part of a job, only a change to that same part refuses it, and the Owner picks which to keep. Editing one section leaves every other byte alone (<code>internal/store/profile_write.go</code>, <code>SetProfileSection</code>).</p>
 <p>Every change is kept as a version with its source and who made it. A removed fact is a new version with no text, so its history remains.</p>
 </section>
 <section id="building-profile">

@@ -44,7 +44,7 @@
 </div>
 </div>
 {{- else if .Note}}<p class="setting-saved" role="status">{{.Note}}</p>
-{{- else}}<p class="error-text" role="alert">{{.Error}}</p>{{end}}
+{{- else}}<p class="error-text" role="alert"{{with .Field}} data-field="{{.}}"{{end}}>{{.Error}}</p>{{end}}
 </div>
 {{end}}
 

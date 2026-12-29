@@ -213,7 +213,8 @@ const listeners = {}, said = [];
 const on = (name, f) => { const before = listeners[name]; listeners[name] = (e) => { if (before) before(e); f(e); }; };
 const element = (extra) => Object.assign({
   querySelectorAll: () => [], querySelector: () => null, closest: () => null, attributes: {},
-  setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return this.attributes[k]; },
+  setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; },
+  hasAttribute(k) { return k in this.attributes; },
   focused: 0, focus() { this.focused++; },
 }, extra);
 const dialogBody = element({ id: "dialog-body", firstElementChild: null, replaceChildren() {} });
@@ -231,7 +232,7 @@ const swap = (fields, draft) => {
     querySelectorAll: (s) => s.startsWith("input") ? fields : s.startsWith("details") ? [details] : [],
     querySelector: () => draft ? {} : null,
   });
-  const event = { detail: { target, shouldSwap: true, requestConfig: { triggeringEvent: { type: "rolecall:refresh" } } } };
+  const event = { detail: { target, shouldSwap: true, requestConfig: { elt: element({}), triggeringEvent: { type: "rolecall:refresh" } } } };
   listeners["htmx:beforeSwap"](event);
   return event;
 };
@@ -310,18 +311,40 @@ const drawn = {};
 global.DOMParser = function () {
   this.parseFromString = () => ({ getElementById: (id) => drawn[id] = element({}), body: { innerHTML: "redrawn" } });
 };
-const saved = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: typing } };
+const saved = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: Object.assign(typing, { closest: () => null }) } };
 listeners["htmx:beforeSwap"]({ detail: saved });
 console.log("kept", Object.keys(drawn).join(), saved.serverResponse, saved.shouldSwap);
+
+// A live refresh with no place for a form's unsaved text waits.
+const homeless = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: page, triggeringEvent: { type: "rolecall:refresh" } } };
+global.DOMParser = function () {
+  this.parseFromString = () => ({ getElementById: (id) => id === "f-age" ? element({}) : null, body: { innerHTML: "" } });
+};
+listeners["htmx:beforeSwap"]({ detail: homeless });
+console.log("homeless", homeless.shouldSwap);
+
+// Removing an entry waits for unsaved text in its other menus; renaming it does too, but a
+// save that keeps the name goes ahead.
+global.document.createElement = () => ({});
+ids.feedback = element({ replaceChildren() {} });
+const asked = (kind, value, inside) => {
+  const name = { value, defaultValue: "Acme" };
+  const form = element({ elements: { name }, closest: () => ({ contains: () => inside }) });
+  form.setAttribute("data-settled", kind);
+  let held = false;
+  listeners.submit({ target: form, preventDefault: () => { held = true; }, stopImmediatePropagation() {} });
+  return held ? "waits" : "goes";
+};
+console.log(asked("", "Acme", true), asked("", "Acme", false), asked("rename", "Bolt", true), asked("rename", "Acme", true));
 
 // Escape in a field that saves by itself puts it back, and only when it was edited.
 const input = { focused: 0, focus() { this.focused++; }, removeAttribute() {}, getAttribute: () => "status-age" };
 const save = {};
 ids["status-age"] = element({});
 let words = "30", resets = 0;
-const small = element({ querySelector: () => save, reset() { words = "drawn"; resets++; },
+const small = element({ attributes: { "data-typed": "" }, querySelector: (s) => s === "[data-save]" ? save : null, reset() { words = "drawn"; resets++; },
   querySelectorAll: (s) => s.includes("select") ? [text(words)] : [input] });
-const escape = () => listeners.keydown({ key: "Escape", preventDefault() {}, target: { closest: (s) => s === "form[data-typed]" ? small : null } });
+const escape = () => listeners.keydown({ key: "Escape", preventDefault() {}, target: { closest: (s) => s === 'form[data-typed=""]' ? small : null } });
 escape();
 escape();
 console.log("escape", resets, save.hidden, input.focused);
@@ -352,6 +375,8 @@ func TestShellScript(t *testing.T) {
 		"list 1",
 		"record 1",
 		"kept f-warn redrawn true",
+		"homeless false",
+		"waits goes waits goes",
 		"escape 1 true 1",
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {

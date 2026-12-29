@@ -1,0 +1,103 @@
+{{- /* profile-entries (*profilePage): a section of jobs, projects or courses, each in its own
+   box with menus that save on their own. */}}
+{{define "profile-entries"}}
+{{- $page := .}}
+{{- with .Entries}}
+<div class="profile-entries">
+<header class="profile-head" data-setting="{{$page.ID}}">
+<div class="cluster cluster-between cluster-wrap">
+<div><h2>{{$page.Title}}</h2>{{with .Count}}<p class="muted">{{.}}. Open a part to edit it.</p>{{end}}</div>
+<div class="cluster cluster-wrap"><a class="link" href="{{$page.Edit}}">{{$page.EditLabel}}<span class="visually-hidden">: {{$page.Title}}</span></a></div>
+</div>
+{{template "profile-status" $page}}
+</header>
+<details class="entry-new" id="{{.New.ID}}" data-once>
+<summary class="button button-outline">Add a {{.Words.One}}</summary>
+<article class="entry-box" data-setting="{{.New.ID}}">
+<h3>New {{.Words.One}}</h3>
+{{template "entry-form" .New}}
+</article>
+</details>
+{{- with .Lead}}<div class="entry-box">{{.}}</div>{{end}}
+{{- if not .List}}{{if not .Lead}}<div class="entry-box"><p class="muted">Nothing here yet.</p>{{with .Hint}}<p class="profile-hint">{{.}}</p>{{end}}</div>{{end}}{{end}}
+{{- range .List}}
+<article class="entry-box" aria-label="{{.Name}}">
+<div class="entry-head" data-setting="{{$page.ID}}">
+<div><h3>{{.Name}}</h3>{{with .About}}<p class="muted">{{.}}</p>{{end}}</div>
+<div class="cluster cluster-wrap">
+{{- $name := .Name}}
+{{- with .Move}}<form hx-post="{{.Action}}" hx-swap="none">{{template "post-hidden" .}}<button type="submit" class="link" id="{{.ID}}" aria-label="Move {{$name}} up">Move up</button></form>{{end}}
+{{- with .Remove}}<form hx-post="{{.Action}}" hx-swap="none" data-settled>{{template "post-hidden" .}}<button type="submit" class="link" id="{{.ID}}" aria-label="Remove {{$name}}">Remove</button></form>{{end}}
+</div>
+</div>
+{{- .Text}}
+{{- range .Parts}}
+<details class="entry-part" id="{{.ID}}" data-setting="{{.ID}}"{{if .Open}} open{{end}}>
+<summary>{{template "icon-chevron"}}<span><b>{{.Title}}</b><small class="entry-summary">{{.Summary}}</small><small class="entry-unsaved">Unsaved changes</small></span></summary>
+{{template "entry-form" .}}
+</details>
+{{- template "profile-status" .}}
+{{- end}}
+</article>
+{{- end}}
+<small class="origin">{{$page.Origin}}</small>
+</div>
+{{- end}}
+{{end}}
+
+{{- /* entry-form (entryPart): one menu's fields. Save and Cancel show once something is
+   edited, and always for a new entry. */}}
+{{define "entry-form"}}
+{{- $new := eq .Part "add"}}
+<form class="entry-form" id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none" autocomplete="off" novalidate{{if not $new}} data-typed="keep"{{end}}{{if eq .Part "details"}} data-settled="rename"{{end}}>{{template "post-hidden" .}}
+{{- with .Was}}<input type="hidden" name="was" value="{{.}}">{{end}}
+{{- if or $new (eq .Part "details")}}
+<label>{{.Words.Name}}<input type="text" name="name" value="{{.Entry.Name}}" aria-describedby="{{.Status}}"></label>
+{{- if .Words.Described}}
+<label>What it is<textarea name="text" rows="{{.TextRows}}" aria-describedby="{{.Status}}">
+{{.Entry.Text}}</textarea></label>
+{{- else}}
+{{- if and $new .Words.Titled}}{{template "entry-title" .}}{{end}}
+<label>{{.Words.Place}}<input type="text" name="place" value="{{.Entry.Place}}"></label>
+<div class="entry-dates">
+<label>Started<input type="text" name="from" value="{{.Entry.From}}" placeholder="2022" aria-describedby="{{.Status}}"></label>
+<label class="entry-finished">Finished<input type="text" name="to" value="{{.Entry.To}}" placeholder="2024"></label>
+<label class="check"><input type="checkbox" name="now" value="1"{{if .Entry.Current}} checked{{end}}>{{.Words.Now}}</label>
+</div>
+{{- end}}
+{{- else if eq .Part "titles"}}
+{{template "entry-title" .}}
+<div data-list-box>
+<b id="{{.ID}}-others">Other titles your resume may use</b>
+<div class="chips" role="group" aria-labelledby="{{.ID}}-others" data-list>
+{{- range .Entry.Variants}}{{template "entry-variant" .}}{{end -}}
+</div>
+<template>{{template "entry-variant" ""}}</template>
+<div class="chips-add"><input type="text" name="variant" aria-label="Add a title" placeholder="Add a title" data-list-text><button type="button" class="button-outline" data-list-add>Add</button></div>
+</div>
+{{- else if eq .Part "points"}}
+<div data-list-box>
+<ol class="entry-points" data-list>
+{{- range .Points}}
+<li><textarea name="point" rows="{{.Rows}}" aria-label="Point {{.N}}" data-n="Point #">
+{{.Text}}</textarea>{{template "entry-point-actions" .N}}</li>
+{{- end}}
+</ol>
+<template><li><textarea name="point" rows="2" data-n="Point #"></textarea>{{template "entry-point-actions" 0}}</li></template>
+<button type="button" class="button-outline" data-list-add>Add a point</button>
+</div>
+{{- else}}
+<p class="muted">This {{.Words.One}} has something the usual boxes do not hold, so it is edited as Markdown. Keep its first line’s ### heading or bullet.</p>
+<textarea class="profile-source" name="source" aria-label="{{.Entry.Name}}, as Markdown" aria-describedby="{{.Status}}">
+{{.Entry.Source}}</textarea>
+{{- end}}
+{{- if $new}}{{template "profile-status" .}}{{end}}
+<span class="typed-save" data-save{{if not $new}} hidden{{end}}><button type="submit" class="button-primary">Save</button><button type="button" class="link" data-cancel>Cancel</button></span>
+</form>
+{{end}}
+
+{{define "entry-title"}}<label>Your title<input type="text" name="title" value="{{.Entry.Title}}" aria-describedby="{{.Status}}"></label>{{end}}
+
+{{define "entry-variant"}}<span class="chip"><span>{{.}}</span><input type="hidden" name="variant" value="{{.}}"><button type="button" aria-label="Remove {{.}}" data-list-remove>×</button></span>{{end}}
+
+{{define "entry-point-actions"}}<div class="cluster"><button type="button" class="link" aria-label="Move point {{.}} up" data-n="Move point # up" data-list-up>Move up</button><button type="button" class="link" aria-label="Remove point {{.}}" data-n="Remove point #" data-list-remove>Remove</button></div>{{end}}

@@ -1,108 +1,99 @@
 package screens
 
 import (
+	"cmp"
 	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// The Profile screen's file editor: a dialog with one textarea holding the whole of
-// profile/projects.md, profile/writing-preferences.md or profile/phrasing-bank.md, which
-// SCHEMA.md lets the Desktop app write. The file is named by its fixed name from the
-// store's list and never by a path, so no other file can be reached from here. A save is
-// refused when the file is not the one the dialog opened, and the text typed is kept.
+// The Profile screen's file pages: the whole of profile/projects.md,
+// profile/writing-preferences.md or profile/phrasing-bank.md in one editor, which SCHEMA.md
+// lets the Desktop app write. The file is named by its fixed name from the store's list and
+// never by a path, so no other file can be reached from here.
 
-// profileFileNote is the quiet line under the editor's title: the whole file is here, and the
-// AI client reads it when it writes documents.
+// profileFileNote is the quiet line over the editor: the whole file is here, and the AI
+// client reads it when it writes documents.
 const profileFileNote = "This is the whole file. Your AI client reads it when it writes your documents; documents already built may no longer match it."
 
-// profileFileRows is the editor's height, in lines.
-const profileFileRows = 18
+// profileNoFile stands for the revision of a file that is not there.
+const profileNoFile = "none"
 
-// profileFileName is the file the request names, when it is one the editor may write. The
-// name is never echoed or joined to a path before it passes the store's list.
-func profileFileName(q *http.Request) (string, bool) {
-	name := q.URL.Query().Get(profileFileParam)
-	return name, slices.Contains(store.EditableProfileFiles(), name)
+func fileRevision(doc store.ProfileDoc) string {
+	if !doc.Exists() {
+		return profileNoFile
+	}
+	return doc.Revision()
 }
 
-// profileFileForm is GET /profile/file?file=NAME: the editor, holding the file as it is now
-// and the revision it read. A file that cannot be edited exactly closes the dialog and says why.
-func (a *app) profileFileForm(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		name, ok := profileFileName(q)
-		if !ok {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
-		}
-		doc, err := a.workspace.ReadProfileFile(name)
-		if err != nil {
-			draw(w, t, "feedback", feedback{Message: profileFileRefusal(name, err, false)})
-			return
-		}
-		text, err := doc.Text()
-		if err != nil {
-			draw(w, t, "feedback", feedback{Message: profileFileRefusal(name, err, false)})
-			return
-		}
-		draw(w, t, "profile-form", a.profileFileFormView(name, text, doc.Revision(), doc.Exists(), ""))
+// profileFilePage is one of the files: its text, or its editor. A file that cannot be edited
+// exactly says why instead of opening.
+func (a *app) profileFilePage(page *profilePage, part profilePart, editing bool) {
+	page.Origin = profileDir + part.File
+	doc, err := a.workspace.ReadProfileFile(part.File)
+	text := ""
+	if err == nil {
+		text, err = doc.Text()
+	}
+	if err != nil && editing {
+		page.Warning = profileFileRefusal(part.File, err)
+	}
+	if editing && err == nil {
+		page.editor(a, part, profileEditor{Label: part.Name, Markdown: true, Text: text, Note: profileFileNote, Was: fileRevision(doc),
+			post: post{Action: a.addressOf(profileFileFormPath, profileFileParam, part.File)}})
+		return
+	}
+	page.Edit = a.profileHref(part, profileEditParam, "1")
+	page.Text = &profileText{HTML: proseOf(store.DocumentText(string(doc.Bytes()))), Empty: profileEmptyHint}
+	if !doc.Exists() {
+		page.EditLabel, page.Text.Empty = "Create", "This file is not there yet. Use Create to write it."
 	}
 }
 
-// profileFileFormView is the file editor, with what was typed on a refusal.
-func (a *app) profileFileFormView(name, text, was string, exists bool, refusal string) profileForm {
-	commit, title := "Save file", "Edit "+name
-	if !exists {
-		commit, title = "Create file", "Create "+name
-	}
-	return profileForm{
-		Title: title, Action: a.addressOf(profileFileFormPath, profileFileParam, name),
-		Note: profileFileNote, Markdown: true, Text: text, Rows: profileFileRows,
-		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
-		Actions: dialogActions{Commit: commit, Error: refusal},
-	}
-}
-
-// saveProfileFile is POST /profile/file?file=NAME. A refusal draws the editor again with what
-// was typed; a save of the text the file already holds writes nothing and offers no Undo.
+// saveProfileFile is POST /profile/file?file=NAME. A save of the text the file already holds
+// writes nothing and offers no Undo.
 func (a *app) saveProfileFile(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		name, ok := profileFileName(q)
-		if !ok {
+		// The name is never echoed or joined to a path before it passes the store's list.
+		name := q.URL.Query().Get(profileFileParam)
+		if !slices.Contains(store.EditableProfileFiles(), name) {
 			http.Error(w, profileGone, http.StatusNotFound)
 			return
 		}
-		// A body too large to read is no text at all: saying so is better than saving "".
-		if err := q.ParseForm(); err != nil || !q.PostForm.Has("text") {
-			http.Error(w, "Not saved: rolecall could not read that text. Your text is still in the box; copy it before you close this.", http.StatusRequestEntityTooLarge)
+		if !hasText(w, q) {
 			return
 		}
-		text, was := q.PostForm.Get("text"), q.PostForm.Get(profileWas)
-		exists := was != ""
+		part := profilePartOf(profileGroups, url.Values{profileFileParam: {name}})
+		doc, err := a.workspace.ReadProfileFile(name)
+		if err != nil {
+			refuse(w, t, part.id(), errors.New(profileFileRefusal(name, err)))
+			return
+		}
+		if now := fileRevision(doc); q.PostForm.Get(profileWas) != now && q.PostForm.Get(fieldOver) != now {
+			draw(w, t, "setting-refused", refusal{ID: part.id(), Form: "f-" + part.id(), Now: cmp.Or(strings.TrimSpace(store.DocumentText(string(doc.Bytes()))), "empty"), Over: now})
+			return
+		}
 		var edit store.ProfileFileEdit
-		var writeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
-			edit, writeErr = a.workspace.WriteProfileFile(name, text, was)
-			if writeErr != nil || !edit.Changed() {
+		undo := a.undoLog.changeOf(undoTarget{setting: part.id()}, func() (string, undoFunc) {
+			edit, err = a.workspace.WriteProfileFile(name, q.PostForm.Get("text"), doc.Revision())
+			if err != nil || !edit.Changed() {
 				return "", nil
 			}
-			return "Profile · " + name + " saved", a.profileFileUndo(name, edit)
+			return "Profile · " + part.Name + " saved", a.profileFileUndo(name, edit)
 		})
-		if writeErr != nil {
-			draw(w, t, "profile-form", a.profileFileFormView(name, text, was, exists, profileFileRefusal(name, writeErr, true)))
+		if err != nil {
+			refuse(w, t, part.id(), errors.New(profileFileRefusal(name, err)))
 			return
 		}
-		message := name + " saved"
-		switch {
-		case edit.Created():
-			message = name + " created"
-		case !edit.Changed():
-			message = "No changes to " + name
+		message := part.Name + " saved"
+		if !edit.Changed() {
+			message = "No changes to " + part.Name
 		}
 		a.answerProfile(w, t, url.Values{profileFileParam: {name}}, feedback{Message: message, Undo: undo})
 	}
@@ -122,23 +113,20 @@ func (a *app) profileFileUndo(name string, edit store.ProfileFileEdit) undoFunc 
 }
 
 // profileFileRefusal is why a Profile file was not opened or saved, in words, naming the
-// file. kept says the text typed is still in the dialog.
-func profileFileRefusal(name string, err error, kept bool) string {
-	path, keep := profileDir+name, ""
-	if kept {
-		keep = " Your text is kept here."
-	}
+// file.
+func profileFileRefusal(name string, err error) string {
+	path := profileDir + name
 	switch {
 	case errors.Is(err, store.ErrProfileFileChanged):
-		return path + " changed since you opened this. Check it, then try again." + keep
+		return path + " changed while this was saving. Try again"
 	case errors.Is(err, store.ErrLinked):
-		return path + " is a link, and rolecall writes only the Workspace's own file."
+		return path + " is a link, and rolecall writes only the Workspace's own file"
 	case errors.Is(err, store.ErrProfileFileText):
-		return path + " has to be plain UTF-8 text of 256 KiB or less to be edited here, so nothing was saved." + keep
+		return path + " has to be plain UTF-8 text of 256 KiB or less to be edited here, so nothing was saved"
 	case errors.Is(err, store.ErrProfileFileEnding):
-		return path + " mixes LF and CRLF line endings, which this editor cannot keep exactly. Make them all one kind in your own editor, then try again." + keep
+		return path + " mixes LF and CRLF line endings, which this editor cannot keep exactly. Make them all one kind in your own editor, then try again"
 	case errors.Is(err, os.ErrNotExist):
-		return path + " is not there any more."
+		return path + " is not there any more"
 	}
-	return path + " could not be saved: " + store.DisplayText(err.Error()) + "." + keep
+	return path + " could not be saved: " + store.DisplayText(err.Error())
 }

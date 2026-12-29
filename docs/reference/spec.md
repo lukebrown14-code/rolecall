@@ -139,13 +139,21 @@ Withdrawn imply Applied, and Offer implies Interviewing. An empty log is Lead.
 
 Shows the Owner's fact set from `profile/` and CVs from `cv/`:
 
-- **Directory:** the `##` sections of `profile/master-profile.md` (with shortened directory
-  labels `Key Skills` for `Key Skills keyword pool` and `Never claim` for `Facts that are NOT
-  available`, while the content pane keeps the heading as written), followed by the other Profile
-  files (`projects.md`, `writing-preferences.md`, `phrasing-bank.md`) and CVs.
+- **Directory:** the `##` sections of `profile/master-profile.md`, the other Profile files
+  (`projects.md`, `writing-preferences.md`, `phrasing-bank.md`) and the CVs, in groups: About
+  you, History, Skills, Writing rules, Other sections (the Owner's own), CV, and Setup and
+  evidence. It uses short names (`Key Skills` for `Key Skills keyword pool`, `Never claim` for
+  `Facts that are NOT available`). An expected section that is missing or empty is listed as
+  Not written yet, and saving one adds it.
 - **Contact:** edits the `## Contact` table of `profile/master-profile.md` in place, keeping
   every other section byte for byte (`SCHEMA.md`). Marks missing required fields (`Name`,
   `Email`) with a warning because PDF builds fail without them.
+- **Experience, Projects and Education:** a box for each job, project or course, with a menu
+  for each part: details, job titles, and what was done. Each menu saves on its own, with Undo
+  beside it, and changes only its own lines. Entries can be added, moved up and removed. An
+  entry not in the usual layout (`SCHEMA.md`) is edited as Markdown in its box. A menu
+  changed meanwhile is not saved over: the Owner is shown both and picks. **Edit as text**
+  opens the whole section.
 - **Built-in Profile editors:** edits individual sections of `master-profile.md` and whole-file
   text of `projects.md`, `writing-preferences.md` and `phrasing-bank.md` (creating a missing
   file). A save refuses mixed line endings, invalid UTF-8/NUL bytes, files over 256 KiB, or concurrent external changes; keeps
