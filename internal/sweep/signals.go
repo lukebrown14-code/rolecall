@@ -178,6 +178,16 @@ func CompileBlockers(configured []any, dropped []string) (store.BlockerMatcher, 
 	}, nil
 }
 
+// BlockerLabels names the blockers a Workspace applies, in the order they are checked.
+func BlockerLabels(configured []any, dropped []string) ([]string, error) {
+	blockers, err := BlockersFor(configured, dropped)
+	labels := make([]string, len(blockers))
+	for i, b := range blockers {
+		labels[i] = b.Label
+	}
+	return labels, err
+}
+
 // ownBlocker compiles one `blockers` entry: a text, matched as whole words in any case,
 // or a [pattern, label] pair whose pattern is an RE2 regular expression. Its errors name the
 // entry (counted from 1, as the Owner reads the list) and never quote it: the store passes

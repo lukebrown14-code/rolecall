@@ -381,7 +381,7 @@ func TestRescanRefreshesEveryPage(t *testing.T) {
 func TestShellCarriesLiveRefresh(t *testing.T) {
 	t.Parallel()
 	l := startLive(t)
-	page := body(t, l.get("/settings"))
+	page := body(t, l.get("/profile"))
 	path := strings.TrimPrefix(l.base, l.origin)
 	for _, want := range []string{`src="` + path + `/static/live-refresh.js" data-events="` + path + `/events"`, `hx-post="` + path + `/rescan"`} {
 		if !strings.Contains(page, want) {

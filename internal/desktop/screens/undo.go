@@ -11,9 +11,10 @@ import (
 var errStaleUndo = errors.New("that change is no longer the last one; nothing was undone")
 
 // undoTarget keeps the record id with the operation under the same lock.
-// Moves can leave the current list. Undone follow-ups can return to Today.
+// Moves can leave the current list. Undone follow-ups can return to Today. setting is the
+// row on a page that offers the Undo beside itself.
 type undoTarget struct {
-	moved, followedUp string
+	moved, followedUp, setting string
 }
 
 // undoHolder remembers the last undoable change for the whole server, so the Undo button
@@ -50,6 +51,15 @@ func (h *undoHolder) record(label string, undo func() error) *undoAction {
 	return h.hold(label, func() (string, error) { return "", undo() })
 }
 
+// recordSetting is record for a setting, which then offers the Undo beside itself.
+func (h *undoHolder) recordSetting(id, label string, undo func() error) *undoAction {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	action := h.hold(label, func() (string, error) { return "", undo() })
+	action.Setting = id
+	return action
+}
+
 // change makes one change with the holder held, so that changes are recorded in the order
 // they were made, which is the order a Session stacked them in. write returns a nil undo
 // when it wrote nothing; the last change then stays. write must not use the holder.
@@ -66,7 +76,7 @@ func (h *undoHolder) changeOf(target undoTarget, write func() (label string, und
 		return nil
 	}
 	action := h.hold(label, undo)
-	h.about = target
+	h.about, action.Setting = target, target.setting
 	return action
 }
 

@@ -1,92 +1,75 @@
 /* Settings' own styles. Colours come from the tokens only (app.css). */
 
-#settings-main .fact {
-  grid-template-columns: minmax(7rem, .8fr) minmax(0, 1.2fr) minmax(3.25rem, auto);
-  padding-block: .62rem;
+.settings-sheet {
+  display: block;
+  min-height: 26rem;
 }
 
-.settings-context p {
-  color: var(--gray);
+.settings-head {
+  max-width: var(--measure);
+  margin-bottom: 1.1rem;
 }
 
-.settings-context .mono {
-  overflow-wrap: anywhere;
+.settings-head h2 {
+  font: 700 1.4rem/1.2 var(--sans);
+  letter-spacing: -.03em;
 }
 
-#settings-main .fact-actions button {
-  min-height: var(--target);
-  font-weight: 600;
+.settings-head p {
+  margin-top: .25rem;
 }
 
-#settings-main .fact :is(small, .origin) {
-  margin-top: .22rem;
+.settings-sheet > .link {
+  margin-bottom: .6rem;
 }
 
-#settings-main .fact :is(small, .origin):not(.error-text) {
-  color: var(--gray);
+.settings-group {
+  margin: 1.9rem 0 .5rem;
+  font-size: 1.1rem;
 }
 
-.settings-row-actions:not(:has(.settings-more, .settings-remove)) .fact-actions {
-  justify-content: end;
-}
-
-/* A row's local actions, and the progress a Source check shows while it runs. */
-.settings-row-actions {
-  display: grid;
-  gap: .55rem;
-}
-
-.fact-actions {
-  flex-wrap: wrap;
-  gap: .45rem .85rem;
-}
-
-.settings-more {
-  min-width: 0;
-}
-
-.settings-more > .fact-actions {
-  padding: .35rem 0 .25rem .85rem;
-}
-
-.settings-remove {
-  padding-top: .35rem;
-  border-top: var(--rule) solid var(--line);
-}
-
-@media (max-width: 57rem) {
-  #settings-main .fact {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .settings-row-actions:not(:has(.settings-more, .settings-remove)) .fact-actions {
-    justify-content: start;
-  }
-
-  .settings-row-actions:has(.settings-more, .settings-remove) {
-    grid-column: 1 / -1;
-  }
-}
-
-.row-action {
-  display: inline;
-}
-
+/* htmx marks the indicator element while its request is in flight. */
 .settings-progress {
   display: none;
   color: var(--gray);
 }
 
-/* htmx marks the indicator element while its request is in flight. */
 .settings-progress.htmx-request {
   display: inline;
 }
 
 .settings-add {
+  padding-top: 1rem;
+  border-top: var(--rule) solid var(--line);
+}
+
+.saved-in {
   margin-top: 1.4rem;
+  padding-top: .2rem;
+  border-top: var(--rule) solid var(--line);
+}
+
+.saved-in summary {
+  font-size: .9375rem;
+  font-weight: 600;
+}
+
+.saved-in .mono {
+  margin-top: .3rem;
+  overflow-wrap: anywhere;
+}
+
+/* Back up and restore */
+
+.backup-form {
+  max-width: 40rem;
+  margin-top: .7rem;
 }
 
 .backup-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
   display: grid;
   gap: .75rem;
 }
@@ -96,7 +79,7 @@
 }
 
 .backup-form [role="status"]:empty {
-  margin: 0;
+  display: none;
 }
 
 .backup-form .backup-pick-status {

@@ -376,7 +376,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 <li><strong>Submitted</strong> groups sent roles by Status, with Closed folded away.</li>
 <li><strong>Pipeline</strong> shows every active role in one table. A filter adds inactive ones.</li>
 <li><strong>Search all</strong> searches every role and the people on it.</li>
-<li><strong>More</strong> holds Stats, Profile, Settings and Help.</li>
+<li><strong>More</strong> holds Settings, Stats, Help and the theme. Profile sits beside it.</li>
 </ul>
 <p>Pages are HTML from Go templates. HTMX swaps in fragments, so there is little JavaScript and no front-end build. Pipeline’s stage names are for display only: “Preparing” is the Draft Status, and “Ready” is worked out from the files (<code>internal/tracker/pipeline.go</code>, <code>Stage</code>).</p>
 </section>
@@ -700,7 +700,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 </section>
 <section id="reminders">
 <h3>Reminders</h3>
-<p>Reminders are off until the Owner picks a time in Settings → Tracking. There are four kinds: deadline, follow-up, interview and assessment. While the Desktop app runs, it checks every 30 seconds and rebuilds the list from current records, so moving a date cancels the old alert.</p>
+<p>Reminders are off until the Owner picks a time in Settings → Reminders. There are four kinds: deadline, follow-up, interview and assessment. While the Desktop app runs, it checks every 30 seconds and rebuilds the list from current records, so moving a date cancels the old alert.</p>
 <p>Each alert is claimed on disk before it is sent, so it cannot repeat (<code>internal/desktop/screens/reminders.go</code>, <code>alert</code>). The notification names only the category, not the employer. Alerts missed in the past day stay listed in the app’s header.</p>
 <p class="warning">Nothing runs after the app quits. An alert due while it is closed raises no notification.</p>
 </section>
@@ -854,7 +854,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 </section>
 <section id="profile-edits">
 <h3>Editing without losing text</h3>
-<p>The Profile screen edits one section, the contact table or a whole supporting file. A save includes the revision the form was opened with. If the text has changed since, the save is refused. Editing one section leaves every other byte alone (<code>internal/store/profile_write.go</code>, <code>SetProfileSection</code>).</p>
+<p>The Profile screen edits one section, the contact table, a whole supporting file, or one part of one job, project or course (<code>internal/store/profile_entries.go</code>, <code>ParseProfileEntries</code>). A save includes the revision the form was opened with. If the text has changed since, the save is refused. If the form edits one part of a job, only a change to that same part refuses it, and the Owner picks which to keep. Editing one section leaves every other byte alone (<code>internal/store/profile_write.go</code>, <code>SetProfileSection</code>).</p>
 <p>Every change is kept as a version with its source and who made it. A removed fact is a new version with no text, so its history remains.</p>
 </section>
 <section id="building-profile">
@@ -1121,7 +1121,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 <h2>Backup, restore and export</h2>
 <section id="make-backup">
 <h3>Making a backup</h3>
-<p>In Settings → This machine, the Owner names a new folder outside the Workspace. Close outside editors first: a file that changes during the copy makes the backup fail.</p>
+<p>In Settings → Backup and export, the Owner names a new folder outside the Workspace. Close outside editors first: a file that changes during the copy makes the backup fail.</p>
 <figure>
 <svg viewBox="0 0 640 400" role="img" aria-label="Making and restoring a backup" font-family="system-ui,sans-serif" font-size="15">
 <defs><marker id="m-backup" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>

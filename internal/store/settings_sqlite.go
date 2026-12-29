@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -254,6 +255,12 @@ func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
 }
 
 func (s *Store) changeSetting(key string, value json.RawMessage) error {
+	return s.changeSettings(map[string]json.RawMessage{key: value})
+}
+
+// changeSettings writes several keys in one transaction, so a pair of values that only make
+// sense together never lands by halves.
+func (s *Store) changeSettings(values map[string]json.RawMessage) error {
 	tx, err := s.settingsDB.Begin()
 	if err != nil {
 		return err
@@ -266,8 +273,10 @@ func (s *Store) changeSetting(key string, value json.RawMessage) error {
 	if s.workspaceChanged(w) {
 		return ErrWorkspaceChanged
 	}
-	if err = s.replaceSetting(tx, key, w.Values[key], value); err != nil {
-		return err
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		if err = s.replaceSetting(tx, key, w.Values[key], values[key]); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

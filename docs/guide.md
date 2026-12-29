@@ -6,8 +6,8 @@ A tour of the desktop app, the CLI and the settings. To install, see [Install Ro
 
 Rolecall keeps your data in a Workspace, `~/rolecall` by default.
 
-- Switch to another Workspace, or create a new one, from **More › Settings › This machine**
-  (**Switch Workspace…**).
+- Switch to another Workspace, or create a new one, from **More › Settings › Folders and
+  editor** (**Switch Workspace…**).
 - Open another Workspace for one run with `rolecall --dir ~/other-jobs`.
 
 Until you add a Lead, the app lists the setup steps left. Add Tracks and a Search area later
@@ -24,20 +24,23 @@ remaining CLI commands.
 | Pipeline | Sent Applications: Applied, Interviewing, Offer and Closed, and follow-ups due |
 | Search all | Every Application, by company, title or person |
 | More › Stats | Funnel, response rate, applied per week, by Track, close reasons, and the gaps that would unlock most roles |
-| More › Profile | Your Contact, Profile sections and CVs, each editable; PDFs of a CV download here |
-| More › Settings | Appearance, Search, Rules, Sources, Documents, Tracking, This machine, and Help |
+| Profile | Your Contact, sections, jobs, projects and courses, each editable on its own; your CVs and their PDFs |
+| More › Settings | What you are looking for, job boards, listing limits, Tracks and document lengths; then this computer’s appearance, reminders, folders, backup and export. Each name shows its current value |
+| More › Help | The words and marks the app uses |
 
 - **Add** a Lead (Title and Company required); Fetch the ad fills in the rest from a URL.
 - **Edit** details, a next step and a Person; **Move** an Application to another Status
   (moving to Rejected or Withdrawn asks why, optionally); **Dismiss** a Lead or Draft. Select
   several rows to move them together.
 - **Undo** (under More) reverses the last change.
+- Settings change where you see them. Buttons and switches save at once; typed text shows **Save**
+  once you edit it. Change the theme from **More** on any screen.
 - A resume, cover letter or other file opens in your Editor. Set it under **More › Settings ›
-  This machine**. A terminal Editor such as `vi` cannot open from a browser; use a GUI one with
+  Folders and editor**. A terminal Editor such as `vi` cannot open from a browser; use a GUI one with
   a wait flag, such as `code --wait`.
 - The app has no Build button and no keyboard shortcuts. Your AI client builds documents
   (`build_documents`, `build_cv`); the app lists and downloads the PDFs.
-- It updates as files in the Workspace change. **Help**, under Settings, explains the words and
+- It updates as files in the Workspace change. **Help**, under More, explains the words and
   marks the app uses.
 
 ### Connect your AI client
@@ -66,18 +69,19 @@ their permissions are in [docs/reference/mcp.md](reference/mcp.md).
 
 An AI client is optional. Without one:
 
-- Set your Editor first (**More › Settings › This machine**). If unset, Rolecall uses `$VISUAL`,
+- Set your Editor first (**More › Settings › Folders and editor**). If unset, Rolecall uses `$VISUAL`,
   then `$EDITOR`, then `vi`.
 - Add a Lead (Title and Company required). The first Lead asks for a Track, a kind of role such
   as Nursing or Marketing. Paste the job ad into `jd.md` or add a URL.
 - Move Applications as they progress. Edit also sets a next step (date and what it is) and a
   Person. Next steps show on Applied, Interviewing and Offer rows and in Stats.
 - Drafts › Deadlines lists open Leads and Drafts by closing date.
-- An Application with no news for 14 days (set under Settings › Tracking) shows Follow-up due.
+- An Application with no news for 14 days (set under Settings › Reminders) shows Follow-up due.
 - Stats shows your funnel (how many ever reached each Status; the views count where they are
   now), Response rate and applications per week. Closed means Rejected or Withdrawn; Dismissed
   is counted on its own.
-- Write your Profile by hand from **More › Profile**.
+- Write your Profile by hand from **Profile**. Under Experience, Projects and Education, each job,
+  project or course has its own box: open a part, change it and save it.
 - To build PDFs, write `resume.md` and `cover-letter.md` in the Application's folder and ask an
   AI client to build them, or run the build through MCP. The desktop app does not build.
   Documents are checked against your Profile, so keep it current.
@@ -85,7 +89,7 @@ An AI client is optional. Without one:
 ### Your CV
 
 A CV is a resume for no particular job, kept as `cv/general.md` (add others beside it). Ask your
-AI client to write one (`write_cv`) and build it (`build_cv`); download the PDF from More ›
+AI client to write one (`write_cv`) and build it (`build_cv`); download the PDF from
 Profile. See [SCHEMA.md](reference/SCHEMA.md#cv-cvs).
 
 ### Make your documents yours
@@ -97,7 +101,7 @@ Plugin fixes. `rolecall doctor` lists the overrides in use. See
 
 ### Reminders
 
-In Settings → Tracking, choose a time for deadlines, follow-ups, interviews
+In Settings → Reminders, choose a time for deadlines, follow-ups, interviews
 and assessments. Each starts off. Dates without a time use 9 am local time.
 Desktop checks every 30 seconds while running, including when its browser
 tab is closed. Quitting the server stops checks. No background service runs.

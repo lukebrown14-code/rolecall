@@ -37,7 +37,7 @@ func TestCutoverRestart(t *testing.T) {
 	put(t, filepath.Join(root, "profile/master-profile.md"), "## Experience\nBuilt bridges\n")
 	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, desktop.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}), "Saved Max posting age: 45 days")
+	says(t, desktop.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"45"}}), "Saved · Skip ads older than: 45 days")
 	checkWorkspaceRestart(t, func(t *testing.T) *store.Store { return openProduction(t, root) })
 	reader := openProduction(t, root)
 	migratedResource(t, reader, "rolecall://settings", `"max_posting_age_days":45`)
@@ -177,7 +177,7 @@ func TestCutoverBuildInputs(t *testing.T) {
 	m := signedInMover(t, startWithStore(t, ws), root)
 	says(t, m.edit("fern").set("title", "Senior").save(), "Saved")
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, desktop.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}), "Saved Max posting age: 45 days")
+	says(t, desktop.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"45"}}), "Saved · Skip ads older than: 45 days")
 	for name, want := range map[string]string{restartMeta: "Senior", "workspace.json": `"max_posting_age_days":45`} {
 		got, err := ws.ReadBuildFile(filepath.Join(root, name))
 		if err != nil || !strings.Contains(string(got), want) {
@@ -324,7 +324,7 @@ func TestCutoverDocumentSettingsSharedWithHarness(t *testing.T) {
 	}
 	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, desktop.post("/settings/gate", url.Values{"key": {"resumePageTarget"}, "value": {"3"}}), "Saved Resume page target: 3 pages")
+	says(t, desktop.post("/settings/gate", url.Values{"key": {"resume-length"}, "resumePageTarget": {"3"}}), "Saved · Resume length: 3 pages at most")
 	after := read()
 	if after.Target != 3 || after.Revision == before.Revision {
 		t.Fatalf("Harness missed Desktop change: %+v", after)

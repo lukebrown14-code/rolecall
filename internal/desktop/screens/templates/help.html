@@ -1,20 +1,17 @@
 {{- /* Help (DESIGN.md, "Secondary workspaces"; design/COVERAGE.md, "Help and commands"):
-   the Settings frame's own page, reached from its directory. It draws where things are,
+   under More. It draws where things are,
    rolecall's own words and the marks the Desktop app draws. It reads nothing and writes
    nothing, so it takes no Rescan. The words and glyphs come from help.go's tables, never
    from this file. */ -}}
 
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/help.css"}}">{{end}}
 
-{{define "desk-title"}}Help{{end}}
-
-{{define "desk-actions"}}{{end}}
-
-{{define "desk-rail-label"}}Help topics{{end}}
-
-{{define "desk-main"}}{{template "help-main" .Data}}{{end}}
-
-{{define "desk-rail"}}{{template "help-rail" .Data}}{{end}}
+{{define "desk"}}
+<div class="desk">
+{{template "help-topics"}}
+<div class="desk-sheet help-sheet">{{template "help-main" .Data}}</div>
+</div>
+{{end}}
 
 {{- /* help-main (*helpPage): where things are, the Words block and the glyphs. */}}
 {{define "help-main"}}
@@ -37,9 +34,8 @@
 {{end}}
 
 {{- /* Jump links keep topics reachable as the Help page grows. */}}
-{{define "help-rail"}}
-<nav class="rail-block help-topics" aria-labelledby="help-topics">
-<h2 id="help-topics">On this page</h2>
+{{define "help-topics"}}
+<nav class="directory" aria-label="Help topics">
 <a href="#where">Where things are</a>
 <a href="#words">Words</a>
 <a href="#glyphs">Glyphs</a>

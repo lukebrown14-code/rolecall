@@ -320,3 +320,32 @@ func TestImportRefusesASourceAgeLimitUnderOne(t *testing.T) {
 		t.Fatal("imported a Source age limit of 0")
 	}
 }
+
+// One board's limit, or one vague age, changes without touching the others.
+func TestSetApplicantCapAndAgeLabelKeepTheRest(t *testing.T) {
+	s := settingsStore(t, `{"search_rules":{"max_applicants":{"LinkedIn":100,"seek":50},"ambiguous_age_labels":{"1mo ago":"keep"}}}`)
+	if err := s.SetApplicantCap("linkedin", 150); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAgeLabel(" 30+  days ago ", "discard"); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := s.Settings()
+	if got := ws.Rules.MaxApplicants; len(got) != 2 || got["linkedin"] != 150 || got["seek"] != 50 {
+		t.Errorf("limits = %v", got)
+	}
+	if got := ws.Rules.AmbiguousAgeLabels; len(got) != 2 || got["30+ days ago"] != "discard" || got["1mo ago"] != "keep" {
+		t.Errorf("ages = %v", got)
+	}
+	for _, err := range []error{s.SetApplicantCap("linkedin", 0), s.SetApplicantCap("seek", 0), s.SetAgeLabel("1mo ago", ""), s.SetAgeLabel("30+ days ago", "")} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ws, _ = s.Settings(); ws.Rules.Set["max_applicants"] || ws.Rules.Set["ambiguous_age_labels"] {
+		t.Errorf("clearing the last one left %v", ws.Rules.Set)
+	}
+	if s.SetAgeLabel("", "keep") == nil || s.SetAgeLabel("1mo ago", "maybe") == nil {
+		t.Error("a blank age or an unknown choice was accepted")
+	}
+}

@@ -82,8 +82,8 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 	s := openProduction(t, root)
 	m := signedInMover(t, startWithStore(t, s), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	page := desktop.get("/settings?group=This%20machine")
-	says(t, page, "/settings/backup", "/settings/restore", "unencrypted", "Enter a full path")
+	page := desktop.get("/settings?page=backup-and-export")
+	says(t, page, "/settings/backup", "/settings/restore", "not encrypted", "Enter a full path")
 	silent(t, page, "Choose backup parent…")
 	backup := filepath.Join(t.TempDir(), "backup")
 	dest := filepath.Join(t.TempDir(), "new workspace")
@@ -219,7 +219,7 @@ func TestBackupPickerOnlySuggestsPaths(t *testing.T) {
 	now := func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC) }
 	m := signedInMover(t, startWithStore(t, openProduction(t, root), screens.WithHost(host), screens.WithClock(now)), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-	says(t, desktop.get("/settings?group=This%20machine"), "Choose backup parent…", "Choose existing backup…", "Choose restore parent…")
+	says(t, desktop.get("/settings?page=backup-and-export"), "Choose backup parent…", "Choose existing backup…", "Choose restore parent…")
 	pick := func(field string) string {
 		return desktop.post("/settings/backup/pick?field="+field, url.Values{"source": {existing}})
 	}

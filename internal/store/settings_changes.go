@@ -194,10 +194,8 @@ func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
 		after := settingsFrom(next)
 		// The gates limit each other, so they are judged as they will be together.
 		for _, key := range changed {
-			if n, ok := after.gate(key); ok {
-				if err := checkGate(key, n, after); err != nil {
-					return nil, &SettingError{key, err.Error()}
-				}
+			if err := after.checkGates(map[string]string{key: ""}); err != nil {
+				return nil, &SettingError{key, err.Error()}
 			}
 		}
 		if after.Err != nil {
@@ -210,15 +208,6 @@ func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
 		}
 		return changed, tx.Commit()
 	})
-}
-
-// gate is the effective value of the Build gate key.
-func (ws WorkspaceSettings) gate(key string) (int, bool) {
-	n, ok := map[string]int{
-		GateResumePages: ws.ResumePageTarget, GateLetterCap: ws.LetterWordCap, GateLetterMin: ws.LetterWordMin,
-		GateSkillsMin: ws.KeySkillsMin, GateSkillsMax: ws.KeySkillsMax,
-	}[key]
-	return n, ok
 }
 
 // value is the checked value to store for key, nil to remove it.

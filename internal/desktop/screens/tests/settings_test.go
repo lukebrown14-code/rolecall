@@ -50,6 +50,11 @@ func (s *settings) get(target string) string {
 // cookie, and the values urlencoded.
 func (s *settings) post(target string, values url.Values) string {
 	s.t.Helper()
+	return s.do(s.request(target, values))
+}
+
+func (s *settings) request(target string, values url.Values) *http.Request {
+	s.t.Helper()
 	var reader io.Reader
 	if values != nil {
 		reader = strings.NewReader(values.Encode())
@@ -60,9 +65,19 @@ func (s *settings) post(target string, values url.Values) string {
 	req.Header.Set("Origin", "http://"+s.host)
 	req.Header.Set(tokenHeader, s.token)
 	req.AddCookie(s.cookie)
+	return req
+}
+
+func (s *settings) do(req *http.Request) string {
+	s.t.Helper()
+	return s.answer(req).Body.String()
+}
+
+func (s *settings) answer(req *http.Request) *httptest.ResponseRecorder {
+	s.t.Helper()
 	w := httptest.NewRecorder()
 	s.handler.ServeHTTP(w, req)
-	return w.Body.String()
+	return w
 }
 
 // file is the settings the Workspace holds, read afresh and written out as workspace.json
@@ -132,94 +147,113 @@ func undoSeq(t *testing.T, page string) string {
 	return m[1]
 }
 
-func TestSettingsDirectoryAndGroups(t *testing.T) {
+// settingRow is one setting's markup: from its row to the next one.
+func settingRow(t *testing.T, page, id string) string {
+	t.Helper()
+	_, after, found := strings.Cut(page, `data-setting="`+id+`"`)
+	if !found {
+		t.Fatalf("the page has no %s setting", id)
+	}
+	row, _, _ := strings.Cut(after, `data-setting="`)
+	return row
+}
+
+// pressed is the label of the button a setting shows as chosen, or "".
+func pressed(row string) string {
+	_, after, _ := strings.Cut(row, `aria-pressed="true">`)
+	label, _, _ := strings.Cut(after, "<")
+	return label
+}
+
+func TestSettingsDirectoryShowsEachPageAndItsValue(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	page := s.get("/settings")
-	sheet := between(t, page, `<div class="desk-sheet">`, "</aside>")
-	says(t, sheet, `id="settings-main"`, `aria-label="Workspace information"`, "<h2>Workspace</h2>")
-	for _, name := range []string{"Appearance", "Search", "Rules", "Sources", "Documents", "Tracking", "This machine"} {
-		if !strings.Contains(page, ">"+name+"</a>") {
-			t.Errorf("the directory has no %s", name)
+	nav := between(t, page, `<nav class="directory desk-nav"`, "</nav>")
+	// The names and values come in one order, under the two groups.
+	at := 0
+	for _, want := range []string{"Your search", ">Job search<small>Australia</small>", ">Job boards<small>2 of 3 on</small>",
+		">Listing limits<small>Up to 30 days old</small>", ">Tracks<small>SWE, Platform</small>", ">Documents<small>2-page resume</small>",
+		"This computer", ">Appearance<small>System theme</small>", ">Reminders<small>", ">Folders and editor<small>", ">Backup and export<small>"} {
+		i := strings.Index(nav[at:], want)
+		if i < 0 {
+			t.Fatalf("the directory lacks %q in its place:\n%s", want, nav)
 		}
+		at += i
 	}
-	if !strings.Contains(page, "Theme") || !strings.Contains(page, "Text size") {
-		t.Error("Appearance has no Theme and Text size rows")
-	}
-
-	rules := s.get("/settings?group=Rules")
-	for _, label := range []string{"Max posting age", "Expiry warning", "Applicant caps", "Ambiguous age labels",
-		"Max contract length", "Needs sponsorship", "Contract cap (visa)"} {
-		if !strings.Contains(rules, label) {
-			t.Errorf("Rules has no %q row", label)
-		}
-	}
-	if !strings.Contains(rules, "30 days") {
-		t.Error("Rules does not show the fixture's max posting age")
-	}
-	if !strings.Contains(rules, "workspace.json") {
-		t.Error("Rules does not show where a value comes from")
-	}
-
-	sources := s.get("/settings?group=Sources")
-	for _, name := range []string{"greenhouse", "linkedin", "company-careers"} {
-		if !strings.Contains(sources, name) {
-			t.Errorf("Sources has no %q row", name)
-		}
-	}
-	for _, action := range []string{"Edit", "Check", "Remove", "Turn off", "Turn on", "add a Source"} {
-		if !strings.Contains(sources, action) {
-			t.Errorf("Sources has no %q action", action)
-		}
-	}
-
-	search := s.get("/settings?group=Search")
-	for _, label := range []string{"Places", "Preferred place", "Remote roles", "Blockers"} {
-		if !strings.Contains(search, label) {
-			t.Errorf("Search has no %q row", label)
-		}
-	}
-	if !strings.Contains(search, "Australia") || !strings.Contains(search, "read-only") {
-		t.Error("Search does not show the fixture's Places or a read-only Blockers row")
-	}
-
-	if !strings.Contains(s.get("/settings?group=Nope"), "Theme") {
-		t.Error("an unknown group does not fall back to the first")
+	says(t, page, "<h2>Job search</h2>", "Looking in Australia, any arrangement", "Automatic rule-outs", "View only for now")
+	for slug, wants := range map[string][]string{
+		"job-boards":     {"<h2>Job boards</h2>", "greenhouse", "linkedin", "company-careers", "Not searched while it is off", "Add a job board"},
+		"listing-limits": {"<h2>Listing limits</h2>", "Skip ads older than", "Longest contract", "Unclear ad ages", "Where this is saved", s.root},
+		"tracks":         {"<h2>Tracks</h2>", "Open SWE", "Move up", "Add a Track"},
+		"nope":           {"<h2>Job search</h2>"}, // an address no page has opens the first
+	} {
+		says(t, s.get("/settings?page="+slug), wants...)
 	}
 }
 
-func TestSettingsChangedFileRefused(t *testing.T) {
+// What was typed is not saved over a change someone else made meanwhile. The Owner is shown
+// both and picks; choosing the typed one saves it.
+func TestSettingsOvertakenValueAsksWhichToKeep(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	form := s.get("/settings/search/places")
-	rev := hiddenValue(t, form, "rev")
-	if rev == "" {
-		t.Fatal("the form carries no revision")
-	}
-	// Another writer gets there first.
-	if err := another(t, s.root).SetSearchArea([]string{"New Zealand"}, "in-places"); err != nil {
+	row := settingRow(t, s.get("/settings?page=listing-limits"), "rule-max_posting_age_days")
+	typed := url.Values{"key": {"rule-max_posting_age_days"}, "value": {"20"}, "was": {hiddenValue(t, row, "was")}}
+	if err := another(t, s.root).SetSearchRule("max_posting_age_days", "25"); err != nil {
 		t.Fatal(err)
 	}
-	other := s.file()
-	out := s.post("/settings/search/places", url.Values{"places": {"Sydney"}, "rev": {rev}})
-	if !strings.Contains(out, "changed since it was read") {
-		t.Errorf("the write was not refused: %s", out)
+	out := s.post("/settings/rule", typed)
+	says(t, out, `innerHTML:#status-rule-max_posting_age_days`, "This changed while you were editing", "It is now: 25",
+		`form="f-rule-max_posting_age_days"`, `data-take-theirs="f-rule-max_posting_age_days"`)
+	if ws := s.file(); !strings.Contains(ws, `"max_posting_age_days": 25`) {
+		t.Fatalf("the newer value was overwritten: %s", ws)
 	}
-	if !strings.Contains(out, `value="Sydney"`) {
-		t.Error("the refused form did not keep the typed value")
+	over := regexp.MustCompile(`name="over" value="([^"]+)"`).FindStringSubmatch(out)
+	if over == nil {
+		t.Fatalf("the note has no way to save what was typed: %s", out)
 	}
-	if !strings.Contains(out, "New Zealand") {
-		t.Error("the refused form does not show the value now on disk")
+	// It answers for the value shown, so a third change is noticed too.
+	if err := another(t, s.root).SetSearchRule("max_posting_age_days", "26"); err != nil {
+		t.Fatal(err)
 	}
-	if s.file() != other {
-		t.Error("the refused write changed the file")
+	typed.Set("over", over[1])
+	out = s.post("/settings/rule", typed)
+	says(t, out, "It is now: 26")
+	typed.Set("over", regexp.MustCompile(`name="over" value="([^"]+)"`).FindStringSubmatch(out)[1])
+	says(t, s.post("/settings/rule", typed), "Saved · Skip ads older than: 20 days")
+	if ws := s.file(); !strings.Contains(ws, `"max_posting_age_days": 20`) {
+		t.Errorf("the typed value was not saved: %s", ws)
+	}
+}
+
+// A save says so, with its Undo, beside the setting it changed and nowhere else, and the
+// message that would otherwise pop up is only read out.
+func TestSettingsSavedShowsBesideItsSetting(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	out := s.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"45"}})
+	const saved = `<p class="setting-saved">Saved. <button`
+	if row := settingRow(t, out, "rule-max_posting_age_days"); !strings.Contains(row, saved) || strings.Count(out, saved) != 1 {
+		t.Errorf("Saved is not beside the changed setting alone:\n%s", out)
+	}
+	says(t, out, `<div class="feedback-box visually-hidden"><span>Saved · Skip ads older than: 45 days</span></div>`, "Up to 45 days old")
+	// Opening Settings again starts clean.
+	if page := s.get("/settings?page=listing-limits"); strings.Contains(page, saved) {
+		t.Error("a fresh visit still says Saved")
+	}
+	// Changed from another screen, as the theme is, the message is shown there instead.
+	req := s.request("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"46"}})
+	req.Header.Set("HX-Current-URL", "http://"+s.host+s.base+"/today")
+	out = s.do(req)
+	if strings.Contains(out, "settings-desk") || strings.Contains(out, "visually-hidden") || !strings.Contains(out, "/undo?n=") {
+		t.Errorf("another screen was not answered with a message alone: %s", out)
 	}
 }
 
 func TestSettingsUndo(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}})
+	out := s.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"45"}})
 	n := undoSeq(t, out)
 	// Undo is shared across tabs: any page shows the same button.
 	if page := s.get("/today"); !strings.Contains(page, "/undo?n="+n) {
@@ -241,8 +275,8 @@ func TestSettingsUndo(t *testing.T) {
 func TestSettingsUndoRefusesToOverwriteANewerChange(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	old := undoSeq(t, s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}))
-	s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"50"}})
+	old := undoSeq(t, s.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"45"}}))
+	s.post("/settings/rule", url.Values{"key": {"rule-max_posting_age_days"}, "value": {"50"}})
 	if out := s.post("/undo?n="+old, nil); !strings.Contains(out, "no longer the last one") {
 		t.Errorf("an older Undo said %q", out)
 	}
