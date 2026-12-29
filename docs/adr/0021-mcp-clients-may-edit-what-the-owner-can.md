@@ -1,0 +1,52 @@
+---
+status: accepted
+supersedes: 0011 (in part: the narrow Agent row as the limit of what a client may change)
+---
+# MCP clients may edit what the Owner can, when the Owner asks
+
+## Context
+
+ADR-0011 made the MCP server enforce the Agent row of SCHEMA.md's "Who may change what". That
+row kept most of the Workspace out of a client's reach: it could add evidence but not remove a
+claim from `master-profile.md`, so a stale claim stayed available to later Documents and the
+Owner copied every change into the Desktop app by hand (#464).
+
+## Decision
+
+A client may create, change and remove the parts of the Workspace the Owner can, through typed
+MCP tools, when the Owner asks for that change in the session. The work lands in stages:
+the Profile files and professional facts first (#465), then form answers, Tracks, CVs and files
+(#466), Application details (#467) and settings (#468). Every new tool:
+
+- is marked `destructiveHint` when it replaces or removes anything, so the client asks first;
+- requires the revision or version the client read, and refuses a stale write;
+- keeps a recoverable copy of what it replaces or removes, and refuses if it cannot. Profile
+  files and facts use their SQLite version history, and a tool restores any version;
+- takes the Workspace lock, goes through `internal/store`, and takes names from an allow-list in
+  `internal/mcp/permissions.go`, never a free-form path;
+- leaves an activity log record without file contents (ADR-0019);
+- records a Profile version it writes as the `Harness`'s, never the `Owner`'s.
+
+Status history stays append-only, Applications are never deleted or archived, `_archive/` stays
+read-only, and backup, restore, Workspace switching and app config stay out of reach.
+
+This supersedes ADR-0011 only where it made the narrow Agent row the limit of a client's
+writes. The server still enforces SCHEMA.md's table, which now lists the wider access.
+
+## Consequences
+
+- **The server cannot verify the Owner's permission.** "When the Owner asks" is an instruction
+  to the client, not a check. `destructiveHint` and `confirmed: true` are hints a client may
+  ignore. A client misled by a hostile job ad can make any change these tools allow. Version
+  history, restore tools and the activity log limit the harm to what the Owner can undo, once
+  they notice it. Consents, declarations and diversity answers need the Owner's explicit
+  instruction for that value, and the server cannot verify that either. Nothing here submits an
+  application.
+- A client can now add a link to `master-profile.md` or `projects.md`. `build_documents` fetches
+  links that are in the Profile, so a steered client could plant an address and then build. That
+  build is itself destructive, so the client asks the Owner first, and `fetch_ad` already lets a
+  client send an address it wrote after asking.
+- The Owner sees `Harness` beside each version a client wrote, in Desktop and in
+  `profile_history`, and can restore any earlier version.
+- `docs/reference/mcp.md`, SCHEMA.md, `permissions.go` and the Plugin guides change with each
+  stage's tools.

@@ -1,11 +1,15 @@
 ---
 status: accepted
 supersedes: 0003
-superseded-in-part-by: 0013
+superseded-in-part-by: 0013, 0021
 ---
 > **Superseded in part by ADR-0013.** There is no `h` key, no plain-command `harness` setting and
 > no Harness handoff in the Desktop app: AI clients call Rolecall over MCP only. The script-porting
 > stages change for `adfacts.py`, `meta.py create` and `import_csv.py`. The rest stands.
+>
+> **Superseded in part by ADR-0021.** The Agent row no longer limits a client to the narrow
+> writes listed when this was decided: when the Owner asks, a client edits what the Owner can,
+> through destructive, revision-checked tools that keep every replaced version.
 # MCP is the contract with the Harness
 
 ADR-0003 made files the only contract: the Plugin's Python scripts write the Workspace

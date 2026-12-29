@@ -227,7 +227,7 @@ An Application sent without a cover letter, by choice. It is Ready with the resu
 ### Agent work
 
 **Bring your own agent (BYOA)**:
-The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor. MCP is the Workspace contract (ADR 0011). The optional Handoff passes task and status metadata.
+The design in which Rolecall has no AI of its own. The Owner's Harness does all AI work and meets Rolecall through the MCP server's typed tools and resources. The Owner saves approved Profile changes in the Desktop app or their Editor, or asks the Harness to save them through MCP (ADR 0021). MCP is the Workspace contract (ADR 0011). The optional Handoff passes task and status metadata.
 _Avoid_: built-in AI, AI integration
 
 **Harness**:

@@ -152,6 +152,9 @@ type Store struct {
 	activity *activityLog
 	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.
 	cache *fileCache
+	// actor is who the Profile versions written through this Store name (actor.go); ""
+	// is the Owner.
+	actor string
 }
 
 // Open inspects a Workspace without migrating it. Production writers use OpenWorkspace.

@@ -116,18 +116,24 @@ func (s *Store) replaceProfile(name string, data []byte, was string) error {
 		return err
 	}
 	if cur.Revision() != was {
-		if name == masterProfileName {
-			return ErrProfileChanged
-		}
-		return ErrProfileFileChanged
+		return profileChanged(name)
 	}
 	if err = writeDocumentSections(tx, name, data); err != nil {
 		return err
 	}
-	if err = recordDocument(tx, name, data, "Owner"); err != nil {
+	if err = recordDocument(tx, name, data, s.versionActor()); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// profileChanged is the error for the Profile file name holding another revision than the
+// one its writer read.
+func profileChanged(name string) error {
+	if name == masterProfileName {
+		return ErrProfileChanged
+	}
+	return ErrProfileFileChanged
 }
 
 func recordDocument(tx *sql.Tx, name string, data []byte, actor string) error {

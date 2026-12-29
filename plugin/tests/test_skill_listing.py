@@ -35,6 +35,8 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Bring over the jobs from my old tracker spreadsheet", "import-applications", "import_applications"),
     ("Help me build my Profile from my CV", "create-profile", "rolecall://profile"),
     ("Resume my Profile interview", "create-profile", "profile_onboarding"),
+    ("Remove the Kubernetes claim from my Profile", "edit-profile", "replace_profile_section"),
+    ("Undo that Profile change", "edit-profile", "restore_profile_version"),
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
     ("Find platform engineering jobs around Melbourne", "find-jobs", "run_sweep"),
     ("Show me the Leads I’ve already saved", "lookup", "list_applications"),
@@ -132,6 +134,10 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("draft-follow-up", ("get_application", "read_application_file", "write_document")),
     ("interview-prep", ("list_application_events", "read_application_file", "list_interview_preparation", "save_interview_preparation")),
     ("answer-questions", ("get_application", "write_document", "update_application")),
+    ("edit-profile", (
+        "read_profile_file", "replace_profile_section", "replace_profile_file", "list_evidence",
+        "retire_evidence", "profile_history", "restore_profile_version", "profile_drift",
+    )),
     ("find-jobs", ("lookup_discovery", "discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])
 def test_each_skill_calls_its_tools(name, calls):

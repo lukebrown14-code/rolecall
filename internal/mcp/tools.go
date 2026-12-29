@@ -42,6 +42,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	if s.HasProfileHistory() {
 		tools = append(tools, writeTool(w, "profile_onboarding", "Read status to resume the Profile interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
 		tools = append(tools, conversationTools(w)...)
+		// Profile (docs/reference/mcp.md → Profile): read, replace, retire and restore.
+		tools = append(tools, profileTools(w)...)
 	}
 	tools = append(tools, importTool(w))
 	// Feedback (docs/reference/mcp.md → Feedback): record_feedback.

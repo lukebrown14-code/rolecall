@@ -73,7 +73,8 @@ Revise it until the Owner approves. If required Contact fields are missing, expl
 build needs Name and Email and ask for them; do not fabricate them or claim the Profile is
 complete.
 
-After review, ask the Owner to save the approved sections in the Desktop Profile editor.
+After review, ask the Owner to save the approved sections in the Desktop Profile editor, or,
+when they ask you to, save them yourself as [Edit the Profile](edit-profile.md) describes.
 Once they confirm the save, reread `rolecall://profile` and call `profile_drift` to report
 any affected drafts. Leave the drafts for a separate request.
 
