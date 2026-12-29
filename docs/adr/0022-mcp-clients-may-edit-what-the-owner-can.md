@@ -42,10 +42,23 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
   they notice it. Consents, declarations and diversity answers need the Owner's explicit
   instruction for that value, and the server cannot verify that either. Nothing here submits an
   application.
-- A client can now add a link to `master-profile.md` or `projects.md`. `build_documents` fetches
-  links that are in the Profile, so a steered client could plant an address and then build. That
-  build is itself destructive, so the client asks the Owner first, and `fetch_ad` already lets a
-  client send an address it wrote after asking.
+- **A link a client adds is not trusted until the Owner saves it.** The builds fetch a Document's
+  link only when `master-profile.md` or `projects.md` holds it now, and a version of that file the
+  Owner saved or that was imported holds it too. Otherwise a steered client could plant an address
+  that carries the Owner's details away, then build. So:
+  - a whole-file or section replace, or a Contact `LinkedIn` or `GitHub`, through MCP is a
+    `Harness` version and trusts nothing new;
+  - a client's edit on top of an Owner version keeps the Owner's links and adds none;
+  - `restore_profile_version` appends a `Harness` version too, so restoring a client's version
+    cannot launder its links, and restoring an Owner's version only brings back links the Owner
+    saved;
+  - onboarding answers and professional facts never authorize a fetch.
+
+  An Owner save in Desktop of a file that holds the link, a section edit, an undo or a restore
+  included, counts as the Owner adding it, as does the text a file held at import. A file with no
+  version at all predates its history and counts as the Owner's. The gate results name an
+  untrusted link as not checked until the Owner saves it, and the rule rests on MCP writes being
+  recorded as the `Harness`'s, so every client write must go through the MCP writer's Store.
 - The Owner sees `Harness` beside each version a client wrote, in Desktop and in
   `profile_history`, and can restore any earlier version.
 - A client can attach a file, which counts toward Ready and can be sent. It is a destructive

@@ -161,6 +161,58 @@ func TestRunAppliesTheSearchArea(t *testing.T) {
 	}
 }
 
+// Under in-country a remote role may name the country of a Place; other roles may not.
+func TestRunKeepsRemoteRolesInMyCountry(t *testing.T) {
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The shipped gazetteer lists no name under two countries.
+	ambiguous := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ambiguous, "gazetteer.json"), []byte(`{"countries":{
+		"Freedonia":{"places":["Springfield"]},"Sylvania":{"places":["Springfield"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const cities = `"Melbourne","Sydney"`
+	cases := []struct {
+		plugin, places, location string
+		kept                     bool
+	}{
+		{plugin, cities, "Remote", true},
+		{plugin, cities, "Remote, Australia", true},
+		{plugin, cities, "Remote - AU", true},
+		{plugin, cities, "Remote (Perth)", true},
+		{plugin, cities, "Remote, APAC", true},
+		{plugin, cities, "Remote - US or Australia", true},
+		{plugin, cities, "Remote - Gotham", true},
+		{plugin, cities, "Remote - US only", false},
+		{plugin, cities, "Remote, EMEA", false},
+		{plugin, cities, "Perth, WA", false},
+		{plugin, cities, "Hybrid - Australia", false},
+		{plugin, `"melbourne"`, "Remote, Australia", true},
+		{plugin, `"USA"`, "Remote, United States", true},
+		{plugin, `"APAC"`, "Remote, Australia", true},
+		{plugin, `"APAC"`, "Remote, US", false},
+		{plugin, `"Gotham"`, "Remote, Australia", false},
+		{ambiguous, `"Springfield"`, "Remote, Freedonia", false},
+		{ambiguous, `"Springfield"`, "Remote, Sylvania", false},
+	}
+	for _, c := range cases {
+		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":[`+c.places+`],"remote":"in-country"},`+
+			`"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+		web := serve(func(r *http.Request) (*http.Response, error) {
+			return ok(r, `[{"text":"Software Engineer","hostedUrl":"https://jobs.example.test/1","categories":{"location":"`+c.location+`"}}]`), nil
+		})
+		result, err := web.Run(t.Context(), s, sweep.Request{Plugin: c.plugin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := len(result.ToAssess) == 1; kept != c.kept {
+			t.Errorf("places %s, %q: kept %t, want %t", c.places, c.location, kept, c.kept)
+		}
+	}
+}
+
 // An ad URL is compared by the store's key (SCHEMA.md, Ad URL): tracking parameters are
 // dropped, but the parameter naming the ad is not, as sweep.py's norm_url drops it.
 func TestRunKeepsAdsApartByTheStoresURLKey(t *testing.T) {
@@ -225,5 +277,58 @@ func TestRunKeepsOneRoleListedUnderPtyLtdAndPlainName(t *testing.T) {
 	}
 	if len(result.ToAssess) != 1 {
 		t.Errorf("kept %d roles, want 1: %+v", len(result.ToAssess), result.ToAssess)
+	}
+}
+
+func TestRunOrdersByThePreferredPlaceWithoutChangingWhatIsKept(t *testing.T) {
+	plugin, err := filepath.Abs("../../../plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := serve(func(r *http.Request) (*http.Response, error) {
+		var postings []string
+		for i, p := range []struct{ title, location, text string }{
+			{"Software Engineer A", "Melbourne", "A permanent role."},
+			{"Software Engineer B", "Sydney, NSW", "A permanent role."},
+			{"Software Engineer C", "Melbourne", "A 6-month contract."},
+			{"Software Engineer D", "Sydneyham", "A permanent role."},
+			{"Software Engineer E", "sydney", "A permanent role."},
+			{"Software Engineer F", "London", "A permanent role."},
+		} {
+			postings = append(postings, fmt.Sprintf(`{"text":%q,"hostedUrl":"https://jobs.example.test/%d","categories":{"location":%q},"descriptionPlain":%q}`,
+				p.title, i, p.location, p.text))
+		}
+		return ok(r, "["+strings.Join(postings, ",")+"]"), nil
+	})
+	titles := func(preferred string) []string {
+		t.Helper()
+		s, _ := openWorkspace(t, `{"tracks":["SWE"],"search_area":{"places":["Sydney","Australia"]`+preferred+`},`+
+			`"sources":[{"name":"lever","type":"api","platform":"lever","targets":["first"]}]}`)
+		result, err := web.Run(t.Context(), s, sweep.Request{Plugin: plugin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, _, err := s.ReadSweepReport(0, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		at := 0
+		for _, role := range result.ToAssess {
+			letter := strings.TrimPrefix(role.Title, "Software Engineer ")
+			out = append(out, letter)
+			next := strings.Index(string(report), "### "+role.Title)
+			if next < at {
+				t.Errorf("the report does not keep the order at %s", role.Title)
+			}
+			at = next
+		}
+		return out
+	}
+	if got, want := titles(""), []string{"C", "A", "B", "D", "E"}; !slices.Equal(got, want) {
+		t.Errorf("without a preferred place: %v, want %v", got, want)
+	}
+	if got, want := titles(`,"preferred_place":"Sydney"`), []string{"C", "B", "E", "A", "D"}; !slices.Equal(got, want) {
+		t.Errorf("with Sydney preferred: %v, want %v", got, want)
 	}
 }

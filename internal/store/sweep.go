@@ -33,7 +33,9 @@ type SweepSettings struct {
 	// Places and Remote are the Search area as written; no Places means no filter.
 	Places []string
 	Remote string
-	Rules  SearchRules
+	// PreferredPlace is the one of Places whose roles are listed first, or "".
+	PreferredPlace string
+	Rules          SearchRules
 	// Blockers matches the Workspace's blockers against an ad's text.
 	Blockers BlockerMatcher
 	// SourcesSet reports a `sources` key, which wholly replaces the default source plan.
@@ -76,8 +78,9 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 	}
 	out = SweepSettings{Path: w.Path, Tracks: tracks, Rules: rules, Blockers: blockers}
 	var area struct {
-		Places []any `json:"places"`
-		Remote any   `json:"remote"`
+		Places    []any `json:"places"`
+		Remote    any   `json:"remote"`
+		Preferred any   `json:"preferred_place"`
 	}
 	// A search_area of the wrong shape names no Place, so it filters nothing.
 	_ = json.Unmarshal(w.Values["search_area"], &area)
@@ -87,6 +90,8 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 		}
 	}
 	out.Remote, _ = area.Remote.(string)
+	preferred, _ := area.Preferred.(string)
+	out.PreferredPlace = placeAmong(preferred, out.Places)
 	raw := w.Values["sources"]
 	if !set(raw) {
 		return out, nil

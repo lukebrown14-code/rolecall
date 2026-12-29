@@ -48,8 +48,14 @@ func (s *Store) TargetRoles() ([]TargetRole, error) {
 	return roles, nil
 }
 
-// ErrRoleChanged reports a duplicate role ID or stale edit.
-var ErrRoleChanged = errors.New("role already exists or changed since it was read; reopen the editor")
+// ErrRoleExists reports a new role whose ID is already taken.
+var ErrRoleExists = errors.New("a role with this ID already exists; use another Role ID")
+
+// ErrRoleChanged reports an edit at an out-of-date revision.
+var ErrRoleChanged = errors.New("role changed since it was read; reopen the editor")
+
+// ErrRoleNotFound reports an edit to a role ID that does not exist.
+var ErrRoleNotFound = errors.New("role no longer exists; close the editor and reload the page")
 
 // ErrTargetRoleInvalid reports a role that is missing required discovery fields.
 var ErrTargetRoleInvalid = errors.New("invalid role")
@@ -130,8 +136,12 @@ func saveTargetRole(tx *sql.Tx, role TargetRole) error {
 			return err
 		}
 		_, err = tx.Exec("DELETE FROM role_aliases WHERE role_id=?", id)
-	case err == nil || errors.Is(err, sql.ErrNoRows):
+	case err == nil && role.Revision == "":
+		return ErrRoleExists
+	case err == nil:
 		return ErrRoleChanged
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrRoleNotFound
 	}
 	if err != nil {
 		return err
