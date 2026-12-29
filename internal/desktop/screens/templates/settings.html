@@ -1,39 +1,38 @@
-{{- /* Settings composes the shared desk with the selected group and its Workspace details. */ -}}
+{{- /* Settings (DESIGN.md, "Secondary workspaces"): a directory that shows what each page is
+   set to, and one page of settings changed in place. */ -}}
 
 {{define "styles"}}<link rel="stylesheet" href="{{path "/static/screens/settings.css"}}">{{end}}
 
-{{define "desk-actions"}}{{template "rescan" .Screen.Rescan}}{{end}}
+{{define "desk"}}{{template "settings-desk" .Data}}{{end}}
 
-{{define "desk-main"}}{{template "settings-main" .Data}}{{end}}
-
-{{define "desk-rail-label"}}Workspace information{{end}}
-
-{{define "desk-rail"}}
-<div class="rail-block settings-context"><h2>{{.Data.Rail.File}}</h2><p>{{.Data.Rail.Note}}</p></div>
-<div class="rail-block settings-context"><h2>Workspace</h2><p class="mono">{{.Data.Workspace}}</p></div>
-{{end}}
-
-{{- /* settings-main (*settingsPage): the current group. A live refresh re-reads it, and a
-   POST replaces it out of band (OOB). */}}
-{{define "settings-main"}}<div id="settings-main"{{if .OOB}} hx-swap-oob="true"{{end}} hx-get="" hx-trigger="rolecall:refresh" data-rolecall-apps hx-target="this" hx-select="#settings-main" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
-{{- template "settings-body" .}}</div>{{end}}
-
-{{define "settings-body"}}
+{{- /* settings-desk (*settingsPage): the directory and the page open. A live refresh re-reads
+   both, and a POST replaces both out of band (OOB), so a changed value shows in each.
+   data-keep-drafts has shell.js carry a form with unsaved text across the swap, and ask
+   before a link leaves one behind. */}}
+{{define "settings-desk"}}
+<div id="settings-desk" class="desk"{{if .OOB}} hx-swap-oob="true"{{end}} data-keep-drafts data-rolecall-apps hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="#settings-desk" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap">
+{{template "desk-nav" .Nav}}
+<div class="desk-sheet settings-sheet">
+{{- with .Back}}<a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}
+<header class="settings-head"><h2>{{.Title}}</h2>{{with .Intro}}<p class="muted">{{.}}</p>{{end}}</header>
 {{- with .Error}}{{template "error-state" .}}
 {{- else}}
-<div class="sub"><h2>{{.Group}}</h2></div>
-{{- with .ExportURL}}
-{{template "settings-export" .}}
-{{- end}}
 {{- with .Empty}}<p class="muted">{{.}}</p>{{end}}
-{{- template "settings-rows" .Rows}}
-{{if eq .Group "This machine"}}
-{{template "settings-backup" .BackupPaths}}
-{{end}}
-{{- with .Add}}{{template "settings-add" .}}{{end}}
+{{- range .Settings}}{{template "setting" .}}{{end}}
+{{- with .Add}}<p class="settings-add"><button type="button" class="button-outline" id="{{.ID}}" hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Label}}</button></p>{{end}}
+{{- if .BackupPaths}}{{template "settings-backup" .BackupPaths}}{{template "settings-export" .ExportURL}}{{end}}
+{{- with .Saved.Text}}
+<details class="saved-in" id="saved-in">
+<summary>Where this is saved</summary>
+<p class="muted">{{.}}</p>
+<p class="mono">{{$.Saved.Path}}</p>
+</details>
 {{- end}}
+{{- end}}
+</div>
+</div>
 {{end}}
 
-{{- /* settings-answer (settingsAnswer): a POST's success. Every element is out of band, so
-   a dialog form closes and a row action leaves its target alone. */}}
-{{define "settings-answer"}}{{template "settings-main" .Page}}{{template "feedback" .Feedback}}{{end}}
+{{- /* settings-answer (settingsAnswer): a POST's success. Every element is out of band, so a
+   dialog form closes and a row's own form leaves its target alone. */}}
+{{define "settings-answer"}}{{with .Page}}{{template "settings-desk" .}}{{end}}{{template "feedback" .Feedback}}{{end}}

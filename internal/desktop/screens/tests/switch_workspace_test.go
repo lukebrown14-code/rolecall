@@ -98,45 +98,43 @@ func (e *switchEnv) postSwitch(target string) (*http.Response, string) {
 func TestSettingsSwitchWorkspaceVisibleOnlyWithHost(t *testing.T) {
 	wsA := newNamedWorkspace(t, "ws-a", "Alpha Corp")
 
-	// Browser mode (no host): Workspace row stays read-only, Switch Workspace… is hidden,
+	// Browser mode (no host): the Workspace folder stays read-only, Switch Workspace… is hidden,
 	// and POST /settings/workspace/switch returns 404.
 	browser := startSwitchEnv(t, wsA, nil)
-	browserPage := browser.get("/settings?group=This%20machine", "")
+	browserPage := browser.get("/settings?page=folders-and-editor", "")
 	if strings.Contains(browserPage, "Switch Workspace") || strings.Contains(browserPage, "/settings/workspace/switch") {
 		t.Errorf("browser mode drew Switch Workspace…:\n%s", browserPage)
 	}
-	if !strings.Contains(browserPage, "fixed this session") {
-		t.Errorf("browser mode lost read-only Workspace reason:\n%s", browserPage)
-	}
+	says(t, settingRow(t, browserPage, "workspace"), wsA, "To open another, start Rolecall with --dir")
 	if res, _ := browser.postSwitch("/settings/workspace/switch"); res.StatusCode != http.StatusNotFound {
 		t.Errorf("POST /settings/workspace/switch without host: status %d, want 404", res.StatusCode)
 	}
 
-	// Native host mode: Settings › This machine shows Switch Workspace… posting to
+	// Native host mode: Settings › Folders and editor shows Switch Workspace… posting to
 	// /settings/workspace/switch with no inline scripts or styles.
 	native := startSwitchEnv(t, wsA, &fakeHost{})
-	nativePage := native.get("/settings?group=This%20machine", "")
-	row := between(t, nativePage, "<strong>Workspace</strong>", "</div>\n</div>")
-	if !strings.Contains(row, "<span>"+wsA+"</span>") {
+	nativePage := native.get("/settings?page=folders-and-editor", "")
+	row := settingRow(t, nativePage, "workspace")
+	if !strings.Contains(row, wsA) {
 		t.Errorf("Workspace row missing current root %q:\n%s", wsA, row)
 	}
 	if !strings.Contains(row, "Switch Workspace…") {
 		t.Errorf("Workspace row missing Switch Workspace… button:\n%s", row)
 	}
-	if strings.Contains(row, "fixed this session") {
-		t.Errorf("Workspace row still says fixed this session with host:\n%s", row)
+	if strings.Contains(row, "--dir") {
+		t.Errorf("Workspace row still says how to switch without a host:\n%s", row)
 	}
 	if got := address(t, row, "hx-post", "/settings/workspace/switch"); got != native.base+"/settings/workspace/switch" {
 		t.Errorf("hx-post = %q, want %q", got, native.base+"/settings/workspace/switch")
 	}
 	assertNoInlineMarkup(t, "Settings Workspace row", row)
 	if strings.Contains(nativePage, "<style") || strings.Contains(nativePage, "style=") {
-		t.Error("Settings This machine page contains inline styles")
+		t.Error("Settings Folders and editor page contains inline styles")
 	}
 	for _, scriptTag := range strings.Split(nativePage, "<script")[1:] {
 		openTag, _, _ := strings.Cut(scriptTag, ">")
 		if !strings.Contains(openTag, `src="`) {
-			t.Errorf("Settings This machine page contains inline script: <script%s>", openTag)
+			t.Errorf("Settings Folders and editor page contains inline script: <script%s>", openTag)
 		}
 	}
 }
@@ -219,7 +217,7 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 	oldStream := l.stream()
 	oldStream.waitFor("initial refresh on wsA", func(e sseEvent) bool { return e.name == "refresh" })
 
-	// Switch Workspace to wsB via Settings › This machine.
+	// Switch Workspace to wsB via Settings › Folders and editor.
 	switchRes := l.post("/settings/workspace/switch", token)
 	switchBody := body(t, switchRes)
 	if switchRes.StatusCode != http.StatusNoContent || switchBody != "" {
@@ -259,9 +257,9 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 	if !strings.Contains(leadsAfter, "Beta Labs") || strings.Contains(leadsAfter, "Alpha Corp") {
 		t.Fatalf("after switch /leads did not show Beta Labs only")
 	}
-	settingsAfter := body(t, l.get("/settings?group=This%20machine"))
+	settingsAfter := body(t, l.get("/settings?page=folders-and-editor"))
 	if !strings.Contains(settingsAfter, wsB) || strings.Contains(settingsAfter, wsA) {
-		t.Errorf("Settings › This machine did not update to wsB:\n%s", settingsAfter)
+		t.Errorf("Settings › Folders and editor did not update to wsB:\n%s", settingsAfter)
 	}
 
 	// Old hub stopped: the /events stream opened before the switch ends cleanly.

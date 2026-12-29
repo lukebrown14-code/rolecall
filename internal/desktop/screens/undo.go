@@ -50,6 +50,15 @@ func (h *undoHolder) record(label string, undo func() error) *undoAction {
 	return h.hold(label, func() (string, error) { return "", undo() })
 }
 
+// recordSetting is record for a setting, which then offers the Undo beside itself.
+func (h *undoHolder) recordSetting(id, label string, undo func() error) *undoAction {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	action := h.hold(label, func() (string, error) { return "", undo() })
+	action.Setting = id
+	return action
+}
+
 // change makes one change with the holder held, so that changes are recorded in the order
 // they were made, which is the order a Session stacked them in. write returns a nil undo
 // when it wrote nothing; the last change then stays. write must not use the holder.

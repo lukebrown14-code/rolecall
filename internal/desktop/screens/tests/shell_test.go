@@ -45,8 +45,8 @@ func between(t *testing.T, page, from, to string) string {
 	return inside
 }
 
-// The compact design puts the wordmark before the work screens, Search all, and More with the
-// place for the last undoable change.
+// The compact design puts the wordmark before the work screens, Search all, Profile, and More
+// with the theme and the place for the last undoable change.
 func TestMastheadOrder(t *testing.T) {
 	t.Parallel()
 	r := start(t)
@@ -59,7 +59,7 @@ func TestMastheadOrder(t *testing.T) {
 		return paths
 	}
 	masthead := between(t, page, `<header class="masthead">`, `</header>`)
-	if got, want := links(masthead), []string{"/today", "/leads", "/drafts", "/submitted", "/pipeline", "/search"}; !slices.Equal(got, want) {
+	if got, want := links(masthead), []string{"/today", "/leads", "/drafts", "/submitted", "/pipeline", "/search", "/profile"}; !slices.Equal(got, want) {
 		t.Errorf("the masthead links %v, want %v", got, want)
 	}
 	for _, mark := range []string{"Rolecall", "/today", "/search", `popovertarget="more-panel"`} {
@@ -70,7 +70,7 @@ func TestMastheadOrder(t *testing.T) {
 		masthead = masthead[at:]
 	}
 	more := between(t, page, `<div id="more-panel" class="more-panel" popover>`, `<main`)
-	if got, want := links(more), []string{"/stats", "/profile", "/settings"}; !slices.Equal(got, want) {
+	if got, want := links(more), []string{"/settings", "/stats", "/help"}; !slices.Equal(got, want) {
 		t.Errorf("More links %v, want %v", got, want)
 	}
 	if !strings.Contains(more, `<div id="more-undo" class="more-undo" hidden></div>`) {
@@ -83,19 +83,19 @@ func TestMoreMarksItsScreens(t *testing.T) {
 	t.Parallel()
 	r := start(t)
 	for _, s := range screenRoutes {
-		under := s.name == "Stats" || s.name == "Profile" || s.name == "Settings"
+		under := s.name == "Stats" || s.name == "Settings" || s.name == "Help"
 		if got := strings.Contains(r.page(s.path), `popovertarget="more-panel" data-current>`); got != under {
 			t.Errorf("%s: More marked %v, want %v", s.name, got, under)
 		}
 	}
 }
 
-// design/COVERAGE.md puts Rescan on Profile (as Refresh) and on Settings. Whoever builds
-// those screens keeps it.
-func TestRescanIsOnProfileAndSettings(t *testing.T) {
+// design/COVERAGE.md puts Rescan on Profile (as Refresh) and in Settings, on Folders and
+// editor (as Reload files).
+func TestRescanIsOnProfile(t *testing.T) {
 	t.Parallel()
 	r := start(t)
-	want := map[string]string{"/profile": "Refresh", "/settings": "Rescan"}
+	want := map[string]string{"/profile": "Refresh"}
 	for _, s := range screenRoutes {
 		page := r.page(s.path)
 		button := `hx-post="` + r.base + `/rescan" hx-swap="none">` + want[s.path] + `</button>`
@@ -210,7 +210,7 @@ func read(t *testing.T, name string) string {
 // shellScript runs shell.js against stand-in elements and prints what it did to them.
 const shellScript = `
 const listeners = {}, said = [];
-const on = (name, f) => { listeners[name] = f; };
+const on = (name, f) => { const before = listeners[name]; listeners[name] = (e) => { if (before) before(e); f(e); }; };
 const element = (extra) => Object.assign({
   querySelectorAll: () => [], querySelector: () => null, closest: () => null, attributes: {},
   setAttribute(k, v) { this.attributes[k] = v; }, getAttribute(k) { return this.attributes[k]; },
@@ -222,7 +222,7 @@ const dialog = element({ open: false, showModal() { this.open = true; said.push(
 const details = element({ id: "more-people", open: false });
 const ids = { dialog, "dialog-body": dialogBody, "more-people": details };
 global.window = { matchMedia: () => ({ matches: false }) };
-global.document = { addEventListener: on, getElementById: (id) => ids[id] || null, querySelectorAll: () => [], activeElement: null };
+global.document = { addEventListener: on, getElementById: (id) => ids[id] || null, querySelectorAll: () => [], querySelector: () => null, activeElement: element({}) };
 require(process.argv[1]);
 
 // Live refresh: swapped over untouched fields, never over typed text or a refused draft.
@@ -235,11 +235,12 @@ const swap = (fields, draft) => {
   listeners["htmx:beforeSwap"](event);
   return event;
 };
-const text = (value) => ({ type: "text", value, defaultValue: "drawn" });
+const field = (extra) => Object.assign({ hasAttribute: () => false }, extra);
+const text = (value) => field({ type: "text", value, defaultValue: "drawn" });
 console.log("untouched", swap([text("drawn")]).detail.shouldSwap);
 console.log("typed", swap([text("half a note")]).detail.shouldSwap);
 console.log("draft", swap([], true).detail.shouldSwap);
-console.log("ticked", swap([{ type: "checkbox", checked: true, defaultChecked: false }]).detail.shouldSwap);
+console.log("ticked", swap([field({ type: "checkbox", checked: true, defaultChecked: false })]).detail.shouldSwap);
 
 // A disclosure the Owner opened is open again after the swap.
 const redraw = swap([]);
@@ -296,6 +297,34 @@ press();
 console.log(split.getAttribute("data-pane"), filter.focused);
 press();
 console.log(split.getAttribute("data-pane"), record.focused);
+
+// A page of settings: saving one form carries another's typed text across the redraw, but
+// lets the saved one be drawn afresh.
+const typing = element({ id: "f-age", querySelectorAll: () => [text("30")] });
+const other = element({ id: "f-warn", querySelectorAll: () => [text("6")] });
+const idle = element({ id: "f-cap", querySelectorAll: () => [text("drawn")] });
+const page = element({ querySelectorAll: (s) => s === "form[id]" ? [typing, other, idle] : [] });
+global.document.querySelector = (s) => s === "[data-keep-drafts]" ? page : null;
+global.document.activeElement = element({});
+const drawn = {};
+global.DOMParser = function () {
+  this.parseFromString = () => ({ getElementById: (id) => drawn[id] = element({}), body: { innerHTML: "redrawn" } });
+};
+const saved = { target: page, serverResponse: "", shouldSwap: true, requestConfig: { elt: typing } };
+listeners["htmx:beforeSwap"]({ detail: saved });
+console.log("kept", Object.keys(drawn).join(), saved.serverResponse, saved.shouldSwap);
+
+// Escape in a field that saves by itself puts it back, and only when it was edited.
+const input = { focused: 0, focus() { this.focused++; }, removeAttribute() {}, getAttribute: () => "status-age" };
+const save = {};
+ids["status-age"] = element({});
+let words = "30", resets = 0;
+const small = element({ querySelector: () => save, reset() { words = "drawn"; resets++; },
+  querySelectorAll: (s) => s.includes("select") ? [text(words)] : [input] });
+const escape = () => listeners.keydown({ key: "Escape", preventDefault() {}, target: { closest: (s) => s === "form[data-typed]" ? small : null } });
+escape();
+escape();
+console.log("escape", resets, save.hidden, input.focused);
 `
 
 // CI runs no browser (ADR-0012), so this runs the script itself, where Node happens to be
@@ -322,6 +351,8 @@ func TestShellScript(t *testing.T) {
 		"held+asks held held+asks held",
 		"list 1",
 		"record 1",
+		"kept f-warn redrawn true",
+		"escape 1 true 1",
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)

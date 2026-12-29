@@ -7,21 +7,30 @@ import (
 	"testing"
 )
 
-func TestSettingsTrackingRows(t *testing.T) {
+func TestSettingsTracksList(t *testing.T) {
 	s := startMachineSettings(t)
-	page := s.get("/settings?group=Tracking")
-	for _, label := range []string{"SWE", "Platform", "add a Track", "Rename", "Move up", "Follow-up due after", "Reminders", "config.toml"} {
-		if !strings.Contains(page, label) {
-			t.Errorf("Tracking has no %q:\n%s", label, page)
-		}
-	}
+	page := s.get("/settings?page=tracks")
+	says(t, page, "Open SWE", "Open Platform", "Move up", "Add a Track", "Searching")
 	// Every Application's Track is listed, so none is offered for adoption.
-	if strings.Contains(page, "not listed") || strings.Contains(page, "Add to Tracks") {
-		t.Error("Tracking offers to add an unlisted Track")
+	if strings.Contains(page, "not on your list") || strings.Contains(page, "Add to Tracks") {
+		t.Error("Tracks offers to add an unlisted Track")
 	}
-	if !strings.Contains(page, "14 days") {
-		t.Errorf("Tracking does not show the fixture's Follow-up period: %s", page)
-	}
+	says(t, s.get("/settings?page=reminders"), "Follow up after", `value="14"`, "Deadlines", "Interviews")
+}
+
+// Undoing a removal brings back what the Track held of its own, not just its name.
+func TestSettingsTrackRemovalUndoRestoresItsSettings(t *testing.T) {
+	s := startMachineSettings(t)
+	s.post("/settings/track/add", url.Values{"name": {"Data"}})
+	s.post("/settings/track/override", url.Values{"track": {"Data"}, "category": {"salary"}, "mode": {"different"}})
+	s.post("/settings/preference", url.Values{"track": {"Data"}, "key": {"salary"}, "value": {"AUD 120,000"}})
+	s.post("/settings/track/positioning", url.Values{"name": {"Data"}, "rev": {"0"}, "emphasis": {"Reporting"}})
+	s.post("/settings/track/state", url.Values{"name": {"Data"}, "paused": {"true"}})
+	out := s.post("/settings/track/remove", url.Values{"name": {"Data"}})
+	says(t, out, "Removed Track Data")
+	says(t, s.post("/undo?n="+undoSeq(t, out), nil), "Undone ·")
+	says(t, s.get("/settings?page=tracks&track=Data"), "AUD 120,000", "SWE, Platform, Data, 1 paused")
+	says(t, s.get("/settings/track/positioning?name=Data"), "Reporting")
 }
 
 func TestSettingsTrackAddAdoptReorderRemove(t *testing.T) {
@@ -112,7 +121,7 @@ func TestSettingsFollowUpDaysTakeEffectWithoutRestart(t *testing.T) {
 	if page := s.get("/stats"); !strings.Contains(page, "14 day window") {
 		t.Fatalf("Stats does not start on 14 days: %s", page)
 	}
-	if out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"30"}}); !strings.Contains(out, "Saved Follow-up due after: 30 days") {
+	if out := s.post("/settings/config", url.Values{"key": {"follow_up_days"}, "value": {"30"}}); !strings.Contains(out, "Saved · Follow up after: 30 days") {
 		t.Errorf("saving Follow-up days said %q", out)
 	}
 	if page := s.get("/stats"); !strings.Contains(page, "30 day window") {
@@ -123,11 +132,8 @@ func TestSettingsFollowUpDaysTakeEffectWithoutRestart(t *testing.T) {
 // A Track's row says how its count adds up, and the Track in use dialog opens from Remove.
 func TestSettingsTrackRowBreakdownAndTrackInUseDialog(t *testing.T) {
 	s := startMachineSettings(t)
-	page := s.get("/settings?group=Tracking")
-	row := between(t, page, "<strong>SWE</strong>", "</div>\n</div>")
-	if !strings.Contains(row, "17 applications · 10 active · 4 closed · 3 dismissed") {
-		t.Errorf("the SWE row does not break its count down: %s", row)
-	}
+	row := s.get("/settings?page=tracks&track=SWE")
+	says(t, row, "17 applications: 10 active, 4 closed, 3 dismissed")
 	// Remove on a Track in use opens the dialog rather than posting.
 	if !strings.Contains(row, `hx-get="`+s.base+`/settings/track/in-use?name=SWE"`) || strings.Contains(row, "/settings/track/remove") {
 		t.Errorf("Remove on a Track in use does not open its dialog: %s", row)
@@ -158,10 +164,10 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 	writeFile(t, filepath.Join(root, "workspace.json"), `{"tracks":[],"sources":[]}`)
 	s := startLists(t, root)
 	for group, want := range map[string]string{
-		"Tracking": "No Tracks yet. A Track groups related roles",
-		"Sources":  "No Sources yet. A Source is a job board",
+		"tracks":     "No Tracks yet. A Track groups similar roles",
+		"job-boards": "No job boards yet. Add a board",
 	} {
-		page := s.get("/settings?group="+group, "")
+		page := s.get("/settings?page="+group, "")
 		if !strings.Contains(page, want) {
 			t.Errorf("%s says nothing about being empty: %s", group, page)
 		}

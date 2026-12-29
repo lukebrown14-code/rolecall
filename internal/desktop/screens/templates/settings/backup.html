@@ -1,19 +1,20 @@
 {{define "settings-backup"}}
-<section class="settings-add">
-<h3>Backup and restore</h3>
-<p>Backups include your private Profile, Applications, files and history. They are unencrypted. Keep the whole folder private. Use the full backup folder when restoring a Workspace.</p>
-<p>Choose a new folder outside the Workspace and any backup you are restoring.</p>
-<form class="backup-form" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
-<fieldset>
-<legend>Backup</legend>
+<section class="setting">
+<h3 class="setting-label">Back up</h3>
+<p class="setting-why">A full copy you can restore from: your Profile, Applications, files and history. Choose a new folder outside the Workspace, and keep the whole of it.</p>
+<form class="backup-form" id="f-backup" hx-post="{{path "/settings/backup"}}" hx-target="#backup-result">
+<fieldset aria-label="Back up">
 {{template "backup-path-field" (index . "backup-destination")}}
 <button type="submit" class="button-outline">Save backup</button>
 <p id="backup-result" role="status"></p>
 </fieldset>
 </form>
-<form class="backup-form" hx-post="{{path "/settings/restore"}}" hx-target="#restore-result">
-<fieldset>
-<legend>Restore</legend>
+</section>
+<section class="setting">
+<h3 class="setting-label">Restore a copy</h3>
+<p class="setting-why">Makes a new Workspace from a backup. Your current one is left alone.</p>
+<form class="backup-form" id="f-restore" hx-post="{{path "/settings/restore"}}" hx-target="#restore-result">
+<fieldset aria-label="Restore a copy">
 {{template "backup-path-field" (index . "restore-source")}}
 {{template "backup-path-field" (index . "restore-destination")}}
 <button type="submit" class="button-outline">Restore a copy</button>

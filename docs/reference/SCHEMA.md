@@ -590,7 +590,7 @@ A field set to `null` is the same as one left out. No other field is read. The S
 ```
 
 The Sweep fetches the enabled `api` entries and lists every other one in its report for the
-agent to search. The Settings screen's Sources section lists, adds, tests and disables
+agent to search. Settings → Job boards lists, adds, tests and disables
 entries; a write converts the older object form to the list, keeping every Platform and
 target. Checking a Source tests one entry and reports its access status.
 The Sweep report expands `search_url` once per configured Place, URL-encoding the location.

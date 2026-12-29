@@ -228,7 +228,7 @@ you could not reach, and name any **FAILED** source. Give a coverage report:
 
 List roles you screened out with one line each so the Owner can check whether the filtering
 was too aggressive. If a Source's access status in the registry is out of date, say so and
-suggest the change (Settings → Sources).
+suggest the change (Settings → Job boards).
 
 The Owner picks which Lead to pursue; then the next steps run in order:
 

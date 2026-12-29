@@ -88,8 +88,8 @@ priorities, fit guidance and additional sources. The script uses its title phras
 catalogue, built-in title keywords apply. Sweeps default to all workspace tracks; `--track`
 narrows them.
 
-To widen coverage, add Sources to the Source registry, `workspace.json` `sources` (Settings →
-Sources): `api` entries for supported boards, `browser` or `manual` entries for sites searched
+To widen coverage, add Sources to the Source registry, `workspace.json` `sources` (Settings → Job
+boards): `api` entries for supported boards, `browser` or `manual` entries for sites searched
 by hand, each with its access status and parsing hints. The registry replaces the entire
 source plan. Without it, the catalogue's `additional_sources` extend the built-in defaults and
 its `manual_search_sources` name the manual searches.

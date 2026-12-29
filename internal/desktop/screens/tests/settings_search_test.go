@@ -6,94 +6,103 @@ import (
 	"testing"
 )
 
-func TestSettingsSearchWrites(t *testing.T) {
+func TestSettingsPlacesAndRemote(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	if out := s.post("/settings/search/places", url.Values{"places": {"Sydney, APAC"}}); !strings.Contains(out, "Saved Search area") {
-		t.Errorf("saving Places said %q", out)
+	places := func(field, value string) string {
+		return s.post("/settings/preference", url.Values{"key": {"places"}, field: {value}})
 	}
-	if ws := s.file(); !strings.Contains(ws, `"Sydney"`) || !strings.Contains(ws, `"APAC"`) {
-		t.Errorf("Places did not land: %s", ws)
+	// One place or several can be added at once; one already there is not added twice.
+	out := places("add", "Sydney, APAC")
+	says(t, out, "Saved · Places", ">Job search<small>Australia &#43;2</small>")
+	places("add", "Sydney")
+	says(t, s.file(), "\"places\": [\n      \"Australia\",\n      \"Sydney\",\n      \"APAC\"\n    ]")
+	out = places("remove", "Sydney")
+	if ws := s.file(); strings.Contains(ws, `"Sydney"`) || !strings.Contains(ws, `"APAC"`) {
+		t.Errorf("removing one place left %s", ws)
 	}
-	if out := s.post("/settings/search/remote", url.Values{"remote": {"anywhere"}}); !strings.Contains(out, "Saved Remote roles") {
-		t.Errorf("saving Remote roles said %q", out)
+	says(t, s.post("/undo?n="+undoSeq(t, out), nil), "Undone ·")
+	says(t, s.file(), `"Sydney"`)
+
+	remote := func(value string) string {
+		return s.post("/settings/preference", url.Values{"key": {"remote"}, "value": {value}})
 	}
-	if ws := s.file(); !strings.Contains(ws, `"remote": "anywhere"`) {
-		t.Errorf("Remote roles did not land: %s", ws)
+	if got := pressed(settingRow(t, remote("in-country"), "pref-remote")); got != "In my country" {
+		t.Errorf("Remote roles shows %q", got)
 	}
-	says(t, s.get("/settings/search/remote"), `value="in-country"`, "count if in my country")
-	says(t, s.post("/settings/search/remote", url.Values{"remote": {"in-country"}}), "Saved Remote roles: count if in my country")
-	if ws := s.file(); !strings.Contains(ws, `"remote": "in-country"`) {
-		t.Errorf("In my country did not land: %s", ws)
-	}
-	// A refused Remote rule keeps the typed value and the file.
+	says(t, s.file(), `"remote": "in-country"`, `"Sydney"`)
 	before := s.file()
-	out := s.post("/settings/search/remote", url.Values{"remote": {"sideways"}})
+	says(t, remote("sideways"), `innerHTML:#status-pref-remote`, "Choose a remote policy")
 	if s.file() != before {
-		t.Error("a refused Remote rule wrote the file")
-	}
-	if !strings.Contains(out, "remote must be") {
-		t.Errorf("the refusal does not say how to fix it: %s", out)
+		t.Error("a refused Remote rule was written")
 	}
 }
 
 func TestSettingsRuleWritesAndRefusals(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	if out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"45"}}); !strings.Contains(out, "Saved Max posting age: 45 days") {
-		t.Errorf("saving a rule said %q", out)
+	rule := func(key, value string) string {
+		return s.post("/settings/rule", url.Values{"key": {key}, "value": {value}})
 	}
-	if ws := s.file(); !strings.Contains(ws, `"max_posting_age_days": 45`) {
-		t.Errorf("the rule did not land: %s", ws)
-	}
-	// A refused number keeps the typed value.
+	const age = "rule-max_posting_age_days"
+	says(t, rule(age, "45"), "Saved · Skip ads older than: 45 days")
+	says(t, s.file(), `"max_posting_age_days": 45`)
 	before := s.file()
-	out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {"soon"}})
-	if s.file() != before {
-		t.Error("a refused rule wrote the file")
-	}
-	if !strings.Contains(out, "whole number above 0") || !strings.Contains(out, `value="soon"`) {
-		t.Errorf("the refusal does not keep the typed value and say how to fix it: %s", out)
-	}
-	// Each map rule refuses a malformed value.
-	for _, tc := range []struct{ key, value, want string }{
-		{"max_applicants", "linkedin", "Source then a number"},
-		{"ambiguous_age_labels", "1mo ago", "label = discard"},
-	} {
-		before := s.file()
-		out := s.post("/settings/rule", url.Values{"key": {tc.key}, "value": {tc.value}})
-		if s.file() != before || !strings.Contains(out, tc.want) {
-			t.Errorf("%s = %q: refusal %q, file changed %v", tc.key, tc.value, out, s.file() != before)
-		}
+	out := rule(age, "soon")
+	says(t, out, `innerHTML:#status-`+age, "whole number above 0")
+	if s.file() != before || strings.Contains(out, "settings-desk") {
+		t.Errorf("a refused rule wrote, or redrew the page over what was typed: %s", out)
 	}
 	// Empty text clears a rule.
-	if out := s.post("/settings/rule", url.Values{"key": {"max_posting_age_days"}, "value": {""}}); !strings.Contains(out, "Cleared Max posting age") {
-		t.Errorf("clearing a rule said %q", out)
-	}
+	says(t, rule(age, ""), "Saved · Skip ads older than: no limit", "No age limit")
 	if ws := s.file(); strings.Contains(ws, "max_posting_age_days") {
-		t.Errorf("the cleared rule is still in the file: %s", ws)
+		t.Errorf("the cleared rule is still set: %s", ws)
 	}
-	// A visa rule writes.
-	if out := s.post("/settings/rule", url.Values{"key": {"needs_sponsorship"}, "value": {"false"}}); !strings.Contains(out, "Saved Needs sponsorship: No") {
-		t.Errorf("saving a visa rule said %q", out)
+	// The two contract limits share a key and stay apart.
+	rule("visa-max_contract_months", "6")
+	if row := settingRow(t, s.get("/settings?page=listing-limits"), "rule-max_contract_months"); strings.Contains(row, `value="6"`) {
+		t.Error("the visa contract limit was written to the Listing limit")
 	}
-	if ws := s.file(); !strings.Contains(ws, `"needs_sponsorship": false`) {
-		t.Errorf("the visa rule did not land: %s", ws)
+	// Sponsorship is a Yes or a No, and neither until it is answered.
+	const visa = "visa-needs_sponsorship"
+	says(t, rule(visa, "false"), "Saved · I need visa sponsorship: No")
+	says(t, s.file(), `"needs_sponsorship": false`)
+	if got := pressed(settingRow(t, s.get("/settings"), visa)); got != "No" {
+		t.Errorf("sponsorship shows %q, want No", got)
 	}
-	// The form opens on the value in effect: No while it is unset or false.
-	if form := s.get("/settings/rule?key=needs_sponsorship"); !strings.Contains(form, `value="false" selected`) {
-		t.Errorf("the sponsorship form does not show the current value:\n%s", form)
+	says(t, rule("nonsense", "1"), "no such setting")
+}
+
+// Each vague age is kept, skipped or forgotten by itself.
+func TestSettingsUnclearAges(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	before := s.file()
+	says(t, s.post("/settings/age", url.Values{"label": {"ages ago"}}), "Choose Keep or Skip")
+	says(t, s.post("/settings/age", url.Values{"label": {" "}, "value": {"keep"}}), "innerHTML:#status-ages")
+	if s.file() != before {
+		t.Error("a refused age was written")
 	}
-	// An unknown key writes nothing.
-	if out := s.post("/settings/rule", url.Values{"key": {"nonsense"}, "value": {"1"}}); !strings.Contains(out, "no such Search rule") {
-		t.Errorf("an unknown rule key said %q", out)
+	out := s.post("/settings/age", url.Values{"label": {"a  while ago"}, "value": {"keep"}})
+	says(t, out, "“a while ago”")
+	says(t, s.file(), `"a while ago": "keep"`)
+	says(t, s.post("/settings/age", url.Values{"label": {"a while ago"}, "value": {"discard"}}), "Saved “a while ago”")
+	says(t, s.file(), `"a while ago": "discard"`)
+	out = s.post("/settings/age?remove=1", url.Values{"label": {"a while ago"}})
+	if s.file() != before {
+		t.Errorf("removing an age left %s", s.file())
 	}
+	s.post("/undo?n="+undoSeq(t, out), nil)
+	says(t, s.file(), `"a while ago": "discard"`)
 }
 
 func TestSettingsPreferredPlace(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	s.post("/settings/search/places", url.Values{"places": {"Sydney, Melbourne"}})
+	place := func(field, value string) string {
+		return s.post("/settings/preference", url.Values{"key": {"places"}, field: {value}})
+	}
+	place("add", "Sydney, Melbourne")
 	preferred := func() string {
 		t.Helper()
 		_, after, found := strings.Cut(s.file(), `"preferred_place": "`)
@@ -119,19 +128,14 @@ func TestSettingsPreferredPlace(t *testing.T) {
 		}
 		return out
 	}
-	form := s.get("/settings/search/preferred")
-	for _, want := range []string{">None</option>", ">Melbourne</option>", "only changes the order"} {
-		if !strings.Contains(form, want) {
-			t.Errorf("the form lacks %q: %s", want, form)
-		}
-	}
-	save("Sydney", "Saved Preferred place: Sydney")
-	undo(save("", "Cleared Preferred place"))
+	says(t, settingRow(t, s.get("/settings"), "preferred"), ">None</button>", ">Melbourne</button>", "It never hides a role")
+	save("Sydney", "Saved · Preferred place: Sydney")
+	undo(save("", "Saved · Preferred place: None"))
 	if preferred() != "Sydney" {
 		t.Fatalf("undo left %q", preferred())
 	}
 	// Removing the place clears it, and undoing that brings it back.
-	removed := s.post("/settings/search/places", url.Values{"places": {"Melbourne"}})
+	removed := place("remove", "Sydney")
 	if preferred() != "" {
 		t.Fatalf("removed place still preferred: %q", preferred())
 	}
@@ -139,12 +143,12 @@ func TestSettingsPreferredPlace(t *testing.T) {
 	if preferred() != "Sydney" {
 		t.Fatalf("undo of Places left %q", preferred())
 	}
-	s.post("/settings/search/remote", url.Values{"remote": {"no"}})
+	s.post("/settings/preference", url.Values{"key": {"remote"}, "value": {"no"}})
 	if preferred() != "Sydney" {
 		t.Fatalf("changing Remote roles left %q", preferred())
 	}
 	before := s.file()
-	if out := s.post("/settings/search/preferred", url.Values{"preferred_place": {"Perth"}}); !strings.Contains(out, "must be one of your Places") || s.file() != before {
+	if out := s.post("/settings/search/preferred", url.Values{"preferred_place": {"Perth"}}); !strings.Contains(out, "one of your Places") || s.file() != before {
 		t.Errorf("a place outside the Places was accepted: %s", out)
 	}
 }

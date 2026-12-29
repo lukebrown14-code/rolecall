@@ -168,7 +168,7 @@ func TestRecoveryPopulatedWorkspace(t *testing.T) {
 			t.Fatal(events)
 		}
 		browser := signed{desktop.run, desktop.cookie}
-		entries := readPortableDownload(t, browser, browser.get("/settings?group=Export", ""))
+		entries := readPortableDownload(t, browser, browser.get("/settings?page=backup-and-export", ""))
 		for name, want := range map[string]string{attachment: selected, "sent/" + attachment: selected, "resume.md": "Later draft\n", "sent/resume.md": "Sent draft\n"} {
 			path := "jobs/" + restartID + "/" + name
 			if restartFile(t, workspace, path) != want || entries["documents/"+path] != want {

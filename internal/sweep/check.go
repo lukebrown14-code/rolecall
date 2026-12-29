@@ -17,7 +17,7 @@ import (
 // checkTimeout bounds one Source check, so a slow board cannot hold a request open.
 const checkTimeout = 20 * time.Second
 
-// SourceCheck is what checking one Source found, formatted for Settings › Sources.
+// SourceCheck is what checking one Source found, formatted for Settings › Job boards.
 type SourceCheck struct {
 	Name   string `json:"name"` // the Source asked about
 	OK     bool   `json:"ok"`

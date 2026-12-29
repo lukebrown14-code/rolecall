@@ -14,15 +14,15 @@ is a picture to match, not code to copy.
 |---|---|
 | `templates/layout.html` | Page shell and content slot |
 | `templates/split.html` | Frame: queue and record panes (Today, Leads, Drafts, Submitted, Pipeline and Search all) |
-| `templates/desk.html` | Frame: full width with a directory (Profile, Settings) |
+| `templates/desk.html` | Frame: full width with a directory (Settings, Profile, Help) |
 | `templates/parts.html`, `templates/shared/`, `parts.go` | Navigation, controls, icons, queue rows, dialogs, feedback, states and their data |
 | `templates/lists/` | Add and bulk dialogs, Today dashboard, filters, Pipeline table and board |
 | `templates/application/` | Reading tabs, files, people, interviews, edit and move controls |
 | `templates/profile-page/` | Directory, selected section, CV, editor, history and setup |
-| `templates/settings/` | Rows, editing, backup, restore and export |
+| `templates/settings/` | Settings and their controls, dialogs, backup, restore and export |
 | `templates/stats/` | Report sections |
 | `static/app.css` | Tokens, then every shared style |
-| `static/shell.js` | The only shell script: More, panes, dialog, drafts, errors |
+| `static/shell.js` | The only shell script: More, panes, dialog, drafts, fields that save in place, errors |
 | `static/live-refresh.js` | Live refresh |
 
 The top-level templates compose named components. Register each screen’s template
@@ -39,7 +39,7 @@ stable when moving markup.
 | List filters and selection | `list_state.go`, `list_rows.go`, `list_labels.go` | `lists/filters.html` |
 | Application details and actions | `application.go`, `application_detail.go`, `application_edit.go`, `application_move.go` | `application.html` and `application/` |
 | Profile | `profile.go`, `profile_edit.go`, `profile_file.go`, `profile_cv.go`, `profile_history.go` | `profile.html` and `profile-page/` |
-| Settings | `settings.go`, `settings_tracks.go`, `settings_track_details.go`, `settings_backup.go` | `settings.html` and `settings/` |
+| Settings | `settings.go` (pages, answers), `settings_controls.go`, then one `settings_*.go` per page | `settings.html` and `settings/` |
 | Live refresh | `live_refresh.go` | `layout.html` loads `static/live-refresh.js` |
 | Downloads | `downloads.go`, `downloads_copy.go`, `downloads_batch.go` | `downloads.html` |
 
@@ -81,12 +81,26 @@ template, such as a dialog form or feedback.
 - On Today, `packet=1` selects a ready packet independently of the same application’s
   deadline row. Only a matching ready application can keep this parameter.
 
-**Desk** (`desk.html`). Define `desk-actions`, `desk-main` and `desk-rail`.
-Settings and Help use the default `desk-directory` with `.Data.Groups`. Profile
-supplies its own directory. Stats defines `content` with `.scroll > .workspace`.
+**Desk** (`desk.html`). Define `desk`: a `.desk` holding a directory and a `.desk-sheet`, and
+optionally `desk-actions`. `desk-nav` draws a directory with values that folds into a menu in a
+narrow window. Stats defines `content` with `.scroll > .workspace`.
 
-Profile and Settings keep Rescan, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.
-Settings keeps showing the Workspace path (`.Workspace`).
+Profile keeps Refresh, in `desk-actions`: `{{template "rescan" .Screen.Rescan}}`.
+
+## Settings
+
+A page is a list of `setting`: a label, why it matters and its controls
+(`settings_controls.go`). Each control is its own form with `hx-swap="none"`. Add a page to
+`settingsSections` and a setting to its page's Build function.
+
+- Answer a saved change with `a.answerSaved`. It redraws the page out of band and puts Saved
+  and Undo beside the setting whose `ID` you give.
+- Answer a refused one with `refuse`. It fills the setting's status line and leaves the page
+  alone, so what was typed stays.
+- For a typed field, call `overtaken` first and `refuseOvertaken` when it is true, so a value
+  someone else changed meanwhile is not lost.
+- Another form's unsaved text survives the redraw because `#settings-desk` has
+  `data-keep-drafts` and each form a stable `id` (`cssID` makes one from the Owner's words).
 
 ## Fragments
 
@@ -94,6 +108,8 @@ Settings keeps showing the Workspace path (`.Workspace`).
 |---|---|---|
 | `search` | `searchField` | The queue's Filter box (one per page: its id is `q`) |
 | `field` | `field` | Labelled input or textarea; `Error` marks it and takes focus |
+| `choice-control` | `*choiceControl` | A short set of buttons that save at once, the chosen one ticked |
+| `desk-nav` | `deskNav` | A desk's directory, with each page's value |
 | `select` | `selectBox` | Native select; `Bare` hides the label |
 | `tabs` | `tabStrip` | Reading tabs; a tab swaps `Target`, which contains the tabs |
 | `queue-row` | `queueRow` | One Application in a queue |
@@ -188,7 +204,8 @@ Give an element an `hx-get`, `hx-trigger="rolecall:refresh"` and one of:
 - Give focusable elements a stable `id`, so htmx gives focus back after a swap.
 - No `autofocus` in a refreshed region, except on a field with an error.
 - A swap is skipped while its target holds typed text or `data-draft`. Mark a refused
-  draft with `data-draft`.
+  draft with `data-draft`. Under `data-keep-drafts` the swap goes ahead and the forms with
+  unsaved text are carried across it.
 - Choosing another row or tab does replace an unsaved inline edit. A screen with one must
   keep the draft (DESIGN.md).
 - Give a `details` element an `id`, and it stays open across swaps.

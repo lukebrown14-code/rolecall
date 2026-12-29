@@ -28,7 +28,7 @@ editing Workspace files directly.
 | v0.1.1 | styling | colour palette (dark and light), status colours, layout tweaks, empty states, header |
 | v0.2 | harness + extras | URL fetch in Add, Stats screen, PDF build pipeline |
 | v0.3 | reading | Markdown readers for Resume, Cover letter and Gaps |
-| v0.4 | search rules and Sources | `search_rules` and the Source registry in `workspace.json`, Settings → Rules and Sources, posting age on Leads, Filtered view, dry-run rule checks, coverage report (ADR-0007) |
+| v0.4 | search rules and Sources | `search_rules` and the Source registry in `workspace.json`, Settings → Listing limits and Job boards, posting age on Leads, Filtered view, dry-run rule checks, coverage report (ADR-0007) |
 | v0.5 | follow-up and review polish | Follow-up due, recording follow-ups, `draft-follow-up` skill, fit words, help |
 | v0.6 | documents and checks | Template overrides and ATS-safe templates, the ATS check (dates, headings, Key Skills order, characters, hyphens, fonts), CVs, drift and URL checks on unsent drafts, `rolecall move`, capture that follows aggregators to the employer's ad |
 | v0.7 | first run, navigation, data | first-run fixes, `doctor` summary, Profile skeleton from `init`, bulk actions, flexible date input, `next_step`, `contacts`, `close_reason`, `rolecall now`, `rolecall export`, structured fetch failures, `import-applications`, `interview-prep` and `answer-questions` skills, one-vocabulary pass (#188: Pipeline, Closed, one Document set), structural personal-data guard |
@@ -158,27 +158,39 @@ Shows the Owner's fact set from `profile/` and CVs from `cv/`:
 
 ### Settings screen
 
-Groups Settings by where they are stored (`SCHEMA.md`):
+A directory names each page and shows its current value. Every setting is changed where it is
+shown: choices and switches save at once, and typed fields offer Save and Cancel once edited.
+Saved, with Undo, and refusals appear beside the setting. A typed value is not saved over a
+change made meanwhile: the Owner is shown both and picks. Each page says where it is stored
+(`SCHEMA.md`).
 
-- **Appearance (`config.toml`):** `theme` (`system`, `light`, `dark`), `text_size` (`100` or
-  `120`), `compact_rows` (Comfortable / Compact).
-- **Search (Workspace):** `search_area` (Places and Remote rule) and read-only `blockers`
-  count.
-- **Rules (Workspace):** `search_rules` (posting age, expiry warning, applicant caps,
-  ambiguous age labels, contract length) and `visa` settings.
-- **Sources (Workspace):** Source registry list, add/edit form, enable/disable toggle and
-  live Source check (`internal/sweep.CheckSource`).
-- **Documents (Workspace):** the four Build gates (`letterWordCap`, `letterWordMin`,
-  `keySkillsMin`, `keySkillsMax`), validated for coherent ranges.
-- **Tracking (Workspace and `config.toml`):** Tracks (add, reorder, remove unused,
-  confirm rename across `jobs/` and `jobs/roles.json` without Undo, register unlisted Tracks
-  found on Applications) and `follow_up_days` (1–90, default 14).
-- **This machine:** Workspace path, Switch Workspace, Backup and restore, Editor (warning when missing
-  from `PATH` or when a terminal Editor is configured, since windowed Editors are required),
-  Downloads folder (when supported by the host), Rescan and Help.
-- **Recovery:** Desktop reports migration errors without importing invalid legacy records.
-  A published Workspace with a missing or unsupported database needs a complete backup restored
-  to a new folder. See [ADR-0016](../adr/0016-sqlite-workspace.md).
+Your search, stored in the Workspace:
+
+- **Job search:** Places, the preferred place, Remote rule, work arrangement, salary, `visa`
+  settings, the lowest Fit and Interest to keep, what to look for, and read-only `blockers`.
+- **Job boards:** the Source registry: on or off, whether searches use it, applicant limit,
+  add/edit form and live check (`internal/sweep.CheckSource`).
+- **Listing limits:** `search_rules` for posting age, expiry warning, contract length and
+  ambiguous age labels.
+- **Tracks:** add, reorder, pause, and register unlisted Tracks found on Applications. A
+  Track's own page holds what it searches differently from Job search, its target roles, how to
+  present the Owner, rename (after a confirm, without Undo) and remove (only while unused and
+  without target roles).
+- **Documents:** the resume length and the four Build gates (`letterWordCap`,
+  `letterWordMin`, `keySkillsMin`, `keySkillsMax`), each range saved together.
+
+This computer, stored in `config.toml` except for backups:
+
+- **Appearance:** `theme` (`system`, `light`, `dark`), also under More on every screen;
+  `text_size` (`100` or `120`); `compact_rows` (Comfortable / Compact).
+- **Reminders:** `follow_up_days` (1–90, default 14) and the four alerts.
+- **Folders and editor:** Workspace path, Switch Workspace, Editor (warning when missing from
+  `PATH` or when a terminal Editor is configured, since windowed Editors are required),
+  Downloads folder (when supported by the host) and Reload files.
+- **Backup and export:** back up, restore a copy, and the portable export.
+
+Desktop reports migration errors without importing invalid legacy records. A published Workspace
+with a missing or unsupported database needs a complete backup restored to a new folder. See [ADR-0016](../adr/0016-sqlite-workspace.md).
 
 ## Plugin workflows
 

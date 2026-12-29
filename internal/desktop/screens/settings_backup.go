@@ -42,6 +42,12 @@ var backupPathFields = map[string]backupPathField{
 	},
 }
 
+// backupPage is the three copies: one to restore from, a restore, and one to read or share.
+func (a *app) backupPage(page *settingsPage, _ *settingsRead) error {
+	page.BackupPaths, page.ExportURL = backupPathFields, a.path(portableExportPath)
+	return nil
+}
+
 type backupPickReply struct {
 	Field   *backupPathField
 	Message string

@@ -65,10 +65,8 @@ func TestDiscovery(t *testing.T) {
 		says(t, discover(), "skipped")
 		m := signedInMover(t, startWithStore(t, s), root)
 		desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
-		const path = "/settings/search-preferences"
-		form := desktop.get(path + "?category=thresholds")
-		says(t, form, "Minimum Fit", "Minimum Interest")
-		says(t, desktop.post(path, url.Values{"category": {"thresholds"}, "rev": {preferenceRevision(t, form)}, "minimum_fit": {"High"}, "minimum_interest": {"Medium"}}), "Saved search preferences")
+		says(t, desktop.post("/settings/preference", url.Values{"key": {"fit"}, "value": {"High"}}), "Saved · Lowest Fit to keep")
+		says(t, desktop.post("/settings/preference", url.Values{"key": {"interest"}, "value": {"Medium"}}), "Saved · Lowest Interest to keep")
 		assessment["fit_level"] = "High"
 		says(t, discover(), "skipped", "Interest")
 		prefs, err := s.SearchPreferences("Software")

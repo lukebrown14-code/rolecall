@@ -79,8 +79,10 @@ type page struct {
 	Screen     screen
 	Work, More []screen
 	Search     screen
-	InMore     bool // Screen is under More
-	DueToday   int  // beside Today in the masthead; 0 shows nothing
+	Profile    screen
+	Theme      *choiceControl // the theme buttons under More; nil leaves them out
+	InMore     bool           // Screen is under More
+	DueToday   int            // beside Today in the masthead; 0 shows nothing
 	Handoff    handoffStatus
 	Undo       *undoAction // under More; nil keeps its place hidden
 	Workspace  string
@@ -120,7 +122,7 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		handoff = a.handoffStatus()
 	}
 	draw(w, t, name, page{
-		Screen: s, Work: workScreens, Search: searchScreen, More: moreScreens, InMore: slices.Contains(moreScreens, s),
+		Screen: s, Work: workScreens, Search: searchScreen, Profile: profileScreen, Theme: a.themeChoice(), More: moreScreens, InMore: slices.Contains(moreScreens, s),
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),

@@ -20,7 +20,7 @@ import (
 // Native downloads into the Owner's Downloads folder (issue #380): safe naming shared with
 // browser attachment downloads, atomic copy into the configured Downloads folder, clash and
 // folder-error dialogs reusable by batch download (#381), a bounded server-side Reveal token
-// registry, and the Settings › This machine › Downloads folder picker.
+// registry, and the Settings › Folders and editor › Downloads folder picker.
 
 const (
 	downloadPath              = "/files/download"
@@ -48,6 +48,7 @@ const (
 	hostOnlyError        = "Not available in browser mode."
 	labelChooseFolder    = "Choose folder…"
 	labelReveal          = "Reveal"
+	labelSkip            = "Skip"
 	pickDownloadsTitle   = "Choose Downloads folder"
 	downloadErrorHeading = "Can’t save to Downloads"
 	downloadClashHeading = "File already exists"
@@ -145,7 +146,7 @@ func (a *app) downloadDirErrorView(dir, problem string, canPick bool) downloadDi
 		Title:        downloadErrorHeading,
 		Problem:      problem,
 		Path:         dir,
-		SettingsHref: a.path(settingsScreen.Path) + "?group=" + url.QueryEscape(groupMachine),
+		SettingsHref: a.settingsHref(settingsView{Page: pageFiles}),
 	}
 	if canPick && a.hasHost() {
 		v.PickHref = a.path(settingsDownloadsPickPath) + "?" + paramPickFrom + "=" + pickFromDialog
@@ -169,7 +170,7 @@ func (a *app) singleDownloadClashView(routePath string, query url.Values, safeNa
 		Text:   safeName + " already exists in " + dir + ".",
 		Action: a.downloadClashActionURL(routePath, query),
 		Choices: []downloadClashChoice{
-			{Label: "Skip", Value: clashActionSkip},
+			{Label: labelSkip, Value: clashActionSkip},
 			{Label: "Replace", Value: clashActionReplace, Primary: true},
 		},
 	}
@@ -311,17 +312,12 @@ func (a *app) revealDownloads(t *template.Template) http.HandlerFunc {
 	})
 }
 
-// downloadsRow is the Downloads row shown in Settings › This machine when a native host is
-// active. Browser mode omits it.
-func (a *app) downloadsRow(cfg configfile.Config) settingRow {
-	dir, source := a.effectiveDownloads(cfg)
-	return settingRow{
-		Label:   labelDownloads,
-		Value:   dir,
-		Origin:  sourceLabel(source),
-		Warning: configWarning(cfg, cfgKeyDownloads),
-		Actions: []rowAction{{Label: labelChooseFolder, Href: a.path(settingsDownloadsPickPath), Post: true}},
-	}
+// downloadsSetting is the Downloads folder in Settings › Folders and editor when a native host
+// is active. Browser mode omits it.
+func (a *app) downloadsSetting(cfg configfile.Config) setting {
+	dir, _ := a.effectiveDownloads(cfg)
+	return setting{ID: configID(cfgKeyDownloads), Label: labelDownloads, Warning: configWarning(cfg, cfgKeyDownloads),
+		Controls: []control{{Note: dir, Actions: []rowAction{{Label: labelChooseFolder, Href: a.path(settingsDownloadsPickPath), Post: true}}}}}
 }
 
 // pickDownloadsFolder is POST /settings/downloads/pick: opens the native folder picker and
@@ -359,7 +355,7 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 				draw(w, downloadsT, tmplDownloadDirError, a.downloadDirErrorView(chosen, msg, true))
 				return
 			}
-			a.answerSettings(w, settingsT, groupMachine, feedback{Message: msg})
+			refuse(w, settingsT, configID(cfgKeyDownloads), errors.New(msg))
 			return
 		}
 		prev := ""
@@ -368,12 +364,11 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			prev = was.Downloads
 			prevLabel = was.Downloads
 		}
-		undo := a.undoLog.record(labelDownloads+" back to "+prevLabel, a.undoConfig(cfgKeyDownloads, prev))
-		fb := feedback{Message: "Saved Downloads: " + chosen, Undo: undo}
+		undone, back := "Downloads folder back to "+prevLabel, a.undoConfig(cfgKeyDownloads, prev)
 		if fromDialog {
-			draw(w, downloadsT, "feedback", fb)
+			draw(w, downloadsT, "feedback", feedback{Message: "Saved Downloads: " + chosen, Undo: a.undoLog.record(undone, back)})
 			return
 		}
-		a.answerSettings(w, settingsT, groupMachine, fb)
+		a.answerSaved(w, r, settingsT, settingsView{Page: pageFiles}, saved{ID: configID(cfgKeyDownloads), Message: "Saved Downloads: " + chosen, Undo: undone, Back: back})
 	})
 }

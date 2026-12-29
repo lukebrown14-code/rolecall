@@ -1,143 +1,122 @@
 package screens
 
 import (
-	"fmt"
+	"errors"
 	"html/template"
 	"net/http"
-	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// Documents
+// Documents: the lengths a built document is warned about.
 
-// gateSetting is one Documents row: its workspace.json key, its label and the unit it
-// counts.
-type gateSetting struct{ Key, Label, Unit string }
+// gateSetting is one Documents row. A row with two gates is a range, saved together so that
+// both ends can move past each other's old value.
+type gateSetting struct {
+	ID, Label, Why, Unit string
+	Gates                []gateField
+}
 
-// gateSettings lists the Build targets and limits shown in Documents Settings.
+type gateField struct{ Key, Label string }
+
 var gateSettings = []gateSetting{
-	{store.GateResumePages, "Resume page target", "pages"},
-	{store.GateLetterCap, "Cover letter maximum", "words"},
-	{store.GateLetterMin, "Cover letter minimum", "words"},
-	{store.GateSkillsMin, "Key Skills minimum", "skills"},
-	{store.GateSkillsMax, "Key Skills maximum", "skills"},
+	{ID: "resume-length", Label: "Resume length", Why: "From 1 to 10 pages.", Unit: "pages at most", Gates: []gateField{{store.GateResumePages, "Resume length"}}},
+	{ID: "letter-length", Label: "Cover letter length", Unit: "words",
+		Gates: []gateField{{store.GateLetterMin, "Shortest cover letter"}, {store.GateLetterCap, "Longest cover letter"}}},
+	{ID: "key-skills", Label: "Number of Key Skills", Unit: "skills",
+		Gates: []gateField{{store.GateSkillsMin, "Fewest Key Skills"}, {store.GateSkillsMax, "Most Key Skills"}}},
 }
 
-// findGate is the gate a workspace.json key names.
-func findGate(key string) (gateSetting, bool) {
+const gatePath = "/settings/gate"
+
+func (a *app) documentsValue(read *settingsRead) string {
+	return strconv.Itoa(read.ws.ResumePageTarget) + "-page resume"
+}
+
+func (a *app) documentsPage(page *settingsPage, read *settingsRead) error {
 	for _, g := range gateSettings {
-		if g.Key == key {
-			return g, true
+		c := &typedControl{post: post{ID: g.ID, Action: a.path(gatePath), Hidden: []hiddenField{{Name: fieldKey, Value: g.ID}}},
+			Was: fingerprint(gateValues(read.ws, g)...)}
+		for i, value := range gateValues(read.ws, g) {
+			in := typedInput{ID: g.ID + "-" + strconv.Itoa(i), Name: g.Gates[i].Key, Value: value, Label: g.Gates[i].Label, Number: true, Unit: "to"}
+			if i == len(g.Gates)-1 {
+				in.Unit = g.Unit
+			}
+			c.Inputs = append(c.Inputs, in)
 		}
+		page.Settings = append(page.Settings, setting{ID: g.ID, Label: g.Label, Why: g.Why, Controls: []control{{Typed: c}}})
 	}
-	return gateSetting{}, false
+	return nil
 }
 
-// gateNumber is a gate's current value.
-func gateNumber(ws store.WorkspaceSettings, key string) int {
-	switch key {
-	case store.GateResumePages:
-		return ws.ResumePageTarget
-	case store.GateLetterCap:
-		return ws.LetterWordCap
-	case store.GateLetterMin:
-		return ws.LetterWordMin
-	case store.GateSkillsMin:
-		return ws.KeySkillsMin
+// gateValues are a row's numbers as typed.
+func gateValues(ws store.WorkspaceSettings, g gateSetting) []string {
+	numbers := map[string]int{store.GateResumePages: ws.ResumePageTarget, store.GateLetterMin: ws.LetterWordMin,
+		store.GateLetterCap: ws.LetterWordCap, store.GateSkillsMin: ws.KeySkillsMin, store.GateSkillsMax: ws.KeySkillsMax}
+	out := make([]string, len(g.Gates))
+	for i, gate := range g.Gates {
+		out[i] = strconv.Itoa(numbers[gate.Key])
 	}
-	return ws.KeySkillsMax
+	return out
 }
 
-// gateRange is the bound the other gate of the pair sets, as its form shows it.
-func gateRange(ws store.WorkspaceSettings, key string) string {
-	switch key {
-	case store.GateResumePages:
-		return "1 to 10 pages. Longer Resumes trigger a warning."
-	case store.GateLetterCap:
-		return fmt.Sprintf("above the minimum, %d", ws.LetterWordMin)
-	case store.GateLetterMin:
-		return fmt.Sprintf("below the maximum, %d", ws.LetterWordCap)
-	case store.GateSkillsMin:
-		return fmt.Sprintf("at most the maximum, %d", ws.KeySkillsMax)
-	}
-	return fmt.Sprintf("at least the minimum, %d", ws.KeySkillsMin)
+func (g gateSetting) words(values []string) string {
+	return strings.Join(values, " to ") + " " + g.Unit
 }
 
-// gateRows are the Documents rows with their current values and where they come from.
-func (a *app) gateRows(ws store.WorkspaceSettings) []settingRow {
-	rows := make([]settingRow, len(gateSettings))
-	for i, g := range gateSettings {
-		rows[i] = settingRow{Label: g.Label, Value: strconv.Itoa(gateNumber(ws, g.Key)), Unit: g.Unit,
-			Origin: originOf(ws.Set[g.Key]), Actions: []rowAction{a.editAction(a.path("/settings/gate") + "?key=" + url.QueryEscape(g.Key))}}
-	}
-	return rows
-}
-
-// gateForm is one Documents row's dialog, showing the bound its pair sets.
-func (a *app) gateForm(ws store.WorkspaceSettings, g gateSetting, value string, rev store.Revision, errMsg, conflict string) settingsForm {
-	f := field{ID: fieldValue, Name: fieldValue, Label: g.Label, Value: value, Kind: kindNumber, Hint: gateRange(ws, g.Key)}
-	if errMsg != "" {
-		f.Error, f.Hint = errMsg, ""
-	}
-	return settingsForm{
-		Title: "Edit " + g.Label, Action: a.path("/settings/gate"),
-		Fields:   []field{f},
-		Hidden:   []hiddenField{{Name: fieldKey, Value: g.Key}, {Name: hiddenRevision, Value: string(rev)}},
-		Actions:  dialogActions{Commit: "Save " + g.Label},
-		Conflict: conflict,
-	}
-}
-
-// gateHandler serves GET /settings/gate?key=….
-func (a *app) gateHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		g, ok := findGate(r.URL.Query().Get(fieldKey))
-		if !ok {
-			http.Error(w, "There is no such document gate.", http.StatusNotFound)
-			return
-		}
-		ws, rev, err := a.workspace.SettingsRevision()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
-			return
-		}
-		draw(w, t, "settings-form", a.gateForm(ws, g, strconv.Itoa(gateNumber(ws, g.Key)), rev, "", ""))
-	}
-}
-
-// saveGate is POST /settings/gate: one Build gate, from its typed number. A refused value
-// keeps what was typed and says how to fix it, and writes nothing.
+// saveGate is POST /settings/gate: one row's number, or both ends of its range.
 func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		g, ok := findGate(r.FormValue(fieldKey))
-		if !ok {
-			draw(w, t, "feedback", feedback{Message: "There is no such document gate."})
+		i := slices.IndexFunc(gateSettings, func(g gateSetting) bool { return g.ID == r.FormValue(fieldKey) })
+		if i < 0 {
+			draw(w, t, "feedback", feedback{Message: noSuchSetting})
 			return
 		}
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
-			return
-		}
-		rev, err := a.settingsRevision(r)
+		g := gateSettings[i]
+		ws, expected, err := a.currentSettings()
 		if err != nil {
 			a.formError(w, t, err, nil)
 			return
 		}
-		typed := strings.TrimSpace(r.FormValue(fieldValue))
-		was := strconv.Itoa(gateNumber(ws, g.Key))
-		if err := a.workspace.Expect(rev).SetGate(g.Key, typed); err != nil {
-			conflict := a.conflictNow(err, g.Label, func(now store.WorkspaceSettings) string { return strconv.Itoa(gateNumber(now, g.Key)) })
-			now, _, _ := a.workspace.SettingsRevision()
-			draw(w, t, "settings-form", a.gateForm(now, g, typed, rev, err.Error(), conflict))
+		was := gateValues(ws, g)
+		if overtaken(r, was...) {
+			refuseOvertaken(w, t, post{ID: g.ID}, g.words(was), was...)
 			return
 		}
-		n, _ := strconv.Atoi(typed)
-		a.answerSettings(w, t, groupDocuments, feedback{
-			Message: fmt.Sprintf("Saved %s: %d %s", g.Label, n, g.Unit),
-			Undo:    a.undoLog.record(fmt.Sprintf("%s back to %s %s", g.Label, was, g.Unit), a.undoSettings(func(s *store.Store) error { return s.SetGate(g.Key, was) }))})
+		now := make([]string, len(g.Gates))
+		texts, old := map[string]string{}, map[string]string{}
+		for i, gate := range g.Gates {
+			now[i] = strings.TrimSpace(r.FormValue(gate.Key))
+			texts[gate.Key], old[gate.Key] = now[i], was[i]
+		}
+		if err = g.check(now); err == nil {
+			err = expected.SetGates(texts)
+		}
+		if err != nil {
+			refuse(w, t, g.ID, err)
+			return
+		}
+		a.answerSaved(w, r, t, settingsView{Page: pageDocuments}, saved{ID: g.ID, Message: "Saved · " + g.Label + ": " + g.words(now),
+			Undo: g.Label + " back to " + g.words(was), Back: a.undoSettings(func(s *store.Store) error { return s.SetGates(old) })})
 	}
+}
+
+// check words a range's refusal for the two boxes in front of the Owner; the store has the
+// last word on every number.
+func (g gateSetting) check(values []string) error {
+	if len(values) == 1 {
+		return nil
+	}
+	low, err1 := strconv.Atoi(values[0])
+	high, err2 := strconv.Atoi(values[1])
+	if err1 != nil || err2 != nil {
+		return errors.New("enter whole numbers in both boxes")
+	}
+	if low > high {
+		return errors.New("the first number must be lower than the second")
+	}
+	return nil
 }

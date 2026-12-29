@@ -99,15 +99,6 @@
   color: var(--selection-muted);
 }
 
-/* A labelled rule between the sections, the other Profile files and the CVs. */
-.directory-label {
-  margin-top: .5rem;
-  padding: .5rem .62rem .15rem;
-  color: var(--gray);
-  font-size: var(--small);
-  font-weight: 700;
-}
-
 /* The chosen CV's built PDF, under its Markdown. */
 .profile-pdf {
   margin-top: 1rem;

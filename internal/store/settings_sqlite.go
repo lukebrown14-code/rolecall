@@ -253,6 +253,12 @@ func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
 }
 
 func (s *Store) changeSetting(key string, value json.RawMessage) error {
+	return s.changeSettings(map[string]json.RawMessage{key: value})
+}
+
+// changeSettings writes several keys in one transaction, so a pair of values that only make
+// sense together never lands by halves.
+func (s *Store) changeSettings(values map[string]json.RawMessage) error {
 	tx, err := s.settingsDB.Begin()
 	if err != nil {
 		return err
@@ -265,11 +271,13 @@ func (s *Store) changeSetting(key string, value json.RawMessage) error {
 	if s.workspaceChanged(w) {
 		return ErrWorkspaceChanged
 	}
-	if _, err = tx.Exec("DELETE FROM preferences WHERE name=?", key); err != nil {
-		return err
-	}
-	if err = putSetting(tx, key, value); err != nil {
-		return err
+	for key, value := range values {
+		if _, err = tx.Exec("DELETE FROM preferences WHERE name=?", key); err != nil {
+			return err
+		}
+		if err = putSetting(tx, key, value); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

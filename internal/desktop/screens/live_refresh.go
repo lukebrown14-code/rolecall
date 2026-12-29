@@ -384,7 +384,7 @@ func (a *app) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// rescan is the Rescan control on Profile and Settings (POST /rescan). It tells every open
+// rescan is the Refresh control on Profile and Reload files in Settings (POST /rescan). It tells every open
 // page to refresh everything, and reloads the page that pressed it outright, so it works
 // even when live refresh could not start.
 func (a *app) rescan(w http.ResponseWriter, _ *http.Request) {

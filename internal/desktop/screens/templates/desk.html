@@ -1,26 +1,38 @@
-{{- /* The full-width workspace with a directory, for Profile and Settings. A screen that
-   uses it defines "desk-actions", "desk-main" and "desk-rail". Stats has
-   no directory: it writes its own "content" inside .scroll and .workspace. */ -}}
+{{- /* The full-width workspace with a directory: Settings, Profile and Help. A screen that uses
+   it defines "desk", which starts with a directory and holds a .desk-sheet, and
+   "desk-actions". Stats has no directory: it writes its own "content" inside .scroll and
+   .workspace. */ -}}
 {{define "content"}}
 <div class="scroll workspace-scroll">
 <div class="workspace">
 <div class="desk-head">
-<h1>{{block "desk-title" .}}{{.Screen.Name}}{{end}}</h1>
-<div class="cluster cluster-wrap">{{template "desk-actions" .}}</div>
+<h1>{{.Screen.Name}}</h1>
+<div class="cluster cluster-wrap">{{block "desk-actions" .}}{{end}}</div>
 </div>
-<div class="desk"{{if eq .Screen.Name "Profile"}} data-rolecall-profile hx-get="" hx-trigger="rolecall:refresh" hx-target="this" hx-select="[data-rolecall-profile]" hx-swap="outerHTML" hx-disinherit="hx-target hx-select hx-swap"{{end}}>
-<nav class="directory" aria-label="{{.Screen.Name}} sections">{{template "desk-directory" .}}</nav>
-<div class="desk-sheet">
-<div class="desk-main">{{template "desk-main" .}}</div>
-<aside class="rail" aria-label="{{block "desk-rail-label" .}}Related information{{end}}">{{template "desk-rail" .}}</aside>
-</div>
-</div>
+{{template "desk" .}}
 </div>
 </div>
 {{end}}
 
-{{- /* Settings and Help share []settingsGroup. Profile supplies its own directory. */}}
-{{define "desk-directory"}}
-{{- range .Data.Groups}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>
+{{- /* desk-nav (deskNav): the directory. A narrow window folds it into a menu that names the
+   page open. */}}
+{{define "desk-nav"}}
+<nav class="directory desk-nav" aria-label="{{.Label}}">
+{{template "desk-nav-links" .Groups}}
+</nav>
+<details class="desk-nav-fold" id="desk-nav-fold">
+<summary><span>Go to<b>{{.Current}}</b></span>{{template "icon-chevron"}}</summary>
+<nav class="directory" aria-label="{{.Label}}">
+{{template "desk-nav-links" .Groups}}
+</nav>
+</details>
+{{end}}
+
+{{define "desk-nav-links"}}
+{{- range .}}
+<p class="directory-label">{{.Name}}</p>
+{{- range .Links}}
+<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}{{with .Value}}<small>{{.}}</small>{{end}}</a>
+{{- end}}
 {{- end}}
 {{end}}
