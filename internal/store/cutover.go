@@ -201,6 +201,9 @@ func importDatabase(root string, report func(ImportProgress)) error {
 		return err
 	}
 	// The importers write the current shape, so a new import needs no ladder step.
+	if _, err = db.Exec(deletedItemsSchema); err != nil {
+		return err
+	}
 	if _, err = db.Exec(fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
 		return err
 	}

@@ -17,8 +17,9 @@ import (
 var ErrOutsideWorkspace = errors.New("is a link that leads outside the Workspace")
 
 const (
-	pdfExt = ".pdf"
-	outDir = "out"
+	pdfExt  = ".pdf"
+	docxExt = ".docx"
+	outDir  = "out"
 	// opRead is the operation an os.PathError from here names.
 	opRead = "read"
 )

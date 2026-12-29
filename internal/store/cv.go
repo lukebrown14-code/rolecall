@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -153,8 +154,20 @@ func (s *Store) writeCV(name string, data []byte, replace bool) (replaced bool, 
 		}
 	}
 	path := filepath.Join(dir, file)
+	// A client's replacement keeps every CV it replaces; .previous/ holds only one.
+	var kept []byte
+	if replace && s.keepsPrevious {
+		if kept, err = s.keepReplacedCV(name, path, data); err != nil {
+			return false, err
+		}
+	}
 	// Looked at again just before the rename, so a file that appeared meanwhile is kept.
 	err = s.replace(path, data, privateFileMode, func() error {
+		if kept != nil {
+			if now, err := readRegular(path); err != nil || !bytes.Equal(now, kept) {
+				return &os.PathError{Op: opWrite, Path: path, Err: ErrReplacedChanged}
+			}
+		}
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):

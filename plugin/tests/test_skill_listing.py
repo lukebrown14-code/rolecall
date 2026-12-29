@@ -39,6 +39,7 @@ def test_rolecall_is_the_only_discoverable_skill():
     ("Undo that Profile change", "edit-profile", "restore_profile_version"),
     ("Delete my cover letter for Acme", "remove", "delete_document"),
     ("Withdraw my marketing consent", "remove", "set_form_answer"),
+    ("Delete my Design Track", "remove", "delete_track"),
     ("Save this job ad so I can look at it later", "capture-job", "capture_lead"),
     ("Find platform engineering jobs around Melbourne", "find-jobs", "run_sweep"),
     ("Show me the Leads I’ve already saved", "lookup", "list_applications"),
@@ -143,6 +144,9 @@ def test_a_skill_reading_an_ad_treats_its_text_as_data(name):
     ("remove", (
         "read_form_answers", "set_form_answer", "remove_form_answer", "profile_history", "restore_profile_version",
         "document_history", "delete_document", "attach_file", "remove_attached_file", "restore_document_version",
+        "list_tracks", "delete_track", "delete_target_role", "set_track_paused", "read_cv", "delete_cv",
+        "read_general_cv_file", "attach_general_cv_file", "remove_general_cv_file", "list_deleted_items",
+        "restore_deleted_item",
     )),
     ("find-jobs", ("lookup_discovery", "discover_lead", "get_search_preferences", "list_sources", "run_sweep", "read_sweep_report", "check_listings", "check_rules", "apply_rules", "check_workspace")),
 ])

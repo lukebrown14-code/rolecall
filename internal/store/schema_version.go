@@ -31,6 +31,7 @@ var ErrOlderWorkspace = errors.New("rolecall.sqlite is from an older Rolecall")
 // import already has the current shape and starts at schemaVersion.
 var migrations = []func(*Store, *sql.Tx) error{
 	(*Store).upgradeLegacyShape, // 1 → 2
+	(*Store).createDeletedItems, // 2 → 3
 }
 
 // ErrUpgradedWhileOpen refuses a write from a Rolecall that was already running when a newer

@@ -60,6 +60,8 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, listingTools(w, o.fetcher)...)
 	if s.ManagesTrackDiscovery() {
 		tools = append(tools, trackTools(w)...)
+		// Deleting and restoring (docs/reference/mcp.md → Deleting and restoring).
+		tools = append(tools, deletedTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
 		tools = append(tools, searchPreferenceTools(s, w)...)
 		if s.SupportsAssessments() {

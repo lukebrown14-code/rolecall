@@ -1,8 +1,6 @@
 package mcp
 
 import (
-	"bytes"
-	"encoding/base64"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -193,20 +191,9 @@ func (w *writer) attachedState(in removeAttachedInput) (slot store.Slot, held *s
 
 func (w *writer) attachFile(in attachInput) (documentVersionOutput, error) {
 	var out documentVersionOutput
-	tooLarge := &Error{Code: Invalid, Reason: "content_base64 must be a file of at most 10 MiB"}
-	if len(in.Content) > base64.StdEncoding.EncodedLen(maxAttachedByClient) {
-		return out, tooLarge
-	}
-	data, err := base64.StdEncoding.DecodeString(in.Content)
+	upload, err := clientUpload(in.Name, in.Content)
 	if err != nil {
-		return out, &Error{Code: Invalid, Reason: "content_base64 is not base64"}
-	}
-	if len(data) > maxAttachedByClient {
-		return out, tooLarge
-	}
-	upload, err := store.ReadUpload(in.Name, bytes.NewReader(data))
-	if err != nil {
-		return out, documentError("", err)
+		return out, err
 	}
 	slot, held, a, name, err := w.attachedState(in.removeAttachedInput)
 	if err != nil {

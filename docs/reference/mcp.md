@@ -125,7 +125,8 @@ local user and may use your Harness's provider according to that Harness's setti
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
   holds exactly what this server process last wrote to it, the copy already there stays, so a
-  client's drafts do not push out the Owner's version. Only the Owner restores a copy.
+  client's drafts do not push out the Owner's version. Only the Owner restores a copy from
+  `.previous/`. A CV's replaced texts are also all kept for `restore_deleted_item`.
 - **Document history.** With migrated Applications, `document_history` accepts `id` and
   `file` (as for `read_application_file`, excluding notes). It lists `versions` newest
   first with the version ID, actor, reason, recording time, SHA-256 digest, current
@@ -178,7 +179,7 @@ local user and may use your Harness's provider according to that Harness's setti
 | `get_application` | `id` | all `meta.yml` keys, `status_log`, Document state and progress, including `pdf_ready` for each current built or attached PDF and separate out-of-date flags, which Inputs exist, `follow_up` |
 | `get_document_preparation` | `id` | Application revision, saved ad, primary Track positioning, Cover letter requirement, current length and Key Skills limits, remaining readiness steps |
 | `read_application_file` | `id`, `file`: `jd` · `gaps` · `fit` · `resume` · `cover-letter` · `follow-up` · `prep` · `answers` · `notes` | the file's text |
-| `read_cv` | `name`, as `write_cv` takes it | `name`, `path` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing it |
+| `read_cv` | `name`, as `write_cv` takes it | `name`, `path`, `revision` and the `text` of `cv/<name>.md`, at most 1 MiB. Read it before replacing or deleting it |
 | `find_duplicates` | `url?`, `title?`, `company?` | Applications that are likely duplicates (SCHEMA.md rule) |
 | `check_workspace` | — | the folders that need attention: a track or Application folder that is a symlink (`symlink, not read`, never followed), no `meta.yml`, an empty `jd.md`, a `fit` without an ad, a search-page `url` or a shared one. It also reports, under `workspace.json`, a `blockers` entry that is not valid RE2, since that stops every Sweep tool and `check_rules` |
 
@@ -505,8 +506,22 @@ replaces or removes stays in that history. The copy of what was sent, `sent/`, i
 | `attach_file` | `id`, `document`, `name`, `content_base64`, `was` | `id`, `file`, `version` | `destructiveHint`. `document` is `resume` or `cover-letter`. Replaces the attached file. SCHEMA.md's rules for attached files apply, and at most 10 MiB |
 | `remove_attached_file` | `id`, `document`, `was` | `id`, `file`, `version` | `destructiveHint` |
 
-No tool deletes a Track, a role family, a CV or the general CV's attached file: the Workspace
-keeps no history to restore them from.
+### Deleting and restoring
+
+For what has no version history. Each delete or replacement first keeps a copy in the Workspace
+(SCHEMA.md, `deleted_items`), and is refused if it cannot. Each needs the revision or version
+read, and refuses any other.
+
+| Tool | Input | Output | Notes |
+|---|---|---|---|
+| `delete_track` | `name`, `revision`, `confirmed` | `deleted_item` | `destructiveHint`. Only when the Owner asks for that Track by name, with `confirmed: true`. Refused while any Application uses it. Takes its role families, positioning, pause state, search preferences and remembered skips |
+| `delete_target_role` | `id`, `revision` | `deleted_item` | `destructiveHint` |
+| `delete_cv` | `name`, `revision` | `deleted_item` | `destructiveHint`. Removes `cv/<name>.md` and the PDF and DOCX files in `cv/out/<name>/` |
+| `read_general_cv_file` | — | `name?`, `size?`, `version` | read-only. `version` is `""` when nothing is attached. It does not return the file |
+| `attach_general_cv_file` | `name`, `content_base64`, `version` | `name`, `size`, `version`, `deleted_item?` | `destructiveHint`. Replaces the file in `cv/attached/`, by SCHEMA.md's rules, at most 10 MiB |
+| `remove_general_cv_file` | `version` | `deleted_item` | `destructiveHint` |
+| `list_deleted_items` | — | `items`: `id`, `kind`, `name`, `actor`, `deleted_at` | read-only, newest first. `kind` is `track`, `role_family`, `cv` or `cv_file`; replaced CVs and files are listed too |
+| `restore_deleted_item` | `deleted_item`, `current?` | `id`, `kind`, `name`, `actor`, `deleted_at` | `destructiveHint`. A Track or role family is refused while its name or ID is taken, and a role family while its Track is missing. For `cv`, `current` is the revision `read_cv` gives; for `cv_file`, the version `read_general_cv_file` gives; `""` when there is none. What is replaced is kept as a new item |
 
 ### Feedback
 
@@ -544,7 +559,7 @@ changes its `track` field.
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `list_tracks` | — | Ordered Tracks, pause state and editable roles with their revisions |
+| `list_tracks` | — | Ordered Tracks, pause state and editable roles, with a revision for each Track and role |
 | `create_track` | `name` | Appends a Track |
 | `rename_track` | `name`, `new_name` | Renames the same Track |
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |

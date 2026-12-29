@@ -232,6 +232,37 @@ var writers = map[string]func(s *Store, folder string) error{
 		}
 		return s.DeleteDocument(f, resumeFile, version)
 	},
+	"DeleteTrack": func(s *Store, _ string) error {
+		// A Workspace that is not imported has no revision to give; DeleteTrack refuses it itself.
+		was, _ := s.TrackRevision("Data")
+		return only(s.DeleteTrack("Data", was))
+	},
+	"DeleteTargetRole": func(s *Store, _ string) error {
+		var was Revision
+		if roles, err := s.TargetRoles(); err == nil && len(roles) == 1 {
+			was = roles[0].Revision
+		}
+		return only(s.DeleteTargetRole("sre", was))
+	},
+	"DeleteCV": func(s *Store, _ string) error {
+		return only(s.DeleteCV("general", revisionOf([]byte("# Alex Quinn\n"))))
+	},
+	"AttachCVFile": func(s *Store, _ string) error {
+		u, err := ReadUpload("Mine.pdf", strings.NewReader("mine"))
+		if err != nil {
+			return err
+		}
+		_, _, err = s.AttachCVFile(u, "")
+		return err
+	},
+	"RemoveCVFile": func(s *Store, _ string) error {
+		held, err := s.Attached(CVSlot())
+		if err != nil {
+			return err
+		}
+		return only(s.RemoveCVFile(held.Version()))
+	},
+	"RestoreDeleted":   func(s *Store, _ string) error { return only(s.RestoreDeleted(1, "")) },
 	"RenameTrack":      func(s *Store, _ string) error { return only(s.RenameTrack("SWE", "Platform")) },
 	"RecordFeedback":   func(s *Store, _ string) error { return s.RecordFeedback("A note.", "test") },
 	"WriteManualSweep": func(s *Store, _ string) error { return only(s.WriteManualSweep("one.json", []byte("[]\n"))) },
@@ -280,6 +311,17 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 			t.Fatal(err)
 		}
 	}
+	switch name {
+	case "DeleteTargetRole":
+		if err := s.SaveTargetRole(TargetRole{ID: "sre", Track: "SWE", Category: "Operations", Priority: "primary",
+			Titles: []string{"SRE"}, SearchTerms: []string{"SRE"}, Evidence: "On call", Gaps: "None"}); err != nil {
+			t.Fatal(err)
+		}
+	case "RestoreDeleted":
+		if _, err := s.DeleteCV("general", revisionOf([]byte("# Alex Quinn\n"))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if name == "BrowserSubmission" {
 		if err := os.MkdirAll(filepath.Join(folder, outDir), privateDirMode); err != nil {
 			t.Fatal(err)
@@ -293,6 +335,7 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 	path := map[string]string{
 		"SetAsideSent":   filepath.Join(sibling(folder, "sent"), "sent", "resume.md"),
 		"RemoveAttached": filepath.Join(folder, "attached", "resume", "Mine.pdf"),
+		"RemoveCVFile":   filepath.Join(s.root, cvDir, attachedDir, "Mine.pdf"),
 	}[name]
 	if path == "" {
 		return

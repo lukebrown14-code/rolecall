@@ -237,7 +237,7 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 	draft := c.Text
 	ext := strings.ToLower(filepath.Ext(c.Name))
 	switch ext {
-	case pdfExt, ".docx", ".odt", ".rtf":
+	case pdfExt, docxExt, ".odt", ".rtf":
 		if draft == "" {
 			draft = extractResume(ext, c.Original)
 		}

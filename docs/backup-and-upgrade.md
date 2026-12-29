@@ -51,9 +51,9 @@ Rolecall refuses to open one there, and `install.sh` stops without changing anyt
 ### What an older release does with a newer Workspace
 
 - **Workspace versions:** `rolecall.sqlite` records a Workspace version. v1 releases before the
-  schema ladder (ADR-0018) wrote version 1. Releases with the ladder write version 2, and a writer
-  (the Desktop app or `rolecall mcp`) upgrades a version 1 database the first time it opens it.
-  Upgrades only move forward.
+  schema ladder (ADR-0018) wrote version 1, and releases with the ladder write version 2 or later.
+  Version 3 adds the table that keeps what an AI client deletes. A writer (the Desktop app or
+  `rolecall mcp`) upgrades an older database the first time it opens it. Upgrades only move forward.
 - **An older release opening a newer database** is refused before anything is written:
   `rolecall.sqlite was written by a newer Rolecall (Workspace version N; this Rolecall reads up to
   version M). Install that Rolecall again, or restore a backup made with this one`. A v1 release from

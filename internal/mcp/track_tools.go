@@ -29,9 +29,10 @@ type trackPauseInput struct {
 }
 
 type managedTrack struct {
-	Name   string             `json:"name"`
-	Paused bool               `json:"paused"`
-	Roles  []store.TargetRole `json:"roles"`
+	Name     string             `json:"name"`
+	Paused   bool               `json:"paused"`
+	Revision store.Revision     `json:"revision" jsonschema:"pass it to delete_track"`
+	Roles    []store.TargetRole `json:"roles"`
 }
 
 type managedTracks struct {
@@ -135,7 +136,11 @@ func listManagedTracks(s *store.Store) (managedTracks, error) {
 		grouped[role.Track] = append(grouped[role.Track], role)
 	}
 	for _, name := range names {
-		out.Tracks = append(out.Tracks, managedTrack{Name: name, Paused: paused[name],
+		revision, err := s.TrackRevision(name)
+		if err != nil {
+			return out, err
+		}
+		out.Tracks = append(out.Tracks, managedTrack{Name: name, Paused: paused[name], Revision: revision,
 			Roles: append([]store.TargetRole{}, grouped[name]...)})
 	}
 	return out, nil
