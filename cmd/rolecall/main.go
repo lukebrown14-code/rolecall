@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
@@ -198,9 +199,13 @@ func restoreCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err = store.RestoreBackup(source, dest); err != nil {
+	report, err := store.RestoreBackupReport(source, dest)
+	if err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(os.Stdout, "Restored Workspace to %s. Open it with rolecall --dir %q.\n", dest, dest)
+	if note := strings.TrimSpace(report.Note()); note != "" {
+		_, _ = fmt.Fprintln(os.Stdout, note)
+	}
 	return nil
 }

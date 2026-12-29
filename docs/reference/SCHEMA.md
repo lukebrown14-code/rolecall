@@ -624,7 +624,12 @@ A preference that is not an object is `block` for all six, and any
 other value of a key is `block` for that one. Only the Desktop app writes the preference: the store refuses a client's write, and
 it is never on a settings allow-list. `get_settings` returns the modes apart from the settings.
 Backups carry it in `rolecall.sqlite`; the portable export leaves it out. An older Rolecall
-ignores it.
+ignores it. A restore, by Desktop or `rolecall restore`, sets each guardrail stored as exactly
+`allow` to `ask` in the new Workspace, so an old choice cannot return quietly. It does so after
+the backup's seal is verified and before the Workspace is published, in the staged copy only:
+the backup and the open Workspace are unchanged. `block`, `ask`, a missing key or preference,
+and any value that does not read are left as stored. Desktop and `rolecall restore` say which
+guardrails changed, only when one did.
 
 Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
 in one SQLite transaction it changes the `track` of every Application on it, `tracks` and the

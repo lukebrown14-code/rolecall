@@ -20,6 +20,8 @@ rolecall --dir ~/rolecall-recovered
 
 Restore checks file contents and database integrity before publishing the new
 folder. It leaves the current Workspace and default location unchanged.
+A restored Workspace never keeps an AI guardrail at Allow: those come back as Ask each
+time, and the restore says which. Block and Ask are kept.
 Only restore trusted backups. Checksums detect damage but do not prove origin.
 
 ## Upgrade, pin a version and roll back
