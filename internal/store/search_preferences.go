@@ -261,10 +261,7 @@ func (s *Store) saveSearchPreferences(track string, revision Revision, patch Sea
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec("DELETE FROM preferences WHERE name='search_area'"); err != nil {
-				return err
-			}
-			if err := putSetting(tx, "search_area", value); err != nil {
+			if err := s.replaceSetting(tx, settingSearchArea, w.Values[settingSearchArea], value); err != nil {
 				return err
 			}
 			changes[PreferenceLocation] = sql.NullString{}

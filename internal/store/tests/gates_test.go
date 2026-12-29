@@ -65,3 +65,22 @@ func TestSetGatesWritesAPairTogether(t *testing.T) {
 		t.Fatalf("a refused pair wrote %d to %d", ws.LetterWordMin, ws.LetterWordCap)
 	}
 }
+
+// Both halves of a pair keep the value they replaced, so either can be put back.
+func TestSetGatesRecordsBothReplacedValues(t *testing.T) {
+	s := settingsStore(t, `{"letterWordMin":150,"letterWordCap":350}`)
+	if err := s.SetGates(map[string]string{"letterWordMin": "400", "letterWordCap": "600"}); err != nil {
+		t.Fatal(err)
+	}
+	history, err := s.SettingHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range history {
+		got[v.Key] += string(v.Value) + " "
+	}
+	if got["letterWordMin"] != "150 400 " || got["letterWordCap"] != "350 600 " {
+		t.Fatalf("history = %v, want each old value then its new one", got)
+	}
+}

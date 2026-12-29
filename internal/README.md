@@ -12,7 +12,7 @@ exercise the whole flow.
 | Which Applications appear in a list | [List rules](tracker/rows.go) | [Screen rows and selection](desktop/screens/list_rows.go) |
 | Moving an Application or undoing a move | [Move rules](tracker/move.go) and [undo](tracker/undo.go) | [Desktop](desktop/screens/application_move.go) and [MCP](mcp/write_tools.go) |
 | Profiles and CVs | [Profile screen](desktop/screens/profile.go) | [Jobs, projects and courses](store/profile_entries.go), [Profile files](store/profile_files.go), [CV files](store/cv.go), [MCP Profile tools](mcp/profile_tools.go), [who a version names](store/actor.go) and [trusted links](documents/trust.go) |
-| Settings | [Settings screen](desktop/screens/settings.go) | [Workspace settings](store/settings.go) and [local configuration](config/) |
+| Settings | [Settings screen](desktop/screens/settings.go) | [Workspace settings](store/settings.go), [MCP settings tools](mcp/settings_tools.go) with [their checks and history](store/settings_changes.go), and [local configuration](config/) |
 | PDF output | [Document pipeline](documents/pipeline.go) | [Templates](../plugin/templates/) and [build tests](documents/tests/) |
 | Job search and ad collection | [Sweep](sweep/run.go) | [Sources](sweep/sources.go) and [search settings](desktop/screens/settings_search.go) |
 | Follow-ups and deadlines | [Scheduling](schedule/) | [Today](tracker/today.go) and [Stats](reporting/report.go) |
