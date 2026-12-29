@@ -18,6 +18,7 @@ func servedTools(t *testing.T) (*store.Store, []Tool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	testenv.AllowGuardrails(t, s)
 	tools := slices.Concat(Tools(s, func() int { return 14 }), SweepTools(s, ""), BuildTools(s, ""))
 	return s, tools
 }
@@ -141,10 +142,10 @@ func TestRestoreDeletedItemTakesTheGuardrailOfWhatItRestores(t *testing.T) {
 // What the check cannot read, it refuses, though every Guardrail was at Allow.
 func TestTheCheckRefusesWhatItCannotRead(t *testing.T) {
 	s, _ := servedTools(t)
-	if err := checkGuardrails(s, "create_track", nil); err != nil {
-		t.Fatalf("create_track at Allow = %v", err)
+	if ask, err := checkGuardrails(s, "create_track", nil); err != nil || ask != "" {
+		t.Fatalf("create_track at Allow = %q, %v", ask, err)
 	}
-	if err := checkGuardrails(s, "mystery_writer", nil); err == nil {
+	if _, err := checkGuardrails(s, "mystery_writer", nil); err == nil {
 		t.Error("a tool with no classification went ahead")
 	}
 	if err := s.Close(); err != nil {
@@ -154,7 +155,7 @@ func TestTheCheckRefusesWhatItCannotRead(t *testing.T) {
 		"restore_deleted_item": restoreDeletedInput{DeletedItem: 1}, "create_track": nil,
 		"profile_onboarding": onboardingInput{Action: "answer"},
 	} {
-		if err := checkGuardrails(s, name, in); err == nil {
+		if _, err := checkGuardrails(s, name, in); err == nil {
 			t.Errorf("%s went ahead on a Workspace that cannot be read", name)
 		}
 	}

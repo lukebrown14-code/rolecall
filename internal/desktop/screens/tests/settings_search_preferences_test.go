@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -153,7 +154,9 @@ func checkSearchPreferences(t *testing.T, root string, upgrade bool) {
 
 func preferenceClient(t *testing.T, root string) func(string, map[string]any, bool) string {
 	a, b := sdk.NewInMemoryTransports()
-	server := mcp.NewServer("test", mcp.Tools(openProduction(t, root), func() int { return 14 }))
+	s := openProduction(t, root)
+	testenv.AllowGuardrails(t, s)
+	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 14 }))
 	session, err := server.Connect(t.Context(), b, nil)
 	if err != nil {
 		t.Fatal(err)

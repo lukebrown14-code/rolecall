@@ -111,20 +111,28 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 	if effect != ReadOnly && !unguarded[name] {
 		run = func(context.Context, In) (out Out, err error) { return out, errUnclassified }
 	}
-	return newTool(name, description, effect, run)
+	return newTool(name, description, effect, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (Out, *sdk.CallToolResult, error) {
+		out, err := run(ctx, in)
+		return out, nil, err
+	})
 }
 
 // newTool is NewTool without that refusal, for writeTool, which checks the Guardrails itself.
-func newTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
+// run may give a question for the client to put to the Owner in place of a result. The call
+// has then done nothing yet, so it is not recorded; the one that brings the answer is.
+func newTool[In, Out any](name, description string, effect Effect, run func(context.Context, *sdk.CallToolRequest, In) (Out, *sdk.CallToolResult, error)) Tool {
 	annotations := effect.annotations()
 	return Tool{name: name, effect: effect, add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
-		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
+		sdk.AddTool(server, tool, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			var contacted hostSet
 			if effect == RecordsWeb || effect == DestructiveWeb {
 				ctx = documents.WithHostRecord(ctx, contacted.add)
 			}
-			out, err := run(ctx, in)
+			out, question, err := run(ctx, req, in)
+			if question != nil && err == nil {
+				return question, out, nil
+			}
 			var shown *Error
 			if err != nil {
 				shown = toError(err).shownFrom(root)

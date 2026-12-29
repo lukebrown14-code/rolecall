@@ -122,6 +122,9 @@ func checkedCapture(r store.CaptureReceipt, err error) (captureResult, error) {
 	if errors.Is(err, store.ErrCaptureConflict) {
 		return captureResult{}, &Error{Code: Refused, Reason: "Review the existing Profile record with the Owner before correcting or restoring it."}
 	}
+	if store.WouldWrite(err) {
+		return captureResult{}, err
+	}
 	if err != nil {
 		return captureResult{}, &Error{Code: Refused, Reason: "Provide a valid, sourced, explicit or Owner-confirmed statement."}
 	}

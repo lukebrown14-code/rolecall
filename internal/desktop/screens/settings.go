@@ -54,7 +54,7 @@ var settingsSections = []struct {
 		{Slug: pageLimits, Name: "Listing limits", Intro: "Which ads to skip. Changing these leaves the roles you already have alone.", Value: (*app).limitsValue, Build: (*app).limitsPage},
 		{Slug: pageTracks, Name: "Tracks", Intro: "A Track groups similar roles. Each one can search differently.", Value: (*app).tracksValue, Build: (*app).tracksPage},
 		{Slug: pageDocuments, Name: "Documents", Intro: "Rolecall warns you when a document it builds goes outside these limits.", Value: (*app).documentsValue, Build: (*app).documentsPage},
-		{Slug: pageGuardrails, Name: "AI guardrails", Intro: "What your AI client may change. Block refuses a change, and Allow lets it go ahead. A new choice applies to the next change. Your AI client’s everyday work, such as saving Leads and writing Documents, always goes ahead.",
+		{Slug: pageGuardrails, Name: "AI guardrails", Intro: "What your AI client may change. Block refuses a change, Ask each time has the client ask you first, and Allow lets it go ahead. Some clients can answer the prompt for you, so Ask each time is weaker than Block. A new choice applies to the next change. Your AI client’s everyday work, such as saving Leads and writing Documents, always goes ahead.",
 			Value: (*app).guardrailsValue, Build: (*app).guardrailsPage},
 	}},
 	{"This computer", []settingsPageSpec{

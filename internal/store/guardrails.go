@@ -52,8 +52,7 @@ type GuardrailMode string
 
 const (
 	GuardrailBlock GuardrailMode = "block"
-	// GuardrailAsk is a mode a Workspace can hold, but nothing asks yet (#497): the MCP
-	// server refuses the change, and Desktop does not offer it.
+	// GuardrailAsk has the client ask the Owner to approve each change.
 	GuardrailAsk   GuardrailMode = "ask"
 	GuardrailAllow GuardrailMode = "allow"
 )
@@ -61,9 +60,8 @@ const (
 // guardrailModes are the modes, strictest first.
 var guardrailModes = []GuardrailMode{GuardrailBlock, GuardrailAsk, GuardrailAllow}
 
-// guardrailUnset is the mode of a Guardrail the Owner has not set. It is Allow only until
-// Ask each time works; #497 makes it GuardrailAsk, as ADR-0024 decides.
-const guardrailUnset = GuardrailAllow
+// guardrailUnset is the mode of a Guardrail the Owner has not set (ADR-0024).
+const guardrailUnset = GuardrailAsk
 
 // Stricter is whichever of m and other lets a client do less. A mode that is not known is
 // Block.

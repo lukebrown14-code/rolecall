@@ -14,6 +14,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type importedRow struct {
@@ -156,6 +157,7 @@ func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	if err := os.Mkdir(inJobs(root), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +186,7 @@ func TestSweepRefusesALinkedJobsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	if err := os.Symlink(t.TempDir(), inJobs(root)); err != nil {
 		t.Fatal(err)
 	}

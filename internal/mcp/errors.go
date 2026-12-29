@@ -39,6 +39,8 @@ type Error struct {
 	Reason string
 	// guardrail is the AI guardrail that refused the call, for the activity log, or "".
 	guardrail Guardrail
+	// rehearsed marks the write a rehearsal refused (rehearse), which no client sees.
+	rehearsed bool
 }
 
 // shownFrom is e as the client may see it: a path under root, which may hold the Owner's
@@ -175,7 +177,7 @@ func toError(err error) *Error {
 	case errors.As(err, &link):
 		return &Error{Code: ExternalFailed, Path: link.New, Reason: "cannot be written"}
 	}
-	return &Error{Code: ExternalFailed, Reason: "the tool failed; the detail is withheld because it may quote a file. Run `rolecall doctor` to check the Workspace"}
+	return &Error{Code: ExternalFailed, rehearsed: store.WouldWrite(err), Reason: "the tool failed; the detail is withheld because it may quote a file. Run `rolecall doctor` to check the Workspace"}
 }
 
 // codedErrors gives every failed tool call the same body: {"code": ..., "message": ...}.

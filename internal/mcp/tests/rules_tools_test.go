@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type ruleRow struct {
@@ -86,6 +87,7 @@ func rulesSession(t *testing.T, root string) *sdk.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, "")
 }
 

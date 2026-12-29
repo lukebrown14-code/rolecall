@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type followUp struct {
@@ -71,6 +72,7 @@ func followUpSession(t *testing.T, root string, days int) *sdk.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.Tools(s, func() int { return days }))
 }
 

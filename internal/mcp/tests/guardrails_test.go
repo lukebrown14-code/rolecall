@@ -336,21 +336,6 @@ func TestNoToolCanChangeAGuardrail(t *testing.T) {
 	}
 }
 
-// Nothing can ask yet, so a Workspace holding Ask refuses the change rather than allowing it.
-func TestAskIsRefusedUntilItCanAsk(t *testing.T) {
-	t.Parallel()
-	session, owner := guardedSession(t)
-	setModes(t, owner, store.GuardrailAsk, store.GuardrailTracks)
-	before := contents(t, owner.Root())
-	got := failureOf(t, callTool(t, session, "create_track", args{"name": "Asked"}))
-	if got.Code != mcp.Refused || !strings.HasPrefix(got.Message, "cannot_ask: ") || !strings.Contains(got.Message, "“Tracks”") {
-		t.Errorf("create_track at Ask = %+v", got)
-	}
-	if !maps.Equal(before, contents(t, owner.Root())) {
-		t.Error("create_track changed the Workspace")
-	}
-}
-
 // A tool nobody classified is refused when it is called, whatever the modes.
 func TestAnUnclassifiedWritingToolIsRefused(t *testing.T) {
 	t.Parallel()

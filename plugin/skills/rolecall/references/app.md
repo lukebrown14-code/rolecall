@@ -100,8 +100,10 @@ removes nothing by itself: the search workflow runs a dry run (`check_rules`) an
 dismissing.
 
 **AI guardrails** sets what the AI client may change: Profile, Form answers, Applications, Documents
-and files, Tracks, and Search and settings, each at Block or Allow. A new choice applies to the
-client's next change. Only the Owner changes it, there.
+and files, Tracks, and Search and settings, each at Block, Ask each time or Allow. Each starts at
+Ask each time: the client prompts the Owner, and only an approval lets the change go ahead. Some
+clients can answer the prompt automatically, so Ask each time is weaker than Block. A new choice
+applies to the client's next change. Only the Owner changes it, there.
 
 Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace:
 

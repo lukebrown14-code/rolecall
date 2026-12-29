@@ -20,6 +20,7 @@ const (
 // guardrailChoices are the modes the page offers and takes.
 var guardrailChoices = []choice{
 	{Value: string(store.GuardrailBlock), Label: "Block"},
+	{Value: string(store.GuardrailAsk), Label: "Ask each time"},
 	{Value: string(store.GuardrailAllow), Label: "Allow"},
 }
 
@@ -39,7 +40,7 @@ func guardrailEffect(mode store.GuardrailMode) string {
 	case store.GuardrailAllow:
 		return "The change goes ahead."
 	case store.GuardrailAsk:
-		return "Set to Ask each time. This version of Rolecall cannot ask, so it refuses the change."
+		return "Your AI client asks you first, and only your approval lets the change go ahead."
 	case store.GuardrailBlock:
 	}
 	return "Rolecall refuses the change."
@@ -49,25 +50,24 @@ func guardrailID(g store.Guardrail) string { return "guardrail-" + string(g) }
 
 // guardrailsValue is AI guardrails in the directory.
 func (a *app) guardrailsValue(read *settingsRead) string {
-	blocked, allowed := 0, 0
+	count := map[store.GuardrailMode]int{}
 	for _, mode := range read.guardrails {
-		switch mode {
-		case store.GuardrailBlock:
-			blocked++
-		case store.GuardrailAllow:
-			allowed++
-		case store.GuardrailAsk:
-		}
+		count[mode]++
 	}
-	switch len(read.guardrails) {
-	case 0:
+	all := len(read.guardrails)
+	switch blocked, asking := count[store.GuardrailBlock], count[store.GuardrailAsk]; {
+	case all == 0:
 		return ""
-	case blocked:
+	case blocked == all:
 		return "All blocked"
-	case allowed:
-		return "All allowed"
+	case asking == all:
+		return "All ask each time"
+	case blocked > 0:
+		return strconv.Itoa(blocked) + " of " + strconv.Itoa(all) + " blocked"
+	case asking > 0:
+		return strconv.Itoa(asking) + " of " + strconv.Itoa(all) + " ask each time"
 	}
-	return strconv.Itoa(blocked) + " of " + strconv.Itoa(len(read.guardrails)) + " blocked"
+	return "All allowed"
 }
 
 func (a *app) guardrailsPage(page *settingsPage, read *settingsRead) error {

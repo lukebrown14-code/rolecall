@@ -485,7 +485,7 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 		case tracker.ValidEmail(c.Email) != nil:
 			return invalid("a contact's email must be an address like you@example.com")
 		}
-		for name, value := range map[string]string{"name": c.Name, "role": c.Role, "email": c.Email} {
+		for name, value := range map[string]string{argName: c.Name, "role": c.Role, "email": c.Email} {
 			if e := allowedLength("a contact's "+name, value, sweep.MaxField); e != nil {
 				return nil, e
 			}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -33,6 +34,7 @@ func assessmentWorkspace(t *testing.T) (signed, *sdk.ClientSession) {
 	}
 	t.Cleanup(func() { _ = mcpStore.Close() })
 	clientSide, serverSide := sdk.NewInMemoryTransports()
+	testenv.AllowGuardrails(t, mcpStore)
 	server, err := mcp.NewServer("test", mcp.Tools(mcpStore, func() int { return 14 })).Connect(t.Context(), serverSide, nil)
 	if err != nil {
 		t.Fatal(err)

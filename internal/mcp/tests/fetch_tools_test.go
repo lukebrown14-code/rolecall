@@ -20,6 +20,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type fetchedAd struct {
@@ -75,6 +76,7 @@ func fetchSession(t *testing.T, options ...mcp.Option) (*sdk.ClientSession, stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.SweepTools(s, "", options...)), root
 }
 

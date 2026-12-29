@@ -48,12 +48,23 @@ them, and get the Owner's approval for destructive actions. Only submit through 
 
 ## AI guardrails
 
-The Owner can block kinds of change in Rolecall under Settings → AI guardrails: Profile, Form
-answers, Applications, Documents and files, Tracks, and Search and settings. `get_settings` returns
-the modes as `guardrails`. When a tool is `refused` and the message names an AI guardrail, nothing
-was changed. Tell the Owner which Guardrail refused it and where to change it. Do not retry, and do
-not make the change with another tool. Only the Owner can change a Guardrail. Saving Leads,
-assessing Fit, searching, and writing or building Documents always go ahead.
+The Owner sets each kind of change to Block, Ask each time or Allow in Rolecall under Settings → AI
+guardrails: Profile, Form answers, Applications, Documents and files, Tracks, and Search and settings.
+Each starts at Ask each time. `get_settings` returns the modes as `guardrails`. Only the Owner can
+change one. Saving Leads, assessing Fit, searching, and writing or building Documents always go ahead.
+
+At Ask each time, Rolecall has the client prompt the Owner once for each change. Leave the answer to
+the Owner: never answer the prompt for them. Your own question in the conversation does not replace it.
+
+When a tool is `refused` for an AI guardrail, nothing was changed. Tell the Owner which
+Guardrail the message names. Do not retry, and do not make the change with another tool. The message starts with why:
+
+- `blocked:` the Owner blocks this kind of change. Say where to change that.
+- `declined:` the Owner declined, dismissed or did not answer the prompt. Stop, and try again only if
+  the Owner then asks for the change.
+- `cannot_ask:` this client can't show the prompt. Say where the Owner can change the mode.
+- `changed:` the item changed while the Owner decided. Read it again and check with the Owner first.
+- `unapproved:` the answer matched no waiting prompt. Treat it as declined.
 
 ## Feedback
 

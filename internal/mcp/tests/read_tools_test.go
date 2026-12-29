@@ -58,6 +58,9 @@ var importedFixture = sync.OnceValues(func() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := testenv.AllowEveryChange(s); err != nil {
+		return "", err
+	}
 	if err := s.Close(); err != nil {
 		return "", err
 	}

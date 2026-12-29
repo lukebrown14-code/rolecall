@@ -149,55 +149,69 @@ func unclassified(table []Tool) []string {
 	return names
 }
 
-// checkGuardrails refuses a call of the tool called name unless the Owner lets it through,
-// in the modes s holds now. The caller has the Workspace lock and writes in the same turn,
-// so a mode the Owner changes meanwhile applies from the next call. What it cannot tell, it
-// refuses.
-func checkGuardrails(s *store.Store, name string, in any) error {
+// checkGuardrails says how a call of the tool called name may go ahead, in the modes s holds
+// now: with an error it may not. Otherwise ask is the Guardrail whose mode has the Owner
+// asked first, or "" when nothing does. The caller has the Workspace lock and writes in the
+// same turn, so a mode the Owner changes meanwhile applies from the next call. What it
+// cannot tell, it refuses.
+func checkGuardrails(s *store.Store, name string, in any) (ask Guardrail, err error) {
 	guarding, ok := guardingOf(s, name, in)
 	if !ok {
-		return errUnclassified
+		return "", errUnclassified
 	}
 	switch guarding.Kind {
 	case Reads, Everyday, OwnApproval:
-		return nil
+		return "", nil
 	case Guarded:
 	}
 	if guarding.Err != nil {
-		return guarding.Err
+		return "", guarding.Err
 	}
 	if len(guarding.Guardrails) == 0 {
-		return errUnclassified
+		return "", errUnclassified
 	}
 	modes, err := s.GuardrailModes()
 	if err != nil {
-		return err
+		return "", err
 	}
-	strictest, mode := guarding.Guardrails[0], store.GuardrailAllow
-	for _, g := range guarding.Guardrails {
+	strictest, mode := strictestOf(guarding.Guardrails, modes)
+	switch mode {
+	case store.GuardrailAllow:
+		return "", nil
+	case store.GuardrailAsk:
+		return strictest, nil
+	case store.GuardrailBlock:
+	}
+	return "", refusedBy(strictest, "blocked", "is set to Block", neverRetry)
+}
+
+// strictestOf is the strictest mode of guardrails, and the one that has it.
+func strictestOf(guardrails []Guardrail, modes map[Guardrail]store.GuardrailMode) (Guardrail, store.GuardrailMode) {
+	strictest, mode := guardrails[0], store.GuardrailAllow
+	for _, g := range guardrails {
 		if m := modes[g].Stricter(mode); m != mode {
 			strictest, mode = g, m
 		}
 	}
-	switch mode {
-	case store.GuardrailAllow:
-		return nil
-	case store.GuardrailAsk:
-		return refusedBy(strictest, "cannot_ask", "is set to Ask each time, and this version of Rolecall cannot ask them")
-	case store.GuardrailBlock:
-	}
-	return refusedBy(strictest, "blocked", "is set to Block")
+	return strictest, mode
 }
 
 // errUnclassified refuses a tool that says nothing of how it is guarded. A test fails for
 // one first (TestAToolThatIsNotReadOnlyNeedsAGuarding).
 var errUnclassified = &Error{Code: Refused, Reason: "unclassified: this change has no AI guardrail, so nothing was changed. This is a fault in Rolecall: tell the Owner"}
 
+// What a client is told to do after a refusal.
+const (
+	neverRetry = "Do not retry or make the change another way. Only the Owner can change this, in Rolecall under Settings → AI guardrails"
+	askInstead = "Do not retry or make the change another way unless the Owner now asks for it"
+	readAgain  = "Read the item again and check with the Owner before trying again"
+)
+
 // refusedBy is the refusal of a change g covers. outcome starts the message and is what the
 // activity log records.
-func refusedBy(g Guardrail, outcome, why string) *Error {
+func refusedBy(g Guardrail, outcome, why, then string) *Error {
 	return &Error{Code: Refused, guardrail: g, Reason: outcome + ": the Owner's AI guardrail “" + g.Name() + "” " + why +
-		", so nothing was changed. Do not retry or make the change another way. Only the Owner can change this, in Rolecall under Settings → AI guardrails"}
+		", so nothing was changed. " + then}
 }
 
 // guardrailModes are the modes in force, by the Guardrail's name in the words Desktop uses,

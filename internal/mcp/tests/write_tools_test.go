@@ -48,6 +48,7 @@ func workspaceCopyWith(t *testing.T, settings string) (*sdk.ClientSession, strin
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, ""), root
 }
 
@@ -68,6 +69,7 @@ func blankWorkspace(t *testing.T, settings string) (*sdk.ClientSession, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, ""), root
 }
 
@@ -126,6 +128,7 @@ func sqlExec(t *testing.T, root string, statements ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

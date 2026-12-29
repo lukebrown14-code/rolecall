@@ -186,8 +186,8 @@ Your search, stored in the Workspace:
   without target roles).
 - **Documents:** the resume length and the four Build gates (`letterWordCap`,
   `letterWordMin`, `keySkillsMin`, `keySkillsMax`), each range saved together.
-- **AI guardrails:** Block or Allow for each of the six kinds of change an AI client can make
-  (ADR-0024). A change of mode has no Undo.
+- **AI guardrails:** Block, Ask each time or Allow for each of the six kinds of change an AI
+  client can make (ADR-0024). Each starts at Ask each time. A change of mode has no Undo.
 
 This computer, stored in `config.toml` except for backups:
 
