@@ -298,6 +298,20 @@ func TestEditApplicationRefusals(t *testing.T) {
 	}
 }
 
+// A Fit the Owner gave without an ad can be cleared and put back, though no client can
+// give one.
+func TestRestoreAFitGivenWithoutAnAd(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopy(t)
+	const id = "SWE/fern"
+	sqlExec(t, root, "UPDATE applications SET fit='Good' WHERE folder='jobs/SWE/fern'")
+	cleared := editApp(t, session, id, map[string]any{"fit": nil})
+	decode[map[string]any](t, restoreApp(t, session, id, cleared.Version))
+	if got := getApp(t, session, id).Meta["fit"]; got != "Good" {
+		t.Errorf("fit = %v, want the Owner's back", got)
+	}
+}
+
 // filter_reason is corrected or cleared where a Search rule set one, and comes back only
 // while the Application is still Dismissed, so no edit can reach filter_overruled.
 func TestFilterReasonCanOnlyBeCorrected(t *testing.T) {

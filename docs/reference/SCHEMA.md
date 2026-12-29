@@ -370,7 +370,7 @@ Each entry is a flow map on one line:
 When the Owner asks, an MCP client corrects an Application (ADR-0022). `edit_application` writes
 any `meta.yml` key, `next_step` and `contacts` included, except `status_log` (append only),
 `schema`, `added_by` (who saved it) and `filter_overruled` (no Search rule dismisses it). It
-keeps the guards of the narrower tools: a `fit` needs ad text in `jd.md`, a `close_reason` a
+keeps the guards of the narrower tools: a new `fit` needs ad text in `jd.md`, a `close_reason` a
 Rejected or Withdrawn Application, and `filter_reason` is only corrected or cleared where a Search
 rule set one. `set_interest` sets the Owner's Interest, and `edit_notes` replaces `notes.md`.
 

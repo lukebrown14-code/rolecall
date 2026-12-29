@@ -381,14 +381,15 @@ var editRules = func() map[string]keyRule {
 }()
 
 // guardEdit refuses the values that would get round a guard another tool keeps, given the
-// Application as it is: a Fit with no ad to judge (set_fit), a close_reason on one that is
-// not closed, and a filter_reason on one no Search rule dismissed, which would let a move
-// out of Dismissed set filter_overruled. restoring puts back a reason that was cleared.
+// Application as it is: a new Fit with no ad to judge (set_fit), a close_reason on one that
+// is not closed, and a filter_reason on one no Search rule dismissed, which would let a move
+// out of Dismissed set filter_overruled. restoring puts back what the record held before:
+// a Fit the Owner gave without an ad, or a filter_reason cleared from a Dismissed one.
 func guardEdit(a store.Application, keys map[string]string, restoring bool) *Error {
 	refused := func(reason string) *Error { return &Error{Code: Refused, Path: a.Folder, Reason: reason} }
 	changes := func(key, now string) bool { return keys[key] != "" && keys[key] != now }
 	switch {
-	case changes(keyFit, a.Fit) && !a.JDHasText:
+	case changes(keyFit, a.Fit) && !restoring && !a.JDHasText:
 		return refused("has no ad text in jd.md to judge a fit by")
 	case changes(keyCloseReason, a.CloseReason) && !store.ClosedStatus(a.Status):
 		return refused("is not Rejected or Withdrawn, so it takes no close_reason")
