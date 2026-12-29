@@ -386,6 +386,15 @@ Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
+### Profile onboarding
+
+`profile_onboarding` with action `status` returns `has_profile`, `revision`, `step`, and
+where present `question`, `name`, `draft` and `sources`. Every other action returns the same
+shape. `has_profile` is true when a section of `profile/master-profile.md` other than
+Contact has text outside HTML comments, so the starter template does not count. The client
+then reviews or updates that Profile instead of starting the interview. `question` and `step`
+are still returned, to fill gaps.
+
 ### Write
 
 In a SQLite Profile Workspace, `capture_evidence` appends one professional fact.

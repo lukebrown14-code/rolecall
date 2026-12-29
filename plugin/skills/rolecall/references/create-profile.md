@@ -6,11 +6,18 @@ drafting and questions happen in the Owner's Harness; Rolecall does not send Pro
 service.
 
 Read `rolecall://profile` and call `profile_onboarding` with action `status` first.
-Resume a pending draft or the next question. Use the latest returned `revision` for each
+Resume a pending draft (`name`) before anything else. Use the latest returned `revision` for each
 change. If it changes elsewhere, refresh status and review the new state with the Owner.
 Pause by stopping. Applications can continue at any time.
 
+If `has_profile` is true, the Owner already has a Profile. Do not start the interview,
+even though `status` still returns a `question`. Show the Owner the Profile, ask what has
+changed or is missing, and draft only those updates. Then follow "Review and approve".
+Import a resume or ask the returned question only if the Owner asks to.
+
 ## 1. Choose how to start
+
+Use this section when `has_profile` is false.
 
 ### From a resume or LinkedIn export
 
