@@ -120,7 +120,7 @@ local user and may use your Harness's provider according to that Harness's setti
   `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
-  path), and `update_settings` and `restore_setting` the keys they changed. Read tools add nothing. No tool or resource serves the log.
+  path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail refused names the Guardrail. Read tools add nothing. No tool or resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
@@ -171,10 +171,28 @@ local user and may use your Harness's provider according to that Harness's setti
 
 ## Guardrails
 
-ADR-0024 lets the Owner set a mode on six Guardrails: Block, Ask each time or Allow. **The modes
-are not enforced yet.** Every tool below still behaves as its section says. This table records
-which Guardrail will cover each tool that is not read-only; a test fails for a new one that has
-no row.
+The Owner sets a mode on each of six Guardrails, per Workspace, in Desktop under **Settings → AI
+guardrails** (ADR-0024). The server checks the mode on every call of a tool the table covers:
+
+| Mode | `get_settings` | The call |
+|---|---|---|
+| Block | `block` | `refused`, and nothing is written. The message starts `blocked:` |
+| Allow | `allow` | goes ahead, with every check in the tool's own section: revisions, `confirmed: true`, kept copies |
+| Ask each time | `ask` | not available yet. Desktop does not offer it, and a Workspace that holds it gets `refused`, starting `cannot_ask:` |
+
+- Until Ask each time works, a Guardrail the Owner never set is at Allow. A stored mode that
+  cannot be read, or is not one of the three, is Block.
+- The mode is read under the Workspace lock, in the same turn as the write, so one the Owner
+  changes applies to the next call of a session already open.
+- A refusal names the Guardrail and where the Owner changes it. A client tells the Owner, and
+  neither retries nor makes the change another way.
+- `get_settings` returns the modes as `guardrails`, by name, apart from `values`. No tool writes
+  them, and no settings history holds them.
+- The activity log records a refused call with the Guardrail and `blocked` (or `cannot_ask`), and
+  each mode the Owner changes. It never records the values a client proposed.
+
+A test fails for a new tool that is not read-only and has no row here, and the server refuses its
+calls.
 
 | Guardrail | Tools |
 |---|---|
@@ -192,8 +210,10 @@ no row.
   versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
-- **Per call:** the two restore tools take the Guardrail of what that call restores. A call
-  that restores nothing, such as an unknown version or item, has none and is refused by the tool.
+- **Onboarding:** until the Workspace has a Profile, `profile_onboarding` goes ahead in every
+  mode, so that it can make one. No other tool is exempt.
+- **Per call:** the two restore tools take the Guardrail of what that call restores. A
+  `restore_deleted_item` of an unknown item is `not_found`.
 - A call under two Guardrails takes the stricter mode.
 
 ## Tools
@@ -354,12 +374,13 @@ In a migrated Workspace, a client reads every setting and changes these:
 `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`,
 `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`. Only
 when the Owner asks for that change in this session (ADR-0022). Every other key is `refused`.
-`trusted_links` is neither read nor written by these tools. `config.toml` and the search
+`trusted_links` is neither read nor written by these tools, and the modes of the Guardrails
+(above) are only read. `config.toml` and the search
 preferences (below) are not Workspace settings.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
+| `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `guardrails` (name → `block`, `ask` or `allow`), `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
 | `update_settings` | `revision`, `values`: key → whole new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
 | `restore_setting` | `revision`, `version`, `confirmed?` | `revision`, `changed` | `destructiveHint`. Puts an earlier value of one writable key back |
 

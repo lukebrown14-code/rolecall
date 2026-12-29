@@ -99,6 +99,10 @@ status: works, 403, login wall or cloudflare, and makes one network request). A 
 removes nothing by itself: the search workflow runs a dry run (`check_rules`) and asks before
 dismissing.
 
+**AI guardrails** sets what the AI client may change: Profile, Form answers, Applications, Documents
+and files, Tracks, and Search and settings, each at Block or Allow. A new choice applies to the
+client's next change. Only the Owner changes it, there.
+
 Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace:
 
 - the desktop app edits `theme`, `text_size`, `compact_rows`, `follow_up_days` and `editor`

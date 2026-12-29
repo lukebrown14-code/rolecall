@@ -110,10 +110,14 @@ func writeTools(w *writer) []Tool {
 }
 
 // writeTool is NewTool for a tool that writes: run has the Workspace to itself, from its
-// first read to its last write (writer.exclusively), so it does nothing slow.
+// first read to its last write (writer.exclusively), so it does nothing slow. This is the one
+// place the Owner's Guardrails are checked, in that same turn.
 func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
-	return NewTool(name, description, effect, func(ctx context.Context, in In) (out Out, err error) {
+	return newTool(name, description, effect, func(ctx context.Context, in In) (out Out, err error) {
 		err = w.exclusively(ctx, func(w *writer) (err error) {
+			if err := checkGuardrails(w.store, name, in); err != nil {
+				return err
+			}
 			out, err = run(w, in)
 			return err
 		})

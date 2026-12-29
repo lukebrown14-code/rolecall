@@ -37,6 +37,8 @@ type Error struct {
 	// Path is the file or folder the failure is about, or "".
 	Path   string
 	Reason string
+	// guardrail is the AI guardrail that refused the call, for the activity log, or "".
+	guardrail Guardrail
 }
 
 // shownFrom is e as the client may see it: a path under root, which may hold the Owner's

@@ -502,7 +502,8 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 const settingTemplatePreset = "templatePreset"
 
 // agentSettings are the settings update_settings and restore_setting write. Tracks have
-// their own tools, and trusted_links, the Owner's alone (ADR-0022), is never one of them.
+// their own tools. trusted_links (ADR-0022) and ai_guardrails (ADR-0024) are the Owner's
+// alone and never among them.
 var agentSettings = []string{"search_area", "search_rules", "sources", "blockers", "drop_default_blockers",
 	store.GateLetterCap, store.GateLetterMin, store.GateSkillsMin, store.GateSkillsMax, store.GateResumePages, settingTemplatePreset}
 

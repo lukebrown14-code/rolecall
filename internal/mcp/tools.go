@@ -104,7 +104,18 @@ func inWorkspace(s *store.Store, tools []Tool) []Tool {
 // `jsonschema` tag is its description), and arguments that do not fit In are refused as
 // `invalid` before run is called. An error from run reaches the client as one of the codes
 // in errors.go; return an *Error to choose the code and words.
+//
+// It does not check the Owner's Guardrails, so each call of a tool that is not read-only is
+// refused unless guardrails.go says it has none. writeTool is for the others.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
+	if effect != ReadOnly && !unguarded[name] {
+		run = func(context.Context, In) (out Out, err error) { return out, errUnclassified }
+	}
+	return newTool(name, description, effect, run)
+}
+
+// newTool is NewTool without that refusal, for writeTool, which checks the Guardrails itself.
+func newTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
 	annotations := effect.annotations()
 	return Tool{name: name, effect: effect, add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
@@ -129,6 +140,9 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 				}
 				if shown != nil {
 					a.Error = shown.Error()
+					if shown.guardrail != "" {
+						a.Guardrail = shown.guardrail.Name()
+					}
 				}
 				record(a)
 			}

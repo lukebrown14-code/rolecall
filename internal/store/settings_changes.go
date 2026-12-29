@@ -82,11 +82,16 @@ func settingHistory(tx *sql.Tx) ([]SettingVersion, error) {
 	return out, nil
 }
 
+// ownerOnly are the preferences only the Owner writes: the links they trust (ADR-0022) and
+// the modes of the AI guardrails (ADR-0024). They are no setting of a client's, so no
+// settings read or history holds them.
+var ownerOnly = []string{trustedLinksKey, guardrailsKey}
+
 // recordSetting adds to the history, in the transaction that changes key from before to
 // after. A before the history does not end with is added first, so it can be put back.
-// Tracks have their own tools, and the trusted links are never copied anywhere.
+// Tracks have their own tools, and ownerOnly preferences are never copied anywhere.
 func recordSetting(tx *sql.Tx, key string, before, after json.RawMessage, actor string) error {
-	if key == "tracks" || key == trustedLinksKey || sameSetting(before, after) {
+	if key == "tracks" || slices.Contains(ownerOnly, key) || sameSetting(before, after) {
 		return nil
 	}
 	history, err := settingHistory(tx)
@@ -582,7 +587,7 @@ func checkNewSource(entry, was sourceEntry) string {
 }
 
 // SettingValues is every setting that is set, with the revision of exactly these values.
-// The trusted links are left out: no client reads them (ADR-0022).
+// ownerOnly preferences are left out: no client reads them here.
 func (s *Store) SettingValues() (map[string]json.RawMessage, Revision, error) {
 	w, err := s.readWorkspace()
 	if err != nil {
@@ -592,6 +597,8 @@ func (s *Store) SettingValues() (map[string]json.RawMessage, Revision, error) {
 		return nil, "", &ParseError{Path: w.Path, Reason: w.ParseErr}
 	}
 	values := maps.Clone(w.Values)
-	delete(values, trustedLinksKey)
+	for _, key := range ownerOnly {
+		delete(values, key)
+	}
 	return values, revisionOf(w.Raw), nil
 }
