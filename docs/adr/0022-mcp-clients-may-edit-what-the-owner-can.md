@@ -36,6 +36,8 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
 
 ## Consequences
 
+- **Going back to an older build drops the link check.** It ignores `trusted_links` and fetches
+  every current Profile link, including one a client added.
 - **The server cannot verify the Owner's permission.** "When the Owner asks" is an instruction
   to the client, not a check. `destructiveHint` and `confirmed: true` are hints a client may
   ignore. A client misled by a hostile job ad can make any change these tools allow. Version

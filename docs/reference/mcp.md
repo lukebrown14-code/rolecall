@@ -460,7 +460,7 @@ and retires or restores professional facts. Only when the Owner asks for that ch
 session (ADR-0022). Every write needs the revision or version the client read and refuses a stale
 one, records a version whose actor is `Harness`, and keeps what it replaced in the Profile's
 history, so nothing it replaces is lost. Its activity log record names the tool, never the text. Profile writes also name the file and the version they recorded. A link a client adds is not
-fetched by the builds until the Owner trusts it in Desktop (Write → Links).
+fetched by the builds until the Owner trusts it in Desktop (Profile → Links to check).
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|

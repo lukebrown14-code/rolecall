@@ -78,7 +78,7 @@ The Owner's name and how to reach them, printed on every document: Name and Emai
 _Avoid_: personal details, identity
 
 **Trusted link**:
-A Profile link the Owner trusts, so a Document build may fetch it to check it. The links in the Profile before a client first edited it are trusted; any other link waits until the Owner chooses **Trust this link** in the Desktop app. No save and no client grants trust (ADR 0022).
+A Profile link the Owner trusts, so a Document build may fetch it to check it. The links in the Profile before a client first edited it are trusted; any other link waits until the Owner chooses **Trust this link** in the Desktop app. After the first trust, no save and no client grants trust (ADR 0022).
 _Avoid_: saved link, approved link
 
 **Experience**:
