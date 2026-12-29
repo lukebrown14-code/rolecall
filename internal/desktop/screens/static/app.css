@@ -618,8 +618,16 @@ a.masthead-link:hover {
   background: var(--hover);
 }
 
-.masthead-search {
+/* Search, Profile and More, at the far end. */
+.masthead-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .5rem;
   margin-left: auto;
+}
+
+.masthead-search {
   font-size: inherit;
   font-weight: 500;
 }
@@ -648,8 +656,10 @@ body:has(.more-panel:popover-open) .masthead-more svg {
   position: fixed;
   inset: calc(var(--head) - 2px) 2vw auto auto;
   width: 17rem;
+  max-height: calc(100dvh - var(--head));
   margin: 0;
   padding: .35rem;
+  overflow-y: auto;
   border: 1px solid var(--edge);
   border-radius: var(--radius-row);
   box-shadow: var(--overlay-shadow);
@@ -696,6 +706,62 @@ body:has(.more-panel:popover-open) .masthead-more svg {
   color: var(--gray);
   font-weight: 400;
   line-height: 1.4;
+}
+
+.more-panel nav small {
+  color: var(--gray);
+  font-weight: 400;
+}
+
+.more-panel nav a:has(small) {
+  display: grid;
+  align-content: center;
+}
+
+.more-panel [aria-current="page"] small {
+  color: var(--selection-muted);
+}
+
+.more-theme {
+  margin-top: .35rem;
+  padding: .6rem .7rem .7rem;
+  border-top: var(--rule) solid var(--line);
+}
+
+.more-theme-label {
+  display: block;
+  margin-bottom: .4rem;
+  font-weight: 600;
+}
+
+/* A short set of choices that save at once. The chosen one has a tick as well as its fill. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.choices .choice {
+  width: auto;
+  min-height: 2.2rem;
+  padding: .3rem .75rem;
+  border: 1px solid var(--gray);
+  border-radius: var(--radius-control);
+  font-size: .9375rem;
+}
+
+.choices .choice[aria-pressed="true"] {
+  border-color: var(--on-selection);
+  color: var(--on-selection);
+  background: var(--selection);
+}
+
+.choices .choice[aria-pressed="true"]::before {
+  content: "✓" / "";
+}
+
+.choices .choice[aria-pressed="true"]:focus-visible {
+  outline-color: var(--on-selection);
 }
 
 /* The frames. <main> fills the window under the masthead; each pane scrolls by itself. */
@@ -1176,6 +1242,79 @@ main:focus {
   outline-color: var(--on-selection);
 }
 
+/* A labelled group of the directory. */
+.directory-label {
+  margin-top: .5rem;
+  padding: .5rem .62rem .15rem;
+  color: var(--gray);
+  font-size: var(--small);
+  font-weight: 600;
+}
+
+.directory-label:first-child {
+  margin-top: 0;
+  padding-top: .15rem;
+}
+
+/* A directory that shows what each page is set to. It stays beside the page for longer than
+   a list of names does, then folds into one menu. */
+.desk:has(> .desk-nav) {
+  grid-template-columns: minmax(10.5rem, 13rem) minmax(0, 1fr);
+}
+
+.directory small {
+  display: block;
+  font-size: .8125rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.directory [aria-current="page"] small {
+  color: var(--selection-muted);
+}
+
+.desk-nav-fold {
+  display: none;
+  margin: 0;
+}
+
+.desk-nav-fold > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: .55rem .8rem;
+  border: 1px solid var(--gray);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font-size: .9375rem;
+  list-style: none;
+}
+
+.desk-nav-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.desk-nav-fold > summary:hover {
+  background: var(--hover);
+}
+
+.desk-nav-fold > summary b {
+  margin-inline-start: .5rem;
+}
+
+.desk-nav-fold > summary svg {
+  width: .9em;
+}
+
+.desk-nav-fold[open] > summary svg {
+  rotate: 180deg;
+}
+
+.desk-nav-fold .directory {
+  display: grid;
+  margin: .4rem 0 0;
+}
+
 /* A label, its value and a local action. */
 .fact {
   display: grid;
@@ -1441,6 +1580,11 @@ input:is([type="radio"], [type="checkbox"]) {
   min-width: 0;
   font: 700 1.65rem/1.15 var(--sans);
   overflow-wrap: anywhere;
+}
+
+#leave h2 {
+  margin-bottom: .5rem;
+  font: 700 1.4rem/1.2 var(--sans);
 }
 
 .dialog-head button {
@@ -1771,6 +1915,10 @@ input:is([type="radio"], [type="checkbox"]) {
     margin-bottom: 1rem;
   }
 
+  .desk:has(> .desk-nav), .desk-nav {
+    display: grid;
+  }
+
   .fact {
     grid-template-columns: 1fr 1fr;
   }
@@ -1784,10 +1932,58 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
+/* The directory folds away once the page beside it would be cramped. Media queries ignore
+   larger text, so it folds sooner at 120%. */
+@media (max-width: 38.75rem) {
+  .desk:has(> .desk-nav) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .desk-nav {
+    display: none;
+  }
+
+  .desk-nav-fold {
+    display: block;
+  }
+}
+
+@media (max-width: 48.75rem) {
+  .large .desk:has(> .desk-nav) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .large .desk-nav {
+    display: none;
+  }
+
+  .large .desk-nav-fold {
+    display: block;
+  }
+}
+
 @media (max-width: 33rem) {
   .lede-actions {
     grid-column: 1 / -1;
     justify-content: start;
+  }
+}
+
+/* Larger text runs out of room for the masthead sooner. */
+@media (max-width: 64rem) {
+  .large .masthead-search span {
+    display: none;
+  }
+}
+
+@media (max-width: 46rem) {
+  .large .masthead-link {
+    padding-inline: .25em;
+    font-size: .82rem;
+  }
+
+  .large .masthead-end {
+    gap: .2rem;
   }
 }
 
@@ -2355,7 +2551,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* Keep every work destination within reach when five tabs need their own line. */
-@media (max-width: 30rem) {
+@media (max-width: 36rem) {
   .masthead:has(.masthead-nav) {
     height: auto;
     flex-wrap: wrap;

@@ -333,7 +333,7 @@ var applicationFiles = map[string]string{
 	"follow-up":    "follow-up.md",
 	"prep":         "prep.md",
 	"answers":      "answers.md",
-	"notes":        "notes.md",
+	fileNotes:      "notes.md",
 }
 
 type readApplicationFileInput struct {
@@ -345,6 +345,8 @@ type readApplicationFileOutput struct {
 	ID   string `json:"id"`
 	File string `json:"file"`
 	Text string `json:"text"`
+	// Revision is for edit_notes, so only notes has one.
+	Revision string `json:"revision,omitempty" jsonschema:"notes only: pass as expected_revision to edit_notes"`
 }
 
 // readApplicationFile is docs/reference/mcp.md's read_application_file.
@@ -362,6 +364,12 @@ func readApplicationFile(s *store.Store) Tool {
 			}
 			if _, e := resolveWithin(s.Root(), filepath.Join(folder, name)); e != nil {
 				return out, e
+			}
+			// One read gives the notes' text and the revision that names it.
+			if in.File == fileNotes {
+				if n, err := s.ReadNotes(folder); err == nil && n.Revision() != "" {
+					return readApplicationFileOutput{ID: in.ID, File: in.File, Text: n.Text(), Revision: n.Revision()}, nil
+				}
 			}
 			b, err := s.ReadDocument(folder, name)
 			if err != nil {

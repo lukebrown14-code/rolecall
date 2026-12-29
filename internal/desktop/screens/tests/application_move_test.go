@@ -735,7 +735,7 @@ func TestUndoRefusesAStaleButton(t *testing.T) {
 	m.wantHistory("two", "Lead", "Dismissed")
 
 	// A change of another kind takes the slot too.
-	says(t, m.post("/settings/search/remote", url.Values{"remote": {"anywhere"}}), "Undo last change<small>")
+	says(t, m.post("/settings/preference", url.Values{"key": {"remote"}, "value": {"anywhere"}}), "Undo last change<small>")
 	says(t, m.undo(second), "no longer the last one")
 	m.wantHistory("two", "Lead", "Dismissed")
 }

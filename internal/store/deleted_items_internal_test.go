@@ -272,6 +272,46 @@ func TestNothingIsRemovedWithoutACopy(t *testing.T) {
 	}
 }
 
+// A CV whose built files cannot go back is not restored by halves.
+func TestACVIsNotRestoredWithoutItsBuiltFiles(t *testing.T) {
+	root := populated(t)
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	path, out := filepath.Join(root, "cv", "second.md"), filepath.Join(root, "cv", "out", "second")
+	if err := os.MkdirAll(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "second.pdf"), []byte("%PDF-1.7"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	item := must(s.DeleteCV("second", revisionOf(must(os.ReadFile(path))(t))))(t)
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestoreDeleted(item, ""); err == nil {
+		t.Fatal("restored through a link")
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("CV text = %v, want none after a refused restore", err)
+	}
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestoreDeleted(item, ""); err != nil {
+		t.Fatal(err)
+	}
+	if data := must(os.ReadFile(filepath.Join(out, "second.pdf")))(t); string(data) != "%PDF-1.7" {
+		t.Errorf("PDF = %q", data)
+	}
+}
+
 func must[T any](v T, err error) func(*testing.T) T {
 	return func(t *testing.T) T {
 		t.Helper()

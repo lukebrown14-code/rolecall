@@ -10,91 +10,83 @@ import (
 	"strconv"
 	"strings"
 
-	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 const (
-	labelAddTrack = "+ add a Track"
+	labelAddTrack = "Add a Track"
 	notSuchTrack  = "There is no such Track."
+
+	trackStatePath  = "/settings/track/state"
+	trackMovePath   = "/settings/track/move"
+	trackRemovePath = "/settings/track/remove"
+	trackInUsePath  = "/settings/track/in-use"
+	trackRenamePath = "/settings/track/rename"
+	trackAdoptPath  = "/settings/track/adopt"
+	trackNewPath    = "/settings/track/new"
 )
 
-// trackingSettings lists the Tracks, the ones only Applications name, then Follow-up due
-// after. A config.toml that cannot be read still shows the Tracks, with the reason on the
-// Follow-up row.
-func (a *app) trackingSettings(page *settingsPage, ws store.WorkspaceSettings) {
-	counts, _ := a.workspace.TrackUseAll()
-	apps, _ := a.applications(false)
-	paused, err := a.workspace.PausedTracks()
-	if err != nil {
-		page.Error = &errorState{Heading: "Tracks unavailable", Reason: err.Error()}
-		return
+func trackID(name string) string { return "track-" + cssID(name) }
+
+func (a *app) tracksValue(read *settingsRead) string {
+	if len(read.ws.Tracks) == 0 {
+		return "None yet"
 	}
-	var roles []store.TargetRole
-	if a.workspace.ManagesTrackDiscovery() {
-		roles, err = a.workspace.TargetRoles()
-		if err != nil {
-			page.Error = &errorState{Heading: "Roles unavailable", Reason: err.Error()}
-			return
+	value := strings.Join(read.ws.Tracks, ", ")
+	paused := 0
+	for _, t := range read.ws.Tracks {
+		if read.paused[t] {
+			paused++
 		}
 	}
-	rows := a.trackRows(ws.Tracks, counts, apps, paused, roles)
-	// The Add button draws among the rows, before the Reminders heading, as the design has it.
-	rows = append(rows, settingRow{Add: true, Actions: []rowAction{{Label: labelAddTrack, Href: a.path("/settings/track/new")}}})
-	cfg, err := a.machineConfig()
-	rows = append(rows, a.followUpRow(cfg, err))
-	if err == nil {
-		for _, set := range configSettings {
-			if set.alert != nil {
-				rows = append(rows, settingRow{Label: set.Label, Value: configDisplay(set, configRaw(set, cfg)), Actions: []rowAction{a.editAction(a.configHref(set.Key))}})
-			}
-		}
+	if paused > 0 {
+		value += ", " + strconv.Itoa(paused) + " paused"
 	}
-	page.Rows = rows
-	if len(ws.Tracks) == 0 && len(offListTracks(ws.Tracks, counts)) == 0 {
-		page.Empty = "No Tracks yet. A Track groups related roles, such as Data or Platform; Leads and Applications each belong to one."
-	}
+	return value
 }
 
-// trackRows are one row per Track with its actions, then the Tracks only Applications name.
-func (a *app) trackRows(tracks []string, counts map[string]int, apps []store.Application, paused map[string]bool, roles []store.TargetRole) []settingRow {
-	rows := make([]settingRow, 0, len(tracks)+1)
-	for i, t := range tracks {
-		actions := []rowAction{a.trackRenameAction(t)}
-		var more []rowAction
+// tracksPage lists the Tracks, then the ones only Applications name; or, when the view names
+// one, that Track's own page.
+func (a *app) tracksPage(page *settingsPage, read *settingsRead) error {
+	counts, _ := a.workspace.TrackUseAll()
+	apps, _ := a.applications(false)
+	uses := func(t string) string {
+		return plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps)
+	}
+	if name := page.View.Track; slices.Contains(read.ws.Tracks, name) {
+		return a.trackPage(page, read, name, uses(name), counts[name] > 0)
+	}
+	page.View.Track = ""
+	for i, t := range read.ws.Tracks {
+		id := trackID(t)
+		on := !read.paused[t]
+		row := setting{ID: id, Label: t, Why: uses(t),
+			Switch: &switchControl{post: post{ID: id + "-on", Row: id, Action: a.path(trackStatePath), Hidden: []hiddenField{{Name: fieldName, Value: t}}},
+				Name: "paused", Value: strconv.FormatBool(on), Label: "Search for " + t + " roles", On: on, State: searching(on)}}
+		actions := []rowAction{{Label: "Open " + t, Href: a.settingsHref(settingsView{Page: pageTracks, Track: t}), Link: true}}
 		if i > 0 {
-			actions = append(actions, a.trackMoveAction(t))
+			actions = append(actions, rowAction{Label: "Move up", AccessibleName: "Move " + t + " up", Href: a.path(trackMovePath), Post: true, Quiet: true, Field: fieldName, Value: t})
 		}
-		remove := a.trackRemoveAction(t, counts[t] > 0)
-		value := plural(counts[t], "application", "applications") + trackBreakdown(t, counts[t], apps)
-		if paused != nil && a.workspace.ManagesTrackDiscovery() {
-			label := "Pause search"
-			if paused[t] {
-				label = "Resume search"
-				value += " · Paused"
-			}
-			actions = append(actions, rowAction{Label: label, Post: true, Field: fieldName, Value: t,
-				Href: a.path("/settings/track/state") + "?paused=" + strconv.FormatBool(!paused[t])})
-			for _, category := range searchPreferenceCategories {
-				more = append(more, a.searchPreferenceAction(t, category.Key, category.Label))
-			}
-			roleURL := a.path(trackRolePath) + "?name=" + url.QueryEscape(t)
-			more = append(more, rowAction{Label: "Add role", Href: roleURL},
-				rowAction{Label: "Edit positioning", Href: a.path(trackPositioningPath) + "?name=" + url.QueryEscape(t)})
-			for _, role := range roles {
-				if role.Track == t && len(role.Titles) > 0 {
-					more = append(more, rowAction{Label: "Edit " + role.Titles[0], Href: roleURL + "&" + roleIDField + "=" + url.QueryEscape(role.ID)})
-				}
-			}
-		}
-		rows = append(rows, settingRow{Label: t, Value: value, Actions: actions, MoreActions: more, Remove: &remove})
+		row.Controls = []control{{Actions: actions}}
+		page.Settings = append(page.Settings, row)
 	}
-	for _, t := range offListTracks(tracks, counts) {
-		rows = append(rows, settingRow{Label: t, Value: plural(counts[t], "application", "applications") + " · not listed",
-			Detail:  "Applications use this Track, but " + settingsFileName + " does not list it.",
-			Actions: []rowAction{{Label: "Add to Tracks", Href: a.path("/settings/track/adopt"), Post: true, Field: fieldName, Value: t}}})
+	for _, t := range offListTracks(read.ws.Tracks, counts) {
+		page.Settings = append(page.Settings, setting{ID: trackID(t), Label: t,
+			Why:      plural(counts[t], "application uses", "applications use") + " this Track, but it is not on your list.",
+			Controls: []control{{Actions: []rowAction{{Label: "Add to Tracks", AccessibleName: "Add " + t + " to Tracks", Href: a.path(trackAdoptPath), Post: true, Field: fieldName, Value: t}}}}})
 	}
-	return rows
+	if len(page.Settings) == 0 {
+		page.Empty = "No Tracks yet. A Track groups similar roles, such as Data or Platform. Each Lead and Application belongs to one."
+	}
+	page.Add = &rowAction{Label: labelAddTrack, Href: a.path(trackNewPath)}
+	return nil
+}
+
+func searching(on bool) string {
+	if on {
+		return "Searching"
+	}
+	return "Paused"
 }
 
 // offListTracks are the Tracks Applications use that workspace.json does not list, in name
@@ -110,23 +102,6 @@ func offListTracks(tracks []string, counts map[string]int) []string {
 	return out
 }
 
-// followUpRow is the config.toml Follow-up period as the Tracking group shows it.
-func (a *app) followUpRow(cfg configfile.Config, err error) settingRow {
-	row := settingRow{Label: labelFollowUp, Section: "Reminders"}
-	switch {
-	case err != nil:
-		row.Value = notSet
-		row.Warning = configProblemText(err)
-	default:
-		row.Value = strconv.Itoa(cfg.FollowUpDays)
-		row.Unit = daysUnit(cfg.FollowUpDays)
-		row.Origin = settingOrigin(configFileName, cfg.FollowUpDaysSource == configfile.SourceConfig)
-		row.Warning = configWarning(cfg, cfgKeyFollowUp)
-		row.Actions = []rowAction{a.editAction(a.configHref(cfgKeyFollowUp))}
-	}
-	return row
-}
-
 // daysUnit is "day" for one, "days" otherwise.
 func daysUnit(n int) string {
 	if n == 1 {
@@ -135,30 +110,21 @@ func daysUnit(n int) string {
 	return unitDays
 }
 
-// trackRenameAction opens a Track's rename dialog.
-func (a *app) trackRenameAction(name string) rowAction {
-	return rowAction{Label: "Rename", Href: a.path("/settings/track/rename") + "?" + fieldName + "=" + url.QueryEscape(name)}
-}
-
-// trackMoveAction moves a Track one place up, so the list can be reordered.
-func (a *app) trackMoveAction(name string) rowAction {
-	return rowAction{Label: "Move up", Href: a.path("/settings/track/move"), Post: true, Field: fieldName, Value: name}
-}
-
-// labelRemove is the row action that takes a Track or a Source away.
+// labelRemove is the action that takes a Track or a job board away.
 const labelRemove = "Remove"
 
 // trackRemoveAction takes a Track off the list. A Track Applications still carry cannot go,
 // so its Remove opens the Track in use dialog instead of posting.
 func (a *app) trackRemoveAction(name string, inUse bool) rowAction {
+	action := rowAction{Label: labelRemove, AccessibleName: "Remove " + name, Href: a.path(trackRemovePath), Post: true, Quiet: true, Field: fieldName, Value: name}
 	if inUse {
-		return rowAction{Label: labelRemove, Href: a.path("/settings/track/in-use") + "?" + fieldName + "=" + url.QueryEscape(name)}
+		action.Href, action.Post, action.Field, action.Value = a.path(trackInUsePath)+"?"+fieldName+"="+url.QueryEscape(name), false, "", ""
 	}
-	return rowAction{Label: labelRemove, Href: a.path("/settings/track/remove"), Post: true, Field: fieldName, Value: name}
+	return action
 }
 
 // trackBreakdown is how a Track's count adds up, so the number matches the lists and the
-// rename dialog: " · 9 active · 2 closed · 2 dismissed · 1 unreadable". Closed is Rejected
+// rename dialog: ": 9 active, 2 closed, 2 dismissed, 1 unreadable". Closed is Rejected
 // or Withdrawn, as the Pipeline screen's Closed view holds them; an unreadable meta.yml is
 // counted by its raw Track. Applications the lists do not hold (archived) stay in active,
 // as the use count has them. "" while nothing is known of the Track.
@@ -180,13 +146,16 @@ func trackBreakdown(track string, use int, apps []store.Application) string {
 	closed = min(closed, use)
 	dismissed = min(dismissed, use-closed)
 	unreadable = min(unreadable, use-closed-dismissed)
-	out := " · " + strconv.Itoa(use-closed-dismissed-unreadable) + " active"
+	if use == 0 {
+		return ""
+	}
+	out := ": " + strconv.Itoa(use-closed-dismissed-unreadable) + " active"
 	for _, part := range []struct {
 		n     int
 		label string
 	}{{closed, "closed"}, {dismissed, "dismissed"}, {unreadable, "unreadable"}} {
 		if part.n > 0 {
-			out += " · " + strconv.Itoa(part.n) + " " + part.label
+			out += ", " + strconv.Itoa(part.n) + " " + part.label
 		}
 	}
 	return out
@@ -332,8 +301,8 @@ func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
 			return
 		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: "Added Track " + name,
-			Undo: a.undoLog.record("Track "+name+" removed", a.undoTracks(ws.Tracks))})
+		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: "Added Track " + name,
+			Undo: "Track " + name + " removed", Back: a.undoTracks(ws.Tracks)})
 	}
 }
 
@@ -366,7 +335,7 @@ func (a *app) trackRenameHandler(t *template.Template) http.HandlerFunc {
 // written.
 func (a *app) renameForm(old, value, errMsg string) settingsForm {
 	f := field{ID: "track-name", Name: fieldName, Label: "New name", Value: value, Required: true, Error: errMsg}
-	return settingsForm{Title: "Rename Track " + old, Action: a.path("/settings/track/rename"),
+	return settingsForm{Title: "Rename Track " + old, Action: a.path(trackRenamePath),
 		Fields: []field{f}, Hidden: []hiddenField{{Name: fieldOld, Value: old}},
 		Actions: dialogActions{Commit: "Review rename"}}
 }
@@ -408,7 +377,13 @@ func (a *app) renameTrack(t *template.Template) http.HandlerFunc {
 		}
 		a.snapshot.drop()
 		a.hub.broadcast(fullRefresh)
-		a.answerSettings(w, t, groupTracking, feedback{Message: renameSaved(old, name, res)})
+		view := settingsView{Page: pageTracks, Track: name}
+		if shown, ok := a.settingsShown(r, view); ok && shown.Track == old {
+			// The page open is the Track's own, which has a new address now.
+			w.Header().Set("HX-Replace-Url", a.settingsHref(view))
+			r.Header.Del("HX-Current-URL")
+		}
+		a.answerSettings(w, r, t, view, feedback{Message: renameSaved(old, name, res)})
 	}
 }
 
@@ -424,7 +399,7 @@ func (a *app) renameConfirmForm(old, name string, impact store.RenameImpact) set
 		note = fmt.Sprintf("%s will show the new Track name. Related roles, Documents and history stay linked.",
 			plural(impact.Applications, "Application", "Applications"))
 	}
-	return settingsForm{Title: "Rename Track " + old, Action: a.path("/settings/track/rename"),
+	return settingsForm{Title: "Rename Track " + old, Action: a.path(trackRenamePath),
 		Note:    note,
 		Hidden:  []hiddenField{{Name: fieldOld, Value: old}, {Name: fieldName, Value: name}, {Name: "confirm", Value: "1"}},
 		Actions: dialogActions{Commit: "Rename Track"}}
@@ -454,10 +429,11 @@ func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
-			a.answerSettings(w, t, groupTracking, feedback{Message: "Can't list " + name + ": " + err.Error()})
+			refuse(w, t, trackID(name), errors.New("can’t list "+name+": "+err.Error()))
 			return
 		}
-		a.saveTracks(w, r, t, ws.Tracks, append(slices.Clone(ws.Tracks), name), "Added Track "+name, "Track "+name+" off the list again")
+		a.saveTracks(w, r, t, name, append(slices.Clone(ws.Tracks), name),
+			saved{Message: "Added Track " + name, Undo: "Track " + name + " off the list again", Back: a.undoTracks(ws.Tracks)})
 	}
 }
 
@@ -478,12 +454,12 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 		}
 		to := i - 1
 		if to < 0 {
-			a.answerSettings(w, t, groupTracking, feedback{Message: name + " is already first."})
+			refuse(w, t, trackID(name), errors.New(name+" is already first"))
 			return
 		}
 		tracks := slices.Clone(ws.Tracks)
 		tracks[i], tracks[to] = tracks[to], tracks[i]
-		a.saveTracks(w, r, t, ws.Tracks, tracks, "Moved Track "+name, "Tracks back in their old order")
+		a.saveTracks(w, r, t, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order", Back: a.undoTracks(ws.Tracks)})
 	}
 }
 
@@ -508,28 +484,90 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		if n > 0 {
-			a.answerSettings(w, t, groupTracking, feedback{Message: fmt.Sprintf(
-				"%s is used by %s; move them to another Track first.", name, plural(n, "Application", "Applications"))})
+			refuse(w, t, trackID(name), fmt.Errorf(
+				"%s is used by %s; move them to another Track first", name, plural(n, "Application", "Applications")))
+			return
+		}
+		held, err := a.heldByTrack(name)
+		if err != nil {
+			refuse(w, t, trackID(name), err)
 			return
 		}
 		tracks := slices.Delete(slices.Clone(ws.Tracks), i, i+1)
-		a.saveTracks(w, r, t, ws.Tracks, tracks, "Removed Track "+name, "Track "+name+" restored")
+		a.saveTracks(w, r, t, name, tracks, saved{Message: "Removed Track " + name, Undo: "Track " + name + " restored", Back: func() error {
+			if err := a.undoTracks(ws.Tracks)(); err != nil {
+				return err
+			}
+			return a.restoreTrack(held)
+		}})
 	}
 }
 
-// saveTracks writes the Track list and answers with saved, or with why it was refused. undone
-// names the Undo, which puts was back.
-func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, was, tracks []string, saved, undone string) {
-	rev, err := a.settingsRevision(r)
+// trackHeld is what a Track holds of its own, which goes with it when it is removed.
+type trackHeld struct {
+	prefs       store.SearchPreferences
+	positioning store.TrackPositioning
+	paused      bool
+}
+
+// heldByTrack reads what removing a Track would take with it, so an undo can put it back. A
+// Track with target roles is refused: they cannot be put back.
+func (a *app) heldByTrack(name string) (held trackHeld, err error) {
+	roles, err := a.workspace.TargetRoles()
 	if err != nil {
-		a.formError(w, t, err, nil)
+		return held, err
+	}
+	if n := len(slices.DeleteFunc(roles, func(role store.TargetRole) bool { return role.Track != name })); n > 0 {
+		return held, fmt.Errorf("%s has %s, so it cannot be removed", name, plural(n, "target role", "target roles"))
+	}
+	if held.prefs, err = a.workspace.SearchPreferences(name); err != nil {
+		return held, err
+	}
+	if held.positioning, err = a.workspace.TrackPositioning(name); err != nil {
+		return held, err
+	}
+	paused, err := a.workspace.PausedTracks()
+	held.paused = paused[name]
+	return held, err
+}
+
+// restoreTrack gives a Track that is listed again what it held before it was removed.
+func (a *app) restoreTrack(held trackHeld) error {
+	name := held.prefs.Track
+	for category := range held.prefs.Saved {
+		if err := a.workspace.RestoreSearchPreference(held.prefs, category); err != nil {
+			return err
+		}
+	}
+	if p := held.positioning; p.Emphasis+p.Tone+p.Restrictions != "" {
+		now, err := a.workspace.TrackPositioning(name)
+		if err != nil {
+			return err
+		}
+		p.Revision = now.Revision
+		if err := a.workspace.SaveTrackPositioning(name, p); err != nil {
+			return err
+		}
+	}
+	if held.paused {
+		return a.workspace.SetTrackPaused(name, true)
+	}
+	return nil
+}
+
+// saveTracks writes the Track list and answers beside the Track that changed, or says why it
+// was refused.
+func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, name string, tracks []string, done saved) {
+	rev, err := a.settingsRevision(r)
+	if err == nil {
+		err = a.workspace.Expect(rev).SetTracks(tracks)
+	}
+	if err != nil {
+		refuse(w, t, trackID(name), err)
 		return
 	}
-	if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
-		a.answerSettings(w, t, groupTracking, feedback{Message: err.Error()})
-		return
-	}
-	a.answerSettings(w, t, groupTracking, feedback{Message: saved, Undo: a.undoLog.record(undone, a.undoTracks(was))})
+	done.ID = trackID(name)
+	a.answerSaved(w, r, t, settingsView{Page: pageTracks}, done)
 }
 
 // undoTracks puts the Track list back as it was.
@@ -537,22 +575,24 @@ func (a *app) undoTracks(was []string) func() error {
 	return a.undoSettings(func(s *store.Store) error { return s.SetTracks(slices.Clone(was)) })
 }
 
+// setTrackState is POST /settings/track/state: it pauses or resumes a Track's search.
 func (a *app) setTrackState(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		value := r.FormValue("paused")
-		if value != "true" && value != "false" {
-			a.formError(w, t, errors.New("Choose pause or resume"), nil)
-			return
-		}
 		name := r.FormValue(fieldName)
-		if err := a.workspace.SetTrackPaused(name, value == "true"); err != nil {
-			a.formError(w, t, err, nil)
+		paused, err := strconv.ParseBool(r.FormValue("paused"))
+		if err != nil {
+			refuse(w, t, trackID(name), errors.New("choose pause or resume"))
 			return
 		}
-		message := "Resumed search for "
-		if value == "true" {
-			message = "Paused search for "
+		if err := a.workspace.SetTrackPaused(name, paused); err != nil {
+			refuse(w, t, trackID(name), err)
+			return
 		}
-		a.answerSettings(w, t, groupTracking, feedback{Message: message + name})
+		message, undone := "Resumed search for "+name, name+" back to Paused"
+		if paused {
+			message, undone = "Paused search for "+name, name+" back to Searching"
+		}
+		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: message, Undo: undone,
+			Back: func() error { return a.workspace.SetTrackPaused(name, !paused) }})
 	}
 }

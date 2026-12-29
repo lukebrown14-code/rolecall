@@ -1,11 +1,12 @@
 package screens
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,14 +14,15 @@ import (
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 )
 
-// configSetting is one editable config.toml row: its key, its label, the Settings group it
-// answers with, and how its dialog edits it.
+// configSetting is one config.toml setting: its key, its label, the page it is on, and how it
+// is changed: buttons or a select when it has Choices, else a typed field.
 type configSetting struct {
-	alert             func(configfile.Config) string
-	Key, Label, Group string
-	Choices           []choice // a select when set, else a text or number field
-	Kind              inputKind
-	Placeholder, Hint string
+	alert                func(configfile.Config) string
+	Key, Label, Page     string
+	Why, Unit            string
+	Choices              []choice
+	Number               bool
+	Placeholder, Heading string
 }
 
 const (
@@ -32,28 +34,26 @@ var alertChoices = []choice{
 	{Value: valueOff, Label: labelOff}, {Value: "0", Label: "At the time"}, {Value: "15", Label: "15 minutes before"}, {Value: "60", Label: "1 hour before"}, {Value: "1440", Label: "1 day before"},
 }
 var configSettings = []configSetting{
-	{Key: "deadline_alert", Label: "Deadline alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
-	{Key: "follow_up_alert", Label: "Follow-up alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.FollowUpAlert }},
-	{Key: "interview_alert", Label: "Interview alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.InterviewAlert }},
-	{Key: "assessment_alert", Label: "Assessment alerts", Group: groupTracking, Choices: alertChoices, alert: func(c configfile.Config) string { return c.AssessmentAlert }},
-
-	{Key: cfgKeyTheme, Label: labelTheme, Group: groupAppearance, Choices: []choice{
+	{Key: cfgKeyTheme, Label: labelTheme, Page: pageAppearance, Why: "System follows your computer.", Choices: []choice{
 		{Value: configfile.ThemeSystem, Label: "System"},
 		{Value: configfile.ThemeLight, Label: "Light"},
 		{Value: configfile.ThemeDark, Label: "Dark"},
 	}},
-	{Key: cfgKeyTextSize, Label: labelTextSize, Group: groupAppearance, Choices: []choice{
+	{Key: cfgKeyTextSize, Label: labelTextSize, Page: pageAppearance, Choices: []choice{
 		{Value: strconv.Itoa(configfile.TextSizeNormal), Label: "100%"},
 		{Value: strconv.Itoa(configfile.TextSizeLarge), Label: "120%"},
 	}},
-	{Key: cfgKeyDensity, Label: labelDensity, Group: groupAppearance, Choices: []choice{
-		{Value: "true", Label: "Compact"},
+	{Key: cfgKeyDensity, Label: labelDensity, Page: pageAppearance, Why: "Compact fits more applications on the screen.", Choices: []choice{
 		{Value: "false", Label: "Comfortable"},
+		{Value: "true", Label: "Compact"},
 	}},
-	{Key: cfgKeyFollowUp, Label: labelFollowUp, Group: groupTracking, Kind: kindNumber, Placeholder: "14",
-		Hint: fmt.Sprintf("whole days, %d to %d", configfile.MinFollowUpDays, configfile.MaxFollowUpDays)},
-	{Key: cfgKeyEditor, Label: labelEditor, Group: groupMachine, Placeholder: "nvim, code --wait"},
-	{Key: cfgKeyDownloads, Label: labelDownloads, Group: groupMachine, Placeholder: "~/Downloads"},
+	{Key: cfgKeyFollowUp, Label: labelFollowUp, Page: pageReminders, Number: true, Unit: unitDays, Placeholder: "14",
+		Why: fmt.Sprintf("How long to wait after you apply, from %d to %d days.", configfile.MinFollowUpDays, configfile.MaxFollowUpDays)},
+	{Key: "deadline_alert", Heading: "Alerts", Label: "Deadlines", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.DeadlineAlert }},
+	{Key: "follow_up_alert", Label: "Follow-ups", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.FollowUpAlert }},
+	{Key: "interview_alert", Label: "Interviews", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.InterviewAlert }},
+	{Key: "assessment_alert", Label: "Assessments", Page: pageReminders, Choices: alertChoices, alert: func(c configfile.Config) string { return c.AssessmentAlert }},
+	{Key: cfgKeyEditor, Label: labelEditor, Page: pageFiles, Why: "A command that starts your text editor.", Placeholder: "code --wait"},
 }
 
 // configSettingByKey is the editable setting a config.toml key names.
@@ -66,17 +66,79 @@ func configSettingByKey(key string) (configSetting, bool) {
 	return configSetting{}, false
 }
 
-// configLabel is a config key's row label.
-func configLabel(key string) string {
-	if s, ok := configSettingByKey(key); ok {
-		return s.Label
+const configPath = "/settings/config"
+
+// configID is a config.toml setting's row.
+func configID(key string) string { return "config-" + key }
+
+// configFile is where config.toml is, as far as this run knows.
+func (a *app) configFile() string {
+	if a.machine != nil && a.machine.Path != "" {
+		return a.machine.Path
 	}
-	return key
+	return configFileName
 }
 
-// configHref is a config row's Edit address.
-func (a *app) configHref(key string) string {
-	return a.path("/settings/config") + "?key=" + url.QueryEscape(key)
+// configRow is one config.toml setting with its control and, when the file held a value that
+// could not be used, what happened to it.
+func (a *app) configRow(set configSetting, cfg configfile.Config) setting {
+	p := post{ID: configID(set.Key), Action: a.path(configPath), Hidden: []hiddenField{{Name: fieldKey, Value: set.Key}}}
+	row := setting{ID: p.ID, Heading: set.Heading, Label: set.Label, Why: set.Why, Warning: configWarning(cfg, set.Key)}
+	value := configText(set, cfg)
+	switch {
+	case set.alert != nil:
+		row.Controls = []control{{Select: &selectControl{post: p, Name: fieldValue, Label: set.Label, Selected: value, Options: set.Choices}}}
+	case len(set.Choices) > 0:
+		row.Controls = []control{choices(p, set.Label, fieldValue, set.Choices, value)}
+	default:
+		row.Controls = []control{typed(p, typedInput{Value: value, Label: set.Label, Unit: set.Unit, Placeholder: set.Placeholder, Number: set.Number})}
+	}
+	return row
+}
+
+// configRows are a page's config.toml settings, in order.
+func (a *app) configRows(page string, cfg configfile.Config) []setting {
+	var rows []setting
+	for _, set := range configSettings {
+		if set.Page == page {
+			rows = append(rows, a.configRow(set, cfg))
+		}
+	}
+	return rows
+}
+
+func (a *app) appearanceValue(read *settingsRead) string {
+	return themeWords(read.cfg) + " theme"
+}
+
+func themeWords(cfg configfile.Config) string {
+	set, _ := configSettingByKey(cfgKeyTheme)
+	return configDisplay(set, cfg.Theme)
+}
+
+func (a *app) appearancePage(page *settingsPage, read *settingsRead) error {
+	page.Settings = a.configRows(pageAppearance, read.cfg)
+	return nil
+}
+
+func (a *app) remindersValue(read *settingsRead) string {
+	return "After " + strconv.Itoa(read.cfg.FollowUpDays) + " " + daysUnit(read.cfg.FollowUpDays)
+}
+
+func (a *app) remindersPage(page *settingsPage, read *settingsRead) error {
+	page.Settings = a.configRows(pageReminders, read.cfg)
+	return nil
+}
+
+// themeChoice is the theme buttons under More, or nil while config.toml cannot be read.
+func (a *app) themeChoice() *choiceControl {
+	cfg, err := a.machineConfig()
+	if err != nil {
+		return nil
+	}
+	set, _ := configSettingByKey(cfgKeyTheme)
+	return choices(post{ID: "more-theme", Action: a.path(configPath), Hidden: []hiddenField{{Name: fieldKey, Value: cfgKeyTheme}}},
+		set.Label, fieldValue, set.Choices, configText(set, cfg)).Choice
 }
 
 // configText is a config.toml setting's current value as its dialog opens.
@@ -121,7 +183,7 @@ func configValue(set configSetting, text string) (any, error) {
 		case "false":
 			return false, nil
 		}
-		return nil, errors.New("List density must be Compact or Comfortable")
+		return nil, errors.New("List spacing must be Compact or Comfortable")
 	}
 	return text, nil
 }
@@ -169,11 +231,7 @@ func configDisplay(set configSetting, value any) string {
 // writeConfig sets one key through config.toml's own writer, which keeps comments and every
 // key rolecall does not know.
 func (a *app) writeConfig(key string, value any) error {
-	path := configFileName
-	if a.machine != nil && a.machine.Path != "" {
-		path = a.machine.Path
-	}
-	if err := configfile.Patch(path, key, value); err != nil {
+	if err := configfile.Patch(a.configFile(), key, value); err != nil {
 		return err
 	}
 	// The native window follows the Appearance setting at once. The setting is already
@@ -185,54 +243,13 @@ func (a *app) writeConfig(key string, value any) error {
 	return nil
 }
 
-// configForm is one config.toml row's dialog.
-func (a *app) configForm(set configSetting, value, errMsg string) settingsForm {
-	form := settingsForm{Title: "Edit " + set.Label, Action: a.path("/settings/config"),
-		Hidden: []hiddenField{{Name: fieldKey, Value: set.Key}}, Actions: dialogActions{Commit: "Save " + set.Label}}
-	if len(set.Choices) > 0 {
-		form.Selects = []selectBox{{ID: fieldValue, Name: fieldValue, Label: set.Label, Options: set.Choices, Selected: value,
-			Focus: set.Key == cfgKeyTheme, Error: errMsg}}
-		return form
-	}
-	f := field{ID: fieldValue, Name: fieldValue, Label: set.Label, Value: value, Kind: set.Kind, Placeholder: set.Placeholder, Hint: set.Hint}
-	if errMsg != "" {
-		f.Error, f.Hint = errMsg, ""
-	}
-	form.Fields = []field{f}
-	return form
-}
-
-// configHandler serves GET /settings/config?key=….
-func (a *app) configHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		set, ok := configSettingByKey(r.URL.Query().Get(fieldKey))
-		if !ok {
-			http.Error(w, "There is no such setting.", http.StatusNotFound)
-			return
-		}
-		cfg, err := a.machineConfig()
-		if err != nil {
-			draw(w, t, "feedback", feedback{Message: configProblemText(err)})
-			return
-		}
-		draw(w, t, "settings-form", a.configForm(set, configText(set, cfg), ""))
-	}
-}
-
-// saveConfig is POST /settings/config: one config.toml row. A refused value keeps what was
-// typed and says how to fix it. An Appearance save reloads the page, so the root element's
-// theme, text size and density change at once; every other save refreshes the group.
+// saveConfig is POST /settings/config: one config.toml setting, from Settings or from the
+// theme buttons under More. A refused value writes nothing.
 func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		set, ok := configSettingByKey(r.FormValue(fieldKey))
 		if !ok {
-			draw(w, t, "feedback", feedback{Message: "There is no such setting."})
-			return
-		}
-		text := strings.TrimSpace(r.FormValue(fieldValue))
-		value, err := configValue(set, text)
-		if err != nil {
-			draw(w, t, "settings-form", a.configForm(set, text, err.Error()))
+			draw(w, t, "feedback", feedback{Message: noSuchSetting})
 			return
 		}
 		// A config.toml that does not parse must be fixed by hand before Settings writes to it.
@@ -241,21 +258,34 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 			draw(w, t, "feedback", feedback{Message: configProblemText(err)})
 			return
 		}
+		id, now := configID(set.Key), configText(set, was)
+		if overtaken(r, now) {
+			refuseOvertaken(w, t, post{ID: id}, now, now)
+			return
+		}
+		text := strings.TrimSpace(r.FormValue(fieldValue))
+		value, err := configValue(set, text)
+		if err == nil {
+			err = a.writeConfig(set.Key, value)
+		}
+		if err != nil {
+			refuse(w, t, id, err)
+			return
+		}
 		prior := configRaw(set, was)
-		if err := a.writeConfig(set.Key, value); err != nil {
-			a.answerSettings(w, t, set.Group, feedback{Message: err.Error()})
-			return
-		}
-		a.undoLog.record(set.Label+" back to "+configDisplay(set, prior), a.undoConfig(set.Key, prior))
-		msg := "Saved " + set.Label + ": " + configDisplay(set, value)
+		done := saved{ID: id, Message: "Saved · " + set.Label + ": " + configDisplay(set, value),
+			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default"), Back: a.undoConfig(set.Key, prior)}
 		if text == "" {
-			msg = "Cleared " + set.Label + ": the default applies"
+			done.Message = "Cleared " + set.Label + ": the default applies"
 		}
-		if set.Group == groupAppearance {
-			a.answerReload(w)
-			return
+		if set.Page == pageAppearance {
+			a.sendAppearance(w)
 		}
-		a.answerSettings(w, t, set.Group, feedback{Message: msg})
+		a.answerSaved(w, r, t, settingsView{Page: set.Page}, done)
+		if set.Key == cfgKeyTheme {
+			draw(w, t, "theme-swap", a.themeChoice())
+		}
+		a.hub.broadcast(fullRefresh)
 	}
 }
 
@@ -264,11 +294,10 @@ func (a *app) undoConfig(key string, value any) func() error {
 	return func() error { return a.writeConfig(key, value) }
 }
 
-// answerReload answers a write that changes how every page draws: it tells every other tab
-// to re-read, and reloads the page that saved so the root element changes at once, with no
-// flash of the wrong theme.
-func (a *app) answerReload(w http.ResponseWriter) {
-	a.hub.broadcast(fullRefresh)
-	w.Header().Set("HX-Refresh", "true")
-	w.WriteHeader(http.StatusNoContent)
+// sendAppearance has the page that sent a request restyle itself where it is, so a new theme
+// or text size takes nothing away from what is being typed (shell.js). Call it before
+// anything is drawn: it is a header.
+func (a *app) sendAppearance(w http.ResponseWriter) {
+	event, _ := json.Marshal(map[string]any{"rolecall:appearance": map[string]string{"root": a.rootClass()}})
+	w.Header().Set("HX-Trigger", string(event))
 }

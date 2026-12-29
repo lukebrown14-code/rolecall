@@ -35,11 +35,7 @@ func TestTrustThisLink(t *testing.T) {
 		t.Fatal("an imported link is listed as untrusted")
 	}
 
-	doc, err = s.ReadMasterProfile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	says(t, d.post("/profile/section?section=0", url.Values{"was": {doc.Revision()}, "text": {"Built bridges, checked.\n\n" + owned + "\n\nSee " + planted}}), "Experience saved")
+	says(t, d.post("/profile/section?section=Experience", url.Values{"was": {editorWas(t, d.get("/profile?section=Experience&edit=1"))}, "text": {"Built bridges, checked.\n\n" + owned + "\n\nSee " + planted}}), "Experience saved")
 	says(t, d.get("/profile?view=links"), plantedKey)
 
 	says(t, d.post("/profile/links", url.Values{"link": {"https://elsewhere.example.test/"}}), "no longer in the Profile")

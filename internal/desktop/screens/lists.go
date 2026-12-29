@@ -165,7 +165,7 @@ func (a *app) listTemplates() *template.Template {
 }
 
 // listRoutes registers the list screens and the masthead's count of what is due.
-func (a *app) listRoutes(r router) {
+func (a *app) listRoutes(r router, settingsT *template.Template) {
 	a.hub.onChange(a.snapshot.drop)
 	a.hub.onFoldersChange(a.snapshot.dropFolders)
 	t := a.listTemplates()
@@ -174,7 +174,7 @@ func (a *app) listRoutes(r router) {
 	r.post(applicationEventsPath, a.saveApplicationEvent(t))
 	r.post(interviewPreparationPath, a.saveInterviewPreparation(t))
 	a.moveRoutes(r, t)
-	r.post("/undo", a.undo(t))
+	r.post("/undo", a.undo(t, settingsT))
 	a.editRoutes(r, t)
 	a.bulkRoutes(r, t)
 	for _, spec := range listSpecs {

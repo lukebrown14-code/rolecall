@@ -4,6 +4,19 @@
 <form id="dialog-close" method="dialog"></form>
 <div id="dialog-body" class="dialog-body"></div>
 </dialog>
+{{- /* Asked before a link leaves a page whose typed text is not saved (shell.js). */}}
+<dialog id="leave" class="dialog" aria-labelledby="leave-title">
+<form method="dialog" class="dialog-body">
+<div>
+<h2 id="leave-title">Leave without saving?</h2>
+<p>Your edits on this page have not been saved.</p>
+<div class="dialog-end">
+<button type="submit" class="button-outline" value="stay" autofocus>Keep editing</button>
+<button type="submit" class="button-solid" value="leave">Discard and leave</button>
+</div>
+</div>
+</form>
+</dialog>
 {{end}}
 
 {{- /* dialog-head (string): the dialog's title and Close. */}}

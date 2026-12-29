@@ -188,17 +188,78 @@ func decodeSources(raw json.RawMessage) []Source {
 // "linkedin 100, seek 50" and ambiguous_age_labels "1mo ago = discard, 4w ago = keep".
 // Every other key keeps its value and place; a refused value writes nothing.
 func (s *Store) SetSearchRule(key, text string) error {
-	return s.exclusively(func(s *Store) error {
-		text = strings.TrimSpace(text)
-		var value json.RawMessage
-		if text != "" {
-			var err error
-			if value, err = ruleValue(key, text); err != nil {
-				return err
-			}
-		} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
-			return fmt.Errorf("unknown Search rule %q", key)
+	text = strings.TrimSpace(text)
+	var value json.RawMessage
+	if text != "" {
+		var err error
+		if value, err = ruleValue(key, text); err != nil {
+			return err
 		}
+	} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
+		return fmt.Errorf("unknown Search rule %q", key)
+	}
+	return s.setSearchRule(key, value)
+}
+
+// SetApplicantCap sets the most applicants a Lead from one Source may have, or lifts the
+// limit when most is 0. The other Sources' limits stay.
+func (s *Store) SetApplicantCap(source string, most int) error {
+	return s.exclusively(func(s *Store) error {
+		ws, err := s.Settings()
+		if err != nil || ws.Err != nil {
+			return errors.Join(err, ws.Err)
+		}
+		caps := maps.Clone(ws.Rules.MaxApplicants)
+		maps.DeleteFunc(caps, func(name string, _ int) bool { return sourceKey(name) == sourceKey(source) })
+		if most > 0 {
+			if caps == nil {
+				caps = map[string]int{}
+			}
+			caps[source] = most
+		}
+		return s.setSearchRule(RuleMaxApplicants, mapOrNone(caps))
+	})
+}
+
+// SetAgeLabel says what to do with an ad whose age a Source gives only as label: LabelKeep,
+// LabelDiscard, or "" to forget the label. The other labels stay.
+func (s *Store) SetAgeLabel(label, action string) error {
+	label = strings.Join(strings.Fields(label), " ")
+	if label == "" {
+		return errors.New("enter the age as the job board writes it, like 1mo ago")
+	}
+	if action != "" && action != LabelKeep && action != LabelDiscard {
+		return errors.New("choose Keep or Skip")
+	}
+	return s.exclusively(func(s *Store) error {
+		ws, err := s.Settings()
+		if err != nil || ws.Err != nil {
+			return errors.Join(err, ws.Err)
+		}
+		labels := maps.Clone(ws.Rules.AmbiguousAgeLabels)
+		delete(labels, label)
+		if action != "" {
+			if labels == nil {
+				labels = map[string]string{}
+			}
+			labels[label] = action
+		}
+		return s.setSearchRule(RuleAmbiguousLabels, mapOrNone(labels))
+	})
+}
+
+// mapOrNone is a rule's map as it is saved: an empty one clears the rule.
+func mapOrNone[V any](m map[string]V) json.RawMessage {
+	if len(m) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(m)
+	return raw
+}
+
+// setSearchRule writes one key of search_rules; nil takes the key away.
+func (s *Store) setSearchRule(key string, value json.RawMessage) error {
+	return s.exclusively(func(s *Store) error {
 		w, err := s.readWorkspace()
 		if err != nil {
 			return err
@@ -377,10 +438,17 @@ func (s *Store) UpdateSource(name string, src Source) error {
 }
 
 // sourceFormKeys are the keys of a Source its form edits; UpdateSource keeps every other.
-var sourceFormKeys = []string{"name", "type", "platform", "targets", keySourceURL, "access"}
+var sourceFormKeys = []string{keySourceName, keySourceType, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess}
 
-// keySourceURL is a Source's search page.
-const keySourceURL = "url"
+// The keys of a Source named more than once; keySourceURL is its search page.
+const (
+	keySourceName     = "name"
+	keySourcePlatform = "platform"
+	keySourceTargets  = "targets"
+	keySourceType     = "type"
+	keySourceURL      = "url"
+	keySourceAccess   = "access"
+)
 
 // sourceFields is a Source's JSON keys and values; an empty optional key is absent.
 func sourceFields(src Source) (map[string]json.RawMessage, error) {

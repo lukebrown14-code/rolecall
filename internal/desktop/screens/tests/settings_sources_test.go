@@ -15,7 +15,7 @@ func TestSettingsSourceWrites(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	add := url.Values{"old": {""}, "name": {"Jora"}, "type": {"manual"}, "platform": {""}, "targets": {""}, "url": {""}, "access": {"unknown"}}
-	if out := s.post("/settings/source/save", add); !strings.Contains(out, "Added Source Jora") {
+	if out := s.post("/settings/source/save", add); !strings.Contains(out, "Added Jora") {
 		t.Errorf("adding a Source said %q", out)
 	}
 	if ws := s.file(); !strings.Contains(ws, `"Jora"`) {
@@ -38,7 +38,7 @@ func TestSettingsSourceWrites(t *testing.T) {
 	// Editing keeps enabled and every key rolecall does not know.
 	edit := url.Values{"old": {"company-careers"}, "name": {"company-careers"}, "type": {"manual"}, "platform": {""},
 		"targets": {""}, "url": {"https://example.test/jobs"}, "access": {"unknown"}}
-	if out := s.post("/settings/source/save", edit); !strings.Contains(out, "Saved Source company-careers") {
+	if out := s.post("/settings/source/save", edit); !strings.Contains(out, "Saved company-careers") {
 		t.Errorf("editing a Source said %q", out)
 	}
 	if ws := s.file(); !strings.Contains(ws, `"notes": "check by hand"`) || !strings.Contains(ws, `"enabled": false`) ||
@@ -46,14 +46,14 @@ func TestSettingsSourceWrites(t *testing.T) {
 		t.Errorf("the edit lost an unknown key or toggled enabled: %s", ws)
 	}
 	// A toggle changes only the state.
-	if out := s.post("/settings/source/toggle", url.Values{"name": {"company-careers"}}); !strings.Contains(out, "Turned on company-careers") {
+	if out := s.post("/settings/source/toggle", url.Values{"name": {"company-careers"}, "value": {"on"}}); !strings.Contains(out, "Turned on company-careers") {
 		t.Errorf("toggling a Source said %q", out)
 	}
 	if ws := s.file(); !strings.Contains(ws, `"enabled": true`) {
 		t.Errorf("the toggle did not land: %s", ws)
 	}
 	// Remove takes the Source off the registry.
-	if out := s.post("/settings/source/remove", url.Values{"name": {"linkedin"}}); !strings.Contains(out, "Removed Source linkedin") {
+	if out := s.post("/settings/source/remove", url.Values{"name": {"linkedin"}}); !strings.Contains(out, "Removed linkedin") {
 		t.Errorf("removing a Source said %q", out)
 	}
 	if ws := s.file(); strings.Contains(ws, `"name": "linkedin"`) {
@@ -128,7 +128,7 @@ func TestSettingsSourceSaveAddsNoAccessKeyTheOwnerNeverSet(t *testing.T) {
 	}
 	edit := url.Values{"old": {"company-careers"}, "name": {"company-careers"}, "type": {"manual"}, "platform": {""},
 		"targets": {""}, "url": {"https://example.test/jobs"}, "access": {""}}
-	if out := s.post("/settings/source/save", edit); !strings.Contains(out, "Saved Source company-careers") {
+	if out := s.post("/settings/source/save", edit); !strings.Contains(out, "Saved company-careers") {
 		t.Fatalf("editing a Source said %q", out)
 	}
 	ws := s.file()
@@ -136,4 +136,41 @@ func TestSettingsSourceSaveAddsNoAccessKeyTheOwnerNeverSet(t *testing.T) {
 	if strings.Contains(careers, `"access"`) {
 		t.Errorf("saving wrote an access key the Owner never set: %s", careers)
 	}
+}
+
+// A board that is on has its own switches: whether searches use it, and how many applicants
+// an ad may have. Each saves by itself and is undone by itself.
+func TestSettingsBoardLimitAndInclude(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	board := func(page string) string {
+		t.Helper()
+		_, after, _ := strings.Cut(page, `<div class="setting-label">linkedin</div>`)
+		row, _, _ := strings.Cut(after, `data-setting="`)
+		return row
+	}
+	says(t, board(s.get("/settings?page=job-boards")), `aria-checked="true"`, "checked data-instant", `name="value" value="100"`)
+	limit := func(text string) string {
+		return s.post("/settings/source/limit", url.Values{"name": {"linkedin"}, "value": {text}})
+	}
+	out := limit("")
+	says(t, out, "Saved the applicant limit for linkedin")
+	if ws := s.file(); strings.Contains(ws, "max_applicants") {
+		t.Errorf("clearing the limit left %s", ws)
+	}
+	s.post("/undo?n="+undoSeq(t, out), nil)
+	before := s.file()
+	says(t, before, `"linkedin": 100`)
+	for _, text := range []string{"lots", "0", "-3"} {
+		says(t, limit(text), "Enter a whole number above 0")
+	}
+	if s.file() != before {
+		t.Error("a refused limit was written")
+	}
+	out = s.post("/settings/preference", url.Values{"key": {"sources"}, "remove": {"linkedin"}})
+	if row := board(s.get("/settings?page=job-boards")); strings.Contains(row, "checked data-instant") {
+		t.Errorf("linkedin is still in searches: %s", row)
+	}
+	s.post("/undo?n="+undoSeq(t, out), nil)
+	says(t, board(s.get("/settings?page=job-boards")), "checked data-instant")
 }

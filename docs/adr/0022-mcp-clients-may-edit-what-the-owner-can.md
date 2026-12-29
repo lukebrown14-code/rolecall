@@ -80,5 +80,8 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
   call, and the Owner still approves a submission.
 - Deleting a Track, a role family, a CV or the general CV's attached file, which have no version
   history, keeps a copy first (ADR-0023).
+- Application values and `notes.md` are kept as versions in the Document version store.
+  `added_by` and `filter_overruled` stay Rolecall's to set, as rewriting them would hide who
+  saved an Application or keep every Search rule off it.
 - `docs/reference/mcp.md`, SCHEMA.md, `permissions.go` and the Plugin guides change with each
   stage's tools.

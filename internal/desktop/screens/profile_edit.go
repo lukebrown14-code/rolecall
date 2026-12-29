@@ -6,11 +6,18 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 
+	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
+
+// labelLocation is a Contact field in the file and on the form.
+const labelLocation = "Location"
+
+// profileGone is a part of the Profile that has gone since the page was drawn.
+const profileGone = "That part of the Profile is no longer there. Refresh the page and choose it again."
 
 // profileContactFields are the Contact form's fields, in the order the Contact table lists
 // them (store.contactFields). Key is the field's name in the file.
@@ -19,7 +26,7 @@ var profileContactFields = []struct {
 	kind                 inputKind
 }{
 	{profileContactName, fieldName, "profile-name", profileContactName, ""},
-	{"Email", "email", "profile-email", "Email", kindEmail},
+	{profileContactEmail, "email", "profile-email", profileContactEmail, kindEmail},
 	{"Phone", "phone", "profile-phone", "Phone", ""},
 	{labelLocation, "location", "profile-location", labelLocation, ""},
 	{"LinkedIn", "linkedin", "profile-linkedin", "LinkedIn", ""},
@@ -27,183 +34,199 @@ var profileContactFields = []struct {
 	{"Work rights", "work_rights", "profile-work-rights", "Work rights", ""},
 }
 
-// profileForm is one edit form: the Contact fields, or one section's Markdown.
-type profileForm struct {
-	Title, Action, Note string
-	Fields              []field
-	// Markdown draws the section's textarea, with Text in it, which may be empty: an empty
-	// section is still written from here.
-	Markdown bool
-	Text     string
-	// Rows is the textarea's height; 0 is the section form's.
-	Rows    int
-	Hidden  []hiddenField
-	Actions dialogActions
+// masterChange is one change to master-profile.md: the status line it answers on, what to
+// call it, and the write.
+type masterChange struct {
+	id, label string
+	write     func(revision string) (before []byte, wrote string, err error)
 }
 
-// profileSectionForm is GET /profile/section?section=N: one section's Markdown.
-func (a *app) profileSectionForm(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		index, ok := profileSectionIndex(q.URL.Query().Get(profileSectionParam))
-		mp, err := a.workspace.ReadMasterProfile()
-		if !ok || err != nil || !mp.Exists() {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
+// changeMaster makes one change to master-profile.md as read, and records its Undo.
+func (a *app) changeMaster(read *profileRead, c masterChange) (*undoAction, error) {
+	var writeErr error
+	undo := a.undoLog.changeOf(undoTarget{setting: c.id}, func() (string, undoFunc) {
+		before, wrote, err := c.write(read.revision)
+		writeErr = err
+		if err != nil {
+			return "", nil
 		}
-		sections := store.ProfileSectionsOf(string(mp.Bytes()))
-		if index >= len(sections) {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
+		return "Profile · " + c.label, a.profileUndo(before, wrote)
+	})
+	return undo, writeErr
+}
+
+// sectionWrite writes one section's Markdown, or adds the section when the Profile has none.
+func (a *app) sectionWrite(read *profileRead, part profilePart, text string) func(string) ([]byte, string, error) {
+	return func(revision string) ([]byte, string, error) {
+		if at := slices.Index(read.keys, part.Heading); at >= 0 {
+			return a.workspace.SetProfileSection(at, text, revision)
 		}
-		draw(w, t, "profile-form", a.profileSectionFormView(index, sections[index].Heading, sections[index].Body, mp.Revision(), ""))
+		return a.workspace.AddProfileSection(part.Heading, text, revision)
 	}
 }
 
-// profileSectionFormView is the section edit form, with what was typed on a refusal.
-func (a *app) profileSectionFormView(index int, heading, text, was, refusal string) profileForm {
-	return profileForm{
-		Title: "Edit " + heading, Action: a.addressOf(profileSectionFormPath, profileSectionParam, strconv.Itoa(index)),
-		Note: profileEditNote, Markdown: true, Text: text,
-		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
-		Actions: dialogActions{Commit: "Save section", Error: refusal},
+// sectionToWrite reads master-profile.md and the section a request names: one it has, or one
+// the directory lists. The Contact has its own form.
+func (a *app) sectionToWrite(q *http.Request) (*profileRead, profilePart, error) {
+	read, key := &profileRead{}, q.URL.Query().Get(profileSectionParam)
+	if err := a.readMaster(read); err != nil {
+		return nil, profilePart{}, err
 	}
+	part := profilePartOf(read.groups(false), url.Values{profileSectionParam: {key}})
+	if part.Heading != key || part.Name == profileHeadingContact || !read.headed() {
+		return nil, profilePart{}, store.ErrProfileSection
+	}
+	return read, part, nil
 }
 
-// saveProfileSection is POST /profile/section?section=N. A refusal draws the form again
-// with what was typed.
+// saveProfileSection is POST /profile/section?section=HEADING: one section's Markdown.
 func (a *app) saveProfileSection(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		index, ok := profileSectionIndex(q.URL.Query().Get(profileSectionParam))
-		if !ok {
-			draw(w, t, "feedback", feedback{Message: profileGone})
-			return
-		}
-		text, was := q.PostFormValue("text"), q.PostFormValue(profileWas)
-		heading := a.profileHeading(index)
-		var writeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
-			before, wrote, err := a.workspace.SetProfileSection(index, text, was)
-			writeErr = err
-			if err != nil {
-				return "", nil
-			}
-			return "Profile · Section saved", a.profileUndo(before, wrote)
-		})
-		if writeErr != nil {
-			draw(w, t, "profile-form", a.profileSectionFormView(index, heading, text, was, profileRefusal(writeErr)))
-			return
-		}
-		message := "Section saved"
-		if heading != "" {
-			message = heading + " saved"
-		}
-		a.answerProfile(w, t, url.Values{profileSectionParam: {strconv.Itoa(index)}}, feedback{Message: message, Undo: undo})
-	}
-}
-
-// profileHeading is a section's heading as written now, or "" when the file or index is
-// gone.
-func (a *app) profileHeading(index int) string {
-	mp, err := a.workspace.ReadMasterProfile()
-	if err != nil || !mp.Exists() {
-		return ""
-	}
-	sections := store.ProfileSectionsOf(string(mp.Bytes()))
-	if index < 0 || index >= len(sections) {
-		return ""
-	}
-	return sections[index].Heading
-}
-
-// profileContactForm is GET /profile/contact: the Contact fields. With no master-profile.md
-// the fields are empty and saving starts the Profile.
-func (a *app) profileContactForm(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, q *http.Request) {
-		mp, err := a.workspace.ReadMasterProfile()
+		read, part, err := a.sectionToWrite(q)
 		if err != nil {
-			draw(w, t, "feedback", feedback{Message: profileGone})
+			http.Error(w, profileRefusal(err), http.StatusNotFound)
 			return
 		}
-		contact, _ := store.ContactFields(string(mp.Bytes()))
-		draw(w, t, "profile-form", a.profileContactFormView(contact, mp.Revision(), ""))
+		if !hasText(w, q) {
+			return
+		}
+		at := url.Values{profileSectionParam: {part.Heading}}
+		text, now := q.PostFormValue("text"), read.sectionText(slices.Index(read.keys, part.Heading))
+		if overtaken(q, now) {
+			refuseOvertaken(w, t, post{ID: part.id()}, now, now)
+			return
+		}
+		if fingerprint(text) == fingerprint(now) {
+			a.answerProfile(w, t, at, feedback{Message: "No changes to " + part.Name})
+			return
+		}
+		undo, err := a.changeMaster(read, masterChange{id: part.id(), label: part.Name + " saved", write: a.sectionWrite(read, part, text)})
+		if err != nil {
+			refuse(w, t, part.id(), errors.New(profileRefusal(err)))
+			return
+		}
+		a.answerProfile(w, t, at, feedback{Message: part.Name + " saved", Undo: undo})
 	}
 }
 
-// profileContactFormView is the Contact edit form, with what was typed on a refusal.
-func (a *app) profileContactFormView(contact map[string]string, was, refusal string) profileForm {
-	form := profileForm{Title: "Edit Contact", Action: a.path(profileContactFormPath), Note: profileEditNote,
-		Hidden:  []hiddenField{{Name: profileWas, Value: was}},
-		Actions: dialogActions{Commit: "Save Contact", Error: refusal}}
+// hasText reports a form that could be read and holds the text to save. A body too large to
+// read is no text at all: saying so is better than saving "".
+func hasText(w http.ResponseWriter, q *http.Request) bool {
+	if err := q.ParseForm(); err == nil && q.PostForm.Has("text") {
+		return true
+	}
+	http.Error(w, "Not saved: rolecall could not read that text. Your text is still in the box; copy it before you leave.", http.StatusRequestEntityTooLarge)
+	return false
+}
+
+// profileContactPage is the Contact: its table, or its form. With no master-profile.md the
+// form starts the Profile.
+func (a *app) profileContactPage(page *profilePage, part profilePart, read *profileRead, editing bool) {
+	page.Origin = profilePath
+	if len(read.Missing) > 0 && read.Exists {
+		page.Warning = profileContactWarning(read.Missing)
+	}
+	page.Edit = a.profileHref(part, profileEditParam, "1")
+	switch {
+	case editing:
+		page.Warning = ""
+		e := profileEditor{post: post{Action: a.path(profileContactFormPath)}, Was: fingerprint(contactValues(read.Contact)...)}
+		for _, f := range profileContactFields {
+			e.Fields = append(e.Fields, field{ID: f.id, Name: f.name, Label: f.label, Value: read.Contact[f.key], Kind: f.kind, Autofocus: f.key == profileContactName})
+		}
+		page.editor(a, part, e)
+	case !read.Exists:
+		page.Missing = &emptyState{
+			Heading: "No Profile yet",
+			Text:    "Add your name and email to start your Profile. You can add professional details later.",
+			Primary: &emptyAction{Label: "Add contact details", Href: page.Edit},
+			Actions: []link{{Label: "How to connect your AI client", Href: doctor.MCPDocsURL}},
+		}
+		page.Edit = ""
+	default:
+		page.Text = &profileText{Empty: "No Contact details yet. Use Edit to fill them in."}
+		if at := slices.Index(read.keys, part.Heading); at >= 0 && len(read.Contact) > 0 {
+			page.Text.HTML = proseOf(read.Sections[at].Body)
+		}
+		if !slices.ContainsFunc(read.Sections, func(s store.ProfileSection) bool {
+			return s.Heading != profileHeadingContact && s.Body != ""
+		}) {
+			page.Text.Next = "The rest of your Profile is not written yet. Start with Experience or Summary, or ask your AI client to write it with you."
+		}
+	}
+}
+
+// contactValues are the Contact's fields in the order the form has them.
+func contactValues(contact map[string]string) []string {
+	var out []string
 	for _, f := range profileContactFields {
-		form.Fields = append(form.Fields, field{
-			ID: f.id, Name: f.name, Label: f.label, Value: contact[f.key], Kind: f.kind,
-			Autofocus: f.key == profileContactName && refusal == "",
-		})
+		out = append(out, contact[f.key])
 	}
-	return form
+	return out
 }
 
-// saveProfileContact is POST /profile/contact. A refusal draws the form again with what was
-// typed.
+// saveProfileContact is POST /profile/contact.
 func (a *app) saveProfileContact(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
-		was := q.PostFormValue(profileWas)
+		id := profileGroups[0].Parts[0].id()
+		read := &profileRead{}
+		if err := a.readMaster(read); err != nil {
+			refuse(w, t, id, errors.New(profileRefusal(err)))
+			return
+		}
+		read.Contact, _ = store.ContactFields(read.text)
 		typed := map[string]string{}
 		for _, f := range profileContactFields {
 			typed[f.key] = q.PostFormValue(f.name)
 		}
-		if missing := profileContactRequired(typed); missing != "" {
-			form := a.profileContactFormView(typed, was, "Enter a name and email address.")
-			for i := range form.Fields {
-				if form.Fields[i].Name == missing {
-					form.Fields[i].Error = "Required."
-				}
+		for _, required := range []struct{ key, name, what string }{{profileContactName, fieldName, "name"}, {profileContactEmail, "email", "email address"}} {
+			if strings.TrimSpace(typed[required.key]) == "" {
+				refuse(w, t, id, fieldError{required.name, "enter your " + required.what})
+				return
 			}
-			draw(w, t, "profile-form", form)
+		}
+		if now := contactValues(read.Contact); overtaken(q, now...) {
+			refuseOvertaken(w, t, post{ID: id}, contactWords(read.Contact), now...)
 			return
 		}
-		if mp, err := a.workspace.ReadMasterProfile(); err == nil && !mp.Exists() {
-			a.startProfile(w, t, typed, was)
+		if !read.Exists {
+			// Nothing existed, so there is nothing to undo to.
+			if err := a.workspace.StartMasterProfile(typed); err != nil {
+				refuse(w, t, id, errors.New(profileRefusal(err)))
+				return
+			}
+			a.answerProfile(w, t, url.Values{}, feedback{Message: "Profile started"})
 			return
 		}
-		var writeErr error
-		undo := a.undoLog.change(func() (string, undoFunc) {
-			before, wrote, err := a.workspace.SetProfileContact(typed, was)
-			writeErr = err
-			if err != nil {
-				return "", nil
-			}
-			return "Profile · Contact saved", a.profileUndo(before, wrote)
-		})
-		if writeErr != nil {
-			draw(w, t, "profile-form", a.profileContactFormView(typed, was, profileRefusal(writeErr)))
+		undo, err := a.changeMaster(read, masterChange{id: id, label: "Contact saved", write: func(revision string) ([]byte, string, error) {
+			return a.workspace.SetProfileContact(typed, revision)
+		}})
+		if err != nil {
+			refuse(w, t, id, errors.New(profileRefusal(err)))
 			return
 		}
 		a.answerProfile(w, t, url.Values{}, feedback{Message: "Contact saved", Undo: undo})
 	}
 }
 
-// startProfile writes the first master-profile.md from the Contact form: the Contact and
-// every expected section under its heading with its how-to. Nothing existed, so there is
-// nothing to undo to.
-func (a *app) startProfile(w http.ResponseWriter, t *template.Template, typed map[string]string, was string) {
-	if err := a.workspace.StartMasterProfile(typed); err != nil {
-		draw(w, t, "profile-form", a.profileContactFormView(typed, was, profileRefusal(err)))
-		return
+// contactWords is the Contact as a conflict note shows it.
+func contactWords(contact map[string]string) string {
+	var out []string
+	for _, f := range profileContactFields {
+		if v := contact[f.key]; v != "" {
+			out = append(out, f.label+": "+v)
+		}
 	}
-	a.answerProfile(w, t, url.Values{}, feedback{Message: "Profile started"})
+	return strings.Join(out, "\n")
 }
 
-// profileContactRequired names the first required Contact field that is empty, "" when
-// both are there.
-func profileContactRequired(contact map[string]string) string {
-	if strings.TrimSpace(contact[profileContactName]) == "" {
-		return fieldName
+// profileContactWarning names the required Contact fields that are missing, so the Owner
+// can fix them before a build fails.
+func profileContactWarning(missing []string) string {
+	if len(missing) == 1 {
+		return "Contact is missing " + missing[0] + ". Builds will fail until it is added."
 	}
-	if strings.TrimSpace(contact["Email"]) == "" {
-		return "email"
-	}
-	return ""
+	return "Contact is missing " + strings.Join(missing, " and ") + ". Builds will fail until they are added."
 }
 
 // profileUndo takes back a write to master-profile.md.
@@ -223,13 +246,13 @@ func (a *app) profileUndo(before []byte, wrote string) undoFunc {
 func profileRefusal(err error) string {
 	switch {
 	case errors.Is(err, store.ErrProfileChanged):
-		return "profile/master-profile.md changed since you opened this. Check it, then try again. Your text is kept here."
+		return "Your Profile changed while this was saving. Try again"
 	case errors.Is(err, store.ErrProfileSection):
-		return "That Profile section is no longer there. Refresh the page and choose it again. Your text is kept here."
+		return profileGone
 	case errors.Is(err, store.ErrLinked):
-		return "profile/master-profile.md is a link, and rolecall writes only the Workspace's own file."
+		return "profile/master-profile.md is a link, and rolecall writes only the Workspace's own file"
 	case errors.Is(err, os.ErrNotExist):
-		return "profile/master-profile.md is not there any more."
+		return "profile/master-profile.md is not there any more"
 	}
-	return "profile/master-profile.md could not be saved: " + store.DisplayText(err.Error()) + ". Your text is kept here."
+	return "profile/master-profile.md could not be saved: " + store.DisplayText(err.Error())
 }

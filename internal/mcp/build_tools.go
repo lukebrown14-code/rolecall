@@ -13,11 +13,17 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// BuildTools serves PDF builds and Template settings for the installed Plugin.
+// BuildTools serves PDF builds and the Template and Workspace settings for the installed Plugin.
 // Builds share the Workspace writers' turn while they read and publish.
 func BuildTools(s *store.Store, plugin string) []Tool {
 	b := builds{Builder: documents.Builder{Store: s, Plugin: plugin, Writers: writerFor(s).turn}, slots: make(buildSlots, maxBuilds)}
-	return inWorkspace(s, []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)})
+	tools := []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)}
+	// The settings tools are here for the Plugin's large_text Template check. Their
+	// history needs a migrated Workspace.
+	if s.ManagesTrackDiscovery() {
+		tools = append(tools, settingsTools(writerFor(s), plugin)...)
+	}
+	return inWorkspace(s, tools)
 }
 
 // builds is the Builder both tools share, and the turns their builds take on it.

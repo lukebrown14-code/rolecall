@@ -86,8 +86,8 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 
 	// Without a host (browser mode): Downloads row is hidden and pick endpoint returns 404.
 	browser := startDownloads(t, root, "", nil)
-	page := browser.get("/settings?group=This%20machine", "")
-	if strings.Contains(page, "<strong>Downloads</strong>") || strings.Contains(page, "Choose folder") {
+	page := browser.get("/settings?page=folders-and-editor", "")
+	if strings.Contains(page, "Save downloads to") || strings.Contains(page, "Choose folder") {
 		t.Errorf("browser mode drew Downloads row:\n%s", page)
 	}
 	if res, _ := browser.postStatus("/settings/downloads/pick", nil); res.StatusCode != http.StatusNotFound {
@@ -107,12 +107,10 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 		},
 	}
 	native := startDownloads(t, root, "", h)
-	page = native.get("/settings?group=This%20machine", "")
+	page = native.get("/settings?page=folders-and-editor", "")
 	defaultDir := filepath.Join(native.home, "Downloads")
-	row := between(t, page, "<strong>Downloads</strong>", "</div>\n</div>")
-	if !strings.Contains(row, "<span>"+defaultDir+"</span>") || !strings.Contains(row, "<small>default</small>") {
-		t.Errorf("unset Downloads row = %s, want %s from default", row, defaultDir)
-	}
+	row := settingRow(t, page, "config-downloads")
+	says(t, row, "Save downloads to", defaultDir)
 	pickURL := address(t, row, "hx-post", "/settings/downloads/pick")
 	if !strings.Contains(row, "Choose folder…") {
 		t.Errorf("Downloads row lacks Choose folder button: %s", row)
@@ -143,10 +141,7 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 		t.Errorf("pickCalls = %#v, want initial %q", h.pickCalls, defaultDir)
 	}
 	// Reloaded Settings row shows the chosen folder from config.toml.
-	updatedRow := between(t, native.get("/settings?group=This%20machine", ""), "<strong>Downloads</strong>", "</div>\n</div>")
-	if !strings.Contains(updatedRow, "<span>"+chosenDir+"</span>") || !strings.Contains(updatedRow, "<small>config.toml</small>") {
-		t.Errorf("updated Downloads row = %s", updatedRow)
-	}
+	says(t, settingRow(t, native.get("/settings?page=folders-and-editor", ""), "config-downloads"), chosenDir)
 
 	// Picker error leaves config.toml untouched and reports a clear message.
 	beforeErr := native.configText()
@@ -924,7 +919,7 @@ func TestNativeSQLiteDownloads(t *testing.T) {
 		{history, "/files/version?", "resume.md", draft},
 		{history, "/files/word?", "Fern Systems Engineer Resume.docx", "PK"},
 		{"/profile?view=onboarding", "/profile/onboarding/source?", "original.txt", "Original source"},
-		{"/settings?group=Export", "/settings/export", "rolecall-export.zip", "PK"},
+		{"/settings?page=backup-and-export", "/settings/export", "rolecall-export.zip", "PK"},
 	} {
 		t.Run(tc.filename, func(t *testing.T) {
 			action := address(t, env.get(tc.page, ""), "hx-post", tc.route)

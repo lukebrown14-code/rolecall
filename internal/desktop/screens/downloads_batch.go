@@ -42,7 +42,7 @@ func (a *app) batchDownloadClashView(token, safeName, dir string, current, total
 		NoCancel: true,
 		Choices: []downloadClashChoice{
 			{Label: "Stop", Value: clashActionStop},
-			{Label: "Skip", Value: clashActionSkip},
+			{Label: labelSkip, Value: clashActionSkip},
 			{Label: "Replace all", Value: clashActionReplaceAll},
 			{Label: "Replace", Value: clashActionReplace, Primary: true},
 		},

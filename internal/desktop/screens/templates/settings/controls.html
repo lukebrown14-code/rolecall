@@ -1,0 +1,108 @@
+{{- /* setting (setting): what it is, why it matters, its controls, and the line that answers
+   them. */}}
+{{define "setting"}}
+{{- with .Heading}}<h3 class="settings-group">{{.}}</h3>{{end}}
+<div class="setting" data-setting="{{.ID}}">
+{{- if .Switch}}
+<div class="setting-top"><div>{{template "setting-words" .}}</div>{{template "switch-control" .Switch}}</div>
+{{- else}}{{template "setting-words" .}}{{end}}
+{{- range .Controls}}
+<div class="setting-controls">
+{{- with .Note}}<span class="setting-note">{{.}}</span>{{end}}
+{{- with .Choice}}{{template "choice-control" .}}{{end}}
+{{- with .Chips}}{{template "chips-control" .}}{{end}}
+{{- with .Typed}}{{template "typed-control" .}}{{end}}
+{{- with .Select}}{{template "select-control" .}}{{end}}
+{{- with .Check}}{{template "check-control" .}}{{end}}
+{{- with .Items}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{- range .Actions}}{{template "row-action" .}}{{end}}
+</div>
+{{- end}}
+{{- with .Warning}}<p class="warning setting-warning">{{.}}</p>{{end}}
+<div class="setting-status" id="status-{{.ID}}">
+{{- with .Saved}}<p class="setting-saved">Saved. <button type="button" class="link" hx-post="{{.Href}}" hx-swap="none" aria-label="Undo: {{.Label}}">Undo</button></p>{{end -}}
+</div>
+{{- with .Inside}}<div class="setting-inside">{{range .}}{{template "setting" .}}{{end}}</div>{{end}}
+</div>
+{{end}}
+
+{{define "setting-words"}}
+{{- with .Label}}<div class="setting-label">{{.}}</div>{{end}}
+{{- with .Why}}<p class="setting-why">{{.}}</p>{{end}}
+{{- end}}
+
+{{- /* setting-refused (refusal): fills a row's status line and leaves the page alone, so what
+   was typed stays. When the value changed meanwhile, both are offered. */}}
+{{define "setting-refused"}}
+<div hx-swap-oob="innerHTML:#status-{{.ID}}">
+{{- if .Now}}
+<div class="setting-conflict" role="alert">
+<p><b>This changed while you were editing.</b> It is now: {{.Now}}</p>
+<div class="setting-controls">
+<button type="submit" class="button-primary" form="{{.Form}}" name="over" value="{{.Over}}">Save what I typed</button>
+<button type="button" class="button-outline" data-take-theirs="{{.Form}}">Keep the new value</button>
+</div>
+</div>
+{{- else if .Note}}<p class="setting-saved" role="status">{{.Note}}</p>
+{{- else}}<p class="error-text" role="alert"{{with .Field}} data-field="{{.}}"{{end}}>{{.Error}}</p>{{end}}
+</div>
+{{end}}
+
+{{- /* The hidden fields a control's form carries. */}}
+{{define "post-hidden"}}{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}{{end}}
+
+{{- /* chips-control (chipsControl): a list with a Remove on each entry, and a field that adds
+   one. */}}
+{{define "chips-control"}}
+<form class="chips" id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none">{{template "post-hidden" .}}
+{{- range $i, $chip := .Items}}<span class="chip">{{.Label}}<button type="submit" id="{{$.ID}}-{{$i}}" name="remove" value="{{.Value}}" aria-label="Remove {{.Label}}">×</button></span>
+{{- else}}<span>{{.Empty}}</span>{{end}}</form>
+<form class="chips-add" id="f-{{.ID}}-add" hx-post="{{.Action}}" hx-swap="none">{{template "post-hidden" .}}
+<input type="text" id="{{.ID}}-add" name="add" aria-label="{{.Add}}" placeholder="{{.Add}}" autocomplete="off" required data-refocus aria-describedby="{{.Status}}">
+<button type="submit" class="button-outline">Add</button></form>
+{{end}}
+
+{{- /* typed-control (typedControl): one or two fields. shell.js shows Save and Cancel once
+   either is edited. */}}
+{{define "typed-control"}}
+<form class="typed" id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none" autocomplete="off" novalidate data-typed>{{template "post-hidden" .}}
+{{- with .Was}}<input type="hidden" name="was" value="{{.}}">{{end}}
+{{- range .Inputs}}
+{{- with .Lead}}<span>{{.}}</span>{{end}}
+{{- if .Area}}<textarea id="{{.ID}}" name="{{.Name}}" rows="3" aria-label="{{.Label}}" placeholder="{{.Placeholder}}" aria-describedby="{{$.Status}}">
+{{.Value}}</textarea>
+{{- else}}<input type="text" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-label="{{.Label}}{{with .Unit}}, {{.}}{{end}}" placeholder="{{.Placeholder}}" aria-describedby="{{$.Status}}"{{if .Number}} class="number" inputmode="numeric"{{end}}>{{end}}
+{{- with .Unit}}<span aria-hidden="true">{{.}}</span>{{end}}
+{{- end}}
+<span class="typed-save" data-save hidden>
+{{- if .Commit}}{{range .Commit}}<button type="submit" class="button-outline" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}">{{.Label}}</button>{{end}}
+{{- else}}<button type="submit" class="button-primary">Save</button>{{end}}
+<button type="button" class="link" data-cancel>Cancel</button></span></form>
+{{end}}
+
+{{- /* switch-control (switchControl): on or off, said in words beside it. */}}
+{{define "switch-control"}}
+<form id="f-{{.ID}}" hx-post="{{.Action}}" hx-swap="none">{{template "post-hidden" .}}
+<button type="submit" class="switch" role="switch" id="{{.ID}}" aria-checked="{{.On}}" aria-label="{{.Label}}" name="{{.Name}}" value="{{.Value}}"><i></i><span aria-hidden="true">{{.State}}</span></button></form>
+{{end}}
+
+{{define "check-control"}}
+<form id="f-{{.ID}}" hx-post="{{.Action}}" hx-trigger="change" hx-swap="none">{{template "post-hidden" .}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+<label class="check"><input type="checkbox" id="{{.ID}}"{{if .On}} checked{{end}} data-instant>{{.Label}}</label></form>
+{{end}}
+
+{{define "select-control"}}
+<form id="f-{{.ID}}" hx-post="{{.Action}}" hx-trigger="change" hx-swap="none">{{template "post-hidden" .}}
+<select id="{{.ID}}" name="{{.Name}}" aria-label="{{.Label}}" aria-describedby="{{.Status}}" data-instant>
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $.Selected}} selected{{end}}>{{.Label}}</option>{{end -}}
+</select></form>
+{{end}}
+
+{{- /* row-action (rowAction): a page it goes to, a dialog it opens, or a POST it sends with the
+   row's identity in a hidden field. */}}
+{{define "row-action"}}
+{{- $class := "button-outline"}}{{if .Quiet}}{{$class = "link"}}{{end}}
+{{- if .Link}}<a class="{{$class}}{{if not .Quiet}} button{{end}}" id="{{.ID}}" href="{{.Href}}">{{.Label}}</a>
+{{- else if .Post}}<form hx-post="{{.Href}}" hx-swap="none"{{with .Indicator}} hx-indicator="#{{.}}"{{end}}>{{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}<button type="submit" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}}>{{.Label}}</button></form>{{with .Progress}}<span class="settings-progress" id="{{$.Indicator}}" role="status">{{.}}</span>{{end}}
+{{- else}}<button type="button" class="{{$class}}" id="{{.ID}}"{{with .AccessibleName}} aria-label="{{.}}"{{end}} hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Label}}</button>{{end}}
+{{end}}

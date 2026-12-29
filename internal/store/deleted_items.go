@@ -683,6 +683,14 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 			return err
 		}
 	}
+	restoresBuilt := unchanged && len(kept.Built) > 0
+	var out string
+	if restoresBuilt {
+		// Checked before the text is written, so that a refused folder restores nothing.
+		if out, err = realDir(s.root, s.fs(), cvDir, outDir, name); err != nil {
+			return err
+		}
+	}
 	if current == nil || !unchanged {
 		// Over other text the file gets the time now, so that what was built from that
 		// text shows as stale.
@@ -697,12 +705,8 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 			return err
 		}
 	}
-	if !unchanged || len(kept.Built) == 0 {
+	if !restoresBuilt {
 		return nil
-	}
-	out, err := realDir(s.root, s.fs(), cvDir, outDir, name)
-	if err != nil {
-		return err
 	}
 	for _, built := range kept.Built {
 		if !builtName(built.Name) {

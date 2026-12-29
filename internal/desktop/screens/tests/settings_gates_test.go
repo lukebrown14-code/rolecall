@@ -8,66 +8,56 @@ import (
 
 func TestSettingsDocumentsRowsAndWrites(t *testing.T) {
 	s := startMachineSettings(t)
-	page := s.get("/settings?group=Documents")
-	for _, label := range []string{"Cover letter maximum", "Cover letter minimum", "Key Skills minimum", "Key Skills maximum"} {
-		if !strings.Contains(page, label) {
-			t.Errorf("Documents has no %q row", label)
+	page := s.get("/settings?page=documents")
+	// The fixture sets no lengths, so the defaults show, with their unit.
+	letter := settingRow(t, page, "letter-length")
+	says(t, letter, "Cover letter length", `name="letterWordMin" value="150"`, `name="letterWordCap" value="350"`, "words")
+	says(t, settingRow(t, page, "resume-length"), "Resume length", `name="resumePageTarget" value="2"`)
+	skills := url.Values{"key": {"key-skills"}, "keySkillsMin": {"6"}, "keySkillsMax": {"15"}}
+	says(t, s.post("/settings/gate", skills), "Saved · Number of Key Skills: 6 to 15 skills")
+	saved := s.file()
+	says(t, saved, `"keySkillsMin": 6`, `"keySkillsMax": 15`)
+
+	// A refused range writes neither end, and is said on the row without redrawing it, so what
+	// was typed stays in both boxes.
+	for _, tc := range []struct{ low, high, want string }{
+		{"400", "300", "The first number must be lower than the second."},
+		{"many", "300", "Enter whole numbers in both boxes."},
+		{"few", "", "Enter whole numbers in both boxes."},
+	} {
+		out := s.post("/settings/gate", url.Values{"key": {"letter-length"}, "letterWordMin": {tc.low}, "letterWordCap": {tc.high}})
+		says(t, out, `hx-swap-oob="innerHTML:#status-letter-length"`, tc.want)
+		if strings.Contains(out, "settings-desk") || s.file() != saved {
+			t.Errorf("%s to %s redrew the page or wrote: %s", tc.low, tc.high, out)
 		}
 	}
-	// The fixture sets no gates, so the defaults show, with their unit.
-	if !strings.Contains(page, "350 words") || !strings.Contains(page, "8 skills") {
-		t.Errorf("Documents does not show the default gates: %s", page)
-	}
-	if out := s.post("/settings/gate", url.Values{"key": {"keySkillsMax"}, "value": {"15"}}); !strings.Contains(out, "Saved Key Skills maximum: 15 skills") {
-		t.Errorf("saving a gate said %q", out)
-	}
-	if ws := s.file(); !strings.Contains(ws, `"keySkillsMax": 15`) {
-		t.Errorf("the gate did not land: %s", ws)
-	}
-	// A refused value keeps what was typed and says how to fix it.
-	before := s.file()
-	out := s.post("/settings/gate", url.Values{"key": {"letterWordCap"}, "value": {"10"}})
-	if s.file() != before {
-		t.Error("a refused gate wrote the file")
-	}
-	if !strings.Contains(out, "above the minimum") || !strings.Contains(out, `value="10"`) {
-		t.Errorf("the refusal does not keep the typed value and the fix: %s", out)
-	}
-	// Undo puts the old value back through the same writer.
-	out = s.post("/settings/gate", url.Values{"key": {"keySkillsMax"}, "value": {"12"}})
-	if out = s.post("/undo?n="+undoSeq(t, out), nil); !strings.Contains(out, "Undone ·") {
-		t.Errorf("the gate undo said %q", out)
-	}
-	if ws := s.file(); !strings.Contains(ws, `"keySkillsMax": 15`) {
-		t.Errorf("the undo did not put the old value back: %s", ws)
-	}
+
+	// Both ends can move past the old range at once, and Undo takes both back.
+	out := s.post("/settings/gate", url.Values{"key": {"letter-length"}, "letterWordMin": {"400"}, "letterWordCap": {"500"}})
+	says(t, out, "Saved · Cover letter length: 400 to 500 words")
+	says(t, s.post("/undo?n="+undoSeq(t, out), nil), "Undone ·")
+	row := settingRow(t, s.get("/settings?page=documents"), "letter-length")
+	says(t, row, `value="150"`, `value="350"`)
 }
 
-// A gate write is refused when the settings changed since the form was drawn.
-func TestSettingsGateRefusedWhenFileChanged(t *testing.T) {
+// A range is refused as a whole when either end changed since the form was drawn.
+func TestSettingsGateOvertaken(t *testing.T) {
 	s := startMachineSettings(t)
-	form := s.get("/settings/gate?key=letterWordMin")
-	rev := hiddenValue(t, form, "rev")
-	if err := another(t, s.root).AddTrack("Data"); err != nil {
+	row := settingRow(t, s.get("/settings?page=documents"), "letter-length")
+	if err := another(t, s.root).SetGate("letterWordMin", "200"); err != nil {
 		t.Fatal(err)
 	}
 	other := s.file()
-	out := s.post("/settings/gate", url.Values{"key": {"letterWordMin"}, "value": {"200"}, "rev": {rev}})
-	if !strings.Contains(out, "changed since it was read") {
-		t.Errorf("the write was not refused: %s", out)
-	}
-	if !strings.Contains(out, `value="200"`) {
-		t.Error("the refused form did not keep the typed value")
-	}
+	out := s.post("/settings/gate", url.Values{"key": {"letter-length"}, "letterWordMin": {"150"}, "letterWordCap": {"400"}, "was": {hiddenValue(t, row, "was")}})
+	says(t, out, "This changed while you were editing", "200 to 350 words")
 	if s.file() != other {
-		t.Error("the refused write changed the file")
+		t.Error("the refused write changed the settings")
 	}
 }
 
-func TestResumePageTargetInDocumentsSettings(t *testing.T) {
+func TestResumeLengthInDocumentsSettings(t *testing.T) {
 	s := startMachineSettings(t)
-	says(t, s.get("/settings?group=Documents"), "Resume page target", "2 pages")
-	says(t, s.post("/settings/gate", url.Values{"key": {"resumePageTarget"}, "value": {"3"}}), "Saved Resume page target: 3 pages")
-	says(t, s.post("/settings/gate", url.Values{"key": {"resumePageTarget"}, "value": {"0"}}), "enter a page target from 1 to 10")
-	says(t, s.get("/settings?group=Documents"), "3 pages")
+	says(t, s.post("/settings/gate", url.Values{"key": {"resume-length"}, "resumePageTarget": {"3"}}), "Saved · Resume length: 3 pages at most", "3-page resume")
+	says(t, s.post("/settings/gate", url.Values{"key": {"resume-length"}, "resumePageTarget": {"0"}}), "Enter a page target from 1 to 10")
+	says(t, s.get("/settings?page=documents"), "3-page resume")
 }

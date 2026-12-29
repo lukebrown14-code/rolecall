@@ -2,7 +2,7 @@
 
 ## Back up or restore a Workspace
 
-In **Settings → This machine**, enter the full path of a new folder outside
+In **Settings → Backup and export**, enter the full path of a new folder outside
 the Workspace and choose **Save backup**. Finish external editor changes first.
 Keep the entire folder private. It contains unencrypted records, private Profile
 content, managed files, submitted copies and version history. Transfer hidden

@@ -7,7 +7,18 @@
      .queue-row             choosing a row shows its record
      [data-focus-record]    the record alone, the queue hidden
      #dialog-body           a swap opens the dialog, an empty one closes it
-     [data-draft]           unsaved text the page must not replace or drop quietly */
+     [data-draft]           unsaved text the page must not replace or drop quietly
+     [data-keep-drafts]     a page of small forms: one saved leaves the others' text alone
+     form[data-typed]       fields that show Save and Cancel ([data-save]) once edited; Escape
+                            cancels too, unless it is "keep", for a form that holds a lot
+     [data-list-box]        a list ([data-list]) a form edits before saving: [data-list-add],
+                            [data-list-up] and [data-list-remove] act on it, <template> is a new
+                            item, and [data-n] is a name with the item's number for its #
+     form[data-settled]     waits until its article holds no other unsaved text; with "rename",
+                            only when it changes the name
+     details[data-once]     a form that folds away once it is saved or cancelled
+     a[data-abandon]        a link that means to leave unsaved text behind
+     [data-setting]         a row; focus lost to a redraw goes back to it */
 (function () {
   "use strict";
 
@@ -25,7 +36,7 @@
   // Whether anyone has typed or chosen something in root that the server did not draw.
   function edited(root) {
     return all(root, "input, textarea, select").some(function (field) {
-      if (field.type === "radio") {
+      if (field.type === "radio" || field.hasAttribute("data-instant")) {
         return false; // picking between choices is not typing that can be lost
       }
       if (field.type === "checkbox") {
@@ -43,6 +54,188 @@
     return edited(root) || root.querySelector("[data-draft]") !== null;
   }
 
+  // The forms on a page of settings whose text is not saved.
+  function drafts() {
+    var page = document.querySelector("[data-keep-drafts]");
+    return page ? all(page, "form[id]").filter(hasDraft) : [];
+  }
+
+  // Redrawing the page after one form is saved must not take the text out of another. htmx
+  // moves an element marked hx-preserve across a swap whole, with the values its form was
+  // drawn with, so saving it later still notices a change made meanwhile. False means the new
+  // page has no place for one of them.
+  function keepDrafts(detail, sender) {
+    var kept = drafts().filter(function (form) { return form !== sender; });
+    if (!kept.length) {
+      return true;
+    }
+    var answer = new DOMParser().parseFromString(detail.serverResponse, "text/html");
+    var placed = kept.filter(function (form) {
+      var drawn = answer.getElementById(form.id);
+      if (drawn) {
+        drawn.setAttribute("hx-preserve", "true");
+      }
+      return drawn;
+    });
+    detail.serverResponse = answer.body.innerHTML;
+    return placed.length === kept.length;
+  }
+
+  function showSave(form) {
+    if (form.hasAttribute("data-typed")) {
+      form.querySelector("[data-save]").hidden = !hasDraft(form);
+    }
+  }
+
+  function fieldsOf(form) {
+    return all(form, "input:not([type=hidden]), textarea");
+  }
+
+  // Cancel puts a typed field back to what was drawn and takes its refusal away.
+  function cancel(form) {
+    form.reset();
+    all(form, "[data-list][data-draft]").forEach(function (list) {
+      list.innerHTML = list.drawn;
+      list.removeAttribute("data-draft");
+    });
+    showSave(form);
+    fieldsOf(form).forEach(function (field) {
+      field.removeAttribute("aria-invalid");
+      var status = byId(field.getAttribute("aria-describedby"));
+      if (status) {
+        all(status, ".error-text, .setting-conflict").forEach(function (note) { note.remove(); });
+      }
+    });
+    var fold = form.closest("details[data-once]");
+    if (fold) {
+      fold.open = false;
+      fold.querySelector("summary").focus();
+    } else if (fieldsOf(form).length) {
+      fieldsOf(form)[0].focus();
+    }
+  }
+
+  // A list edited before it is saved. What was drawn is kept for Cancel.
+  function changeList(button) {
+    var box = button.closest("[data-list-box]");
+    var list = box.querySelector("[data-list]");
+    var item = button.closest("[data-list] > *");
+    var focus = box.querySelector("[data-list-text]") || box.querySelector("[data-list-add]");
+    if (!list.hasAttribute("data-draft")) {
+      list.drawn = list.innerHTML;
+    }
+    if (button.hasAttribute("data-list-up")) {
+      item.previousElementSibling.before(item);
+      focus = item.previousElementSibling ? button : item.querySelector("textarea");
+    } else if (button.hasAttribute("data-list-remove")) {
+      item.remove();
+    } else {
+      item = box.querySelector("template").content.firstElementChild.cloneNode(true);
+      var typed = box.querySelector("[data-list-text]");
+      if (typed) {
+        var text = typed.value.trim();
+        if (!text) {
+          typed.focus();
+          return;
+        }
+        item.querySelector("span").textContent = text;
+        item.querySelector("input").value = text;
+        item.querySelector("button").setAttribute("aria-label", "Remove " + text);
+        typed.value = "";
+      }
+      list.append(item);
+      focus = typed || item.querySelector("textarea");
+    }
+    Array.from(list.children).forEach(function (child, i) {
+      all(child, "[data-n]").forEach(function (part) {
+        part.setAttribute("aria-label", part.getAttribute("data-n").replace("#", i + 1));
+      });
+    });
+    list.setAttribute("data-draft", "");
+    showSave(button.form);
+    focus.focus();
+  }
+
+  document.addEventListener("input", function (event) {
+    var form = event.target.closest("form[data-typed]");
+    if (form) {
+      showSave(form);
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var change = event.target.closest("[data-list-add], [data-list-up], [data-list-remove]");
+    if (change) {
+      changeList(change);
+    }
+    var button = event.target.closest("[data-cancel], [data-take-theirs]");
+    if (!button) {
+      return;
+    }
+    var form = button.form || byId(button.getAttribute("data-take-theirs"));
+    cancel(form);
+    if (button.hasAttribute("data-take-theirs")) {
+      window.htmx.trigger(form.closest("[data-keep-drafts]"), REFRESH);
+    }
+  });
+
+  // A refusal fills a row's status line. The field it is about says so too.
+  document.addEventListener("htmx:oobAfterSwap", function (event) {
+    var status = event.detail.target;
+    if (status && status.matches(".setting-status")) {
+      var refused = status.querySelector(".error-text");
+      var only = refused && refused.getAttribute("data-field");
+      all(document, '[aria-describedby="' + status.id + '"]').forEach(function (field) {
+        if (refused && field.form && (only ? field.name === only : edited(field.form))) {
+          field.setAttribute("aria-invalid", "true");
+          if (only) {
+            field.focus();
+          }
+        } else {
+          field.removeAttribute("aria-invalid");
+        }
+      });
+    }
+  });
+
+  // A link away from unsaved text asks first.
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest("a[href]");
+    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || link.target || link.hasAttribute("download") || link.hasAttribute("data-abandon") ||
+        link.getAttribute("href").charAt(0) === "#" || !drafts().length) {
+      return;
+    }
+    event.preventDefault();
+    var ask = byId("leave");
+    ask.returnValue = "";
+    ask.onclose = function () {
+      if (ask.returnValue === "leave") {
+        window.location.assign(link.href);
+      }
+    };
+    ask.showModal();
+  }, true);
+
+  // Removing or renaming an entry leaves unsaved text in its other menus nowhere to go.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    var kind = form.getAttribute("data-settled");
+    if (kind === null || kind === "rename" && form.elements.name.value === form.elements.name.defaultValue) {
+      return;
+    }
+    var box = form.closest("article");
+    if (drafts().some(function (other) { return other !== form && box.contains(other); })) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      tell("Save or cancel the other changes in this box first.");
+    }
+  }, true);
+
+  // The server says how the page should look after a change to it, so nothing is reloaded.
+  document.addEventListener("rolecall:appearance", function (event) {
+    document.documentElement.className = event.detail.root;
+  });
+
   // Escape in a dialog is caught as a key, not as the dialog's "cancel": a browser lets a
   // page refuse that only once, so a second Escape would drop the draft.
   function onEscape(event, dialog) {
@@ -59,6 +252,12 @@
     var dialog = event.key === "Escape" && event.target.closest("dialog");
     if (dialog) {
       onEscape(event, dialog);
+      return;
+    }
+    var typed = event.key === "Escape" && event.target.closest('form[data-typed=""]');
+    if (typed && edited(typed)) {
+      event.preventDefault();
+      cancel(typed);
       return;
     }
     // More: the popover opens and closes by itself; DESIGN.md also asks for these keys.
@@ -119,12 +318,23 @@
   document.addEventListener("htmx:beforeSwap", function (event) {
     var request = event.detail.requestConfig;
     var cause = request.triggeringEvent;
+    var page = document.querySelector("[data-keep-drafts]");
+    var target = event.detail.target;
+    if (page) {
+      var row = document.activeElement.closest("[data-setting]");
+      request.settingRow = row && row.getAttribute("data-setting");
+      var kept = keepDrafts(event.detail, request.elt);
+    }
     // Live refresh never takes away what someone is writing.
-    if (cause && cause.type === REFRESH && hasDraft(event.detail.target)) {
+    if (cause && cause.type === REFRESH && (target === page ? !kept : hasDraft(target))) {
       event.detail.shouldSwap = false;
       return;
     }
-    request.openDetails = all(event.detail.target, "details[open][id]").map(function (d) { return d.id; });
+    // Menus left open stay open, unless this one is done.
+    var once = request.elt.closest("details[data-once]");
+    request.openDetails = all(page || target, "details[open][id]").filter(function (d) {
+      return d !== once;
+    }).map(function (d) { return d.id; });
   });
 
   document.addEventListener("htmx:afterSwap", function (event) {
@@ -140,6 +350,7 @@
       if (!event.detail.target.firstElementChild) {
         dialog.close();
       } else if (!dialog.open) {
+        dialog.openerId = document.activeElement.id;
         dialog.showModal();
       }
     }
@@ -147,6 +358,7 @@
 
   document.addEventListener("htmx:afterSettle", function (event) {
     all(document, "[data-focus-record]").forEach(queueToggle);
+    returnToSetting(event.detail.requestConfig.settingRow);
     if (event.detail.target.id === "dialog-body" && event.detail.requestConfig.elt.matches(".add-form")) {
       var link = document.querySelector("[data-saved-lead] a");
       if (link && !byId("dialog").open) {
@@ -173,6 +385,19 @@
       (record.querySelector("[data-row-focus]") || byId("record-move") || record).focus();
     }
   });
+
+  // The button just pressed may be gone from the redrawn page, as an Undo is once used. The
+  // keyboard then carries on from the setting it was in.
+  function returnToSetting(id) {
+    if (!id || document.activeElement !== document.body) {
+      return;
+    }
+    var row = document.querySelector('[data-setting="' + id + '"]');
+    var next = row && (row.querySelector('[data-refocus], [aria-pressed="true"]') || all(row, "input:not([type=hidden]), textarea, select, button, a[href]").find(function (field) {
+      return field.getClientRects().length > 0;
+    }));
+    (next || byId("main")).focus({ preventScroll: true });
+  }
 
   // Closing a dialog that holds a draft asks first.
   function askBeforeClosing(dialog) {
@@ -208,9 +433,9 @@
   function onClose(event) {
     byId("dialog-body").replaceChildren();
     // The browser gives focus back to what opened the dialog; if that has been redrawn
-    // away, go to the record, or the screen.
+    // away, go to what was drawn in its place, the record, or the screen.
     if (!document.activeElement || document.activeElement === document.body) {
-      (byId("record") || byId("main")).focus({ preventScroll: true });
+      (event.target.openerId && byId(event.target.openerId) || byId("record") || byId("main")).focus({ preventScroll: true });
     }
   }
 
@@ -239,6 +464,10 @@
       error.textContent = message;
       return;
     }
+    tell(message);
+  }
+
+  function tell(message) {
     var box = document.createElement("div");
     box.className = "feedback-box";
     box.textContent = message;

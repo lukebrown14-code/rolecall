@@ -1,172 +1,305 @@
 package screens
 
 import (
+	"cmp"
+	"errors"
 	"html/template"
 	"net/http"
-	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+// Search preferences are what a search looks for. Job search holds the ones every Track
+// uses; a Track can hold its own for a whole category (settings_track_details.go). Both draw
+// the same settings from here and save through one address.
+
 const (
-	labelSalary      = "Salary"
-	labelLocation    = "Location"
+	labelPlaces      = "Places"
 	labelRemoteRoles = "Remote roles"
-	remoteField      = "remote"
+	labelArrangement = "Work arrangement"
+	labelSalary      = "Salary you want"
+	labelBoards      = "Boards to search"
+
+	preferencePath = "/settings/preference"
+	fieldCategory  = "category"
+	fieldMode      = "mode"
+	fieldRow       = "row" // the row to answer on, when it is not the preference's own
+	modeSame       = "same"
+	modeDifferent  = "different"
 )
 
-const searchPreferencesPath = "/settings/search-preferences"
+// The settings within a category. A category with one setting has no name of its own here:
+// the setting uses the category's.
+const (
+	prefFit      = "fit"
+	prefInterest = "interest"
+	prefPlaces   = "places"
+	prefRemote   = "remote"
+	prefRequired = "required"
+	prefPrefer   = "prefer"
+	prefAvoid    = "avoid"
+	prefRulesOut = "deal_breaker"
+)
 
-var searchPreferenceCategories = []struct{ Key, Label string }{
-	{store.PreferenceThresholds, "Discovery thresholds"},
-	{store.PreferenceSalary, labelSalary},
-	{store.PreferenceLocation, labelLocation},
-	{store.PreferenceArrangement, "Work arrangement"},
-	{store.PreferenceSources, "Sources used for search"},
-	{store.PreferenceSearch, "Search preferences"},
+// remoteChoices are the Remote rules as buttons.
+var remoteChoices = []choice{{Value: store.RemoteInPlaces, Label: "In my places"}, {Value: store.RemoteInCountry, Label: "In my country"},
+	{Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "None"}}
+
+var arrangementChoices = []choice{{Value: store.WorkOnSite, Label: "On-site"}, {Value: store.WorkHybrid, Label: "Hybrid"}, {Value: store.WorkRemote, Label: "Remote"}}
+
+var ratingChoices = []choice{{Value: string(store.RatingLow), Label: "Low"}, {Value: string(store.RatingMedium), Label: "Medium"}, {Value: string(store.RatingHigh), Label: "High"}}
+
+// preference is one saved search preference: its label, the category it is stored in, and
+// how a request changes it. Typed ones also say what they hold now.
+type preference struct {
+	Key, Category, Label, Why, Placeholder string
+	Text                                   func(*store.SearchPreferenceValues) *string
+	Change                                 func(*store.SearchPreferenceValues, *http.Request)
 }
 
-func (a *app) searchPreferenceAction(track, category, label string) rowAction {
-	query := url.Values{paramTrack: {track}, "category": {category}}
-	return rowAction{Label: label, Href: a.path(searchPreferencesPath) + "?" + query.Encode()}
+// preferences are all of them, in the order Job search shows them.
+var preferences = []preference{
+	{Key: prefPlaces, Category: store.PreferenceLocation, Label: labelPlaces, Why: "Only roles in these places count. Leave empty for everywhere.",
+		Change: func(v *store.SearchPreferenceValues, r *http.Request) {
+			v.Location.Places = changeList(v.Location.Places, store.SplitPlaces(r.FormValue(fieldAdd)), r.FormValue(fieldRemove))
+		}},
+	{Key: prefRemote, Category: store.PreferenceLocation, Label: labelRemoteRoles, Why: "Which remote roles count as a match.",
+		Change: func(v *store.SearchPreferenceValues, r *http.Request) {
+			v.Location.Remote = r.FormValue(fieldValue)
+		}},
+	{Key: store.PreferenceArrangement, Category: store.PreferenceArrangement, Label: labelArrangement, Why: "Choose any that suit you. None chosen means any.",
+		Change: func(v *store.SearchPreferenceValues, r *http.Request) {
+			*v.Arrangement = changeList(*v.Arrangement, listOf(r.FormValue(fieldAdd)), r.FormValue(fieldRemove))
+		}},
+	{Key: store.PreferenceSalary, Category: store.PreferenceSalary, Label: labelSalary, Why: "In your own words. Leave empty for no limit.",
+		Placeholder: "For example, at least AUD 140,000 per year",
+		Text:        func(v *store.SearchPreferenceValues) *string { return v.Salary }},
+	{Key: store.PreferenceSources, Category: store.PreferenceSources, Label: labelBoards, Why: "Turn a board on under Job boards to see it here.",
+		Change: func(v *store.SearchPreferenceValues, r *http.Request) {
+			*v.Sources = changeList(*v.Sources, listOf(r.FormValue(fieldAdd)), r.FormValue(fieldRemove))
+		}},
+	{Key: prefFit, Category: store.PreferenceThresholds, Label: "Lowest Fit to keep", Why: "Fit is how well a role matches your Profile.",
+		Change: func(v *store.SearchPreferenceValues, r *http.Request) {
+			v.Thresholds.MinimumFit = store.Rating(r.FormValue(fieldValue))
+		}},
+	{Key: prefInterest, Category: store.PreferenceThresholds, Label: "Lowest Interest to keep", Why: "Interest is how much you want the role.",
+		Change: func(v *store.SearchPreferenceValues, r *http.Request) {
+			v.Thresholds.MinimumInterest = store.Rating(r.FormValue(fieldValue))
+		}},
+	{Key: prefRequired, Category: store.PreferenceSearch, Label: "Must have", Why: "Every role has to meet this.", Placeholder: "For example: Australian work rights",
+		Text: func(v *store.SearchPreferenceValues) *string { return &v.Search.Required }},
+	{Key: prefPrefer, Category: store.PreferenceSearch, Label: "Nice to have", Why: "Ranks a role higher.", Placeholder: "For example: a product team with shared on-call",
+		Text: func(v *store.SearchPreferenceValues) *string { return &v.Search.Prefer }},
+	{Key: prefAvoid, Category: store.PreferenceSearch, Label: "Avoid", Why: "Ranks a role lower.", Placeholder: "For example: frequent travel",
+		Text: func(v *store.SearchPreferenceValues) *string { return &v.Search.Avoid }},
+	{Key: prefRulesOut, Category: store.PreferenceSearch, Label: "Rules a role out", Why: "The role is dropped.", Placeholder: "For example: mandatory relocation",
+		Text: func(v *store.SearchPreferenceValues) *string { return &v.Search.DealBreaker }},
 }
 
-func (a *app) searchPreferencesHandler(t *template.Template) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		a.drawSearchPreferenceForm(w, t, query.Get(paramTrack), query.Get("category"), "")
-	}
-}
-
-func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Template, track, category, problem string) {
-	i := slices.IndexFunc(searchPreferenceCategories, func(item struct{ Key, Label string }) bool {
-		return item.Key == category
-	})
-	if i < 0 {
-		a.formError(w, t, nil, store.ErrSearchPreferencesInvalid)
-		return
-	}
-	prefs, err := a.workspace.SearchPreferences(track)
-	if err != nil {
-		a.formError(w, t, err, nil)
-		return
-	}
-
-	title := searchPreferenceCategories[i].Label
-	form := settingsForm{Title: title, Action: a.path(searchPreferencesPath),
-		Hidden:  []hiddenField{{Name: "category", Value: category}, {Name: paramTrack, Value: track}, {Name: hiddenRevision, Value: string(prefs.Revision)}},
-		Actions: dialogActions{Commit: "Save " + strings.ToLower(title)}, Conflict: problem,
-	}
+// preferenceID is a preference's row id: its key, after the Track's when it is a Track's own.
+func preferenceID(track, key string) string {
 	if track == "" {
-		form.Title += " · Global default"
-	} else {
-		form.Title += " · " + track
-		form.Note = "Inherited from global defaults"
-		if prefs.Origins[category] == "override" {
-			form.Note = "Track override"
-			form.Reset = true
+		return "pref-" + key
+	}
+	return cssID(track) + "-" + key
+}
+
+// preferenceSettings are one category's settings, for every Track or for one.
+func (a *app) preferenceSettings(prefs store.SearchPreferences, category string) []setting {
+	var rows []setting
+	for _, pref := range preferences {
+		if pref.Category == category {
+			rows = append(rows, a.preferenceSetting(prefs, pref))
 		}
 	}
+	return rows
+}
 
-	effective := prefs.Effective
-	add := func(name, label, value, hint string, kind inputKind) {
-		form.Fields = append(form.Fields, field{ID: name, Name: name, Label: label, Value: value, Hint: hint, Kind: kind})
+func (a *app) preferenceSetting(prefs store.SearchPreferences, pref preference) setting {
+	id := preferenceID(prefs.Track, pref.Key)
+	p := post{ID: id, Action: a.path(preferencePath), Hidden: []hiddenField{{Name: paramTrack, Value: prefs.Track}, {Name: fieldKey, Value: pref.Key}}}
+	row := setting{ID: id, Label: pref.Label, Why: pref.Why}
+	v := prefs.Effective
+	switch pref.Key {
+	case prefPlaces:
+		chips := &chipsControl{post: p, Label: labelPlaces, Empty: everywhere, Add: "Add a place"}
+		for _, place := range v.Location.Places {
+			chips.Items = append(chips.Items, chip{Value: place, Label: place})
+		}
+		row.Controls = []control{{Chips: chips}}
+	case prefRemote:
+		row.Controls = []control{choices(p, pref.Label, fieldValue, remoteChoices, v.Location.Remote)}
+	case store.PreferenceArrangement:
+		row.Controls = []control{toggles(p, pref.Label, arrangementChoices, func(x string) bool { return slices.Contains(*v.Arrangement, x) })}
+	case store.PreferenceSources:
+		boards := make([]choice, len(prefs.SourceNames))
+		for i, name := range prefs.SourceNames {
+			boards[i] = choice{Value: name, Label: name}
+		}
+		row.Controls = []control{toggles(p, pref.Label, boards, func(x string) bool { return slices.Contains(*v.Sources, x) })}
+	case prefFit:
+		row.Controls = []control{choices(p, pref.Label, fieldValue, ratingChoices, string(v.Thresholds.MinimumFit))}
+	case prefInterest:
+		row.Controls = []control{choices(p, pref.Label, fieldValue, append([]choice{{Value: "", Label: "Any"}}, ratingChoices...), string(v.Thresholds.MinimumInterest))}
+	default:
+		row.Controls = []control{typed(p, typedInput{Value: *pref.Text(&v), Label: pref.Label, Placeholder: pref.Placeholder, Area: pref.Category == store.PreferenceSearch})}
 	}
+	return row
+}
+
+// preferenceWords is a whole category in a few words, as a Track that shares it shows it.
+func preferenceWords(v store.SearchPreferenceValues, category string) string {
 	switch category {
 	case store.PreferenceThresholds:
-		var levels []choice
-		for _, rating := range []store.Rating{store.RatingLow, store.RatingMedium, store.RatingHigh} {
-			levels = append(levels, choice{Value: rating.String(), Label: rating.String()})
-		}
-		form.Selects = append(form.Selects, selectBox{ID: "minimum_fit", Name: "minimum_fit", Label: "Minimum Fit", Selected: string(effective.Thresholds.MinimumFit), Options: levels},
-			selectBox{ID: "minimum_interest", Name: "minimum_interest", Label: "Minimum Interest", Selected: string(effective.Thresholds.MinimumInterest), Options: append([]choice{{Label: "No minimum"}}, levels...)})
-	case store.PreferenceSalary:
-		add("salary", "Salary constraint", *effective.Salary, "For example, at least AUD 140,000 per year. Leave blank for no constraint.", "")
+		return "Fit " + string(v.Thresholds.MinimumFit) + ", Interest " + cmp.Or(string(v.Thresholds.MinimumInterest), "Any")
 	case store.PreferenceLocation:
-		add("places", "Places", strings.Join(effective.Location.Places, "\n"), "One place per line", kindTextarea)
-		form.Selects = append(form.Selects, selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Selected: effective.Location.Remote,
-			Options: []choice{{Value: store.RemoteInPlaces, Label: "In these places"}, {Value: store.RemoteInCountry, Label: "In my country"}, {Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "Exclude remote roles"}}})
+		return cmp.Or(strings.Join(v.Location.Places, ", "), everywhere) + ". Remote: " + labelOf(remoteChoices, v.Location.Remote)
 	case store.PreferenceArrangement:
-		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "Enter on-site, hybrid or remote, one per line. Leave blank for any arrangement.", kindTextarea)
-	case store.PreferenceSources:
-		add("sources", "Sources used for search", strings.Join(*effective.Sources, "\n"), "Enter one registered name per line. Use Settings › Sources to manage the registry.", kindTextarea)
-		if len(prefs.SourceNames) > 0 {
-			form.Fields[0].Hint += " Registered: " + strings.Join(prefs.SourceNames, ", ") + "."
+		var chosen []string
+		for _, value := range *v.Arrangement {
+			chosen = append(chosen, labelOf(arrangementChoices, value))
 		}
-	case store.PreferenceSearch:
-		add("required", "Required", effective.Search.Required, "A condition every role must meet, such as Australian work rights.", kindTextarea)
-		add("prefer", "Prefer", effective.Search.Prefer, "A positive signal, such as a product team with shared on-call.", kindTextarea)
-		add("avoid", "Avoid", effective.Search.Avoid, "A reason to rank a role lower, such as frequent travel.", kindTextarea)
-		add("deal_breaker", "Deal-breaker", effective.Search.DealBreaker, "A condition that rules out a role, such as mandatory relocation.", kindTextarea)
+		return cmp.Or(strings.Join(chosen, ", "), "Any")
+	case store.PreferenceSalary:
+		return cmp.Or(*v.Salary, "No limit")
+	case store.PreferenceSources:
+		return cmp.Or(strings.Join(*v.Sources, ", "), "None")
 	}
-	draw(w, t, "settings-form", form)
+	filled := 0
+	for _, text := range []string{v.Search.Required, v.Search.Prefer, v.Search.Avoid, v.Search.DealBreaker} {
+		if text != "" {
+			filled++
+		}
+	}
+	return strconv.Itoa(filled) + " of 4 filled in"
 }
 
-func (a *app) saveSearchPreferences(t *template.Template) http.HandlerFunc {
+// labelOf is a choice's label by its value.
+func labelOf(options []choice, value string) string {
+	for _, o := range options {
+		if o.Value == value {
+			return o.Label
+		}
+	}
+	return value
+}
+
+// changeList is a list with some entries added, unless they are there, and one removed.
+func changeList(list, add []string, remove string) []string {
+	out := slices.DeleteFunc(slices.Clone(list), func(x string) bool { return remove != "" && x == remove })
+	for _, x := range add {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return slices.Clip(out)
+}
+
+// listOf is one entry, or none for "".
+func listOf(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return []string{value}
+}
+
+// cloneValues is a copy a change can be made to, its lists included.
+func cloneValues(v store.SearchPreferenceValues) store.SearchPreferenceValues {
+	thresholds, salary, search := *v.Thresholds, *v.Salary, *v.Search
+	location := store.SearchArea{Places: slices.Clone(v.Location.Places), Remote: v.Location.Remote}
+	arrangement, sources := slices.Clone(*v.Arrangement), slices.Clone(*v.Sources)
+	return store.SearchPreferenceValues{Thresholds: &thresholds, Salary: &salary, Location: &location, Arrangement: &arrangement, Sources: &sources, Search: &search}
+}
+
+// onlyCategory is the patch that saves one category of v.
+func onlyCategory(v store.SearchPreferenceValues, category string) store.SearchPreferenceValues {
+	switch category {
+	case store.PreferenceThresholds:
+		return store.SearchPreferenceValues{Thresholds: v.Thresholds}
+	case store.PreferenceSalary:
+		return store.SearchPreferenceValues{Salary: v.Salary}
+	case store.PreferenceLocation:
+		return store.SearchPreferenceValues{Location: v.Location}
+	case store.PreferenceArrangement:
+		return store.SearchPreferenceValues{Arrangement: v.Arrangement}
+	case store.PreferenceSources:
+		return store.SearchPreferenceValues{Sources: v.Sources}
+	case store.PreferenceSearch:
+		return store.SearchPreferenceValues{Search: v.Search}
+	}
+	return store.SearchPreferenceValues{}
+}
+
+// savePreference is POST /settings/preference: one search preference, for every Track or for
+// one. It starts from what is saved now, so it changes nothing else in its category.
+func (a *app) savePreference(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		track, category := r.FormValue(paramTrack), r.FormValue("category")
-		revision := store.Revision(r.FormValue(hiddenRevision))
-		if revision == "" {
-			a.formError(w, t, nil, store.ErrWorkspaceChanged)
+		track := r.FormValue(paramTrack)
+		i := slices.IndexFunc(preferences, func(p preference) bool { return p.Key == r.FormValue(fieldKey) })
+		if i < 0 {
+			draw(w, t, "feedback", feedback{Message: noSuchSetting})
 			return
 		}
-		var patch store.SearchPreferenceValues
-		var reset []string
-		if r.FormValue("reset") == "true" {
-			reset = []string{category}
-		} else {
-			patch = searchPreferenceFormValues(r, category)
-			if (patch == store.SearchPreferenceValues{}) {
-				a.formError(w, t, nil, store.ErrSearchPreferencesInvalid)
+		pref := preferences[i]
+		id := cmp.Or(r.FormValue(fieldRow), preferenceID(track, pref.Key))
+		prefs, err := a.workspace.SearchPreferences(track)
+		if err != nil {
+			a.formError(w, t, err, nil)
+			return
+		}
+		next := cloneValues(prefs.Effective)
+		if pref.Text != nil {
+			if now := *pref.Text(&prefs.Effective); overtaken(r, now) {
+				refuseOvertaken(w, t, post{ID: id}, now, now)
 				return
 			}
+			*pref.Text(&next) = strings.TrimSpace(r.FormValue(fieldValue))
+		} else {
+			pref.Change(&next, r)
 		}
-		if err := a.workspace.SaveSearchPreferences(track, revision, patch, reset); err != nil {
-			a.drawSearchPreferenceForm(w, t, track, category, err.Error())
-			return
-		}
-		group := groupSearch
-		if track != "" {
-			group = groupTracking
-		}
-		message := "Saved search preferences"
-		if len(reset) > 0 {
-			message = "Reset to global defaults"
-		}
-		a.answerSettings(w, t, group, feedback{Message: message})
+		a.writePreference(w, r, t, prefs, pref.Category, saved{ID: id, Message: "Saved · " + forTrack(track, pref.Label),
+			Undo: forTrack(track, pref.Label) + " as it was"}, onlyCategory(next, pref.Category), nil)
 	}
 }
 
-func searchPreferenceFormValues(r *http.Request, category string) store.SearchPreferenceValues {
-	value := func(key string) string { return strings.TrimSpace(r.FormValue(key)) }
-	list := func(key string) *[]string {
-		items := []string{}
-		for _, line := range strings.Split(value(key), "\n") {
-			if item := strings.TrimSpace(line); item != "" {
-				items = append(items, item)
-			}
-		}
-		return &items
+// forTrack names a setting that belongs to one Track.
+func forTrack(track, label string) string {
+	if track == "" {
+		return label
 	}
-	switch category {
-	case store.PreferenceThresholds:
-		return store.SearchPreferenceValues{Thresholds: &store.DiscoveryThresholds{MinimumFit: store.Rating(value("minimum_fit")), MinimumInterest: store.Rating(value("minimum_interest"))}}
-	case store.PreferenceSalary:
-		salary := value("salary")
-		return store.SearchPreferenceValues{Salary: &salary}
-	case store.PreferenceLocation:
-		return store.SearchPreferenceValues{Location: &store.SearchArea{Places: *list("places"), Remote: value(remoteField)}}
-	case store.PreferenceArrangement:
-		return store.SearchPreferenceValues{Arrangement: list("arrangement")}
-	case store.PreferenceSources:
-		return store.SearchPreferenceValues{Sources: list("sources")}
-	case store.PreferenceSearch:
-		return store.SearchPreferenceValues{Search: &store.SearchCriteria{
-			Required: value("required"), Prefer: value("prefer"), Avoid: value("avoid"), DealBreaker: value("deal_breaker"),
-		}}
-	default:
-		return store.SearchPreferenceValues{}
+	return track + " · " + label
+}
+
+// writePreference saves or resets one category and answers with its Undo.
+func (a *app) writePreference(w http.ResponseWriter, r *http.Request, t *template.Template, was store.SearchPreferences, category string,
+	done saved, patch store.SearchPreferenceValues, reset []string) {
+	ws, err := a.workspace.Settings()
+	if err == nil {
+		err = a.workspace.SaveSearchPreferences(was.Track, was.Revision, patch, reset)
 	}
+	if err != nil {
+		refuse(w, t, done.ID, preferenceProblem(err))
+		return
+	}
+	done.Back = func() error { return a.workspace.RestoreSearchPreference(was, category) }
+	home := settingsView{Page: pageJobSearch}
+	switch {
+	case was.Track != "":
+		home = settingsView{Page: pageTracks, Track: was.Track}
+	case category == store.PreferenceLocation:
+		// The shared Places live in the Search area, with the preferred place among them.
+		done.Back = a.undoSearchArea(ws)
+	}
+	a.answerSaved(w, r, t, home, done)
+}
+
+// preferenceProblem drops the store's own prefix from a refusal the Owner reads.
+func preferenceProblem(err error) error {
+	if errors.Is(err, store.ErrSearchPreferencesInvalid) {
+		return errors.New(strings.TrimPrefix(err.Error(), store.ErrSearchPreferencesInvalid.Error()+": "))
+	}
+	return err
 }

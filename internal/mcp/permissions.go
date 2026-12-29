@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/sweep"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 // What an MCP client may write: SCHEMA.md → "Who may change what", the MCP server and
@@ -105,10 +108,15 @@ var captureRules = func() map[string]keyRule {
 
 // refusedKeyHints say where to go instead, for the keys a client is likeliest to try.
 var refusedKeyHints = map[string]string{
-	keyFit:            "use set_fit, which needs the ad and saves the reasoning with it",
-	keyJDCompleteness: "use update_jd, which replaces the ad's text with it",
-	"status":          "use move_application",
-	"status_log":      "use move_application",
+	keyAddedBy:         reasonServerKey,
+	keyFilterOverruled: reasonServerKey,
+	keySchema:          reasonServerKey,
+	"interest":         "use set_interest",
+	fileNotes:          "use edit_notes",
+	keyFit:             "use set_fit, which needs the ad and saves the reasoning with it",
+	keyJDCompleteness:  "use update_jd, which replaces the ad's text with it",
+	"status":           "use move_application",
+	"status_log":       "use move_application",
 }
 
 // agentDocuments are the kinds write_document takes (docs/reference/mcp.md), by the names of
@@ -365,3 +373,143 @@ var attachableDocuments = []string{store.AttachedResume, store.AttachedCoverLett
 // maxAttachedByClient is the largest file a client attaches: base64 of a larger one nears
 // the 16 MiB a message may be.
 const maxAttachedByClient = 10 << 20
+
+// The meta.yml keys only editRules and guardEdit name.
+const (
+	keySchema       = "schema"
+	keyListing      = "listing"
+	keyCloseReason  = "close_reason"
+	keyFilterReason = "filter_reason"
+	keyNextStep     = "next_step"
+	keyContacts     = "contacts"
+)
+
+// reasonServerKey refuses a key that records what Rolecall itself did, which a client
+// could otherwise rewrite to get past a guard.
+const reasonServerKey = "Rolecall sets it itself"
+
+// editRules are the scalar keys edit_application may write: every meta.yml key but
+// status_log, schema, added_by (who saved the Application) and filter_overruled (which
+// keeps every Search rule off it). next_step and contacts are not scalars (editNextStep,
+// editContacts). guardEdit adds what depends on the Application as it is.
+var editRules = func() map[string]keyRule {
+	rules := maps.Clone(captureRules)
+	maps.Copy(rules, updateRules)
+	rules[keyFit] = choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
+	rules[keyListing] = choiceRule(store.ListingValues)
+	rules["listing_checked"] = keyRule{want: wantDate, read: readDate}
+	rules["followed_up"] = keyRule{want: wantDate, read: readDate}
+	rules[keyCloseReason] = keyRule{want: wantText, read: readText}
+	rules[keyFilterReason] = choiceRule(store.FilterReasons)
+	rules["filter_note"] = keyRule{want: wantText, read: readText}
+	return rules
+}()
+
+// guardEdit refuses the values that would get round a guard another tool keeps, given the
+// Application as it is: a new Fit with no ad to judge (set_fit), a close_reason on one that
+// is not closed, and a filter_reason on one no Search rule dismissed, which would let a move
+// out of Dismissed set filter_overruled. restoring puts back what the record held before:
+// a Fit the Owner gave without an ad, or a filter_reason cleared from a Dismissed one.
+func guardEdit(a store.Application, keys map[string]string, restoring bool) *Error {
+	refused := func(reason string) *Error { return &Error{Code: Refused, Path: a.Folder, Reason: reason} }
+	changes := func(key, now string) bool { return keys[key] != "" && keys[key] != now }
+	switch {
+	case changes(keyFit, a.Fit) && !restoring && !a.JDHasText:
+		return refused("has no ad text in jd.md to judge a fit by")
+	case changes(keyCloseReason, a.CloseReason) && !store.ClosedStatus(a.Status):
+		return refused("is not Rejected or Withdrawn, so it takes no close_reason")
+	case changes(keyFilterReason, a.FilterReason) && restoring && a.Status != store.StatusDismissed:
+		return refused("is not Dismissed, so it takes no filter_reason")
+	case changes(keyFilterReason, a.FilterReason) && !restoring && a.FilterReason == "":
+		return refused("was not dismissed by a Search rule, so it takes no filter_reason")
+	}
+	return nil
+}
+
+// maxContacts is the most people one edit gives an Application.
+const maxContacts = 50
+
+// decodeStrict reads v, a client's JSON value, into out, refusing a member out has not.
+func decodeStrict(v, out any) bool {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	return d.Decode(out) == nil
+}
+
+// editNextStep is the next_step a client gave; null removes it.
+func editNextStep(v any) (*store.NextStep, *Error) {
+	if v == nil {
+		return &store.NextStep{}, nil
+	}
+	var step stepOut
+	if !decodeStrict(v, &step) || !store.ValidNextStepAt(step.At) {
+		return nil, &Error{Code: Invalid, Reason: "next_step must be null or {at, what}, with at as YYYY-MM-DD or YYYY-MM-DDTHH:MM"}
+	}
+	what, _ := readText(step.What)
+	if e := allowedLength("next_step what", what, sweep.MaxField); e != nil {
+		return nil, e
+	}
+	return &store.NextStep{At: step.At, What: what}, nil
+}
+
+// editContacts is the contacts list a client gave; null or [] removes it.
+func editContacts(v any) (*[]store.Contact, *Error) {
+	invalid := func(reason string) (*[]store.Contact, *Error) { return nil, &Error{Code: Invalid, Reason: reason} }
+	var people []contactOut
+	if v != nil && !decodeStrict(v, &people) {
+		return invalid("contacts must be a list of {name, role, email, url}")
+	}
+	if len(people) > maxContacts {
+		return invalid(fmt.Sprintf("contacts must hold at most %d people", maxContacts))
+	}
+	out := make([]store.Contact, 0, len(people))
+	for _, p := range people {
+		c := store.Contact{}
+		c.Name, _ = readText(p.Name)
+		c.Role, _ = readText(p.Role)
+		c.Email, _ = readText(p.Email)
+		if p.URL != "" {
+			url, ok := readAddress(p.URL)
+			if !ok {
+				return invalid("a contact's url must be " + wantAddress)
+			}
+			c.URL = url
+		}
+		switch {
+		case c.Name == "" && c.Email == "" && c.URL == "":
+			return invalid("each of contacts needs a name, an email or a url")
+		case tracker.ValidEmail(c.Email) != nil:
+			return invalid("a contact's email must be an address like you@example.com")
+		}
+		for name, value := range map[string]string{"name": c.Name, "role": c.Role, "email": c.Email} {
+			if e := allowedLength("a contact's "+name, value, sweep.MaxField); e != nil {
+				return nil, e
+			}
+		}
+		if e := allowedLength("a contact's url", c.URL, sweep.MaxURL); e != nil {
+			return nil, e
+		}
+		out = append(out, c)
+	}
+	return &out, nil
+}
+
+// settingTemplatePreset is the setting set_template_preset writes too.
+const settingTemplatePreset = "templatePreset"
+
+// agentSettings are the settings update_settings and restore_setting write. Tracks have
+// their own tools, and trusted_links, the Owner's alone (ADR-0022), is never one of them.
+var agentSettings = []string{"search_area", "search_rules", "sources", "blockers", "drop_default_blockers",
+	store.GateLetterCap, store.GateLetterMin, store.GateSkillsMin, store.GateSkillsMax, store.GateResumePages, settingTemplatePreset}
+
+// allowedSetting refuses a key that is not one of agentSettings.
+func allowedSetting(key string) *Error {
+	if !slices.Contains(agentSettings, key) {
+		return &Error{Code: Refused, Reason: "only these settings can be written: " + strings.Join(agentSettings, ", ")}
+	}
+	return nil
+}

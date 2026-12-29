@@ -62,7 +62,7 @@ func deleted(t *testing.T, session *sdk.ClientSession, tool string, args map[str
 	return out.DeletedItem
 }
 
-func restore(t *testing.T, session *sdk.ClientSession, item int64, current string) {
+func restoreItem(t *testing.T, session *sdk.ClientSession, item int64, current string) {
 	t.Helper()
 	decode[store.DeletedItem](t, callTool(t, session, "restore_deleted_item", map[string]any{"deleted_item": item, "current": current}))
 }
@@ -133,7 +133,7 @@ func TestDeleteAndRestoreTrack(t *testing.T) {
 	if trackRevision(t, session, "Design") != "" {
 		t.Fatal("the Track is still listed")
 	}
-	restore(t, session, item, "")
+	restoreItem(t, session, item, "")
 
 	after := listTracks(t, session)
 	// Restoring is a new revision of the Track, so only that may differ.
@@ -194,8 +194,8 @@ func TestDeleteAndRestoreRoleFamily(t *testing.T) {
 	if roles, err := s.TargetRoles(); err != nil || len(roles) != 0 {
 		t.Fatalf("roles = %v %v, want none", roles, err)
 	}
-	restore(t, session, second, "")
-	restore(t, session, first, "")
+	restoreItem(t, session, second, "")
+	restoreItem(t, session, first, "")
 	if after, err := s.TargetRoles(); err != nil || !reflect.DeepEqual(before, after) {
 		t.Errorf("roles = %+v %v, want %+v", after, err, before)
 	}
@@ -248,7 +248,7 @@ func TestDeleteAndRestoreCV(t *testing.T) {
 		}
 	}
 	refusedWith(t, session, "restore_deleted_item", map[string]any{"deleted_item": item, "current": read.Revision}, mcp.Refused)
-	restore(t, session, item, "")
+	restoreItem(t, session, item, "")
 	// The files have their times back, so the PDF is no staler than it was.
 	if after, err := s.CVs(); err != nil || !reflect.DeepEqual(before, after) {
 		t.Errorf("CVs = %+v %v, want %+v", after, err, before)
@@ -269,7 +269,7 @@ func TestEveryReplacedCVCanBeRestored(t *testing.T) {
 	first := items[1].ID
 	refusedWith(t, session, "restore_deleted_item", map[string]any{"deleted_item": first, "current": "stale"}, mcp.Refused)
 	refusedWith(t, session, "restore_deleted_item", map[string]any{"deleted_item": first}, mcp.Refused)
-	restore(t, session, first, readCVText(t, session, "general").Revision)
+	restoreItem(t, session, first, readCVText(t, session, "general").Revision)
 	if got := readCVText(t, session, "general").Text; got != "# One\n" {
 		t.Errorf("text = %q, want # One", got)
 	}
@@ -278,7 +278,7 @@ func TestEveryReplacedCVCanBeRestored(t *testing.T) {
 	if len(after) != 3 {
 		t.Fatalf("items = %+v, want 3", after)
 	}
-	restore(t, session, after[0].ID, readCVText(t, session, "general").Revision)
+	restoreItem(t, session, after[0].ID, readCVText(t, session, "general").Revision)
 	if got := readCVText(t, session, "general").Text; got != "# Three\n" {
 		t.Errorf("text = %q, want # Three", got)
 	}
@@ -315,11 +315,11 @@ func TestReplaceRemoveAndRestoreGeneralCVFile(t *testing.T) {
 	refusedWith(t, session, "remove_general_cv_file", map[string]any{"version": ""}, mcp.NotFound)
 
 	refusedWith(t, session, "restore_deleted_item", map[string]any{"deleted_item": removed, "current": second.Version}, mcp.Refused)
-	restore(t, session, removed, "")
+	restoreItem(t, session, removed, "")
 	if got := read(); got.Name != "Second.pdf" || got.Version != second.Version {
 		t.Errorf("restored = %+v, want %+v", got, second)
 	}
-	restore(t, session, second.DeletedItem, second.Version)
+	restoreItem(t, session, second.DeletedItem, second.Version)
 	if got := read(); got.Name != "First.pdf" || got.Version != first.Version {
 		t.Errorf("restored = %+v, want %+v", got, first)
 	}
