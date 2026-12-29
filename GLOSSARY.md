@@ -242,6 +242,10 @@ _Avoid_: provider (for the harness), AI connection
 `rolecall mcp`, a stdio server over the core that the Harness or any MCP client connects to and does its work through typed tools: capture a Lead, read the Profile, set a Fit, write a Document, run a Sweep, build PDFs. It is the only way an AI client calls Rolecall (ADR 0013), replacing the Workspace's files as the contract, and it enforces the Agent row of SCHEMA.md's "Who may change what". The tool contract lives in `docs/reference/mcp.md` (ADR 0011).
 _Avoid_: API, plugin host (for this)
 
+**Guardrail**:
+The Owner's choice, for one kind of change in one Workspace, of what happens when a Harness tries to make it: Block, Ask each time or Allow. Together they are the AI guardrails. Protections the Owner cannot relax are not Guardrails.
+_Avoid_: permission, safety setting, toggle (for this)
+
 **Handoff**:
 The Owner sends a supported task and the selected Application's ID from Desktop to a compatible Harness. The Harness does the work through MCP and handles decisions in its own interface. Desktop shows when the Harness needs the Owner's attention and links to the Application.
 _Avoid_: AI action, job (for this)
