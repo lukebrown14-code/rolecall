@@ -3,11 +3,14 @@ package store
 import (
 	"errors"
 	"go/ast"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
 func rehearsed(t *testing.T, s *Store, change func(*Store) error) (wrote bool, err error) {
@@ -80,5 +83,37 @@ func TestOnlyTheseWriteAroundTheFileSystem(t *testing.T) {
 		if listed := slices.Contains(writeAround, name); direct != listed {
 			t.Errorf("%s changes the disk through os = %v, listed = %v: use s.fs(), or list why a rehearsal never runs it", name, direct, listed)
 		}
+	}
+}
+
+// A rehearsal runs before the Owner is asked, so no program may start in one. runProgram is
+// what refuses it.
+func TestOnlyRunProgramStartsAProgram(t *testing.T) {
+	p := parseStore(t)
+	for _, name := range slices.Sorted(maps.Keys(p.funcs)) {
+		if name == "runProgram" {
+			continue
+		}
+		ast.Inspect(p.funcs[name].body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if called, pkg := calledName(call.Fun); pkg == "process" {
+					t.Errorf("%s calls process.%s: use s.runProgram, which a rehearsal refuses", name, called)
+				}
+			}
+			return true
+		})
+	}
+	s, _ := sqliteFern(t)
+	marker := filepath.Join(t.TempDir(), "started")
+	job := process.Job{Name: "/bin/sh", Args: []string{"-c", "echo started > \"$0\"", marker}}
+	wrote, err := rehearsed(t, s, func(s *Store) error { return s.runProgram(t.Context(), job, io.Discard) })
+	if !wrote || !WouldWrite(err) {
+		t.Errorf("a program in a rehearsal = %v, %v; want it refused", wrote, err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the program ran: %v", err)
+	}
+	if err := s.runProgram(t.Context(), job, io.Discard); err != nil {
+		t.Errorf("a program outside a rehearsal: %v", err)
 	}
 }

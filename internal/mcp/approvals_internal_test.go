@@ -2,6 +2,10 @@ package mcp
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +20,7 @@ func TestEveryGuardedToolCanBeAskedAbout(t *testing.T) {
 	_, tools := servedTools(t)
 	for _, tool := range tools {
 		_, ok := askings[tool.name]
-		if want := tool.effect != ReadOnly && !unguarded[tool.name]; ok != want {
+		if want := tool.effect != ReadOnly && !unguarded(tool.name); ok != want {
 			t.Errorf("askings has %s = %v, want %v", tool.name, ok, want)
 		}
 	}
@@ -104,4 +108,48 @@ func TestNoAnswerInTimeWritesNothing(t *testing.T) {
 			t.Errorf("%d questions still wait", n)
 		}
 	})
+}
+
+// A rehearsal runs a tool before the Owner is asked. The Store starts no program in one
+// (store.Rehearse), and the tools reach a program no other way: only the builds do, which
+// are everyday work and never rehearsed.
+func TestNoGuardedToolReachesAProgramButThroughTheStore(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no source: %v", err)
+	}
+	// What these packages offer that starts no program.
+	harmless := map[string][]string{
+		"documents": {"CheckLargeTextTemplate", "WithHostRecord", "Gates", "Profile"},
+		"tracker":   {"NewSession", "MoveOptions", "ValidEmail", "NotReadyError", "ChangedError", "ErrUnsentClose", "ErrNotDismissable", "Query", "Env", "OnTrack"},
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imported := range file.Imports {
+			if strings.HasSuffix(imported.Path.Value, `/internal/process"`) || imported.Path.Value == `"os/exec"` {
+				t.Errorf("%s imports %s: a guarded tool could start a program before the Owner is asked", name, imported.Path.Value)
+			}
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if ident, ok := n.(*ast.Ident); ok && name == "build_tools.go" && ident.Name == "writeTool" {
+				t.Error("build_tools.go serves a guarded tool: builds start programs, which a rehearsal would too")
+			}
+			used, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pkg, _ := used.X.(*ast.Ident)
+			if pkg == nil || harmless[pkg.Name] == nil || name == "build_tools.go" || slices.Contains(harmless[pkg.Name], used.Sel.Name) {
+				return true
+			}
+			t.Errorf("%s uses %s.%s: list it here only if it starts no program", name, pkg.Name, used.Sel.Name)
+			return true
+		})
+	}
 }

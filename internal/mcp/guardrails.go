@@ -44,25 +44,28 @@ type Guarding struct {
 	Err        error
 }
 
-func covered(g ...Guardrail) guardFunc {
-	return func(*store.Store, any) Guarding { return Guarding{Kind: Guarded, Guardrails: g} }
-}
+func covered(g ...Guardrail) Guarding { return Guarding{Kind: Guarded, Guardrails: g} }
 
-func kind(k GuardKind) guardFunc {
-	return func(*store.Store, any) Guarding { return Guarding{Kind: k} }
-}
+func kind(k GuardKind) Guarding { return Guarding{Kind: k} }
 
-// guardFunc works out how one call is guarded, from the Workspace as it is now and the
-// call's input (the value the tool's In type holds). Most ignore both.
-type guardFunc func(s *store.Store, in any) Guarding
+// classification is how the calls of one tool are guarded: every call the same way, or each
+// as perCall works out from the Workspace as it is now and the call's input (the value the
+// tool's In type holds).
+type classification struct {
+	every   Guarding
+	perCall func(s *store.Store, in any) Guarding
+}
 
 // guardings is the classification of every tool that is not read-only, by name. A tool
 // missing from it fails TestAToolThatIsNotReadOnlyNeedsAGuarding.
-var guardings = map[string]guardFunc{}
+var guardings = map[string]classification{}
 
-// unguarded names the tools whose every call is everyday work or has its own approval. Only
-// these may be served without writeTool, which is what checks the modes.
-var unguarded = map[string]bool{}
+// unguarded reports that every call of the tool called name is everyday work or has its own
+// approval. Only such a tool may be served without writeTool, which is what checks the modes.
+func unguarded(name string) bool {
+	c, ok := guardings[name]
+	return ok && c.perCall == nil && (c.every.Kind == Everyday || c.every.Kind == OwnApproval)
+}
 
 func init() {
 	for guardrail, names := range map[Guardrail][]string{
@@ -76,7 +79,7 @@ func init() {
 		GuardrailSettings: {"save_search_preferences", "update_settings", "restore_setting", "set_template_preset"},
 	} {
 		for _, name := range names {
-			guardings[name] = covered(guardrail)
+			guardings[name] = classification{every: covered(guardrail)}
 		}
 	}
 	for _, name := range []string{"capture_lead", "discover_lead", "import_applications", "update_jd", "set_fit", "set_role_assessment",
@@ -84,30 +87,31 @@ func init() {
 		"save_interview_preparation", "record_feedback",
 		// document_history only records the versions of files it finds changed outside Rolecall.
 		"document_history"} {
-		guardings[name], unguarded[name] = kind(Everyday), true
+		guardings[name] = classification{every: kind(Everyday)}
 	}
-	guardings["browser_submission"], unguarded["browser_submission"] = kind(OwnApproval), true
+	guardings["browser_submission"] = classification{every: kind(OwnApproval)}
 
 	// profile_onboarding's status action only reads. Its other actions are everyday work
-	// while the Workspace has no Profile, which they make, and fall under Profile once it
-	// has one. No other tool is exempt.
-	guardings["profile_onboarding"] = func(s *store.Store, in any) Guarding {
+	// until the Workspace has Profile text or has recorded a professional fact, and fall
+	// under Profile from then on, as they do when that cannot be read. No other tool is
+	// exempt. writer.interviewing lets the first interview finish.
+	guardings[toolOnboarding] = classification{perCall: func(s *store.Store, in any) Guarding {
 		if call, ok := in.(onboardingInput); ok && call.Action == actionStatus {
-			return Guarding{Kind: Reads}
+			return kind(Reads)
 		}
-		if state, err := s.Onboarding(); err == nil && !state.HasProfile {
-			return Guarding{Kind: Everyday}
+		if begun, err := s.ProfileBegun(); err == nil && !begun {
+			return kind(Everyday)
 		}
-		return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailProfile}}
-	}
+		return covered(GuardrailProfile)
+	}}
 	// A restore takes the Guardrail of what it restores.
-	guardings["restore_profile_version"] = func(_ *store.Store, in any) Guarding {
+	guardings["restore_profile_version"] = classification{perCall: func(_ *store.Store, in any) Guarding {
 		if call, ok := in.(restoreProfileInput); ok && call.File == formAnswersName {
-			return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailFormAnswers}}
+			return covered(GuardrailFormAnswers)
 		}
-		return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailProfile}}
-	}
-	guardings["restore_deleted_item"] = func(s *store.Store, in any) Guarding {
+		return covered(GuardrailProfile)
+	}}
+	guardings["restore_deleted_item"] = classification{perCall: func(s *store.Store, in any) Guarding {
 		call, _ := in.(restoreDeletedInput)
 		items, err := s.DeletedItems()
 		if err != nil {
@@ -119,23 +123,23 @@ func init() {
 			}
 			switch item.Kind {
 			case store.DeletedCV, store.DeletedCVFile:
-				return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailDocuments}}
+				return covered(GuardrailDocuments)
 			case store.DeletedTrack, store.DeletedRole:
-				return Guarding{Kind: Guarded, Guardrails: []Guardrail{GuardrailTracks}}
+				return covered(GuardrailTracks)
 			}
 		}
 		return Guarding{Kind: Guarded, Err: deletedError("", store.ErrNoDeletedItem)}
-	}
+	}}
 }
 
 // guardingOf is how calling the tool called name with in is guarded, read from s as it is
 // now. It reports ok false for a tool that has no classification.
 func guardingOf(s *store.Store, name string, in any) (Guarding, bool) {
-	guard, ok := guardings[name]
-	if !ok {
-		return Guarding{}, false
+	c, ok := guardings[name]
+	if c.perCall != nil {
+		return c.perCall(s, in), true
 	}
-	return guard(s, in), true
+	return c.every, ok
 }
 
 // unclassified names the tools of table that are not read-only and have no classification.

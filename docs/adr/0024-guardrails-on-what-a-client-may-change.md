@@ -22,7 +22,11 @@ files, Tracks, and Search and settings. The Owner sets each to **Block**, **Ask 
 - **Only the Desktop app changes a Guardrail.** Loosening one needs the Owner to accept a
   warning. No MCP tool can write them, as for `trusted_links`.
 - **Everyday work has no Guardrail**: saving Leads, assessing Fit, Sweeps, writing Documents and
-  CVs, and builds. Neither does onboarding until the Workspace has a Profile.
+  CVs, and builds. Neither does onboarding until the Workspace has Profile text or has recorded
+  a professional fact, one since retired included. The session that made the first onboarding
+  step may then answer or skip the interview's remaining questions at Ask each time without a
+  prompt, so that first setup is not cut off. It may not import, confirm or discard, and Block
+  stops it.
 - **No Guardrail relaxes a fixed protection**: Trusted links, append-only Status history, no
   deleting of Applications, no backup, restore or Workspace switching, revision checks, kept
   copies, `confirmed: true` and the approval before a submission.

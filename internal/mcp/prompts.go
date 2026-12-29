@@ -81,7 +81,7 @@ var askings = map[string]asking{
 	"correct_evidence":        {"Correct a professional fact in the Profile", factAt("was"), nil},
 	"retire_evidence":         {"Retire a professional fact, so Documents no longer use it", factAt(argVersion), []string{argVersion}},
 	"restore_profile_version": {"Bring back an earlier version", profileVersionAsked, []string{argFile, argVersion}},
-	"profile_onboarding":      {"Change the Profile through onboarding", newItem("the Profile"), nil},
+	toolOnboarding:            {"Change the Profile through onboarding", newItem("the Profile"), nil},
 
 	"capture_form_answer": {"Save a form answer", named("form answer", argKey), []string{argKey}},
 	"correct_form_answer": {"Change a form answer", named("form answer", argKey), []string{argKey}},

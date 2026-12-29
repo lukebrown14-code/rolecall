@@ -58,6 +58,9 @@ type asks struct {
 	wait    time.Duration
 	mu      sync.Mutex
 	pending map[string]asked
+	// interviewer is the session that began the first setup of a Profile, or nil
+	// (writer.interviewing).
+	interviewer *sdk.ServerSession
 }
 
 func newAsks() *asks { return &asks{wait: askWait, pending: map[string]asked{}} }
@@ -135,7 +138,7 @@ var errUnapproved = &Error{Code: Refused, Reason: "unapproved: no question put t
 // again.
 func (w *writer) guarded(ctx context.Context, req *sdk.CallToolRequest, name string, in any, run func(*writer) error) (*sdk.CallToolResult, error) {
 	// An answer is only ever to a question of this process's, whatever the modes are now.
-	if answered(req) && !unguarded[name] {
+	if answered(req) && !unguarded(name) {
 		p, ok := w.asks.take(req, in)
 		if !ok {
 			return nil, errUnapproved
@@ -181,6 +184,9 @@ func (w *writer) attempt(ctx context.Context, req *sdk.CallToolRequest, name str
 			return run(w)
 		}
 		if guardrail == "" {
+			return w.beginsInterview(req, name, in, run)
+		}
+		if w.interviewing(req, name, in) {
 			return run(w)
 		}
 		if !canAsk(req) {

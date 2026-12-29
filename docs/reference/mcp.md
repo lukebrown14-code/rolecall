@@ -219,7 +219,8 @@ The server asks through MCP elicitation, in form mode with no fields to fill in.
   only a random token, which any answer spends. The same call made twice asks twice, and
   restarting the server drops every waiting question.
 - **Checked before asking.** The server first runs the call up to its first write, without writing,
-  so one that is invalid, stale or not there is refused and the Owner is not asked. A call that
+  so one that is invalid, stale or not there is refused and the Owner is not asked. No program
+  starts either: a Resume is converted once, after the approval. A call that
   would change nothing succeeds without asking.
 - **Checked again after approval**, under the Workspace lock: the mode, the item and then
   everything the tool itself checks. A tool that takes no revision is held to the item as it was.
@@ -237,7 +238,7 @@ calls.
 
 | Guardrail | Tools |
 |---|---|
-| Profile | `replace_profile_file`, `replace_profile_section`, `capture_evidence`, `correct_evidence`, `retire_evidence`; `restore_profile_version` for a Profile file or a professional fact; `profile_onboarding` except `status`, once a Profile exists |
+| Profile | `replace_profile_file`, `replace_profile_section`, `capture_evidence`, `correct_evidence`, `retire_evidence`; `restore_profile_version` for a Profile file or a professional fact; `profile_onboarding` except `status`, once a Profile has begun (Onboarding, below) |
 | Form answers | `capture_form_answer`, `correct_form_answer`, `set_form_answer`, `remove_form_answer`; `restore_profile_version` for `form-answers.yml` |
 | Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
 | Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
@@ -251,8 +252,13 @@ calls.
   versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
-- **Onboarding:** until the Workspace has a Profile, `profile_onboarding` goes ahead in every
-  mode, so that it can make one. No other tool is exempt.
+- **Onboarding:** `profile_onboarding` goes ahead in every mode until `profile/master-profile.md`
+  has text (`has_profile`) or a professional fact was ever recorded, one since retired included.
+  Then the Profile Guardrail applies, with one exception: the session that made the first exempt
+  step in this server process may `answer` and `skip` the remaining interview questions at Ask
+  each time without a prompt. `import`, `confirm` and `discard` never have the exception, and
+  neither does a new session. When the Profile cannot be read, the Guardrail applies. No other
+  tool is exempt.
 - **Per call:** the two restore tools take the Guardrail of what that call restores. A
   `restore_deleted_item` of an unknown item is `not_found`.
 - A call under two Guardrails takes the stricter mode.
@@ -528,7 +534,9 @@ where present `question`, `name`, `draft` and `sources`. Every other action retu
 shape. `has_profile` is true when a section of `profile/master-profile.md` other than
 Contact has text outside HTML comments, so the starter template does not count. The client
 then reviews or updates that Profile instead of starting the interview. `question` and `step`
-are still returned, to fill gaps.
+are still returned, to fill gaps. `has_profile` does not say whether a step will prompt: a fact
+recorded by `answer` or `confirm` brings in the Profile Guardrail while `has_profile` is still
+false (Guardrails, above).
 
 ### Write
 

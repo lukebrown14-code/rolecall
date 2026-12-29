@@ -656,30 +656,6 @@ func TestHostileTextCannotDisguiseTheQuestion(t *testing.T) {
 	}
 }
 
-// Making the first Profile asks nothing. Changing it afterwards does.
-func TestOnboardingAsksOnlyOnceAProfileExists(t *testing.T) {
-	t.Parallel()
-	o := says("decline")
-	session, desktop := askedSession(t, protocols["asked in the result"], o)
-	const file = "master-profile.md"
-	now := readProfile(t, session, file)
-	if _, err := desktop.ReplaceProfileDocument(file, "# Profile\n\n## Contact\n\nFictional Person\n", now.Revision); err != nil {
-		t.Fatal(err)
-	}
-	answer := func(text string) args {
-		status := decode[store.Onboarding](t, callTool(t, session, "profile_onboarding", args{"action": "status"}))
-		return args{"action": "answer", "confirmed": true, "revision": status.Revision, "text": text}
-	}
-	callOK(t, session, "profile_onboarding", answer("Engineer at Fern, 2020–2024"))
-	if asked := o.questions(); len(asked) != 0 {
-		t.Fatalf("asked %q before there was a Profile", asked)
-	}
-	if _, err := desktop.ReplaceProfileDocument(file, "# Profile\n\n## Experience\n\nEngineer at Fern\n", readProfile(t, session, file).Revision); err != nil {
-		t.Fatal(err)
-	}
-	refusedFor(t, session, desktop.Root(), "profile_onboarding", answer("Managed the fleet"), "declined")
-}
-
 // Everyday work never asks.
 func TestEverydayWorkNeverAsks(t *testing.T) {
 	t.Parallel()

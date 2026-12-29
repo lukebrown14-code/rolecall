@@ -383,7 +383,10 @@ Each entry is a flow map on one line:
 change to Block, Ask each time or Allow: Profile, Form answers, Applications, Documents and files,
 Tracks, and Search and settings. The MCP server refuses a change at Block, and at Ask each time makes
 one only once the Owner approves it in the AI client. [mcp.md](mcp.md#guardrails) lists
-the tools each one covers and the everyday work that none does. Only the Desktop app changes a
+the tools each one covers and the everyday work that none does. Profile onboarding is everyday
+work only until the Workspace has Profile text or has recorded a professional fact, one since
+retired included; the session that began it may finish the interview's questions unless Profile is
+at Block. Only the Desktop app changes a
 mode, and no mode relaxes a rule in this section.
 
 **Form answers, Documents and attached files through MCP** (ADR-0022), only when the Owner asks:

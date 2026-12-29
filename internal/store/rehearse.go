@@ -6,24 +6,28 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
-// errRehearsal refuses a write to the disk while a change is rehearsed.
-var errRehearsal = errors.New("a rehearsed change writes nothing")
+// errRehearsal refuses a write to the disk, or another program, while a change is rehearsed.
+var errRehearsal = errors.New("a rehearsed change writes nothing and starts no program")
 
-// Rehearse runs change up to its first write, which is refused, so that what change checks
+// Rehearse runs change up to its first write or program, which is refused, so that what change checks
 // before it is known without changing the Workspace. change is given a Store whose database
-// connection takes no write and whose FileSystem makes none. wrote reports that change
-// tried to write a file; WouldWrite tells the same of an error a database write gave it.
+// connection takes no write, whose FileSystem makes none and whose runProgram starts none.
+// wrote reports that change tried to write a file or start a program; WouldWrite tells the same of an error a database write gave it.
 // The error is change's own. The caller has the Workspace lock.
 //
-// It is safe because every write of the Store goes through one of those two. Only the
+// It is safe because every write of the Store goes through one of the first two, and every
+// program through the last (TestOnlyRunProgramStartsAProgram). Only the
 // functions TestOnlyTheseWriteAroundTheFileSystem names reach the disk another way, and
 // none is a client's change.
 func (s *Store) Rehearse(ctx context.Context, change func(*Store) error) (wrote bool, err error) {
@@ -45,7 +49,16 @@ func (s *Store) Rehearse(ctx context.Context, change func(*Store) error) (wrote 
 	return files.tried, err
 }
 
-// WouldWrite reports that err is a write Rehearse refused.
+// runProgram runs job, streaming what it prints to stdout. It is the one way a Store starts
+// another program, so that a rehearsal starts none: the Owner has not been asked yet.
+func (s *Store) runProgram(ctx context.Context, job process.Job, stdout io.Writer) error {
+	if f, rehearsing := s.files.(*refusingFiles); rehearsing {
+		return f.refuse()
+	}
+	return process.RunStreaming(ctx, job, stdout)
+}
+
+// WouldWrite reports that err is a write or a program Rehearse refused.
 func WouldWrite(err error) bool {
 	const primaryCode = 0xff
 	var refused *sqlite.Error
@@ -117,7 +130,7 @@ func (s *Store) ApplicationState(folder string) (Revision, error) {
 	return Revision(fmt.Sprintf("%x", sum.Sum(nil))), nil
 }
 
-func (s *Store) applicationEventState(to interface{ Write([]byte) (int, error) }, id int64) error {
+func (s *Store) applicationEventState(to io.Writer, id int64) error {
 	if !s.SupportsApplicationEvents() {
 		return nil
 	}

@@ -44,7 +44,7 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 			Destructive, (*writer).setAssessment))
 	}
 	if s.HasProfileHistory() {
-		tools = append(tools, writeTool(w, "profile_onboarding", "Read status first. If has_profile is true, review or update that Profile with the Owner instead of starting the interview. Otherwise resume the interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
+		tools = append(tools, writeTool(w, toolOnboarding, "Read status first. If has_profile is true, review or update that Profile with the Owner instead of starting the interview. Otherwise resume the interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
 		tools = append(tools, conversationTools(w)...)
 		// Profile (docs/reference/mcp.md → Profile): read, replace, retire and restore.
 		tools = append(tools, profileTools(w)...)
@@ -108,7 +108,7 @@ func inWorkspace(s *store.Store, tools []Tool) []Tool {
 // It does not check the Owner's Guardrails, so each call of a tool that is not read-only is
 // refused unless guardrails.go says it has none. writeTool is for the others.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
-	if effect != ReadOnly && !unguarded[name] {
+	if effect != ReadOnly && !unguarded(name) {
 		run = func(context.Context, In) (out Out, err error) { return out, errUnclassified }
 	}
 	return newTool(name, description, effect, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (Out, *sdk.CallToolResult, error) {
