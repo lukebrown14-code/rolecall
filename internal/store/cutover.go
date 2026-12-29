@@ -54,6 +54,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		}
 		return nil, errors.New("restore this backup to a new Workspace before opening it")
 	}
+	if err := refuseProgramFolder(root); err != nil {
+		return nil, err
+	}
 	s, err := openFolder(root, nil)
 	if err != nil {
 		return nil, err
@@ -77,6 +80,10 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		if err := locked.markImported(); err != nil {
 			_ = locked.Close()
 			return err
+		}
+		if err := locked.backupBeforeUpgrade(); err != nil {
+			_ = locked.Close()
+			return fmt.Errorf("Rolecall could not back up the Workspace, so it was not upgraded. Fix the problem and retry opening: %w", err)
 		}
 		if err := locked.upgradeWorkspace(); err != nil {
 			_ = locked.Close()
@@ -118,6 +125,21 @@ func (s *Store) tightenModes() error {
 		}
 	}
 	return nil
+}
+
+// backupBeforeUpgrade saves a restorable copy beside the Workspace before the first upgrade
+// step changes the database (ADR-0021). A current database needs none. Rolecall never
+// removes these copies.
+func (s *Store) backupBeforeUpgrade() error {
+	version, err := databaseVersion(s.applications)
+	if err != nil || version >= schemaVersion {
+		return err
+	}
+	root, err := resolve(s.root)
+	if err != nil {
+		return err
+	}
+	return s.Backup(fmt.Sprintf("%s-backup-v%d-%s", root, version, time.Now().Format("20060102-150405.000")))
 }
 
 // Upgrade only on writer startup, which holds the Workspace lock. Inspection must leave

@@ -18,6 +18,8 @@ type Env struct {
 	Rules        store.SearchRules
 	Now          time.Time // every date rule is whole-day, in its zone
 	FollowUpDays int
+	// PreferredPlace breaks ties between Leads with the same deadline, or none.
+	PreferredPlace string
 }
 
 // Sort is the order the Owner asked for. The zero value is each view's own order (see
@@ -153,7 +155,8 @@ func listed(a store.Application, s Screen, v View, env Env) bool {
 // SortRows orders one view's rows as the list does. Leads and Drafts go by deadline (the
 // close date, or the day a Lead's ad passes max_posting_age_days, whichever is sooner),
 // soonest first and no deadline last, then by Fit, best first, then by posting date,
-// newest first; those whose deadline has passed follow the rest. SortNewest orders Leads
+// newest first; those whose deadline has passed follow the rest. Among Leads with the same
+// deadline, or none, those in the preferred place come before Fit is compared. SortNewest orders Leads
 // by when they were added instead. Applied, Interviewing, Offer and Closed go by Applied
 // date, newest first, except that Applied and Interviewing put Follow-ups due first,
 // most overdue first. Dismissed and Filtered go by their last change, newest first.
@@ -163,7 +166,11 @@ func SortRows(rows []store.Application, v View, s Sort, env Env) {
 		sortByDate(rows, added)
 		return
 	case BeforeApplied(v):
-		sortByDeadline(rows, env.Rules)
+		preferred := "" // Drafts keep their order
+		if v == ViewLeads {
+			preferred = env.PreferredPlace
+		}
+		sortByDeadline(rows, env.Rules, preferred)
 		expiredLast(rows, env)
 		return
 	case v == ViewDismissed || v == ViewFiltered:
@@ -252,23 +259,27 @@ func fitRank(fit string) int {
 	return len(order)
 }
 
-// sortByDeadline orders by deadline, then Fit, then newest posted.
-func sortByDeadline(rows []store.Application, rules store.SearchRules) {
+// sortByDeadline orders by deadline, then the preferred place, then Fit, then newest posted.
+func sortByDeadline(rows []store.Application, rules store.SearchRules, preferredPlace string) {
+	preferred := store.PlaceMatcher(preferredPlace)
 	type key struct {
 		deadline       time.Time
-		ok             bool
+		ok, preferred  bool
 		fit            int
 		posted, folder string
 	}
 	sortStableBy(rows, func(a store.Application) key {
 		d, ok := schedule.Deadline(a, rules)
-		return key{deadline: d, ok: ok, fit: fitRank(a.Fit), posted: a.Posted, folder: a.Folder}
+		return key{deadline: d, ok: ok, preferred: preferred(a.Location), fit: fitRank(a.Fit), posted: a.Posted, folder: a.Folder}
 	}, func(a, b key) bool {
 		switch {
 		case a.ok != b.ok:
 			return a.ok
 		case a.ok && !a.deadline.Equal(b.deadline):
 			return a.deadline.Before(b.deadline)
+		}
+		if a.preferred != b.preferred {
+			return a.preferred
 		}
 		if a.fit != b.fit {
 			return a.fit < b.fit
@@ -318,7 +329,7 @@ func orderDeadlines(rows []store.Application, env Env) []store.Application {
 	}
 	out := rows[:0]
 	for _, g := range groups {
-		sortByDeadline(g, env.Rules)
+		sortByDeadline(g, env.Rules, "")
 		out = append(out, g...)
 	}
 	return out

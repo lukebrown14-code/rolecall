@@ -87,7 +87,7 @@ func (a *app) drawSearchPreferenceForm(w http.ResponseWriter, t *template.Templa
 	case store.PreferenceLocation:
 		add("places", "Places", strings.Join(effective.Location.Places, "\n"), "One place per line", kindTextarea)
 		form.Selects = append(form.Selects, selectBox{ID: remoteField, Name: remoteField, Label: labelRemoteRoles, Selected: effective.Location.Remote,
-			Options: []choice{{Value: store.RemoteInPlaces, Label: "In these places"}, {Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "Exclude remote roles"}}})
+			Options: []choice{{Value: store.RemoteInPlaces, Label: "In these places"}, {Value: store.RemoteInCountry, Label: "In my country"}, {Value: store.RemoteAnywhere, Label: "Anywhere"}, {Value: store.RemoteNo, Label: "Exclude remote roles"}}})
 	case store.PreferenceArrangement:
 		add("arrangement", "Work arrangement", strings.Join(*effective.Arrangement, "\n"), "Enter on-site, hybrid or remote, one per line. Leave blank for any arrangement.", kindTextarea)
 	case store.PreferenceSources:

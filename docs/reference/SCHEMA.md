@@ -638,13 +638,19 @@ the key named, and the Settings screen refuses it.
 | Field | Type | Meaning |
 |---|---|---|
 | `places` | array of strings | countries, regions, states or cities, e.g. `Australia`, `APAC`, `Sydney`. Matched ignoring case |
-| `remote` | `in-places` \| `anywhere` \| `no` | whether remote roles count. Default `in-places`: a remote role is kept when it names a Place or no known place |
+| `remote` | `in-places` \| `in-country` \| `anywhere` \| `no` | whether remote roles count. Default `in-places`: a remote role is kept when it names a Place or no known place. `in-country` also keeps a remote role that names the country of any Place, somewhere in that country, or a region containing it |
+| `preferred_place` | string | optional; one of `places`. Changes order, never which roles are kept. A role matches when its location names it as a whole word, ignoring case. A Sweep lists roles with favourable signals first, then roles in this place, then by title. Among Leads with the same deadline, or none, those in this place come first. Removing the place from `places` clears it |
 
 A missing `search_area` means no filter: the Sweep keeps every location and reports
 `no Search area set: all locations kept`. A built-in gazetteer (`plugin/gazetteer.json`) maps
 countries to their states and major cities, so `Australia` covers `Sydney, NSW`. A role is kept
 if it names a Place, dropped if it names only known places outside the Places, and kept if its
 location is empty or unknown. `run_sweep`'s `all_locations` bypasses the filter.
+
+Under `in-country`, the gazetteer gives each Place its country, so `Melbourne` also keeps
+`Remote, Australia` and `Remote, APAC`. A region, a name the gazetteer does not know or a name
+it lists under several countries adds no country. A role is remote when its location says
+`remote` or `anywhere`; other roles are matched against `places` only.
 
 ## `config.toml` (machine settings, outside the Workspace)
 

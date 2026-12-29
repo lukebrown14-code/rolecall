@@ -208,7 +208,7 @@ parse.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
@@ -311,7 +311,7 @@ Each Track inherits categories it has never edited or has reset.
 | `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
 
 `values` supports `salary` (text including currency and pay period), `location` (`places` and
-`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+`remote`: `in-places`, `in-country`, `anywhere` or `no`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
 Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
 Supply the full replacement for each category you change. An omitted category keeps its
 previous value. An empty Sources list selects no Sources. The global location also updates
@@ -385,6 +385,15 @@ Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
 
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
+
+### Profile onboarding
+
+`profile_onboarding` with action `status` returns `has_profile`, `revision`, `step`, and
+where present `question`, `name`, `draft` and `sources`. Every other action returns the same
+shape. `has_profile` is true when a section of `profile/master-profile.md` other than
+Contact has text outside HTML comments, so the starter template does not count. The client
+then reviews or updates that Profile instead of starting the interview. `question` and `step`
+are still returned, to fill gaps.
 
 ### Write
 
@@ -500,7 +509,7 @@ changes its `track` field.
 | `rename_track` | `name`, `new_name` | Renames the same Track |
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
 | `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
-| `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
+| `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title. To move a role between Tracks, send its fields and current revision from `list_tracks`, changing only `track` |
 | `get_track_positioning` | `name` | Reads emphasis, tone, restrictions and revision for one Track |
 | `save_track_positioning` | `name`, `emphasis`, `tone`, `restrictions`, `revision` | Replaces the three fields at the supplied revision |
 | `apply_track_suggestion` | `approved`, `create_track`, `role`, `positioning` | Saves a new role and its positioning together, optionally creating the Track |

@@ -284,6 +284,7 @@ func TestEditTrackRolesFromDesktop(t *testing.T) {
 	role.Set("titles", "Data Engineer")
 	role.Set("terms", "data engineer")
 	says(t, d.post("/settings/track/role", role), "Saved role engineering")
+	says(t, d.post("/settings/track/role", role), "use another Role ID")
 	reader := migratedSettings(t, root)
 	migratedResource(t, reader, "rolecall://search/roles", "Insights Analyst", "data analyst", "Data Engineer")
 	page := d.get("/settings/track/role?name=Data&role_id=engineering")
@@ -297,6 +298,8 @@ func TestEditTrackRolesFromDesktop(t *testing.T) {
 	role.Set("titles", "Stale alias")
 	says(t, d.post("/settings/track/role", role), "reopen the editor")
 	migratedResource(t, reader, "rolecall://search/roles", "Data Platform Engineer")
+	role.Set("role_id", "removed")
+	says(t, d.post("/settings/track/role", role), "no longer exists")
 	d.post("/settings/track/state", url.Values{"name": {"Data"}, "paused": {"true"}})
 	if out := migratedResource(t, reader, "rolecall://search/roles", `"roles":[]`); strings.Contains(out, "Data Platform Engineer") {
 		t.Fatal("paused alias is in the discovery resource")
