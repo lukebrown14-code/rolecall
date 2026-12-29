@@ -130,6 +130,8 @@ func toError(err error) *Error {
 		return &Error{Code: Refused, Reason: "another program kept changing the Application, so the change was not made. Read the Application again and retry"}
 	case errors.As(err, &path) && errors.Is(err, store.ErrLocked):
 		return &Error{Code: Refused, Path: path.Path, Reason: "another program is still writing to the Workspace, so the change was not made. Wait a moment and retry"}
+	case errors.Is(err, store.ErrUpgradedWhileOpen):
+		return &Error{Code: Refused, Reason: "Rolecall was updated while this session was open, so nothing was changed. Ask the Owner to reconnect the Rolecall MCP server or restart the AI client, then retry"}
 	case errors.As(err, &path) && errors.Is(err, store.ErrReplacedChanged):
 		return &Error{Code: Refused, Path: path.Path, Reason: store.ErrReplacedChanged.Error()}
 	case errors.As(err, &changed):

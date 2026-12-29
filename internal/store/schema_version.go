@@ -33,6 +33,26 @@ var migrations = []func(*Store, *sql.Tx) error{
 	(*Store).upgradeLegacyShape, // 1 → 2
 }
 
+// ErrUpgradedWhileOpen refuses a write from a Rolecall that was already running when a newer
+// one upgraded the database. Only a restart loads the new program.
+var ErrUpgradedWhileOpen = errors.New("a newer Rolecall has upgraded this Workspace, so nothing was changed; quit and reopen Rolecall, or reconnect it in your AI client")
+
+// refuseIfUpgraded is ErrUpgradedWhileOpen when the open database is now newer than this
+// build. Opening checks the version once, and a program can stay open through an update.
+func (s *Store) refuseIfUpgraded() error {
+	if s.applications == nil {
+		return nil
+	}
+	version, err := databaseVersion(s.applications)
+	if err != nil {
+		return err
+	}
+	if version > schemaVersion {
+		return ErrUpgradedWhileOpen
+	}
+	return nil
+}
+
 type queryRower interface {
 	QueryRow(string, ...any) *sql.Row
 }

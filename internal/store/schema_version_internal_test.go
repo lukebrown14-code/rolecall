@@ -209,6 +209,39 @@ func TestANewerDatabaseIsRefused(t *testing.T) {
 	}
 }
 
+// A program that was open while a newer Rolecall upgraded the database stops writing, to the
+// database and to files, until it is restarted.
+func TestAnOpenStoreStopsWritingAfterAnUpgrade(t *testing.T) {
+	root := currentDatabase(t)
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	apps, err := s.Scan()
+	if err != nil || len(apps) == 0 {
+		t.Fatalf("Scan = %d Applications, %v", len(apps), err)
+	}
+	if err := s.SetSearchArea([]string{"Before"}, RemoteNo); err != nil {
+		t.Fatalf("a write before the upgrade: %v", err)
+	}
+	execAll(t, root, "PRAGMA user_version="+strconv.Itoa(schemaVersion+1))
+
+	if err := s.SetSearchArea([]string{"After"}, RemoteNo); !errors.Is(err, ErrUpgradedWhileOpen) {
+		t.Errorf("a settings write: %v, want ErrUpgradedWhileOpen", err)
+	}
+	ran := false
+	if err := s.Exclusively(t.Context(), func(*Store) error { ran = true; return nil }); !errors.Is(err, ErrUpgradedWhileOpen) || ran {
+		t.Errorf("Exclusively: %v, ran %t; want it refused before the change runs", err, ran)
+	}
+	if err := s.EnsureNotes(apps[0].Folder); !errors.Is(err, ErrUpgradedWhileOpen) {
+		t.Errorf("a file write: %v, want ErrUpgradedWhileOpen", err)
+	}
+	if ws, err := s.Settings(); err != nil || len(ws.Places) != 1 || ws.Places[0] != "Before" {
+		t.Errorf("Places = %v, %v; want the ones saved before the upgrade", ws.Places, err)
+	}
+}
+
 // Inspection never upgrades: an older database is refused with what to do, and kept.
 func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
 	root := currentDatabase(t)
