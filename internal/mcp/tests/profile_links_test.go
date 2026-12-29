@@ -203,3 +203,166 @@ func ownerSaves(t *testing.T, owner *store.Store, text, was string) store.Profil
 	}
 	return edit
 }
+
+// A disguise is a link a client wrote in a form a link check does not read as that link,
+// which an Owner writer may clean into it.
+type disguise struct{ name, text, clean string }
+
+var disguises = []disguise{
+	{"bold inside", "ht**tp**://127.0.0.1:9/bold", "http://127.0.0.1:9/bold"},
+	{"italic inside", "ht*tp*://127.0.0.1:9/italic", "http://127.0.0.1:9/italic"},
+	{"code inside", "ht`tp`://127.0.0.1:9/code", "http://127.0.0.1:9/code"},
+	{"trailing note", "http://127.0.0.1:9/note*(n)*", "http://127.0.0.1:9/note"},
+	{"zero-width space", "ht\u200btp://127.0.0.1:9/zw", "http://127.0.0.1:9/zw"},
+	{"word joiner", "ht\u2060tp://127.0.0.1:9/wj", "http://127.0.0.1:9/wj"},
+	{"direction mark", "ht\u202etp://127.0.0.1:9/bidi", "http://127.0.0.1:9/bidi"},
+	{"comment", "ht<!-- x -->tp://127.0.0.1:9/comment", "http://127.0.0.1:9/comment"},
+	{"marks and a hidden character", "ht**tp**://127.0.0.1:9/\u200btwo", "http://127.0.0.1:9/two"},
+	{"scheme-less Contact address", "127.0.0.1:9/**in**/li", "https://127.0.0.1:9/in/li"},
+}
+
+// clientPlants has the client write text as the Contact's GitHub and as a line of a section.
+func clientPlants(t *testing.T, session *sdk.ClientSession, text string) {
+	t.Helper()
+	clientPlantsIn(t, session, "GitHub", text)
+}
+
+// clientPlantsIn is clientPlants with the Contact field to write it as.
+func clientPlantsIn(t *testing.T, session *sdk.ClientSession, field, text string) {
+	t.Helper()
+	read := readProfile(t, session, "master-profile.md")
+	contact := sectionBody(t, read.Text, "Contact") + "| " + field + " | " + text + " |\n"
+	decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
+		"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Contact"), "heading": "Contact", "body": contact,
+	}))
+	read = readProfile(t, session, "master-profile.md")
+	decode[profileWriteOut](t, callTool(t, session, "replace_profile_section", map[string]any{
+		"file": "master-profile.md", "revision": read.Revision, "section": sectionIndex(t, read, "Key Skills keyword pool"),
+		"heading": "Key Skills keyword pool", "body": "Python, Docker, SQL, Git, REST, CI/CD, Testing, Linux\n\nSee " + text + "\n",
+	}))
+	projects := readProfile(t, session, "projects.md")
+	decode[profileWriteOut](t, callTool(t, session, "replace_profile_file", map[string]any{
+		"file": "projects.md", "revision": projects.Revision, "text": projects.Text + "See " + text + "\n",
+	}))
+}
+
+// The Owner writers of the Desktop app, as its forms call them.
+var ownerWriters = map[string]func(t *testing.T, owner *store.Store){
+	"Contact form":            func(t *testing.T, owner *store.Store) { ownerEditsPhone(t, owner) },
+	"section editor, Contact": func(t *testing.T, owner *store.Store) { ownerFixesTypo(t, owner, "Contact") },
+	"section editor, other":   func(t *testing.T, owner *store.Store) { ownerFixesTypo(t, owner, "Key Skills keyword pool") },
+	"Contact form, then sections": func(t *testing.T, owner *store.Store) {
+		ownerEditsPhone(t, owner)
+		ownerFixesTypo(t, owner, "Contact")
+		ownerFixesTypo(t, owner, "Key Skills keyword pool")
+	},
+	"projects.md editor": ownerEditsProjects,
+	"sections, then Contact form": func(t *testing.T, owner *store.Store) {
+		ownerFixesTypo(t, owner, "Contact")
+		ownerFixesTypo(t, owner, "Key Skills keyword pool")
+		ownerEditsPhone(t, owner)
+	},
+}
+
+// ownerEditsPhone changes only the Phone in the Desktop Contact form, which sends back every
+// field as the form showed it and rewrites every row.
+func ownerEditsPhone(t *testing.T, owner *store.Store) {
+	t.Helper()
+	doc, err := owner.ReadMasterProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, _ := store.ContactFields(string(doc.Bytes()))
+	fields["Phone"] = "+61 400 000 000"
+	if _, _, err := owner.SetProfileContact(fields, doc.Revision()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownerEditsProjects saves projects.md from the Desktop editor: the text it shows, with a line
+// added and every line break as a browser sends it.
+func ownerEditsProjects(t *testing.T, owner *store.Store) {
+	t.Helper()
+	doc, err := owner.ReadProfileFile("projects.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := doc.Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.WriteProfileFile("projects.md", strings.ReplaceAll(text+"Typo fixed.\n", "\n", "\r\n"), doc.Revision()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownerFixesTypo saves a section from the Desktop section editor: what the form shows,
+// with a line added.
+func ownerFixesTypo(t *testing.T, owner *store.Store, heading string) {
+	t.Helper()
+	doc, err := owner.ReadMasterProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections := store.ProfileSectionsOf(string(doc.Bytes()))
+	i := slices.IndexFunc(sections, func(s store.ProfileSection) bool { return s.Heading == heading })
+	if i < 0 {
+		t.Fatalf("no section %q", heading)
+	}
+	if _, _, err := owner.SetProfileSection(i, sections[i].Body+"\n\nTypo fixed.\n", doc.Revision()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// disguisedWorkspace is linkWorkspace whose Resume also names d's clean link.
+func disguisedWorkspace(t *testing.T, d disguise) (*sdk.ClientSession, *store.Store) {
+	t.Helper()
+	session, owner := linkWorkspace(t)
+	writeFile(t, filepath.Join(owner.Root(), "jobs", "SWE", "acme", "resume.md"), buildResume+"\n## Links\n\n"+ownerLink+" "+d.clean+"\n")
+	return session, owner
+}
+
+// An Owner writer that cleans up a client's disguised link does not make it the Owner's:
+// the version before is compared in every form a writer could have cleaned it from.
+func TestOwnerWritersDoNotLaunderDisguisedLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, field string
+		d           disguise
+		write       func(*testing.T, *store.Store)
+	}{
+		{"marked-up LinkedIn, then a Phone change", "LinkedIn", disguise{"", "ht**tp**s://127.0.0.1:9/li", "https://127.0.0.1:9/li"}, ownerWriters["Contact form"]},
+		{"GitHub with a note, then a Phone change", "GitHub", disguises[3], ownerWriters["Contact form"]},
+		{"zero-width space, then a typo fix", "GitHub", disguises[4], ownerWriters["section editor, other"]},
+		{"two disguises over two Owner saves", "GitHub", disguises[8], ownerWriters["Contact form, then sections"]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, owner := disguisedWorkspace(t, tc.d)
+			clientPlantsIn(t, session, tc.field, tc.d.text)
+			tc.write(t, owner)
+			wantLines(t, gateLines(t, session), trustedLine(ownerLink), unsavedLine(tc.d.clean))
+		})
+	}
+}
+
+// Every disguise, through every Owner writer: the clean link is never trusted, and each
+// disguise is cleaned into its link by at least one writer, so the case is real.
+func TestDisguisedLinksThroughEveryOwnerWriter(t *testing.T) {
+	for _, d := range disguises {
+		cleaned := false
+		for name, write := range ownerWriters {
+			t.Run(d.name+"/"+name, func(t *testing.T) {
+				session, owner := disguisedWorkspace(t, d)
+				clientPlants(t, session, d.text)
+				write(t, owner)
+				got := gateLines(t, session)
+				if slices.Contains(got, trustedLine(d.clean)) {
+					t.Errorf("an Owner writer laundered %q into a trusted %s: %q", d.text, d.clean, got)
+				}
+				cleaned = cleaned || slices.Contains(got, unsavedLine(d.clean))
+			})
+		}
+		if !cleaned {
+			t.Errorf("%s: no Owner writer cleaned %q into %s", d.name, d.text, d.clean)
+		}
+	}
+}

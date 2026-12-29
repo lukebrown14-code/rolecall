@@ -47,7 +47,15 @@ writes. The server still enforces SCHEMA.md's table, which now lists the wider a
   link only when `master-profile.md` or `projects.md` holds it now and a version that added it
   was the Owner's or the import's. Otherwise a steered client could plant an address that carries
   the Owner's details away, then build. Each file's versions are walked oldest first, and a
-  version adds the links it holds that the version before it did not:
+  version adds the links it holds that the version before it did not hold in any form. Owner
+  writers clean text: the Contact form drops Markdown marks and `*(notes)*` from every row, and
+  the section editor drops comments and hidden characters. So the version before is compared
+  loosely, on purpose: without comments, entities, Markdown marks, control, format and combining
+  characters, spaces or case, a link whose address appears anywhere in it was already there.
+  Wrongly untrusting a link is safe; wrongly trusting one is not. The cost: a short address whose
+  text already appears inside other text of the file, such as `ab.io` in `fab.io`, stays
+  untrusted. A disguise therefore stays
+  untrusted however many Owner saves clean it, one step at a time:
   - an Owner save or the import trusts the links it adds, and nothing else. The Desktop app saves
     `master-profile.md` a section or the Contact at a time but records the whole file, so a link
     that was already there stays untrusted, whichever part the Owner saved;

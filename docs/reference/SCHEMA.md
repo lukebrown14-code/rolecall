@@ -408,7 +408,8 @@ read, and `rolecall.sqlite` keeps the version it replaced and records the new on
 `Harness`'s, not the `Owner`'s. `restore_profile_version` brings back an earlier version of a
 file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. The
 builds fetch only the Profile links the Owner or the import added: a version adds the links it
-holds that the version before it did not, and only an Owner save in Desktop or the import trusts
+holds that the version before it did not hold in any form (disguised links an Owner writer cleans
+up included), and only an Owner save in Desktop or the import trusts
 them. A link a `Harness` version added, one already there when the Owner saved another section,
 and one an undo or restore brought back are not checked until the Owner removes it, saves, adds it
 back and saves (ADR-0022). Resume and Cover letter text, `fit.md` and built

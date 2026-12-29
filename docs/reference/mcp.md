@@ -441,7 +441,8 @@ Document history. Read preparation again after changes to report remaining steps
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
 the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`) and that the Owner or the
 import added there, and fails on a dead one (404 or 410) unless `skip_url_check`. A version adds the
-links it holds that the version before it did not; only an Owner save in Desktop or the import
+links it holds that the version before it did not hold in any form, even disguised with Markdown
+marks, notes, comments or hidden characters that an Owner writer cleans away; only an Owner save in Desktop or the import
 trusts what it adds. A link a client added, by any route including `restore_profile_version`, a
 link already there when the Owner saved another part of the file, and one an undo or restore
 brought back are not checked. The gate results name each as `not checked: the Owner did not add it

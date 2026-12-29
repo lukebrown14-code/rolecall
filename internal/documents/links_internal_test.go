@@ -1,6 +1,8 @@
 package documents
 
 import (
+	"github.com/lukebrown14-code/rolecall/internal/store"
+
 	"bufio"
 	"errors"
 	"fmt"
@@ -269,4 +271,24 @@ type roundTrip func(*http.Request) int
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: f(r), Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+}
+
+// The Owner adds a link when their version holds it and the one before held it in no form;
+// projects.md has no Contact, so a table there names no address.
+func TestOwnerAdded(t *testing.T) {
+	const master, projects = "master-profile.md", "projects.md"
+	added := ownerAdded([]store.LinkVersion{
+		{File: master, Text: "## Contact\n\n| GitHub | ht**tp**s://planted.example.test/a |\n", Adds: false},
+		{File: master, Text: "## Contact\n\n| GitHub | https://planted.example.test/a |\n\nhttps://new.example.test/b\n", Adds: true},
+		{File: projects, Text: "## Contact\n\n| LinkedIn | table.example.test/c |\n", Adds: true},
+	})
+	for link, want := range map[string]bool{
+		"https://planted.example.test/a": false,
+		"https://new.example.test/b":     true,
+		"https://table.example.test/c":   false,
+	} {
+		if added[link] != want {
+			t.Errorf("added[%s] = %v, want %v", link, added[link], want)
+		}
+	}
 }

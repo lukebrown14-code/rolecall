@@ -10,7 +10,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,6 +22,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -106,23 +109,112 @@ func (p Profile) links() profileLinks {
 }
 
 // ownerAdded are the keys of the links the Owner added: each one a version that Adds holds
-// and the version of the same file before it did not. A link already there when the Owner
-// saves, whichever part they changed, is not one they added.
+// and the version of the same file before it did not, in any form. A link already there when
+// the Owner saves, whichever part they changed and however an Owner writer cleaned it up, is
+// not one they added.
 func ownerAdded(history []store.LinkVersion) map[string]bool {
 	added := map[string]bool{}
-	before := map[string]map[string]bool{}
+	before := map[string]priorLinks{}
 	for _, v := range history {
-		links := linksOf(v.Text, "")
 		if v.Adds {
-			for key := range links {
-				if !before[v.File][key] {
+			prior := before[v.File]
+			for key := range fileLinks(v.File, v.Text) {
+				if !prior.holds(key) {
 					added[key] = true
 				}
 			}
 		}
-		before[v.File] = links
+		before[v.File] = priorOf(v.File, v.Text)
 	}
 	return added
+}
+
+// fileLinks are the keys of the links one version of file holds. Only master-profile.md has
+// a Contact.
+func fileLinks(file, text string) map[string]bool {
+	if file == projectsFile {
+		return linksOf("", text)
+	}
+	return linksOf(text, "")
+}
+
+// projectsFile is the Profile file with no Contact.
+const projectsFile = "projects.md"
+
+// priorLinks is the version before an Owner's, to tell a link the Owner added from one an
+// Owner writer only cleaned up: the Contact form drops Markdown marks and notes from every
+// row, the section editor drops comments and hidden characters, and the editors change line
+// endings. It errs towards "already there", as wrongly untrusting a link is safe and wrongly
+// trusting one is not: a link is held when its address, stripped as plain is, appears
+// anywhere in the version stripped the same way.
+type priorLinks struct {
+	keys  map[string]bool
+	plain string
+}
+
+// htmlComments are the comments the section editor leaves out of what it saves.
+var htmlComments = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+func priorOf(file, text string) priorLinks {
+	uncommented := htmlComments.ReplaceAllString(text, "")
+	variants := []string{text, uncommented, html.UnescapeString(uncommented)}
+	p := priorLinks{keys: map[string]bool{}}
+	var plain strings.Builder
+	for _, variant := range variants {
+		maps.Copy(p.keys, fileLinks(file, variant))
+		maps.Copy(p.keys, fileLinks(file, withoutMarks(variant)))
+		plain.WriteString(plainOf(variant))
+	}
+	p.plain = plain.String()
+	return p
+}
+
+// holds reports that key was in the version, in any form plain finds.
+func (p priorLinks) holds(key string) bool {
+	if p.keys[key] {
+		return true
+	}
+	address := key
+	if parsed, err := url.Parse(key); err == nil && parsed.Host != "" {
+		parsed.Scheme = ""
+		address = strings.TrimPrefix(parsed.String(), "//")
+	}
+	forms := []string{address}
+	if unescaped, err := url.PathUnescape(address); err == nil {
+		forms = append(forms, unescaped)
+	}
+	for _, form := range forms {
+		if strings.Contains(p.plain, strings.TrimSuffix(plainOf(form), "/")) {
+			return true
+		}
+	}
+	return false
+}
+
+// ignored is a rune an Owner writer may drop from inside a link: Markdown's marks and escape,
+// and every control, format (zero-width, direction, BOM) and combining character.
+func ignored(r rune) bool {
+	return strings.ContainsRune("*_`~\\", r) || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Mn, unicode.Me, unicode.Zl, unicode.Zp)
+}
+
+// withoutMarks is text without the runes an Owner writer may drop.
+func withoutMarks(text string) string {
+	return strings.Map(func(r rune) rune {
+		if ignored(r) && r != '\n' {
+			return -1
+		}
+		return r
+	}, text)
+}
+
+// plainOf is text in lower case without ignored runes or spaces, for holds to compare.
+func plainOf(text string) string {
+	return strings.Map(func(r rune) rune {
+		if ignored(r) || unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, text)
 }
 
 // linksOf are the keys of the addresses master and projects hold: the ones written out in
