@@ -27,6 +27,17 @@ Only restore trusted backups. Checksums detect damage but do not prove origin.
 Treat an upgrade as one-way and keep a copy so you can go back. Rolling back means restoring data
 that an older release can read. Installing the older binary does not do that.
 
+### What an update does with your data
+
+An update replaces the program, not your Workspace. When a release changes the database format,
+Rolecall first saves a backup beside the Workspace, such as
+`~/rolecall-backup-v1-20261229-101500.000`. If it cannot save one, it does not upgrade or open the
+Workspace. Rolecall never removes these backups. Delete old ones yourself; keep them as private as
+the Workspace.
+
+Never keep a Workspace inside the program folder (`Rolecall.app` or `~/.local/share/rolecall`).
+Rolecall refuses to open one there, and `install.sh` stops without changing anything.
+
 ### Before you upgrade
 
 1. Quit Rolecall and any AI client running `rolecall mcp`, so no older writer is running when the new
@@ -47,6 +58,10 @@ that an older release can read. Installing the older binary does not do that.
   `rolecall.sqlite was written by a newer Rolecall (Workspace version N; this Rolecall reads up to
   version M). Install that Rolecall again, or restore a backup made with this one`. A v1 release from
   before the ladder reports `incomplete or unsupported Workspace version` instead.
+- **A Rolecall that was already open during the upgrade**, such as `rolecall mcp` in an AI chat, keeps
+  running the old program. It refuses every change until you restart it: quit and reopen Rolecall, or
+  reconnect its MCP server in your AI client (in Claude Code, `/mcp`). Releases before this check do
+  not refuse, so quit them first.
 - **`doctor` and `export` on a database that still needs upgrading** never upgrade it. They stop with
   `rolecall.sqlite is from an older Rolecall (Workspace version N; this Rolecall uses version M). Open
   the Workspace once in Rolecall to upgrade it, then retry`.

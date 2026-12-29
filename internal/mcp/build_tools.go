@@ -100,7 +100,7 @@ func builtOf(root string, r documents.Result) builtOutput {
 func buildDocuments(b builds) Tool {
 	return NewTool("build_documents", "Build an Application's Resume and Cover letter to PDF in out/, after every gate passes. A Lead becomes a Draft. "+
 		"Fetches the links in the Documents that are also in the Owner's Profile, and no others: a dead one fails the build unless skip_url_check is true, "+
-		"and a link not in the Profile is reported as not checked.", DestructiveWeb,
+		"and a link not in the Profile is reported as not checked. So is a link in the Profile the Owner has not trusted, such as one a client added: the Owner must trust it in Rolecall (Profile, Links to check, Trust this link).", DestructiveWeb,
 		func(ctx context.Context, in buildDocumentsInput) (buildDocumentsOutput, error) {
 			var out buildDocumentsOutput
 			release, err := b.slots.take(ctx)

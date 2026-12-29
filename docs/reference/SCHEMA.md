@@ -15,7 +15,8 @@ Rolecall never synchronises subsequent edits back to those records.
 `.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
 the activity log ([ADR 0019](../adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
-with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`.
+with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`, and for a
+Profile write `file` and `version`, the file name and the version it recorded.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
@@ -420,7 +421,10 @@ under the same rules as the Desktop editor, or the text under one `##` heading w
 `replace_profile_section`, keeping every other byte. Each write needs the revision the client
 read, and `rolecall.sqlite` keeps the version it replaced and records the new one as the
 `Harness`'s, not the `Owner`'s. `restore_profile_version` brings back an earlier version of a
-file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. Resume and Cover letter text, `fit.md` and built
+file or a professional fact, and `retire_evidence` retires a fact so Documents stop using it. The
+builds fetch only the Profile links the Owner trusts: the links in the Profile before a client
+first edited each file, and those the Owner trusts with **Trust this link** in the Desktop
+app's **Links to check**. No save, undo, restore or client write trusts a link (ADR-0022). Resume and Cover letter text, `fit.md` and built
 PDFs stay out of the Desktop app's reach.
 
 ### Contact table
@@ -523,6 +527,17 @@ In SQLite Workspaces the same settings are stored as preferences in `rolecall.sq
 An explicit `templatePreset` of `default` or `large_text` selects the shipped Template.
 When the preference is absent, existing Workspace Template overrides can apply.
 The Harness writes the preset through `set_template_preset`.
+
+`trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
+keys it: the address with its host in lower case, without the scheme's usual port, and with
+every character outside ASCII percent-encoded (ADR-0022). Until the Owner first chooses
+**Trust this link**, the preference is absent and the links of the Profile versions recorded as
+`Owner` or `Import` before each file's first `Harness` version stand in for it; that first
+choice writes them into the list with the new link. Only the Desktop app's **Trust this link**
+writes it. No MCP tool or settings tool reads or writes it, and it is never on a settings
+allow-list. Backups carry it in `rolecall.sqlite`; the portable export, which holds no
+settings, leaves it out. A Workspace with no Profile history has no client edits and trusts
+every Profile link.
 
 Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
 in one SQLite transaction it changes the `track` of every Application on it, `tracks` and the
@@ -653,13 +668,19 @@ the key named, and the Settings screen refuses it.
 | Field | Type | Meaning |
 |---|---|---|
 | `places` | array of strings | countries, regions, states or cities, e.g. `Australia`, `APAC`, `Sydney`. Matched ignoring case |
-| `remote` | `in-places` \| `anywhere` \| `no` | whether remote roles count. Default `in-places`: a remote role is kept when it names a Place or no known place |
+| `remote` | `in-places` \| `in-country` \| `anywhere` \| `no` | whether remote roles count. Default `in-places`: a remote role is kept when it names a Place or no known place. `in-country` also keeps a remote role that names the country of any Place, somewhere in that country, or a region containing it |
+| `preferred_place` | string | optional; one of `places`. Changes order, never which roles are kept. A role matches when its location names it as a whole word, ignoring case. A Sweep lists roles with favourable signals first, then roles in this place, then by title. Among Leads with the same deadline, or none, those in this place come first. Removing the place from `places` clears it |
 
 A missing `search_area` means no filter: the Sweep keeps every location and reports
 `no Search area set: all locations kept`. A built-in gazetteer (`plugin/gazetteer.json`) maps
 countries to their states and major cities, so `Australia` covers `Sydney, NSW`. A role is kept
 if it names a Place, dropped if it names only known places outside the Places, and kept if its
 location is empty or unknown. `run_sweep`'s `all_locations` bypasses the filter.
+
+Under `in-country`, the gazetteer gives each Place its country, so `Melbourne` also keeps
+`Remote, Australia` and `Remote, APAC`. A region, a name the gazetteer does not know or a name
+it lists under several countries adds no country. A role is remote when its location says
+`remote` or `anywhere`; other roles are matched against `places` only.
 
 ## `config.toml` (machine settings, outside the Workspace)
 

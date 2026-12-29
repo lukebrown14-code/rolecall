@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -46,6 +47,9 @@ var interviewQuestions = []struct{ topic, question string }{
 }
 
 type Onboarding struct {
+	// HasProfile reports a Profile to review or update instead of interviewing (readHasProfile).
+	HasProfile bool `json:"has_profile"`
+
 	Step     int    `json:"step"`
 	Question string `json:"question,omitempty"`
 
@@ -67,6 +71,9 @@ func (s *Store) Onboarding() (Onboarding, error) {
 	}
 	err := s.settingsDB.QueryRow(`SELECT revision,coalesce(name,''),draft FROM onboarding o LEFT JOIN resume_sources r ON r.id=o.pending`).Scan(&state.Revision, &state.Name, &state.Draft)
 	if err != nil {
+		return state, err
+	}
+	if state.HasProfile, err = s.readHasProfile(); err != nil {
 		return state, err
 	}
 	if state.Name == "" {
@@ -95,6 +102,18 @@ func (s *Store) Onboarding() (Onboarding, error) {
 		state.Sources = append(state.Sources, source)
 	}
 	return state, rows.Err()
+}
+
+// readHasProfile reports whether a section of master-profile.md other than Contact holds text
+// outside HTML comments. The file alone proves nothing: a new Workspace starts with a template.
+func (s *Store) readHasProfile() (bool, error) {
+	doc, err := s.ReadMasterProfile()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(ProfileSectionsOf(string(doc.Bytes())), func(section ProfileSection) bool {
+		return section.Heading != "Contact" && section.Body != ""
+	}), nil
 }
 
 func (s *Store) ResumeSource(id int64) (string, []byte, error) {

@@ -78,7 +78,8 @@ type Result struct {
 	// Report is the path of jobs/sweep-candidates.md.
 	Report string
 	Tracks []string
-	// ToAssess are the roles kept, favourable signals first; Blocked those whose ad asks
+	// ToAssess are the roles kept, favourable signals first, then those in the preferred
+	// place; Blocked those whose ad asks
 	// for something that rules the Owner out.
 	ToAssess, Blocked []Role
 	Filtered          []FilteredRole
@@ -399,9 +400,17 @@ func sift(out *Result, jobs []Candidate, view workspaceView, places *area, captu
 		count(matches, func(r *coverageRow) { r.candidates++ })
 		out.ToAssess = append(out.ToAssess, role)
 	}
-	// Favourable signals (short contracts) float to the top: the visa is moot there.
+	// Favourable signals (short contracts) float to the top: the visa is moot there. Then
+	// come the roles in the preferred place.
+	preferred := store.PlaceMatcher(view.settings.PreferredPlace)
 	slices.SortStableFunc(out.ToAssess, func(a, b Role) int {
 		if x, y := len(a.Favourable) > 0, len(b.Favourable) > 0; x != y {
+			if x {
+				return -1
+			}
+			return 1
+		}
+		if x, y := preferred(a.Location), preferred(b.Location); x != y {
 			if x {
 				return -1
 			}

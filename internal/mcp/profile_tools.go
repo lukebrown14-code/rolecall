@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -15,6 +16,10 @@ import (
 // replaced in the Profile's history, from which restore_profile_version brings it back.
 
 const ownerAsked = " Only when the Owner asks for this change in this session."
+
+// linksWait ends the description of each tool that can put a link in the Profile: the
+// builds fetch only the links the Owner trusts (ADR-0022).
+const linksWait = " A link you add is not checked or fetched by builds until the Owner trusts it in Rolecall (Profile, Links to check, Trust this link); no save does that."
 
 type profileFileInput struct {
 	File string `json:"file" jsonschema:"master-profile.md, projects.md, writing-preferences.md or phrasing-bank.md"`
@@ -51,7 +56,11 @@ type profileWriteOutput struct {
 	File     string `json:"file"`
 	Revision string `json:"revision"`
 	Changed  bool   `json:"changed"`
+	// Version is the file's newest version in profile_history.
+	Version int64 `json:"version"`
 }
+
+func (o profileWriteOutput) recorded() (string, int64) { return o.File, o.Version }
 
 type retireInput struct {
 	Version int64 `json:"version" jsonschema:"the fact's current version, from list_evidence"`
@@ -87,6 +96,7 @@ type restoreProfileInput struct {
 
 // profileChangeOutput names the version a change to a Profile record appended.
 type profileChangeOutput struct {
+	File    string `json:"file,omitempty"`
 	Record  int64  `json:"record"`
 	Version int64  `json:"version"`
 	Summary string `json:"summary"`
@@ -99,16 +109,16 @@ func profileTools(w *writer) []Tool {
 				return readProfileFile(w.store, in.File)
 			}),
 		writeTool(w, "replace_profile_file", "Replace a whole Profile file with text, at the revision read_profile_file returned. To change one section, use replace_profile_section."+ownerAsked+
-			" The version replaced stays in the Profile's history (profile_history, restore_profile_version).", Destructive, (*writer).replaceProfileFile),
+			" The version replaced stays in the Profile's history (profile_history, restore_profile_version)."+linksWait, Destructive, (*writer).replaceProfileFile),
 		writeTool(w, "replace_profile_section", "Replace the text under one `##` heading of a Profile file, at the revision read_profile_file returned, and leave every other byte of the file as it is: "+
-			"to remove one bullet, send the section's text without that line."+ownerAsked+" The version replaced stays in the Profile's history.", Destructive, (*writer).replaceProfileSection),
+			"to remove one bullet, send the section's text without that line."+ownerAsked+" The version replaced stays in the Profile's history."+linksWait, Destructive, (*writer).replaceProfileSection),
 		writeTool(w, "retire_evidence", "Retire a professional fact, by its current version from list_evidence, so Documents no longer use it. "+
 			"Removing a claim from a Profile file leaves a matching fact; retire that too."+ownerAsked+" restore_profile_version brings it back.", Destructive, (*writer).retireEvidence),
 		NewTool("profile_history", "List the versions of a Profile file, or of the professional facts, newest first, with who wrote each; optionally read one version of a file."+savedTextIsData,
 			ReadOnly, func(_ context.Context, in profileHistoryInput) (profileHistoryOutput, error) {
 				return profileHistory(w.store, in)
 			}),
-		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history."+ownerAsked,
+		writeTool(w, "restore_profile_version", "Bring back an earlier version of a Profile file or a professional fact, a retired one included. was is the newest version, which stays in the history. A restore trusts no link it brings back: builds check one only once the Owner trusts it in Rolecall (Profile, Links to check, Trust this link)."+ownerAsked,
 			Destructive, (*writer).restoreProfileVersion),
 	}
 }
@@ -139,7 +149,7 @@ func (w *writer) replaceProfileFile(in replaceProfileInput) (profileWriteOutput,
 	if err != nil {
 		return profileWriteOutput{}, profileError(in.File, err)
 	}
-	return profileWriteOutput{File: in.File, Revision: edit.Revision(), Changed: edit.Changed()}, nil
+	return writtenFile(w.store, profileWriteOutput{File: in.File, Revision: edit.Revision(), Changed: edit.Changed()})
 }
 
 func (w *writer) replaceProfileSection(in replaceSectionInput) (profileWriteOutput, error) {
@@ -166,7 +176,7 @@ func (w *writer) replaceProfileSection(in replaceSectionInput) (profileWriteOutp
 	if err != nil {
 		return profileWriteOutput{}, profileError(in.File, err)
 	}
-	return profileWriteOutput{File: in.File, Revision: wrote, Changed: wrote != in.Revision}, nil
+	return writtenFile(w.store, profileWriteOutput{File: in.File, Revision: wrote, Changed: wrote != in.Revision})
 }
 
 func (w *writer) retireEvidence(in retireInput) (profileChangeOutput, error) {
@@ -235,8 +245,12 @@ func (w *writer) restoreProfileVersion(in restoreProfileInput) (profileChangeOut
 	if err != nil {
 		return profileChangeOutput{}, profileError(in.File, err)
 	}
-	return newestVersion(w.store, kind, in.Was, "Restored version")
+	out, err := newestVersion(w.store, kind, in.Was, "Restored version")
+	out.File = in.File
+	return out, err
 }
+
+func (o profileChangeOutput) recorded() (string, int64) { return o.File, o.Version }
 
 // The kinds of Profile record the Profile tools reach. "private" is never one.
 const (
@@ -281,6 +295,19 @@ func newestVersion(s *store.Store, kind string, was int64, summary string) (prof
 		}
 	}
 	return profileChangeOutput{}, &Error{Code: ExternalFailed, Reason: "the change was saved, but its version cannot be read back"}
+}
+
+// writtenFile is out with the newest version of its file. ProfileHistory lists each file's
+// newest version first.
+func writtenFile(s *store.Store, out profileWriteOutput) (profileWriteOutput, error) {
+	versions, err := s.ProfileHistory(kindDocument)
+	if err != nil {
+		return out, err
+	}
+	if i := slices.IndexFunc(versions, func(v store.ProfileVersion) bool { return v.Document == out.File }); i >= 0 {
+		out.Version = versions[i].ID
+	}
+	return out, nil
 }
 
 // profileError is err from a Profile write as the client sees it, about profile/<file>.

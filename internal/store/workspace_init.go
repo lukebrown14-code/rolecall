@@ -73,6 +73,9 @@ func InitializeStarterWorkspace(root string) error {
 }
 
 func makeWorkspaceDirs(root string, files FileSystem) error {
+	if err := refuseProgramFolder(root); err != nil {
+		return err
+	}
 	if err := ValidateWorkspacePath(root); err != nil {
 		return err
 	}

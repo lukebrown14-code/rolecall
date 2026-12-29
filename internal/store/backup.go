@@ -178,6 +178,9 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 		return errors.New("choose an absolute path for a new folder")
 	}
 	dest = filepath.Clean(dest)
+	if err := refuseProgramFolder(dest); err != nil {
+		return err
+	}
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return err
@@ -245,10 +248,22 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	if err := validateSubmissionFiles(db, files); err != nil {
 		return err
 	}
-	rows, err := db.Query(`SELECT path,digest FROM application_sent_files
- UNION ALL SELECT '.versions/' || application_id || '/' || lower(hex(digest)), digest
- FROM document_versions WHERE pending=0
- UNION ALL SELECT '` + resumeSourcesDir + `/' || path, NULL FROM resume_sources`)
+	query := "SELECT path,digest FROM application_sent_files"
+	// A database that is not upgraded yet may lack either of these tables.
+	for table, files := range map[string]string{
+		"document_versions": `SELECT '.versions/' || application_id || '/' || lower(hex(digest)), digest
+ FROM document_versions WHERE pending=0`,
+		"resume_sources": `SELECT '` + resumeSourcesDir + `/' || path, NULL FROM resume_sources`,
+	} {
+		var exists bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?)", table).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			query += " UNION ALL " + files
+		}
+	}
+	rows, err := db.Query(query)
 	if err != nil {
 		return err
 	}

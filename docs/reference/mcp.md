@@ -208,7 +208,7 @@ parse.
 |---|---|---|---|
 | `list_sources` | — | the Source registry, with which Sources are fetched and which need a hand search | without `sources` in `workspace.json`, the default boards and hand searches |
 | `fetch_ad` | `url` | the ad's `text`, `jd_completeness` when it can be judged, the `facts` found, `signals`, the final `url`, `aggregator_url`, `warnings` | open-world and not read-only; saves nothing. Refuses, as `invalid` with kind `too_long`, a `url` over 2,000 characters or with a query string over 1,024, before any request. Connects only to public addresses, reads at most 2 MB a page and two pages a call, 20 seconds each, and returns at most 100,000 characters. Takes no file path. A failure's message starts with its kind (`login_wall`, `blocked`, `thin_page`…) |
-| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
+| `run_sweep` | `track?`, `source?` (a platform), `all_locations?` | at most 100 candidates (title, company, url, tracks, location, signals, verdict `pass` or `blocked`), the `total`, the report's path, each board's health | roles to assess with favourable signals come first, then those in `search_area.preferred_place`, then by title; sweeps active Tracks; refuses an explicitly paused Track; writes `jobs/sweep-candidates.md`, which lists every candidate; `refused` before anything is fetched when `jobs/`, the catalogue or the report is a symlink; connects only to public addresses; runs one at a time, for at most 5 minutes |
 | `read_sweep_report` | `offset?` (default 0, then pass the prior `next_offset`) | the latest report's Markdown in chunks of at most 32 KiB, and `next_offset` when more remains | reads only. Use for candidates beyond the first 100 in `run_sweep`. Finish reading before running another Sweep |
 | `lookup_discovery` | capture fields directly | decision, optional id, reason or previous_skip | read before rating. Saved duplicates take precedence over remembered Track skips. Assess only `assess` results unless the Owner requests another look. Manual capture remains available |
 | `discover_lead` | `ad` (capture fields), `assessment` (role assessment fields without id), `listing_status?`, `preferences_revision?`, `required?`, `deal_breaker?`, `one_off?`, `remember_skip?` | decision, optional id, reason, listing_status and previous_skip | automatic discovery in a migrated Workspace. Only saved creates a Lead. Duplicate returns its existing id. Review, excluded and skipped create no Application |
@@ -311,7 +311,7 @@ Each Track inherits categories it has never edited or has reset.
 | `resolve_temporary_search` | `track?`, `values?`, `instructions?` | Resolves a single search with the supplied overrides and instructions without saving |
 
 `values` supports `salary` (text including currency and pay period), `location` (`places` and
-`remote`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
+`remote`: `in-places`, `in-country`, `anywhere` or `no`), `arrangement` (a list of `on-site`, `hybrid` or `remote`), `sources` (registered
 Source names), and `search` (text fields `required`, `prefer`, `avoid`, `deal_breaker`).
 Supply the full replacement for each category you change. An omitted category keeps its
 previous value. An empty Sources list selects no Sources. The global location also updates
@@ -386,6 +386,15 @@ Until a structured Fit is saved, `fit_level` reflects the legacy verdict.
 Ranking many roles is the client calling `list_applications` then `set_fit` per role; the
 server keeps no ranking of its own beyond Fit.
 
+### Profile onboarding
+
+`profile_onboarding` with action `status` returns `has_profile`, `revision`, `step`, and
+where present `question`, `name`, `draft` and `sources`. Every other action returns the same
+shape. `has_profile` is true when a section of `profile/master-profile.md` other than
+Contact has text outside HTML comments, so the starter template does not count. The client
+then reviews or updates that Profile instead of starting the interview. `question` and `step`
+are still returned, to fill gaps.
+
 ### Write
 
 In a SQLite Profile Workspace, `capture_evidence` appends one professional fact.
@@ -430,8 +439,13 @@ replacing them with `write_document`. Previous drafts and generated PDFs are ret
 Document history. Read preparation again after changes to report remaining steps.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
-the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`, which a client writes
-only through the destructive Profile tools, ADR-0022), and fails on a dead one (404 or 410) unless `skip_url_check`. The Contact's `LinkedIn`
+the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`) and that the Owner
+trusts, and fails on a dead one (404 or 410) unless `skip_url_check`. The trusted links are the
+ones in the Profile before a client first edited each file, and those the Owner trusts on the
+Desktop Profile screen (**Links to check**, **Trust this link**). No save, undo or restore, and
+nothing a client does, trusts a link, and no MCP tool reads or writes the list. A link a client
+added, by any route, is not checked: the gate results name it as `not checked: the Owner has not
+trusted it; they can trust it in Rolecall, Profile → Links to check` (ADR-0022). The Contact's `LinkedIn`
 and `GitHub` count as `https://` links. Whole addresses are compared, so one with a query, path
 or user name added is another link. Any other link is never fetched or looked up, because an
 address a misled client wrote could carry the Owner's details away: the gate results name it as
@@ -445,7 +459,8 @@ In a SQLite Profile Workspace, a client reads and changes the four Profile files
 and retires or restores professional facts. Only when the Owner asks for that change in this
 session (ADR-0022). Every write needs the revision or version the client read and refuses a stale
 one, records a version whose actor is `Harness`, and keeps what it replaced in the Profile's
-history, so nothing it replaces is lost. Its activity log record names the tool, never the text.
+history, so nothing it replaces is lost. Its activity log record names the tool, never the text. Profile writes also name the file and the version they recorded. A link a client adds is not
+fetched by the builds until the Owner trusts it in Desktop (Profile → Links to check).
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
@@ -518,7 +533,7 @@ changes its `track` field.
 | `rename_track` | `name`, `new_name` | Renames the same Track |
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
 | `set_track_paused` | `name`, `paused` | Changes discovery eligibility |
-| `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title |
+| `save_target_role` | `id`, `track`, `category`, `priority`, `titles`, `search_terms`, `evidence`, `gaps`, `revision?` | Creates a role or updates it at the supplied revision. The first title is the primary title. To move a role between Tracks, send its fields and current revision from `list_tracks`, changing only `track` |
 | `get_track_positioning` | `name` | Reads emphasis, tone, restrictions and revision for one Track |
 | `save_track_positioning` | `name`, `emphasis`, `tone`, `restrictions`, `revision` | Replaces the three fields at the supplied revision |
 | `apply_track_suggestion` | `approved`, `create_track`, `role`, `positioning` | Saves a new role and its positioning together, optionally creating the Track |

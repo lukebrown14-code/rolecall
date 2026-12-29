@@ -46,7 +46,7 @@ type selectBox struct {
 	ID, Name, Label string
 	Options         []choice
 	Selected        string
-	Error           string
+	Hint, Error     string
 	Bare            bool
 	Focus           bool
 }

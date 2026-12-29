@@ -19,7 +19,10 @@ approval before calling it.
    send the section without that line. Every other byte of the file stays as it was.
 3. Use `replace_profile_file` only for a change across sections or a file with no `##` headings.
    Send the whole file with only the requested change.
-4. If a tool says the file changed since it was read, read it again, show the Owner the new
+4. A link you add is not checked or fetched by builds until the Owner trusts it in Rolecall's
+   Desktop app: Profile, **Links to check**, **Trust this link**. No save, undo or restore does
+   that, and you cannot do it for them. Tell the Owner so whenever your change adds a link.
+5. If a tool says the file changed since it was read, read it again, show the Owner the new
    text and ask before retrying.
 
 ## Retire a professional fact

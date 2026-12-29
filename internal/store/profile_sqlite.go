@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func importProfile(tx *sql.Tx, s *Store) error {
 			return err
 		}
 		if name != formAnswersFile {
-			if err = recordDocument(tx, name, doc.data, "Import"); err != nil {
+			if err = recordDocument(tx, name, doc.data, actorImport); err != nil {
 				return err
 			}
 		}
@@ -176,4 +177,61 @@ func (s *Store) profileBytes(name string) ([]byte, error) {
 		err = &os.PathError{Op: opRead, Path: path, Err: os.ErrNotExist}
 	}
 	return doc.data, err
+}
+
+// linkedProfileFiles are the Profile files whose links the Document build fetches.
+var linkedProfileFiles = []string{masterProfileName, "projects.md"}
+
+// ProfileText is the text of one version of a Profile file.
+type ProfileText struct{ File, Text string }
+
+// ProfileLinkSeed is the text of master-profile.md and projects.md that seeds the Owner's
+// trusted links before they first trust one (trusted_links.go, ADR-0022): each version the
+// Owner saved or that was imported before the file's first Harness version, the first a client
+// wrote. No client wrote these, and no Rolecall before ADR-0022 let a client write a Profile
+// file. A file whose text predates its history, with no version at all, gives its text.
+// versioned is false for a Workspace with no Profile history, whose files no client can write.
+func (s *Store) ProfileLinkSeed() (texts []ProfileText, versioned bool, err error) {
+	if !s.HasProfileHistory() {
+		return nil, false, nil
+	}
+	tx, err := s.settingsDB.Begin()
+	if err != nil {
+		return nil, true, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, name := range linkedProfileFiles {
+		var versions int
+		if err := tx.QueryRow(`SELECT count(*) FROM profile_versions v JOIN profile_records r ON r.id=v.record
+ WHERE r.kind='document' AND r.document=?`, name).Scan(&versions); err != nil {
+			return nil, true, err
+		}
+		if versions == 0 {
+			doc, err := sqlProfile(tx, name)
+			if err != nil {
+				return nil, true, err
+			}
+			texts = append(texts, ProfileText{File: name, Text: string(doc.data)})
+			continue
+		}
+		rows, err := tx.Query(`SELECT v.content FROM profile_versions v JOIN profile_records r ON r.id=v.record
+ WHERE r.kind='document' AND r.document=?1 AND v.actor IN (?2,?3) AND v.content IS NOT NULL
+ AND v.id < coalesce((SELECT min(h.id) FROM profile_versions h WHERE h.record=r.id AND h.actor NOT IN (?2,?3)), 9223372036854775807)
+ ORDER BY v.id`, name, actorOwner, actorImport)
+		if err != nil {
+			return nil, true, err
+		}
+		for rows.Next() {
+			var text string
+			if err := rows.Scan(&text); err != nil {
+				_ = rows.Close()
+				return nil, true, err
+			}
+			texts = append(texts, ProfileText{File: name, Text: text})
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, true, err
+		}
+	}
+	return texts, true, nil
 }
