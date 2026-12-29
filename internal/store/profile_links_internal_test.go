@@ -5,31 +5,57 @@ import (
 	"testing"
 )
 
-// The Profile text the link check trusts (ADR-0022): every version the Owner saved or
-// imported, never the Harness's, and a file's text with no version at all, which predates
-// its history.
-func TestOwnerProfileTexts(t *testing.T) {
+// Which versions of the Profile may add a trusted link (ADR-0022): the Owner's saves and the
+// import, never a client's, an undo or a restore; and a file's text with no version at all,
+// which predates its history.
+func TestProfileLinkVersions(t *testing.T) {
 	s, _ := sqliteFern(t)
-	const owners = "## Links\n\nhttp://owner.example.test\n"
-	saved, err := s.ReplaceProfileDocument(masterProfileName, owners, "")
+	adds := func() []bool {
+		t.Helper()
+		versions, versioned, err := s.ProfileLinkVersions()
+		if err != nil || !versioned {
+			t.Fatalf("ProfileLinkVersions: %v, versioned %v", err, versioned)
+		}
+		var out []bool
+		for _, v := range versions {
+			if v.File == masterProfileName {
+				out = append(out, v.Adds)
+			}
+		}
+		return out
+	}
+	saved, err := s.ReplaceProfileDocument(masterProfileName, "## Links\n\nhttp://owner.example.test\n", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AsHarness().ReplaceProfileDocument(masterProfileName, "## Links\n\nhttp://client.example.test\n", saved.Revision()); err != nil {
+	client, err := s.AsHarness().ReplaceProfileDocument(masterProfileName, "## Links\n\nhttp://client.example.test\n", saved.Revision())
+	if err != nil {
 		t.Fatal(err)
 	}
-	texts, versioned, err := s.OwnerProfileTexts()
-	if err != nil || !versioned {
-		t.Fatalf("OwnerProfileTexts: %v, versioned %v", err, versioned)
+	before, wrote, err := s.SetProfileSection(0, "removed\n", client.Revision())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Contains(texts, owners) || slices.ContainsFunc(texts, func(text string) bool { return text == "## Links\n\nhttp://client.example.test\n" }) {
-		t.Fatalf("texts = %q, want the Owner's version and not the client's", texts)
+	if err := s.PutMasterProfileBack(before, wrote); err != nil {
+		t.Fatal(err)
+	}
+	history, err := s.ProfileHistory(profileDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(history, func(v ProfileVersion) bool { return v.Document == masterProfileName })
+	if err := s.ChangeProfileRecord(ProfileChange{Action: "restore", Kind: profileDocument, Was: history[i].ID, Restore: history[i+1].ID}); err != nil {
+		t.Fatal(err)
+	}
+	// Owner save, client, Owner save, undo, restore.
+	if got, want := adds(), []bool{true, false, true, false, false}; !slices.Equal(got, want) {
+		t.Fatalf("Adds = %v, want %v", got, want)
 	}
 
 	if _, err := s.settingsDB.Exec("DELETE FROM profile_versions WHERE record=(SELECT id FROM profile_records WHERE document=?)", masterProfileName); err != nil {
 		t.Fatal(err)
 	}
-	if texts, _, err = s.OwnerProfileTexts(); err != nil || !slices.Contains(texts, "## Links\n\nhttp://client.example.test\n") {
-		t.Fatalf("texts = %q, %v; want a file with no history as it is", texts, err)
+	if got := adds(); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("Adds = %v, want a file with no history as one version that adds", got)
 	}
 }

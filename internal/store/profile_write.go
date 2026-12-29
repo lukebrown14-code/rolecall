@@ -172,7 +172,7 @@ func (s *Store) StartMasterProfile(contact map[string]string) error {
 // change under the Workspace lock.
 func (s *Store) PutMasterProfileBack(before []byte, wrote string) error {
 	return s.exclusively(func(tx *Store) error {
-		return tx.replaceProfile(masterProfileName, before, wrote)
+		return tx.replaceProfileFor(masterProfileName, before, wrote, reasonUndo)
 	})
 }
 

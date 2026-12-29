@@ -47,6 +47,8 @@ func activity(t *testing.T, root string) []map[string]string {
 					parts = append(parts, fmt.Sprint(p))
 				}
 				r[k] = strings.Join(parts, " ")
+			case float64:
+				r[k] = fmt.Sprint(v)
 			default:
 				t.Fatalf("activity field %s = %v (%T)", k, v, v)
 			}

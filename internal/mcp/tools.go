@@ -109,6 +109,9 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 			// fetch_ad records its own call, with the host it was asked for.
 			if record != nil && effect != ReadOnly && effect != SendsWeb {
 				a := store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Outcome: outcomeOf(err), Hosts: contacted.list()}
+				if versioned, ok := any(out).(profileWrite); ok && err == nil {
+					a.File, a.Version = versioned.recorded()
+				}
 				if shown != nil {
 					a.Error = shown.Error()
 				}
@@ -120,6 +123,12 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 			return nil, out, nil
 		})
 	}}
+}
+
+// profileWrite is the result of a tool that writes a Profile version, which its activity
+// record names: the file, if any, and the version, never the text.
+type profileWrite interface {
+	recorded() (file string, version int64)
 }
 
 // hostSet is the hosts a call reached. Its fetches can run in parallel.

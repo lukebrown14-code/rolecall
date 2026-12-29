@@ -24,6 +24,7 @@ type profileFileOut struct {
 }
 
 type profileWriteOut struct {
+	Version  int64  `json:"version"`
 	Revision string `json:"revision"`
 	Changed  bool   `json:"changed"`
 }
@@ -124,8 +125,11 @@ func TestRemovingOneBulletChangesOnlyThatText(t *testing.T) {
 				t.Fatalf("newest master-profile.md version = %+v, want the Harness's", history[i])
 			}
 			record := toolRecord(t, s.Root(), tool)
-			if record["outcome"] != "ok" || strings.Contains(fmt.Sprint(record), "Jenkins") {
-				t.Errorf("activity record = %+v, want ok and no file text", record)
+			if record["outcome"] != "ok" || record["file"] != "master-profile.md" || record["version"] != fmt.Sprint(history[i].ID) || strings.Contains(fmt.Sprint(record), "Jenkins") {
+				t.Errorf("activity record = %+v, want ok, the file and version %d, and no file text", record, history[i].ID)
+			}
+			if wrote.Version != history[i].ID {
+				t.Errorf("result version = %d, want %d", wrote.Version, history[i].ID)
 			}
 		})
 	}

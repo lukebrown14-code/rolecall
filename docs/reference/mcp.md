@@ -439,12 +439,13 @@ replacing them with `write_document`. Previous drafts and generated PDFs are ret
 Document history. Read preparation again after changes to report remaining steps.
 
 **Links.** `build_documents` fetches the http and https links of the Documents that are also in
-the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`) and that the Owner saved
-there, and fails on a dead one (404 or 410) unless `skip_url_check`. A link a client added through
-the Profile tools, by any route including `restore_profile_version`, is trusted only once the Owner
-saves a version of the file that holds it, in Desktop or by import (ADR-0022). Until then the gate
-results name it as `not checked: a client added it to the Profile; the Owner must save it in
-Rolecall before it is checked`. The Contact's `LinkedIn`
+the Owner's Profile (`profile/master-profile.md` or `profile/projects.md`) and that the Owner or the
+import added there, and fails on a dead one (404 or 410) unless `skip_url_check`. A version adds the
+links it holds that the version before it did not; only an Owner save in Desktop or the import
+trusts what it adds. A link a client added, by any route including `restore_profile_version`, a
+link already there when the Owner saved another part of the file, and one an undo or restore
+brought back are not checked. The gate results name each as `not checked: the Owner did not add it
+to the Profile; to trust it, remove it in Rolecall and save, then add it back and save` (ADR-0022). The Contact's `LinkedIn`
 and `GitHub` count as `https://` links. Whole addresses are compared, so one with a query, path
 or user name added is another link. Any other link is never fetched or looked up, because an
 address a misled client wrote could carry the Owner's details away: the gate results name it as
@@ -458,8 +459,8 @@ In a SQLite Profile Workspace, a client reads and changes the four Profile files
 and retires or restores professional facts. Only when the Owner asks for that change in this
 session (ADR-0022). Every write needs the revision or version the client read and refuses a stale
 one, records a version whose actor is `Harness`, and keeps what it replaced in the Profile's
-history, so nothing it replaces is lost. Its activity log record names the tool, never the text. A link a client adds is not fetched by the builds until the Owner saves
-it (Write → Links).
+history, so nothing it replaces is lost. Its activity log record names the tool, never the text. Profile writes also name the file and the version they recorded. A link a client adds is not
+fetched by the builds until the Owner adds it themselves (Write → Links).
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|

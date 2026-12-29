@@ -214,7 +214,7 @@ func (s *Store) changeRecord(c ProfileChange) error {
 				return err
 			}
 		}
-		v.Reason = fmt.Sprintf("Restored version %d", c.Restore)
+		v.Reason = fmt.Sprintf("%s%d", reasonRestored, c.Restore)
 	default:
 		return errInvalidFact
 	}
