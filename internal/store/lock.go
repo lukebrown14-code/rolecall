@@ -91,6 +91,10 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 		return err
 	}
 	defer release()
+	// An upgrade holds this lock too, so the answer stays true until change returns.
+	if err := s.refuseIfUpgraded(); err != nil {
+		return err
+	}
 	held := *s
 	held.locked = true
 	return change(&held)
