@@ -1,6 +1,8 @@
 package store
 
 import (
+	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,4 +191,54 @@ func (s *Store) setGuardrailModes(was, change map[Guardrail]GuardrailMode) error
 		s.RecordActivity(Activity{Event: "guardrail", Source: "settings", Guardrail: g.Name(), Mode: change[g], Outcome: "ok"})
 	}
 	return nil
+}
+
+// askInsteadOfAllow sets every Guardrail stored as exactly "allow" to "ask" in the staged
+// Workspace at stage, so an old choice cannot come back with a restore (ADR-0024). It
+// returns the ones it changed. A mode never set, one that is not known and a preference that
+// does not read stay as stored. It records nothing: the restored Workspace has no history of
+// the choice. The database is closed before it returns.
+func askInsteadOfAllow(stage string) (changed []Guardrail, err error) {
+	db, err := workspaceDB(stage)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	var raw []byte
+	switch err = db.QueryRow("SELECT value FROM preferences WHERE name=?", guardrailsKey).Scan(&raw); {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	keys, stored, err := orderedObject(raw)
+	if err != nil {
+		return nil, nil
+	}
+	for _, g := range Guardrails {
+		if mode, set := stored[string(g)]; set && storedMode(mode) == GuardrailAllow {
+			stored[string(g)] = json.RawMessage(`"ask"`)
+			changed = append(changed, g)
+		}
+	}
+	if len(changed) == 0 {
+		return nil, nil
+	}
+	var next bytes.Buffer
+	next.WriteByte('{')
+	for i, key := range keys {
+		name, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			next.WriteByte(',')
+		}
+		next.Write(name)
+		next.WriteByte(':')
+		next.Write(stored[key])
+	}
+	next.WriteByte('}')
+	_, err = db.Exec("UPDATE preferences SET value=? WHERE name=?", next.String(), guardrailsKey)
+	return changed, err
 }

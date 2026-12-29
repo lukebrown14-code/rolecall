@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -101,5 +102,61 @@ func TestCLIUsageErrors(t *testing.T) {
 		if code := exitCode(t, err); code != 2 {
 			t.Errorf("rolecall %q exit %d, want 2:\n%s", args, code, out)
 		}
+	}
+}
+
+// A Guardrail at Allow comes back at Ask each time, and the output says so only then. The
+// line `rolecall restore` always printed is unchanged.
+func TestCLIRestoreSetsAllowToAsk(t *testing.T) {
+	binary := buildRolecall(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.OpenWorkspace(legacyWorkspace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	backup := func(name string) {
+		t.Helper()
+		if err := s.Backup(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore := func(name string) string {
+		t.Helper()
+		cmd := exec.Command(binary, "restore", name, name+"-restored")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		if code := exitCode(t, err); code != 0 {
+			t.Fatalf("restore exit %d:\n%s", code, out)
+		}
+		return string(out)
+	}
+	line := func(name string) string {
+		return "Restored Workspace to " + filepath.Join(dir, name+"-restored") + ". Open it with rolecall --dir " + strconv.Quote(filepath.Join(dir, name+"-restored")) + ".\n"
+	}
+
+	backup("plain")
+	if got := restore("plain"); got != line("plain") {
+		t.Errorf("restore output = %q, want only %q", got, line("plain"))
+	}
+
+	if err := s.SetGuardrailModes(map[store.Guardrail]store.GuardrailMode{store.GuardrailProfile: store.GuardrailAllow, store.GuardrailTracks: store.GuardrailBlock}); err != nil {
+		t.Fatal(err)
+	}
+	backup("allowed")
+	if got, want := restore("allowed"), line("allowed")+"Guardrails at Allow were set to Ask each time: Profile.\n"; got != want {
+		t.Errorf("restore output = %q, want %q", got, want)
+	}
+	restored, err := store.OpenWorkspace(filepath.Join(dir, "allowed-restored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	if modes, err := restored.GuardrailModes(); err != nil || modes[store.GuardrailProfile] != store.GuardrailAsk || modes[store.GuardrailTracks] != store.GuardrailBlock {
+		t.Errorf("restored modes = %v, %v", modes, err)
 	}
 }

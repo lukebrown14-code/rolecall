@@ -157,10 +157,40 @@ func workspaceStamps(root string, extra ...string) (map[string]fileStamp, error)
 
 // RestoreBackup publishes a separate Workspace without opening the active one.
 func RestoreBackup(source, dest string, protected ...string) error {
-	if !filepath.IsAbs(source) {
-		return errors.New("enter the full path of the backup folder")
+	_, err := RestoreBackupReport(source, dest, protected...)
+	return err
+}
+
+// RestoreReport says what a restore changed in the Workspace it published, beyond copying
+// the backup.
+type RestoreReport struct {
+	// GuardrailsSetToAsk are the Guardrails the backup held at Allow, which the restored
+	// Workspace holds at Ask (ADR-0024).
+	GuardrailsSetToAsk []Guardrail
+}
+
+// Note is a sentence, with a space after it, saying which Guardrails the restore set from
+// Allow to Ask each time. It is empty when it set none.
+func (r RestoreReport) Note() string {
+	if len(r.GuardrailsSetToAsk) == 0 {
+		return ""
 	}
-	return publishCopy(append(protected, source), dest, func(stage string) error {
+	names := make([]string, len(r.GuardrailsSetToAsk))
+	for i, g := range r.GuardrailsSetToAsk {
+		names[i] = g.Name()
+	}
+	return "Guardrails at Allow were set to Ask each time: " + strings.Join(names, ", ") + ". "
+}
+
+// RestoreBackupReport is RestoreBackup, and reports what it changed. Before the Workspace is
+// published, and after the seal is verified, every Guardrail at Allow is set to Ask in the
+// staged copy. The backup is never written.
+func RestoreBackupReport(source, dest string, protected ...string) (RestoreReport, error) {
+	var report RestoreReport
+	if !filepath.IsAbs(source) {
+		return report, errors.New("enter the full path of the backup folder")
+	}
+	err := publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
@@ -169,8 +199,16 @@ func RestoreBackup(source, dest string, protected ...string) error {
 		if err != nil {
 			return err
 		}
-		return verifyCopy(stage, seal)
+		if err = verifyCopy(stage, seal); err != nil {
+			return err
+		}
+		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
+		return err
 	})
+	if err != nil {
+		return RestoreReport{}, err
+	}
+	return report, nil
 }
 
 func publishCopy(protected []string, dest string, copyFiles func(string) error) error {

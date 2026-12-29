@@ -17,7 +17,7 @@ var unlocked = map[string]bool{
 	// Takes its database snapshot under the lock, then copies to a new folder outside the
 	// Workspace without it.
 	"Backup":        true,
-	"RestoreBackup": true, // publishes a new folder, never writes to a live Workspace
+	"RestoreBackup": true, "RestoreBackupReport": true, // publish a new folder, never write to a live Workspace
 	// These make a Workspace in an empty folder, so no one else has it open yet.
 	"InitializeWorkspace": true, "InitializeStarterWorkspace": true,
 	// Appends to the activity log, which has a lock of its own so a record never waits for
