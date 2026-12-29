@@ -109,7 +109,7 @@ func trackTools(w *writer) []Tool {
 			func(w *writer, in trackPauseInput) (trackPauseInput, error) {
 				return in, trackError(w.store.SetTrackPaused(in.Name, in.Paused))
 			}),
-		writeTool(w, "save_target_role", "Add or edit a role family, aliases and search terms when the Owner asks. Supply its revision from list_tracks when editing.", Destructive,
+		writeTool(w, "save_target_role", "Add or edit a role family, aliases and search terms when the Owner asks. To edit, send every field with its revision from list_tracks. To move a role to another Track, do the same and change only track.", Destructive,
 			func(w *writer, in store.TargetRole) (struct{}, error) {
 				return struct{}{}, trackError(w.store.SaveTargetRole(in))
 			}),
@@ -145,8 +145,12 @@ func trackError(err error) error {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return &Error{Code: NotFound, Reason: "the Track does not exist"}
+	case errors.Is(err, store.ErrRoleExists):
+		return &Error{Code: Refused, Reason: "a role with this ID already exists. To add a new role, use another ID. To edit or move it, call save_target_role with its revision from list_tracks"}
 	case errors.Is(err, store.ErrRoleChanged):
-		return &Error{Code: Refused, Reason: "the role already exists or its revision changed. Call list_tracks and try again"}
+		return &Error{Code: Refused, Reason: "the role changed since you read it. Call list_tracks, review the role, then save it with the new revision"}
+	case errors.Is(err, store.ErrRoleNotFound):
+		return &Error{Code: NotFound, Reason: "no role has this ID. Call list_tracks to check the ID, or omit revision to add a new role"}
 	case errors.Is(err, store.ErrPositioningChanged):
 		return &Error{Code: Refused, Reason: "positioning changed. Call get_track_positioning and review again"}
 	case errors.Is(err, store.ErrTargetRoleInvalid), errors.Is(err, store.ErrPositioningInvalid):

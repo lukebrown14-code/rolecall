@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -703,14 +704,36 @@ func TestManageTracksThroughMCP(t *testing.T) {
 		rows[1].Name != "Platform" || rows[2].Name != "SWE" {
 		t.Fatalf("unexpected Track list: %+v", rows)
 	}
+	refused := func(args store.TargetRole, code mcp.Code, reason string) {
+		t.Helper()
+		got := failureOf(t, callTool(t, session, "save_target_role", args))
+		if got.Code != code || !strings.Contains(got.Message, reason) {
+			t.Fatalf("want %s %q, got %+v", code, reason, got)
+		}
+	}
+	refused(role, mcp.Refused, "use another ID")
+	unknown := role
+	unknown.ID, unknown.Revision = "unknown", rows[0].Roles[0].Revision
+	refused(unknown, mcp.NotFound, "omit revision")
 	role.Revision = rows[0].Roles[0].Revision
 	role.Titles = []string{"Scientist", "Investigator"}
 	call("save_target_role", role)
 	role.Titles = []string{"Stale alias"}
-	if got := failureOf(t, callTool(t, session, "save_target_role", role)); got.Code != mcp.Refused {
-		t.Fatalf("stale update: %+v", got)
+	refused(role, mcp.Refused, "new revision")
+	moved := list().Tracks[0].Roles[0]
+	if !slices.Equal(moved.Titles, []string{"Scientist", "Investigator"}) {
+		t.Fatalf("aliases: %q", moved.Titles)
 	}
-	if got := list().Tracks[0].Roles[0].Titles; !slices.Equal(got, []string{"Scientist", "Investigator"}) {
-		t.Fatalf("aliases: %q", got)
+	moved.Track = "Platform"
+	call("save_target_role", moved)
+	rows = list().Tracks
+	i := slices.IndexFunc(rows[1].Roles, func(r store.TargetRole) bool { return r.ID == moved.ID })
+	if len(rows[0].Roles) != 0 || i == -1 {
+		t.Fatalf("role did not move: %+v", rows)
+	}
+	got := rows[1].Roles[i]
+	got.Revision, moved.Revision = "", ""
+	if !reflect.DeepEqual(got, moved) {
+		t.Fatalf("move changed the role: got %+v, want %+v", got, moved)
 	}
 }
