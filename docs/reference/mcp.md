@@ -169,6 +169,33 @@ local user and may use your Harness's provider according to that Harness's setti
 - **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
   anything outside it with `refused`; a skill cannot write a key it is not allowed to.
 
+## Guardrails
+
+ADR-0024 lets the Owner set a mode on six Guardrails: Block, Ask each time or Allow. **The modes
+are not enforced yet.** Every tool below still behaves as its section says. This table records
+which Guardrail will cover each tool that is not read-only; a test fails for a new one that has
+no row.
+
+| Guardrail | Tools |
+|---|---|
+| Profile | `replace_profile_file`, `replace_profile_section`, `capture_evidence`, `correct_evidence`, `retire_evidence`; `restore_profile_version` for a Profile file or a professional fact; `profile_onboarding` except `status`, once a Profile exists |
+| Form answers | `capture_form_answer`, `correct_form_answer`, `set_form_answer`, `remove_form_answer`; `restore_profile_version` for `form-answers.yml` |
+| Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
+| Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
+| Tracks | `create_track`, `rename_track`, `reorder_tracks`, `set_track_paused`, `delete_track`, `save_target_role`, `delete_target_role`, `save_track_positioning`, `apply_track_suggestion`; `restore_deleted_item` for a Track or role family |
+| Search and settings | `save_search_preferences`, `update_settings`, `restore_setting`, `set_template_preset` |
+
+- **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
+  `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
+  `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
+  `save_interview_preparation`, `record_feedback`, and `document_history`, which only records
+  versions of files changed outside Rolecall.
+- **Its own approval:** `browser_submission` keeps it in every mode.
+- **Read-only tools** and `profile_onboarding` with `status` are never guarded.
+- **Per call:** the two restore tools take the Guardrail of what that call restores. A call
+  that restores nothing, such as an unknown version or item, has none and is refused by the tool.
+- A call under two Guardrails takes the stricter mode.
+
 ## Tools
 
 ### Read

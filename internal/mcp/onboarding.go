@@ -6,6 +6,9 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
+// actionStatus is the one onboarding action that only reads.
+const actionStatus = "status"
+
 type onboardingInput struct {
 	Action    string `json:"action" jsonschema:"status, import, confirm, discard, answer or skip"`
 	Revision  *int64 `json:"revision,omitempty" jsonschema:"Required for changes. Use the revision from status."`
@@ -17,7 +20,7 @@ type onboardingInput struct {
 
 func (w *writer) onboard(in onboardingInput) (store.Onboarding, error) {
 	refused := &Error{Code: Refused, Reason: "Check status and revision. Import the original before review. Only confirm, answer, skip or discard with Owner approval."}
-	if in.Action != "status" {
+	if in.Action != actionStatus {
 		if in.Revision == nil || (in.Action != "import" && !in.Confirmed) {
 			return store.Onboarding{}, refused
 		}

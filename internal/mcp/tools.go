@@ -81,6 +81,10 @@ type Tool struct {
 	add    func(server *sdk.Server, root string, record func(store.Activity))
 	root   string
 	record func(store.Activity)
+	// name and effect say which tool this is and what it does; guardrails.go classifies
+	// every one that is not ReadOnly.
+	name   string
+	effect Effect
 }
 
 // serve adds t to server.
@@ -102,7 +106,7 @@ func inWorkspace(s *store.Store, tools []Tool) []Tool {
 // in errors.go; return an *Error to choose the code and words.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
 	annotations := effect.annotations()
-	return Tool{add: func(server *sdk.Server, root string, record func(store.Activity)) {
+	return Tool{name: name, effect: effect, add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
 		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			var contacted hostSet
