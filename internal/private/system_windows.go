@@ -36,6 +36,9 @@ const (
 
 const opLimit = "make private"
 
+// passedOnText marks an entry, in SDDL, that a folder passes on to the files and folders made in it.
+const passedOnText = "OICI"
+
 // place is what a list is for.
 type place int
 
@@ -45,17 +48,77 @@ const (
 	alone               // a file by itself
 )
 
-func (accessLists) Folder(path string, made bool) (closed []string, err error) {
-	return limit(path, folder, made)
-}
+func (accessLists) Folder(path string) (closed []string, err error) { return limit(path, folder) }
 
-func (accessLists) Inside(path string) (closed []string, err error) {
-	return limit(path, inside, false)
-}
+func (accessLists) Inside(path string) (closed []string, err error) { return limit(path, inside) }
 
-func (accessLists) File(path string, made bool) error {
-	_, err := limit(path, alone, made)
+func (accessLists) File(path string) error {
+	_, err := limit(path, alone)
 	return err
+}
+
+func (accessLists) NewFile(path string) (f *os.File, exposed, err error) {
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
+	exposed, err = makeNew("open", path, "", func(name *uint16, list *windows.SecurityAttributes) error {
+		h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, share, list, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		if err == nil {
+			f = os.NewFile(uintptr(h), path)
+		}
+		return err
+	})
+	return f, exposed, err
+}
+
+func (accessLists) NewFolder(path string) (exposed, err error) {
+	return makeNew("mkdir", path, passedOnText, windows.CreateDirectory)
+}
+
+// makeNew has create make something at path with a private list. If that list cannot be had there,
+// or Windows does not take it, create makes it without one, and exposed says why.
+func makeNew(op, path, reach string, create func(*uint16, *windows.SecurityAttributes) error) (exposed, err error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: op, Path: path, Err: err}
+	}
+	list, exposed := newList(filepath.Dir(path), reach)
+	err = create(name, list)
+	if err != nil && list != nil && !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrNotExist) {
+		exposed = &os.PathError{Op: opLimit, Path: path, Err: err}
+		err = create(name, nil)
+	}
+	if err != nil {
+		return nil, &os.PathError{Op: op, Path: path, Err: err}
+	}
+	return exposed, nil
+}
+
+// newList is the list for something new in the folder dir: the Owner, the system and the
+// administrators. The Owner owns it, also when Rolecall runs as an administrator.
+func newList(dir, reach string) (*windows.SecurityAttributes, error) {
+	me, err := currentAccount()
+	if err != nil {
+		return nil, err
+	}
+	h, err := open(dir, windows.READ_CONTROL, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	if err := onDisk(h, dir); err != nil {
+		return nil, err
+	}
+	list := "D:P"
+	for _, sid := range []string{me, systemSID, administratorsSID} {
+		list += fmt.Sprintf("(A;%s;FA;;;%s)", reach, sid)
+	}
+	sd, err := windows.SecurityDescriptorFromString("O:" + me + "G:" + me + list)
+	if err != nil {
+		return nil, err
+	}
+	if err := givesFullControl(sd); err != nil {
+		return nil, err
+	}
+	return &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}, nil
 }
 
 func (accessLists) Loose(path string) (bool, error) {
@@ -77,7 +140,7 @@ func (accessLists) Loose(path string) (bool, error) {
 // changing is called before and after each change. A test stops Rolecall there.
 var changing = func() {}
 
-func limit(path string, at place, made bool) (closed []string, err error) {
+func limit(path string, at place) (closed []string, err error) {
 	me, err := currentAccount()
 	if err != nil {
 		return nil, err
@@ -94,10 +157,10 @@ func limit(path string, at place, made bool) (closed []string, err error) {
 			return nil, err
 		}
 	}
-	if now.right(me, made) {
+	if now.right(me) {
 		return nil, now.doubt(path)
 	}
-	if err := now.leave(path, me, made); err != nil {
+	if err := now.leave(path, me); err != nil {
 		return nil, err
 	}
 	h, now, err := look(path, windows.READ_CONTROL|windows.WRITE_DAC, follow)
@@ -106,10 +169,10 @@ func limit(path string, at place, made bool) (closed []string, err error) {
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	// Again, as this handle is the one to change and may be of another file by now.
-	if err := now.leave(path, me, made); err != nil {
+	if err := now.leave(path, me); err != nil {
 		return nil, err
 	}
-	next, err := windows.SecurityDescriptorFromString(now.privateText(me, at, made))
+	next, err := windows.SecurityDescriptorFromString(now.privateText(me, at))
 	if err != nil {
 		return nil, &os.PathError{Op: opLimit, Path: path, Err: err}
 	}
@@ -127,10 +190,7 @@ func limit(path string, at place, made bool) (closed []string, err error) {
 		return nil, &os.PathError{Op: opLimit, Path: path, Err: err}
 	}
 	changing()
-	if !made {
-		closed = now.shared(me)
-	}
-	return closed, now.doubt(path)
+	return now.shared(me), now.doubt(path)
 }
 
 var accessCheck = windows.NewLazySystemDLL("advapi32.dll").NewProc("AccessCheck")
@@ -246,12 +306,11 @@ type grant struct {
 
 // accessList is who may do what with a file or folder.
 type accessList struct {
-	sd        *windows.SECURITY_DESCRIPTOR
-	owner     string
-	protected bool // takes nothing from the folder it is in
-	grants    []grant
-	isFolder  bool
-	names     uint32 // how many the file has: more than one with hard links
+	sd       *windows.SECURITY_DESCRIPTOR
+	owner    string
+	grants   []grant
+	isFolder bool
+	names    uint32 // how many the file has: more than one with hard links
 }
 
 func readList(h windows.Handle, path string) (accessList, error) {
@@ -272,11 +331,6 @@ func readList(h windows.Handle, path string) (accessList, error) {
 	} else if owner != nil {
 		l.owner = owner.String()
 	}
-	control, _, err := sd.Control()
-	if err != nil {
-		return fail(err)
-	}
-	l.protected = control&windows.SE_DACL_PROTECTED != 0
 	list, _, err := sd.DACL()
 	if err != nil && !errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
 		return fail(err)
@@ -329,20 +383,20 @@ func (l accessList) doubt(path string) error {
 }
 
 // right reports a list that needs no change. A folder's also gives the Owner full control of what
-// is made in it later, such as SQLite's journal. A new one takes nothing from the folder it is in, as a
-// backup is not looked at again. An older one may, like any folder in the Owner's own.
-func (l accessList) right(me string, made bool) bool {
+// is made in it later, such as SQLite's journal. So it denies nobody anything: a denial that is only
+// for what is made in the folder leaves the folder itself usable, and the Owner without the journal.
+func (l accessList) right(me string) bool {
 	const passedOn, how = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE, windows.NO_PROPAGATE_INHERIT_ACE | windows.INHERIT_ONLY_ACE
-	return !l.loose(me) && (!made || l.protected) && (!l.isFolder || l.any(func(g grant) bool {
+	return !l.loose(me) && (!l.isFolder || !l.any(func(g grant) bool { return g.deny }) && l.any(func(g grant) bool {
 		return !g.deny && g.sid == me && g.mask&fullControl == fullControl && g.flags&(passedOn|how) == passedOn
 	}))
 }
 
 // leave is why a file or folder must be left as it is, or nil.
-func (l accessList) leave(path, me string, made bool) error {
+func (l accessList) leave(path, me string) error {
 	var why error
 	switch {
-	case !l.mine(me, made):
+	case !l.mine(me):
 		why = ErrOtherAccount
 	case !l.isFolder && l.names > 1:
 		why = ErrLinked
@@ -356,12 +410,12 @@ func (l accessList) leave(path, me string, made bool) error {
 
 // mine reports a file or folder that is surely the account me's: it owns it. What a program run as
 // an administrator makes is owned by their group instead, so then the list has to say whose it is.
-func (l accessList) mine(me string, made bool) bool {
+func (l accessList) mine(me string) bool {
 	if l.owner == me {
 		return true
 	}
 	others := l.any(func(g grant) bool { return !g.deny && g.sid != me && personal(g.sid) })
-	return l.owner == administratorsSID && !others && (made || l.letsIn(me))
+	return l.owner == administratorsSID && !others && l.letsIn(me)
 }
 
 // shared names who could use the file or folder, and no longer can.
@@ -384,11 +438,11 @@ var allowEntry = regexp.MustCompile(`\(A;([^;]*);([^;]*);;;(S-1-[^)]*|BA)\)`)
 
 // privateText is the private list in Windows's own notation (SDDL). Nothing in it denies access: see
 // leave. It keeps the entries of accounts that cannot be looked up, which may be the Owner's on
-// another computer. The administrators get into what Rolecall makes, and keep what they had elsewhere.
-func (l accessList) privateText(me string, at place, made bool) string {
+// another computer, and of the administrators.
+func (l accessList) privateText(me string, at place) string {
 	reach := ""
 	if l.isFolder {
-		reach = "OICI" // for the files and the folders made in it
+		reach = passedOnText
 	}
 	head := "D:P"
 	if at == inside {
@@ -399,14 +453,11 @@ func (l accessList) privateText(me string, at place, made bool) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "O:%sG:%s%s", me, me, head) // the owner is for givesFullControl, and is not written
 	for _, e := range allowEntry.FindAllStringSubmatch(l.sd.String(), -1) {
-		if unknown(e[3]) || e[3] == "BA" && !made {
+		if unknown(e[3]) || e[3] == "BA" {
 			fmt.Fprintf(&text, "(A;%s;%s;;;%s)", strings.TrimSuffix(e[1], "ID"), e[2], e[3])
 		}
 	}
 	fmt.Fprintf(&text, "(A;%s;FA;;;%s)(A;%s;FA;;;%s)", reach, systemSID, reach, me)
-	if made {
-		fmt.Fprintf(&text, "(A;%s;FA;;;%s)", reach, administratorsSID)
-	}
 	return text.String()
 }
 

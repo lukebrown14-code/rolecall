@@ -37,7 +37,8 @@ func Patch(path, key string, value any) (exposed, err error) {
 type Saved struct {
 	// Was and Left are what the file held before and after.
 	Was, Left map[string]any
-	// Exposed is why others may read the settings, or nil. They are saved all the same.
+	// Exposed is why others may read the settings, or nil. It is a private.Moment for one that is
+	// over. They are saved all the same.
 	Exposed error
 }
 
@@ -181,7 +182,7 @@ func write(path, text string) (exposed, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return nil, err
 	}
-	_ = KeepPrivate(path) // so that the new file is private from the start; the last line says if it is
+	before := KeepPrivate(path)
 	settings := path
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
@@ -192,14 +193,12 @@ func write(path, text string) (exposed, err error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	// Private from the start, as a link may lead to a folder that others can read.
+	f, during, err := private.CreateTemp(filepath.Dir(path), ".config-*")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
-	if private.Windows != nil && path != settings {
-		_ = private.Windows.File(f.Name(), false) // it takes the place of a file that is there, which may be a link, to a folder open to others
-	}
 	_, err = f.WriteString(text)
 	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return nil, err
@@ -212,7 +211,13 @@ func write(path, text string) (exposed, err error) {
 		_ = d.Sync()
 		_ = d.Close()
 	}
-	return KeepPrivate(settings), nil
+	if after := KeepPrivate(settings); after != nil {
+		return after, nil
+	}
+	if passed := errors.Join(before, during); passed != nil {
+		return private.Moment{Err: passed}, nil
+	}
+	return nil, nil
 }
 
 // writableMode is the mode to save path with: its own, or fileMode for a new file. A file

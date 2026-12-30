@@ -109,14 +109,11 @@ func writePrivateFile(path string, data []byte) (exposed, err error) {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		return nil, fmt.Errorf("--out %s is a folder; name a file", path)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".rolecall-export-*")
+	tmp, exposed, err := private.CreateTemp(filepath.Dir(path), ".rolecall-export-*")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	if private.Windows != nil {
-		exposed = private.Windows.File(tmp.Name(), true)
-	}
 	if err = tmp.Chmod(privateMode); err == nil {
 		_, err = tmp.Write(data)
 	}

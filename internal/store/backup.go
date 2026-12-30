@@ -297,12 +297,11 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 			return nil, errors.New("choose a folder outside the Workspace and backup")
 		}
 	}
-	stage, err := os.MkdirTemp(parent, ".rolecall-copy-")
+	stage, exposed, err := private.MkdirTemp(parent, ".rolecall-copy-")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	exposed = keepNewPrivate(stage)
 	if err = copyFiles(stage); err != nil {
 		return nil, tooLong(err)
 	}

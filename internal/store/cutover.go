@@ -125,6 +125,9 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 		if first, err = s.copyBeforeImport(); err != nil {
 			return nil, backupError(err)
 		}
+		if first != nil { // without a backup there is nothing to import, and this may be no Workspace
+			s.keepPrivate()
+		}
 		imported256, err = s.cutover(report, first, made)
 		report(ImportProgress{Step: ImportDone})
 		if err != nil {
@@ -179,6 +182,9 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	} else if first, exposed, err = s.backupBeforeOpening(watch); err != nil {
 		return nil, backupError(err)
 	}
+	// Once the backup is saved, and before any write: SQLite puts the records it replaces in a
+	// journal, which others can read in a folder that is open to them.
+	s.keepPrivate()
 	files := &checkedSync{FileSystem: s.fs()}
 	defer func(was FileSystem) { s.files = was }(s.files)
 	s.files = files
@@ -341,7 +347,6 @@ func (s *Store) syncFolders() error {
 // no such modes: see keepPrivate.
 func (s *Store) tightenModes() error {
 	if private.Windows != nil {
-		s.keepPrivate()
 		return nil
 	}
 	for _, name := range []string{".", databaseName, databaseName + "-wal", databaseName + "-shm", lockFile, originalDir} {
@@ -644,12 +649,11 @@ func (s *Store) publishImportedVersions(original string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	stage, err := os.MkdirTemp(s.root, ".rolecall-versions-")
+	stage, err := s.privateStage(s.root, ".rolecall-versions-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	s.keepStagePrivate(stage)
 	copied, err := selectedWorkspaceFiles(original, stage, versionsDir)
 	if err != nil {
 		return err
@@ -664,7 +668,7 @@ func (s *Store) publishImportedVersions(original string) error {
 }
 
 func (s *Store) prepareOriginal(original string, report func(ImportProgress), saved *savedBackup) (digest string, err error) {
-	stage, err := os.MkdirTemp(s.root, ".rolecall-import-")
+	stage, err := s.privateStage(s.root, ".rolecall-import-")
 	if err != nil {
 		return "", err
 	}
@@ -675,7 +679,6 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		}
 		_ = os.RemoveAll(stage)
 	}()
-	s.keepStagePrivate(stage)
 	report(ImportProgress{Step: ImportCopying})
 	files, err := workspaceFiles(s.root, stage)
 	if err != nil {

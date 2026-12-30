@@ -95,3 +95,18 @@ func Unopen(root string, version int) error {
 	}
 	return nil
 }
+
+// AfterMigration runs after inside each upgrade of a database, once its step has written.
+func AfterMigration(after func() error) (undo func()) {
+	was := migrations
+	migrations = nil
+	for _, step := range was {
+		migrations = append(migrations, func(s *Store, tx *sql.Tx) error {
+			if err := step(s, tx); err != nil {
+				return err
+			}
+			return after()
+		})
+	}
+	return func() { migrations = was }
+}

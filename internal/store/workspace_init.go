@@ -91,15 +91,22 @@ func makeWorkspaceDirs(root string, files FileSystem) error {
 	}
 	_, missing := os.Lstat(root)
 	fs := fsOrOS(files)
-	if err := fs.MkdirAll(root, privateDirMode); err != nil {
+	if private.Windows != nil && errors.Is(missing, os.ErrNotExist) {
+		if err := fs.MkdirAll(filepath.Dir(root), privateDirMode); err != nil {
+			return err
+		}
+		// Opening the Workspace looks again, and tells the Owner of a failure.
+		if _, err := private.Mkdir(root); err != nil {
+			return err
+		}
+	} else if err := fs.MkdirAll(root, privateDirMode); err != nil {
 		return err
 	}
 	if err := os.Chmod(root, privateDirMode); err != nil {
 		return err
 	}
-	if private.Windows != nil {
-		// Before anything is in it. Opening the Workspace looks again, and tells the Owner of a failure.
-		_, _ = private.Windows.Folder(root, missing != nil)
+	if private.Windows != nil && missing == nil {
+		_, _ = private.Windows.Folder(root) // before anything is in it; as above
 	}
 	for _, dir := range []string{profileDir, cvDir, jobsSegment} {
 		if err := fs.Mkdir(filepath.Join(root, dir), privateDirMode); err != nil {

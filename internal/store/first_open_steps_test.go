@@ -117,7 +117,7 @@ func keepPrivate(t *testing.T, backup string) {
 	if private.Windows == nil {
 		return
 	}
-	_, err := private.Windows.Folder(backup, true)
+	_, err := private.Windows.Folder(backup)
 	err = errors.Join(err, filepath.WalkDir(backup, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || path == backup {
 			return err

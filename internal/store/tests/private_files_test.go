@@ -140,7 +140,7 @@ func TestAnAccountThatCannotBeLookedUpIsSaidOnce(t *testing.T) {
 }
 
 // An import copies the records to temporary folders, which a crash can leave.
-func TestImportStagesArePrivateBeforeTheyAreFilled(t *testing.T) {
+func TestImportStagesArePrivateFromTheStart(t *testing.T) {
 	k := testenv.UseKeeper(t, &testenv.Keeper{})
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
@@ -155,12 +155,9 @@ func TestImportStagesArePrivateBeforeTheyAreFilled(t *testing.T) {
 	}
 	openNoted(t, root)
 	for _, stage := range []string{".rolecall-import-", ".rolecall-versions-", ".rolecall-db-", ".rolecall-copy-"} {
-		if !slices.ContainsFunc(k.Folders, func(path string) bool { return strings.HasPrefix(filepath.Base(path), stage) }) {
-			t.Errorf("%s… is not among %q", stage, k.Folders)
+		if !slices.ContainsFunc(k.NewFolders, func(path string) bool { return strings.HasPrefix(filepath.Base(path), stage) }) {
+			t.Errorf("%s… is not among %q", stage, k.NewFolders)
 		}
-	}
-	if len(k.Filled) != 0 {
-		t.Errorf("filled before they were private: %q", k.Filled)
 	}
 }
 
@@ -172,11 +169,11 @@ func TestNewWorkspacesAndCopiesArePrivateFromTheStart(t *testing.T) {
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(k.Folders, root) {
-		t.Errorf("a new Workspace is not among %q", k.Folders)
+	if !slices.Contains(k.NewFolders, root) {
+		t.Errorf("a new Workspace is not among %q", k.NewFolders)
 	}
 	s := openNoted(t, root)
-	before := len(k.Folders)
+	before := len(k.NewFolders)
 	if note, err := s.BackupReport(backup); err != nil || note != "" {
 		t.Fatalf("backup: %q, %v", note, err)
 	}
@@ -184,11 +181,8 @@ func TestNewWorkspacesAndCopiesArePrivateFromTheStart(t *testing.T) {
 	if err != nil || report.Exposed != "" {
 		t.Fatalf("restore: %q, %v", report.Exposed, err)
 	}
-	if made := len(k.Folders) - before; made != 2 {
+	if made := len(k.NewFolders) - before; made != 2 {
 		t.Errorf("%d copies were made private, want the backup and the restored Workspace", made)
-	}
-	if len(k.Filled) != 0 {
-		t.Errorf("filled before they were private: %q", k.Filled)
 	}
 
 	k.Err = private.ErrNoPermissions
@@ -213,5 +207,65 @@ func TestTheFirstOpenBackupSaysWhenOthersCanReadIt(t *testing.T) {
 	}
 	if n := len(testenv.BackupsBeside(t, root)); n != 1 {
 		t.Errorf("%d backups", n)
+	}
+}
+
+// SQLite puts the records it replaces in a journal in the Workspace folder, so the folder is private
+// before anything is written there. Until the backup is saved nothing is changed.
+func TestTheWorkspaceIsPrivateAfterTheBackupAndBeforeTheUpgrade(t *testing.T) {
+	const upgraded = 3
+	version := func(root string) byte {
+		b, err := os.ReadFile(filepath.Join(root, "rolecall.sqlite"))
+		if errors.Is(err, os.ErrNotExist) {
+			return 0
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b[63] // the end of SQLite's user_version
+	}
+	for name, was := range map[string]byte{"v0.10.1": 2, "v0.7.4": 0} { // to upgrade, and to import
+		t.Run(name, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(dir, "workspace")
+			if err := os.CopyFS(root, os.DirFS("../../../fixtures/old-releases/"+name)); err != nil {
+				t.Fatal(err)
+			}
+			looked := false
+			testenv.UseKeeper(t, &testenv.Keeper{Before: func(path string) {
+				if path != root || looked {
+					return
+				}
+				looked = true
+				if got := version(root); got != was {
+					t.Errorf("the database is at version %d by then, want %d", got, was)
+				}
+				if n := len(testenv.BackupsBeside(t, root)); n != 1 {
+					t.Errorf("%d backups by then, want 1", n)
+				}
+			}})
+			openNoted(t, root)
+			if got := version(root); !looked || got < upgraded {
+				t.Errorf("looked %v, version %d after", looked, got)
+			}
+		})
+	}
+}
+
+// A folder picked by mistake is not a Workspace, and stays as others use it.
+func TestAFolderThatIsNoWorkspaceIsLeftAsItIs(t *testing.T) {
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "holiday.jpg"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.OpenWorkspace(root); err == nil {
+		t.Fatal("it opened")
+	}
+	if made := slices.Concat(k.Folders, k.Insides); len(made) != 0 {
+		t.Errorf("changed %q", made)
 	}
 }

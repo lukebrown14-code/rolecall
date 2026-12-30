@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
@@ -71,8 +72,8 @@ func TestLinkedSettingsArePrivateWhereTheyAre(t *testing.T) {
 	if _, err := config.Patch(path, "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
-	if len(k.Files) != 3 || k.Files[0] != target || filepath.Dir(k.Files[1]) != filepath.Dir(target) || k.Files[2] != target {
-		t.Errorf("files = %q, want the target, the new text beside it, and the target again", k.Files)
+	if !slices.Equal(k.Files, []string{target, target}) || len(k.NewFiles) != 1 || filepath.Dir(k.NewFiles[0]) != filepath.Dir(target) {
+		t.Errorf("files %q, made %q: want the target, the new text beside it, and the target again", k.Files, k.NewFiles)
 	}
 	if slices.Contains(k.Folders, filepath.Dir(target)) {
 		t.Error("the dotfiles folder was changed")
@@ -100,5 +101,28 @@ func TestALinkedSettingsFolderIsLeftAsItIs(t *testing.T) {
 	}
 	if len(k.Folders) != 0 || !slices.Contains(k.Files, filepath.Join(dotfiles, "config.toml")) {
 		t.Errorf("folders %q, files %q: want only config.toml", k.Folders, k.Files)
+	}
+	// The first save has no config.toml to follow, and others may read the folder.
+	if len(k.NewFiles) != 1 || filepath.Dir(k.NewFiles[0]) != filepath.Dir(path) {
+		t.Errorf("made private from the start: %q, want the temporary file", k.NewFiles)
+	}
+}
+
+// A later success does not hide that the settings were open to others while they were written.
+func TestSettingsThatWereOpenForAMomentAreSaid(t *testing.T) {
+	refused := &os.PathError{Op: "open", Path: "x", Err: errors.New("Access is denied.")}
+	testenv.UseKeeper(t, &testenv.Keeper{NewErr: refused})
+	path := config.Path(t.TempDir())
+	exposed, err := config.Patch(path, "compact_rows", true)
+	var moment private.Moment
+	if err != nil || !errors.As(exposed, &moment) || !errors.Is(exposed, refused) {
+		t.Fatalf("exposed %v, err %v", exposed, err)
+	}
+	note := private.Note("Rolecall's settings folder", exposed)
+	if !strings.Contains(note, "for a moment. It is private now. The reason: Access is denied.") {
+		t.Errorf("note = %q", note)
+	}
+	if text, err := os.ReadFile(path); err != nil || string(text) != "compact_rows = true\n" {
+		t.Errorf("saved %q, %v", text, err)
 	}
 }

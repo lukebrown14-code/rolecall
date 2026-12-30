@@ -27,7 +27,7 @@ func KeepPrivate(path string) error {
 	}
 	ours := info.Mode().Type() == fs.ModeDir
 	if ours {
-		if _, err := private.Windows.Folder(dir, false); err != nil && !errors.Is(err, private.ErrUnknownAccount) {
+		if _, err := private.Windows.Folder(dir); err != nil && !errors.Is(err, private.ErrUnknownAccount) {
 			return err
 		}
 	}
@@ -48,5 +48,5 @@ func KeepPrivate(path string) error {
 	if err != nil {
 		return err
 	}
-	return private.Windows.File(target, false)
+	return private.Windows.File(target)
 }

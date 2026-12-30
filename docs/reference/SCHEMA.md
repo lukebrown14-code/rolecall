@@ -65,9 +65,14 @@ Linux and macOS are not affected.
   Owner's other files in the folder, and `.git`, are left as they are. `rolecall doctor` lists any
   that others can read, but for what is in hidden folders, and `rolecall doctor --fix` makes those
   private too.
-- **Backups, restored copies, new Workspaces and temporary copies** get a list of their own while they are still
-  empty, with the Administrators group on it. So does the file `rolecall export --out` writes. The
-  settings folder is treated like the Workspace folder, and only `config.toml` in it is looked at.
+- **An older Workspace** is made private once the backup before its first open is saved, and before
+  the import or upgrade writes anything.
+- **Backups, restored copies, new Workspaces and temporary copies** are made with a list of their own,
+  with the Administrators group on it, so nobody else can open them even while they are empty. So are
+  a new `config.toml`, the file `rolecall export --out` writes, and what Rolecall puts in the
+  temporary folder.
+- **The settings folder** is treated like the Workspace folder, and only `config.toml` in it is looked
+  at. If it is a link, the folder it leads to is left as it is.
 - **A new list is written only once Windows has worked out that it gives the Owner full control.**
   Each file changes in one step.
 
@@ -77,7 +82,7 @@ These are left as they are, and the Workspace still opens:
   another account;
 - a file or folder that another account owns, or may own;
 - a file with more than one name on the disk (a hard link), as another name may be elsewhere;
-- a list with an entry that denies access, as the outcome of a new list would not be certain.
+- a file that others can read, or any folder, with an entry that denies access, as the outcome of a new list would not be certain.
 
 An account that Windows cannot look up keeps its access while everyone else is shut out. It may be the
 Owner's on another computer.

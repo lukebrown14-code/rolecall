@@ -122,12 +122,15 @@ func (s *Store) privacySeen() []string {
 // account. It leaves the Owner's own files in the folder as they are. What it could not do, and whom
 // it shut out, it notes for the Owner: none of it stops the Workspace from opening.
 func (s *Store) keepPrivate() {
+	if private.Windows == nil {
+		return
+	}
 	root, err := resolve(s.root)
 	if err != nil {
 		s.NotePrivacy(private.Note(thisWorkspace, err), false)
 		return
 	}
-	closed, rootErr := private.Windows.Folder(root, false)
+	closed, rootErr := private.Windows.Folder(root)
 	s.NotePrivacy(private.Note(thisWorkspace, rootErr), private.CannotLimit(rootErr))
 	if private.CannotLimit(rootErr) || errors.Is(rootErr, private.ErrOtherAccount) {
 		return
@@ -180,21 +183,12 @@ func rolecallKeeps(name string) bool {
 		slices.Contains([]string{previousDir, lockFile, lastClientFile, privacySeenFile}, name)
 }
 
-// keepNewPrivate makes the empty folder that Rolecall has just made at path private, so that what
-// is written in it is private from the start. The error is for the Owner to know of: the folder is
-// used all the same, as a backup others can read is better than none.
-func keepNewPrivate(path string) error {
-	if private.Windows == nil {
-		return nil
+// privateStage makes a temporary folder in dir that is private before anything is in it. Of a disk
+// that cannot limit who reads it, keepPrivate tells the Owner. The folder is used all the same.
+func (s *Store) privateStage(dir, pattern string) (string, error) {
+	stage, exposed, err := private.MkdirTemp(dir, pattern)
+	if !private.CannotLimit(exposed) {
+		s.NotePrivacy(private.Note("A temporary copy that Rolecall made in this Workspace", exposed), false)
 	}
-	_, err := private.Windows.Folder(path, true)
-	return err
-}
-
-// keepStagePrivate is keepNewPrivate for a temporary folder in the Workspace. Of a disk that cannot
-// limit who reads it, keepPrivate tells the Owner.
-func (s *Store) keepStagePrivate(stage string) {
-	if err := keepNewPrivate(stage); !private.CannotLimit(err) {
-		s.NotePrivacy(private.Note("A temporary copy that Rolecall made in this Workspace", err), false)
-	}
+	return stage, err
 }

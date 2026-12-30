@@ -362,7 +362,15 @@ func (s *Server) URL() string { return s.gate.printedLink() }
 // program that opens the browser. Other users of the machine can read a program's
 // arguments but not this file, and its link works once. The file is removed when the link
 // is used, when Close is called, and when asking for another one replaces it.
-func (s *Server) BrowserFile() (string, error) { return s.gate.browserFile() }
+func (s *Server) BrowserFile() (string, error) {
+	path, exposed, err := s.gate.browserFile()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.app != nil {
+		s.app.noteTemporary(exposed)
+	}
+	return path, err
+}
 
 // WindowURL mints a single-use sign-in link in memory for the native desktop window,
 // without writing a handoff file to disk. Calling WindowURL again replaces any previous

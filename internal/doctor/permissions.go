@@ -94,7 +94,7 @@ func tighten(root, path string, mode os.FileMode) error {
 	case private.Windows == nil:
 		return os.Chmod(path, mode&^othersBits)
 	case path == root:
-		_, err := private.Windows.Folder(path, false)
+		_, err := private.Windows.Folder(path)
 		return err
 	}
 	_, err := private.Windows.Inside(path)

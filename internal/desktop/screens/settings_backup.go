@@ -14,6 +14,7 @@ import (
 	"time"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -184,10 +185,15 @@ func backupResult(w http.ResponseWriter, err error, message string) {
 
 const portableExportPath = "/settings/export"
 
+// noteTemporary notes for the Owner why others may read what Rolecall puts in the temporary folder.
+func (a *app) noteTemporary(exposed error) {
+	a.workspace.NotePrivacy(private.Note("What Rolecall puts in the temporary folder", exposed), private.CannotLimit(exposed))
+}
+
 // Complete the archive before sending download headers so an export error can
 // be reported as a page and never leaves the browser with a partial ZIP.
 func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *template.Template) {
-	file, err := os.CreateTemp("", "rolecall-export-*.zip")
+	file, exposed, err := private.CreateTemp("", "rolecall-export-*.zip")
 	if err != nil {
 		http.Error(w, "Could not create a temporary export. Check the available disk space and try again.", http.StatusInternalServerError)
 		return
@@ -196,6 +202,7 @@ func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *
 		_ = file.Close()
 		_ = os.Remove(file.Name())
 	}()
+	a.noteTemporary(exposed)
 	if err := a.workspace.WritePortableExport(q.Context(), file); err != nil {
 		http.Error(w, "Could not export the Workspace. Check that its records and Documents are readable and try again.", http.StatusInternalServerError)
 		return

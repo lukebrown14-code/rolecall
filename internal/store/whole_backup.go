@@ -773,12 +773,11 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 func (s *Store) databaseDigest(db *sql.DB, dir string) (string, error) {
 	// Shorter than the name of an import's folder: SQLite opens no path over 512 bytes, and one
 	// that let the import make its database must do for this too.
-	stage, err := os.MkdirTemp(dir, ".rolecall-db-")
+	stage, err := s.privateStage(dir, ".rolecall-db-")
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	s.keepStagePrivate(stage)
 	digest, err := copyDatabase(db, stage)
 	if err == nil && digest == "" {
 		err = errors.New("the imported database cannot be read")
