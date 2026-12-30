@@ -257,3 +257,31 @@ def test_email_needs_a_top_level_domain_of_letters(tmp_path):
     assert scan_text(tmp_path, text) == []
     findings = scan_text(tmp_path / "real", "Mail jo" + "@mail.private-domain.io\n")
     assert findings == ["example.txt:1: email"]
+
+
+# A stored version of a PDF has no .pdf name. Content that starts with %PDF- is checked
+# as a PDF: its raw digits are offsets, and only its tel: links count as phone numbers.
+def test_nameless_pdf_with_raw_digits_passes(tmp_path):
+    findings = scan_paths(tmp_path, {"fixtures/old-releases/v0.8.0/.versions/2/blob": PDF_BYTES})
+    assert findings == []
+
+
+def test_nameless_pdf_with_a_tel_link_is_still_caught(tmp_path):
+    link = "<</Type/Annot/Subtype/Link/A<</URI(tel:+61" + "412345678)>>>>\n"
+    findings = scan_paths(tmp_path, {"fixtures/old-releases/v0.8.0/.versions/2/blob": PDF_BYTES + link})
+    assert findings == ["fixtures/old-releases/v0.8.0/.versions/2/blob:6: phone"]
+
+
+def test_non_pdf_text_with_a_phone_number_is_still_caught(tmp_path):
+    findings = scan_paths(tmp_path, {"fixtures/notes.txt": "Call +61" + " 412 345 678 today\n"})
+    assert findings == ["fixtures/notes.txt:1: phone"]
+
+
+def test_staged_nameless_pdf_is_checked_the_same_way(tmp_path):
+    link = "<</Type/Annot/Subtype/Link/A<</URI(tel:+61" + "412345678)>>>>\n"
+    root = staged_repo(tmp_path, {
+        "fixtures/old-releases/v0.8.0/.versions/2/blob": ((PDF_BYTES + link).encode(), PDF_BYTES.encode()),
+        "fixtures/old-releases/v0.8.0/.versions/2/other": (PDF_BYTES.encode(), PDF_BYTES.encode()),
+    })
+    findings = scanner.scan(root, set(), staged=True)
+    assert findings == ["fixtures/old-releases/v0.8.0/.versions/2/blob:6: phone"]

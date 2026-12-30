@@ -1,0 +1,3 @@
+# Rolecall: the Workspace lock and the copies of replaced text are not source.
+.rolecall-lock
+.previous/

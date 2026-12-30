@@ -1,0 +1,10 @@
+schema: 1
+at: 2026-12-30T09:05:58Z
+source: "fixture"
+application_id: "FX-REJECTED-001"
+files:
+  - {path: "resume.md", bytes: 886}
+  - {path: "cover-letter.md", bytes: 874}
+  - {path: "jd.md", bytes: 702}
+  - {path: "out/Alex Quinn Brinehollow Water Plant Reliability Analyst Cover Letter.pdf", bytes: 21591}
+  - {path: "out/Alex Quinn Resume Brinehollow Water Plant Reliability Analyst.pdf", bytes: 26671}

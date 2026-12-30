@@ -235,7 +235,9 @@ def scan_text(
 ) -> list[str]:
     """Check one text; relative is its repo path, or None for text with no path."""
     fictional_only = relative is not None and relative.startswith(FICTIONAL_PREFIXES)
-    pdf = relative is not None and relative.lower().endswith(".pdf")
+    # A PDF is recognised by its name, or by content that starts with %PDF- (a stored
+    # version of a built PDF has no name). Only the phone check is PDF-aware.
+    pdf = (relative is not None and relative.lower().endswith(".pdf")) or text.startswith("%PDF-")
     findings: list[str] = []
     for line_number, line in enumerate(text.splitlines(), start=1):
         if any(term in line.casefold() for term in owner_terms):
