@@ -190,7 +190,7 @@ func (a *app) startEditor(say func(string), configured, file string, compose fun
 		return
 	}
 	if !a.editorOnPath(editor) {
-		if runtime.GOOS == "windows" {
+		if runtime.GOOS == windowsOS {
 			say("Could not find the editor " + editor + ". Set Editor to an .exe, with quotes around a path with spaces if you add flags. Open " + file + " in your editor.")
 			return
 		}

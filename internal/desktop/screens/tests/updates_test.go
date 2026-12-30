@@ -199,7 +199,7 @@ func TestAutomaticUpdateRefreshesAnOpenPage(t *testing.T) {
 	stream.next("refresh") // initial refresh on connection
 	close(reply)
 	stream.next("refresh") // a new release arrived after the page opened
-	if notice := body(t, l.get("/updates/notice")); !strings.Contains(notice, "Rolecall v1.1.0 is available. Security update.") {
+	if notice := body(t, l.get("/updates/notice")); !strings.Contains(notice, `data-version="v1.1.0"`) || !strings.Contains(notice, ">Security update</button>") {
 		t.Fatal("automatic release did not appear")
 	}
 }
@@ -250,5 +250,87 @@ func TestUpdateCheckDoesNotFollowRedirects(t *testing.T) {
 	s := settingsStart(t, screens.WithUpdates("v1.0.0", releases.URL))
 	if result := s.post("/settings/updates/check", nil); !strings.Contains(result, "Could not check for updates") {
 		t.Fatal("redirect did not report a failed check")
+	}
+}
+
+func TestUpdateCardShowsGainedVersionsAsText(t *testing.T) {
+	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"tag_name":"v1.2.0","body":"<script>evil()</script> ![image](https://example.test) <img src=x>"},
+			{"tag_name":"v1.10.0","body":"Newest changes\n\n[link](https://example.test) `+strings.Repeat("long ", 4000)+`TRUNCATED END"},
+			{"tag_name":"v1.1.1","body":""},
+			{"tag_name":"v1.0.0","body":"Already installed"},
+			{"body":"Unidentified version"},
+			{"tag_name":"v2.0.0-rc.1","prerelease":true,"body":"Preview"}
+		]`)
+	}))
+	defer releases.Close()
+	s := settingsStart(t, screens.WithUpdates("v1.0.0", releases.URL))
+	if strings.Contains(s.get("/today"), "data-update-open") {
+		t.Fatal("Update button is visible before a release is found")
+	}
+	s.post("/settings/updates/check", nil)
+	if !strings.Contains(s.get("/today"), "data-update-open") {
+		t.Fatal("Update button is missing from the masthead")
+	}
+	card := s.get("/updates/card")
+	newest, older := strings.Index(card, "Newest changes"), strings.Index(card, "&lt;script&gt;evil()&lt;/script&gt;")
+	if newest < 0 || older < newest {
+		t.Fatalf("Release notes must show both gained versions, newest first, as text: %s", card)
+	}
+	if !strings.Contains(card, "These notes were shortened.") || strings.Contains(card, "TRUNCATED END") {
+		t.Fatal("card must bound unusually long notes and explain the cut")
+	}
+	if !strings.Contains(card, "Release notes are unavailable for this version.") || !strings.Contains(card, "Some release notes may be unavailable.") {
+		t.Fatal("card must explain missing notes")
+	}
+	for _, forbidden := range []string{"Already installed", "Preview", "Unidentified version", "<script>", "<img ", `href="https://example.test`} {
+		if strings.Contains(card, forbidden) {
+			t.Errorf("card contains %q", forbidden)
+		}
+	}
+}
+
+func TestOnlyOneWindowClaimsAnUpdatePopUp(t *testing.T) {
+	for _, security := range []bool{false, true} {
+		t.Run(map[bool]string{false: "regular", true: "security"}[security], func(t *testing.T) {
+			releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				body := "Changes"
+				if security {
+					body = "**Security update**"
+				}
+				_, _ = io.WriteString(w, `{"tag_name":"v1.2.0","body":"`+body+`"}`)
+			}))
+			defer releases.Close()
+			home := t.TempDir()
+			machine := screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
+				return config.Load(home, "")
+			}}
+			now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+			open := func(at time.Time) *settings {
+				s := settingsStart(t, screens.WithMachine(machine), screens.WithUpdates("v1.1.0", releases.URL),
+					screens.WithClock(func() time.Time { return at }))
+				s.post("/settings/updates/check", nil)
+				return s
+			}
+			first, second := open(now), open(now)
+			results := make(chan string, 2)
+			for _, s := range []*settings{first, second} {
+				go func() { results <- s.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}}) }()
+			}
+			shown := 0
+			for range 2 {
+				if strings.Contains(<-results, "See what changes") {
+					shown++
+				}
+			}
+			if shown != 1 {
+				t.Fatalf("wanted one pop-up across windows, got %d", shown)
+			}
+			tomorrow := open(now.Add(24 * time.Hour))
+			if got := strings.Contains(tomorrow.post("/updates/pop-up", url.Values{"version": {"v1.2.0"}}), "See what changes"); got != security {
+				t.Fatalf("pop-up next day = %v, security = %v", got, security)
+			}
+		})
 	}
 }

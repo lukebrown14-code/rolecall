@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/ed25519"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,19 +20,20 @@ import (
 )
 
 const (
-	latestRelease  = "https://api.github.com/repos/lukebrown14-code/rolecall/releases/latest"
-	autoCheckKey   = "automatic_update_checks"
-	lastCheckKey   = "last_automatic_update_check"
-	checkInterval  = 24 * time.Hour
-	updateTimeout  = 8 * time.Second
-	maxReleaseSize = 1 << 20
+	releaseList     = "https://api.github.com/repos/lukebrown14-code/rolecall/releases?per_page=100"
+	autoCheckKey    = "automatic_update_checks"
+	lastCheckKey    = "last_automatic_update_check"
+	checkInterval   = 24 * time.Hour
+	updateTimeout   = 8 * time.Second
+	maxReleaseSize  = 8 << 20
+	releasePageSize = 100
 )
 
 // WithUpdates supplies the running version and enables the update controls. An empty
 // endpoint uses GitHub. Screen tests pass a local fake release endpoint.
 func WithUpdates(version, endpoint string) Option {
 	return func(c *config) {
-		c.updates = &updateChecks{version: version, endpoint: cmp.Or(endpoint, latestRelease)}
+		c.updates = &updateChecks{version: version, endpoint: cmp.Or(endpoint, releaseList)}
 	}
 }
 
@@ -79,6 +82,8 @@ type updateChecks struct {
 type releaseInfo struct {
 	Tag      string
 	Security bool
+	Notes    []releaseNote
+	Limited  bool
 }
 
 var releaseVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
@@ -88,7 +93,7 @@ var releaseVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0
 func newerRelease(tag, current string) (bool, error) {
 	next := releaseVersion.FindStringSubmatch(tag)
 	now := releaseVersion.FindStringSubmatch(current)
-	if next == nil || next[4] != "" || now == nil {
+	if next == nil || next[4] != "" || now == nil || len(tag) > 120 {
 		return false, errors.New("cannot compare release versions")
 	}
 	for i := 1; i <= 3; i++ {
@@ -142,24 +147,63 @@ func (u *updateChecks) fetch(ctx context.Context) (releaseInfo, error) {
 	if len(data) > maxReleaseSize {
 		return releaseInfo{}, errors.New("release response too large")
 	}
-	var latest struct {
-		Tag        string `json:"tag_name"`
-		Body       string `json:"body"`
-		Draft      bool   `json:"draft"`
-		Prerelease bool   `json:"prerelease"`
+	type publishedRelease struct {
+		Tag        string    `json:"tag_name"`
+		Body       string    `json:"body"`
+		Published  time.Time `json:"published_at"`
+		Draft      bool      `json:"draft"`
+		Prerelease bool      `json:"prerelease"`
 	}
-	if err := json.Unmarshal(data, &latest); err != nil {
+	var published []publishedRelease
+	// An explicit endpoint can also serve GitHub's single-release response.
+	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		var latest publishedRelease
+		if err := json.Unmarshal(data, &latest); err != nil {
+			return releaseInfo{}, err
+		}
+		if latest.Draft || latest.Prerelease {
+			return releaseInfo{}, errors.New("release is unfinished")
+		}
+		published = []publishedRelease{latest}
+	} else if err := json.Unmarshal(data, &published); err != nil {
 		return releaseInfo{}, err
 	}
-	// GitHub's latest endpoint promises a published, non-prerelease release.
-	if latest.Draft || latest.Prerelease {
-		return releaseInfo{}, errors.New("release is unfinished")
+	if !releaseVersion.MatchString(u.version) {
+		return releaseInfo{}, errors.New("cannot compare release versions")
 	}
-	newer, err := newerRelease(latest.Tag, u.version)
-	if err != nil || !newer {
-		return releaseInfo{}, err
+	var found releaseInfo
+	found.Limited = len(published) >= releasePageSize
+	for _, release := range published {
+		if release.Draft || release.Prerelease {
+			continue
+		}
+		newer, err := newerRelease(release.Tag, u.version)
+		if err != nil {
+			if len(published) == 1 {
+				return releaseInfo{}, err
+			}
+			found.Limited = true
+			continue
+		}
+		if newer {
+			security := securityRelease(release.Body)
+			found.Security = found.Security || security
+			found.Notes = append(found.Notes, makeReleaseNote(release.Tag, release.Body, release.Published, security))
+		}
 	}
-	return releaseInfo{Tag: latest.Tag, Security: securityRelease(latest.Body)}, nil
+	slices.SortStableFunc(found.Notes, func(a, b releaseNote) int {
+		if newer, _ := newerRelease(a.Tag, b.Tag); newer {
+			return -1
+		}
+		if newer, _ := newerRelease(b.Tag, a.Tag); newer {
+			return 1
+		}
+		return 0
+	})
+	if len(found.Notes) > 0 {
+		found.Tag = found.Notes[0].Tag
+	}
+	return found, nil
 }
 
 func (u *updateChecks) check(ctx context.Context) (releaseInfo, error) {
@@ -217,7 +261,7 @@ type updateView struct {
 	Version                 string
 	Ask, Automatic, CanSave bool
 	Available               releaseInfo
-	Result                  string
+	Result, Receipt         string
 	OOB                     bool
 }
 
@@ -229,6 +273,7 @@ func (a *app) updateView() *updateView {
 	u.mu.RLock()
 	view := &updateView{Version: u.version, Available: u.available}
 	u.mu.RUnlock()
+	view.Receipt = a.updateNoticeReceipt(view.Available)
 	if a.machine != nil && a.machine.Path != "" && a.machine.Read != nil {
 		cfg, err := a.machineConfig()
 		if err == nil {
@@ -245,16 +290,20 @@ func (a *app) updateRoutes(r router, t *template.Template) {
 		return
 	}
 	r.get("/updates/notice", func(w http.ResponseWriter, _ *http.Request) {
-		draw(w, t, "update-notice", a.updateView())
+		draw(w, t, "update-refresh", a.updateView())
 	})
+	a.updateCardRoutes(r, t)
 	r.post("/settings/updates/check", func(w http.ResponseWriter, req *http.Request) {
 		found, err := a.server.updates.check(req.Context())
 		view := a.updateView()
 		switch {
 		case err != nil:
 			view.Result = "Could not check for updates. Try again."
-		case found.Tag == "":
-			view.Result = "Rolecall is up to date."
+		default:
+			if found.Tag == "" {
+				view.Result = "Rolecall is up to date."
+			}
+			a.server.refreshUpdateNotice()
 		}
 		view.OOB = true
 		draw(w, t, "update-answer", view)

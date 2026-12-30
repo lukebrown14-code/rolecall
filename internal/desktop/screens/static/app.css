@@ -2604,3 +2604,156 @@ input:is([type="radio"], [type="checkbox"]) {
     font-size: min(.875rem, 3.55vw);
   }
 }
+
+/* Update controls share the shell's surfaces and sit above the work area. */
+.update-trigger {
+  white-space: nowrap;
+}
+
+.update-trigger::before {
+  content: "";
+  width: .5em;
+  height: .5em;
+  border-radius: 50%;
+  background: var(--selection);
+}
+
+.corner-panel {
+  position: fixed;
+  inset: auto min(1rem, 4vw) min(1rem, 4vh) auto;
+  z-index: 30;
+  width: min(27rem, calc(100% - 2 * min(1rem, 4vw)));
+  max-height: calc(100dvh - 2 * min(1rem, 4vh));
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--overlay-shadow);
+  overflow-wrap: anywhere;
+}
+
+.corner-panel h2 {
+  font: 700 1.1rem/1.25 var(--sans);
+  margin: 0;
+}
+
+.corner-pop-up {
+  width: min(23rem, calc(100% - 2 * min(1rem, 4vw)));
+  padding: 1rem 1.1rem;
+  overflow: auto;
+}
+
+.corner-pop-up h2 {
+  padding-inline-end: 2rem;
+}
+
+.corner-pop-up p {
+  margin: .3rem 0 .8rem;
+}
+
+.corner-pop-up-close {
+  position: absolute;
+  inset: .5rem .5rem auto auto;
+  width: 2rem;
+  height: 2rem;
+  font-size: 1.1rem;
+}
+
+.update-security {
+  display: inline-block;
+  margin-bottom: .35rem;
+  padding: .05rem .4rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+  color: var(--red);
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+.update-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.update-card > header, .update-card > footer {
+  padding: .8rem 1.1rem;
+}
+
+.update-card > header {
+  border-bottom: 1px solid var(--line);
+}
+
+.update-card > footer {
+  border-top: 1px solid var(--line);
+}
+
+.update-card-notes {
+  overflow: auto;
+  padding: 1rem 1.1rem;
+}
+
+.update-version + .update-version {
+  margin-top: 1.2rem;
+}
+
+.update-version h3 {
+  font: 700 1.05rem/1.3 var(--sans);
+  margin: 0 0 .3rem;
+}
+
+.update-version h3 small {
+  color: var(--gray);
+  font-weight: 400;
+}
+
+.update-version p, .update-card footer p {
+  margin: .3rem 0;
+}
+
+.update-version .update-note-bullet {
+  display: list-item;
+  margin-inline-start: 1.2em;
+  list-style: disc;
+}
+
+.update-command {
+  display: flex;
+  align-items: start;
+  gap: .6rem;
+  padding: .7rem;
+  margin: .6rem 0;
+  background: var(--index);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+}
+
+.update-command code {
+  flex: 1;
+  min-width: 0;
+  max-height: min(10em, 28dvh);
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: .85rem;
+  user-select: text;
+}
+
+.update-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@media (forced-colors: active) {
+  .corner-panel, .update-command {
+    border-color: CanvasText;
+  }
+
+  .update-trigger::before {
+    display: none;
+  }
+}
+
+.update-card-notes .update-command-instructions {
+  margin: 1rem 0 0;
+}
