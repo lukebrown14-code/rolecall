@@ -54,8 +54,8 @@ type UpdateInstaller struct {
 	//     Workspace folders, unless Linux shows it open, or in another program;
 	//   - no copy is kept in a form they cannot read, such as compressed, encrypted or inside
 	//     another file. They report a new file over 64 KiB that they do not recognise, but not
-	//     a smaller one, nor one in the Workspace or a backup,
-	//     nor one named like the Workspace's database.
+	//     a smaller one, nor one in or beside the Workspace;
+	//   - no copy has the name of the Workspace's database, which they never open.
 	Checked func()
 	// Install gives the installer the checked update, and returns nil once the installer has
 	// taken over. Reading update gives the bytes that were checked, or fails: a file changed

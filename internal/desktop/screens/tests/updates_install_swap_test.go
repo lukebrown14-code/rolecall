@@ -142,15 +142,15 @@ func (u *updating) staged() (found []stagedCopy, unknown []string, err error) {
 	u.mu.Lock()
 	present, genuine := u.present, u.genuine.files[updateFile]
 	u.mu.Unlock()
-	// The Workspace and its backups change during an update, so in them only a file that holds a
-	// copy counts, and not one that is new. A backup may be made while this looks.
+	// The app makes a backup beside the Workspace, perhaps while this looks. So there a file
+	// counts only if it holds a copy, and not because it is new.
 	var unread error
 	err = u.eachFile(func(path string, info fs.FileInfo) {
 		if path == u.otherProgram() || isDatabase(path) {
 			return
 		}
 		size, was := present[path]
-		isNew := (!was || size != info.Size()) && !strings.HasPrefix(path, u.root+string(filepath.Separator)) && !strings.HasPrefix(path, u.root+"-backup-")
+		isNew := (!was || size != info.Size()) && !within(filepath.Dir(u.root), path)
 		if info.Size() == 0 {
 			if isNew {
 				found = append(found, stagedCopy{path: path})
@@ -461,7 +461,7 @@ func TestTheStandInForAnotherProgramFindsEveryKindOfCopy(t *testing.T) {
 		}, 3},
 		"in a new backup": {func(t *testing.T) {
 			write(t, filepath.Join(u.root+"-backup-new", updateFile), genuine)
-			write(t, filepath.Join(u.root+"-backup-new", "empty"), nil) // a backup still being made
+			write(t, filepath.Join(u.root+"-backup-new", "empty"), nil) // part of the backup
 		}, 1},
 		"in the Workspace": {func(t *testing.T) { write(t, filepath.Join(u.root, "staged", updateFile), genuine) }, 1},
 	} {
