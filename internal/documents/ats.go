@@ -99,7 +99,13 @@ func atsProblems(markdown, raw, layout, fonts string, letter bool) []string {
 			}
 		}
 		problems = append(problems, roleLineProblems(markdown, lines)...)
-		problems = append(problems, headingProblems(markdown, lines)...)
+		headingLines := lines
+		if isWindows {
+			// Poppler can join a heading and the following paragraph in reading
+			// order even though the heading occupies its own line on the page.
+			headingLines = append(headingLines, splitLines(layout)...)
+		}
+		problems = append(problems, headingProblems(markdown, headingLines)...)
 		problems = append(problems, skillsOrderProblems(markdown, raw)...)
 	}
 	problems = append(problems, charProblems(raw)...)

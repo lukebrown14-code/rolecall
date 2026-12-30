@@ -823,16 +823,12 @@ func (r *run) typeset(ctx context.Context, scratch string, d document, source st
 		}
 		fontPath = fontsDir
 	}
-	args := []string{"compile", "--root", rootArg, "--font-path", fontPath,
-		"--package-path", packagesArg, "--package-cache-path", packagesArg}
-	if isWindows {
-		args = append(args, "--input", "rolecall-windows=true")
-	}
 	out := process.Capture(ctx, toolTimeout, process.Job{
 		Name: typst,
-		Args: append(args, srcArg, pdfArg),
-		Dir:  scratch,
-		Env:  noNetwork,
+		Args: []string{"compile", "--root", rootArg, "--font-path", fontPath,
+			"--package-path", packagesArg, "--package-cache-path", packagesArg, srcArg, pdfArg},
+		Dir: scratch,
+		Env: noNetwork,
 	})
 	if out.Err != nil {
 		return "", typstFailed(d.name, out)
