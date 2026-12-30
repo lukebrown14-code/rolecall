@@ -51,6 +51,11 @@ func main() {
 		} else if err != nil {
 			os.Exit(usageErrorExitCode)
 		}
+		if flags.NArg() > 0 {
+			flags.Usage()
+			fmt.Fprintln(os.Stderr, "doctor takes no arguments; name a Workspace with --dir PATH")
+			os.Exit(usageErrorExitCode)
+		}
 		if err := runDoctor(*dir, *fix); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

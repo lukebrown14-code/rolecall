@@ -101,3 +101,25 @@ func TestCLIRemovedCommandsPrintReplacementAndExitNonZero(t *testing.T) {
 		})
 	}
 }
+
+// doctor takes no path: a Workspace named without --dir is refused, not ignored, as the
+// checks would otherwise report on another Workspace.
+func TestCLIDoctorRefusesAnArgument(t *testing.T) {
+	binary := buildRolecall(t)
+	for _, args := range [][]string{{"doctor", "/some/workspace"}, {"doctor", "--fix", "/some/workspace"}} {
+		cmd := exec.Command(binary, args...)
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		_ = cmd.Run()
+		if code := cmd.ProcessState.ExitCode(); code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+		if got := stderr.String(); !strings.Contains(got, "usage: rolecall doctor") || !strings.Contains(got, "--dir PATH") || !strings.Contains(got, "doctor takes no arguments") {
+			t.Errorf("%v: stderr = %q", args, got)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("%v ran the checks:\n%s", args, &stdout)
+		}
+	}
+}
