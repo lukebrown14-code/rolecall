@@ -398,7 +398,7 @@ func (app *opened) check() string {
 // checkFinds clicks Check for updates, which finds the new version.
 func (app *opened) checkFinds() {
 	app.t.Helper()
-	if page := app.check(); !strings.Contains(page, offeredVersion) {
+	if page := app.check(); !offersUpdate.MatchString(page) {
 		app.t.Fatalf("the check did not find %s:\n%s", offeredVersion, page)
 	}
 }
