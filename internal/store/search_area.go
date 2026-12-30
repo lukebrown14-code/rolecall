@@ -24,26 +24,20 @@ var RemoteRules = []string{RemoteInPlaces, RemoteInCountry, RemoteAnywhere, Remo
 // other key keeps its value and place; an invalid file is never written over. remote is
 // one of RemoteRules. The preferred place stays while places still names it.
 func (s *Store) SetSearchArea(places []string, remote string) error {
+	if !slices.Contains(RemoteRules, remote) {
+		return fmt.Errorf("remote must be in-places, in-country, anywhere or no, not %q", remote)
+	}
 	return s.exclusively(func(s *Store) error {
 		ws, err := s.Settings()
 		if err != nil {
 			return err
 		}
-		return s.RestoreSearchArea(places, remote, ws.PreferredPlace)
+		value, err := searchAreaValue(places, remote, ws.PreferredPlace)
+		if err != nil {
+			return err
+		}
+		return s.setWorkspaceKey(settingSearchArea, value)
 	})
-}
-
-// RestoreSearchArea is SetSearchArea with the preferred place given, which is dropped
-// unless places names it. It puts an earlier Search area back.
-func (s *Store) RestoreSearchArea(places []string, remote, preferred string) error {
-	if !slices.Contains(RemoteRules, remote) {
-		return fmt.Errorf("remote must be in-places, in-country, anywhere or no, not %q", remote)
-	}
-	value, err := searchAreaValue(places, remote, preferred)
-	if err != nil {
-		return err
-	}
-	return s.setWorkspaceKey(settingSearchArea, value)
 }
 
 // SetPreferredPlace writes search_area.preferred_place: one of the Search area's places,

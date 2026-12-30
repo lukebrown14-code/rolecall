@@ -184,7 +184,7 @@ func records(root string) ([]string, error) {
 		}
 		found := []string{"version " + version[0]}
 		for _, table := range tables {
-			rows, err := tableRows(db, table, nil)
+			rows, err := tableRows(db, table, nil, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -210,9 +210,14 @@ func importedRecords(root string) ([]string, error) {
 		return nil, err
 	}
 	return readRecords(root, func(db *sql.DB) ([]string, error) {
+		// Two imports give a Track different ids, so it is compared by its name.
+		tracks, err := trackNames(db)
+		if err != nil {
+			return nil, err
+		}
 		var found []string
 		for _, table := range importedTables {
-			rows, err := tableRows(db, table, importTimes)
+			rows, err := tableRows(db, table, importTimes, tracks)
 			if err != nil {
 				return nil, err
 			}
@@ -220,6 +225,24 @@ func importedRecords(root string) ([]string, error) {
 		}
 		return found, nil
 	})
+}
+
+// trackNames are the Tracks' names by id.
+func trackNames(db *sql.DB) (map[string]string, error) {
+	rows, err := db.Query("SELECT id,name FROM tracks")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	names := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
 }
 
 // opens reports whether Rolecall opens the Workspace at root and reads every Application.
@@ -261,8 +284,9 @@ func column(db *sql.DB, query string) ([]string, error) {
 	return found, rows.Err()
 }
 
-// tableRows is every row of table as text, without the columns named in except.
-func tableRows(db *sql.DB, table string, except []string) ([]string, error) {
+// tableRows is every row of table as text, without the columns named in except. With
+// tracks, a Track id is written as the name it has there, and one it lacks is an error.
+func tableRows(db *sql.DB, table string, except []string, tracks map[string]string) ([]string, error) {
 	rows, err := db.Query(`SELECT * FROM "` + table + `"`)
 	if err != nil {
 		return nil, err
@@ -284,7 +308,15 @@ func tableRows(db *sql.DB, table string, except []string) ([]string, error) {
 		row := table
 		for i, name := range columns {
 			if !slices.Contains(except, name) {
-				row += fmt.Sprintf(" %s=%q", name, fmt.Sprint(values[i]))
+				value := fmt.Sprint(values[i])
+				if tracks != nil && values[i] != nil && (name == "track_id" || table == "tracks" && name == "id") {
+					track, ok := tracks[value]
+					if !ok {
+						return nil, fmt.Errorf("%s names the Track id %s, which no Track has", table, value)
+					}
+					value = track
+				}
+				row += fmt.Sprintf(" %s=%q", name, value)
 			}
 		}
 		found = append(found, row)
