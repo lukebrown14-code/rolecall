@@ -27,3 +27,9 @@ func TestPromptsForApplicationKeepsHostileIDAsOneJSONString(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyPromptKeepsAReadableTrackName(t *testing.T) {
+	if got, want := quotedID("R&D <new>/acme"), `"R&D <new>/acme"`; got != want {
+		t.Errorf("quotedID = %s, want %s", got, want)
+	}
+}

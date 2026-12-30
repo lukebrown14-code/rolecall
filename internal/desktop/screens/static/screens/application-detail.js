@@ -114,8 +114,10 @@
     }
     var promptCopy = copy.classList.contains("record-copy-prompt");
     var fallback = promptCopy ? copy.nextElementSibling : null;
-    if (fallback && fallback.hasAttribute("data-copy-fallback")) {
-      fallback.hidden = true;
+    if (promptCopy) {
+      document.querySelectorAll("[data-copy-fallback]").forEach(function (text) {
+        text.hidden = true;
+      });
     }
     navigator.clipboard.writeText(copy.getAttribute("data-copy")).then(function () {
       if (promptCopy) {

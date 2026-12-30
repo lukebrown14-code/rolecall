@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
@@ -32,14 +33,24 @@ type copyPrompt struct{ Label, Text string }
 
 func promptsForApplication(id string) []copyPrompt {
 	prompts := make([]copyPrompt, 0, len(handoffTasks))
+	quoted := quotedID(id)
 	for _, task := range handoffTasks {
-		encodedID, _ := json.Marshal(id)
 		prompts = append(prompts, copyPrompt{
 			Label: task.Label,
-			Text:  "Use the Rolecall skill to " + task.PromptPhrase + " for Application " + string(encodedID) + ".",
+			Text:  "Use the Rolecall skill to " + task.PromptPhrase + " for Application " + quoted + ".",
 		})
 	}
 	return prompts
+}
+
+// quotedID is id as a JSON string on one line, so a Track name with a quote or a line break
+// cannot add words to the prompt. &, < and > stay readable.
+func quotedID(id string) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(id) // a string always encodes
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 type handoffRequest struct {

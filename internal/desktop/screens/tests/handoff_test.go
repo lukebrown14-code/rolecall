@@ -92,7 +92,10 @@ func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 	if !strings.Contains(fullPage, `role="status"`) || !strings.Contains(page, `data-copy-fallback`) {
 		t.Fatal("copy prompts need an announced result and visible fallback text")
 	}
-	prompts := regexp.MustCompile(`class="link record-copy-prompt" data-copy="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	prompts := regexp.MustCompile(`class="link record-copy-prompt"[^>]* data-copy="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(prompts) != 4 {
+		t.Fatalf("read the text of %d copy prompts, want 4", len(prompts))
+	}
 	for _, match := range prompts {
 		for _, forbidden := range []string{"Fern Systems", "Platform ownership", "Fictional job description"} {
 			if strings.Contains(match[1], forbidden) {
