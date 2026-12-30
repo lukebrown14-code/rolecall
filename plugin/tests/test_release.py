@@ -1,7 +1,13 @@
-"""Release packaging checks: Plugin manifest, staging script, Linux desktop assets and PKGBUILD."""
+"""Release packaging checks: Plugin manifest, staging script, Linux desktop assets and PKGBUILD,
+and the Release notes gate."""
 
+import os
 import re
+import shutil
 import subprocess
+import textwrap
+
+import pytest
 
 from conftest import ROOT
 
@@ -92,3 +98,110 @@ def test_arch_pkgbuild_declares_native_linux_packaging():
     assert "dev.rolecall.Rolecall.desktop" in pkgbuild
     assert "dev.rolecall.Rolecall.svg" in pkgbuild
     assert "stage-plugin.sh" in pkgbuild
+
+
+NOTES_DIR = "internal/desktop/screens/releasenotes"
+
+
+def release_notes_repo(root, notes):
+    """A throwaway copy of the Release notes check beside the given notes files."""
+    (root / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts" / "check-release-notes.sh", root / "scripts")
+    (root / NOTES_DIR).mkdir(parents=True)
+    for version, text in notes.items():
+        (root / NOTES_DIR / f"{version}.md").write_bytes(text.encode())
+    return root
+
+
+def check_release_notes(root, tag):
+    return subprocess.run(
+        ["sh", str(root / "scripts" / "check-release-notes.sh"), tag],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize("tag", ["v1.2.3", "v1.2.3-rc.1"])
+def test_release_notes_check_prints_the_notes_of_the_version(tmp_path, tag):
+    root = release_notes_repo(
+        tmp_path, {"1.2.3": "**Security update**\n\n- The **Drafts** screen is faster.\n"}
+    )
+    result = check_release_notes(root, tag)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith(f"{NOTES_DIR}/1.2.3.md")
+
+
+@pytest.mark.parametrize(
+    "notes, reason",
+    [
+        ({}, "missing"),
+        ({"1.2.2": "Old notes.\n"}, "missing"),
+        ({"1.2.3": " \n\n"}, "missing"),
+        ({"1.2.3": "**Draft**\n\nNew things.\n"}, "draft"),
+        ({"1.2.3": "New things.\r\n  **draft**  \r\n"}, "draft"),
+    ],
+)
+def test_release_notes_check_stops_a_release(tmp_path, notes, reason):
+    result = check_release_notes(release_notes_repo(tmp_path, notes), "v1.2.3")
+    assert result.returncode != 0
+    assert reason in result.stderr
+    assert not result.stdout
+
+
+def release_step_script(name):
+    """The shell script of a named ``run: |`` step of release.yml."""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    step = workflow.split(f"- name: {name}\n", 1)[1]
+    block = step.split("run: |\n", 1)[1]
+    lines = []
+    for line in block.splitlines():
+        if line.strip() and not line.startswith(" " * 10):
+            break
+        lines.append(line)
+    return textwrap.dedent("\n".join(lines))
+
+
+@pytest.mark.parametrize(
+    "tag, notes, published",
+    [
+        ("v1.2.3", "**Security update**\n\nFixes a flaw.\n", True),
+        ("v1.2.3-rc.1", "A preview.\n", True),
+        ("v1.2.3", "**Draft**\n\nNot approved.\n", False),
+    ],
+)
+def test_publish_step_uses_the_notes_file_as_the_release_text(tmp_path, tag, notes, published):
+    """Runs the real publish step against a fake ``gh``, which records what it is given."""
+    root = release_notes_repo(tmp_path, {"1.2.3": notes})
+    (root / "dist").mkdir()
+    (root / "dist" / "checksums.txt").write_text("fictional\n")
+    fake = root / "bin" / "gh"
+    fake.parent.mkdir()
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > gh-args\n')
+    fake.chmod(0o755)
+
+    result = subprocess.run(
+        ["bash", "-c", release_step_script("Publish GitHub Release")],
+        cwd=root,
+        env={**os.environ, "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}", "TAG": tag, "REPO": "example/repo"},
+        capture_output=True,
+        text=True,
+    )
+
+    if not published:
+        assert result.returncode != 0
+        assert not (root / "gh-args").exists()
+        return
+    assert result.returncode == 0, result.stderr
+    args = (root / "gh-args").read_text().splitlines()
+    assert args[:3] == ["release", "create", tag]
+    assert "--generate-notes" not in args
+    notes_file = root / args[args.index("--notes-file") + 1]
+    assert notes_file.read_text() == notes
+    assert ("--prerelease" in args) == ("-" in tag)
+
+
+def test_release_stops_before_building_when_notes_are_missing():
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
+    tag_job = workflow.split("\n  tag:\n", 1)[1].split("\n  ci:\n", 1)[0]
+    assert 'scripts/check-release-notes.sh "$TAG"' in tag_job
