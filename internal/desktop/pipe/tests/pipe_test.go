@@ -16,6 +16,7 @@ type peer struct {
 	t    *testing.T
 	pipe *pipe.Pipe
 	send *io.PipeWriter
+	out  *io.PipeReader
 	read *bufio.Reader
 }
 
@@ -24,7 +25,7 @@ func connect(t *testing.T) *peer {
 	in, send := io.Pipe()
 	read, out := io.Pipe()
 	t.Cleanup(func() { _ = send.Close(); _ = read.Close() })
-	return &peer{t: t, pipe: pipe.New(in, out), send: send, read: bufio.NewReader(read)}
+	return &peer{t: t, pipe: pipe.New(in, out), send: send, out: read, read: bufio.NewReader(read)}
 }
 
 func (p *peer) says(line string) {
@@ -88,6 +89,27 @@ func TestClosingThePipeEndsAWaitingAction(t *testing.T) {
 	}
 	if err := p.pipe.Err(); err != nil {
 		t.Errorf("Err = %v; the parent closing the pipe is not a fault", err)
+	}
+}
+
+// Nobody reads, so the request is still being written when the parent's end breaks.
+func TestABrokenWriteEndsTheWaitingAction(t *testing.T) {
+	p := connect(t)
+	waiting := p.reload()
+	if _, err := p.out.Read(make([]byte, 1)); err != nil { // the write has begun
+		t.Fatal(err)
+	}
+	_ = p.out.Close()
+	if err := result(t, waiting); !errors.Is(err, pipe.ErrClosed) {
+		t.Errorf("reload = %v, want ErrClosed", err)
+	}
+	select {
+	case <-p.pipe.Done():
+	case <-time.After(5 * time.Second):
+		t.Error("the pipe stayed open")
+	}
+	if err := p.pipe.Err(); err != nil {
+		t.Errorf("Err = %v; the parent going away is not a fault", err)
 	}
 }
 

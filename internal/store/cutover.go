@@ -151,7 +151,12 @@ func (s *Store) upgradeWorkspace() error {
 	return s.recoverDocuments()
 }
 
+// Close waits for every write in progress, whoever asked for it, then closes the database. A
+// write that begins later is refused.
 func (s *Store) Close() error {
+	if !s.locked { // a locked Store is inside a write, which would wait for itself
+		s.lock.close()
+	}
 	if s.Imported() {
 		return s.db.Close()
 	}

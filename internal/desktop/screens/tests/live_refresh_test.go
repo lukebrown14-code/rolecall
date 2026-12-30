@@ -547,3 +547,50 @@ func TestOnlyAShowingTabHoldsAStream(t *testing.T) {
 		t.Errorf("streams open after each step, address, refreshes = %q, want %q", got, want)
 	}
 }
+
+// A page that stops half way through sending a form is making no change yet, so it does not
+// hold up the end of the run. Nor does an open live-refresh stream.
+func TestStoppingDoesNotWaitForAStuckPage(t *testing.T) {
+	t.Parallel()
+	l := startLive(t)
+	page := l.get("/leads")
+	text := body(t, page)
+	page.Body.Close()
+	token := pageToken.FindStringSubmatch(text)
+	if token == nil {
+		t.Fatal("the page holds no token")
+	}
+	stream := l.get("/events")
+	defer stream.Body.Close()
+
+	form, sending := io.Pipe()
+	defer sending.Close()
+	req, err := http.NewRequest(http.MethodPost, l.base+"/settings/track/add", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = 100
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", l.origin)
+	req.Header.Set(tokenHeader, token[1])
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		if res, err := l.client.Do(req); err == nil {
+			res.Body.Close()
+		}
+	}()
+	if _, err := io.WriteString(sending, "name="); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // the server starts to read the form
+	started := time.Now()
+	if err := l.stop(); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Errorf("stopping took %v", took)
+	}
+	_ = sending.CloseWithError(io.ErrUnexpectedEOF)
+	<-answered
+}

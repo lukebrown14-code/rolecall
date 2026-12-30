@@ -112,8 +112,9 @@ The child then:
 1. takes no new requests and ends live refresh;
 2. fails native actions still waiting for a reply;
 3. gives pages up to 3 seconds to finish;
-4. finishes every change it has begun, however long that takes. A change can wait 10 seconds for
-   another writer's lock, and a backup can take longer;
+4. closes its connections, and finishes every write it has begun, however long that takes. Opening a
+   page can write too. A write can wait 10 seconds for another writer's lock, and a backup can take
+   longer;
 5. closes the Workspace and exits.
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.

@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -49,6 +50,9 @@ var errNoLocks = errors.New("the file system has no locks")
 // errLockHeld reports that another open file holds the lock.
 var errLockHeld = errors.New("the lock is held")
 
+// errClosed refuses a write that begins once the Store is closing.
+var errClosed = errors.New("this Workspace is closed, so this change was not made")
+
 // workspaceLock is one Store's way to the Workspace lock.
 type workspaceLock struct {
 	path string
@@ -58,6 +62,60 @@ type workspaceLock struct {
 	turn chan struct{}
 	// try is tryLock; tests stand in for a file system without locks.
 	try func(*os.File) error
+
+	mu sync.Mutex
+	// writers counts the writes that wait for the lock or have it. One is added only under
+	// mu while closed is unset, so none starts once Close waits for them.
+	writers sync.WaitGroup
+	closed  bool
+	// ending is set when the program is about to end, and gaveUp once a write has then
+	// waited for the lock in vain, so the writes after it do not each wait as long.
+	ending, gaveUp bool
+}
+
+// enter counts a write, unless the Store is closing. leave ends it.
+func (l *workspaceLock) enter() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false
+	}
+	l.writers.Add(1)
+	return true
+}
+
+func (l *workspaceLock) leave() { l.writers.Done() }
+
+// close takes no more writes and returns when the last one has ended.
+func (l *workspaceLock) close() {
+	l.mu.Lock()
+	l.closed, l.ending = true, true
+	l.mu.Unlock()
+	l.writers.Wait()
+}
+
+// waited notes how a wait for the lock went.
+func (l *workspaceLock) waited(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ending && errors.Is(err, ErrLocked) {
+		l.gaveUp = true
+	}
+}
+
+func (l *workspaceLock) hopeless() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.gaveUp
+}
+
+// Ending tells the Store that the program is about to end. Writes go on, but once one has
+// waited for the lock in vain the rest are refused at once, so another program that keeps
+// the lock holds up the end for one wait and not for one after another.
+func (s *Store) Ending() {
+	s.lock.mu.Lock()
+	defer s.lock.mu.Unlock()
+	s.lock.ending = true
 }
 
 func newWorkspaceLock(root string) *workspaceLock {
@@ -86,7 +144,12 @@ func (s *Store) Exclusively(ctx context.Context, change func(*Store) error) erro
 // holdingLock is Exclusively for the one write a folder that is not imported yet can take,
 // IgnoreLockAndKept. Every other write goes through Exclusively.
 func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) error {
+	if !s.lock.enter() {
+		return s.lock.failure(errClosed)
+	}
+	defer s.lock.leave()
 	release, err := s.lock.take(ctx)
+	s.lock.waited(err)
 	if err != nil {
 		return err
 	}
@@ -119,6 +182,9 @@ func writing[T any](s *Store, change func(*Store) (T, error)) (out T, err error)
 func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	if ctx.Err() != nil {
 		return nil, l.failure(ctx.Err())
+	}
+	if l.hopeless() {
+		return nil, l.failure(ErrLocked)
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, l.wait, ErrLocked)
 	defer cancel()

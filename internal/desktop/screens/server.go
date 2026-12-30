@@ -48,8 +48,9 @@ type Server struct {
 	app     *app
 	watcher *watch.Watcher
 	closed  bool
-	// changes counts the POSTs being answered. One is added only under mu while active is
-	// set, so none starts once stop has cleared it.
+	// changes counts the POSTs being answered: one may write several times, and to
+	// config.toml too. A write that any other request makes is counted by the Store. One is
+	// added only under mu while active is set, so none starts once stop has cleared it.
 	changes sync.WaitGroup
 
 	stopping sync.Once
@@ -283,6 +284,7 @@ func (s *Server) stop() {
 		s.active = nil
 		s.mu.Unlock()
 		if a != nil {
+			a.workspace.Ending()
 			a.handoffs.cancel()
 			a.hub.stop()
 			watcher.Close()
@@ -290,7 +292,7 @@ func (s *Server) stop() {
 	})
 }
 
-// Close ends the run: it takes no more requests, waits for every change in progress to
+// Close ends the run: it takes no more requests, waits for every write in progress to
 // finish, then closes the Workspace. Serve calls it when the run ends. It is safe to call
 // more than once.
 func (s *Server) Close() {
@@ -340,8 +342,9 @@ func (s *Server) httpServer() *http.Server {
 }
 
 // Serve answers requests until ctx ends. Then it lets pages in progress finish for a short
-// time, and changes in progress for as long as they need, so stopping never loses one. A
-// change is a POST: each waits a bounded time for the Workspace lock or the network.
+// time and closes every connection. Writes in progress finish however long they take, with
+// the Workspace open. None waits on a connection by then, and the wait for the Workspace
+// lock has a limit, so stopping always ends.
 func (s *Server) Serve(ctx context.Context) error {
 	server := s.httpServer()
 	failed := make(chan error, 1)
@@ -360,7 +363,6 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer cancel()
 	err := server.Shutdown(grace)
 	if errors.Is(err, context.DeadlineExceeded) {
-		s.changes.Wait()
 		// A browser often holds a spare connection open; that is not a failure to stop.
 		return server.Close()
 	}
