@@ -1,6 +1,7 @@
 package upgrade_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,13 +106,67 @@ func TestComparisonNamesWhatOnceWentUnnoticed(t *testing.T) {
 		"a submission no longer waiting": {
 			fullDatabase, sql("UPDATE browser_submissions SET state='prepared' WHERE state='verify'"), []string{"V1 shows submission/"},
 		},
+		"a Status that is no longer the last one recorded": {
+			fullDatabase,
+			sql("UPDATE status_history SET status='Lead' WHERE status='Rejected'"),
+			[]string{"V1 shows status/", `as "Lead", was "Rejected"`},
+		},
+		"a current attached resume made to look stale": {
+			fullFiles,
+			sql("UPDATE document_versions SET source=x'' WHERE name='attached/resume.pdf'"),
+			[]string{"attachment/" + fernleaf + `/resume as "stale", was "ready"`, "attached/resume.pdf names the wrong draft"},
+		},
+		"the notice names another backup, with a broken database": {
+			fullDatabase, noticeElsewhere, []string{"not the backup that is restored", "FirstOpenBackup gives"},
+		},
+		"a Track numbered past the next one": {
+			fullFiles, sql("UPDATE tracks SET position=2 WHERE position=1"),
+			[]string{`table tracks: the import did not make ["Lubrication","1"]`},
+		},
+		"a contact numbered apart": {
+			fullFiles, sql("UPDATE application_contacts SET position=9 WHERE position=1"), []string{"table application_contacts: the import made"},
+		},
+		"a Status numbered apart": {
+			fullFiles, sql("UPDATE status_history SET seq=seq+9 WHERE seq=(SELECT max(seq) FROM status_history)"),
+			[]string{"table status_history: the import made"},
+		},
+		"a role family numbered apart": {
+			fullFiles, sql("UPDATE target_roles SET position=9 WHERE position=1"), []string{"table target_roles: the import made"},
+		},
+		"a role title numbered apart": {
+			fullFiles, sql("UPDATE role_aliases SET position=9 WHERE position=1"), []string{"table role_aliases: the import made"},
+		},
+		"a Source numbered apart": {
+			fullFiles, sql("UPDATE setting_items SET position=9 WHERE preference='sources' AND position=1"),
+			[]string{"table setting_items: the import made"},
+		},
+		"a Profile section numbered apart": {
+			fullFiles, sql("UPDATE profile_sections SET position=99 WHERE document='master-profile.md' AND position=(SELECT max(position) FROM profile_sections WHERE document='master-profile.md')"),
+			[]string{"table profile_sections: the import made"},
+		},
+		"a deleted CV that comes back empty": {
+			fullDatabase, sql("UPDATE deleted_items SET snapshot=cast(json_set(cast(snapshot AS text),'$.text.data','') AS blob) WHERE kind='cv'"),
+			[]string{`restoring the deleted cv "short": short.md came back with 0 bytes`},
+		},
+		"the digests of a prepared submission swapped": {
+			fullDatabase, sql("UPDATE browser_submissions SET resume=letter,letter=resume WHERE letter IS NOT NULL"),
+			[]string{"the submission of jobs/Reliability/coolibah", "cannot go on"},
+		},
+		"the reason an ad was skipped emptied": {
+			fullDatabase, sql("UPDATE skipped_ads SET reason=''"), []string{"V1 does not show skip/Reliability/", `was "too junior"`},
+		},
+		"a version dated in the near future": {
+			fullFiles,
+			sql("UPDATE document_versions SET recorded=strftime('%Y-%m-%dT%H:%M:%SZ','now','+23 hours') WHERE name='resume.md'"),
+			[]string{"V1 shows history/" + fernleaf + "/resume.md"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			u := upgradedOnce(t, c.workspace)
 			root := damaged(t, u)
 			c.damage(t, root)
-			differences := upgrade.Differences(u.original, root)
+			differences := upgrade.Differences(u.original, root, u.upgrade)
 			for _, want := range c.want {
 				requireNamed(t, differences, want)
 			}
@@ -198,4 +253,20 @@ func TestReaderRefusesWhatItDoesNotKnow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noticeElsewhere points the first-open notice at a copy of the Workspace's files whose
+// database is broken.
+func noticeElsewhere(t *testing.T, root string) {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other-backup-1")
+	copyFolder(t, root, other)
+	if err := os.WriteFile(filepath.Join(other, "rolecall.sqlite"), []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	record, err := json.Marshal(map[string]string{"backup": other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "UPDATE preferences SET value='"+strings.ReplaceAll(string(record), "'", "''")+"' WHERE name LIKE 'first_open_backup%'")
 }

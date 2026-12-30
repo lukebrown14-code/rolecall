@@ -241,6 +241,7 @@ func importedRows(original Original, root string) []string {
 	}
 	exactly("applications", strings.Join(statements, " UNION ALL "), written)
 	found = append(found, draftProblems(original, db)...)
+	positionProblems(original, root, exactly)
 	exactly("profile_records", "SELECT kind,document FROM profile_records", slices.Clone(records))
 	exactly("profile_versions", "SELECT r.kind,r.document FROM profile_versions p JOIN profile_records r ON r.id=p.record", slices.Clone(records))
 	documents := []string{}
@@ -282,8 +283,10 @@ func draftProblems(original Original, db *sql.DB) []string {
 			want = "none"
 		}
 		// An attached PDF older than its draft names an empty one, which matches no text.
-		stale := source == "" && strings.HasPrefix(name, "attached/") && draft != ""
-		if source != want && !stale {
+		if strings.HasPrefix(name, "attached/") && draft != "" && original.draftNewer[folder+"/"+strings.TrimSuffix(draft, ".md")] {
+			want = ""
+		}
+		if source != want {
 			found = append(found, "table document_versions: "+folder+"/"+name+" names the wrong draft")
 		}
 	}
@@ -317,8 +320,9 @@ func noticeKey(root string) (string, int64, error) {
 
 // noticeProblems is what is wrong with the first-open notice of the Workspace at root: the
 // database must be marked, the mark's preference must say where the backup is and nothing
-// else, and the backup there must hold every file of original as it was.
-func noticeProblems(original Original, root string) []string {
+// else, it must be the backup the caller restores, and it must hold every file of original
+// as it was.
+func noticeProblems(original Original, root, restored string) []string {
 	key, _, err := noticeKey(root)
 	if err != nil {
 		return []string{"first-open notice: " + err.Error()}
@@ -346,6 +350,9 @@ func noticeProblems(original Original, root string) []string {
 	held, err := readFiles(backup)
 	if err != nil {
 		return []string{"first-open notice: no backup where it says: " + err.Error()}
+	}
+	if !sameFolder(backup, restored) {
+		return []string{"first-open notice: it names " + backup + ", not the backup that is restored"}
 	}
 	var found []string
 	for _, name := range []string{"rolecall-backup.sha256", "rolecall-backup-files.txt"} {

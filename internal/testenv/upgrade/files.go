@@ -15,12 +15,11 @@ import (
 	"strings"
 )
 
-// fileFacts is what an Owner kept in the files of a Workspace from before the database, read
+// fromFiles reads what an Owner kept in the files of a Workspace from before the database,
 // by a reader of its own that follows docs/reference/SCHEMA.md and uses none of store's. It
 // refuses a record file, a key or text that it does not know, so that a Workspace holding one
 // cannot pass without the comparison being taught it.
-func fileFacts(root string) (facts, map[string][]string, error) {
-	r := &reader{root: root, facts: facts{}, written: map[string][]string{}}
+func (r *reader) fromFiles() {
 	r.unknownFiles()
 	r.workspaceFile()
 	r.legacyApplications()
@@ -33,7 +32,6 @@ func fileFacts(root string) (facts, map[string][]string, error) {
 		r.facts.set(canonical(data), "roles")
 	}
 	r.importCreates()
-	return r.facts, r.written, r.err
 }
 
 // guardrails are the AI guardrails, each of which asks until the Owner chooses.
@@ -193,6 +191,7 @@ func (r *reader) legacyApplications() {
 			r.facts.set(shownText(data), "notes", rel)
 		}
 		r.sent(rel)
+		r.readiness(rel, nil)
 	}
 }
 

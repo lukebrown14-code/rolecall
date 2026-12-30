@@ -142,7 +142,7 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 			t.Parallel()
 			root := damaged(t, u)
 			write(t, root, "DELETE FROM "+table+" WHERE "+oneRow(table))
-			differences := upgrade.Differences(u.original, root)
+			differences := upgrade.Differences(u.original, root, u.upgrade)
 			requireNamed(t, differences, "table "+table+" [", "row removed")
 			if fact := shownAs[table]; fact != "" {
 				requireNamed(t, differences, "V1 ", fact)
@@ -152,7 +152,7 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 			t.Parallel()
 			root := damaged(t, u)
 			write(t, root, "UPDATE "+table+" SET "+alterations[table]+" WHERE "+oneRow(table))
-			requireNamed(t, upgrade.Differences(u.original, root), "table "+table+" [")
+			requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "table "+table+" [")
 		})
 	}
 	for name, damage := range map[string]struct {
@@ -167,7 +167,7 @@ func TestComparisonNamesADamagedRecord(t *testing.T) {
 			t.Parallel()
 			root := damaged(t, u)
 			write(t, root, damage.statement)
-			requireNamed(t, upgrade.Differences(u.original, root), damage.want)
+			requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), damage.want)
 		})
 	}
 }
@@ -209,7 +209,7 @@ func TestComparisonNamesADamagedRecordOfFiles(t *testing.T) {
 			t.Parallel()
 			root := damaged(t, u)
 			write(t, root, damage.statement)
-			requireNamed(t, upgrade.Differences(u.original, root), "V1 ", damage.want)
+			requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "V1 ", damage.want)
 		})
 	}
 }
@@ -283,7 +283,7 @@ func TestComparisonNamesADamagedFile(t *testing.T) {
 					t.Fatal(err)
 				}
 				word := map[string]string{"removed": "removed", "altered": "changed"}[how]
-				requireNamed(t, upgrade.Differences(u.original, root), "file "+name+": "+word)
+				requireNamed(t, upgrade.Differences(u.original, root, u.upgrade), "file "+name+": "+word)
 			})
 		}
 	}

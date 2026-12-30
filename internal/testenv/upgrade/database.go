@@ -7,19 +7,20 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// databaseFacts is what an Owner typed into the database at root and the files it names, read
-// by SQL of its own. It reads the same names as shownFacts, from the old release's database.
-func databaseFacts(root string) (facts, error) {
-	db, err := readOnly(root)
+// database reads what an Owner typed into the old release's database and the files it names,
+// by SQL of its own. It reads the same names as shownFacts.
+func (r *reader) database() error {
+	db, err := readOnly(r.root)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = db.Close() }()
-	r := &reader{root: root, db: db, facts: facts{}}
+	r.db = db
 	r.applications()
 	r.documents()
 	r.profile()
@@ -28,8 +29,10 @@ func databaseFacts(root string) (facts, error) {
 	r.search()
 	r.kept()
 	r.cvs()
-	r.submissions()
-	return r.facts, r.err
+	r.submissionRows()
+	r.deletedItems()
+	r.ready()
+	return r.err
 }
 
 // reader collects facts from an old release's Workspace. The first error stops it.
@@ -39,7 +42,11 @@ type reader struct {
 	facts facts
 	// written is what Original.written holds.
 	written map[string][]string
-	err     error
+	// draftNewer, deleted and submissions are what Original holds by these names.
+	draftNewer  map[string]bool
+	deleted     []deleted
+	submissions []submission
+	err         error
 }
 
 // each calls read with every row of statement, each value as text. NULL is "".
@@ -311,6 +318,12 @@ func (r *reader) events() {
 }
 
 func (r *reader) search() {
+	r.each("SELECT t.name,s.ad_key,s.reason FROM skipped_ads s JOIN tracks t ON t.id=s.track_id", func(v []string) {
+		if !slices.ContainsFunc(skippedAds, func(ad skippedAd) bool { return ad.key() == v[1] }) {
+			r.err = errorsFirst(r.err, fmt.Errorf("skipped ad %s: add the ad it is to skippedAds", v[1]))
+		}
+		r.facts.set(v[2], "skip", v[0], v[1])
+	})
 	r.each("SELECT t.name FROM paused_tracks p JOIN tracks t ON t.id=p.track_id", func(v []string) { r.facts.set("paused", "paused", v[0]) })
 	r.each("SELECT coalesce(t.name,''),p.category,coalesce(p.value,'') FROM search_preferences p LEFT JOIN tracks t ON t.id=p.track_id", func(v []string) {
 		r.facts.set("saved "+canonical([]byte(v[2])), "preference", v[0], v[1])
@@ -380,6 +393,12 @@ func (r *reader) cvs() {
 		pdfs, _ := filepath.Glob(filepath.Join(r.root, "cv", "out", name, "*.pdf"))
 		if len(pdfs) > 0 {
 			r.facts.set(filepath.Base(pdfs[0]), "cv", name, "pdf")
+			if data, ok := r.file("cv/out/" + name + "/" + filepath.Base(pdfs[0])); ok {
+				r.facts.set(sum(data), "cvpdfbytes", name)
+			}
+			if r.newer("cv/"+e.Name(), "cv/out/"+name+"/"+filepath.Base(pdfs[0])) {
+				r.facts.set("stale", "cvstale", name)
+			}
 		}
 	}
 	attached, _ := os.ReadDir(filepath.Join(r.root, "cv", "attached"))
@@ -390,9 +409,10 @@ func (r *reader) cvs() {
 	}
 }
 
-// submissions is each browser submission that is prepared, or waiting to be verified.
-func (r *reader) submissions() {
+// submissionRows is each browser submission that is prepared, or waiting to be verified.
+func (r *reader) submissionRows() {
 	r.each("SELECT a.folder,b.state,b.attempt FROM browser_submissions b JOIN applications a ON a.id=b.application_id", func(v []string) {
 		r.facts.set(entry(v[1], v[2]), "submission", v[0])
+		r.submissions = append(r.submissions, submission{folder: v[0], state: v[1], attempt: v[2]})
 	})
 }

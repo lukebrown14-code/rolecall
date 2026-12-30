@@ -3,11 +3,14 @@
 // that names no column, files by their bytes and, for a Workspace from before the database,
 // records by a reader of its own.
 //
-// Three comparisons make it:
+// Four comparisons make it:
 //
 //   - records: every row and column of every table, for a Workspace that had a database;
 //   - files: every file and folder, byte for byte;
-//   - facts: every value an Owner typed, as this build reads and shows it.
+//   - facts: every value an Owner typed, as this build reads and shows it, through each
+//     function that reads it;
+//   - acts: on a disposable copy, each deleted item is restored and each pending submission
+//     carried to its end.
 //
 // An upgrade that changes something on purpose is named in Intended, with why. Nothing is
 // loosened any other way.
@@ -23,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -44,6 +48,18 @@ type Original struct {
 	// written are the columns each meta.yml gives a value for, by Application folder, for a
 	// Workspace without a database.
 	written map[string][]string
+	// draftNewer are the attached files, as "<folder>/<document>", whose draft is newer.
+	draftNewer map[string]bool
+	// deleted and submissions are what a disposable copy is made to restore and send.
+	deleted     []deleted
+	submissions []submission
+}
+
+// Upgrade is what the caller saw of the upgrade: where the backup it restores is, and when
+// the upgrade ran.
+type Upgrade struct {
+	Backup       string
+	Began, Ended time.Time
 }
 
 // HasDatabase reports whether the old release kept a database.
@@ -73,21 +89,38 @@ func read(root string) (Original, error) {
 		return Original{}, err
 	}
 	original := Original{files: files}
+	r := &reader{root: root, facts: facts{}, written: map[string][]string{}, draftNewer: map[string]bool{}}
 	if _, ok := files[databaseName]; ok {
 		delete(original.files, databaseName)
 		if original.version, original.rows, err = readRows(root); err != nil {
 			return Original{}, err
 		}
-		original.facts, err = databaseFacts(root)
+		err = r.database()
 	} else {
-		original.facts, original.written, err = fileFacts(root)
+		r.fromFiles()
+		err = r.err
 	}
-	return original, err
+	if err != nil {
+		return Original{}, err
+	}
+	r.statuses()
+	original.facts, original.written, original.draftNewer = r.facts, r.written, r.draftNewer
+	original.deleted, original.submissions = r.deleted, r.submissions
+	for i, s := range original.submissions {
+		prefix := s.folder + "/.submission-" + s.attempt + "/out/"
+		original.submissions[i].files = map[string]string{}
+		for name, content := range files {
+			if file, ok := strings.CutPrefix(name, prefix); ok && file != "" {
+				original.submissions[i].files["sent/out/"+file] = content
+			}
+		}
+	}
+	return original, nil
 }
 
 // Differences is everything of original that the Workspace at root, which this build has
 // opened and closed, lost or changed. None means nothing was.
-func Differences(original Original, root string) []string {
+func Differences(original Original, root string, upgrade Upgrade) []string {
 	var found []string
 	found = append(found, fileDifferences(original, root)...)
 	if original.HasDatabase() {
@@ -95,8 +128,10 @@ func Differences(original Original, root string) []string {
 	} else {
 		found = append(found, importedRows(original, root)...)
 	}
-	found = append(found, noticeProblems(original, root)...)
-	return append(found, factDifferences(original, root)...)
+	found = append(found, noticeProblems(original, root, upgrade.Backup)...)
+	found = append(found, factDifferences(original, root, upgrade)...)
+	found = append(found, readerDifferences(original, root, upgrade.Backup)...)
+	return append(found, actedDifferences(original, root)...)
 }
 
 // readFiles is every file and folder under root but the lock, which is empty, and SQLite's

@@ -69,6 +69,10 @@ func shownApplications(s *store.Store, f facts) error {
 			return fmt.Errorf("%s: %w", rel, a.Malformed)
 		}
 		applicationFields(f, rel, a)
+		f.set(string(a.Status), "status", rel)
+		if err := shownReadiness(s, f, rel, a); err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
 		for _, name := range documentNames {
 			data, err := s.ReadDocument(a.Folder, name)
 			if errors.Is(err, fs.ErrNotExist) {
@@ -352,6 +356,18 @@ func shownCVs(s *store.Store, f facts) error {
 		f.set(cv.Body, "cv", cv.Name, "body")
 		if cv.PDF != "" {
 			f.set(filepath.Base(cv.PDF), "cv", cv.Name, "pdf")
+			file, _, _, err := s.OpenCVPDF(cv)
+			if err != nil {
+				return err
+			}
+			data, err := io.ReadAll(file)
+			if err := errors.Join(err, file.Close()); err != nil {
+				return err
+			}
+			f.set(sum(data), "cvpdfbytes", cv.Name)
+		}
+		if cv.Stale {
+			f.set("stale", "cvstale", cv.Name)
 		}
 	}
 	return nil
@@ -366,4 +382,45 @@ func shownAnswers(f facts, name string, answers map[string]any) {
 		}
 		f.set(fmt.Sprint(value), name, key)
 	}
+}
+
+// shownReadiness is each attached file, and whether it and each built PDF still count.
+func shownReadiness(s *store.Store, f facts, rel string, a store.Application) error {
+	state := func(stale bool, current string) string {
+		if stale {
+			return "stale"
+		}
+		return current
+	}
+	if a.ResumeAttachedPDF {
+		f.set(state(a.ResumeAttachmentOutOfDate, "ready"), "attachment", rel, store.AttachedResume)
+	}
+	if a.CoverLetterAttachedPDF {
+		f.set(state(a.CoverLetterAttachmentOutOfDate, "ready"), "attachment", rel, store.AttachedCoverLetter)
+	}
+	if a.ResumeBuilt {
+		f.set(state(a.ResumeOutOfDate, "current"), "export", rel, store.AttachedResume)
+	}
+	if a.CoverLetterBuilt {
+		f.set(state(a.CoverLetterOutOfDate, "current"), "export", rel, store.AttachedCoverLetter)
+	}
+	for _, document := range []string{store.AttachedResume, store.AttachedCoverLetter} {
+		slot, err := store.ApplicationSlot(a.Folder, document)
+		if err != nil {
+			return err
+		}
+		file, held, err := s.OpenAttached(slot)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(file)
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		f.set(entry(held.Name, sum(data)), "attached", rel, document)
+	}
+	return nil
 }

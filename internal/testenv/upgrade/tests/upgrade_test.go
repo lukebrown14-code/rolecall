@@ -5,10 +5,12 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
@@ -41,23 +43,66 @@ func collected() map[string]func(testing.TB) string {
 			t.Helper()
 			root := filepath.Join(t.TempDir(), "workspace")
 			copyFolder(t, filepath.Join(fixtures, filepath.FromSlash(folder)), root)
+			fixTimes(t, root)
 			return root
 		}
 	}
 	return found
 }
 
+// copyFolder copies a Workspace, keeping each file's time.
 func copyFolder(t testing.TB, src, dest string) {
 	t.Helper()
 	if err := os.CopyFS(dest, os.DirFS(src)); err != nil {
 		t.Fatal(err)
 	}
+	eachFile(t, src, func(rel string, info fs.FileInfo) error {
+		return os.Chtimes(filepath.Join(dest, rel), info.ModTime(), info.ModTime())
+	})
 }
 
-// upgraded is one Workspace as it was, as this build left it, and the backup it saved first.
+func eachFile(t testing.TB, root string, act func(rel string, info fs.FileInfo) error) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, name)
+		if err != nil {
+			return err
+		}
+		return act(rel, info)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writtenAt is the time every file of a collected Workspace is given, as a checkout gives
+// none that says anything. An attached Cover letter is an hour older, so that its draft is
+// the newer and it shows as stale; an attached Resume counts.
+var writtenAt = time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
+
+func fixTimes(t testing.TB, root string) {
+	t.Helper()
+	eachFile(t, root, func(rel string, _ fs.FileInfo) error {
+		at := writtenAt
+		if older, _ := path.Match("jobs/*/*/attached/cover-letter/*", filepath.ToSlash(rel)); older {
+			at = at.Add(-time.Hour)
+		}
+		return os.Chtimes(filepath.Join(root, rel), at, at)
+	})
+}
+
+// upgraded is one Workspace as it was, as this build left it, and what the upgrade did.
 type upgraded struct {
-	original     upgrade.Original
-	root, backup string
+	original upgrade.Original
+	root     string
+	upgrade  upgrade.Upgrade
 }
 
 var (
@@ -79,18 +124,10 @@ func upgradedOnce(t *testing.T, name string) upgraded {
 			}
 			testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
 			root := filepath.Join(dir, "workspace")
-			if err := os.CopyFS(root, os.DirFS(collected()[name](t))); err != nil {
-				return upgraded{}, err
-			}
+			copyFolder(t, collected()[name](t), root)
 			original := upgrade.Read(t, root)
-			if err := open(root); err != nil {
-				return upgraded{}, err
-			}
-			backups := testenv.BackupsBeside(t, root)
-			if len(backups) != 1 {
-				return upgraded{}, errors.New("the upgrade did not save one backup")
-			}
-			return upgraded{original, root, backups[0]}, nil
+			done, err := opened(t, root)
+			return upgraded{original, root, done}, err
 		})
 		upgrades[name] = once
 	}
@@ -115,6 +152,22 @@ func open(root string) error {
 	return errors.Join(err, s.Close())
 }
 
+// opened upgrades the Workspace at root, and is when it did and the one backup it saved.
+func opened(t testing.TB, root string) (upgrade.Upgrade, error) {
+	t.Helper()
+	done := upgrade.Upgrade{Began: time.Now()}
+	if err := open(root); err != nil {
+		return done, err
+	}
+	done.Ended = time.Now()
+	backups := testenv.BackupsBeside(t, root)
+	if len(backups) != 1 {
+		return done, errors.New("the upgrade did not save one backup")
+	}
+	done.Backup = backups[0]
+	return done, nil
+}
+
 func nothing(t *testing.T, what string, differences []string) {
 	t.Helper()
 	for _, d := range differences {
@@ -128,25 +181,26 @@ func TestUpgradingACollectedWorkspaceLosesNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			u := upgradedOnce(t, name)
-			nothing(t, "upgraded", upgrade.Differences(u.original, u.root))
+			nothing(t, "upgraded", upgrade.Differences(u.original, u.root, u.upgrade))
 			nothing(t, "schema", upgrade.SchemaProblems(t, u.root))
 
 			// The backup the upgrade saved gives back what was there.
 			restored := filepath.Join(t.TempDir(), "restored")
 			// A copy of a Workspace from before the database may have no seal, and is used
 			// as it is.
-			_, err := os.Stat(filepath.Join(u.backup, "rolecall-backup.sha256"))
+			_, err := os.Stat(filepath.Join(u.upgrade.Backup, "rolecall-backup.sha256"))
 			if errors.Is(err, fs.ErrNotExist) && !u.original.HasDatabase() {
-				copyFolder(t, u.backup, restored)
-			} else if err := store.RestoreBackup(u.backup, restored); err != nil {
+				copyFolder(t, u.upgrade.Backup, restored)
+			} else if err := store.RestoreBackup(u.upgrade.Backup, restored); err != nil {
 				t.Fatal(err)
 			}
 			want := u.original.AfterRestore()
 			nothing(t, "restored", upgrade.Unopened(t, want, restored))
-			if err := open(restored); err != nil {
+			done, err := opened(t, restored)
+			if err != nil {
 				t.Fatal(err)
 			}
-			nothing(t, "restored and upgraded", upgrade.Differences(want, restored))
+			nothing(t, "restored and upgraded", upgrade.Differences(want, restored, done))
 		})
 	}
 }

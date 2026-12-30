@@ -98,7 +98,7 @@ func number(text string) string {
 	return strconv.FormatFloat(n, 'f', -1, 64)
 }
 
-func factDifferences(original Original, root string) []string {
+func factDifferences(original Original, root string, upgrade Upgrade) []string {
 	now, err := shownFacts(root)
 	if err != nil {
 		return []string{"V1 cannot read the Workspace: " + err.Error()}
@@ -107,7 +107,7 @@ func factDifferences(original Original, root string) []string {
 	for _, name := range slices.Sorted(maps.Keys(merged(original.facts, now))) {
 		was, got := original.facts[name], now[name]
 		if !original.HasDatabase() && (kind(name) == "history" || kind(name) == "profilehistory") {
-			got = timeless(got, kind(name))
+			got = timeless(got, kind(name), upgrade)
 		}
 		switch {
 		case was == got:
@@ -123,14 +123,14 @@ func factDifferences(original Original, root string) []string {
 }
 
 // timeless writes atImport for the time of each version an import recorded, which it takes
-// from the clock. A version with no time, or one that is not of today, stays as it is, and so
+// from the clock. A version with no time, or one outside the upgrade, stays as it is, and so
 // differs.
-func timeless(history, kind string) string {
+func timeless(history, kind string, upgrade Upgrade) string {
 	at := map[string]int{"history": 2, "profilehistory": 9}[kind]
 	var found string
 	for line := range strings.Lines(history) {
 		var values []any
-		if json.Unmarshal([]byte(line), &values) != nil || len(values) <= at || !justNow(values[at]) {
+		if json.Unmarshal([]byte(line), &values) != nil || len(values) <= at || !during(values[at], upgrade) {
 			return history
 		}
 		values[at] = atImport
@@ -139,11 +139,11 @@ func timeless(history, kind string) string {
 	return found
 }
 
-// justNow is whether value is a time within a day of now.
-func justNow(value any) bool {
+// during is whether value is a time while the upgrade ran. A record may keep only seconds.
+func during(value any, upgrade Upgrade) bool {
 	text, _ := value.(string)
 	at, err := time.Parse(time.RFC3339, text)
-	return err == nil && time.Since(at).Abs() < 24*time.Hour
+	return err == nil && !at.Before(upgrade.Began.Truncate(time.Second)) && !at.After(upgrade.Ended)
 }
 
 // shortened is value for a message, cut short. A long one gives its length and, when it

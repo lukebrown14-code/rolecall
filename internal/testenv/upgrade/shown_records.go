@@ -97,6 +97,14 @@ func shownSearch(s *store.Store, f facts) error {
 		return err
 	}
 	for _, track := range append([]string{""}, tracks...) {
+		for _, ad := range skippedAds {
+			// No reason given asks only for the saved one, and writes nothing.
+			reason, err := s.DiscoverySkip(track, ad.address, ad.company, ad.title, ad.text, "")
+			if err != nil {
+				return err
+			}
+			f.set(reason, "skip", track, ad.key())
+		}
 		if paused[track] {
 			f.set("paused", "paused", track)
 		}
