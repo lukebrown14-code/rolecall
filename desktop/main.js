@@ -7,7 +7,52 @@ const { app, BrowserWindow, dialog } = require("electron");
 // time limit, because importing an old Workspace can take minutes.
 const helloTimeout = 30_000;
 
-function openWindow(signIn, finishFirst) {
+// Returns a function that holds up a close or a quit while a change the window sent is
+// unanswered, so a failed save is never lost unseen. It says whether it did. The window then
+// stays to show the answer. Asked again before that, it asks the Owner.
+function guardSaves(window) {
+  const unanswered = new Set();
+  let held = false;
+  let asking = false;
+  const requests = window.webContents.session.webRequest;
+  requests.onBeforeRequest((details, callback) => {
+    if (details.method !== "GET" && details.method !== "HEAD") unanswered.add(details.id);
+    callback({});
+  });
+  // A request ends in one of these, whether it was answered, failed or was given up.
+  const ended = ({ id }) => {
+    unanswered.delete(id);
+    if (!unanswered.size) held = false;
+  };
+  requests.onCompleted(ended);
+  requests.onErrorOccurred(ended);
+  window.webContents.on("render-process-gone", () => unanswered.clear());
+
+  async function ask() {
+    asking = true;
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      title: "Rolecall",
+      message: "Rolecall is still saving your change.",
+      detail: "Wait to see whether it was saved. If you close now, Rolecall still tries to save it, " +
+        "but cannot tell you if it fails.",
+      buttons: ["Wait", "Close anyway"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    asking = false;
+    if (response === 1) window.destroy();
+  }
+
+  return () => {
+    if (window.isDestroyed() || !unanswered.size) return false;
+    if (!held) held = true;
+    else if (!asking) ask();
+    return true;
+  };
+}
+
+function openWindow(signIn, hold, sessionEnded) {
   const window = new BrowserWindow({
     title: "Rolecall",
     width: 1280,
@@ -31,9 +76,11 @@ function openWindow(signIn, finishFirst) {
   window.webContents.on("will-frame-navigate", allowLocal);
   window.webContents.on("will-redirect", allowLocal);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.holdForSave = guardSaves(window);
+  window.on("close", hold);
   // Windows sends these, and no before-quit, at shutdown, restart and logout.
-  window.on("query-session-end", finishFirst);
-  window.on("session-end", finishFirst);
+  window.on("query-session-end", hold);
+  window.on("session-end", sessionEnded);
   window.once("ready-to-show", () => window.show());
   return window.loadURL(signIn.href);
 }
@@ -77,12 +124,22 @@ function startDesktop() {
     "Open Rolecall again. If this keeps happening, install Rolecall again.");
 
   app.on("window-all-closed", () => app.quit());
-  // Holds up whatever is ending Rolecall until the Go program has finished writing and exited.
-  function finishFirst(event) {
-    event.preventDefault();
+  // Holds up a close, a quit or the end of the session while a save is unanswered. A Go
+  // program that was told to stop can no longer be waited for.
+  function hold(event) {
+    const held = !stopping && BrowserWindow.getAllWindows().some((window) => window.holdForSave());
+    if (held) event.preventDefault();
+    return held;
+  }
+  // Ends Go, which finishes what it is writing and exits.
+  function finish() {
     if (!stopping) stop();
   }
-  app.on("before-quit", finishFirst);
+  app.on("before-quit", (event) => {
+    if (hold(event)) return;
+    event.preventDefault();
+    finish();
+  });
   child.on("error", incomplete);
   child.stdin.on("error", () => {
     if (!stopping) stopped();
@@ -138,7 +195,7 @@ function startDesktop() {
         }
         expected = "request";
         ready = true;
-        openWindow(signIn, finishFirst).catch(() => {
+        openWindow(signIn, hold, finish).catch(() => {
           if (!stopping) stopped();
         });
         break;

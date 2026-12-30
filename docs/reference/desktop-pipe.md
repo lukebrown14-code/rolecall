@@ -132,9 +132,24 @@ If the child ends first, or the parent cannot start it or understand it, the par
 (and before `start` kills the child), **then** says so in a message box, waits for the Owner to
 close it, and exits. On macOS an open message box holds up the whole parent.
 
-When the computer shuts down or the Owner logs out, the parent holds it up, closes stdin and waits
-as usual. macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to a
-window, so nothing holds it up while no window is open.
+### While a save is unanswered
+
+A failed save shows its message in the window, so the parent keeps the window until the child
+has answered. A request that can save is any but `GET` and `HEAD`. One that fails or is given up
+counts as answered.
+
+| The Owner, or the system, asks to close or quit | The parent |
+| --- | --- |
+| Nothing is unanswered | Closes at once |
+| First time with a save unanswered | Stays open, and shows the answer when it comes |
+| Again, before the answer | Asks: **Wait** (the default) or **Close anyway** |
+| Again, after the answer | Closes |
+
+**Close anyway** closes the window and stdin, so the child still finishes its write.
+
+The same holds for Quit, `SIGTERM`, and the end of the session at shutdown, restart or logout.
+macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to the window,
+which holds the session only while a save is unanswered, then `session-end`, which closes stdin.
 
 | Exit status | Meaning |
 | --- | --- |

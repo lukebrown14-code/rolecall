@@ -92,7 +92,7 @@ async function insteadOfGo(standIn, test) {
 }
 
 function hasTrack(workspace) {
-  const database = new DatabaseSync(path.join(workspace, "rolecall.sqlite"), { readOnly: true });
+  const database = new DatabaseSync(path.join(workspace, "rolecall.sqlite"), { readOnly: true, timeout: 5_000 });
   try {
     return database.prepare("SELECT 1 FROM tracks WHERE name = 'Robotics'").get() !== undefined;
   } finally {
@@ -108,20 +108,33 @@ async function holdLock(workspace) {
   return () => holder.stdin.end();
 }
 
-// Ends a run in the way named while a change waits for the lock. The change must be made
-// before anything exits.
-async function endingFinishesAWrite(how) {
-  const workspace = newWorkspace();
+// A run that takes commands for its window.
+async function startWorking(env = {}) {
   const steps = mkdtempSync(path.join(root, "steps-"));
-  const step = (name) => writeFileSync(path.join(steps, name), "");
-  const run = start({ ROLECALL_TEST_STEPS: steps, ROLECALL_TEST_END: how });
+  const run = start({ ...env, ROLECALL_TEST_STEPS: steps });
+  let number = 0;
+  run.do = async (command) => {
+    const file = path.join(steps, String(++number));
+    writeFileSync(`${file}.new`, command);
+    renameSync(`${file}.new`, file);
+    const done = `DONE ${number} `;
+    return JSON.parse((await run.line(done)).slice(done.length));
+  };
   await run.line("LOADED");
+  return run;
+}
+
+// Sends a change from the window while another program holds the lock, so it is unanswered
+// until release, or until Go gives up after ten seconds.
+async function unansweredSave(env) {
+  const workspace = newWorkspace();
+  const run = await startWorking(env);
   const go = goProcess();
   assert.ok(go, "The Go program is not running");
   const lockFile = realpathSync(path.join(workspace, ".rolecall-lock"));
   const release = await holdLock(workspace);
   try {
-    step("add");
+    await run.do("submit");
     await run.line("SENT");
     await delay(500);
     await until(() => readdirSync(`/proc/${go}/fd`).some((fd) => {
@@ -131,28 +144,161 @@ async function endingFinishesAWrite(how) {
         return false;
       }
     }), "The change never waited for the Workspace lock", 8_000);
-    step("end");
-    await run.line("ENDED");
-    if (how === "logoff") await run.line("HELD");
-    if (how === "signal") process.kill(run.pid, "SIGTERM");
-    // Longer than the three seconds the Go program gives a request that writes nothing.
-    await delay(4_000);
-    assert.equal(goProcess(), go, "The Go program ended with a write still waiting");
-    assert.equal(run.exit(), undefined, "Electron ended with a write still waiting");
-    assert.ok(!hasTrack(workspace), "The change did not wait for the lock");
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return { workspace, run, go, release };
+}
+
+// Nothing may end, or close the window, while the save is unanswered.
+async function assertHeld(run, go) {
+  await delay(1_000);
+  assert.equal(goProcess(), go, "The Go program ended with a save unanswered");
+  assert.equal(run.exit(), undefined, "Electron ended with a save unanswered");
+  assert.ok(!(await run.do("state")).gone, "The window closed with a save unanswered");
+}
+
+async function assertEnded(run) {
+  assert.equal((await run.exited()).code, 0, "Electron's exit status");
+  await nothingRunning();
+}
+
+// The window has stayed to show the answer; the next close goes through.
+async function assertSavedThenCloses(workspace, run) {
+  await until(() => hasTrack(workspace), "The change was not saved");
+  await delay(1_000);
+  const state = await run.do("state");
+  assert.ok(!state.gone, "The window closed before the next close");
+  assert.ok(!state.open, "The saved form is still open");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function anIdleCloseIsInstant() {
+  newWorkspace();
+  const run = await startWorking();
+  assert.ok(!(await run.do("logoff")).held, "An idle Rolecall held up the end of the session");
+  const asked = Date.now();
+  await run.do("close");
+  await assertEnded(run);
+  assert.ok(Date.now() - asked < 3_000, "Closing was not instant");
+  assert.ok(!run.has("DIALOG "), "Closing asked a question");
+}
+
+async function aSlowSaveIsShownAfterClosing() {
+  const { workspace, run, go, release } = await unansweredSave();
+  try {
+    await run.do("close");
+    await assertHeld(run, go);
   } finally {
     release();
   }
-  assert.equal((await run.exited()).code, 0, "Electron's exit status");
-  await nothingRunning();
+  await assertSavedThenCloses(workspace, run);
+  assert.ok(!run.has("DIALOG "), "One close asked a question");
+}
+
+async function aFailedSaveKeepsTheFormOpen() {
+  const { workspace, run, release } = await unansweredSave();
+  try {
+    await run.do("close");
+    const deadline = Date.now() + 20_000;
+    let state;
+    do {
+      await delay(500);
+      state = await run.do("state");
+      assert.ok(!state.gone, "The window closed before the save was answered");
+    } while (!/still writing/.test(state.error) && Date.now() < deadline);
+    assert.match(state.error, /still writing.*try again/s, "The retry message is not shown");
+    assert.equal(state.value, "Robotics", "The typed text was lost");
+  } finally {
+    release();
+  }
+  assert.ok(!hasTrack(workspace), "The failed change was saved");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// The Owner closes again, or quits again, while the save is still unanswered.
+async function asksToWait(command) {
+  const { workspace, run, go, release } = await unansweredSave();
+  try {
+    await run.do(command);
+    assert.ok(!run.has("DIALOG "), "The first try asked a question");
+    await run.do(command);
+    const asked = await run.dialog();
+    assert.match(asked.message, /still saving your change/);
+    assert.deepEqual([asked.buttons, asked.defaultId], [["Wait", "Close anyway"], 0]);
+    await run.line("DIALOG-CLOSED");
+    await assertHeld(run, go);
+  } finally {
+    release();
+  }
+  await assertSavedThenCloses(workspace, run);
+}
+
+const closingAgainAsksToWait = () => asksToWait("close");
+const quittingAgainAsksToWait = () => asksToWait("quit");
+
+async function closingAnywayStillSaves() {
+  const { workspace, run, go, release } = await unansweredSave({ ROLECALL_TEST_ANSWER: "1" });
+  try {
+    await run.do("close");
+    await run.do("close");
+    await run.line("DIALOG-CLOSED");
+    await delay(4_000);
+    assert.ok((await run.do("state")).gone, "Close anyway left the window open");
+    assert.equal(goProcess(), go, "The Go program ended with a write still waiting");
+    assert.equal(run.exit(), undefined, "Electron ended with a write still waiting");
+  } finally {
+    release();
+  }
+  await assertEnded(run);
   assert.ok(hasTrack(workspace), "The change was lost");
 }
 
-const closingTheWindowFinishesAWrite = () => endingFinishesAWrite("close");
 // Windows: shutdown, restart and logout.
-const endingTheSessionFinishesAWrite = () => endingFinishesAWrite("logoff");
+async function endingTheSessionIsHeldForASave() {
+  const { workspace, run, go, release } = await unansweredSave();
+  try {
+    assert.ok((await run.do("logoff")).held, "The end of the session was not held");
+    await assertHeld(run, go);
+  } finally {
+    release();
+  }
+  await until(() => hasTrack(workspace), "The change was not saved");
+  await delay(1_000);
+  assert.ok(!(await run.do("logoff")).held, "The session was held with nothing unanswered");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 // Linux logout ends programs with this signal.
-const stoppingElectronFinishesAWrite = () => endingFinishesAWrite("signal");
+async function stoppingElectronWaitsForASave() {
+  const { workspace, run, go, release } = await unansweredSave();
+  try {
+    process.kill(run.pid, "SIGTERM");
+    await assertHeld(run, go);
+  } finally {
+    release();
+  }
+  await assertSavedThenCloses(workspace, run);
+}
+
+// A request that ends without an answer must not keep the window open.
+async function aDroppedRequestDoesNotTrapTheWindow() {
+  const { run, release } = await unansweredSave();
+  try {
+    await run.do("abort");
+    await delay(500);
+    await run.do("close");
+    assert.ok((await run.do("state")).gone, "The window could not be closed");
+    assert.ok(!run.has("DIALOG "), "Closing asked a question");
+  } finally {
+    release();
+  }
+  await assertEnded(run);
+}
 
 // Only hello has a time limit: a first import can take minutes to be ready.
 async function aSlowStartIsNotCutShort() {
@@ -229,10 +375,12 @@ async function aGarbledGoProgramIsExplained() {
 }
 
 async function main() {
-  for (const test of [closingTheWindowFinishesAWrite, endingTheSessionFinishesAWrite,
-    stoppingElectronFinishesAWrite, aSlowStartIsNotCutShort, killingElectronEndsGo,
-    goStoppingFirstIsExplained, differentVersionsAreRefused, aMissingGoProgramIsExplained,
-    aSilentGoProgramIsExplained, aGarbledGoProgramIsExplained]) {
+  for (const test of [anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
+    closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves,
+    endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
+    aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
+    differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,
+    aGarbledGoProgramIsExplained]) {
     await test();
     console.log(`${test.name}: passed.`);
   }

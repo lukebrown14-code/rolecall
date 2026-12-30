@@ -13,16 +13,20 @@ const goRunning = () => readdirSync("/proc").some((pid) => {
   }
 });
 
-// The real message opens, then closes by itself as if the Owner had pressed Close.
+// The real message opens, then closes by itself as if the Owner had pressed Escape, which
+// picks the button for that. ROLECALL_TEST_ANSWER picks another.
 const showMessageBox = dialog.showMessageBox;
-dialog.showMessageBox = async (options) => {
+dialog.showMessageBox = async (...args) => {
+  const options = args.at(-1);
   // macOS holds up the whole program while an unparented message is open. Do the same for a
   // second, without one turn of the event loop, then see that Go has already been ended.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
   console.log("DIALOG " + JSON.stringify({ ...options, goRunning: goRunning() }));
-  const result = await showMessageBox.call(dialog, { ...options, signal: AbortSignal.timeout(1000) });
+  args[args.length - 1] = { ...options, signal: AbortSignal.timeout(1000) };
+  const result = await showMessageBox.apply(dialog, args);
   console.log("DIALOG-CLOSED");
-  return result;
+  const answer = process.env.ROLECALL_TEST_ANSWER;
+  return answer ? { ...result, response: Number(answer) } : result;
 };
 
 const realSetTimeout = global.setTimeout;
@@ -31,42 +35,66 @@ if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
   global.setTimeout = (run, ms, ...args) => realSetTimeout(run, ms === 30_000 ? wait : ms, ...args);
 }
 
-// lifecycle.js makes a file for each step when it is ready for it.
-async function step(name) {
-  while (!existsSync(path.join(process.env.ROLECALL_TEST_STEPS, name))) await delay(50);
-}
+// Sent as the Owner sends it: Settings, Add Track, a name, the dialog's own button.
+const submit = `new Promise((resolve) => {
+  const click = () => document.querySelector('[hx-get$="/settings/track/new"]')?.click();
+  const fill = () => {
+    const field = document.querySelector('#dialog[open] input[name="name"]');
+    if (!field) return setTimeout(fill, 100);
+    field.value = "Robotics";
+    field.form.requestSubmit();
+    resolve();
+  };
+  click();
+  fill();
+})`;
 
-async function addTrackThenEnd(window) {
-  const contents = window.webContents;
-  await step("add");
-  contents.session.webRequest.onSendHeaders((details) => {
-    if (details.method === "POST") console.log("SENT");
-  });
-  // Sent as the page's own forms are. Closing the window ends the request, not the change.
-  await contents.executeJavaScript(`void fetch("settings/track/add", {
-    method: "POST",
-    headers: JSON.parse(document.body.getAttribute("hx-headers")),
-    body: new URLSearchParams({ name: "Robotics" }),
-  })`);
-  await step("end");
-  if (process.env.ROLECALL_TEST_END === "logoff") {
-    // What Windows sends a window at shutdown, restart and logout. Linux cannot send it.
-    window.emit("query-session-end", {
-      preventDefault: () => console.log("HELD"),
-      reasons: ["logoff"],
+const commands = {
+  async submit(window) {
+    const contents = window.webContents;
+    const loaded = new Promise((resolve) => contents.once("did-finish-load", resolve));
+    await contents.executeJavaScript('void location.assign("settings?page=tracks")');
+    await loaded;
+    contents.session.webRequest.onSendHeaders((details) => {
+      if (details.method === "POST") console.log("SENT");
     });
-  } else if (process.env.ROLECALL_TEST_END === "close") {
-    window.close();
+    await contents.executeJavaScript(submit);
+  },
+  // htmx gives up the form's request, as for a lost connection.
+  abort: (window) => window.webContents.executeJavaScript(
+    'void htmx.trigger(document.querySelector("#dialog form[hx-post]"), "htmx:abort")'),
+  state: (window) => window.webContents.executeJavaScript(`({
+    open: document.getElementById("dialog").open,
+    error: document.querySelector("#dialog[open]")?.innerText ?? "",
+    value: document.querySelector('#dialog input[name="name"]')?.value,
+  })`),
+  close: (window) => window.close(),
+  quit: () => app.quit(),
+  // What Windows sends a window at shutdown, restart and logout. Linux cannot send it.
+  logoff(window) {
+    let held = false;
+    window.emit("query-session-end", { preventDefault: () => { held = true; }, reasons: ["logoff"] });
+    return { held };
+  },
+};
+
+// lifecycle.js writes each command to its own numbered file when it is ready for it.
+async function obey(window) {
+  for (let number = 1; ; number++) {
+    const file = path.join(process.env.ROLECALL_TEST_STEPS, String(number));
+    while (!existsSync(file)) await delay(50);
+    const name = readFileSync(file, "utf8");
+    const result = window.isDestroyed() && name !== "quit" ? { gone: true } : await commands[name](window);
+    console.log(`DONE ${number} ${JSON.stringify(result ?? {})}`);
   }
-  console.log("ENDED");
 }
 
 app.once("browser-window-created", (_event, window) => {
   window.webContents.once("did-finish-load", () => console.log("LOADED"));
   if (!process.env.ROLECALL_TEST_STEPS) return;
-  addTrackThenEnd(window).catch(() => {
+  obey(window).catch(() => {
     // Electron load errors can contain the single-use sign-in link.
-    console.error("Could not add a Track.");
+    console.error("The test could not work the window.");
     app.exit(1);
   });
 });
