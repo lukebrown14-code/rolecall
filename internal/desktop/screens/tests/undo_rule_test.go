@@ -437,9 +437,7 @@ func allSettings(t *testing.T, s *store.Store) string {
 // alone is a Workspace that only another writer has changed.
 func alone(t *testing.T, changes ...func(*store.Store) error) string {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "workspace")
-	must(t, testenv.PrepareSQLiteFixture(root, fixture))
-	s := another(t, root)
+	s := another(t, testenv.ImportedFixture(t, fixture))
 	must(t, each(changes...)(s))
 	return allSettings(t, s)
 }
