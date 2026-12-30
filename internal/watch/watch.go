@@ -209,7 +209,7 @@ func (w *Watcher) addTree(dir string, mark bool) {
 			w.dirs[path] = true
 			w.mu.Unlock()
 		}
-		if mark && len(p) == 2 {
+		if mark && len(p) == depthApplication {
 			w.deb.Add(path)
 		}
 		return nil
@@ -235,7 +235,7 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 		w.addTree(ev.Name, true)
 	}
 	switch len(p) {
-	case 1:
+	case depthTrack:
 		// A track folder appeared or went away: its Applications are reported by
 		// addTree on creation, and as their own removals otherwise. A loose file in
 		// jobs/ (a dashboard-era SHORTLIST.md) is reported too, so the refresh that
