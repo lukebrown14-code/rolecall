@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -105,6 +106,24 @@ func copyTree(t *testing.T, from, to string) {
 		b, err := os.ReadFile(path)
 		return errors.Join(err, os.WriteFile(target, b, 0o600))
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// keepPrivate makes a copied backup private on Windows, as copyTree's modes do elsewhere.
+func keepPrivate(t *testing.T, backup string) {
+	t.Helper()
+	if private.Windows == nil {
+		return
+	}
+	_, err := private.Windows.Folder(backup, true)
+	err = errors.Join(err, filepath.WalkDir(backup, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || path == backup {
+			return err
+		}
+		return private.Windows.Inside(path)
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +226,11 @@ func opening(t *testing.T, shape, backup string) (root string) {
 	}
 	dir := besides(t)
 	copyTree(t, from, dir)
-	return filepath.Join(dir, "workspace")
+	root = filepath.Join(dir, "workspace")
+	for _, saved := range testenv.BackupsBeside(t, root) {
+		keepPrivate(t, saved)
+	}
+	return root
 }
 
 func removeSmallWorkspaces() {

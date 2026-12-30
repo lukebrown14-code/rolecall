@@ -23,6 +23,7 @@
 {{template "more-menu" .}}
 {{with .Updates}}{{template "update-notice" .}}{{end}}
 {{with .FirstBackup}}{{template "first-backup-notice" .}}{{end}}
+{{with .PrivacyNotes}}{{template "privacy-notice" .}}{{end}}
 <main id="main" tabindex="-1">
 {{- block "content" .}}
 {{- /* A screen that is not built yet. */}}

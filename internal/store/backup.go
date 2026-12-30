@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -50,8 +52,23 @@ var sealedNames = append([]string{versionsDir, resumeSourcesDir, databaseName, o
 // they were at the snapshot: a stat of each taken with it is compared after the copy,
 // and the copy's bytes with the Workspace's, so any change since fails the backup.
 func (s *Store) Backup(dest string) error {
+	_, err := s.backup(dest)
+	return err
+}
+
+// BackupReport is Backup, and says what the Owner must know of who can read the backup, or "".
+func (s *Store) BackupReport(dest string) (note string, err error) {
+	exposed, err := s.backup(dest)
+	if err != nil {
+		return "", err
+	}
+	return private.Note("This backup", exposed), nil
+}
+
+// backup is Backup. exposed is why others may read the backup, or nil.
+func (s *Store) backup(dest string) (exposed, err error) {
 	if !s.Imported() {
-		return errors.New("open a complete Workspace before backing up")
+		return nil, errors.New("open a complete Workspace before backing up")
 	}
 	return publishCopy([]string{s.root}, dest, func(stage string) error {
 		var before map[string]fileStamp
@@ -177,11 +194,13 @@ type RestoreReport struct {
 	NotHeld []NotHeld
 	// Unlisted are files in the backup folder that its list does not name, so were left there.
 	Unlisted []string
+	// Exposed says that others may read the restored Workspace, and why, or is "".
+	Exposed string
 }
 
 // Note is what the Owner must know of the restore, as sentences each with a space after it:
-// what did not come back, and which Guardrails were set from Allow to Ask each time. It is
-// empty when there is nothing to say.
+// what did not come back, which Guardrails were set from Allow to Ask each time, and whether
+// others can read it. It is empty when there is nothing to say.
 func (r RestoreReport) Note() string {
 	var note strings.Builder
 	if len(r.NotHeld) > 0 {
@@ -201,6 +220,9 @@ func (r RestoreReport) Note() string {
 		}
 		note.WriteString("Guardrails at Allow were set to Ask each time: " + strings.Join(names, ", ") + ". ")
 	}
+	if r.Exposed != "" {
+		note.WriteString(r.Exposed + " ")
+	}
 	return note.String()
 }
 
@@ -212,7 +234,7 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if !filepath.IsAbs(source) {
 		return report, errors.New("enter the full path of the backup folder")
 	}
-	err := publishCopy(append(protected, source), dest, func(stage string) error {
+	exposed, err := publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
@@ -242,62 +264,66 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if err != nil {
 		return RestoreReport{}, err
 	}
+	report.Exposed = private.Note("The restored Workspace", exposed)
 	return report, nil
 }
 
-func publishCopy(protected []string, dest string, copyFiles func(string) error) error {
+// publishCopy makes a new folder at dest from what copyFiles puts in the empty one it is given.
+// exposed is why others may read it, or nil.
+func publishCopy(protected []string, dest string, copyFiles func(string) error) (exposed, err error) {
 	if !filepath.IsAbs(dest) {
-		return errors.New("choose an absolute path for a new folder")
+		return nil, errors.New("choose an absolute path for a new folder")
 	}
 	dest = filepath.Clean(dest)
 	if err := refuseProgramFolder(dest); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return errors.New("destination already exists")
+		return nil, errors.New("destination already exists")
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(dest))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, source := range protected {
 		root, err := resolve(source)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if rel, err := filepath.Rel(root, parent); err == nil && (rel == "." || filepath.IsLocal(rel)) {
-			return errors.New("choose a folder outside the Workspace and backup")
+			return nil, errors.New("choose a folder outside the Workspace and backup")
 		}
 	}
 	stage, err := os.MkdirTemp(parent, ".rolecall-copy-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
+	exposed = keepNewPrivate(stage)
 	if err = copyFiles(stage); err != nil {
-		return tooLong(err)
+		return nil, tooLong(err)
 	}
 	// For what was written after the rest was synced.
 	if err = (osFiles{}).SyncDir(stage); err != nil {
-		return err
+		return nil, err
 	}
 	if err = atStep(dest, stepPublishing); err != nil {
-		return err
+		return nil, err
 	}
 	if err = publishNew(stage, dest); err != nil {
-		return tooLong(err)
+		return nil, tooLong(err)
 	}
 	if err = reachable(dest); err == nil {
 		err = osFiles{}.SyncDir(parent)
 	}
 	if err != nil {
 		// Taken back, so that no later try takes it for one that is on disk.
-		return errors.Join(tooLong(err), publishNew(dest, stage))
+		return nil, errors.Join(tooLong(err), publishNew(dest, stage))
 	}
-	return nil
+	return exposed, nil
 }
 
 // reachable is an error for a copy with a path that cannot be used: its name may be longer

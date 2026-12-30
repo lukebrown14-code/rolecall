@@ -389,6 +389,8 @@ type savedBackup struct {
 	// changeTimes are those of the backup's files before readAgain read them, or nil when the
 	// system does not say.
 	changeTimes map[string]int64
+	// exposed is why others may read it, or nil.
+	exposed error
 }
 
 // stillThere is errChanged when the backup is not where it was saved, as it was checked.
@@ -495,7 +497,7 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		return nil, err
 	}
 	saved := &savedBackup{path: dest}
-	err = publishCopy([]string{root}, dest, func(stage string) error {
+	exposed, err := publishCopy([]string{root}, dest, func(stage string) error {
 		w, err := newWholeCopy(root)
 		if err != nil {
 			return err
@@ -564,6 +566,9 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 	})
 	if err != nil && !errors.Is(err, errKept) {
 		return nil, appeared(filepath.Base(dest), err)
+	}
+	if err == nil {
+		saved.exposed = exposed
 	}
 	if err := atStep(root, stepSaved); err != nil {
 		return nil, err

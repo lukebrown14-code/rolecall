@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const (
@@ -171,10 +173,11 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	}
 	// Before anything below changes the Workspace. An import from an older release's
 	// interrupted one may still need upgrading: the backup before it holds that too.
-	if first == nil {
-		if first, err = s.backupBeforeOpening(watch); err != nil {
-			return nil, backupError(err)
-		}
+	var exposed error
+	if first != nil {
+		exposed = first.exposed
+	} else if first, exposed, err = s.backupBeforeOpening(watch); err != nil {
+		return nil, backupError(err)
 	}
 	files := &checkedSync{FileSystem: s.fs()}
 	defer func(was FileSystem) { s.files = was }(s.files)
@@ -207,6 +210,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if err := s.tightenModes(); err != nil {
 		return nil, err
 	}
+	s.noteBackup(exposed)
 	if err := atStep(s.root, stepUpgraded); err != nil {
 		return nil, err
 	}
@@ -333,8 +337,13 @@ func (s *Store) syncFolders() error {
 // tightenModes makes the Workspace private (ADR-0005) when a writer opens one copied or
 // restored with looser modes: the root, which closes everything below it to other users,
 // and the files Rolecall keeps whole Workspace state in. Only group and other bits are
-// cleared, so a stricter mode stays. A path owned by another user is left for doctor.
+// cleared, so a stricter mode stays. A path owned by another user is left for doctor. Windows has
+// no such modes: see keepPrivate.
 func (s *Store) tightenModes() error {
+	if private.Windows != nil {
+		s.keepPrivate()
+		return nil
+	}
 	for _, name := range []string{".", databaseName, databaseName + "-wal", databaseName + "-shm", lockFile, originalDir} {
 		path := filepath.Join(s.root, name)
 		info, err := os.Lstat(path)

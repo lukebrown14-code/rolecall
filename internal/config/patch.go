@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 const (
@@ -95,6 +97,10 @@ func write(path string, lines []string) error {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return err
 	}
+	// Before the file has anything in it. Rolecall looks again as it starts, and tells the Owner of a
+	// failure: that is no reason not to save.
+	_ = KeepPrivate(path)
+	settings := filepath.Dir(path)
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -109,6 +115,9 @@ func write(path string, lines []string) error {
 		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
+	if private.Windows != nil && filepath.Dir(path) != settings {
+		_ = private.Windows.File(f.Name()) // the file linked to is in a folder that may be open to others
+	}
 	_, err = f.WriteString(strings.Join(lines, ""))
 	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 		return err

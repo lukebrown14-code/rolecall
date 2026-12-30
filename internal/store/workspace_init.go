@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/lukebrown14-code/rolecall/internal/private"
 )
 
 // SearchArea configures which role locations the Plugin's Sweep keeps.
@@ -87,12 +89,17 @@ func makeWorkspaceDirs(root string, files FileSystem) error {
 	if err := ValidateWorkspacePath(root); err != nil {
 		return err
 	}
+	_, missing := os.Lstat(root)
 	fs := fsOrOS(files)
 	if err := fs.MkdirAll(root, privateDirMode); err != nil {
 		return err
 	}
 	if err := os.Chmod(root, privateDirMode); err != nil {
 		return err
+	}
+	if private.Windows != nil {
+		// Before anything is in it. Opening the Workspace looks again, and tells the Owner of a failure.
+		_, _ = private.Windows.Folder(root, missing != nil)
 	}
 	for _, dir := range []string{profileDir, cvDir, jobsSegment} {
 		if err := fs.Mkdir(filepath.Join(root, dir), privateDirMode); err != nil {

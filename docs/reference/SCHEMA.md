@@ -45,6 +45,36 @@ with what was built from it, or the general CV's attached file. Each row has its
 contents, who removed it and when. Rows are never removed. Backups carry them; the portable
 export does not.
 
+`.rolecall-privacy-seen.json` is a JSON list of the notes about the Workspace's disk that the Owner
+has dismissed (see below). It holds no names or paths. Backups made after the first one leave it out.
+
+## Who can read it on Windows
+
+Windows ignores the modes this file names (`0600`, `0700`), so Rolecall sets access lists there.
+Linux and macOS are not affected.
+
+- **The Workspace folder** gets a list of its own, which takes nothing from the folder it is in. It
+  names the Owner's Windows account and the system. Administrators are not on it, though Windows lets
+  one take any file over. What is made in the folder inherits the list.
+- **Rolecall's own files in it** are checked each time the Workspace opens, because a file moved in
+  keeps the list it had. The Owner's other files in the folder, and `.git`, are left as they are.
+  `rolecall doctor` lists any that others can read, but for what is in hidden folders, and
+  `rolecall doctor --fix` makes those private too.
+- **Backups, restored copies and new Workspaces** get the list while they are still empty. So does the
+  settings folder. The file `rolecall export --out` writes gets one too.
+- **Access is never taken before the new list is known to work.** Each file changes in one step. If
+  the Owner could then not open it, the old list goes back.
+- **Entries that deny access stay**, and so do those of an account on another computer, so that a
+  disk still opens there.
+- **Some folders are left as they are:** one on a disk without access lists (FAT, exFAT), one on a
+  network drive, whose server may know the Owner by another account, and one that belongs to another
+  Windows account. The Workspace still opens.
+
+Rolecall tells the Owner of anything it could not make private, and of any account it shut out: in a
+notice in the app, under **Settings → Backup and export**, and to an AI client as it connects and in
+`check_workspace`. A dismissed note about the disk does not come back. A failure does, at the next
+start, until it is put right.
+
 ## Legacy import and field names
 
 Below, `workspace.json`, `meta.yml` and structured Profile files describe

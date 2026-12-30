@@ -174,3 +174,16 @@ An AI client that writes files itself, or a script you run, uses your shell's um
 `rolecall doctor` lists anything left readable by other users, and `rolecall doctor --fix` makes
 it private.
 
+On Windows, only your Windows account and the system can read your Workspace, its backups and
+Rolecall's settings. If you had shared the folder with another account, opening it in Rolecall ends
+that, and Rolecall says whom it shut out. A USB stick formatted as FAT or exFAT cannot limit who reads
+it, and a network drive decides for itself: Rolecall opens a Workspace there and tells you.
+
+If you can no longer open a Workspace after moving to a new account or computer, an administrator can
+give it to you. In a terminal run as administrator, with your own folder and account name:
+
+```bat
+takeown /f "D:\rolecall" /r /d y
+icacls "D:\rolecall" /grant "your-name:(OI)(CI)F" /t
+```
+

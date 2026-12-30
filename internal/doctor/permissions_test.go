@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -207,5 +208,31 @@ func TestFixMakesTheWorkspacePrivate(t *testing.T) {
 	}
 	if warnings, err := Check(root, nil); err != nil || len(warnings) != 0 {
 		t.Errorf("Check after Fix = %v, %v; want none", warnings, err)
+	}
+}
+
+func TestDoctorOnWindowsAsksTheAccessLists(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "profile.md")
+	if err := os.WriteFile(file, []byte("fictional"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	warnings, err := Check(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 2 || !strings.Contains(warnings[1], file) || strings.Contains(strings.Join(warnings, ""), "chmod") {
+		t.Errorf("warnings = %q", warnings)
+	}
+	if one := CollapsePermissions(warnings, root); len(one) != 1 || !strings.Contains(one[0], "doctor --fix") || strings.Contains(one[0], "chmod") {
+		t.Errorf("collapsed = %q", one)
+	}
+	if fixed, err := Fix(root); err != nil || fixed != 2 || len(k.Folders) != 1 || len(k.Insides) != 1 {
+		t.Errorf("fixed %d, %v: folders %q, files %q", fixed, err, k.Folders, k.Insides)
+	}
+	k.Err = private.ErrNoPermissions
+	if warnings, err = Check(root, nil); err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "FAT") {
+		t.Errorf("on a disk without permissions: %q, %v", warnings, err)
 	}
 }

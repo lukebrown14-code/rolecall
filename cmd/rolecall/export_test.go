@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/private"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -232,5 +235,39 @@ func TestExportRefusesBadFlags(t *testing.T) {
 		if err := exportCommand(append([]string{"--dir", root}, args...), &bytes.Buffer{}, &bytes.Buffer{}, testClock); err == nil {
 			t.Errorf("accepted %v", args)
 		}
+	}
+}
+
+func TestExportSaysWhenOthersCanReadTheFile(t *testing.T) {
+	root := exportWorkspace(t)
+	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrNoPermissions})
+	dest := filepath.Join(t.TempDir(), "applications.csv")
+	var said bytes.Buffer
+	if err := exportCommand([]string{"--dir", root, "--out", dest}, &bytes.Buffer{}, &said, testClock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dest); err != nil || !strings.Contains(said.String(), "The exported file is on a disk that cannot limit") {
+		t.Errorf("%v; stderr = %q", err, said.String())
+	}
+}
+
+func TestStartingSaysWhenOthersCanReadTheSettings(t *testing.T) {
+	root, home := filepath.Join(t.TempDir(), "workspace"), t.TempDir()
+	if err := store.InitializeStarterWorkspace(root); err != nil {
+		t.Fatal(err)
+	}
+	testenv.SetHome(t, home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if err := config.Patch(config.Path(home), "compact_rows", true); err != nil {
+		t.Fatal(err)
+	}
+	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrNetwork})
+	s, _, err := openWorkspaceConfig(home, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if notes := strings.Join(s.NewPrivacyNotes(), "\n"); !strings.Contains(notes, "Rolecall's settings folder is on a network drive") {
+		t.Errorf("notes = %q", notes)
 	}
 }

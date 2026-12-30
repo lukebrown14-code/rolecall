@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/reporting"
 	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -94,20 +95,28 @@ func exportCommand(args []string, stdout, stderr io.Writer, clock func() time.Ti
 		_, err = stdout.Write(data)
 		return err
 	}
-	return writePrivateFile(*out, data)
+	exposed, err := writePrivateFile(*out, data)
+	if note := private.Note("The exported file", exposed); err == nil && note != "" {
+		_, _ = fmt.Fprintln(stderr, note)
+	}
+	return err
 }
 
 // writePrivateFile writes data to path through a temporary file beside it, so a failed
-// export never leaves half a file, readable by the Owner only.
-func writePrivateFile(path string, data []byte) error {
+// export never leaves half a file, readable by the Owner only. exposed is why others may read it
+// all the same, or nil.
+func writePrivateFile(path string, data []byte) (exposed, err error) {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		return fmt.Errorf("--out %s is a folder; name a file", path)
+		return nil, fmt.Errorf("--out %s is a folder; name a file", path)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".rolecall-export-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
+	if private.Windows != nil {
+		exposed = private.Windows.File(tmp.Name())
+	}
 	if err = tmp.Chmod(privateMode); err == nil {
 		_, err = tmp.Write(data)
 	}
@@ -115,9 +124,9 @@ func writePrivateFile(path string, data []byte) error {
 		err = cerr
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return os.Rename(tmp.Name(), path)
+	return exposed, os.Rename(tmp.Name(), path)
 }
 
 // exportLog is one status_log entry as exported.
