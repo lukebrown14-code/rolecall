@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,6 +124,8 @@ func TestWorkspaceSwitchDoesNotWaitForReminderCommand(t *testing.T) {
 	}))
 
 	entered, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo) // before the server closes, which would wait for it
 	checked := make(chan struct{})
 	go func() {
 		r.server.CheckReminders(context.Background(), func(string) error {
@@ -156,7 +159,7 @@ func TestWorkspaceSwitchDoesNotWaitForReminderCommand(t *testing.T) {
 	if got := r.server.WorkspaceRoot(); got != secondRoot {
 		t.Fatalf("active Workspace = %q, want %q", got, secondRoot)
 	}
-	close(release)
+	letGo()
 	select {
 	case <-checked:
 	case <-time.After(time.Second):
