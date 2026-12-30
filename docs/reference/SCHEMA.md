@@ -113,6 +113,10 @@ this computer ([the guide](../guide.md#this-disk-cannot-lock-files)). Windows lo
 far past the end of the file, so the file can still be read and copied. While another program has the
 file open without sharing it, a write waits as it does for the lock.
 
+On Windows, nothing can rename over or remove a file while another program, or a reader that takes
+no lock, has it open. Such a rename, removal or look at an attached file is tried again for up to
+2 seconds, and then fails with the system's error.
+
 ### Folder name
 
 `<slug>` = `<company>-<title>-<YYYY-MM-DD>`: lowercase, every run of characters outside
