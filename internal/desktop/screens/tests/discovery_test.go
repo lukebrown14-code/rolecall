@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"testing"
-
-	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestDiscovery(t *testing.T) {
@@ -116,7 +114,6 @@ func TestDiscovery(t *testing.T) {
 }
 
 func TestConcurrentDiscovery(t *testing.T) {
-	testenv.SkipOnWindows(t, "two clients take turns by the Workspace lock, which Windows lacks (#503)")
 	t.Parallel()
 	root := restartWorkspace(t)
 	args := map[string]any{

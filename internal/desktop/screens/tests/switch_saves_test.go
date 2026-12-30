@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,9 +30,6 @@ type switchDuringSave struct {
 
 func startSwitchDuringSave(t *testing.T) *switchDuringSave {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet (#503)")
-	}
 	root, next, home := newNamedWorkspace(t, "ws-a", "Alpha Corp"), newNamedWorkspace(t, "ws-b", "Beta Labs"), t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	path := config.Path(home)

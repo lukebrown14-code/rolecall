@@ -10,7 +10,6 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -131,7 +130,6 @@ func TestEveryGuardrailBlocksAndAllows(t *testing.T) {
 // The mode is read in the turn that writes: a call already waiting for the Workspace when the
 // Owner blocks it is refused.
 func TestACallWaitingToWriteFollowsTheModeSetMeanwhile(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	session, owner := guardedSession(t)
 	done := make(chan *sdk.CallToolResult, 1)

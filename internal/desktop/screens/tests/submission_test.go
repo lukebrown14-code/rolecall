@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestBrowserSubmissionReviewInDesktop(t *testing.T) {
@@ -34,7 +33,6 @@ func TestBrowserSubmissionReviewInDesktop(t *testing.T) {
 }
 
 func TestConcurrentApprovalAfterUpgrade(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	root := restartWorkspace(t)
 	folder := filepath.Join(root, "jobs", restartID)
