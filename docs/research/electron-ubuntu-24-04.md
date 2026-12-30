@@ -28,8 +28,8 @@ The Go process used about 35 MiB in each run. Swapped PSS was zero. The first jo
 over-limit runs. [Runner log and per-process measurements](https://github.com/lukebrown14-code/rolecall/actions/runs/52734083146/job/163210652603).
 
 Turning acceleration off saved 76 MiB at the median. Xvfb used software rendering for both settings.
-The first hosted runner had no DRI device node. The second exposed `/dev/dri/card1`, and Electron
-reported `gpu_compositing=disabled_software` in all ten launches. Neither run measured hardware
+The first hosted runner exposed `/dev/dri/card0` and the second `/dev/dri/card1`. Electron reported
+`gpu_compositing=disabled_software` in every launch of both. Neither run measured hardware
 compositing. The Owner still needs to check scrolling and memory on a computer with a graphics card.
 [#514](https://github.com/lukebrown14-code/rolecall/issues/514)
 [#542](https://github.com/lukebrown14-code/rolecall/issues/542)
@@ -82,9 +82,13 @@ rendering case. The gap between the two settings can differ on a GPU-equipped ma
   policy. See [Arch's namespace settings](https://wiki.archlinux.org/title/Security#Disable_unprivileged_user_namespaces).
 
 The Fedora and Arch package notes describe what to validate on those systems. The test package is
-Ubuntu-specific and uses only fictional Workspaces. Before using this profile for a release,
-review Electron's package-time [fuses](https://www.electronjs.org/docs/latest/tutorial/fuses/) so
-the namespace grant also accounts for Electron's general-purpose Node mode.
+Ubuntu-specific and uses only fictional Workspaces. 
+**Turn off Electron's Node mode before release.** The profile gives `userns` to the installed
+program, whatever it is asked to run. With `ELECTRON_RUN_AS_NODE=1`, any local user could make that
+program run their own code and probably get the grant that Ubuntu withholds. This was not tested. The
+release package needs the RunAsNode, `NODE_OPTIONS` and inspect
+[fuses](https://www.electronjs.org/docs/latest/tutorial/fuses/) off
+([#510](https://github.com/lukebrown14-code/rolecall/issues/510)).
 
 On a disposable Ubuntu 24.04 host with Go, Node, Xvfb, xauth and passwordless sudo, run
 `desktop/tests/ubuntu-sandbox.sh` from the repository root to build, install, check and purge it.
