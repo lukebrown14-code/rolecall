@@ -28,7 +28,7 @@ func startRecovery(t *testing.T, rec screens.Recovery, options ...screens.Option
 		cancel()
 		_ = server.Serve(ended)
 	})
-	server.CheckReminders(func(string) error { t.Fatal("unexpected reminder during recovery"); return nil })
+	server.CheckReminders(context.Background(), func(string) error { t.Fatal("unexpected reminder during recovery"); return nil })
 	link := parse(t, server.URL())
 	return &run{
 		t:       t,

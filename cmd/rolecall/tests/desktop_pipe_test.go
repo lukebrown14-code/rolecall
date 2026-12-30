@@ -653,6 +653,68 @@ func openBrowser(t *testing.T, workspace string) *parent {
 	return p
 }
 
+// The Electron app's Go program sends reminders, also when --dir names the Workspace and config.toml
+// does not.
+func TestDesktopPipeRunsDueRemindersThroughTheSystemCommand(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows notifications are a separate ticket (#509)")
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := store.OpenWorkspace(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(10 * time.Minute).Format(store.NextStepDateTimeLayout)
+	if _, err := ws.SaveApplicationEvent("SWE/fern", 0, 0, store.EventDetails{Kind: "interview", Title: "Synthetic interview", At: at}); err != nil {
+		_ = ws.Close()
+		t.Fatal(err)
+	}
+	if err := ws.Close(); err != nil {
+		t.Fatal(err)
+	}
+	home, commands := t.TempDir(), t.TempDir()
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("interview_alert = \"15\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(t.TempDir(), "args")
+	command := "notify-send"
+	if runtime.GOOS == "darwin" {
+		command = "osascript"
+	}
+	if err := os.WriteFile(filepath.Join(commands, command), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$ROLECALL_NOTIFY_ARGS\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", commands+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("ROLECALL_NOTIFY_ARGS", logPath)
+	p := startParent(t, home, "--dir", workspace)
+	p.open()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if data, err := os.ReadFile(logPath); err == nil && len(data) > 0 {
+			if !strings.Contains(string(data), "Interview reminder. Open Rolecall for details.") {
+				t.Fatalf("%s arguments = %q", command, data)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			status, reminderPage := p.get(p.origin + p.base + "/reminders")
+			t.Fatalf("desktop-pipe did not call the system notification stand-in; reminders status %d page %q; stderr: %s", status, reminderPage, p.stderr.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Fatalf("desktop-pipe exit = %v; stderr: %s", err, p.stderr.String())
+	}
+}
+
 // Opening a Document's history records an edit made outside Rolecall, so a GET writes too.
 // Stopping while it waits for the lock still records the edit, however the app is run.
 func TestStoppingFinishesAWriteAPageMakes(t *testing.T) {
