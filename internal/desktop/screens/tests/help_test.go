@@ -17,7 +17,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 			t.Errorf("the Help page has no %s heading", heading)
 		}
 	}
-	for _, w := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered", "Harness", "Submitted", "Closed"} {
+	for _, w := range []string{"Application", "Status", "Lead", "Draft", "Track", "Ready", "Filtered", "Harness", "Submitted", "Closed", "Guardrail"} {
 		if !strings.Contains(page, "<dt>"+w+"</dt>") {
 			t.Errorf("the Words block has no %q", w)
 		}
@@ -27,7 +27,7 @@ func TestHelpPageRendersWordsAndGlyphs(t *testing.T) {
 			t.Errorf("the Glyphs block has no %q", g)
 		}
 	}
-	says(t, page, "<h1>Help</h1>", `href="#words"`, "Choose Applied for Applications awaiting a response", "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
+	says(t, page, "Accept the risk", "Mixed", "<h1>Help</h1>", `href="#words"`, "Choose Applied for Applications awaiting a response", "0 of 2 files available", "1 of 2 files available", "2 of 2 files available",
 		"Home or End", "Escape", "return to the list", "More still offers Undo last change")
 }
 
@@ -52,4 +52,10 @@ func TestHelpHasNoColourLiterals(t *testing.T) {
 			t.Errorf("%s writes the colour %q; colours live in app.css", name, found)
 		}
 	}
+}
+
+// Help describes all three modes of an AI guardrail and says which one applies at first.
+func TestHelpDescribesEveryGuardrailMode(t *testing.T) {
+	t.Parallel()
+	says(t, settingsStart(t).get("/help"), "Block refuses", "Ask each time has the client ask you first, and is where each one starts", "Allow lets it go ahead")
 }

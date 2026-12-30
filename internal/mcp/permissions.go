@@ -73,7 +73,7 @@ var updateRules = map[string]keyRule{
 	"posted":                        {want: wantDate, read: readDate},
 	"posted_label":                  {want: wantText, read: readText},
 	"applicants":                    {want: "a whole number", read: readWhole(0)},
-	"source":                        {want: wantText, read: readText},
+	argSource:                       {want: wantText, read: readText},
 	"salary_expected":               {want: wantAmount, read: readAmount},
 	"salary_basis":                  choiceRule(store.SalaryBases),
 	"salary_stated_as":              {want: wantText, read: readText},
@@ -111,7 +111,7 @@ var refusedKeyHints = map[string]string{
 	keyAddedBy:         reasonServerKey,
 	keyFilterOverruled: reasonServerKey,
 	keySchema:          reasonServerKey,
-	"interest":         "use set_interest",
+	argInterest:        "use set_interest",
 	fileNotes:          "use edit_notes",
 	keyFit:             "use set_fit, which needs the ad and saves the reasoning with it",
 	keyJDCompleteness:  "use update_jd, which replaces the ad's text with it",
@@ -485,7 +485,7 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 		case tracker.ValidEmail(c.Email) != nil:
 			return invalid("a contact's email must be an address like you@example.com")
 		}
-		for name, value := range map[string]string{"name": c.Name, "role": c.Role, "email": c.Email} {
+		for name, value := range map[string]string{argName: c.Name, "role": c.Role, "email": c.Email} {
 			if e := allowedLength("a contact's "+name, value, sweep.MaxField); e != nil {
 				return nil, e
 			}
@@ -502,7 +502,8 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 const settingTemplatePreset = "templatePreset"
 
 // agentSettings are the settings update_settings and restore_setting write. Tracks have
-// their own tools, and trusted_links, the Owner's alone (ADR-0022), is never one of them.
+// their own tools. trusted_links (ADR-0022) and ai_guardrails (ADR-0024) are the Owner's
+// alone and never among them.
 var agentSettings = []string{"search_area", "search_rules", "sources", "blockers", "drop_default_blockers",
 	store.GateLetterCap, store.GateLetterMin, store.GateSkillsMin, store.GateSkillsMax, store.GateResumePages, settingTemplatePreset}
 

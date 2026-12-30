@@ -24,7 +24,8 @@ claude mcp add rolecall -- rolecall mcp
 ```
 
 The server serves one Workspace per process. Every call re-reads the files it needs, so the
-Desktop app and the Owner's Editor can change the Workspace while it runs. All it remembers between calls is which text it wrote itself (Replaced text, below).
+Desktop app and the Owner's Editor can change the Workspace while it runs. All it remembers between calls is
+which text it wrote itself (Replaced text, below) and which changes wait for the Owner's answer (Guardrails, below).
 
 It runs until the client closes its stdin. SIGTERM, Ctrl+C or a closed terminal stops it too:
 the calls under way are cancelled and their temporary files removed, and it exits 0.
@@ -120,7 +121,9 @@ local user and may use your Harness's provider according to that Harness's setti
   `.rolecall-activity.log` in the Workspace (SCHEMA.md, ADR-0019): the tool, the
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
-  path), and `update_settings` and `restore_setting` the keys they changed. Read tools add nothing. No tool or resource serves the log.
+  path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail
+  refused, or asked the Owner about, names the Guardrail and the outcome (Guardrails, below). Read tools add nothing. No tool or
+  resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
   the copy cannot be made, the write is `refused`. There is one copy of each file. While a file
@@ -168,6 +171,101 @@ local user and may use your Harness's provider according to that Harness's setti
   `refused` this way when the first has made it a Draft.
 - **Permissions** follow SCHEMA.md's "Who may change what", Agent row. The server refuses
   anything outside it with `refused`; a skill cannot write a key it is not allowed to.
+
+## Guardrails
+
+The Owner sets a mode on each of six Guardrails, per Workspace, in Desktop under **Settings → AI
+guardrails** (ADR-0024). The server checks the mode on every call of a tool the table covers:
+
+| Mode | `get_settings` | The call |
+|---|---|---|
+| Block | `block` | `refused`, and nothing is written. The message starts `blocked:` |
+| Allow | `allow` | goes ahead, with every check in the tool's own section: revisions, `confirmed: true`, kept copies |
+| Ask each time | `ask` | the client asks the Owner, once per change. Only an explicit approval writes (Asking the Owner, below) |
+
+- A Guardrail the Owner never set is at Ask each time, in new and existing Workspaces. A stored
+  mode that cannot be read, or is not one of the three, is Block.
+- The mode is read under the Workspace lock, in the same turn as the write, so one the Owner
+  changes applies to the next call of a session already open.
+- A refusal names the Guardrail, except `unapproved:`. A late answer does name it, while the server still knows what it asked. A client tells the Owner, and neither retries nor makes the
+  change another way.
+- `get_settings` returns the modes as `guardrails`, by name, apart from `values`. No tool writes
+  them, and no settings history holds them.
+- The activity log records a refused call with the Guardrail and the outcome below, and each mode
+  the Owner changes. It never records the values a client proposed. From protocol `2026-07-28`, a
+  call that ends with a prompt is recorded with the Guardrail and the outcome `asked`, so a prompt
+  nobody answers leaves a trace. The call that brings the answer is recorded on its own.
+
+A Guardrail's refusal has the code `refused` and a message that starts with one of these:
+
+| Outcome | Why nothing was written | What the client does |
+|---|---|---|
+| `blocked:` | the mode is Block, or became Block while the Owner decided | tells the Owner, who can change it under Settings → AI guardrails |
+| `declined:` | the Owner declined, dismissed the prompt or did not answer within 5 minutes | stops, unless the Owner now asks for the change |
+| `cannot_ask:` | the client has no form elicitation, or failed to show the prompt | tells the Owner, who can change the mode under Settings → AI guardrails |
+| `changed:` | the item changed between the prompt and the approval | reads the item again and checks with the Owner |
+| `unapproved:` | the answer matches no waiting prompt: it was used already, came too late, or came with other arguments | stops, unless the Owner now asks for the change |
+
+### Asking the Owner
+
+The server asks through MCP elicitation, in form mode with no fields to fill in. Only the action
+`accept` approves.
+
+- **Protocol `2026-07-28` and later:** the result of the call holds the question in
+  `inputRequests` and a token in `requestState`. The client makes the same call again with the
+  answer in `inputResponses` and the token.
+- **Earlier protocols:** the server sends `elicitation/create` while the call waits.
+- **One approval, one change.** An approval covers the tool, the arguments and the item as they were
+  when the Owner was asked, in that session. The server keeps what it asked and gives the client
+  only a random token, which any answer spends. The same call made twice asks twice, and
+  restarting the server drops every waiting question.
+- **Checked before asking.** The server first runs the call up to its first write, without writing,
+  so one that is invalid, stale or not there is refused and the Owner is not asked. No program
+  starts either: a Resume is converted once, after the approval. A call that
+  would change nothing succeeds without asking.
+- **Checked again after approval**, under the Workspace lock: the mode, the item and then
+  everything the tool itself checks. A tool that takes no revision is held to the item as it was.
+  Saving another Application meanwhile does not matter. The tools that take a revision of all
+  settings, or of a whole file, still refuse when anything in it changed.
+- **Nothing is locked while the Owner decides**, so Desktop and other calls can save.
+- **The prompt is the server's own text.** It names the Guardrail, the change and the item.
+  - It names each value the change clears, including one cleared because the call left it out, and
+    gives the old and new value of each that changes. A value that stays the same is not shown.
+  - What is cleared comes first. After 30 lines it says how many more changes are not shown.
+  - Values are in quotes, on one line, at most 200 characters, without control, hidden or
+    text-direction characters, and it says when one was shortened. A long text that changes is
+    shown from where the old and new differ. A file is given by its size.
+- **Some clients can answer a prompt without the Owner**, so Ask each time is weaker than Block.
+
+A test fails for a new tool that is not read-only and has no row here, and the server refuses its
+calls.
+
+| Guardrail | Tools |
+|---|---|
+| Profile | `replace_profile_file`, `replace_profile_section`, `capture_evidence`, `correct_evidence`, `retire_evidence`; `restore_profile_version` for a Profile file or a professional fact; `profile_onboarding` except `status`, once a Profile has begun (Onboarding, below) |
+| Form answers | `capture_form_answer`, `correct_form_answer`, `set_form_answer`, `remove_form_answer`; `restore_profile_version` for `form-answers.yml` |
+| Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
+| Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
+| Tracks | `create_track`, `rename_track`, `reorder_tracks`, `set_track_paused`, `delete_track`, `save_target_role`, `delete_target_role`, `save_track_positioning`, `apply_track_suggestion`; `restore_deleted_item` for a Track or role family |
+| Search and settings | `save_search_preferences`, `update_settings`, `restore_setting`, `set_template_preset` |
+
+- **Everyday work** has no Guardrail: `capture_lead`, `discover_lead`, `import_applications`,
+  `update_jd`, `set_fit`, `set_role_assessment`, `write_document`, `write_cv`, `build_documents`,
+  `build_cv`, `run_sweep`, `check_listings`, `fetch_ad`, `record_manual_search`,
+  `save_interview_preparation`, `record_feedback`, and `document_history`, which only records
+  versions of files changed outside Rolecall.
+- **Its own approval:** `browser_submission` keeps it in every mode.
+- **Read-only tools** and `profile_onboarding` with `status` are never guarded.
+- **Onboarding:** `profile_onboarding` goes ahead in every mode until `profile/master-profile.md`
+  has text (`has_profile`) or a professional fact was ever recorded, one since retired included.
+  Then the Profile Guardrail applies, with one exception: the session that made the first exempt
+  step in this server process may `answer` and `skip` the remaining interview questions at Ask
+  each time without a prompt. `import`, `confirm` and `discard` never have the exception, and
+  neither does a new session. When the Profile cannot be read, the Guardrail applies. No other
+  tool is exempt.
+- **Per call:** the two restore tools take the Guardrail of what that call restores. A
+  `restore_deleted_item` of an unknown item is `not_found`.
+- A call under two Guardrails takes the stricter mode.
 
 ## Tools
 
@@ -327,12 +425,13 @@ In a migrated Workspace, a client reads every setting and changes these:
 `search_area`, `search_rules`, `sources`, `blockers`, `drop_default_blockers`, `letterWordCap`,
 `letterWordMin`, `keySkillsMin`, `keySkillsMax`, `resumePageTarget` and `templatePreset`. Only
 when the Owner asks for that change in this session (ADR-0022). Every other key is `refused`.
-`trusted_links` is neither read nor written by these tools. `config.toml` and the search
+`trusted_links` is neither read nor written by these tools, and the modes of the Guardrails
+(above) are only read. `config.toml` and the search
 preferences (below) are not Workspace settings.
 
 | Tool | Input | Output | Notes |
 |---|---|---|---|
-| `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
+| `get_settings` | `history?`: a writable key | `revision`, `values` (every setting that is set), `writable`, `guardrails` (name → `block`, `ask` or `allow`), `history` (`version`, `actor`, `at`, `value`; newest first) | read-only |
 | `update_settings` | `revision`, `values`: key → whole new value or `null`, `confirmed?` | `revision`, `changed` | `destructiveHint`. One refused value writes nothing |
 | `restore_setting` | `revision`, `version`, `confirmed?` | `revision`, `changed` | `destructiveHint`. Puts an earlier value of one writable key back |
 
@@ -439,7 +538,9 @@ where present `question`, `name`, `draft` and `sources`. Every other action retu
 shape. `has_profile` is true when a section of `profile/master-profile.md` other than
 Contact has text outside HTML comments, so the starter template does not count. The client
 then reviews or updates that Profile instead of starting the interview. `question` and `step`
-are still returned, to fill gaps.
+are still returned, to fill gaps. `has_profile` does not say whether a step will prompt: a fact
+recorded by `answer` or `confirm` brings in the Profile Guardrail while `has_profile` is still
+false (Guardrails, above).
 
 ### Write
 

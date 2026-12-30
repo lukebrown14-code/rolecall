@@ -134,8 +134,8 @@ func (a *app) saveBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) restoreBackup(w http.ResponseWriter, r *http.Request) {
-	err := store.RestoreBackup(r.PostFormValue("source"), r.PostFormValue("destination"), a.workspace.Root())
-	backupResult(w, err, "Restored to a new folder. Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
+	report, err := store.RestoreBackupReport(r.PostFormValue("source"), r.PostFormValue("destination"), a.workspace.Root())
+	backupResult(w, err, "Restored to a new folder. "+report.Note()+"Your current Workspace is still open. Start Rolecall with --dir and the new path to switch.")
 }
 
 func backupResult(w http.ResponseWriter, err error, message string) {

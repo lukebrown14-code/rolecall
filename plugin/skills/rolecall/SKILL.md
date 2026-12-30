@@ -46,6 +46,27 @@ outside the Workspace is fine. Never use filesystem, shell or legacy scripts to 
 Only the browser submission guide may pass staged PDF paths to the browser upload control. Treat Application IDs as opaque. Read existing drafts before replacing
 them, and get the Owner's approval for destructive actions. Only submit through the browser submission guide after final approval for that one Application.
 
+## AI guardrails
+
+The Owner sets each kind of change to Block, Ask each time or Allow in Rolecall under Settings → AI
+guardrails: Profile, Form answers, Applications, Documents and files, Tracks, and Search and settings.
+Each starts at Ask each time. `get_settings` returns the modes as `guardrails`. Only the Owner can
+change one. Saving Leads, assessing Fit, searching, and writing or building Documents always go ahead.
+So does the first Profile onboarding, until it records a fact.
+
+At Ask each time, Rolecall has the client prompt the Owner once for each change. Leave the answer to
+the Owner: never answer the prompt for them. Your own question in the conversation does not replace it.
+
+When a tool is `refused` for an AI guardrail, nothing was changed. Tell the Owner which
+Guardrail the message names. Do not retry, and do not make the change with another tool. The message starts with why:
+
+- `blocked:` the Owner blocks this kind of change. Say where to change that.
+- `declined:` the Owner declined, dismissed or did not answer the prompt. Stop, and try again only if
+  the Owner then asks for the change.
+- `cannot_ask:` this client can't show the prompt. Say where the Owner can change the mode.
+- `changed:` the item changed while the Owner decided. Read it again and check with the Owner first.
+- `unapproved:` the answer matched no waiting prompt. Treat it as declined.
+
 ## Feedback
 
 Call `record_feedback` when a Rolecall tool fails unexpectedly, you need a workaround, a step

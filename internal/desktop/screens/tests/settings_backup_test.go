@@ -98,6 +98,47 @@ func TestWorkspaceBackupDesktop(t *testing.T) {
 	}
 }
 
+// Restoring a backup that holds a Guardrail at Allow says it came back at Ask each time, and
+// says nothing of the kind when none was at Allow.
+func TestWorkspaceRestoreSaysWhenAnAllowWasSetToAsk(t *testing.T) {
+	t.Parallel()
+	root := restartWorkspace(t)
+	s := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, s), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	restore := func(backup string) (string, string) {
+		dest := filepath.Join(t.TempDir(), "restored")
+		return dest, desktop.post("/settings/restore", url.Values{"source": {backup}, "destination": {dest}})
+	}
+	backUp := func() string {
+		backup := filepath.Join(t.TempDir(), "backup")
+		if err := s.Backup(backup); err != nil {
+			t.Fatal(err)
+		}
+		return backup
+	}
+
+	if err := s.SetGuardrailModes(map[store.Guardrail]store.GuardrailMode{store.GuardrailTracks: store.GuardrailBlock}); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := restore(backUp()); !strings.Contains(got, "Restored") || strings.Contains(got, "Ask each time") {
+		t.Errorf("restore with no Guardrail at Allow said %q", got)
+	}
+
+	if err := s.SetGuardrailModes(map[store.Guardrail]store.GuardrailMode{store.GuardrailProfile: store.GuardrailAllow}); err != nil {
+		t.Fatal(err)
+	}
+	dest, got := restore(backUp())
+	says(t, got, "Restored", "Guardrails at Allow were set to Ask each time")
+	modes, err := another(t, dest).GuardrailModes()
+	if err != nil || modes[store.GuardrailProfile] != store.GuardrailAsk || modes[store.GuardrailTracks] != store.GuardrailBlock {
+		t.Errorf("restored modes = %v, %v", modes, err)
+	}
+	if modes, err := s.GuardrailModes(); err != nil || modes[store.GuardrailProfile] != store.GuardrailAllow {
+		t.Errorf("open Workspace modes = %v, %v; want Profile still at Allow", modes, err)
+	}
+}
+
 func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
 	t.Parallel()
 	root := restartWorkspace(t)

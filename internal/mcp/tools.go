@@ -44,7 +44,7 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 			Destructive, (*writer).setAssessment))
 	}
 	if s.HasProfileHistory() {
-		tools = append(tools, writeTool(w, "profile_onboarding", "Read status first. If has_profile is true, review or update that Profile with the Owner instead of starting the interview. Otherwise resume the interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
+		tools = append(tools, writeTool(w, toolOnboarding, "Read status first. If has_profile is true, review or update that Profile with the Owner instead of starting the interview. Otherwise resume the interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
 		tools = append(tools, conversationTools(w)...)
 		// Profile (docs/reference/mcp.md → Profile): read, replace, retire and restore.
 		tools = append(tools, profileTools(w)...)
@@ -81,6 +81,10 @@ type Tool struct {
 	add    func(server *sdk.Server, root string, record func(store.Activity))
 	root   string
 	record func(store.Activity)
+	// name and effect say which tool this is and what it does; guardrails.go classifies
+	// every one that is not ReadOnly.
+	name   string
+	effect Effect
 }
 
 // serve adds t to server.
@@ -100,16 +104,42 @@ func inWorkspace(s *store.Store, tools []Tool) []Tool {
 // `jsonschema` tag is its description), and arguments that do not fit In are refused as
 // `invalid` before run is called. An error from run reaches the client as one of the codes
 // in errors.go; return an *Error to choose the code and words.
+//
+// It does not check the Owner's Guardrails, so each call of a tool that is not read-only is
+// refused unless guardrails.go says it has none. writeTool is for the others.
 func NewTool[In, Out any](name, description string, effect Effect, run func(context.Context, In) (Out, error)) Tool {
+	if effect != ReadOnly && !unguarded(name) {
+		run = func(context.Context, In) (out Out, err error) { return out, errUnclassified }
+	}
+	return newTool(name, description, effect, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (Out, *questionResult, error) {
+		out, err := run(ctx, in)
+		return out, nil, err
+	})
+}
+
+// outcomeAsked is the activity record's outcome of a call that ended with a question.
+const outcomeAsked = "asked"
+
+// newTool is NewTool without that refusal, for writeTool, which checks the Guardrails itself.
+// run may give a question for the client to put to the Owner in place of a result. The call
+// has then changed nothing, and is recorded as asked in case no answer comes; the call that
+// brings the answer has a record of its own.
+func newTool[In, Out any](name, description string, effect Effect, run func(context.Context, *sdk.CallToolRequest, In) (Out, *questionResult, error)) Tool {
 	annotations := effect.annotations()
-	return Tool{add: func(server *sdk.Server, root string, record func(store.Activity)) {
+	return Tool{name: name, effect: effect, add: func(server *sdk.Server, root string, record func(store.Activity)) {
 		tool := &sdk.Tool{Name: name, Description: description, Annotations: annotations}
-		sdk.AddTool(server, tool, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
+		sdk.AddTool(server, tool, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, Out, error) {
 			var contacted hostSet
 			if effect == RecordsWeb || effect == DestructiveWeb {
 				ctx = documents.WithHostRecord(ctx, contacted.add)
 			}
-			out, err := run(ctx, in)
+			out, question, err := run(ctx, req, in)
+			if question != nil && err == nil {
+				if record != nil {
+					record(store.Activity{Event: "mcp_tool", Source: name, Application: applicationOf(in, out), Guardrail: question.guardrail.Name(), Outcome: outcomeAsked})
+				}
+				return question.CallToolResult, out, nil
+			}
 			var shown *Error
 			if err != nil {
 				shown = toError(err).shownFrom(root)
@@ -125,6 +155,9 @@ func NewTool[In, Out any](name, description string, effect Effect, run func(cont
 				}
 				if shown != nil {
 					a.Error = shown.Error()
+					if shown.guardrail != "" {
+						a.Guardrail = shown.guardrail.Name()
+					}
 				}
 				record(a)
 			}

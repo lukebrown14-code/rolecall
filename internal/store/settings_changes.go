@@ -82,11 +82,16 @@ func settingHistory(tx *sql.Tx) ([]SettingVersion, error) {
 	return out, nil
 }
 
+// ownerOnly are the preferences only the Owner writes: the links they trust (ADR-0022) and
+// the modes of the AI guardrails (ADR-0024). They are no setting of a client's, so no
+// settings read or history holds them.
+var ownerOnly = []string{trustedLinksKey, guardrailsKey}
+
 // recordSetting adds to the history, in the transaction that changes key from before to
 // after. A before the history does not end with is added first, so it can be put back.
-// Tracks have their own tools, and the trusted links are never copied anywhere.
+// Tracks have their own tools, and ownerOnly preferences are never copied anywhere.
 func recordSetting(tx *sql.Tx, key string, before, after json.RawMessage, actor string) error {
-	if key == "tracks" || key == trustedLinksKey || sameSetting(before, after) {
+	if key == "tracks" || slices.Contains(ownerOnly, key) || sameSetting(before, after) {
 		return nil
 	}
 	history, err := settingHistory(tx)
@@ -163,51 +168,112 @@ func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		w, err := sqliteWorkspace(tx, s.root)
+		before, after, changed, err := s.checkedSettings(tx, change)
 		if err != nil {
 			return nil, err
 		}
-		if revisionOf(w.Raw) != change.Revision {
-			return nil, ErrWorkspaceChanged
-		}
-		current := settingsFrom(w)
-		if current.Err != nil {
-			// The error can quote the file, so only the file is named.
-			return nil, &RulesError{Path: w.Path, Reason: "the settings cannot be read, so nothing was written"}
-		}
-		next := workspace{Path: w.Path, Raw: w.Raw, Values: maps.Clone(w.Values)}
-		var changed []string
-		for _, key := range slices.Sorted(maps.Keys(change.Values)) {
-			value, err := change.value(key, w)
-			if err != nil {
-				return nil, err
-			}
-			if value == nil {
-				delete(next.Values, key)
-			} else {
-				next.Values[key] = value
-			}
-			if !sameSetting(w.Values[key], value) {
-				changed = append(changed, key)
-			}
-		}
-		after := settingsFrom(next)
-		// The gates limit each other, so they are judged as they will be together.
 		for _, key := range changed {
-			if err := after.checkGates(map[string]string{key: ""}); err != nil {
-				return nil, &SettingError{key, err.Error()}
-			}
-		}
-		if after.Err != nil {
-			return nil, &SettingError{strings.Join(changed, ", "), "Rolecall could not read the settings with this value"}
-		}
-		for _, key := range changed {
-			if err := s.replaceSetting(tx, key, w.Values[key], next.Values[key]); err != nil {
+			if err := s.replaceSetting(tx, key, before[key], after[key]); err != nil {
 				return nil, err
 			}
 		}
 		return changed, tx.Commit()
 	})
+}
+
+// checkedSettings is every setting as it is and as change would leave it, and the keys that
+// differ, once each value of change has been checked.
+func (s *Store) checkedSettings(tx *sql.Tx, change SettingsChange) (before, after map[string]json.RawMessage, changed []string, err error) {
+	w, err := sqliteWorkspace(tx, s.root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if revisionOf(w.Raw) != change.Revision {
+		return nil, nil, nil, ErrWorkspaceChanged
+	}
+	current := settingsFrom(w)
+	if current.Err != nil {
+		// The error can quote the file, so only the file is named.
+		return nil, nil, nil, &RulesError{Path: w.Path, Reason: "the settings cannot be read, so nothing was written"}
+	}
+	next := workspace{Path: w.Path, Raw: w.Raw, Values: maps.Clone(w.Values)}
+	for _, key := range slices.Sorted(maps.Keys(change.Values)) {
+		value, err := change.value(key, w)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if value == nil {
+			delete(next.Values, key)
+		} else {
+			next.Values[key] = value
+		}
+		if !sameSetting(w.Values[key], value) {
+			changed = append(changed, key)
+		}
+	}
+	read := settingsFrom(next)
+	// The gates limit each other, so they are judged as they will be together.
+	for _, key := range changed {
+		if err := read.checkGates(map[string]string{key: ""}); err != nil {
+			return nil, nil, nil, &SettingError{key, err.Error()}
+		}
+	}
+	if read.Err != nil {
+		return nil, nil, nil, &SettingError{strings.Join(changed, ", "), "Rolecall could not read the settings with this value"}
+	}
+	return w.Values, next.Values, changed, nil
+}
+
+// PreviewSettings is what ChangeSettings would replace, by key, and what with: a key removed
+// is not in after. Sources are listed by the fields that say something, so one written out
+// with its defaults is the same as one without. It writes nothing.
+func (s *Store) PreviewSettings(change SettingsChange) (before, after map[string]json.RawMessage, err error) {
+	if s.settingsDB == nil {
+		return nil, nil, ErrNotImported
+	}
+	tx, err := s.settingsDB.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	was, next, changed, err := s.checkedSettings(tx, change)
+	if err != nil {
+		return nil, nil, err
+	}
+	return previewed(was, changed), previewed(next, changed), nil
+}
+
+func previewed(values map[string]json.RawMessage, keys []string) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	for _, key := range keys {
+		value, set := values[key]
+		if !set {
+			continue
+		}
+		if key == settingsSources {
+			value = plainSources(value)
+		}
+		out[key] = value
+	}
+	return out
+}
+
+// plainSources is sources as a list of what each entry says (sourceEntry.meaning), or raw
+// when an entry cannot be read, so that none is left out unsaid.
+func plainSources(raw json.RawMessage) json.RawMessage {
+	entries, list := sourceEntries(raw), []json.RawMessage{}
+	if json.Unmarshal(raw, &list) == nil && len(list) != len(entries) {
+		return raw
+	}
+	said := []map[string]any{}
+	for _, entry := range entries {
+		said = append(said, entry.meaning())
+	}
+	out, err := json.Marshal(said)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // value is the checked value to store for key, nil to remove it.
@@ -582,7 +648,7 @@ func checkNewSource(entry, was sourceEntry) string {
 }
 
 // SettingValues is every setting that is set, with the revision of exactly these values.
-// The trusted links are left out: no client reads them (ADR-0022).
+// ownerOnly preferences are left out: no client reads them here.
 func (s *Store) SettingValues() (map[string]json.RawMessage, Revision, error) {
 	w, err := s.readWorkspace()
 	if err != nil {
@@ -592,6 +658,8 @@ func (s *Store) SettingValues() (map[string]json.RawMessage, Revision, error) {
 		return nil, "", &ParseError{Path: w.Path, Reason: w.ParseErr}
 	}
 	values := maps.Clone(w.Values)
-	delete(values, trustedLinksKey)
+	for _, key := range ownerOnly {
+		delete(values, key)
+	}
 	return values, revisionOf(w.Raw), nil
 }

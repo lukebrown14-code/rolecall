@@ -31,6 +31,7 @@ func TestDocumentPreparationUsesPrimaryTrack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	t.Cleanup(func() { _ = s.Close() })
 	session := connect(t, append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, pluginDir(t))...))
 	for _, tc := range []struct {

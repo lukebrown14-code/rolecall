@@ -37,7 +37,8 @@ const activityHostLimit = 50
 // Activity is one record in the activity log.
 type Activity struct {
 	At time.Time `json:"at"`
-	// Event is what happened: mcp_tool, fetch, http_error or background.
+	// Event is what happened: mcp_tool, fetch, http_error, background or guardrail (the Owner
+	// changed the mode of one).
 	Event string `json:"event"`
 	// Source is the tool, route or background task.
 	Source string `json:"source"`
@@ -54,7 +55,12 @@ type Activity struct {
 	Version int64  `json:"version,omitempty"`
 	// Settings are the keys of the settings a write changed: never their values.
 	Settings []string `json:"settings,omitempty"`
-	// Outcome is ok, or a short failure code.
+	// Guardrail is the name of the AI guardrail that refused a call, had the Owner asked about
+	// it or whose mode changed, and Mode the mode it was changed to.
+	Guardrail string        `json:"guardrail,omitempty"`
+	Mode      GuardrailMode `json:"mode,omitempty"`
+	// Outcome is ok, asked when the call ended with a question for the Owner, or a short
+	// failure code.
 	Outcome string `json:"outcome"`
 	// Error is the failure as its caller described it, with any address cut to its host.
 	Error string `json:"error,omitempty"`

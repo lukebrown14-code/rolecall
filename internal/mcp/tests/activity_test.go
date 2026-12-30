@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // activityFile is the Workspace's activity log (SCHEMA.md → Managed files).
@@ -114,6 +115,7 @@ func TestFetchAdRecordsItsHostInTheActivityLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	session := connect(t, mcp.SweepTools(s, "", web))
 	callTool(t, session, "fetch_ad", map[string]any{"url": "https://jobs.example.test/1?ref=hidden"})
 	refuses(t, session, root, "fetch_ad", map[string]any{"url": "https://example.test/missing-hidden"}, mcp.NotFound)

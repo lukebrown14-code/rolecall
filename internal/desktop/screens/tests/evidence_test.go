@@ -15,6 +15,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/documents"
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -34,6 +35,7 @@ func TestEvidenceCapture(t *testing.T) {
 	t.Parallel()
 	d, s := evidenceWorkspace(t, "")
 	a, b := sdk.NewInMemoryTransports()
+	testenv.AllowGuardrails(t, s)
 	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
 	session, err := server.Connect(t.Context(), b, nil)
 	if err != nil {
@@ -162,6 +164,7 @@ func testConversationCapture(t *testing.T, original string) {
 	t.Helper()
 	d, s := evidenceWorkspace(t, original)
 	a, b := sdk.NewInMemoryTransports()
+	testenv.AllowGuardrails(t, s)
 	server := mcp.NewServer("test", mcp.Tools(s, func() int { return 7 }))
 	session, err := server.Connect(t.Context(), b, nil)
 	if err != nil {

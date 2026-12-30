@@ -85,3 +85,11 @@
 .backup-form .backup-pick-status {
   color: var(--gray);
 }
+
+/* The AI guardrails warning lists each Guardrail the change loosens. */
+.guardrail-risks {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding-left: 1.5rem;
+}

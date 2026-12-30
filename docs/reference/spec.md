@@ -186,6 +186,13 @@ Your search, stored in the Workspace:
   without target roles).
 - **Documents:** the resume length and the four Build gates (`letterWordCap`,
   `letterWordMin`, `keySkillsMin`, `keySkillsMax`), each range saved together.
+- **AI guardrails:** Block, Ask each time or Allow for each of the six kinds of change an AI client
+  can make (ADR-0024), each starting at Ask each time, and Set all, which shows Mixed when the six
+  differ. A looser mode opens a warning that nothing saves past until **Accept the risk**; the
+  acceptance covers only the modes the warning described. A change of mode has no Undo. The page
+  lists the fixed protections and says that some clients answer prompts automatically, so Ask each
+  time is weaker than Block, and that Guardrails do not stop an AI with direct access to the
+  Workspace files.
 
 This computer, stored in `config.toml` except for backups:
 

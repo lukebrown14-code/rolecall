@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // A call cancelled while it waits, for a call before it or for another program, ends then,
@@ -24,10 +25,12 @@ func TestACallCancelledWhileItWaitsWritesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			testenv.AllowGuardrails(t, s)
 			other, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
 			}
+			testenv.AllowGuardrails(t, other)
 			w := writerFor(s)
 			ctx, cancel := context.WithCancel(t.Context())
 			wait := func() {

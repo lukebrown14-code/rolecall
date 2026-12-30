@@ -75,6 +75,7 @@ func buildSessionWith(t *testing.T, files store.FileSystem, extra map[string]str
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, imported)
 	if err := imported.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +83,7 @@ func buildSessionWith(t *testing.T, files store.FileSystem, extra map[string]str
 	if err != nil {
 		t.Fatal(err)
 	}
+	testenv.AllowGuardrails(t, s)
 	clientSide, serverSide := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))
 	mcp.AddTools(server, mcp.BuildTools(s, pluginDir(t)))

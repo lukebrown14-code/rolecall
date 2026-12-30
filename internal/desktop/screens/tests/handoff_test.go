@@ -16,6 +16,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	rolemcp "github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -154,6 +155,9 @@ func simulateHandoff() error {
 	}
 	workspace, err := store.OpenWorkspace(request.Workspace)
 	if err != nil {
+		return err
+	}
+	if err := testenv.AllowEveryChange(workspace); err != nil {
 		return err
 	}
 	clientSide, serverSide := sdk.NewInMemoryTransports()

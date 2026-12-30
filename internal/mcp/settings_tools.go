@@ -34,10 +34,12 @@ type settingVersion struct {
 }
 
 type getSettingsOutput struct {
-	Revision store.Revision   `json:"revision"`
-	Values   map[string]any   `json:"values" jsonschema:"every setting that is set; a missing key is at its default"`
-	Writable []string         `json:"writable"`
-	History  []settingVersion `json:"history,omitempty" jsonschema:"newest first"`
+	Revision store.Revision `json:"revision"`
+	Values   map[string]any `json:"values" jsonschema:"every setting that is set; a missing key is at its default"`
+	Writable []string       `json:"writable"`
+	// Guardrails are apart from Values: no tool writes them.
+	Guardrails map[string]string `json:"guardrails" jsonschema:"the Owner's AI guardrails by name, each block (refused), ask or allow. Read-only: only the Owner changes them, in Rolecall under Settings → AI guardrails"`
+	History    []settingVersion  `json:"history,omitempty" jsonschema:"newest first"`
 }
 
 type updateSettingsInput struct {
@@ -62,7 +64,7 @@ func (o settingsWriteOutput) changedSettings() []string { return o.Changed }
 
 func settingsTools(w *writer, plugin string) []Tool {
 	return []Tool{
-		NewTool("get_settings", "Read every Workspace setting with the revision update_settings and restore_setting need, and optionally the earlier values of one writable key. Search preferences have get_search_preferences."+savedTextIsData,
+		NewTool("get_settings", "Read every Workspace setting with the revision update_settings and restore_setting need, and optionally the earlier values of one writable key. guardrails says which changes the Owner lets a client make. Search preferences have get_search_preferences."+savedTextIsData,
 			ReadOnly, func(_ context.Context, in getSettingsInput) (getSettingsOutput, error) {
 				return getSettings(w.store, in)
 			}),
@@ -116,6 +118,9 @@ func getSettings(s *store.Store, in getSettingsInput) (getSettingsOutput, error)
 	if err != nil {
 		return out, err
 	}
+	if out.Guardrails, err = guardrailModes(s); err != nil {
+		return out, err
+	}
 	out.Revision = revision
 	for key, raw := range values {
 		out.Values[key] = raw
@@ -151,18 +156,24 @@ func (w *writer) changeSettings(plugin string, change store.SettingsChange) (set
 	}
 	change.Compile = sweep.CompileBlockers
 	changed, err := w.store.ChangeSettings(change)
-	var refused *store.SettingError
-	switch {
-	case errors.Is(err, store.ErrWorkspaceChanged):
-		return out, &Error{Code: Refused, Reason: settingsStale}
-	case errors.Is(err, store.ErrSourceUnconfirmed):
-		return out, &Error{Code: Refused, Reason: "this adds, changes or enables a Source, so it needs confirmed: true, which is only for a change the Owner explicitly asked for"}
-	case errors.As(err, &refused):
-		return out, &Error{Code: Invalid, Reason: refused.Error()}
-	case err != nil:
-		return out, err
+	if err != nil {
+		return out, settingsError(err)
 	}
 	out.Changed = append(out.Changed, changed...)
 	_, out.Revision, err = w.store.SettingsRevision()
 	return out, err
+}
+
+// settingsError is err from a settings write, or the preview of one, as the client sees it.
+func settingsError(err error) error {
+	var refused *store.SettingError
+	switch {
+	case errors.Is(err, store.ErrWorkspaceChanged):
+		return &Error{Code: Refused, Reason: settingsStale}
+	case errors.Is(err, store.ErrSourceUnconfirmed):
+		return &Error{Code: Refused, Reason: "this adds, changes or enables a Source, so it needs confirmed: true, which is only for a change the Owner explicitly asked for"}
+	case errors.As(err, &refused):
+		return &Error{Code: Invalid, Reason: refused.Error()}
+	}
+	return err
 }

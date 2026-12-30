@@ -20,9 +20,14 @@ Workspace folder. It records:
   the Application id, the outcome code and the error the client saw, and for
   a tool that reaches the web (`check_listings`, `run_sweep`,
   `build_documents`) the hosts its requests went to, redirects included;
+- on such a call, the AI guardrail that refused it or had the Owner asked
+  (ADR-0024). A call that ended with a prompt has the outcome `asked`, so an
+  unanswered prompt leaves a trace;
 - each `fetch_ad` call (`fetch`), with the host it named;
 - each Desktop response with a server error (`http_error`), by route
   pattern and status;
+- each change the Owner makes to the mode of an AI guardrail (`guardrail`,
+  ADR-0024), with its name and the new mode;
 - each background failure (`background`): `live_refresh`,
   `document_capture` and `commit_watch`.
 

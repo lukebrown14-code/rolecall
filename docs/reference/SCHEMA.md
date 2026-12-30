@@ -17,7 +17,12 @@ the activity log ([ADR 0019](../adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
 with `at`, `event`, `source`, `application`, `host`, `hosts`, `outcome` and `error`, for a
 Profile write `file` and `version`, the file name and the version it recorded, and for a
-settings write `settings`, the keys it changed.
+settings write `settings`, the keys it changed. A call an AI guardrail refused has
+`guardrail`, its name, and as `outcome` `blocked`, `declined`, `cannot_ask` or `changed`.
+A call that ended with a prompt for the Owner has `guardrail` and the `outcome` `asked`, and the
+call that brings the answer has its own line. An answer that comes too late, or matches no waiting
+prompt, has the `outcome` `unapproved`; only a late one names its `guardrail`. A mode the Owner
+changed is an event `guardrail` with `guardrail` and `mode`, the new mode.
 It holds no contents, nothing a client sent and no address beyond its host.
 Rolecall writes it private (`0600`), only appends to it and renames it to
 `.1` at 256 KiB. Backups and restores carry it; no MCP tool, resource or
@@ -376,6 +381,16 @@ Each entry is a flow map on one line:
 | `apply_rules` | appends `Dismissed` with `filter_reason` and `filter_note` to a Lead (a Draft only with `include_drafts`) a Search rule rules out | an Application with `filter_overruled: true`; an Application whose `status_log` shows it was ever sent; any other key; moving a folder |
 | `build_documents` | `out/`. Appends `Draft` only when the current Status is `Lead` and the build produced PDFs | any other key or Status |
 
+**AI guardrails** (ADR-0024). Within what the MCP row allows, the Owner sets each of six kinds of
+change to Block, Ask each time or Allow: Profile, Form answers, Applications, Documents and files,
+Tracks, and Search and settings. The MCP server refuses a change at Block, and at Ask each time makes
+one only once the Owner approves it in the AI client. [mcp.md](mcp.md#guardrails) lists
+the tools each one covers and the everyday work that none does. Profile onboarding is everyday
+work only until the Workspace has Profile text or has recorded a professional fact, one since
+retired included; the session that began it may finish the interview's questions unless Profile is
+at Block. Only the Desktop app changes a
+mode, and no mode relaxes a rule in this section.
+
 **Form answers, Documents and attached files through MCP** (ADR-0022), only when the Owner asks:
 
 - `set_form_answer` and `remove_form_answer` change one answer of `profile/form-answers.yml` at
@@ -593,7 +608,7 @@ other keys listed under "Who may change what" through `update_settings`.
 `settings_history` is the preference holding every earlier value of the settings, with who
 wrote each (`Owner`, `Harness`, or `unrecorded` for a value older than the history). Every
 writer adds to it in the transaction that changes a setting. It is not a setting: no settings
-read, revision or write includes it. Tracks and `trusted_links` are never in it. Backups
+read, revision or write includes it. Tracks, `trusted_links` and `ai_guardrails` are never in it. Backups
 carry it; the portable export leaves it out. An older Rolecall keeps it but adds nothing.
 
 `trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
@@ -606,6 +621,20 @@ writes it. No MCP tool or settings tool reads or writes it, and it is never on a
 allow-list. Backups carry it in `rolecall.sqlite`; the portable export, which holds no
 settings, leaves it out. A Workspace with no Profile history has no client edits and trusts
 every Profile link.
+
+`ai_guardrails` is the preference holding the modes of the AI guardrails (ADR-0024): an object
+with any of the keys `profile`, `form_answers`, `applications`, `documents`, `tracks` and
+`settings`, each `block`, `ask` or `allow`. A missing key, or a missing preference, is `ask`.
+A preference that is not an object is `block` for all six, and any
+other value of a key is `block` for that one. Only the Desktop app writes the preference: the store refuses a client's write, and
+it is never on a settings allow-list. `get_settings` returns the modes apart from the settings.
+Backups carry it in `rolecall.sqlite`; the portable export leaves it out. An older Rolecall
+ignores it. A restore, by Desktop or `rolecall restore`, sets each guardrail stored as exactly
+`allow` to `ask` in the new Workspace, so an old choice cannot return quietly. It does so after
+the backup's seal is verified and before the Workspace is published, in the staged copy only:
+the backup and the open Workspace are unchanged. `block`, `ask`, a missing key or preference,
+and any value that does not read are left as stored. Desktop and `rolecall restore` say which
+guardrails changed, only when one did.
 
 Renaming a Track (on the Settings screen, after a confirm) is the one Workspace-wide write:
 in one SQLite transaction it changes the `track` of every Application on it, `tracks` and the

@@ -25,6 +25,7 @@ const (
 	pageLimits     = "listing-limits"
 	pageTracks     = "tracks"
 	pageDocuments  = "documents"
+	pageGuardrails = "ai-guardrails"
 	pageAppearance = "appearance"
 	pageReminders  = "reminders"
 	pageFiles      = "folders-and-editor"
@@ -53,6 +54,8 @@ var settingsSections = []struct {
 		{Slug: pageLimits, Name: "Listing limits", Intro: "Which ads to skip. Changing these leaves the roles you already have alone.", Value: (*app).limitsValue, Build: (*app).limitsPage},
 		{Slug: pageTracks, Name: "Tracks", Intro: "A Track groups similar roles. Each one can search differently.", Value: (*app).tracksValue, Build: (*app).tracksPage},
 		{Slug: pageDocuments, Name: "Documents", Intro: "Rolecall warns you when a document it builds goes outside these limits.", Value: (*app).documentsValue, Build: (*app).documentsPage},
+		{Slug: pageGuardrails, Name: "AI guardrails", Intro: "What your AI client may change. Block refuses a change, Ask each time has the client ask you first, and Allow lets it go ahead. Each one starts at Ask each time. A new choice applies to the next change. Your AI client’s everyday work, such as saving Leads and writing Documents, always goes ahead.",
+			Value: (*app).guardrailsValue, Build: (*app).guardrailsPage},
 	}},
 	{"This computer", []settingsPageSpec{
 		{Slug: pageAppearance, Name: "Appearance", Machine: true, Intro: "How Rolecall looks on this computer.", Value: (*app).appearanceValue, Build: (*app).appearancePage},
@@ -99,8 +102,10 @@ type settingsRead struct {
 	ws     store.WorkspaceSettings
 	prefs  store.SearchPreferences
 	paused map[string]bool
-	cfg    configfile.Config
-	cfgErr error
+	// guardrails is the mode in force for each AI guardrail.
+	guardrails map[store.Guardrail]store.GuardrailMode
+	cfg        configfile.Config
+	cfgErr     error
 }
 
 // settingsPage is what the Settings frame draws.
@@ -256,6 +261,9 @@ func (a *app) readSettings() (*settingsRead, error) {
 		return read, nil
 	}
 	if read.prefs, err = a.workspace.SearchPreferences(""); err != nil {
+		return nil, err
+	}
+	if read.guardrails, err = a.workspace.GuardrailModes(); err != nil {
 		return nil, err
 	}
 	read.paused, err = a.workspace.PausedTracks()

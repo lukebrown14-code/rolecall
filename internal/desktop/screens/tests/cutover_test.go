@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -61,6 +62,7 @@ func TestCutoverHeadless(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	testenv.AllowGuardrails(t, openProduction(t, root))
 	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
 	live := startLiveWithStore(t, openProduction(t, root))
 	stream := live.stream()
@@ -302,6 +304,7 @@ func TestCutoverDocumentSettingsSharedWithHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	testenv.AllowGuardrails(t, openProduction(t, root))
 
 	read := func() (settings struct {
 		Preset   string `json:"preset"`
