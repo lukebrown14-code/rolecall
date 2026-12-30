@@ -39,6 +39,10 @@ const lockWait = 10 * time.Second
 // placeShare is the part of the wait, one in this many, that a write stands in line at most.
 const placeShare = 2
 
+// yieldFor is how long a program that has just given the lock up stays out of line while
+// another is in it: time for that one to take the lock, and for a third to take the place.
+const yieldFor = 50 * time.Millisecond
+
 // ErrLocked reports that other writers kept the Workspace lock for lockWait. The
 // os.PathError around it names the lock file.
 var ErrLocked = errors.New("another program is still writing to this Workspace after 10 seconds, so this change was not made; try again")
@@ -105,6 +109,11 @@ type workspaceLock struct {
 	turn chan struct{}
 	// try is tryLock; tests stand in for a file system without locks.
 	try func(*os.File) error
+	// place is openPlace; tests stand in for a program that is slow to look.
+	place func(*os.File) (try func() error, leave func())
+	// yieldUntil is when this Store next asks, after it gave the lock up to a program in
+	// line. Only the writer whose turn it is reads or sets it.
+	yieldUntil time.Time
 	// looked, which only tests set, runs in open between the look at the path and the open.
 	looked func()
 
@@ -182,7 +191,7 @@ func (s *Store) Writing() bool {
 }
 
 func newWorkspaceLock(root string) *workspaceLock {
-	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryOrRefuse}
+	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryOrRefuse, place: openPlace}
 }
 
 // Exclusively runs change while no other writer of the Workspace, in this program or
@@ -276,6 +285,12 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	}
 	release = func() {
 		if !noLocks {
+			// Looked at while the lock is still had, so whoever is in line is still there.
+			try, leave := l.place(f)
+			if errors.Is(try(), errLockHeld) {
+				l.yieldUntil = time.Now().Add(yieldFor)
+			}
+			leave()
 			// Unlocked before it is closed, as a program started this instant may share the file.
 			_ = unlock(f)
 			_ = f.Close()
@@ -376,10 +391,22 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 // place up, once the lock is had. Without it a program that writes without a break takes the
 // lock back before a waiting one next looks, time after time, and the waiting one gives up.
 //
+// A program that has just given the lock up to one in line first stays out for yieldFor,
+// so that a third, already waiting, gets the place. With three programs, then, none is served
+// twice while another waits, if that one looks within yieldFor. Among four or more, who
+// next gets the place is chance.
+//
 // The place only orders those who wait; the lock alone keeps writers apart. So where no place
 // can be had, or none has come free in half of the wait, the lock is asked for regardless.
 func (l *workspaceLock) queue(ctx context.Context, f *os.File) (leave func(), err error) {
-	try, leave := openPlace(f)
+	if rest := time.Until(l.yieldUntil); rest > 0 {
+		select {
+		case <-time.After(rest):
+		case <-ctx.Done():
+			return nil, l.failure(context.Cause(ctx))
+		}
+	}
+	try, leave := l.place(f)
 	for end := time.Now().Add(l.wait / placeShare); errors.Is(try(), errLockHeld) && time.Now().Before(end); {
 		if err := l.pause(ctx); err != nil {
 			leave()

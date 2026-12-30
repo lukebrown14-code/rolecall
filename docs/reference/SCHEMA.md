@@ -114,7 +114,9 @@ far past the end of the file, so the file can still be read and copied. While an
 file open without sharing it, a write waits as it does for the lock.
 
 Waiting programs ask for the lock one at a time, so a program that writes without a break cannot
-take it back ahead of one already in line. The place in line is a second lock: `flock` on the
+take it back ahead of one already in line. One that gives the lock up while another is in line stays
+out for 50 ms, so that a third gets the place: among three programs none is served twice while
+another waits. Among four or more, who gets the place next is chance. The place in line is a second lock: `flock` on the
 Workspace folder, or the byte after the lock's own on Windows. It only orders the waiting. A program
 that has not had the place after 5 seconds asks for the lock without it.
 
