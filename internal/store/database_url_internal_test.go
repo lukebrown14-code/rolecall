@@ -6,6 +6,7 @@ func TestDatabaseURLNeverNamesADriveAsAServer(t *testing.T) {
 	for path, want := range map[string]string{
 		"/home/owner/a b/rolecall.sqlite": "file:///home/owner/a%20b/rolecall.sqlite?mode=rw",
 		"C:/Users/owner/rolecall.sqlite":  "file:///C:/Users/owner/rolecall.sqlite?mode=rw",
+		"C:/a #1? 100%/rolecall.sqlite":   "file:///C:/a%20%231%3F%20100%25/rolecall.sqlite?mode=rw",
 	} {
 		if got := databaseURL(path, "mode=rw"); got != want {
 			t.Errorf("databaseURL(%q) = %q, want %q", path, got, want)
