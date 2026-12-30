@@ -12,7 +12,10 @@ import (
 	"unicode"
 )
 
-//go:embed templates
+// releasenotes holds one Markdown file of Release notes per version. The GitHub release shows the
+// same file (scripts/check-release-notes.sh).
+//
+//go:embed templates releasenotes
 var templateFiles embed.FS
 
 const (
