@@ -37,6 +37,9 @@ const lockFile = ".rolecall-lock"
 // lockWait is how long a write waits for the others before it gives up.
 const lockWait = 10 * time.Second
 
+// placeShare is the part of the wait, one in this many, that a write stands in line at most.
+const placeShare = 2
+
 // ErrLocked reports that other writers kept the Workspace lock for lockWait. The
 // os.PathError around it names the lock file.
 var ErrLocked = errors.New("another program is still writing to this Workspace after 10 seconds, so this change was not made; try again")
@@ -367,6 +370,11 @@ func (l *workspaceLock) open() (*os.File, error) {
 
 // await asks for the lock on f until it has it or ctx ends.
 func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
+	leave, err := l.queue(ctx, f)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	for {
 		traceTries.Add(1)
 		err := l.try(f)
@@ -385,9 +393,25 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 	}
 }
 
+// queue waits to be first in line: the one program that asks for the lock. leave gives the
+// place up, once the lock is had. Without it a program that writes without a break takes the
+// lock back before a waiting one next looks, time after time, and the waiting one gives up.
+//
+// The place only orders those who wait; the lock alone keeps writers apart. So where no place
+// can be had, or none has come free in half of the wait, the lock is asked for regardless.
+func (l *workspaceLock) queue(ctx context.Context, f *os.File) (leave func(), err error) {
+	try, leave := openPlace(f)
+	for end := time.Now().Add(l.wait / placeShare); errors.Is(try(), errLockHeld) && time.Now().Before(end); {
+		if err := l.pause(ctx); err != nil {
+			leave()
+			return nil, err
+		}
+	}
+	return leave, nil
+}
+
 // pause is the time between two tries for the lock, or the failure that ctx ended it. The
-// times are short and uneven, so that a program writing without a break does not shut the
-// others out.
+// times are short, and uneven so that two programs do not keep step.
 func (l *workspaceLock) pause(ctx context.Context) error {
 	const shortest, spread = time.Millisecond, 4 * time.Millisecond
 	slept := time.Now()

@@ -1039,3 +1039,82 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 		t.Errorf("Exclusively = %v after asking %d times", err, asked)
 	}
 }
+
+// A program that writes again the moment it is done does not get in front of one that was
+// already waiting, however seldom that one gets to look.
+func TestAProgramThatWaitsIsServedBeforeOneThatComesBack(t *testing.T) {
+	busy, _ := lockBench(t)
+	waiting, err := Open(busy.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = waiting.Close() })
+	asked, queued := make(chan struct{}), sync.Once{}
+	waiting.lock.try = func(f *os.File) error {
+		time.Sleep(50 * time.Millisecond) // a program that is slow to look again
+		err := tryLock(f)
+		queued.Do(func() { close(asked) })
+		return err
+	}
+	var order []string // appended to only under the Workspace lock
+	note := func(s *Store, who string) error {
+		return s.Exclusively(t.Context(), func(*Store) error { order = append(order, who); return nil })
+	}
+	done := make(chan error)
+	if err := busy.Exclusively(t.Context(), func(*Store) error {
+		go func() { done <- note(waiting, "waiting") }()
+		<-asked
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := note(busy, "busy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"waiting", "busy"}; !slices.Equal(order, want) {
+		t.Errorf("served %v, want %v", order, want)
+	}
+}
+
+// A place in line only orders those who wait. One that is never given up, as by a program
+// that keeps a lock of its own on it, delays a write and does not refuse it.
+func TestAPlaceInLineThatIsNeverGivenUpRefusesNoWrite(t *testing.T) {
+	s, _ := lockBench(t)
+	s.lock.wait = time.Second
+	release := takePlace(t, s)
+	defer release()
+	ran := false
+	if err := s.Exclusively(t.Context(), func(*Store) error { ran = true; return nil }); err != nil || !ran {
+		t.Errorf("ran %v, err %v", ran, err)
+	}
+}
+
+func TestACancelledWaitInLineEndsAtOnce(t *testing.T) {
+	s, _ := lockBench(t)
+	release := takePlace(t, s)
+	defer release()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	err := s.Exclusively(ctx, func(*Store) error { t.Error("the change ran"); return nil })
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > lockWait/2-time.Second {
+		t.Errorf("after %v: %v", time.Since(began), err)
+	}
+}
+
+// takePlace stands a program that is first in line for s's lock.
+func takePlace(t *testing.T, s *Store) (release func()) {
+	t.Helper()
+	f, err := s.lock.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	try, leave := openPlace(f)
+	if err := try(); err != nil {
+		t.Fatal(err)
+	}
+	return func() { leave(); _ = f.Close() }
+}
