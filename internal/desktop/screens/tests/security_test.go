@@ -1029,11 +1029,15 @@ func TestServeCommand(t *testing.T) {
 			defer reported.Close()
 			s := serveWithStderr(t, binary, openers, report)
 			report.Close()
-			message, err := bufio.NewReader(reported).ReadString('\n')
-			if err != nil {
-				t.Fatal(err)
+			// A slow import reports its progress first.
+			var message string
+			for lines := bufio.NewReader(reported); !strings.Contains(message, "Could not open a browser"); {
+				line, err := lines.ReadString('\n')
+				if message += line; err != nil {
+					t.Fatalf("stderr = %q, then %v", message, err)
+				}
 			}
-			if !strings.Contains(message, "Could not open a browser") || !strings.Contains(message, "link above") {
+			if !strings.Contains(message, "link above") {
 				t.Errorf("stderr = %q, want it to point at the printed link", message)
 			}
 			if strings.Contains(message, "http") || strings.Contains(message, "t=") || strings.Contains(message, parse(t, s.link).Query().Get("t")) {
