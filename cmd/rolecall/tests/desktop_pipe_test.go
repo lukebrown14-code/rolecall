@@ -503,9 +503,10 @@ func TestDesktopPipeBrokenWriteEndsTheRunCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the child ended before it answered: %v", err)
 	}
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		t.Errorf("recovery: status %d, want 204", res.StatusCode)
+	if err != nil || res.StatusCode != http.StatusOK || !strings.Contains(string(body), "Reopen Rolecall") {
+		t.Errorf("recovery: status %d, body %q, read error %v; want reload recovery instructions", res.StatusCode, body, err)
 	}
 	if err := p.waitForExit(); err != nil {
 		t.Errorf("exit = %v, want 0 with stdin still open; stderr: %s", err, p.stderr.String())

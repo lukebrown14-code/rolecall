@@ -68,6 +68,15 @@ async function waitFor(contents, expression, message) {
 
 async function switchWorkspace(window) {
   const contents = window.webContents;
+  let reloadPrompt;
+  const prompted = new Promise((resolve) => { reloadPrompt = resolve; });
+  dialog.showMessageBox = async (_parent, options) => {
+    assert.match(options.message, /Workspace/);
+    const response = options.buttons.indexOf("Reload Workspace");
+    assert.ok(response >= 0, "There is no way to continue after checking the other save");
+    reloadPrompt();
+    return { response };
+  };
   const next = path.join(__dirname, '..', 'Workspace café "quoted"\n');
   await cp(path.join(__dirname, '../untouched'), next, { recursive: true });
   const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
@@ -81,8 +90,6 @@ async function switchWorkspace(window) {
       properties: ["openDirectory"],
     });
     if (++picks === 1) return { canceled: true, filePaths: [] };
-    // The dialog can stay open longer than the pipe's other actions.
-    await delay(10_250);
     return { canceled: false, filePaths: [next] };
   };
 
@@ -105,17 +112,18 @@ async function switchWorkspace(window) {
 
   // Hold a second POST at the browser's network API. The switch's own 204 must arrive
   // while this request is unanswered, with the window still on Settings.
-  const held = new Promise((resolve) => {
-    contents.session.webRequest.onBeforeSendHeaders({ urls: ["*://127.0.0.1/*/held-save"] }, (_details, release) => {
-      resolve(() => release({}));
-    });
-  });
+  let holdResponse;
+  const held = new Promise((resolve) => { holdResponse = resolve; });
   const switched = new Promise((resolve) => {
-    contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/settings/workspace/switch"] },
-      ({ statusCode, responseHeaders }, continueResponse) => {
+    contents.session.webRequest.onHeadersReceived({
+      urls: ["*://127.0.0.1/*/held-save", "*://127.0.0.1/*/settings/workspace/switch"],
+    }, ({ url, statusCode, responseHeaders }, continueResponse) => {
+      if (url.endsWith("/held-save")) holdResponse(() => continueResponse({}));
+      else {
         continueResponse({});
         resolve({ statusCode, responseHeaders });
-      });
+      }
+    });
   });
   await contents.executeJavaScript('void fetch("held-save", { method: "POST" })');
   const release = await held;
@@ -137,6 +145,7 @@ async function switchWorkspace(window) {
   } finally {
     release();
   }
+  await Promise.race([prompted, delay(5000).then(() => assert.fail("Reload skipped review of the other save"))]);
   await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Today"',
     "Today did not load after switching Workspace");
   contents.off("did-start-navigation", record);
@@ -148,6 +157,7 @@ async function switchWorkspace(window) {
 }
 
 async function openJobLink(contents) {
+  dialog.showMessageBox = async () => ({ response: 0 });
   const opened = [];
   shell.openExternal = async (url) => { opened.push(url); };
   await contents.executeJavaScript(`void (() => {

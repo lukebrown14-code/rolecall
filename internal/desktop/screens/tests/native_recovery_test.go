@@ -663,3 +663,58 @@ func TestOpenWorkspaceFolderMigratesLegacyFiles(t *testing.T) {
 		t.Fatal("opening a legacy Workspace did not migrate it")
 	}
 }
+
+type slowPicker struct{ fakeHost }
+
+func (*slowPicker) PickFolder(ctx context.Context, _, _ string) (string, bool, error) {
+	select {
+	case <-time.After(500 * time.Millisecond):
+		return "", false, nil
+	case <-ctx.Done():
+		return "", false, ctx.Err()
+	}
+}
+
+func TestPickerResponseOutlivesServerWriteDeadline(t *testing.T) {
+	r := startRecovery(t, screens.Recovery{Kind: screens.RecoveryBrokenConfig},
+		screens.WithHost(&slowPicker{}), screens.WithWriteTimeout(200*time.Millisecond))
+	cookie, token, _ := r.signedRecovery(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- r.server.Serve(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	origin := "http://" + r.host
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, origin+r.base+"/recovery/choose", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(cookie)
+	req.Header.Set("Origin", origin)
+	req.Header.Set(tokenHeader, token)
+	client := &http.Client{Timeout: 5 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("picker cancellation = %d, want 204", res.StatusCode)
+	}
+}
+
+func TestOpenWorkspaceFolderFallsBackToTrimmedPath(t *testing.T) {
+	root := restartWorkspace(t)
+	ws, err := screens.OpenWorkspaceFolder(root + " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	if ws.Root() != root {
+		t.Errorf("Workspace root = %q, want %q", ws.Root(), root)
+	}
+}

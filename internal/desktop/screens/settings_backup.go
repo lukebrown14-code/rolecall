@@ -76,7 +76,7 @@ func (a *app) pickBackupFolder(t *template.Template) http.HandlerFunc {
 				initial = folder
 			}
 		}
-		path, chosen, err := pickFolder(w, r.Context(), a.host, field.PickTitle, initial)
+		path, chosen, err := a.server.pickFolder(w, r, field.PickTitle, initial)
 		if err != nil {
 			draw(w, t, "backup-pick-reply", backupPickReply{Message: "Could not open the folder picker. Enter the full path or try again."})
 			return

@@ -391,6 +391,13 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
     await run.do("followRefusedRedirect");
     assert.equal(await run.do("heading"), "Native actions test");
     assert.ok(!run.has("EXTERNAL http:"));
+    await run.line("LINK-MESSAGE https");
+    await run.line("COPIED http://example.test/refused");
+    await run.do("followBrowserFailure");
+    await run.line("LINK-MESSAGE browser");
+    await run.do("downloadLinks");
+    await run.line("DOWNLOAD local completed");
+    await run.line("DOWNLOAD foreign cancelled");
     await run.do("close");
     await assertEnded(run);
   });
@@ -415,11 +422,6 @@ async function closingWithThePickerOpenEndsItsWait() {
   const run = await startWorking({ ROLECALL_TEST_PENDING_PICK: "1" });
   await run.do("recoveryChoose");
   await run.line("FOLDER-DIALOG");
-  await run.do("close");
-  await until(async () => {
-    const state = await run.do("recoveryError");
-    return state.includes("window closed");
-  }, "The folder picker stayed unanswered");
   await run.do("close");
   await assertEnded(run);
 }

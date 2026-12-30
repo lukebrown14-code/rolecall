@@ -66,7 +66,8 @@ type Server struct {
 type Option func(*config)
 
 type config struct {
-	watchWindow time.Duration
+	watchWindow  time.Duration
+	writeTimeout time.Duration
 	// startWatch starts live refresh's watcher: watch.Start, unless a test fails it.
 	startWatch   func(jobs string, window time.Duration) (*watch.Watcher, error)
 	keepAlive    time.Duration
@@ -85,6 +86,9 @@ type config struct {
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
 // batch.
 func WithWatchWindow(d time.Duration) Option { return func(c *config) { c.watchWindow = d } }
+
+// WithWriteTimeout sets the HTTP write deadline used by the Desktop server.
+func WithWriteTimeout(d time.Duration) Option { return func(c *config) { c.writeTimeout = d } }
 
 // WithKeepAlive sets how often an idle /events stream is kept open with a comment.
 func WithKeepAlive(d time.Duration) Option { return func(c *config) { c.keepAlive = d } }
@@ -118,7 +122,7 @@ func newServer(options ...Option) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on 127.0.0.1: %w", err)
 	}
-	cfg := config{watchWindow: watchWindow, keepAlive: keepAliveInterval, startWatch: watch.Start}
+	cfg := config{watchWindow: watchWindow, writeTimeout: writeTimeout, keepAlive: keepAliveInterval, startWatch: watch.Start}
 	for _, option := range options {
 		option(&cfg)
 	}
@@ -342,7 +346,7 @@ func (s *Server) httpServer() *http.Server {
 		Handler:           s.handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
+		WriteTimeout:      s.cfg.writeTimeout,
 		IdleTimeout:       idleTimeout,
 	}
 }

@@ -47,13 +47,14 @@ var (
 
 // outgoing is a message to the parent. Each type uses the fields the contract gives it.
 type outgoing struct {
-	Type    string `json:"type"`
-	Version string `json:"version,omitempty"`
-	URL     string `json:"url,omitempty"`
-	ID      uint64 `json:"id,omitempty"`
-	Action  string `json:"action,omitempty"`
-	Title   string `json:"title,omitempty"`
-	Initial string `json:"initial,omitempty"`
+	Type      string `json:"type"`
+	Version   string `json:"version,omitempty"`
+	URL       string `json:"url,omitempty"`
+	ID        uint64 `json:"id,omitempty"`
+	Action    string `json:"action,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Initial   string `json:"initial,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // reply is the result of one native action.
@@ -73,23 +74,25 @@ type Pipe struct {
 	started chan struct{}
 	done    chan struct{}
 
-	mu        sync.Mutex
-	begun     bool // the parent sent start
-	closed    bool
-	err       error
-	lastID    uint64
-	waiting   map[uint64]pending
-	windowURL func() string
-	reloadMu  sync.Mutex
+	mu           sync.Mutex
+	begun        bool // the parent sent start
+	closed       bool
+	err          error
+	lastID       uint64
+	waiting      map[uint64]pending
+	windowURL    func() string
+	reloadMu     sync.Mutex
+	replyTimeout time.Duration
 }
 
 // New starts reading messages from in. It writes messages to out.
 func New(in io.Reader, out io.Writer) *Pipe {
 	p := &Pipe{
-		out:     make(chan []byte),
-		started: make(chan struct{}),
-		done:    make(chan struct{}),
-		waiting: map[uint64]pending{},
+		out:          make(chan []byte),
+		started:      make(chan struct{}),
+		done:         make(chan struct{}),
+		waiting:      map[uint64]pending{},
+		replyTimeout: replyTimeout,
 	}
 	go p.read(in)
 	go p.write(out)
@@ -296,14 +299,17 @@ func (p *Pipe) request(ctx context.Context, m outgoing) (reply, error) {
 }
 
 func (p *Pipe) shortRequest(m outgoing) error {
-	ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), p.replyTimeout)
 	defer cancel()
 	_, err := p.request(ctx, m)
 	return err
 }
 
 // Reload gives the parent a fresh single-use sign-in link for the current server.
-func (p *Pipe) Reload() error {
+func (p *Pipe) Reload() error { return p.ReloadForRequest("") }
+
+// ReloadForRequest associates the reload with the HTTP request that changed the Workspace.
+func (p *Pipe) ReloadForRequest(requestID string) error {
 	// Mint and enqueue links in the same order. A fresh token replaces the last one.
 	p.reloadMu.Lock()
 	defer p.reloadMu.Unlock()
@@ -313,15 +319,20 @@ func (p *Pipe) Reload() error {
 	if windowURL == nil {
 		return errors.New("the desktop server is not ready")
 	}
-	return p.shortRequest(outgoing{Action: actionReload, URL: windowURL()})
+	return p.shortRequest(outgoing{Action: actionReload, URL: windowURL(), RequestID: requestID})
 }
 
 // PickFolder waits for the Owner, or until the page or pipe closes.
 func (p *Pipe) PickFolder(ctx context.Context, title, initial string) (string, bool, error) {
+	return p.PickFolderForRequest(ctx, title, initial, "")
+}
+
+// PickFolderForRequest associates the dialog with the HTTP request waiting for it.
+func (p *Pipe) PickFolderForRequest(ctx context.Context, title, initial, requestID string) (string, bool, error) {
 	if !textValue(title) || (initial != "" && !folderPath(initial)) {
 		return "", false, errors.New("invalid folder picker options")
 	}
-	r, err := p.request(ctx, outgoing{Action: actionPickFolder, Title: title, Initial: initial})
+	r, err := p.request(ctx, outgoing{Action: actionPickFolder, Title: title, Initial: initial, RequestID: requestID})
 	return r.path, r.path != "", err
 }
 

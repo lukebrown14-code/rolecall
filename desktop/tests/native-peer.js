@@ -4,12 +4,23 @@ const { writeFileSync } = require("node:fs");
 const { createServer } = require("node:http");
 const { createInterface } = require("node:readline");
 
+const foreign = createServer((_request, response) => {
+  response.writeHead(200, { "Content-Disposition": 'attachment; filename="foreign.pdf"' });
+  response.end("fictional foreign file");
+});
+foreign.listen(0, "127.0.0.1");
+
 const server = createServer((request, response) => {
   const targets = {
     "/redirect": "https://example.test/from-redirect",
     "/refuse": "http://example.test/refused",
   };
-  if (Object.hasOwn(targets, request.url)) {
+  if (request.url === "/local-download") {
+    response.writeHead(200, { "Content-Disposition": 'attachment; filename="local.pdf"' });
+    response.end("fictional local file");
+  } else if (request.url === "/foreign-download") {
+    response.writeHead(302, { Location: `http://127.0.0.1:${foreign.address().port}/pdf` }).end();
+  } else if (Object.hasOwn(targets, request.url)) {
     response.writeHead(302, { Location: targets[request.url] }).end();
   } else {
     response.writeHead(200, { "Content-Type": "text/html" }).end("<h1>Native actions test</h1>");
@@ -52,6 +63,7 @@ server.listen(0, "127.0.0.1", async () => {
     console.error(error.message);
     process.exitCode = 1;
   } finally {
+    foreign.close();
     server.closeAllConnections();
     server.close();
     messages.close();

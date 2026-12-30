@@ -188,13 +188,16 @@ func (rc *recoveryController) showError(w http.ResponseWriter, message string) {
 	draw(w, rc.tpl, recoveryErrorTpl, message)
 }
 
-func (rc *recoveryController) finishRecovery(w http.ResponseWriter, ws *store.Store) {
+func (rc *recoveryController) finishRecovery(w http.ResponseWriter, r *http.Request, ws *store.Store) {
 	if err := rc.server.SwitchWorkspace(ws); err != nil {
 		_ = ws.Close()
 		rc.showError(w, errOpenWorkspace+err.Error())
 		return
 	}
-	rc.server.reloadWorkspace(w)
+	if err := rc.server.reloadWorkspace(w, r); err != nil {
+		rc.showError(w, reloadFailed)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -239,7 +242,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := rc.current()
-	picked, ok, err := pickWorkspace(w, r.Context(), rc.helper.host, "Choose Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := rc.server.pickWorkspace(w, r, "Choose Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -262,7 +265,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	rc.finishRecovery(w, ws)
+	rc.finishRecovery(w, r, ws)
 }
 
 // create handles POST /recovery/create: opens the native folder picker and creates a
@@ -277,7 +280,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Could not determine your home directory to save "+configFileName+".")
 		return
 	}
-	picked, ok, err := pickWorkspace(w, r.Context(), rc.helper.host, "Create new Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := rc.server.pickWorkspace(w, r, "Create new Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -310,12 +313,12 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Workspace was created but could not be opened: "+err.Error())
 		return
 	}
-	rc.finishRecovery(w, ws)
+	rc.finishRecovery(w, r, ws)
 }
 
 // retry handles POST /recovery/retry: re-runs startup checks so fixing config.toml or
 // restoring a Workspace takes effect without restarting.
-func (rc *recoveryController) retry(w http.ResponseWriter, _ *http.Request) {
+func (rc *recoveryController) retry(w http.ResponseWriter, r *http.Request) {
 	rec := rc.current()
 	if rec.Retry == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -327,7 +330,7 @@ func (rc *recoveryController) retry(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	if ws != nil {
-		rc.finishRecovery(w, ws)
+		rc.finishRecovery(w, r, ws)
 		return
 	}
 	if nextRec != nil {
@@ -384,6 +387,10 @@ func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgre
 		return nil, err
 	}
 	info, err := os.Stat(abs)
+	if errors.Is(err, os.ErrNotExist) && filepath.IsAbs(trimmed) && trimmed != abs {
+		abs = filepath.Clean(trimmed)
+		info, err = os.Stat(abs)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%s does not exist.", abs)
 	}
