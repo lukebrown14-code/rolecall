@@ -152,7 +152,11 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 		t.Fatalf("pick folder: status %d body %s", res.StatusCode, body)
 	}
 	cfg := native.configText()
-	for _, want := range []string{"# downloads test config", `downloads = ` + strconv.Quote(chosenDir), `notes = "keep me"`, "follow_up_days = 14"} {
+	saved := strings.ReplaceAll(strconv.Quote(chosenDir), `\n`, `\u000A`) // the same to TOML
+	if runtime.GOOS == "windows" {
+		saved = strconv.Quote(chosenDir)
+	}
+	for _, want := range []string{"# downloads test config", `downloads = ` + saved, `notes = "keep me"`, "follow_up_days = 14"} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("config.toml missing %q:\n%s", want, cfg)
 		}
