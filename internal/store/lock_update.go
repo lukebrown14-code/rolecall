@@ -19,7 +19,11 @@ func HoldWorkspaceUpdateUse(workspace string, updating bool) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := lockUpdateUse(file, updating); err != nil {
+	err = simulatedLockFailure(file)
+	if err == nil {
+		err = lockUpdateUse(file, updating)
+	}
+	if err != nil {
 		_ = file.Close()
 		return nil, err
 	}

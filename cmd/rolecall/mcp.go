@@ -48,9 +48,10 @@ func mcpCommand(args []string, stderr io.Writer) error {
 		return errors.New("Rolecall is handing an update to the installer. Try connecting again after it finishes")
 	}
 	if err != nil {
-		return fmt.Errorf("could not check whether Rolecall is updating: %w", err)
+		_, _ = fmt.Fprintln(stderr, "Could not check whether Rolecall is updating. The AI client can still connect.")
+	} else {
+		defer func() { _ = lease.Close() }()
 	}
-	defer func() { _ = lease.Close() }()
 	// The writing rules come from the Plugin, located as config.Load does; the store
 	// serves every read of the Workspace.
 	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version)))
