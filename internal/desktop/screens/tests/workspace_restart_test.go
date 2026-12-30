@@ -163,7 +163,7 @@ func TestOpeningAnOlderWorkspaceAddsCoverLetterRequirement(t *testing.T) {
 	original := restartFile(t, root, restartMeta)
 	put(t, meta, original+"resume_only: true\n")
 	importWorkspace(t, root)
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
