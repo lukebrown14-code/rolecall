@@ -112,6 +112,7 @@ type detailView struct {
 	Primary *railPrimary
 
 	Handoff   string
+	Prompts   []copyPrompt
 	Submitted *submittedView
 	Files     filesView
 	People    []personView
@@ -213,7 +214,8 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 	}
 	id := a.id(r.Folder)
 	d := &detailView{Facts: adLine(r, ws), Ad: a.dialogHref("/record/ad", id), To: map[string]string{},
-		AddNote: a.dialogHref("/record/note", id), People: peopleOf(r), Handoff: a.dialogHref(handoffPath, id)}
+		AddNote: a.dialogHref("/record/note", id), People: peopleOf(r), Handoff: a.dialogHref(handoffPath, id),
+		Prompts: promptsForApplication(id)}
 	if r.SubmissionState == store.SubmissionPrepared {
 		d.Facts = "Review or cancel the prepared submission in your Harness. " + d.Facts
 	}
