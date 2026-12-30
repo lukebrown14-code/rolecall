@@ -406,12 +406,15 @@ const commands = {
   },
   // The same, but a busy computer is slow to tell Electron.
   slowCrashAndClose(window) {
+    // Counted from the close, as a busy machine can already take a second or two to say so.
+    const heard = Date.now() + 1_500;
     for (const source of [app, window.webContents]) {
       const emit = source.emit;
       source.emit = function (name, ...args) {
         if (name !== "render-process-gone") return emit.call(this, name, ...args);
         // Electron says nothing of a window that has gone.
-        setTimeout(() => window.isDestroyed() || emit.call(this, name, ...args), 1_500);
+        setTimeout(() => window.isDestroyed() || emit.call(this, name, ...args),
+          Math.max(0, heard - Date.now()));
       };
     }
     commands.crashAndClose(window);
