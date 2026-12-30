@@ -23,10 +23,10 @@ func TestScreensShowAnUpgradedWorkspace(t *testing.T) {
 	for page, want := range map[string][]string{
 		fernleaf: {
 			"Reliability Engineer", "Fernleaf Mills", "Banksia Talent", "Phone screen, with the hiring manager", "Sam Lee", "Priya Nair", "sam.lee@example.test",
-			"Alex Quinn Resume Reliability Engineer.pdf", "My own letter v2.pdf",
+			"My own resume.pdf", "My own letter v2.pdf",
 		},
 		fernleaf + "&tab=jd":                  {"Keep the fictional mill running."},
-		fernleaf + "&tab=notes":               {"Spoke with Sam; they want a pump story. “Quote” — café."},
+		fernleaf + "&tab=notes":               {"Spoke with Sam; they want a pump story. “Quote” — café.", "The last line of the long note.", "Rewritten after the second call."},
 		"/profile":                            {"alex.quinn@example.test", "Brisbane QLD", "https://alex.example.test"},
 		"/profile?section=Experience+%282%29": {"Cut bearing failures on the fictional mill line."},
 		"/profile?section=Education":          {"Bachelor of Mechanical Engineering"},
