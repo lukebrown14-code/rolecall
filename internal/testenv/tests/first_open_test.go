@@ -42,7 +42,18 @@ func TestBackupProblemAcceptsAFullBackupAndRejectsADamagedOne(t *testing.T) {
 		workspace func(testing.TB, string) string
 		backUp    func(t *testing.T, root, backup string)
 	}{
-		"last release before V1": {testenv.BeforeV1Workspace, func(t *testing.T, root, backup string) {
+		// Opened once first: #521 may record the first open in the database, and that is not damage.
+		"last release before V1": {func(t testing.TB, fixtures string) string {
+			root := testenv.BeforeV1Workspace(t, fixtures)
+			s, err := store.OpenWorkspace(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			return root
+		}, func(t *testing.T, root, backup string) {
 			s, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
