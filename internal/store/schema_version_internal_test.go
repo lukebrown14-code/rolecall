@@ -44,7 +44,7 @@ func forgetSetupBackups(t *testing.T, root string) {
 
 func execAll(t *testing.T, root string, statements ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func execAll(t *testing.T, root string, statements ...string) {
 
 func versionOf(t *testing.T, root string) int {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func versionOf(t *testing.T, root string) int {
 
 func hasTable(t *testing.T, root, name string) bool {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

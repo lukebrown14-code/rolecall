@@ -59,7 +59,7 @@ func populated(t *testing.T) string {
 // databaseContents is every table's definition and rows, in a stable order.
 func databaseContents(t *testing.T, root string) map[string]string {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, databaseName))
+	db, err := sql.Open("sqlite", filepath.Join(root, databaseName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -112,6 +112,17 @@ every Status. Run it from a temporary copy so migration and edits leave the chec
 Report bugs as steps in this fictional Workspace. If a bug needs your own data, describe its
 shape (for example, a Status with no Application documents) and never paste the data.
 
+## Check the Electron app
+
+The V1 window is in `desktop/`. Electron starts the Go program beside it and talks to it over a pipe
+([desktop-pipe.md](docs/reference/desktop-pipe.md)). This installs the pinned Electron in a temporary
+folder, opens the app on a hidden display with a copy of the example Workspace, and checks Today,
+moving between screens and live refresh. It needs Node 24 and `xvfb`:
+
+```sh
+desktop/tests/smoke.sh
+```
+
 ## Never commit personal data
 
 The repository holds no personal data
