@@ -250,9 +250,8 @@ async function dropOnPage(contents) {
   const targets = await contents.executeJavaScript(`(() => {
     const input = document.createElement("input");
     input.id = "drop-test";
-    const ad = document.querySelector(".prose");
-    ad.prepend(input);
-    input.scrollIntoView({ block: "center" });
+    input.style = "position: fixed; left: 50%; top: 50%";
+    document.body.append(input); // outside the record, which a live refresh redraws
     const { left, top, bottom } = input.getBoundingClientRect();
     return { field: { x: left + 10, y: top + 10 }, page: { x: left + 10, y: bottom + 10 } };
   })()`);
