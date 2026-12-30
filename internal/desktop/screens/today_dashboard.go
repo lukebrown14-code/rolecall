@@ -89,7 +89,7 @@ func (a *app) todayDashboard(apps []store.Application, index *tracker.Index, q t
 	}
 	now := q.Env.Now
 	var allEvents map[string][]store.ApplicationEvent
-	if a.workspace.SupportsApplicationEvents() {
+	if a.workspace.Imported() {
 		// One query for every Application's events, not one each. Unreadable events show none.
 		allEvents, _ = a.workspace.AllApplicationEvents()
 	}
@@ -120,7 +120,7 @@ func (a *app) todayDashboard(apps []store.Application, index *tracker.Index, q t
 			followed.At, followed.When = day.Format(time.DateOnly), tracker.ShortDate(day, now)
 			recent.Actions = append(recent.Actions, followed)
 		}
-		if app.Status != store.StatusDismissed && a.workspace.SupportsApplicationEvents() {
+		if app.Status != store.StatusDismissed && a.workspace.Imported() {
 			events.Actions = append(events.Actions, todayEvents(app, allEvents[app.Folder], href, now)...)
 		}
 	}

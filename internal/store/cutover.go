@@ -93,7 +93,7 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 			_ = locked.Close()
 			return err
 		}
-		s.applications, s.settingsDB = locked.applications, locked.settingsDB
+		s.db = locked.db
 		return nil
 	})
 	if err != nil {
@@ -131,7 +131,7 @@ func (s *Store) tightenModes() error {
 // step changes the database (ADR-0021). A current database needs none. Rolecall never
 // removes these copies.
 func (s *Store) backupBeforeUpgrade() error {
-	version, err := databaseVersion(s.applications)
+	version, err := databaseVersion(s.db)
 	if err != nil || version >= schemaVersion {
 		return err
 	}
@@ -152,11 +152,8 @@ func (s *Store) upgradeWorkspace() error {
 }
 
 func (s *Store) Close() error {
-	if s.applications != nil {
-		return s.applications.Close()
-	}
-	if s.settingsDB != nil {
-		return s.settingsDB.Close()
+	if s.Imported() {
+		return s.db.Close()
 	}
 	return nil
 }
@@ -175,7 +172,7 @@ func (s *Store) openDatabase(writer bool) error {
 		}
 		return fmt.Errorf("cannot open rolecall.sqlite. Check the Workspace or restore a complete copy: %w", err)
 	}
-	s.applications, s.settingsDB = db, db
+	s.db = db
 	return nil
 }
 
@@ -501,14 +498,10 @@ const commitFallbackInterval = 5 * time.Second
 // SQLite data_version is comparable only on the same connection. Reserve one
 // before the first HTTP request so there's no gap in which to miss a commit.
 func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refresh func()) error {
-	db := s.applications
-	if db == nil {
-		db = s.settingsDB
-	}
-	if db == nil {
+	if !s.Imported() {
 		return nil
 	}
-	conn, err := db.Conn(context.Background())
+	conn, err := s.db.Conn(context.Background())
 	if err != nil {
 		return err
 	}

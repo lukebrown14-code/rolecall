@@ -22,7 +22,7 @@ func (a *app) interest(r store.Application) interestView {
 		Predicted: r.Assessment.PredictedInterest, Owner: r.OwnerInterest,
 		Effective: r.EffectiveInterest(), Reasoning: r.Assessment.InterestReasoning,
 	}
-	if a.workspace.SupportsAssessments() && !a.workspace.ArchivedApplication(r.Folder) {
+	if a.workspace.Imported() && !a.workspace.ArchivedApplication(r.Folder) {
 		v.Action = a.dialogHref(interestPath, a.id(r.Folder))
 		v.Options = []store.Rating{store.RatingHigh, store.RatingMedium, store.RatingLow}
 	}
@@ -32,7 +32,7 @@ func (a *app) interest(r store.Application) interestView {
 func (a *app) saveInterest(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, q *http.Request) {
 		r, ok := a.chosen(q.URL.Query().Get(paramApp))
-		if !ok || !a.workspace.SupportsAssessments() {
+		if !ok || !a.workspace.Imported() {
 			http.NotFound(w, q)
 			return
 		}

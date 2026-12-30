@@ -119,10 +119,10 @@ func (s *Store) importSettings() error {
 }
 
 func (s *Store) readWorkspace() (workspace, error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return readWorkspace(s.root)
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return workspace{}, err
 	}
@@ -261,7 +261,7 @@ func (s *Store) changeSetting(key string, value json.RawMessage) error {
 // changeSettings writes several keys in one transaction, so a pair of values that only make
 // sense together never lands by halves.
 func (s *Store) changeSettings(values map[string]json.RawMessage) error {
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}

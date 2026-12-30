@@ -661,7 +661,7 @@ func TestOpenWorkspaceFolderMigratesLegacyFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ws.Close() }()
-	if !ws.HasDocumentHistory() {
+	if !ws.Imported() {
 		t.Fatal("opening a legacy Workspace did not migrate it")
 	}
 }

@@ -271,7 +271,7 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 		}
 		old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
 		next := s.relativePath(filepath.Join(folder, name)) + "/"
-		if _, err := s.applications.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
+		if _, err := s.db.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
 			return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
 		}
 		return name, nil

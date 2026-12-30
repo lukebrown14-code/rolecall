@@ -15,7 +15,7 @@ import (
 // storeGuardrails leaves value as the stored preference, as damage or another build would.
 func storeGuardrails(t *testing.T, s *Store, value string) {
 	t.Helper()
-	if _, err := s.settingsDB.Exec("INSERT INTO preferences VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", guardrailsKey, value); err != nil {
+	if _, err := s.db.Exec("INSERT INTO preferences VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", guardrailsKey, value); err != nil {
 		t.Fatal(err)
 	}
 }

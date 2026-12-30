@@ -229,7 +229,7 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 	shown := tabOverview
 	d.Tabs = tabStrip{Label: "Application sections", Target: "#record-body"}
 	for _, t := range readingTabs {
-		if t.id == tabInterviews && (!a.workspace.SupportsApplicationEvents() || a.workspace.ArchivedApplication(r.Folder)) {
+		if t.id == tabInterviews && (!a.workspace.Imported() || a.workspace.ArchivedApplication(r.Folder)) {
 			continue
 		}
 		// Gaps appears only once it is written, but an address that asks for it is still

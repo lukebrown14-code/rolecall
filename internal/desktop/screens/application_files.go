@@ -592,7 +592,7 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
 		history := func(name string) string {
-			if !a.workspace.HasDocumentHistory() {
+			if !a.workspace.Imported() {
 				return ""
 			}
 			return a.dialogHref("/files/history", id, "name", name)

@@ -26,7 +26,7 @@ func trustedLinks(st *store.Store) (trusted map[string]bool, versioned bool, err
 		for _, link := range links {
 			trusted[link] = true
 		}
-		return trusted, st.HasProfileHistory(), nil
+		return trusted, st.Imported(), nil
 	}
 	return seedLinks(st)
 }

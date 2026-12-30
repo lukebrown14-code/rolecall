@@ -123,7 +123,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 			return err
 		}
 		*doc.text = hasText
-		if doc.name == jdFile && s.applications != nil {
+		if doc.name == jdFile && s.Imported() {
 			// A replacement ad may leave every metadata field unchanged.
 			a.Revision += ":" + hex.EncodeToString(digest[:])
 		}
@@ -178,7 +178,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 	// An emptied document holds no newer text, and no build would replace its PDF.
 	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
 	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
-	if s.HasDocumentHistory() {
+	if s.Imported() {
 		if err := s.checkAttachments(a, sources, draftDigests); err != nil {
 			return err
 		}

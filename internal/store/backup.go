@@ -49,14 +49,14 @@ var sealedNames = append([]string{".versions", resumeSourcesDir, databaseName, o
 // they were at the snapshot: a stat of each taken with it is compared after the copy,
 // and the copy's bytes with the Workspace's, so any change since fails the backup.
 func (s *Store) Backup(dest string) error {
-	if s.applications == nil || s.settingsDB == nil {
+	if !s.Imported() {
 		return errors.New("open a complete Workspace before backing up")
 	}
 	return publishCopy([]string{s.root}, dest, func(stage string) error {
 		var before map[string]fileStamp
 		err := s.exclusively(func(s *Store) error {
 			db := filepath.Join(stage, databaseName)
-			if _, err := s.applications.Exec("VACUUM INTO ?", db); err != nil {
+			if _, err := s.db.Exec("VACUUM INTO ?", db); err != nil {
 				return err
 			}
 			if err := os.Chmod(db, privateFileMode); err != nil {

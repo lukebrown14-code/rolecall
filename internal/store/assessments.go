@@ -87,9 +87,6 @@ var (
 	ErrInterestChanged   = errors.New("Owner Interest changed. Review the current rating and try again.")
 )
 
-// SupportsAssessments reports whether this Store can save structured assessments.
-func (s *Store) SupportsAssessments() bool { return s.applications != nil }
-
 // SetRoleAssessment replaces the Agent's assessment while preserving Owner Interest.
 func (s *Store) SetRoleAssessment(folder string, assessment RoleAssessment) error {
 	if !assessment.valid() {
@@ -113,7 +110,7 @@ func (s *Store) SetOwnerInterest(folder string, rating, expected Rating) error {
 		return ErrInvalidInterest
 	}
 	return s.exclusively(func(s *Store) error {
-		if !s.SupportsAssessments() {
+		if !s.Imported() {
 			return errors.New("assessments require a migrated Workspace")
 		}
 		record, err := s.applicationRow(folder)
@@ -131,13 +128,13 @@ ON CONFLICT(application_id) DO UPDATE SET owner_interest=excluded.owner_interest
 }
 
 func (s *Store) writeAssessment(folder, query string, args ...any) error {
-	if !s.SupportsAssessments() {
+	if !s.Imported() {
 		return errors.New("assessments require a migrated Workspace")
 	}
 	if err := s.applicationRecord(folder); err != nil {
 		return err
 	}
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}

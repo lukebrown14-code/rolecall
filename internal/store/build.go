@@ -31,7 +31,7 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 	// The build records and rechecks these inputs by their historical
 	// names. Resolve structured inputs from the same snapshot format used
 	// by the editor, including for newly created records with no legacy file.
-	if s.settingsDB != nil || s.applications != nil {
+	if s.Imported() {
 		root, err := Absolute(s.root)
 		if err != nil {
 			return nil, err
@@ -45,15 +45,15 @@ func (s *Store) ReadBuildFile(path string) ([]byte, error) {
 			return nil, ErrOutsideWorkspace
 		}
 		switch {
-		case s.settingsDB != nil && rel == legacyWorkspaceFile:
+		case rel == legacyWorkspaceFile:
 			w, err := s.readWorkspace()
 			return w.Raw, err
-		case s.settingsDB != nil && filepath.Dir(rel) == profileDir:
+		case filepath.Dir(rel) == profileDir:
 			name := filepath.Base(rel)
 			if name == masterProfileName || name == formAnswersFile || slices.Contains(profileFileNames, name) {
 				return s.profileBytes(name)
 			}
-		case s.applications != nil && filepath.Base(rel) == metaFile:
+		case filepath.Base(rel) == metaFile:
 			return s.editMetadata(filepath.Join(s.root, filepath.Dir(rel)))
 		}
 	}

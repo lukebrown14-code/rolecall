@@ -83,7 +83,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 	now := check.now
 	settings, _ := a.workspace.Settings()
 	var allEvents map[string][]store.ApplicationEvent
-	if (alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert)) && a.workspace.SupportsApplicationEvents() {
+	if (alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert)) && a.workspace.Imported() {
 		// One query for every Application's events. A poll that cannot read them alerts on none.
 		allEvents, _ = a.workspace.AllApplicationEvents()
 	}

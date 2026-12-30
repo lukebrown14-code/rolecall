@@ -196,7 +196,7 @@ func (h *hub) fanOut(batches <-chan watch.Changed, workspace *store.Store) {
 			if !ok {
 				return // the Watcher stopped; reconnects and Rescan still refresh pages
 			}
-			if workspace.HasDocumentHistory() {
+			if workspace.Imported() {
 				for _, folder := range batch.Folders {
 					// Best effort. A later history request or write also captures external
 					// edits. A folder that is gone was deleted, which is no failure.

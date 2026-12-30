@@ -103,7 +103,7 @@ func (s *Store) SaveInterviewPreparation(id string, eventID, seen int64, prep In
 		if s.ArchivedApplication(folder) {
 			return InterviewPreparationVersion{}, ErrArchivedApplicationEvent
 		}
-		tx, err := s.applications.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return InterviewPreparationVersion{}, err
 		}
@@ -141,7 +141,7 @@ func (s *Store) InterviewPreparations(id string, eventID int64) ([]InterviewPrep
 		return nil, err
 	}
 	var ownedID int64
-	err = s.applications.QueryRow(`SELECT e.id FROM application_events e JOIN applications a ON e.application_id=a.id
+	err = s.db.QueryRow(`SELECT e.id FROM application_events e JOIN applications a ON e.application_id=a.id
 WHERE a.folder=? AND e.id=?`, s.relativePath(folder), eventID).Scan(&ownedID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrApplicationEventMissing
@@ -149,7 +149,7 @@ WHERE a.folder=? AND e.id=?`, s.relativePath(folder), eventID).Scan(&ownedID)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.applications.Query(`SELECT id, event_revision, saved_at, practice, employer_questions
+	rows, err := s.db.Query(`SELECT id, event_revision, saved_at, practice, employer_questions
 FROM interview_preparation WHERE event_id=? ORDER BY id DESC`, ownedID)
 	if err != nil {
 		return nil, err

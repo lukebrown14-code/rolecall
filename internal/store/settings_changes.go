@@ -55,10 +55,10 @@ type SettingVersion struct {
 
 // SettingHistory is every version of the settings, oldest first.
 func (s *Store) SettingHistory() ([]SettingVersion, error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return nil, ErrNotImported
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -159,11 +159,11 @@ type SettingsChange struct {
 // ChangeSettings checks and writes every value in one transaction under the Workspace
 // lock, and returns the keys that changed. One refused value writes nothing.
 func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return nil, ErrNotImported
 	}
 	return writing(s, func(s *Store) ([]string, error) {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return nil, err
 		}
@@ -228,10 +228,10 @@ func (s *Store) checkedSettings(tx *sql.Tx, change SettingsChange) (before, afte
 // is not in after. Sources are listed by the fields that say something, so one written out
 // with its defaults is the same as one without. It writes nothing.
 func (s *Store) PreviewSettings(change SettingsChange) (before, after map[string]json.RawMessage, err error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return nil, nil, ErrNotImported
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, nil, err
 	}

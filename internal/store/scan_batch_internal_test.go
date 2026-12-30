@@ -54,7 +54,7 @@ func countQueries(t *testing.T, s *Store) *atomic.Int64 {
 	t.Helper()
 	count := &atomic.Int64{}
 	registerCounting.Do(func() {
-		sql.Register("sqlite-counting", countingDriver{inner: s.applications.Driver(), count: count})
+		sql.Register("sqlite-counting", countingDriver{inner: s.db.Driver(), count: count})
 	})
 	// The registered driver keeps the first counter; reuse it and start from zero.
 	counted, err := sql.Open("sqlite-counting", "file:"+filepath.ToSlash(filepath.Join(s.root, databaseName))+"?mode=rw&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
@@ -62,9 +62,9 @@ func countQueries(t *testing.T, s *Store) *atomic.Int64 {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = counted.Close() })
-	previous := s.applications
-	s.applications = counted
-	t.Cleanup(func() { s.applications = previous })
+	previous := s.db
+	s.db = counted
+	t.Cleanup(func() { s.db = previous })
 	d, _ := counted.Driver().(countingDriver)
 	d.count.Store(0)
 	return d.count
@@ -145,7 +145,7 @@ func TestScanMatchesScanFolderForEveryApplication(t *testing.T) {
 
 func TestScanMalformedRowMatchesScanFolder(t *testing.T) {
 	s := exampleStore(t)
-	if _, err := s.applications.Exec("UPDATE applications SET fit='Superb' WHERE id=(SELECT min(id) FROM applications)"); err != nil {
+	if _, err := s.db.Exec("UPDATE applications SET fit='Superb' WHERE id=(SELECT min(id) FROM applications)"); err != nil {
 		t.Fatal(err)
 	}
 	apps, err := s.Scan()

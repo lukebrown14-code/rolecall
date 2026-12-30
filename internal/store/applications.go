@@ -268,7 +268,7 @@ func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
 	if err := s.unlinked(folder); err != nil {
 		return applicationRecordRow{}, err
 	}
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return applicationRecordRow{}, err
 	}
@@ -668,7 +668,7 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 // ArchivedApplication reports a read-only imported record. Legacy archives
 // remain outside the readable Application contract.
 func (s *Store) ArchivedApplication(folder string) bool {
-	return s.applications != nil && filepath.Dir(filepath.Clean(folder)) == filepath.Join(s.root, "jobs", archiveDir)
+	return s.Imported() && filepath.Dir(filepath.Clean(folder)) == filepath.Join(s.root, "jobs", archiveDir)
 }
 
 func checkFlowFields(raw string, allowed ...string) error {
@@ -685,7 +685,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 }
 
 func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment) error {
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -704,7 +704,7 @@ SELECT id,?,?,?,?,?,?,? FROM applications WHERE folder=?`, a.Fit, a.FitEvidence,
 
 // Enumerate database identities even if a managed folder is temporarily missing.
 func (s *Store) applicationFolders() ([]string, error) {
-	rows, err := s.applications.Query("SELECT folder FROM applications ORDER BY folder")
+	rows, err := s.db.Query("SELECT folder FROM applications ORDER BY folder")
 	if err != nil {
 		return nil, err
 	}

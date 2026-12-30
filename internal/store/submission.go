@@ -95,7 +95,7 @@ type pendingSubmission struct {
 // currentSubmission reads the attempt of the Application with SQLite id.
 func (s *Store) currentSubmission(id int64) (pendingSubmission, error) {
 	var p pendingSubmission
-	err := s.applications.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", id).
+	err := s.db.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", id).
 		Scan(&p.Attempt, &p.State, &p.revision, &p.resume, &p.letter, &p.manifest)
 	if errors.Is(err, sql.ErrNoRows) {
 		p.State = submissionIdle
@@ -160,7 +160,7 @@ func (s *Store) approveSubmission(dir string, r applicationRecordRow, cur pendin
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return cur.Submission, err
 	}
-	_, err := s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
+	_, err := s.db.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
 	return Submission{State: "submit_once", Attempt: cur.Attempt}, err
 }
 
@@ -169,7 +169,7 @@ func (s *Store) discardSubmission(dir string, id int64, cur pendingSubmission) (
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return cur.Submission, err
 	}
-	if _, err := s.applications.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
+	if _, err := s.db.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
 		return cur.Submission, err
 	}
 	return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
@@ -232,7 +232,7 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 		}
 	}
 	out.State = SubmissionPrepared
-	_, err = s.applications.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
+	_, err = s.db.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
 	done = err == nil
 	return out, err
 }
@@ -306,7 +306,7 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 		return err
 	}
 	if manifest == nil {
-		if _, err = s.applications.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(data), id); err != nil {
+		if _, err = s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(data), id); err != nil {
 			return err
 		}
 	} else if !bytes.Equal(manifest, sumDocument(data)) {

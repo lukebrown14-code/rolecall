@@ -41,10 +41,10 @@ var ErrUpgradedWhileOpen = errors.New("a newer Rolecall has upgraded this Worksp
 // refuseIfUpgraded is ErrUpgradedWhileOpen when the open database is now newer than this
 // build. Opening checks the version once, and a program can stay open through an update.
 func (s *Store) refuseIfUpgraded() error {
-	if s.applications == nil {
+	if !s.Imported() {
 		return nil
 	}
-	version, err := databaseVersion(s.applications)
+	version, err := databaseVersion(s.db)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func (s *Store) migrate() error {
 
 // migrateOnce runs the next step in its own transaction, or reports that none is left.
 func (s *Store) migrateOnce() (bool, error) {
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
 	}

@@ -87,7 +87,7 @@ func (s *Store) ResolveApplicationID(id string) (string, error) {
 	if !info.IsDir() {
 		return "", &PathError{Problem: PathInvalid, Path: folder, Reason: "is not a folder"}
 	}
-	if s.applications != nil {
+	if s.Imported() {
 		err := s.application(folder)
 		_, malformed := errors.AsType[*ParseError](err)
 		switch {

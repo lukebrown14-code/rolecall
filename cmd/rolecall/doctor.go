@@ -112,7 +112,7 @@ func checkApplications(s *store.Store, workspace string) error {
 		fmt.Println("PROBLEM: Rolecall could not read the Applications in this Workspace. Restore a complete backup if it persists.")
 		return errors.New("cannot read Applications")
 	}
-	for _, warning := range repeatedStatusWarnings(apps, workspace, s.HasDocumentHistory()) {
+	for _, warning := range repeatedStatusWarnings(apps, workspace, s.Imported()) {
 		fmt.Println(warning)
 	}
 	return nil
