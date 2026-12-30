@@ -15,6 +15,7 @@
 <div class="desk-sheet settings-sheet">
 {{- with .Back}}<a class="link" href="{{.Href}}">{{.Label}}</a>{{end}}
 <header class="settings-head"><h2>{{.Title}}</h2>{{with .Intro}}<p class="muted">{{.}}</p>{{end}}</header>
+{{- with .Updates}}{{template "update-panel" .}}{{end}}
 {{- with .Error}}{{template "error-state" .}}
 {{- else}}
 {{- with .Empty}}<p class="muted">{{.}}</p>{{end}}

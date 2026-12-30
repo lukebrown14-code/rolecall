@@ -49,7 +49,8 @@ type Server struct {
 	watcher *watch.Watcher
 	closed  bool
 
-	close sync.Once
+	close   sync.Once
+	updates *updateChecks
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -69,6 +70,7 @@ type config struct {
 	external     *External
 	host         Host
 	fetcher      sweep.Fetcher
+	updates      *updateChecks
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one
@@ -113,7 +115,7 @@ func newServer(options ...Option) (*Server, error) {
 	}
 	g := newGate(listener.Addr().String())
 	g.native = cfg.host != nil
-	s := &Server{listener: listener, gate: g, cfg: cfg}
+	s := &Server{listener: listener, gate: g, cfg: cfg, updates: cfg.updates}
 	s.handler = g.protect(http.HandlerFunc(s.serveActive))
 	return s, nil
 }
@@ -318,6 +320,11 @@ func (s *Server) httpServer() *http.Server {
 // Serve answers requests until ctx ends, then lets requests in progress finish for a
 // short time and closes every connection.
 func (s *Server) Serve(ctx context.Context) error {
+	if s.updates != nil && ctx.Err() == nil && s.reserveUpdateCheck() {
+		checkCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go s.checkOnOpen(checkCtx)
+	}
 	server := s.httpServer()
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(s.listener) }()

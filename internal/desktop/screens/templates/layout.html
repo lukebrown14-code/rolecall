@@ -21,6 +21,7 @@
 {{template "masthead" .}}
 {{template "handoff-status" .Handoff}}
 {{template "more-menu" .}}
+{{with .Updates}}{{template "update-notice" .}}{{end}}
 <main id="main" tabindex="-1">
 {{- block "content" .}}
 {{- /* A screen that is not built yet. */}}
