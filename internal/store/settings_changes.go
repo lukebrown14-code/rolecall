@@ -20,8 +20,12 @@ import (
 // a setting: sqliteWorkspace leaves it out, so no settings read, revision or write sees it.
 const settingsHistoryKey = "settings_history"
 
-// The settings ChangeSettings writes, apart from the Build gates and templatePreset.
+// The keys of workspace.json that the settings hold, as every reader and writer of them
+// names them. ChangeSettings writes all but settingTracks, which has its own tools, and
+// leaves out the Build gates and templatePreset, which are named where they are checked.
 const (
+	settingTracks       = "tracks"
+	settingSources      = "sources"
 	settingSearchArea   = "search_area"
 	settingSearchRules  = "search_rules"
 	settingBlockers     = "blockers"
@@ -91,7 +95,7 @@ var ownerOnly = []string{trustedLinksKey, guardrailsKey}
 // after. A before the history does not end with is added first, so it can be put back.
 // Tracks have their own tools, and ownerOnly preferences are never copied anywhere.
 func recordSetting(tx *sql.Tx, key string, before, after json.RawMessage, actor string) error {
-	if key == "tracks" || slices.Contains(ownerOnly, key) || sameSetting(before, after) {
+	if key == settingTracks || slices.Contains(ownerOnly, key) || sameSetting(before, after) {
 		return nil
 	}
 	history, err := settingHistory(tx)
@@ -250,7 +254,7 @@ func previewed(values map[string]json.RawMessage, keys []string) map[string]json
 		if !set {
 			continue
 		}
-		if key == settingsSources {
+		if key == settingSources {
 			value = plainSources(value)
 		}
 		out[key] = value
@@ -293,7 +297,7 @@ func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) 
 	}
 	var err error
 	switch key {
-	case settingsSources:
+	case settingSources:
 		return c.sources(value, before, w.Values[settingSearchRules])
 	case settingSearchArea:
 		if value != nil {
@@ -301,7 +305,7 @@ func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) 
 		}
 	case settingSearchRules:
 		if value != nil {
-			err = checkSearchRules(value, before, w.Values[settingsSources], c.Restoring)
+			err = checkSearchRules(value, before, w.Values[settingSources], c.Restoring)
 		}
 	case settingBlockers, settingDropBlockers:
 		if value != nil {
@@ -550,7 +554,7 @@ func keepStoredKeys(entries, old []sourceEntry) ([]json.RawMessage, error) {
 // that needs confirming too. A write is stored as the list, keeping the keys this build
 // does not know on the entries it names again.
 func (c SettingsChange) sources(value, before, rules json.RawMessage) (json.RawMessage, error) {
-	refuse := func(reason string) (json.RawMessage, error) { return nil, &SettingError{settingsSources, reason} }
+	refuse := func(reason string) (json.RawMessage, error) { return nil, &SettingError{settingSources, reason} }
 	confirmed := func(out json.RawMessage) (json.RawMessage, error) {
 		if c.Confirmed || sameSetting(before, out) {
 			return out, nil

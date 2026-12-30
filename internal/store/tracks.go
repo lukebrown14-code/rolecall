@@ -21,7 +21,7 @@ func (s *Store) SetTracks(tracks []string) error {
 	if err != nil {
 		return err
 	}
-	return s.setWorkspaceKey("tracks", value)
+	return s.setWorkspaceKey(settingTracks, value)
 }
 
 // AddTrack appends a Track, as the first Lead of a fresh Workspace does. A Track already

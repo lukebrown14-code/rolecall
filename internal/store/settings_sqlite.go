@@ -16,8 +16,6 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const settingsSources = "sources"
-
 const trackSettingsSchema = trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema
 
 const settingsSchema = trackSchema + `
@@ -58,7 +56,7 @@ func (s *Store) importSettings() error {
 	if ws.Err != nil {
 		return ws.Err
 	}
-	if _, err = strictSearchRules(w.Values["search_rules"], w.Values[settingsSources]); err != nil {
+	if _, err = strictSearchRules(w.Values[settingSearchRules], w.Values[settingSources]); err != nil {
 		return err
 	}
 	if err = ValidTrackList(ws.Tracks); err != nil {
@@ -153,7 +151,7 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 	var items []json.RawMessage
 	var names []string
 	switch key {
-	case "tracks":
+	case settingTracks:
 		var names []string
 		if err := json.Unmarshal(value, &names); err != nil {
 			return err
@@ -162,8 +160,8 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 			return err
 		}
 		value = json.RawMessage("[]")
-	case settingsSources, "search_rules", "search_area":
-		if key == settingsSources && bytes.HasPrefix(bytes.TrimSpace(value), []byte("[")) {
+	case settingSources, settingSearchRules, settingSearchArea:
+		if key == settingSources && bytes.HasPrefix(bytes.TrimSpace(value), []byte("[")) {
 			if err := json.Unmarshal(value, &items); err != nil {
 				return err
 			}
@@ -175,7 +173,7 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 			}
 			value = json.RawMessage("[]")
 		} else {
-			if key == settingsSources {
+			if key == settingSources {
 				if _, err := readPlatformTargets(value); err != nil {
 					return err
 				}

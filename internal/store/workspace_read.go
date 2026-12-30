@@ -74,7 +74,7 @@ func (w workspace) tracks() ([]string, error) {
 		return nil, err
 	}
 	var tracks []string
-	if raw, ok := w.Values["tracks"]; ok {
+	if raw, ok := w.Values[settingTracks]; ok {
 		if err := json.Unmarshal(raw, &tracks); err != nil {
 			return nil, fmt.Errorf("%s: invalid Workspace settings", w.Path)
 		}

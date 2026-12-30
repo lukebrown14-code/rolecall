@@ -83,7 +83,7 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 		Preferred any   `json:"preferred_place"`
 	}
 	// A search_area of the wrong shape names no Place, so it filters nothing.
-	_ = json.Unmarshal(w.Values["search_area"], &area)
+	_ = json.Unmarshal(w.Values[settingSearchArea], &area)
 	for _, p := range area.Places {
 		if text, ok := p.(string); ok && strings.TrimSpace(text) != "" {
 			out.Places = append(out.Places, text)
@@ -92,7 +92,7 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 	out.Remote, _ = area.Remote.(string)
 	preferred, _ := area.Preferred.(string)
 	out.PreferredPlace = placeAmong(preferred, out.Places)
-	raw := w.Values["sources"]
+	raw := w.Values[settingSources]
 	if !set(raw) {
 		return out, nil
 	}
