@@ -93,7 +93,7 @@ rolecall/                                      <workspace>/  (private data)
   way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/reference/mcp.md`](mcp.md).
 - **Connect your AI client** is always available in Settings and linked from the first-run
   summary. It offers copyable, user-wide MCP and skill setup commands for Claude Code,
-  Codex, Gemini CLI and opencode on macOS, Linux and Windows. The MCP command points to
+  Codex, Gemini CLI and opencode 2 on macOS, Linux and Windows. The MCP command points to
   the open Workspace. The skill command uses the installed Plugin path. The page shows the
   last client name and time for that Workspace, when available. See
   [Connect a Harness](../harnesses.md).

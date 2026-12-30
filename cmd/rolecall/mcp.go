@@ -23,7 +23,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
 	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall mcp [--dir PATH]\n\nServes the Workspace to an MCP client over stdio. The client starts it, for example:\n  claude mcp add rolecall -- rolecall mcp")
+		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall mcp [--dir PATH]\n\nServes the Workspace to an MCP client over stdio. The client starts it.\nSettings, Connect your AI client, has the command that adds it to your client.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

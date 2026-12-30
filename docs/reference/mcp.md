@@ -17,7 +17,8 @@ rolecall mcp                 # Workspace from config.toml, as the Desktop app fi
 rolecall mcp --dir PATH      # or an explicit Workspace
 ```
 
-Transport is stdio only; the MCP client starts the server as a child process. Claude Code:
+Transport is stdio only; the MCP client starts the server as a child process. Claude Code on macOS
+or Linux ([other clients and Windows](../harnesses.md#connect-the-mcp-server)):
 
 ```sh
 claude mcp add --scope user rolecall -- rolecall mcp --dir '/path/to/Workspace'
