@@ -15,7 +15,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,6 +190,9 @@ func TestAnUpdateThatIsNotGenuineIsRefused(t *testing.T) {
 			app.checkFinds()
 			for range 2 {
 				app.refuses(saysNotGenuine.MatchString)
+				if got := u.passes(); got != 0 {
+					t.Errorf("UpdateInstaller.Checked ran %d times for an update that is not genuine", got)
+				}
 			}
 			u.set(func() { u.release = u.genuine })
 			app.checkFinds()
@@ -416,6 +418,35 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 		app.close()
 	}
 
+	// The weak moment is between the check and the first use of the file afterwards. The app
+	// says when it is there, so the swap always happens then.
+	for name, inPlace := range map[string]bool{"written over": true, "replaced": false} {
+		t.Run(name+" as soon as it is checked", func(t *testing.T) {
+			u := newUpdating(t)
+			var tried swaps
+			var left []string
+			u.set(func() {
+				u.onPassed = func() {
+					if tried = u.swap(forged, inPlace); tried.swapped+tried.locked == 0 {
+						left = u.staged(t)
+					}
+				}
+			})
+			try(t, u)
+			if got := u.passes(); got != 1 {
+				t.Fatalf("UpdateInstaller.Checked ran %d times for one update, want 1", got)
+			}
+			requireSwaps(t, tried)
+			if tried.swapped+tried.locked == 0 && len(left) != 0 {
+				t.Errorf("the other program did not reach %v", left)
+			}
+			u.set(func() { u.onPassed = nil })
+			app := u.open()
+			app.checkFinds()
+			app.updates()
+		})
+	}
+
 	for name, inPlace := range map[string]bool{"written over": true, "replaced": false} {
 		for when, first := range map[string]int64{"before the installer reads it": 0, "while the installer reads it": updateSize / 2} {
 			t.Run(name+" "+when, func(t *testing.T) {
@@ -441,17 +472,13 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 		}
 	}
 
-	// The moment between the check and the installer cannot be seen from here, so the other
-	// program swaps the file back and forth throughout. This cannot fail an update that is
-	// safe. It catches one that opens the file again after checking it in most runs, not all.
+	// Extra cover, and no proof: another program swaps the file back and forth throughout, and
+	// may miss the weak moment. It cannot fail an update that is safe.
 	t.Run("replaced again and again", func(t *testing.T) {
-		// On a busy computer the other program may never find the file in time, so there are
-		// more tries until it has. An update that leaves no file to find uses them all.
-		const tries, mostTries = 12, 48
+		const tries = 12
 		u := newUpdating(t)
 		stop, stopped := make(chan struct{}), make(chan struct{})
 		var tried swaps
-		var reached atomic.Bool
 		go func() {
 			defer close(stopped)
 			for {
@@ -461,14 +488,13 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 						return
 					default:
 						tried.add(u.swap(data, false))
-						reached.Store(tried.swapped+tried.locked > 0)
 					}
 				}
 			}
 		}()
 		func() {
 			defer func() { close(stop); <-stopped }()
-			for n := 0; n < tries || (n < mostTries && !reached.Load()); n++ {
+			for range tries {
 				try(t, u)
 			}
 		}()

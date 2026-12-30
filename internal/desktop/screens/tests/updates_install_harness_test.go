@@ -141,7 +141,10 @@ type updating struct {
 	fetched  int      // requests for the update itself
 	copied   string   // a copy of the last click's backup, taken before anything was sent
 	// serve, when set, answers a request for the update itself.
-	serve func(w http.ResponseWriter, r *http.Request, data []byte)
+	serve  func(w http.ResponseWriter, r *http.Request, data []byte)
+	passed int // how often the app said the last click's update passed its check
+	// onPassed, when set, runs each time it says so.
+	onPassed func()
 	// installer, when set, copies the update to the computer instead of io.Copy.
 	installer func(to io.Writer, update io.Reader) error
 	// installed is the digest of what the installer was given, each time it could read all of it.
@@ -288,13 +291,33 @@ func (u *updating) added() []string {
 	})
 }
 
+// updatePassed is what the app calls once an update has passed its check.
+func (u *updating) updatePassed() {
+	u.mu.Lock()
+	u.passed++
+	run := u.onPassed
+	u.mu.Unlock()
+	if run != nil {
+		run()
+	}
+}
+
+func (u *updating) passes() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.passed
+}
+
 // install is the stand-in for the installer.
 func (u *updating) install(_ context.Context, update io.Reader) error {
 	u.mu.Lock()
-	clicked, read := u.clicked, u.installer
+	clicked, passed, read := u.clicked, u.passed, u.installer
 	u.mu.Unlock()
 	if !clicked {
 		u.t.Error("the installer started without a click")
+	}
+	if passed != 1 {
+		u.t.Errorf("UpdateInstaller.Checked ran %d times before the installer started, want 1", passed)
 	}
 	if read == nil {
 		read = func(to io.Writer, update io.Reader) error {
@@ -352,7 +375,7 @@ func (u *updating) open() *opened {
 		screens.WithMachine(machine),
 		screens.WithClock(func() time.Time { return now }),
 		screens.WithUpdates(runningVersion, u.github.URL+"/releases/latest"),
-		screens.WithUpdateInstaller(screens.UpdateInstaller{Keys: u.trusted, File: updateFile, Install: u.install}),
+		screens.WithUpdateInstaller(screens.UpdateInstaller{Keys: u.trusted, File: updateFile, Checked: u.updatePassed, Install: u.install}),
 	)}
 	app.client.Timeout = clickTime
 	token := pageToken.FindStringSubmatch(body(u.t, app.get("/today")))
@@ -422,7 +445,7 @@ func (app *opened) aboutToClick() {
 	u := app.u
 	u.before = u.recordOwnerData()
 	existing := testenv.BackupsBeside(app.t, app.root)
-	u.set(func() { u.clicked, u.existing, u.copied = true, existing, "" })
+	u.set(func() { u.clicked, u.existing, u.copied, u.passed = true, existing, "", 0 })
 }
 
 // changeSomething saves one change through the app, which must still work, and edits a file.
@@ -582,6 +605,27 @@ func (u *updating) swapIn(folder string, data []byte, inPlace bool, all *swaps) 
 			return replaceFile(path, filepath.Join(u.home, "other-program"), data)
 		}))
 	}
+}
+
+// staged are the files as long as the update that are left where an update could keep one.
+func (u *updating) staged(t *testing.T) (found []string) {
+	t.Helper()
+	for _, folder := range []string{u.home, filepath.Dir(u.root)} {
+		err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.Type().IsRegular() {
+				return err
+			}
+			info, err := entry.Info()
+			if err == nil && info.Size() == updateSize {
+				found = append(found, path)
+			}
+			return err
+		})
+		if err != nil {
+			t.Errorf("look for a staged update: %v", err)
+		}
+	}
+	return found
 }
 
 // insist does something to path. If permissions stop it, it sets them back, on path and on its

@@ -41,6 +41,12 @@ type UpdateInstaller struct {
 	Keys []ed25519.PublicKey
 	// File is the name of the release file this install takes.
 	File string
+	// Checked, when a test sets it, runs once for each update that passes its check: after the
+	// last read that the check relies on, and before anything opens or reads the file again
+	// for the installer. It is nil in production. Another program could change the file at
+	// this moment, so the tests change it here. They cannot tell whether it is called at
+	// exactly this point: whoever writes or reviews the update (#554) must check that.
+	Checked func()
 	// Install gives the installer the checked update, and returns nil once the installer has
 	// taken over. Reading update gives the bytes that were checked, or fails: a file changed
 	// since the check is never read to its end without an error. An Install that has not read
