@@ -25,7 +25,7 @@ type workspace struct {
 // readWorkspace reads workspace.json. A missing file returns a zero Raw with no error; an
 // unreadable file returns the error. Every reader and writer goes through it.
 func readWorkspace(root string) (workspace, error) {
-	w := workspace{Path: filepath.Join(root, "workspace.json")}
+	w := workspace{Path: filepath.Join(root, legacyWorkspaceFile)}
 	b, err := os.ReadFile(w.Path)
 	if os.IsNotExist(err) {
 		return w, nil

@@ -72,9 +72,23 @@ CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAI
 
 func workspaceDB(root string) (*sql.DB, error) { return openWorkspaceDB(root, "") }
 
+// createDatabaseFile makes an empty, private rolecall.sqlite in root for an import to fill,
+// unless one is there already, as after an import that stopped part way. openWorkspaceDB
+// refuses a database that is not a file, so one is made first.
+func createDatabaseFile(root string) error {
+	file, err := os.OpenFile(filepath.Join(root, databaseName), os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
 // openWorkspaceDB is workspaceDB with more connection options, each starting with &.
 func openWorkspaceDB(root, options string) (*sql.DB, error) {
-	path, err := Absolute(filepath.Join(root, "rolecall.sqlite"))
+	path, err := Absolute(filepath.Join(root, databaseName))
 	if err != nil {
 		return nil, err
 	}
@@ -101,15 +115,10 @@ func migrateApplications(root string, files FileSystem, report func(ImportProgre
 		return err
 	}
 	return s.exclusively(func(s *Store) error {
-		if err := s.unlinked(filepath.Join(root, "workspace.json")); err != nil {
+		if err := s.unlinked(filepath.Join(root, legacyWorkspaceFile)); err != nil {
 			return err
 		}
-		file, err := os.OpenFile(filepath.Join(root, "rolecall.sqlite"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
-		if err == nil {
-			if err = file.Close(); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, os.ErrExist) {
+		if err := createDatabaseFile(root); err != nil {
 			return err
 		}
 		db, err := workspaceDB(root)

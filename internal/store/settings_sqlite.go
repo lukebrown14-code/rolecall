@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -44,7 +43,7 @@ func MigrateSettingsSQLite(root string) error {
 
 func (s *Store) importSettings() error {
 	root := s.root
-	path := filepath.Join(root, "workspace.json")
+	path := filepath.Join(root, legacyWorkspaceFile)
 	if err := s.unlinked(path); err != nil {
 		return err
 	}
@@ -62,12 +61,7 @@ func (s *Store) importSettings() error {
 	if err = ValidTrackList(ws.Tracks); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(root, "rolecall.sqlite"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
-	if err == nil {
-		if err = f.Close(); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrExist) {
+	if err = createDatabaseFile(root); err != nil {
 		return err
 	}
 	db, err := workspaceDB(root)
@@ -223,7 +217,7 @@ func syncSettingsTracks(tx *sql.Tx, names []string) error {
 }
 
 func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
-	w := workspace{Path: filepath.Join(root, "rolecall.sqlite"), Values: map[string]json.RawMessage{}}
+	w := workspace{Path: filepath.Join(root, databaseName), Values: map[string]json.RawMessage{}}
 	rows, err := tx.Query(`SELECT p.name, CASE
  WHEN p.name='tracks' THEN (SELECT json_group_array(name ORDER BY position) FROM tracks)
  WHEN count(i.position)=0 THEN p.value
