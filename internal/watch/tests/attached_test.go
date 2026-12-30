@@ -23,6 +23,7 @@ func TestWatcherReportsAttachedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	jobs := filepath.Join(root, "jobs")
 	w, err := watch.Start(jobs, 50*time.Millisecond)
 	if err != nil {

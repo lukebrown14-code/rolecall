@@ -157,6 +157,7 @@ func sweepSession(t *testing.T, root, plugin string, options ...mcp.Option) *sdk
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.SweepTools(s, plugin, options...))
 }
@@ -424,6 +425,7 @@ func TestRunSweepBoundsWhatItReturns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	_, err = newSession(t, s, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://search/sweep-report"})
 	wantResourceErrorCode(t, err, "refused")

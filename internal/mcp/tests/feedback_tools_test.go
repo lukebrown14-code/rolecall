@@ -8,6 +8,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestRecordFeedback(t *testing.T) {
@@ -34,9 +35,11 @@ func TestRecordFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("mode = %v, want 0600", info.Mode().Perm())
+		}
+	})
 
 	for _, note := range []string{" ", strings.Repeat("x", store.FeedbackNoteLimit+1)} {
 		if got := failureOf(t, callTool(t, session, "record_feedback", map[string]any{"note": note})); got.Code != mcp.Refused {

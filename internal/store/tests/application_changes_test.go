@@ -10,11 +10,13 @@ import (
 // What an edit replaced travels with a backup: Backup verifies each kept version's
 // snapshot, and the restored Workspace still lists what was there.
 func TestApplicationChangesSurviveABackup(t *testing.T) {
+	t.Parallel()
 	root := restartDatabase(t)
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)

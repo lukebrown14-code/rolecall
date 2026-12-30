@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"golang.org/x/net/html"
 )
 
@@ -573,6 +574,7 @@ func TestEditEchoesADate(t *testing.T) {
 // A save waits for another writer of the Workspace, then reads meta.yml again: what that
 // writer put there is asked about, and never written over.
 func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
@@ -582,6 +584,7 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = other.Close() })
 	held, waiting, saved := make(chan struct{}), make(chan struct{}), make(chan string, 1)
 	done := make(chan error, 1)
 	go func() {
@@ -606,6 +609,7 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 // Closing the window drops the page's connection. A save already sent is still made, though
 // it was waiting for another writer when the page went.
 func TestEditIsSavedAfterItsPageHasGone(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")

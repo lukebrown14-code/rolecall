@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -233,8 +233,7 @@ func opens(root string) error {
 }
 
 func readRecords(root string, read func(*sql.DB) ([]string, error)) ([]string, error) {
-	path := (&url.URL{Scheme: "file", Path: filepath.Join(root, databaseFile), RawQuery: "mode=ro"}).String()
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", store.DatabaseURL(filepath.ToSlash(filepath.Join(root, databaseFile)), "mode=ro"))
 	if err != nil {
 		return nil, err
 	}
@@ -505,6 +504,9 @@ func overwriteFiles(t testing.TB, root string) (putBack func()) {
 // test ends. It skips the test where permissions do not stop this user, such as for root.
 func refuseNewFiles(t testing.TB, dir string) (allow func()) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ignores a folder's permissions, which this uses to refuse the backup (#533)")
+	}
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}

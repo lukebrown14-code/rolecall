@@ -105,7 +105,7 @@ func TestOnlyRunProgramStartsAProgram(t *testing.T) {
 	}
 	s, _ := sqliteFern(t)
 	marker := filepath.Join(t.TempDir(), "started")
-	job := process.Job{Name: "/bin/sh", Args: []string{"-c", "echo started > \"$0\"", marker}}
+	job := process.Job{Name: "sh", Args: []string{"-c", "echo started > \"$0\"", marker}}
 	wrote, err := rehearsed(t, s, func(s *Store) error { return s.runProgram(t.Context(), job, io.Discard) })
 	if !wrote || !WouldWrite(err) {
 		t.Errorf("a program in a rehearsal = %v, %v; want it refused", wrote, err)

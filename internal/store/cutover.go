@@ -366,13 +366,19 @@ func (s *Store) upgradeWorkspace() error {
 
 // Close waits for every write in progress, whoever asked for it, then closes the database. A
 // write that begins later is refused. A change given to Exclusively must not call it: see there.
+// It also stops what WatchCommits started, without waiting for a refresh that is running.
+// A Store that failed to open is nil, and has nothing to release.
 func (s *Store) Close() error {
+	if s == nil {
+		return nil
+	}
 	if s.locked {
 		return errCloseInside
 	}
+	s.watches.begin() // no watcher starts from here on
 	s.lock.close()
 	if s.Imported() {
-		return s.db.Close()
+		return s.watches.close(s.db)
 	}
 	return nil
 }

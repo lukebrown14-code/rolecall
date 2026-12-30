@@ -52,6 +52,7 @@ func sameTree(t *testing.T, before, after map[string][sha256.Size]byte) {
 // A database a newer Rolecall stamped is refused by both a writer and inspection, and
 // left as it was.
 func TestNewerDatabaseVersionIsRefused(t *testing.T) {
+	t.Parallel()
 	root := restartDatabase(t, "PRAGMA user_version=99")
 	before := tree(t, root)
 	if s, err := store.OpenWorkspace(root); err == nil {
@@ -72,11 +73,13 @@ func TestNewerDatabaseVersionIsRefused(t *testing.T) {
 // A folder Backup wrote is sealed: opening it as a live Workspace is refused with the
 // restore advice and writes nothing, not even the lock.
 func TestBackupFolderIsNotALiveWorkspace(t *testing.T) {
+	t.Parallel()
 	root := restartDatabase(t)
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err = s.Backup(backup); err != nil {
 		t.Fatal(err)
@@ -97,6 +100,7 @@ func TestBackupFolderIsNotALiveWorkspace(t *testing.T) {
 // A stored Application folder outside jobs/<track>/<slug> fails the read: the store never
 // joins it onto the Workspace root.
 func TestStoredApplicationPathIsChecked(t *testing.T) {
+	t.Parallel()
 	for _, folder := range []string{"../x/y/z", "jobs/a", "jobs/SWE/fern/deeper", "notjobs/SWE/fern", "jobs/SWE/../fern"} {
 		t.Run(folder, func(t *testing.T) {
 			root := restartDatabase(t, "UPDATE applications SET folder='"+folder+"'")
@@ -116,6 +120,7 @@ func TestStoredApplicationPathIsChecked(t *testing.T) {
 // moving the database, stops when a source file no longer matches that copy, and
 // publishes no database.
 func TestResumedCutoverStopsWhenASourceFileChanged(t *testing.T) {
+	t.Parallel()
 	root := restartDatabase(t)
 	// Put the database back where the import staged it, as if the last rename never ran.
 	if err := os.Rename(filepath.Join(root, "rolecall.sqlite"), filepath.Join(root, ".rolecall-original", "rolecall.sqlite")); err != nil {

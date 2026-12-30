@@ -217,6 +217,7 @@ func fieldSaved(t *testing.T, status, extra string) (*store.Store, store.Applica
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s, fieldReread(t, s, folder)
 }
 

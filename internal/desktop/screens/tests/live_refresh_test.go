@@ -45,6 +45,7 @@ func startLive(t *testing.T) *live {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = workspace.Close() })
 	return startLiveWithStore(t, workspace)
 }
 
@@ -259,7 +260,7 @@ func TestEventsCountADocumentWriteAsItsApplication(t *testing.T) {
 	}
 
 	got := stream.next("changed")
-	if ids := applications(t, got); !slices.Contains(ids, filepath.Join("SWE", "fern")) {
+	if ids := applications(t, got); !slices.Contains(ids, "SWE/fern") {
 		t.Fatalf("changed event names %v, want SWE/fern", ids)
 	}
 	if strings.Contains(got.data, "Fictional resume body") {
@@ -280,7 +281,7 @@ func TestEventsReportARemovedApplication(t *testing.T) {
 	}
 
 	got := stream.next("changed")
-	if ids := applications(t, got); !slices.Contains(ids, filepath.Join("SWE", "orbit")) {
+	if ids := applications(t, got); !slices.Contains(ids, "SWE/orbit") {
 		t.Fatalf("changed event names %v, want SWE/orbit", ids)
 	}
 }
@@ -598,6 +599,7 @@ func TestStoppingDoesNotWaitForAStuckPage(t *testing.T) {
 // Another program keeps the lock past the time a save waits for it, and the run ends
 // meanwhile. The page is still told that its change was not made.
 func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	l := startLive(t)
 	token := pageToken.FindStringSubmatch(body(t, l.get("/leads")))

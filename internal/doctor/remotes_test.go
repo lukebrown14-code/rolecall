@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestGitHubVisibilityLookupRequestsOnlyRepositoryIdentity(t *testing.T) {
@@ -64,6 +66,7 @@ func TestCheckReportsPublicGitHubRemote(t *testing.T) {
 }
 
 func TestCheckHandlesPrivateOfflineNonGitHubAndMissingRemotes(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	tests := []struct {
 		name       string
 		remote     string

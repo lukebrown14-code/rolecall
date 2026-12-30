@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 var testToday = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -20,6 +22,7 @@ func testClock() time.Time { return testToday }
 func exportWorkspace(t *testing.T) string {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
 	root := t.TempDir()
 	apps := map[string]string{
 		"step": "title: \"=Engineer\"\ncompany: Stepco\ntrack: SWE\nurl: https://example.test/step\nnext_step: {at: 2026-10-03T14:30, what: \"Phone screen, round 1\"}\n" +
@@ -209,10 +212,12 @@ func TestExportWritesOnlyWhereOutNames(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("stdout got %q with --out", out.String())
 	}
-	info, err := os.Stat(dest)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("out file: %v %v", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(dest)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("out file: %v %v", info, err)
+		}
+	})
 	if !sameTree(before, snapshotTree(t, root)) {
 		t.Fatal("export changed the Workspace")
 	}

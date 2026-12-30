@@ -16,11 +16,10 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestMain(m *testing.M) { testenv.Main(m) }
@@ -56,6 +55,7 @@ func workspaceTools(t *testing.T) []mcp.Tool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return mcp.Tools(s, defaultDays)
 }
 
@@ -202,6 +202,7 @@ func malformedMeta(t *testing.T) (meta string, parse error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	apps, err := s.Scan()
 	if err != nil || len(apps) != 1 || apps[0].Malformed == nil {
@@ -213,6 +214,7 @@ func malformedMeta(t *testing.T) (meta string, parse error) {
 func TestToolErrorsBecomeCodesWithPathOnlyMessages(t *testing.T) {
 	// The paths here are outside any Workspace and $HOME, so they are shown as they are.
 	t.Setenv("HOME", filepath.Join(t.TempDir(), "home"))
+	t.Setenv("USERPROFILE", filepath.Join(t.TempDir(), "home"))
 	missing := filepath.Join(t.TempDir(), "jd.md")
 	_, notExist := os.ReadFile(missing)
 	meta, parse := malformedMeta(t)
@@ -276,7 +278,7 @@ var cachedBinary = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	path := filepath.Join(dir, "rolecall")
+	path := filepath.Join(dir, testenv.Exe("rolecall"))
 	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %w\n%s", err, out)
 	}
@@ -307,7 +309,7 @@ func command(ctx context.Context, t *testing.T, bin, config string, args ...stri
 		}
 	}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"mcp"}, args...)...)
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	return cmd
 }
 
@@ -414,6 +416,7 @@ func TestOpenWorldHintIsTrueOnlyWhereARequestIsMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	tools := append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, "")...)
 	tools = append(tools, mcp.SweepTools(s, "")...)
 	listed, err := connect(t, tools).ListTools(t.Context(), nil)

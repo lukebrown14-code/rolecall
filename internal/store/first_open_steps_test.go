@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -256,8 +255,7 @@ func requireOpened(t *testing.T, root string, want bool) {
 // records are the titles and settings in the database at path. It writes nothing there.
 func records(t *testing.T, path string) []string {
 	t.Helper()
-	where := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro&immutable=1"}
-	db, err := sql.Open("sqlite", where.String())
+	db, err := sql.Open("sqlite", store.DatabaseURL(filepath.ToSlash(path), "mode=ro&immutable=1"))
 	if err != nil {
 		t.Fatal(err)
 	}

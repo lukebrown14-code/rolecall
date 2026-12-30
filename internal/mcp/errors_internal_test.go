@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -30,7 +31,9 @@ func TestAConflictDoesNotNameMetaYML(t *testing.T) {
 // A path under the Workspace is named relative to it, one elsewhere under home from ~, and
 // a folder that only starts with the same name is left as it is.
 func TestShownFromHidesPrivatePaths(t *testing.T) {
+	testenv.SkipOnWindows(t, "the cases are Unix paths; error_paths_test covers this system's own")
 	t.Setenv("HOME", "/home/owner")
+	t.Setenv("USERPROFILE", "/home/owner")
 	for _, c := range []struct{ path, reason, wantPath, wantReason string }{
 		{"/home/owner/ws/jobs/SWE/role", "is likely the same role", "jobs/SWE/role", "is likely the same role"},
 		{"/home/owner/ws", "does not exist", ".", "does not exist"},
@@ -43,6 +46,16 @@ func TestShownFromHidesPrivatePaths(t *testing.T) {
 		got := (&Error{Code: Invalid, Path: c.path, Reason: c.reason}).shownFrom("/home/owner/ws")
 		if got.Path != c.wantPath || got.Reason != c.wantReason || got.Code != Invalid {
 			t.Errorf("%q %q shown as %q %q, want %q %q", c.path, c.reason, got.Path, got.Reason, c.wantPath, c.wantReason)
+		}
+	}
+}
+
+// An attachment that was saved but not finished is not reported as if nothing was done.
+func TestAnUnfinishedAttachmentNamesTheFileInUse(t *testing.T) {
+	err := &store.UnfinishedError{InUse: "New.pdf", Cause: store.ErrAttachedChanged}
+	for _, e := range []error{documentError("cv", err), deletedError("cv", err)} {
+		if e.(*Error).Code != ExternalFailed || !strings.Contains(e.Error(), "In use now: New.pdf") {
+			t.Errorf("%v", e)
 		}
 	}
 }

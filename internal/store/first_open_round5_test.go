@@ -167,7 +167,7 @@ func TestAReadOnlyEarlierBackupIsPassedOver(t *testing.T) {
 				t.Error("the read-only backup was used")
 			}
 			requireHeld(t, root, told, "profile/projects.md")
-			if info, err := os.Stat(filepath.Join(earlier, "workspace.json")); err != nil || info.Mode().Perm() != 0o400 {
+			if info, err := os.Stat(filepath.Join(earlier, "workspace.json")); err != nil || info.Mode().Perm()&0o200 != 0 {
 				t.Errorf("the earlier backup was changed: %v, %v", info, err)
 			}
 		})

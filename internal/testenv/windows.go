@@ -23,3 +23,27 @@ func Exe(name string) string {
 	}
 	return name
 }
+
+// NoPrivateFiles is why a check of Unix permissions is skipped on Windows.
+const NoPrivateFiles = "Windows ignores Unix permissions; private Workspace files are #533"
+
+// NeedsPrivateFiles skips a test of who may read a file where Windows would answer wrongly.
+func NeedsPrivateFiles(t testing.TB) { SkipOnWindows(t, NoPrivateFiles) }
+
+// PrivateFiles runs check, which asserts Unix permissions, as a subtest of its own, so the
+// rest of the test still runs on Windows and the report says what did not.
+func PrivateFiles(t *testing.T, check func(t *testing.T)) {
+	t.Helper()
+	t.Run("private files", func(t *testing.T) {
+		NeedsPrivateFiles(t)
+		check(t)
+	})
+}
+
+// SkipOnWindows skips the test on Windows, saying why.
+func SkipOnWindows(t testing.TB, why string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip(why)
+	}
+}

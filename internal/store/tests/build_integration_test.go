@@ -17,6 +17,7 @@ import (
 // neither, so it skips there. Install the tools locally
 // to run it: brew install pandoc typst poppler.
 func TestBuildProducesReadyApplication(t *testing.T) {
+	t.Parallel()
 	tools := []string{"pandoc", "typst"}
 	for _, tool := range tools {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -46,6 +47,7 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)

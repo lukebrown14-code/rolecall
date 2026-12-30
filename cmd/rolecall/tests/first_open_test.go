@@ -31,7 +31,7 @@ func openWithMCP(t *testing.T, name string, args ...string) (opened bool, told s
 	ctx, cancel := context.WithTimeout(t.Context(), firstOpenTime)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	code := exitCode(t, cmd.Run())
@@ -54,7 +54,7 @@ func openInBrowserMode(t *testing.T, binary, root string) (opened bool, told str
 	ctx, cancel := context.WithTimeout(t.Context(), firstOpenTime)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "--browser", "--no-open", "--dir", root)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
@@ -146,7 +146,7 @@ func TestANewWorkspaceNeedsNoFirstOpenBackup(t *testing.T) {
 	home := t.TempDir()
 	root := filepath.Join(home, ".rolecall", "workspace")
 	create := exec.Command(binary)
-	create.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
+	create.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=")
 	if out, _, _ := launchUntil(t, create, exists(filepath.Join(home, ".config", "rolecall", "config.toml"))); !exists(filepath.Join(root, "rolecall.sqlite"))() {
 		t.Fatalf("first run created no Workspace:\n%s", out)
 	}
