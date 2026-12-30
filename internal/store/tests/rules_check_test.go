@@ -254,7 +254,7 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 		{"a fraction", `{"search_rules":{"max_contract_months":6.5}}`, "max_contract_months", true},
 		{"a text number", `{"search_rules":{"expiry_warning_days":"5"}}`, "expiry_warning_days", true},
 		{"a source's own age", `{"sources":[{"name":"x","rules":{"max_posting_age_days":0}}]}`, "max_posting_age_days", true},
-		{"a blocker that is no text", `{"blockers":[4242]}`, "blockers", false},
+		{"a blocker that is no text", `{"blockers":[42424242424242]}`, "blockers", false},
 		{"a pattern that does not compile", `{"blockers":[["(zebra","label"]]}`, "blockers", false},
 		{"an unknown default", `{"drop_default_blockers":["zebra"]}`, "drop_default_blockers", false},
 		{"defaults not a list", `{"drop_default_blockers":"zebra"}`, "drop_default_blockers", false},
@@ -268,7 +268,7 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 					_ = s.Close()
 					t.Fatal("imported rules it cannot read")
 				}
-				if !strings.Contains(err.Error(), c.key) || strings.Contains(err.Error(), "zebra") || strings.Contains(err.Error(), "4242") {
+				if !strings.Contains(err.Error(), c.key) || strings.Contains(err.Error(), "zebra") || strings.Contains(err.Error(), "42424242424242") {
 					t.Fatalf("err = %v, want it to name %s and not quote the file", err, c.key)
 				}
 				return
@@ -285,7 +285,7 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 			if bad.Path != filepath.Join(s.Root(), "rolecall.sqlite") || !strings.Contains(bad.Reason, c.key) {
 				t.Fatalf("err = %v, want the path and %s", err, c.key)
 			}
-			if strings.Contains(bad.Reason, "zebra") || strings.Contains(bad.Reason, "4242") {
+			if strings.Contains(bad.Reason, "zebra") || strings.Contains(bad.Reason, "42424242424242") {
 				t.Fatalf("the reason quotes the file: %s", bad.Reason)
 			}
 		})

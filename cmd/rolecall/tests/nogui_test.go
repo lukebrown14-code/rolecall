@@ -109,6 +109,7 @@ func TestCLINoGUI(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 
+		started := time.Now()
 		cmd := exec.CommandContext(ctx, binary, "mcp", "--dir", workspace)
 		cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		stdin, err := cmd.StdinPipe()
@@ -156,9 +157,8 @@ func TestCLINoGUI(t *testing.T) {
 		if err := cmd.Wait(); err != nil {
 			t.Fatalf("mcp exit error: %v; stderr: %s", err, stderr.String())
 		}
-		// A slow Windows runner outlasts the quiet time, and the import reports its progress.
-		if stderr.Len() != 0 && (runtime.GOOS != "windows" || !strings.HasPrefix(stderr.String(), "Importing this Workspace")) {
-			t.Errorf("mcp wrote to stderr: %q", stderr.String())
+		if got := beyondImportProgress(stderr.String(), time.Since(started)); got != "" {
+			t.Errorf("mcp wrote to stderr: %q", got)
 		}
 	})
 

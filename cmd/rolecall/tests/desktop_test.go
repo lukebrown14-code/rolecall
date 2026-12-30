@@ -153,9 +153,8 @@ func checkMCPConnection(t *testing.T, binary, request string, blocked bool) {
 	if _, err := os.Stat(filepath.Join(workspace, "rolecall.sqlite")); err != nil {
 		t.Fatalf("MCP launch did not migrate Workspace: %v", err)
 	}
-	// A slow Windows runner outlasts the quiet time, and the import reports its progress.
-	if stderr.Len() != 0 && (runtime.GOOS != "windows" || !strings.HasPrefix(stderr.String(), "Importing this Workspace")) {
-		t.Errorf("mcp wrote to stderr without a display: %q", stderr.String())
+	if got := beyondImportProgress(stderr.String(), time.Since(started)); got != "" {
+		t.Errorf("mcp wrote to stderr without a display: %q", got)
 	}
 	if blocked {
 		return
