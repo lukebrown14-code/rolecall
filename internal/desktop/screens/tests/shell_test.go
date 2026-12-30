@@ -348,6 +348,20 @@ const escape = () => listeners.keydown({ key: "Escape", preventDefault() {}, tar
 escape();
 escape();
 console.log("escape", resets, save.hidden, input.focused);
+
+// A change fails after its form has gone, as when its dialog was closed: the page says so. A
+// form that is still there is answered as usual, and a read says nothing.
+let told = [];
+global.document.createElement = () => ({ set textContent(text) { told.push(text); } });
+const change = (verb, isConnected, end, status, responseText) => {
+  const ends = {}, xhr = { status, responseText, addEventListener: (name, f) => { ends[name] = f; } };
+  told = [];
+  listeners["htmx:beforeSend"]({ detail: { xhr, elt: { isConnected }, requestConfig: { verb } } });
+  if (ends[end]) ends[end]();
+  return told.join() || "nothing";
+};
+console.log("gone", change("post", false, "load", 409, "Try again."), change("post", false, "load", 200, "Saved."),
+  change("post", false, "error").slice(0, 25), change("post", true, "load", 409, "Try again."), change("get", false, "load", 404, "No."));
 `
 
 // CI runs no browser (ADR-0012), so this runs the script itself, where Node happens to be
@@ -378,6 +392,7 @@ func TestShellScript(t *testing.T) {
 		"homeless false",
 		"waits goes waits goes",
 		"escape 1 true 1",
+		"gone Try again. nothing Rolecall is not answering nothing nothing",
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)

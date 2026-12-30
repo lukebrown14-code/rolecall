@@ -35,7 +35,7 @@ function guardSaves(window) {
   const contents = window.webContents;
   const requests = new Map(); // unanswered: id to when it counts as a save
   let held = false; // a close was held up
-  let waiting = false; // the title says so
+  let waiting = false; // the title says so, for that or for a page that was not left
   let busy = false;
   let answered = new AbortController();
 
@@ -45,12 +45,11 @@ function guardSaves(window) {
     window.setTitle("Saving… - Rolecall");
   }
   function settle() {
-    if (saving() || window.isDestroyed()) return;
-    held = false;
+    if (!waiting || saving() || window.isDestroyed()) return;
+    waiting = held = false;
     answered.abort(); // closes the question
     answered = new AbortController();
-    if (waiting) window.setTitle(contents.getTitle());
-    waiting = false;
+    window.setTitle(contents.getTitle());
   }
   window.on("page-title-updated", (event) => {
     if (waiting) event.preventDefault();
@@ -87,13 +86,16 @@ function guardSaves(window) {
     contents.mainFrame.executeJavaScript("Boolean(window.rolecallSaving?.())").catch(() => undefined),
     delay(pageTimeout),
   ]);
+  // Whether a save was unanswered at any moment of asking.
   async function unansweredSave() {
     // Ends when Electron sees the save, or when nothing at all is unanswered.
-    for (;;) {
+    for (let seen = false; ;) {
+      seen ||= saving();
       const page = await askPage();
       if (window.isDestroyed()) return false;
-      if (saving() || page === undefined) return saving();
-      if (!page && !requests.size) return false;
+      seen ||= page === true;
+      if (saving()) return true;
+      if (page === undefined || (!page && !requests.size)) return seen;
       await delay(20);
     }
   }
@@ -123,6 +125,7 @@ function guardSaves(window) {
       else {
         held = true;
         wait();
+        settle(); // it may have been answered by now
       }
       return true;
     } finally {
@@ -215,7 +218,7 @@ function startDesktop() {
     if (stopping) return;
     event.preventDefault();
     for (const window of BrowserWindow.getAllWindows()) {
-      window.holdForSave().then((held) => {
+      window.holdForSave().catch(() => false).then((held) => {
         if (!held && !window.isDestroyed()) window.destroy();
       });
     }
