@@ -29,6 +29,10 @@ _Avoid_: category, stream, career path
 Rolecall's UI and its one front end over the core (`internal/store`): a Go app that renders HTML with `html/template` and HTMX over a loopback server on 127.0.0.1 and opens in a native window (AppKit + WKWebView on macOS, GTK4 + WebKitGTK on Linux), with browser mode kept as a fallback behind `--browser`. It has no AI of its own, no keyboard shortcuts or command palette (a Help page lives under More), no Build button and an opt-in Harness handoff (ADR-0010, ADR-0012, ADR-0013, ADR-0014, ADR-0017).
 _Avoid_: dashboard, web app (for this)
 
+**Browser mode**:
+The Desktop app's screens opened in the Owner's own browser instead of its window, on the same computer.
+_Avoid_: web version, self-hosted version
+
 ### Screens
 
 The Desktop app's screens, as its masthead names them: Today, Leads, Drafts, Submitted, Pipeline, Search all and Profile, with Settings, Stats and Help under More.
