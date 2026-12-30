@@ -400,10 +400,15 @@ func (b *savedBackup) stillThere() error {
 }
 
 // readAgain is errChanged unless what the backup holds is as it was saved, which the size and
-// modification time of a file do not prove.
+// modification time of a file do not prove. The database in it was opened when it was saved or
+// found, and SQLite may not open one with so long a path as the backup's.
 func (b *savedBackup) readAgain() error {
 	b.changeTimes = b.list.changeTimes(b.path)
-	list, err := readWhole(b.path)
+	seal, data, err := sealAndList(b.path)
+	var list backupList
+	if err == nil {
+		list, _, err = checkHeld(b.path, "", seal, data)
+	}
 	if err != nil || !bytes.Equal(list.bytes(), b.list.bytes()) {
 		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
 	}
@@ -921,11 +926,7 @@ func sealWhole(stage string, list backupList) error {
 
 // readWhole reads the whole backup at path as a restore does, without restoring it.
 func readWhole(path string) (backupList, error) {
-	seal, err := readRegular(filepath.Join(path, backupSeal))
-	if err != nil {
-		return backupList{}, err
-	}
-	data, err := readRegular(filepath.Join(path, backupListName))
+	seal, data, err := sealAndList(path)
 	if err != nil {
 		return backupList{}, err
 	}
@@ -933,17 +934,31 @@ func readWhole(path string) (backupList, error) {
 	return list, err
 }
 
-// checkWhole is everything a restore requires of the whole backup at source, whose seal and
-// list are given. It copies the backup to stage unless that is "", and returns the links that
-// could not be made there. It writes nothing in source.
-func checkWhole(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
+func sealAndList(path string) (seal, data []byte, err error) {
+	if seal, err = readRegular(filepath.Join(path, backupSeal)); err != nil {
+		return nil, nil, err
+	}
+	data, err = readRegular(filepath.Join(path, backupListName))
+	return seal, data, err
+}
+
+// checkHeld is checkWhole but for opening the database.
+func checkHeld(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
 	if list, err = parseBackupList(data); err != nil {
 		return list, nil, err
 	}
 	if string(seal) != wholeSeal && string(seal) != backupDigest(list.sums()) {
 		return list, nil, fmt.Errorf("%s does not match the backup", backupSeal)
 	}
-	if unmade, err = list.checkCopy(source, stage); err != nil {
+	unmade, err = list.checkCopy(source, stage)
+	return list, unmade, err
+}
+
+// checkWhole is everything a restore requires of the whole backup at source, whose seal and
+// list are given. It copies the backup to stage unless that is "", and returns the links that
+// could not be made there. It writes nothing in source.
+func checkWhole(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
+	if list, unmade, err = checkHeld(source, stage, seal, data); err != nil {
 		return list, nil, err
 	}
 	if _, ok := list.entries[databaseName]; !ok || slices.Contains(list.differs, databaseName) {
