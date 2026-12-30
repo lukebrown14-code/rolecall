@@ -338,12 +338,11 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			return
 		}
 		initial := a.effectiveDownloads(was)
-		chosen, ok, pickErr := a.host.PickFolder(r.Context(), pickDownloadsTitle, initial)
+		chosen, ok, pickErr := pickFolder(w, r.Context(), a.host, pickDownloadsTitle, initial)
 		if pickErr != nil {
 			fail(initial, "Could not choose folder: "+store.DisplayText(pickErr.Error()), true)
 			return
 		}
-		chosen = strings.TrimSpace(chosen)
 		if !ok || chosen == "" {
 			w.WriteHeader(http.StatusNoContent)
 			return

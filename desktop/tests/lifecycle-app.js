@@ -2,7 +2,7 @@
 const { existsSync, readdirSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app, dialog } = require("electron");
+const { app, dialog, shell } = require("electron");
 
 const goProgram = path.join(path.dirname(process.execPath), "rolecall");
 const goRunning = () => readdirSync("/proc").some((pid) => {
@@ -28,6 +28,21 @@ dialog.showMessageBox = async (...args) => {
   const answer = process.env.ROLECALL_TEST_ANSWER;
   return answer ? { ...result, response: Number(answer) } : result;
 };
+
+if (process.env.ROLECALL_TEST_NATIVE_DONE) {
+  shell.openExternal = async (url) => { console.log("EXTERNAL " + url); };
+  dialog.showOpenDialog = async () => {
+    console.log("UNEXPECTED-FOLDER-DIALOG");
+    return { canceled: true, filePaths: [] };
+  };
+}
+
+if (process.env.ROLECALL_TEST_PENDING_PICK) {
+  dialog.showOpenDialog = () => {
+    console.log("FOLDER-DIALOG");
+    return new Promise(() => {});
+  };
+}
 
 const realSetTimeout = global.setTimeout;
 if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
@@ -68,6 +83,16 @@ const commands = {
     error: document.querySelector("#dialog[open]")?.innerText ?? "",
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`),
+  recoveryRetry: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/retry"]\').click()'),
+  recoveryChoose: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
+  recoveryError: (window) => window.webContents.executeJavaScript('document.getElementById("recovery-error").innerText'),
+  heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
+  followHTTPS: (window) => window.webContents.executeJavaScript(
+    'void location.assign("https://example.test/from-page")'),
+  followRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/redirect")'),
+  followRefusedRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/refuse")'),
   close: (window) => window.close(),
   quit: () => app.quit(),
   // What Windows sends a window at shutdown, restart and logout. Linux cannot send it.

@@ -304,10 +304,15 @@ func TestDesktopPipeReload(t *testing.T) {
 		t.Fatalf("the page was answered (status %d) before the parent replied", got)
 	case <-time.After(100 * time.Millisecond):
 	}
+	link, ok := request["url"].(string)
+	if !ok {
+		t.Fatal("reload request did not carry a sign-in link")
+	}
 	p.send(fmt.Sprintf(`{"type":"reply","id":%v}`, request["id"]))
 	if got := <-status; got != http.StatusNoContent {
 		t.Errorf("recovery: status %d, want 204", got)
 	}
+	p.signIn(link)
 	if _, page := p.get(p.origin + p.base + "/today"); !strings.Contains(page, "Today") {
 		t.Error("the recovered Workspace does not show Today")
 	}

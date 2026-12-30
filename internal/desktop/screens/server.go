@@ -77,6 +77,7 @@ type config struct {
 	machine      *Machine
 	external     *External
 	host         Host
+	hostReload   bool
 	fetcher      sweep.Fetcher
 	updates      *updateChecks
 }

@@ -1,11 +1,11 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { writeFile } = require("node:fs/promises");
+const { cp, readFile, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app } = require("electron");
+const { app, dialog, shell } = require("electron");
 
 const lead = "Observatory Systems Engineer";
 
@@ -66,6 +66,99 @@ async function waitFor(contents, expression, message) {
   assert.fail(message);
 }
 
+async function switchWorkspace(window) {
+  const contents = window.webContents;
+  const next = path.join(__dirname, '..', 'Workspace café "quoted"\n');
+  await cp(path.join(__dirname, '../untouched'), next, { recursive: true });
+  const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
+  const previous = await readFile(config, "utf8");
+  let picks = 0;
+  dialog.showOpenDialog = async (parent, options) => {
+    assert.equal(parent, window);
+    assert.deepEqual(options, {
+      title: "Switch Workspace",
+      defaultPath: path.join(__dirname, "../workspace"),
+      properties: ["openDirectory"],
+    });
+    if (++picks === 1) return { canceled: true, filePaths: [] };
+    // The dialog can stay open longer than the pipe's other actions.
+    await delay(10_250);
+    return { canceled: false, filePaths: [next] };
+  };
+
+  await contents.executeJavaScript('void location.assign("settings?page=folders-and-editor")');
+  await waitFor(contents, '!!document.querySelector(\'[hx-post$="/settings/workspace/switch"]\')',
+    "The Workspace switch control did not load");
+  const clickSwitch = `document.querySelector('[hx-post$="/settings/workspace/switch"]').requestSubmit()`;
+  const status = await contents.executeJavaScript(`new Promise((resolve) => {
+    document.body.addEventListener("htmx:afterRequest", function answered(event) {
+      if (!event.detail.pathInfo.requestPath.endsWith("/settings/workspace/switch")) return;
+      document.body.removeEventListener("htmx:afterRequest", answered);
+      resolve(event.detail.xhr.status);
+    });
+    setTimeout(() => resolve(0), 5000);
+    ${clickSwitch};
+  })`);
+  assert.equal(status, 204, "Cancelling did not return 204");
+  assert.equal(picks, 1, "The picker API was not called");
+  assert.equal(await readFile(config, "utf8"), previous, "Cancelling changed the Workspace setting");
+
+  // Hold a second POST at the browser's network API. The switch's own 204 must arrive
+  // while this request is unanswered, with the window still on Settings.
+  const held = new Promise((resolve) => {
+    contents.session.webRequest.onBeforeSendHeaders({ urls: ["*://127.0.0.1/*/held-save"] }, (_details, release) => {
+      resolve(() => release({}));
+    });
+  });
+  const switched = new Promise((resolve) => {
+    contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/settings/workspace/switch"] },
+      ({ statusCode, responseHeaders }, continueResponse) => {
+        continueResponse({});
+        resolve({ statusCode, responseHeaders });
+      });
+  });
+  await contents.executeJavaScript('void fetch("held-save", { method: "POST" })');
+  const release = await held;
+  const opening = [];
+  const record = ({ url, isMainFrame }) => { if (isMainFrame) opening.push(url); };
+  contents.on("did-start-navigation", record);
+  try {
+    await contents.executeJavaScript(clickSwitch);
+    const response = await switched;
+    assert.equal(response.statusCode, 204);
+    assert.ok(!Object.keys(response.responseHeaders).some((key) => key.toLowerCase() === "hx-redirect"));
+    await delay(100);
+    assert.equal(opening.length, 0, "The window navigated while another POST was unanswered");
+    assert.ok((await readFile(config, "utf8")).includes(JSON.stringify(next)), "The chosen path was altered");
+  } finally {
+    release();
+  }
+  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Today"',
+    "Today did not load after switching Workspace");
+  contents.off("did-start-navigation", record);
+  assert.ok(opening.some((raw) => new URL(raw).searchParams.has("t")), "Reload did not use a sign-in link");
+  assert.ok(!await contents.executeJavaScript('new URL(location.href).searchParams.has("t")'));
+  console.log("Folder cancel and selection worked. Reload waited for the unanswered POST.");
+}
+
+async function openJobLink(contents) {
+  const opened = [];
+  shell.openExternal = async (url) => { opened.push(url); };
+  await contents.executeJavaScript(`void (() => {
+    const link = Object.assign(document.createElement("a"), {
+      href: "https://example.test/jobs/observatory",
+      target: "_blank",
+    });
+    document.body.append(link);
+    link.click();
+    for (const url of ["http://example.test/", "file:///tmp/fictional", "javascript:void(0)",
+      "data:text/html,fictional", "custom:fictional", "https://user:pass@localhost/"]) window.open(url);
+    window.open("https://example.test/another");
+  })()`);
+  assert.deepEqual(opened, ["https://example.test/jobs/observatory", "https://example.test/another"]);
+  console.log("HTTPS links opened in the browser stand-in. Other schemes and credentials were refused.");
+}
+
 async function test(window) {
   const contents = window.webContents;
   const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
@@ -94,6 +187,8 @@ async function test(window) {
   console.log("Leads refreshed after an MCP write.");
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
+  await openJobLink(contents);
+  await switchWorkspace(window);
   window.close();
 }
 

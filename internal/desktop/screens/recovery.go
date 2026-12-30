@@ -194,10 +194,7 @@ func (rc *recoveryController) finishRecovery(w http.ResponseWriter, ws *store.St
 		rc.showError(w, errOpenWorkspace+err.Error())
 		return
 	}
-	if rc.helper.host != nil {
-		_ = rc.helper.host.Reload()
-	}
-	w.Header().Set(hxRedirectHeader, rc.helper.path("/"))
+	rc.server.reloadWorkspace(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -242,7 +239,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := rc.current()
-	picked, ok, err := pickWorkspace(r.Context(), rc.helper.host, "Choose Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := pickWorkspace(w, r.Context(), rc.helper.host, "Choose Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -280,7 +277,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Could not determine your home directory to save "+configFileName+".")
 		return
 	}
-	picked, ok, err := pickWorkspace(r.Context(), rc.helper.host, "Create new Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := pickWorkspace(w, r.Context(), rc.helper.host, "Create new Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -289,7 +286,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	absPicked, err := filepath.Abs(strings.TrimSpace(picked))
+	absPicked, err := filepath.Abs(picked)
 	if err != nil {
 		rc.showError(w, err.Error())
 		return
@@ -379,7 +376,10 @@ func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgre
 	if trimmed == "" {
 		return nil, errors.New("No folder was chosen.")
 	}
-	abs, err := filepath.Abs(trimmed)
+	if !filepath.IsAbs(rawPath) {
+		rawPath = trimmed
+	}
+	abs, err := filepath.Abs(rawPath)
 	if err != nil {
 		return nil, err
 	}

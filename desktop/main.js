@@ -1,7 +1,7 @@
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, shell } = require("electron");
 
 // hello is the first thing the Go program does, before it opens any file. Later steps have no
 // time limit, because importing an old Workspace can take minutes.
@@ -10,7 +10,7 @@ const helloTimeout = 30_000;
 // Returns a function that holds up a close or a quit while a change the window sent is
 // unanswered, so a failed save is never lost unseen. It says whether it did. The window then
 // stays to show the answer. Asked again before that, it asks the Owner.
-function guardSaves(window) {
+function guardSaves(window, savesAnswered) {
   const unanswered = new Set();
   let held = false;
   let asking = false;
@@ -22,7 +22,10 @@ function guardSaves(window) {
   // A request ends in one of these, whether it was answered, failed or was given up.
   const ended = ({ id }) => {
     unanswered.delete(id);
-    if (!unanswered.size) held = false;
+    if (!unanswered.size) {
+      held = false;
+      savesAnswered();
+    }
   };
   requests.onCompleted(ended);
   requests.onErrorOccurred(ended);
@@ -44,15 +47,73 @@ function guardSaves(window) {
     if (response === 1) window.destroy();
   }
 
-  return () => {
-    if (window.isDestroyed() || !unanswered.size) return false;
-    if (!held) held = true;
-    else if (!asking) ask();
-    return true;
+  return {
+    unanswered: () => unanswered.size,
+    hold() {
+      if (window.isDestroyed() || !unanswered.size) return false;
+      if (!held) held = true;
+      else if (!asking) ask();
+      return true;
+    },
   };
 }
 
-function openWindow(signIn, hold, sessionEnded) {
+function textValue(value) {
+  return typeof value === "string" && value.length > 0 && value.isWellFormed() && !value.includes("\0");
+}
+
+function folderPath(value) {
+  return textValue(value) && path.isAbsolute(value) &&
+    // On Windows, "\\folder" is rooted at the current drive. It needs a drive or UNC share.
+    (process.platform !== "win32" || path.parse(value).root.length > 1);
+}
+
+function fields(message, required, optional = []) {
+  return required.every((key) => Object.hasOwn(message, key)) &&
+    Object.keys(message).every((key) => required.includes(key) || optional.includes(key));
+}
+
+function signInURL(raw) {
+  if (!textValue(raw) || !/^http:\/\/127\.0\.0\.1:\d+\//.test(raw) || /[\\\s]/u.test(raw)) return null;
+  const url = URL.parse(raw);
+  if (!url || !url.port || url.hash || url.username || url.password ||
+      [...url.searchParams].length !== 1 || !url.searchParams.get("t")) return null;
+  return url;
+}
+
+function externalURL(raw) {
+  if (!textValue(raw) || !/^https:\/\/[^/\\?#]/i.test(raw) || /[\\\u0000-\u0020\u007f]/u.test(raw)) return null;
+  const url = URL.parse(raw);
+  if (!url || url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+  return url;
+}
+
+async function openExternal(raw) {
+  const url = externalURL(raw);
+  if (!url) return { error: "Only HTTPS links without credentials can be opened." };
+  try {
+    await shell.openExternal(url.href);
+    return {};
+  } catch {
+    return { error: "Rolecall could not open the link in your browser." };
+  }
+}
+
+async function pickFolder(window, { title, initial }, lostWindow) {
+  const options = { title, properties: ["openDirectory"] };
+  if (initial !== undefined) options.defaultPath = initial;
+  try {
+    const chosen = await Promise.race([dialog.showOpenDialog(window, options), lostWindow]);
+    if (!chosen) return { error: "The Rolecall window closed while choosing a folder." };
+    if (chosen.canceled) return {};
+    if (chosen.filePaths.length === 1 && folderPath(chosen.filePaths[0])) return { path: chosen.filePaths[0] };
+  } catch {
+    // The platform dialog could not open.
+  }
+  return { error: "Rolecall could not choose a local folder." };
+}
+
+function openWindow(origin, hold, sessionEnded) {
   const window = new BrowserWindow({
     title: "Rolecall",
     width: 1280,
@@ -69,20 +130,24 @@ function openWindow(signIn, hold, sessionEnded) {
       spellcheck: false,
     },
   });
-  const origin = signIn.origin;
-  const allowLocal = (event) => {
-    if (URL.parse(event.url)?.origin !== origin) event.preventDefault();
+  const navigate = (event) => {
+    const url = URL.parse(event.url);
+    if (url?.protocol === "http:" && url.origin === origin && !url.username && !url.password) return;
+    event.preventDefault();
+    if (event.isMainFrame) void openExternal(event.url);
   };
-  window.webContents.on("will-frame-navigate", allowLocal);
-  window.webContents.on("will-redirect", allowLocal);
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  window.holdForSave = guardSaves(window);
+  window.webContents.on("will-frame-navigate", navigate);
+  window.webContents.on("will-redirect", navigate);
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void openExternal(url);
+    return { action: "deny" };
+  });
   window.on("close", hold);
   // Windows sends these, and no before-quit, at shutdown, restart and logout.
   window.on("query-session-end", hold);
   window.on("session-end", sessionEnded);
   window.once("ready-to-show", () => window.show());
-  return window.loadURL(signIn.href);
+  return window;
 }
 
 function startDesktop() {
@@ -93,7 +158,11 @@ function startDesktop() {
 
   let stopping = false;
   let failure; // settles when the Owner closes the message about what went wrong
-  let ready = false;
+  let signIn;
+  let window;
+  let saves;
+  let queuedReload;
+  let cancelPick;
   let childErrors = "";
   child.stderr.on("data", (text) => {
     childErrors = (childErrors + text).slice(-2000);
@@ -113,7 +182,7 @@ function startDesktop() {
     // Before start the Go program has opened nothing, so it is safe to kill.
     if (expected === "hello") child.kill("SIGKILL");
     // Before ready, the Go program's own words say why it could not start.
-    const detail = !ready && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
+    const detail = !signIn && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
     failure = Promise.resolve()
       .then(() => dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] }))
       .catch(() => {});
@@ -127,7 +196,8 @@ function startDesktop() {
   // Holds up a close, a quit or the end of the session while a save is unanswered. A Go
   // program that was told to stop can no longer be waited for.
   function hold(event) {
-    const held = !stopping && BrowserWindow.getAllWindows().some((window) => window.holdForSave());
+    const held = !stopping && saves?.hold();
+    if (held) cancelPick?.();
     if (held) event.preventDefault();
     return held;
   }
@@ -160,7 +230,63 @@ function startDesktop() {
     app.exit(!failure && code === 0 ? 0 : 1);
   });
   const messages = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const send = (message) => child.stdin.write(JSON.stringify(message) + "\n");
+  const send = (message) => {
+    if (!stopping) child.stdin.write(JSON.stringify(message) + "\n");
+  };
+
+  function load(url) {
+    window.loadURL(url.href).catch((error) => {
+      if (!stopping && !window.isDestroyed() && error.code !== "ERR_ABORTED") stopped();
+    });
+  }
+
+  function flushReload() {
+    if (!queuedReload || stopping || window.isDestroyed() || saves.unanswered()) return;
+    const url = queuedReload;
+    queuedReload = undefined;
+    load(url);
+  }
+
+  function queueReload(raw) {
+    const url = signInURL(raw);
+    if (!url || url.origin !== signIn.origin) return { error: "Invalid desktop sign-in link." };
+    // The switch itself is waiting for this reply so it can finish its POST.
+    queuedReload = url;
+    setImmediate(flushReload);
+    return {};
+  }
+
+  async function chooseFolder(message) {
+    if (!textValue(message.title) || (Object.hasOwn(message, "initial") && !folderPath(message.initial))) {
+      return { error: "Invalid folder picker options." };
+    }
+    if (cancelPick) return { error: "Rolecall already has a folder picker open." };
+    const lostWindow = new Promise((resolve) => { cancelPick = resolve; });
+    try {
+      return await pickFolder(window, message, lostWindow);
+    } finally {
+      cancelPick = undefined;
+    }
+  }
+
+  async function nativeAction(message) {
+    const request = ["type", "id", "action"];
+    if (window.isDestroyed()) return { error: "The Rolecall window is closed." };
+    switch (message.action) {
+      case "pick_folder":
+        if (fields(message, [...request, "title"], ["initial"])) return chooseFolder(message);
+        break;
+      case "open_external":
+        if (fields(message, [...request, "url"])) return openExternal(message.url);
+        break;
+      case "reload":
+        if (fields(message, [...request, "url"])) return queueReload(message.url);
+        break;
+      default:
+        return { error: "This desktop action is not available yet." };
+    }
+    return { error: "Invalid desktop action fields." };
+  }
 
   messages.on("line", (line) => {
     if (stopping) return;
@@ -171,12 +297,16 @@ function startDesktop() {
       stopped();
       return;
     }
-    if (message?.type !== expected) {
+    if (Buffer.byteLength(line) >= 1 << 20 || message?.type !== expected) {
       stopped();
       return;
     }
     switch (message.type) {
       case "hello":
+        if (!fields(message, ["type", "version"]) || !textValue(message.version)) {
+          stopped();
+          return;
+        }
         if (message.version !== version) {
           fail("Rolecall is not installed completely: its two parts are different versions.",
             `${reinstall} Rolecall has not opened your Workspace.`);
@@ -187,21 +317,33 @@ function startDesktop() {
         send({ type: "start" });
         break;
       case "ready": {
-        const signIn = typeof message.url === "string" ? URL.parse(message.url) : null;
-        if (!signIn || signIn.protocol !== "http:" || signIn.hostname !== "127.0.0.1" ||
-            !signIn.port || signIn.username || signIn.password) {
+        signIn = fields(message, ["type", "url"]) && signInURL(message.url);
+        if (!signIn) {
           stopped();
           return;
         }
         expected = "request";
-        ready = true;
-        openWindow(signIn, hold, finish).catch(() => {
-          if (!stopping) stopped();
+        window = openWindow(signIn.origin, hold, finish);
+        saves = guardSaves(window, () => {
+          if (queuedReload) setImmediate(flushReload);
         });
+        window.webContents.on("render-process-gone", () => {
+          queuedReload = undefined;
+          cancelPick?.();
+        });
+        window.on("closed", () => cancelPick?.());
+        load(signIn);
         break;
       }
       case "request":
-        send({ type: "reply", id: message.id, error: "This desktop action is not available yet." });
+        if (!Number.isSafeInteger(message.id) || message.id <= 0) {
+          stopped();
+          return;
+        }
+        nativeAction(message).then(
+          (result) => send({ type: "reply", id: message.id, ...result }),
+          () => send({ type: "reply", id: message.id, error: "The desktop action failed." }),
+        );
         break;
     }
   });

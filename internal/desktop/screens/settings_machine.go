@@ -261,7 +261,7 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			say(configProblemText(err))
 			return
 		}
-		picked, ok, err := pickWorkspace(r.Context(), a.host, pickSwitchWorkspaceTitle, a.workspace.Root())
+		picked, ok, err := pickWorkspace(w, r.Context(), a.host, pickSwitchWorkspaceTitle, a.workspace.Root())
 		if err != nil {
 			say(errOpenFolderPicker + store.DisplayText(err.Error()))
 			return
@@ -293,8 +293,7 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			say(errOpenWorkspace + store.DisplayText(err.Error()))
 			return
 		}
-		_ = a.host.Reload()
-		w.Header().Set(hxRedirectHeader, a.path("/"))
+		a.server.reloadWorkspace(w)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

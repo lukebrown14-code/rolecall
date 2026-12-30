@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -187,7 +188,11 @@ func TestCreateWorkspaceNeverOverwritesBrokenConfig(t *testing.T) {
 
 func TestCreateWorkspaceAcceptsEmptyDirectory(t *testing.T) {
 	home := t.TempDir()
-	target := filepath.Join(home, "empty-ws")
+	name := "empty-ws"
+	if runtime.GOOS != "windows" {
+		name += " café \"quoted\"\n"
+	}
+	target := filepath.Join(home, name)
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
