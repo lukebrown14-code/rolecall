@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,37 +60,124 @@ func TestAFailedLookupDeletesNothing(t *testing.T) {
 	}
 }
 
-// Once the new file is in place the replacement is made, even if the old one then cannot be
-// identified: it is left, and the new one is reported as attached.
-func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
-	s := &Store{root: t.TempDir(), attachMu: &sync.Mutex{}}
-	upload := func(name string) Upload {
-		u, err := ReadUpload(name, strings.NewReader(name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return u
-	}
-	_, old, err := s.attach(CVSlot(), upload("Old.pdf"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(s.root, cvDir, attachedDir)
+// hideIdentity makes files that are asked for unidentifiable until the test ends or show is called.
+func hideIdentity(t *testing.T, hidden func(path string) bool) (show func()) {
 	real := identify
-	t.Cleanup(func() { identify = real })
+	show = func() { identify = real }
+	t.Cleanup(show)
 	identify = func(path string) (os.FileInfo, error) {
-		if _, err := real(filepath.Join(dir, "New.pdf")); err == nil && filepath.Base(path) == "Old.pdf" {
+		if hidden(path) {
 			return nil, errors.New("injected lookup failure")
 		}
 		return real(path)
 	}
-	_, now, err := s.attach(CVSlot(), upload("New.pdf"), old.Version())
-	if err != nil || now.Name != "New.pdf" {
-		t.Fatalf("attach = %+v, %v; want New.pdf attached", now, err)
+	return show
+}
+
+func testUpload(t *testing.T, name string) Upload {
+	t.Helper()
+	u, err := ReadUpload(name, strings.NewReader(name))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{"Old.pdf", "New.pdf"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
+	return u
+}
+
+// serves checks the file a reader of the general CV's Slot gets, and what is in it.
+func serves(t *testing.T, s *Store, name string) {
+	t.Helper()
+	f, a, err := s.OpenAttached(CVSlot())
+	if err != nil {
+		t.Fatalf("read the Slot: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(f)
+	if err != nil || a.Name != name || string(data) != name {
+		t.Errorf("the Slot serves %s holding %q, %v; want %s", a.Name, data, err, name)
+	}
+}
+
+func inUse(t *testing.T, err error) string {
+	t.Helper()
+	unfinished, ok := errors.AsType[*UnfinishedError](err)
+	if !ok {
+		t.Fatalf("attach = %v, want an UnfinishedError", err)
+	}
+	return unfinished.InUse
+}
+
+// A replaced file that cannot be identified is left, and the change is reported as
+// unfinished with the file that is in use: after a replacement the new one, and after an
+// Undo, which puts back an older file, still the one it should have taken away.
+func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
+	for _, lasting := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lasting=%v", lasting), func(t *testing.T) {
+			s := &Store{root: t.TempDir(), attachMu: &sync.Mutex{}}
+			dir := filepath.Join(s.root, cvDir, attachedDir)
+			// replace attaches u over the file old while old cannot be identified once u is
+			// there: for the rest of the change, or for the two looks that decide its fate.
+			replace := func(u Upload, old *Attached) (*Upload, *Attached, func(), error) {
+				looks := 0
+				show := hideIdentity(t, func(path string) bool {
+					if _, err := os.Lstat(filepath.Join(dir, u.name)); err != nil || filepath.Base(path) != old.Name {
+						return false
+					}
+					looks++
+					return lasting || looks <= 2
+				})
+				before, now, err := s.attach(CVSlot(), u, old.Version())
+				return before, now, show, err
+			}
+			want := func(name string) string {
+				if lasting {
+					return ""
+				}
+				return name
+			}
+			both := func() {
+				t.Helper()
+				for _, name := range []string{"Old.pdf", "New.pdf"} {
+					if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+						t.Errorf("%s: %v", name, err)
+					}
+				}
+			}
+			_, old, err := s.attach(CVSlot(), testUpload(t, "Old.pdf"), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			before, now, show, err := replace(testUpload(t, "New.pdf"), old)
+			if got := inUse(t, err); got != want("New.pdf") {
+				t.Errorf("in use = %q, want %q", got, want("New.pdf"))
+			}
+			if now == nil || now.Name != "New.pdf" || before == nil || before.name != "Old.pdf" {
+				t.Fatalf("attach = %+v, %+v; want what an Undo needs", before, now)
+			}
+			both()
+			if _, err := s.Attached(CVSlot()); (err != nil) != lasting {
+				t.Errorf("read the Slot: %v", err)
+			}
+			show()
+			serves(t, s, "New.pdf")
+
+			// The Undo. Clear the older file first, so that only New.pdf is replaced.
+			if err := os.Remove(filepath.Join(dir, "Old.pdf")); err != nil {
+				t.Fatal(err)
+			}
+			_, _, show, err = replace(*before, now)
+			if got := inUse(t, err); got != want("New.pdf") {
+				t.Errorf("in use after the Undo = %q, want %q", got, want("New.pdf"))
+			}
+			both()
+			show()
+			serves(t, s, "New.pdf")
+
+			// Undone again, it is finished.
+			if _, _, err := s.attach(CVSlot(), *before, now.Version()); err != nil {
+				t.Fatal(err)
+			}
+			serves(t, s, "Old.pdf")
+		})
 	}
 }

@@ -49,3 +49,13 @@ func TestShownFromHidesPrivatePaths(t *testing.T) {
 		}
 	}
 }
+
+// An attachment that was saved but not finished is not reported as if nothing was done.
+func TestAnUnfinishedAttachmentNamesTheFileInUse(t *testing.T) {
+	err := &store.UnfinishedError{InUse: "New.pdf", Cause: store.ErrAttachedChanged}
+	for _, e := range []error{documentError("cv", err), deletedError("cv", err)} {
+		if e.(*Error).Code != ExternalFailed || !strings.Contains(e.Error(), "In use now: New.pdf") {
+			t.Errorf("%v", e)
+		}
+	}
+}
