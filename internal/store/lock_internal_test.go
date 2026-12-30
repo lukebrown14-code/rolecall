@@ -434,6 +434,16 @@ var snapshotWriters = map[string]func(*Store, string, *bytes.Buffer) error{
 	"Backup": func(s *Store, dest string, _ *bytes.Buffer) error {
 		return s.Backup(dest)
 	},
+	"BackupForUpdate": func(s *Store, _ string, out *bytes.Buffer) error {
+		path, err := s.BackupForUpdate(context.Background())
+		if err == nil {
+			_, err = os.Stat(path)
+			if err == nil {
+				out.WriteString(path)
+			}
+		}
+		return err
+	},
 	"WritePortableExport": func(s *Store, _ string, out *bytes.Buffer) error {
 		return s.WritePortableExport(context.Background(), out)
 	},

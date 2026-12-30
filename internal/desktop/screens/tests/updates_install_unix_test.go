@@ -18,7 +18,6 @@ import (
 // files were copied. The three update backups there already must stay, since none replaced them.
 // No parallel test runs while this one does.
 func TestAnUpdateStopsWhenTheDiskFillsDuringTheBackup(t *testing.T) {
-	t.Skip("#554 backs up, downloads and checks an update")
 	const (
 		largest = 4 << 20
 		largeCV = 12 << 20
