@@ -2,8 +2,11 @@ package screens
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 )
 
 // Host is the native Desktop shell behind the loopback server: the actions only the
@@ -29,6 +32,54 @@ type Host interface {
 // without a host, hiding host-only actions so browser mode works unchanged.
 func WithHost(h Host) Option { return func(c *config) { c.host = h } }
 
+// WithHostReload lets the Host navigate after the response. An HTMX redirect would
+// bypass its wait for other unanswered saves.
+func WithHostReload() Option { return func(c *config) { c.hostReload = true } }
+
+const reloadFailed = "The Workspace opened, but the window could not reload. Reopen Rolecall to continue."
+
+// requestHost lets Electron match native actions to the browser request that started them.
+type requestHost interface {
+	PickFolderForRequest(context.Context, string, string, string) (string, bool, error)
+	ReloadForRequest(string) error
+}
+
+func desktopRequestID(r *http.Request) string {
+	id := r.Header.Get("X-Rolecall-Request")
+	if n, err := strconv.ParseUint(id, 10, 53); err == nil && n != 0 && strconv.FormatUint(n, 10) == id {
+		return id
+	}
+	return ""
+}
+
+func (s *Server) reloadWorkspace(w http.ResponseWriter, r *http.Request) error {
+	if s.cfg.hostReload {
+		if host, ok := s.cfg.host.(requestHost); ok {
+			return host.ReloadForRequest(desktopRequestID(r))
+		}
+		return s.cfg.host.Reload()
+	}
+	if s.cfg.host != nil {
+		_ = s.cfg.host.Reload()
+	}
+	w.Header().Set(hxRedirectHeader, s.gate.base+"/")
+	return nil
+}
+
+// pickFolder suspends the HTTP write deadline while the Owner is in a dialog.
+func (s *Server) pickFolder(w http.ResponseWriter, r *http.Request, title, initial string) (string, bool, error) {
+	if initial != "" && !filepath.IsAbs(initial) {
+		initial, _ = filepath.Abs(initial)
+	}
+	conn := http.NewResponseController(w)
+	_ = conn.SetWriteDeadline(time.Time{})
+	defer func() { _ = conn.SetWriteDeadline(time.Now().Add(s.cfg.writeTimeout)) }()
+	if host, ok := s.cfg.host.(requestHost); ok {
+		return host.PickFolderForRequest(r.Context(), title, initial, desktopRequestID(r))
+	}
+	return s.cfg.host.PickFolder(r.Context(), title, initial)
+}
+
 // hasHost reports whether the Desktop app is running inside a native Host. Handlers and
 // templates (through the hasHost template function) use it to show or hide host-only
 // actions.
@@ -36,8 +87,8 @@ func (a *app) hasHost() bool { return a.host != nil }
 
 // pickWorkspace asks the Owner to select the same folder again before using a
 // Git checkout. A linked worktree has a .git file instead of a directory.
-func pickWorkspace(ctx context.Context, host Host, title, initial string) (string, bool, error) {
-	path, ok, err := host.PickFolder(ctx, title, initial)
+func (s *Server) pickWorkspace(w http.ResponseWriter, r *http.Request, title, initial string) (string, bool, error) {
+	path, ok, err := s.pickFolder(w, r, title, initial)
 	if err != nil || !ok {
 		return path, ok, err
 	}
@@ -48,7 +99,7 @@ func pickWorkspace(ctx context.Context, host Host, title, initial string) (strin
 	}
 	for dir := root; ; dir = filepath.Dir(dir) {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			again, confirmed, err := host.PickFolder(ctx, "Git may publish private files. Select the same folder again to continue.", path)
+			again, confirmed, err := s.pickFolder(w, r, "Git may publish private files. Select the same folder again to continue.", path)
 			return path, confirmed && filepath.Clean(again) == filepath.Clean(path), err
 		}
 		if filepath.Dir(dir) == dir {

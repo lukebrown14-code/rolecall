@@ -321,10 +321,15 @@ func TestDesktopPipeReload(t *testing.T) {
 		t.Fatalf("the page was answered (status %d) before the parent replied", got)
 	case <-time.After(100 * time.Millisecond):
 	}
+	link, ok := request["url"].(string)
+	if !ok {
+		t.Fatal("reload request did not carry a sign-in link")
+	}
 	p.send(fmt.Sprintf(`{"type":"reply","id":%v}`, request["id"]))
 	if got := <-status; got != http.StatusNoContent {
 		t.Errorf("recovery: status %d, want 204", got)
 	}
+	p.signIn(link)
 	if _, page := p.get(p.origin + p.base + "/today"); !strings.Contains(page, "Today") {
 		t.Error("the recovered Workspace does not show Today")
 	}
@@ -707,9 +712,10 @@ func TestDesktopPipeBrokenWriteEndsTheRunCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the child ended before it answered: %v", err)
 	}
+	body, err := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		t.Errorf("recovery: status %d, want 204", res.StatusCode)
+	if err != nil || res.StatusCode != http.StatusOK || !strings.Contains(string(body), "Reopen Rolecall") {
+		t.Errorf("recovery: status %d, body %q, read error %v; want reload recovery instructions", res.StatusCode, body, err)
 	}
 	if err := p.waitForExit(); err != nil {
 		t.Errorf("exit = %v, want 0 with stdin still open; stderr: %s", err, p.stderr.String())
