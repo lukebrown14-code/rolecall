@@ -88,7 +88,10 @@ func defaultDownloadsDir() string {
 // effectiveDownloads returns the Downloads folder path from config.toml, or the OS default
 // when it is unset.
 func (a *app) effectiveDownloads(cfg configfile.Config) string {
-	dir := strings.TrimSpace(cfg.Downloads)
+	dir := cfg.Downloads
+	if !filepath.IsAbs(dir) {
+		dir = strings.TrimSpace(dir)
+	}
 	if dir == "" {
 		dir = defaultDownloadsDir()
 	}

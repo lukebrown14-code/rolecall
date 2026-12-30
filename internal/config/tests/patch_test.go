@@ -240,3 +240,16 @@ func TestEditTakesAKeyOutAndKeepsItsComment(t *testing.T) {
 		t.Errorf("got:\n%s", got)
 	}
 }
+
+func TestPatchPreservesSpecialCharactersInWorkspacePath(t *testing.T) {
+	p := patchFile(t, "workspace = \"old\" # keep\n")
+	want := filepath.Join(t.TempDir(), "a café \"quoted\"\n")
+	if err := config.Patch(p, "workspace", want); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(filepath.Dir(p)))
+	got, err := config.Load(t.TempDir(), "")
+	if err != nil || got.Workspace != want {
+		t.Fatalf("read back Workspace = %q, %v, want %q", got.Workspace, err, want)
+	}
+}

@@ -2,8 +2,12 @@ package pipe_test
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +41,10 @@ func (p *peer) says(line string) {
 
 func (p *peer) hears(want string) {
 	p.t.Helper()
-	if got, err := p.read.ReadString('\n'); err != nil || got != want+"\n" {
+	got, err := p.read.ReadString('\n')
+	var gotMessage, wantMessage map[string]any
+	if err != nil || json.Unmarshal([]byte(got), &gotMessage) != nil ||
+		json.Unmarshal([]byte(want), &wantMessage) != nil || !reflect.DeepEqual(gotMessage, wantMessage) {
 		p.t.Fatalf("message = %q, %v; want %q", got, err, want)
 	}
 }
@@ -53,39 +60,41 @@ func result(t *testing.T, from chan error) error {
 	}
 }
 
-func (p *peer) reload() chan error {
+const externalURL = "https://example.test/job?source=rolecall#apply"
+
+func (p *peer) openExternal() chan error {
 	done := make(chan error, 1)
-	go func() { done <- p.pipe.Reload() }()
+	go func() { done <- p.pipe.OpenExternal(externalURL) }()
 	return done
 }
 
-func TestReloadMatchesTheReplyToItsRequest(t *testing.T) {
+func TestOpenExternalMatchesTheReplyToItsRequest(t *testing.T) {
 	p := connect(t)
-	first := p.reload()
-	p.hears(`{"type":"request","id":1,"action":"reload"}`)
-	second := p.reload()
-	p.hears(`{"type":"request","id":2,"action":"reload"}`)
+	first := p.openExternal()
+	p.hears(`{"type":"request","id":1,"action":"open_external","url":"https://example.test/job?source=rolecall#apply"}`)
+	second := p.openExternal()
+	p.hears(`{"type":"request","id":2,"action":"open_external","url":"https://example.test/job?source=rolecall#apply"}`)
 	p.says(`{"type":"reply","id":9}`) // answers nothing, and harms nothing
 	p.says(`{"type":"reply","id":2,"error":"there is no window"}`)
 	if err := result(t, second); err == nil || !strings.Contains(err.Error(), "there is no window") {
-		t.Errorf("second reload = %v, want the parent's error", err)
+		t.Errorf("second open_external = %v, want the parent's error", err)
 	}
 	p.says(`{"type":"reply","id":1}`)
 	if err := result(t, first); err != nil {
-		t.Errorf("first reload = %v, want nil", err)
+		t.Errorf("first open_external = %v, want nil", err)
 	}
 }
 
 func TestClosingThePipeEndsAWaitingAction(t *testing.T) {
 	p := connect(t)
-	waiting := p.reload()
-	p.hears(`{"type":"request","id":1,"action":"reload"}`)
+	waiting := p.openExternal()
+	p.hears(`{"type":"request","id":1,"action":"open_external","url":"https://example.test/job?source=rolecall#apply"}`)
 	_ = p.send.Close()
 	if err := result(t, waiting); !errors.Is(err, pipe.ErrClosed) {
-		t.Errorf("reload = %v, want ErrClosed", err)
+		t.Errorf("open_external = %v, want ErrClosed", err)
 	}
-	if err := p.pipe.Reload(); !errors.Is(err, pipe.ErrClosed) {
-		t.Errorf("reload after closing = %v, want ErrClosed", err)
+	if err := p.pipe.OpenExternal(externalURL); !errors.Is(err, pipe.ErrClosed) {
+		t.Errorf("open_external after closing = %v, want ErrClosed", err)
 	}
 	if err := p.pipe.Err(); err != nil {
 		t.Errorf("Err = %v; the parent closing the pipe is not a fault", err)
@@ -95,13 +104,13 @@ func TestClosingThePipeEndsAWaitingAction(t *testing.T) {
 // Nobody reads, so the request is still being written when the parent's end breaks.
 func TestABrokenWriteEndsTheWaitingAction(t *testing.T) {
 	p := connect(t)
-	waiting := p.reload()
+	waiting := p.openExternal()
 	if _, err := p.out.Read(make([]byte, 1)); err != nil { // the write has begun
 		t.Fatal(err)
 	}
 	_ = p.out.Close()
 	if err := result(t, waiting); !errors.Is(err, pipe.ErrClosed) {
-		t.Errorf("reload = %v, want ErrClosed", err)
+		t.Errorf("open_external = %v, want ErrClosed", err)
 	}
 	select {
 	case <-p.pipe.Done():
@@ -132,5 +141,103 @@ func TestAFaultyMessageClosesThePipe(t *testing.T) {
 				t.Errorf("Err = %v; want a fault that does not repeat the message", err)
 			}
 		})
+	}
+}
+
+type choice struct {
+	path string
+	ok   bool
+	err  error
+}
+
+func (p *peer) pick(ctx context.Context, title, initial string) chan choice {
+	done := make(chan choice, 1)
+	go func() {
+		path, ok, err := p.pipe.PickFolder(ctx, title, initial)
+		done <- choice{path, ok, err}
+	}()
+	return done
+}
+
+func (p *peer) chosen(done chan choice) choice {
+	p.t.Helper()
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(5 * time.Second):
+		p.t.Fatal("no picker result")
+		return choice{}
+	}
+}
+
+func TestFolderPickerReturnsExactPathOrCancellation(t *testing.T) {
+	p := connect(t)
+	path := filepath.Join(t.TempDir(), "space café")
+	if filepath.Separator == '/' {
+		path += " \"quoted\"\n"
+	}
+	chosen := p.pick(t.Context(), "Choose Workspace", path)
+	line, _ := json.Marshal(map[string]any{"type": "request", "id": 1, "action": "pick_folder", "title": "Choose Workspace", "initial": path})
+	p.hears(string(line))
+	line, _ = json.Marshal(map[string]any{"type": "reply", "id": 1, "path": path})
+	p.says(string(line))
+	if got := p.chosen(chosen); got != (choice{path, true, nil}) {
+		t.Errorf("choice = %+v, want exact path %q", got, path)
+	}
+
+	canceled := p.pick(t.Context(), "Choose again", "")
+	p.hears(`{"type":"request","id":2,"action":"pick_folder","title":"Choose again"}`)
+	p.says(`{"type":"reply","id":2}`)
+	if got := p.chosen(canceled); got != (choice{}) {
+		t.Errorf("cancelled choice = %+v, want no path or error", got)
+	}
+}
+
+func TestClosingThePageOrPipeEndsThePicker(t *testing.T) {
+	p := connect(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	picking := p.pick(ctx, "Choose Workspace", "")
+	p.hears(`{"type":"request","id":1,"action":"pick_folder","title":"Choose Workspace"}`)
+	cancel()
+	if got := p.chosen(picking); got.ok || !errors.Is(got.err, context.Canceled) {
+		t.Errorf("choice = %+v, want context.Canceled", got)
+	}
+	p.says(`{"type":"reply","id":1}`) // A late dialog result can race cancellation.
+
+	picking = p.pick(t.Context(), "Choose Workspace", "")
+	p.hears(`{"type":"request","id":2,"action":"pick_folder","title":"Choose Workspace"}`)
+	_ = p.send.Close()
+	if got := p.chosen(picking); got.ok || !errors.Is(got.err, pipe.ErrClosed) {
+		t.Errorf("choice = %+v, want ErrClosed", got)
+	}
+}
+
+func TestMalformedPickerReplyFailsThePipe(t *testing.T) {
+	for _, fields := range []string{`"path":null`, `"path":23`, `"path":"relative/path"`,
+		`"path":"\u0000"`, `"error":null`, `"unexpected":"value"`} {
+		t.Run(fields, func(t *testing.T) {
+			p := connect(t)
+			picking := p.pick(t.Context(), "Choose Workspace", "")
+			p.hears(`{"type":"request","id":1,"action":"pick_folder","title":"Choose Workspace"}`)
+			p.says(`{"type":"reply","id":1,` + fields + `}`)
+			if got := p.chosen(picking); got.ok || got.err == nil || p.pipe.Err() == nil {
+				t.Errorf("choice = %+v, pipe error = %v, want a protocol fault", got, p.pipe.Err())
+			}
+		})
+	}
+}
+
+func TestThePipeRefusesInvalidNativeActionValues(t *testing.T) {
+	p := connect(t)
+	for _, raw := range []string{"https:example.test", "https:///example.test", "https://:443",
+		"https://user@localhost", "https://user:password@localhost", "https://example.test:65536",
+		"http://example.test", "file:///a", "javascript:alert(1)", "data:text/plain,no", "custom:open"} {
+		if err := p.pipe.OpenExternal(raw); err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("OpenExternal(%q) = %v, want immediate refusal", raw, err)
+		}
+	}
+	if _, ok, err := p.pipe.PickFolder(t.Context(), "Choose a folder", "relative"); ok || err == nil {
+		t.Errorf("relative initial folder: ok = %v, err = %v, want refusal", ok, err)
 	}
 }
