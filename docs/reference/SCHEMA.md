@@ -12,6 +12,10 @@ at relative paths. Use Desktop or [MCP](mcp.md) for structured writes.
 recovery. Imported Workspaces retain `.rolecall-original/` and legacy files.
 Rolecall never synchronises subsequent edits back to those records.
 
+`.rolecall-last-client.json` keeps the latest MCP connection for Settings. It holds
+only the client-supplied `name` and the connection time `at` in UTC. The server
+replaces it when a client connects, if it can take the Workspace lock.
+
 `.rolecall-activity.log` (and `.rolecall-activity.log.1`, the previous one) is
 the activity log ([ADR 0019](../adr/0019-local-activity-log.md)): one JSON
 line per MCP write or fetch, Desktop server error and background failure,
