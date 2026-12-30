@@ -1088,6 +1088,7 @@ func TestServeCommand(t *testing.T) {
 			defer reported.Close()
 			s := serveWithStderr(t, binary, openers, report)
 			report.Close()
+			// A slow import reports its progress first.
 			said, err := readUntil(reported, "Could not open a browser", readTime)
 			if err != nil {
 				t.Fatalf("%v; stderr = %q", err, said)
