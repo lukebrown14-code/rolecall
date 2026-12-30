@@ -33,6 +33,7 @@ type live struct {
 	base   string // origin and this run's random path
 	client *http.Client
 	stop   func() error // ends the run as Ctrl+C does, and returns what Serve returned
+	store  *store.Store // the run's own
 }
 
 func startLive(t *testing.T) *live {
@@ -81,7 +82,7 @@ func startLiveWithStore(t *testing.T, workspace *store.Store, options ...screens
 		t.Fatalf("sign in: status %d, want 200", res.StatusCode)
 	}
 	origin := "http://" + link.Host
-	return &live{t: t, root: root, server: server, origin: origin, base: origin + strings.TrimSuffix(link.Path, "/"), client: client, stop: stop}
+	return &live{t: t, root: root, server: server, origin: origin, base: origin + strings.TrimSuffix(link.Path, "/"), client: client, stop: stop, store: workspace}
 }
 
 func (l *live) get(target string) *http.Response {
@@ -606,13 +607,6 @@ func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
 	if token == nil {
 		t.Fatal("the page holds no token")
 	}
-	// On macOS the Workspace's file watcher keeps every file open, the lock file too. That is no
-	// writer, and here it is the same on each system.
-	watched, err := os.Open(filepath.Join(l.root, ".rolecall-lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer watched.Close()
 	other := another(t, l.root)
 	held, release, released := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
@@ -650,7 +644,7 @@ func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
 		text, err := io.ReadAll(res.Body)
 		answered <- answer{string(text), err}
 	}()
-	awaitLockWaiters(t, l.root, 2)
+	awaitWriter(t, l.store)
 	if err := l.stop(); err != nil {
 		t.Errorf("stop: %v", err)
 	}

@@ -110,6 +110,7 @@ func (c *commitWatches) start(s *Store) (w *commitWatch, last int64, err error) 
 		if c.closing.Err() != nil {
 			if w != nil {
 				w.release()
+				delete(c.running, w) // no end follows a refused start
 			}
 			w, err = nil, errNotWatched
 		}

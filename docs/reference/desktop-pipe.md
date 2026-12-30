@@ -9,6 +9,10 @@ serves the Desktop app (the **child**). The decision is
 
 ## Starting the child
 
+`rolecall` itself [opens the Desktop app](desktop-packaging.md#the-two-programs), which then
+starts it again as the child. `rolecall --dir PATH` reaches the app as `--rolecall-dir=PATH`, and
+the app passes it on as `--dir PATH`.
+
 ```sh
 rolecall desktop-pipe              # Workspace from config.toml, with first run and recovery
 rolecall desktop-pipe --dir PATH   # or an explicit Workspace
@@ -84,8 +88,28 @@ the Owner that Rolecall did not start and kills the child. This is the only time
 The first opening of an old Workspace imports it, which can take minutes. Show that Rolecall is
 starting, and do not set a short time limit. If the pipe closes before the child has changed any
 Workspace, the child exits 0 at once, whatever it is waiting for, another program's lock included.
+Electron shows a small "Starting Rolecall" window when this takes more than two seconds. Closing it
+closes the pipe.
 From its first change it finishes starting, then ends as below. If the Workspace cannot be opened, `ready` still
 comes, and the link shows the recovery screen. If the child exits before `ready`, show its stderr.
+
+## One copy at a time
+
+Electron takes a single-instance lock before it starts Go. A second copy ends at once, without a
+child, so it never opens the Workspace. The first one then shows itself:
+
+| The first copy | What the second opening does |
+| --- | --- |
+| Has its window, asking a question or not | Restores it if minimised, and focuses it |
+| Is still starting | Shows the "Starting Rolecall" window |
+| Is closing, with Go still running | Shows "Closing Rolecall", and opens again with the second opening's arguments once Go has ended |
+| Is showing why it failed | Brings the message forward. Nothing new opens until it is closed |
+
+A second `rolecall --dir PATH` says that the folder was not used, exits 1 and opens nothing later.
+On macOS the system starts no second copy and sends `activate`, which is handled the same way.
+
+A copy that is refused the lock and cannot write its own profile folder says so and exits 1.
+Closing "Starting Rolecall" closes the pipe, even when the window is made and not yet shown.
 
 ## Native actions
 
@@ -145,6 +169,9 @@ The child then:
 A write can wait 10 seconds for another writer's lock, and a backup can take longer.
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.
+
+The same applies while closing: a child that then ends by a signal or with an error may have lost
+the last save, so the parent says so, and only then opens again if that was asked.
 
 If the child ends first, or the parent cannot start it or understand it, the parent closes stdin
 (and before `start` kills the child), **then** says so in a message box, waits for the Owner to

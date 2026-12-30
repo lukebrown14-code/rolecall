@@ -29,6 +29,11 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 	if flags.NArg() > 0 || !isPipe(stdin) || !isPipe(stdout) {
 		return errNoPipe
 	}
+	// The Desktop app started this run as it should. What the run starts, such as the Owner's
+	// Editor and its terminal, may open Rolecall afresh.
+	if err := os.Unsetenv(openingApp); err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

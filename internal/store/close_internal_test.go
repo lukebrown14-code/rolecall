@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -211,6 +212,25 @@ func TestNoWatcherStartsOnceClosingHasBegun(t *testing.T) {
 	released(t, s)
 	if err := s.WatchCommits(make(chan struct{}), time.Millisecond, func() {}); err == nil {
 		t.Error("WatchCommits = nil after Close")
+	}
+}
+
+// closingMeanwhile is done from the moment a watcher first looks, though what the watcher
+// opened before that was opened in time.
+type closingMeanwhile struct{ context.Context }
+
+func (closingMeanwhile) Err() error { return context.Canceled }
+
+// Closing begins while a watcher opens what it needs. It is refused, and nothing keeps it.
+func TestAWatcherRefusedWhileClosingIsForgotten(t *testing.T) {
+	s := watchedStore(t)
+	watches := newCommitWatches()
+	watches.closing = closingMeanwhile{context.Background()}
+	if _, _, err := watches.start(s); !errors.Is(err, errNotWatched) {
+		t.Fatalf("start = %v, want errNotWatched", err)
+	}
+	if n := len(watches.running); n != 0 {
+		t.Errorf("%d refused watchers are still listed as running", n)
 	}
 }
 
