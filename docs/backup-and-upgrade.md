@@ -50,11 +50,42 @@ that an older release can read. Installing the older binary does not do that.
 
 ### What an update does with your data
 
-An update replaces the program, not your Workspace. When a release changes the database format,
-Rolecall first saves a backup beside the Workspace, such as
-`~/rolecall-backup-v1-20261229-101500.000`. If it cannot save one, it does not upgrade or open the
-Workspace. Rolecall never removes these backups. Delete old ones yourself; keep them as private as
-the Workspace.
+An update replaces the program, not your Workspace. Rolecall saves a full backup beside the
+Workspace, such as `~/rolecall-backup-v3-20261229-101500.000`:
+
+- before this version first opens an existing Workspace, even when the format has not changed
+- before it changes the database format
+
+If it cannot save one, it does not open the Workspace. Free some space or make the folder that holds
+the Workspace writable, then open it again. Rolecall tells you where the first backup is, in a
+notice and under **Settings → Backup and export**. It never removes these backups. Delete old ones
+yourself; keep them as private as the Workspace. A new Workspace needs none.
+
+The number after `-backup-v` is the Workspace version, and `-v0-` is from before the database
+(v0.7.4 and earlier). Restore any of them with `rolecall restore`.
+
+The first backup holds the whole Workspace folder as it was found, your own files included, and
+`rolecall-backup-files.txt` in it lists every one. The notice names what needs your attention:
+
+- **Files that no longer match what Rolecall recorded**, such as a submitted file edited by hand. The
+  backup holds them as they were. An upgrade from v0.8 to v0.10 still stops on such a file, as v0.11
+  does.
+- **Which of your own files the backup does not hold in full, and why**: one that could not be read, a
+  link that leads out of the folder, or a file that never stopped changing. Restoring names them again.
+
+Rolecall's own files must all be in it. If one cannot be copied, such as a submitted file you have no
+permission to read, this version does not open the Workspace, even if v0.11 does. The message names
+the file and says what to do. Your Workspace is not changed. Fix the file, then open it again.
+
+If the folder has no Profile and no Application, only its Rolecall files are copied. A copy of a
+Workspace that this version has already opened gets no second first backup.
+
+An older release restores the first backup only when the folder held nothing beyond Rolecall's own
+files, all in order. It refuses any other with `backup is damaged or incomplete`. To use one there,
+copy the backup folder, delete `rolecall-backup.sha256` from the copy, and open the copy.
+
+If another program says it is still working on the Workspace, it may be saving a backup. Wait, then
+try again.
 
 Never keep a Workspace inside the program folder (`Rolecall.app` or `~/.local/share/rolecall`).
 Rolecall refuses to open one there, and `install.sh` stops without changing anything.
@@ -66,7 +97,7 @@ Rolecall refuses to open one there, and `install.sh` stops without changing anyt
 2. Save a backup (see [Back up a Workspace](#back-up-or-restore-a-workspace)) and keep that folder. It is your rollback point.
 3. If you still have a Workspace from before v1 (it has `workspace.json` and no `rolecall.sqlite`),
    also copy the whole folder, hidden files included (`cp -a ~/rolecall ~/rolecall-before-v1`). The
-   first v1 start imports it once. Backups saved by v1 hold `rolecall.sqlite`, which releases up to
+   first v1 start saves a copy and imports it once. Backups saved by v1 hold `rolecall.sqlite`, which releases up to
    v0.7.4 cannot read.
 
 ### What an older release does with a newer Workspace

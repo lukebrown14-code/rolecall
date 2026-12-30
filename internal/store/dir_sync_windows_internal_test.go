@@ -17,9 +17,9 @@ func longFolder(t *testing.T) string {
 	return dir
 }
 
-func TestSyncDirFlushesAFolderWithALongPath(t *testing.T) {
-	// syncDir itself, so that no error it returns, "unsupported" included, is passed over.
-	if err := syncDir(longFolder(t)); err != nil {
+func TestFlushDirFlushesAFolderWithALongPath(t *testing.T) {
+	// flushDir itself, so that no error an atomicWrite passes over is missed here.
+	if err := flushDir(longFolder(t)); err != nil {
 		t.Fatal(err)
 	}
 }

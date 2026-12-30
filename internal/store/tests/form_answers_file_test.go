@@ -63,7 +63,7 @@ func TestFormAnswersRefusesALinkOutsideTheWorkspace(t *testing.T) {
 		_ = s.Close()
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	if err == nil || !strings.Contains(err.Error(), filepath.FromSlash("profile/form-answers.yml")) {
-		t.Errorf("err = %v, want the import to refuse the link, naming the file", err)
+	if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), "profile/form-answers.yml") {
+		t.Errorf("err = %v, want the open to refuse the link, naming the file", err)
 	}
 }

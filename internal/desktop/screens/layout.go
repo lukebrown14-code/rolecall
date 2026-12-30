@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // releasenotes holds one Markdown file of Release notes per version. The GitHub release shows the
@@ -91,7 +93,10 @@ type page struct {
 	Workspace  string
 	PostToken  string
 	Updates    *updateView
-	Version    string // what live refresh's stream takes as already shown (versionHeader)
+	// FirstBackup is where the backup taken before the first open is, until the Owner
+	// dismisses the notice that says so.
+	FirstBackup *store.FirstOpen
+	Version     string // what live refresh's stream takes as already shown (versionHeader)
 	// RootClass is the theme, text size and density the root element carries, from
 	// config.toml: "dark" or "light", "large" for 120%, "dense" for compact rows. Empty
 	// draws the defaults. The server sets it, so no page flashes the wrong theme.
@@ -130,8 +135,8 @@ func (a *app) renderPart(w http.ResponseWriter, t *template.Template, name strin
 		Undo: undo, Handoff: handoff, Workspace: a.workspace.Root(), PostToken: a.postToken, Data: data,
 		Version:   w.Header().Get(versionHeader),
 		RootClass: a.rootClass(),
-		Updates:   a.updateView(),
-		DueToday:  a.cachedDueToday(), hrefs: a.mastheadLinks(s),
+		Updates:   a.updateView(), FirstBackup: a.firstBackupNotice(),
+		DueToday: a.cachedDueToday(), hrefs: a.mastheadLinks(s),
 	})
 }
 

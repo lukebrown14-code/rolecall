@@ -43,8 +43,28 @@ var backupPathFields = map[string]backupPathField{
 	},
 }
 
+// firstBackupNotice is the backup taken before the first open, or nil when there is none
+// or the Owner has dismissed the notice.
+func (a *app) firstBackupNotice() *store.FirstOpen {
+	if first := a.workspace.FirstOpenBackup(); first.Backup != "" && !first.Seen {
+		return &first
+	}
+	return nil
+}
+
+func (a *app) dismissFirstBackup(w http.ResponseWriter, _ *http.Request) {
+	if err := a.workspace.DismissFirstOpenBackup(); err != nil {
+		w.Header().Set("HX-Retarget", "#feedback")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		draw(w, a.parse(), "feedback", feedback{Message: "Could not dismiss the notice: " + store.DisplayText(err.Error())})
+	}
+}
+
 // backupPage is the three copies: one to restore from, a restore, and one to read or share.
 func (a *app) backupPage(page *settingsPage, _ *settingsRead) error {
+	if first := a.workspace.FirstOpenBackup(); first.Backup != "" {
+		page.FirstOpenBackup = &first
+	}
 	page.BackupPaths, page.ExportURL = backupPathFields, a.path(portableExportPath)
 	if home, err := os.UserHomeDir(); err == nil {
 		_, err = os.Lstat(configfile.DefaultWorkspace(home))

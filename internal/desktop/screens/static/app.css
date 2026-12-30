@@ -769,6 +769,10 @@ body:has(.more-panel:popover-open) .masthead-more svg {
   margin-top: .35rem;
 }
 
+.first-backup code {
+  overflow-wrap: anywhere;
+}
+
 /* The frames. <main> fills the window under the masthead; each pane scrolls by itself. */
 
 main {

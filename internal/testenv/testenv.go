@@ -5,9 +5,12 @@
 package testenv
 
 import (
+	"context"
 	"os"
 	"sync"
 	"testing"
+
+	"modernc.org/sqlite"
 )
 
 // Unset lists the settings that could select a developer's own Editor, Plugin or config.
@@ -48,10 +51,21 @@ func Hermetic() {
 	}
 }
 
+// skipDatabaseSyncs stops SQLite waiting for the disk in this process, which no test can see
+// and which is slow where many tests share one disk. The programs that tests start still wait.
+func skipDatabaseSyncs() {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		// It fails on a database that is damaged or locked, which is for the test to see.
+		_, _ = conn.ExecContext(context.Background(), "PRAGMA synchronous=OFF", nil)
+		return nil
+	})
+}
+
 // Main is a TestMain body: Hermetic, the package's tests, then any package cleanups.
 func Main(m *testing.M) {
 	fakeWindowsTool()
 	Hermetic()
+	skipDatabaseSyncs()
 	code := m.Run()
 	runCleanups()
 	os.Exit(code)

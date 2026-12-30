@@ -42,7 +42,6 @@ func openWithMCP(t *testing.T, name string, args ...string) (opened bool, told s
 }
 
 func TestMCPBacksUpBeforeV1FirstOpensAWorkspace(t *testing.T) {
-	t.Skip("#521 saves the backup before V1 first opens a Workspace")
 	binary := buildRolecall(t)
 	testenv.FirstOpen(t, fixtures, func(t *testing.T, root string) (bool, string) {
 		return openWithMCP(t, binary, "mcp", "--dir", root)
@@ -70,7 +69,7 @@ func openInBrowserMode(t *testing.T, binary, root string) (opened bool, told str
 		opened = strings.HasPrefix(lines.Text(), "Rolecall is at ")
 	}
 	if opened {
-		_ = cmd.Process.Signal(os.Interrupt)
+		interrupt(cmd)
 	}
 	_, _ = io.Copy(io.Discard, stdout)
 	if code := exitCode(t, cmd.Wait()); !opened && code != 1 {
@@ -80,7 +79,6 @@ func openInBrowserMode(t *testing.T, binary, root string) (opened bool, told str
 }
 
 func TestBrowserModeBacksUpBeforeV1FirstOpensAWorkspace(t *testing.T) {
-	t.Skip("#521 saves the backup before V1 first opens a Workspace")
 	binary := buildRolecall(t)
 	testenv.FirstOpen(t, fixtures, func(t *testing.T, root string) (bool, string) {
 		return openInBrowserMode(t, binary, root)
@@ -90,7 +88,6 @@ func TestBrowserModeBacksUpBeforeV1FirstOpensAWorkspace(t *testing.T) {
 // The first open is the Workspace's, not each program's: Browser mode after an AI client
 // saves nothing more.
 func TestTheFirstOpenBackupIsSavedOnceForEveryProgram(t *testing.T) {
-	t.Skip("#521 saves the backup before V1 first opens a Workspace")
 	binary := buildRolecall(t)
 	root := testenv.BeforeV1Workspace(t, fixtures)
 	before := testenv.RecordBefore(t, root)
@@ -110,7 +107,7 @@ func TestTheFirstOpenBackupIsSavedOnceForEveryProgram(t *testing.T) {
 // for the full disk: the system refuses the write that would copy the large CV, after smaller
 // files were copied, while everything else opening writes still fits.
 func TestAFullDiskDuringTheFirstOpenBackupStopsTheOpen(t *testing.T) {
-	t.Skip("#521 saves the backup before V1 first opens a Workspace")
+	testenv.SkipOnWindows(t, "Windows has no limit on the size of the files a program writes, which stands in for a full disk")
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("sh sets the limit on file size, and is not installed")

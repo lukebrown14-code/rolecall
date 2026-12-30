@@ -383,7 +383,7 @@ func TestAddNoteKeepsWhatWasThere(t *testing.T) {
 }
 
 func TestDetailDrawsOnEveryListScreen(t *testing.T) {
-	s := startLists(t, testenv.SQLiteFixture(t, fixture))
+	s := startLists(t, testenv.ImportedFixture(t, fixture))
 	for _, path := range []string{"/today", "/leads", "/drafts", "/pipeline", "/search"} {
 		if all, _ := tabs(s.get(path, "")); len(all) < 5 {
 			t.Errorf("%s: tabs %v", path, all)

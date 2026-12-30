@@ -62,7 +62,7 @@ func TestARehearsalStopsAtTheFirstWrite(t *testing.T) {
 var writeAround = []string{
 	// Making, importing, opening, backing up and restoring a whole Workspace.
 	"Backup", "InitializeStarterWorkspace", "createDatabaseFile", "cutover", "makeWorkspaceDirs", "markImported",
-	"prepareOriginal", "publishCopy", "publishImportedVersions", "selectedWorkspaceFiles", "tightenModes",
+	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "selectedWorkspaceFiles", "tightenModes",
 	// A copy for the Owner to open, the activity log, and feedback, which is everyday work.
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.
@@ -76,7 +76,7 @@ func TestOnlyTheseWriteAroundTheFileSystem(t *testing.T) {
 		ast.Inspect(p.funcs[name].body, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
 				called, pkg := calledName(call.Fun)
-				direct = direct || pkg == "os" && slices.Contains(append([]string{"MkdirTemp"}, osCalls...), called)
+				direct = direct || called == "publishNew" || pkg == "os" && slices.Contains(append([]string{"MkdirTemp"}, osCalls...), called)
 			}
 			return !direct
 		})
