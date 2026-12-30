@@ -230,8 +230,8 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 	page := &settingsPage{View: view, Title: spec.Name, Intro: spec.Intro, Nav: a.settingsNav(read, spec), Updates: a.updateView()}
 	switch {
 	case spec.Slug == pageConnectAI:
-		page.ConnectAI = a.connectAIPage(view.Client, read)
-		return page, nil
+		page.ConnectAI, err = a.connectAIPage(view.Client, read)
+		return page, err
 	case spec.Machine:
 		page.Saved = savedIn{"In config.toml on this computer. It does not move with the Workspace.", a.configFile()}
 		if read.cfgErr != nil {

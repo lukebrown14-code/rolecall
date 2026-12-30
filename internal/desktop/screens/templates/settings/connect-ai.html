@@ -16,20 +16,27 @@
 <p>Run these commands in {{.Shell}}. The server will use this Workspace from any folder.</p>
 <p class="ai-path"><code>{{.Workspace}}</code></p>
 <h4>Add the MCP server</h4>
+{{- if .OpenCode}}
+<p>These commands require opencode 2.</p>
+{{- end}}
 {{- if not .OnPath}}
-<p class="warning"><code>rolecall</code> is not on PATH. Install Rolecall or add the folder containing its executable to PATH, then open a new terminal and restart your AI client.</p>
+<p class="warning">Rolecall could not find <code>rolecall</code> on the app’s PATH. Check <code>rolecall --version</code> in the terminal you use for your AI client. If it fails, install Rolecall or add its executable folder to that terminal’s PATH, then restart your AI client.</p>
 {{- end}}
 <pre class="ai-command" id="ai-mcp-command"><code>{{.MCP}}</code></pre>
 <button type="button" class="button-outline" data-ai-copy="ai-mcp-command">Copy MCP command</button>
+<p class="setting-status" id="ai-mcp-command-status" role="status" aria-atomic="true"></p>
+{{- if .Claude}}
+<p>To switch Workspaces, run <code class="ai-path">claude mcp remove --scope user rolecall</code> before adding the new entry. If you used Rolecall’s old first-run command, run <code class="ai-path">claude mcp remove --scope local rolecall</code> from the folder where you added it.</p>
+{{- end}}
 <h4>Install the Rolecall skill</h4>
 {{- if .Skill}}
 <p>The command links the installed skill into <code>{{.SkillDir}}</code>. If Rolecall is already installed there, check the existing entry before replacing it.</p>
 <pre class="ai-command" id="ai-skill-command"><code>{{.Skill}}</code></pre>
 <button type="button" class="button-outline" data-ai-copy="ai-skill-command">Copy skill command</button>
+<p class="setting-status" id="ai-skill-command-status" role="status" aria-atomic="true"></p>
 {{- else}}
 <p class="warning">The Rolecall skill was not found in the Plugin. Reinstall the Plugin or set <code>ROLECALL_PLUGIN</code> to the Plugin folder{{with .Config}}, or set <code>plugin</code> in <code class="ai-path">{{.}}</code>{{end}}. Reopen Rolecall and try again.</p>
 {{- end}}
 <p>Start a new session in your AI client, then ask it to list your saved Leads.</p>
-<p class="setting-status" id="ai-copy-status" role="status" aria-atomic="true"></p>
 </section>
 {{end}}

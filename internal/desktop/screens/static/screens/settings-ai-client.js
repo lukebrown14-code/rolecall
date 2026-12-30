@@ -5,7 +5,7 @@ document.addEventListener("click", async function (event) {
   if (!button) return;
 
   const command = document.getElementById(button.dataset.aiCopy);
-  const status = document.getElementById("ai-copy-status");
+  const status = document.getElementById(button.dataset.aiCopy + "-status");
   status.textContent = "";
   try {
     await navigator.clipboard.writeText(command.textContent);

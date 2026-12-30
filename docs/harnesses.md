@@ -1,7 +1,7 @@
 # Connect a Harness
 
 Your Harness is the AI client you already use. Choose Claude Code, Codex, Gemini CLI or
-opencode in **Settings → Connect your AI client**. The first-run summary links to the same
+opencode 2 in **Settings → Connect your AI client**. The first-run summary links to the same
 page.
 
 1. Copy and run **Add the MCP server** in a terminal on macOS or Linux, or in PowerShell on Windows.
@@ -13,6 +13,9 @@ page.
 The MCP server is available from any folder. The command includes the absolute path of
 the Workspace you have open, including when you started the app with `--dir`. If you
 switch Workspaces, update the `rolecall` entry in your client with the new command.
+In Claude Code, first run `claude mcp remove --scope user rolecall`. If you used
+Rolecall’s old first-run command, run `claude mcp remove --scope local rolecall`
+from the folder where you added that entry.
 The client starts the server itself. It needs `rolecall` on its PATH.
 
 The Rolecall skill sends requests to the MCP tools and opens more guidance when it needs
@@ -24,15 +27,23 @@ that Plugin with `claude plugin marketplace update rolecall` after updating Role
 ## Connect the MCP server
 
 In a headless install, use the command for your client below. Replace `/path/to/Workspace`
-with your Workspace's absolute path and keep the quotes around it. In PowerShell, use
-the Windows path, for example `'C:\Rolecall Files\Workspace'`.
+with your Workspace's absolute path and keep the quotes around it.
 
 | Harness | Add | Check |
 |---|---|---|
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `claude mcp add --scope user rolecall -- rolecall mcp --dir '/path/to/Workspace'` | `claude mcp list` |
 | [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) | `codex mcp add rolecall -- rolecall mcp --dir '/path/to/Workspace'` | `codex mcp list` |
 | [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | `gemini mcp add --scope user rolecall rolecall mcp -- --dir '/path/to/Workspace'` | `gemini mcp list` |
-| [opencode](https://opencode.ai/docs/mcp-servers/) | `opencode mcp add rolecall --global -- rolecall mcp --dir '/path/to/Workspace'` | `opencode mcp list` |
+| [opencode 2](https://opencode.ai/docs/mcp-servers/) | `opencode mcp add rolecall --global -- rolecall mcp --dir '/path/to/Workspace'` | `opencode mcp list` |
+
+In Windows PowerShell, put single quotes around the standalone `--` as well:
+
+```powershell
+claude mcp add --scope user rolecall '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
+codex mcp add rolecall '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
+gemini mcp add --scope user rolecall rolecall mcp '--' --dir 'C:\Rolecall Files\Workspace'
+opencode mcp add rolecall --global '--' rolecall mcp --dir 'C:\Rolecall Files\Workspace'
+```
 
 If the client requires a trusted folder before starting local servers, open the client in
 a folder you trust. The client and Desktop app can serve one Workspace at the same time.

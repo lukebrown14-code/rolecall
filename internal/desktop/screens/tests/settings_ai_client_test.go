@@ -2,6 +2,7 @@ package screens_test
 
 import (
 	"errors"
+	"html"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,7 +25,8 @@ func TestSettingsConnectsTheOpenWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := testenv.ImportedFixture(t, fixture)
-	s := startIn(t, root, screens.WithSetup(doctor.Setup{Plugin: plugin}, func(name string) (string, error) {
+	t.Chdir(filepath.Dir(root))
+	s := startIn(t, filepath.Base(root), screens.WithSetup(doctor.Setup{Plugin: plugin}, func(name string) (string, error) {
 		if name == "rolecall" {
 			return name, nil
 		}
@@ -38,7 +40,11 @@ func TestSettingsConnectsTheOpenWorkspace(t *testing.T) {
 		{"opencode", "opencode mcp add rolecall --global -- rolecall mcp --dir"},
 	} {
 		page := s.page("/settings?page=connect-ai-client&client=" + test.client)
-		says(t, page, "Connect your AI client", "No client has connected yet", test.command, root, skill, "Copy MCP command", "Copy skill command", `role="status"`)
+		command := test.command
+		if runtime.GOOS == "windows" {
+			command = strings.Replace(command, " -- ", " '--' ", 1)
+		}
+		says(t, page, "Connect your AI client", "No client has connected yet", html.EscapeString(command), `<p class="ai-path"><code>`+root+`</code></p>`, "--dir &#39;"+root+"&#39;", skill, "Copy MCP command", "Copy skill command", `role="status"`)
 		if runtime.GOOS == "windows" {
 			says(t, page, "PowerShell", "Junction")
 		}
@@ -67,7 +73,7 @@ func TestSettingsExplainsMissingAISetup(t *testing.T) {
 	isolateAIClientHome(t)
 	s := emptyRun(t, t.TempDir(), new(int32))
 	page := s.page("/settings?page=connect-ai-client")
-	says(t, page, "rolecall</code> is not on PATH", "Rolecall skill was not found", "ROLECALL_PLUGIN")
+	says(t, page, "on the app’s PATH", "Rolecall skill was not found", "ROLECALL_PLUGIN")
 	if strings.Contains(page, "Copy skill command") {
 		t.Fatal("offered an install command for a missing skill")
 	}

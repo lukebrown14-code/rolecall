@@ -11,7 +11,10 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-const agentsSkillDir = ".agents"
+const (
+	agentsSkillDir = ".agents"
+	opencodeClient = "opencode"
+)
 
 var aiClients = []struct {
 	id, name, add, skillDir string
@@ -19,7 +22,7 @@ var aiClients = []struct {
 	{"claude", "Claude Code", "claude mcp add --scope user rolecall -- rolecall mcp --dir ", ".claude"},
 	{"codex", "Codex", "codex mcp add rolecall -- rolecall mcp --dir ", agentsSkillDir},
 	{"gemini", "Gemini CLI", "gemini mcp add --scope user rolecall rolecall mcp -- --dir ", agentsSkillDir},
-	{"opencode", "opencode", "opencode mcp add rolecall --global -- rolecall mcp --dir ", agentsSkillDir},
+	{opencodeClient, opencodeClient, "opencode mcp add rolecall --global -- rolecall mcp --dir ", agentsSkillDir},
 }
 
 type connectAIView struct {
@@ -28,6 +31,7 @@ type connectAIView struct {
 	MCP, Skill       string
 	SkillDir, Config string
 	OnPath           bool
+	Claude, OpenCode bool
 	StatusURL        string
 	Last             *store.ClientConnection
 }
@@ -38,7 +42,7 @@ func (v connectAIView) ConnectedAt() string {
 
 func (v connectAIView) ISOTime() string { return v.Last.At.Format(time.RFC3339) }
 
-func (a *app) connectAIPage(id string, read *settingsRead) *connectAIView {
+func (a *app) connectAIPage(id string, read *settingsRead) (*connectAIView, error) {
 	chosen := aiClients[0]
 	for _, client := range aiClients {
 		if client.id == id {
@@ -46,10 +50,16 @@ func (a *app) connectAIPage(id string, read *settingsRead) *connectAIView {
 			break
 		}
 	}
+	workspace, err := filepath.Abs(a.workspace.Root())
+	if err != nil {
+		return nil, err
+	}
 	windows := runtime.GOOS == "windows"
 	v := &connectAIView{
 		Shell:     "a terminal",
-		Workspace: a.workspace.Root(),
+		Workspace: workspace,
+		Claude:    chosen.id == "claude",
+		OpenCode:  chosen.id == opencodeClient,
 		StatusURL: a.addressOf(settingsScreen.Path, paramPage, pageConnectAI, paramClient, chosen.id),
 		Config:    a.setup.ConfigPath,
 	}
@@ -68,7 +78,7 @@ func (a *app) connectAIPage(id string, read *settingsRead) *connectAIView {
 		path, err := a.lookup("rolecall")
 		v.OnPath = err == nil && path != ""
 	}
-	v.MCP = chosen.add + shellPath(v.Workspace, windows)
+	v.MCP = addMCPCommand(chosen.add, v.Workspace, windows)
 	plugin := a.setup.Plugin
 	if a.machine != nil && read.cfgErr == nil {
 		plugin = read.cfg.Plugin
@@ -80,7 +90,7 @@ func (a *app) connectAIPage(id string, read *settingsRead) *connectAIView {
 	if last, ok := a.workspace.LastClientConnection(); ok {
 		v.Last = &last
 	}
-	return v
+	return v, nil
 }
 
 func installedSkill(plugin string) string {
@@ -109,10 +119,18 @@ func installSkillCommand(dir, skill string, windows bool) string {
 	return `mkdir -p "` + target + `" && ln -s ` + source + ` "` + target + `"`
 }
 
-// shellPath quotes one literal argument for a POSIX shell or PowerShell.
+// shellPath quotes one literal argument for a POSIX shell, fish or PowerShell.
 func shellPath(path string, windows bool) string {
 	if windows {
-		return "'" + strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’").Replace(path) + "'"
+		return "'" + strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’", "‚", "‚‚", "‛", "‛‛").Replace(path) + "'"
 	}
-	return "'" + strings.ReplaceAll(path, "'", "'\"'\"'") + "'"
+	return "'" + strings.NewReplacer(`\`, `'\\'`, `'`, `'\''`).Replace(path) + "'"
+}
+
+func addMCPCommand(prefix, workspace string, windows bool) string {
+	if windows {
+		// Keep PowerShell's npm launcher from consuming the client's separator.
+		prefix = strings.Replace(prefix, " -- ", " '--' ", 1)
+	}
+	return prefix + shellPath(workspace, windows)
 }
