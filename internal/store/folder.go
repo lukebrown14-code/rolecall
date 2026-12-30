@@ -144,11 +144,7 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 			return err
 		}
 	}
-	// built is when the newest PDF of each Document was written: an older one of another
-	// name, left by an earlier build, says nothing about the text now.
-	var resumeAt, letterAt time.Time
-	var resumePDF, letterPDF string
-	resume, letter := false, false
+	var resume, letter newestPDF
 	for _, e := range entries {
 		if !e.Type().IsRegular() || filepath.Ext(e.Name()) != pdfExt {
 			continue
@@ -162,28 +158,22 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 		}
 		a.PDFs = append(a.PDFs, e.Name())
 		if pdfOf(e.Name(), AttachedResume) {
-			if !info.ModTime().Before(resumeAt) {
-				resumePDF = e.Name()
-			}
-			resume, resumeAt = true, later(resumeAt, info.ModTime())
+			resume.see(e.Name(), info.ModTime())
 		}
 		if pdfOf(e.Name(), AttachedCoverLetter) {
-			if !info.ModTime().Before(letterAt) {
-				letterPDF = e.Name()
-			}
-			letter, letterAt = true, later(letterAt, info.ModTime())
+			letter.see(e.Name(), info.ModTime())
 		}
 	}
-	a.ResumeBuilt, a.CoverLetterBuilt = resume, letter
+	a.ResumeBuilt, a.CoverLetterBuilt = resume.name != "", letter.name != ""
 	// An emptied document holds no newer text, and no build would replace its PDF.
-	a.ResumeOutOfDate = resume && a.ResumeHasText && changed[resumeFile].Sub(resumeAt) > builtSlack
-	a.CoverLetterOutOfDate = letter && a.CoverLetterHasText && changed[coverLetterFile].Sub(letterAt) > builtSlack
+	a.ResumeOutOfDate = a.ResumeBuilt && a.ResumeHasText && changed[resumeFile].Sub(resume.at) > builtSlack
+	a.CoverLetterOutOfDate = a.CoverLetterBuilt && a.CoverLetterHasText && changed[coverLetterFile].Sub(letter.at) > builtSlack
 	if s.Imported() {
 		if err := s.checkAttachments(a, sources, draftDigests); err != nil {
 			return err
 		}
-		a.currentResumePDF, a.currentLetterPDF = resumePDF, letterPDF
-		if err := s.checkExports(a, sources, draftDigests, resumePDF, letterPDF); err != nil {
+		a.currentResumePDF, a.currentLetterPDF = resume.name, letter.name
+		if err := s.checkExports(a, sources, draftDigests, resume.name, letter.name); err != nil {
 			return err
 		}
 	}
@@ -197,9 +187,15 @@ func (s *Store) readFolderFrom(a *Application, sources documentSources) error {
 	return nil
 }
 
-func later(a, b time.Time) time.Time {
-	if b.After(a) {
-		return b
+// newestPDF is the last written PDF of one Document: an older one of another name, left by
+// an earlier build, says nothing about the text now.
+type newestPDF struct {
+	name string
+	at   time.Time
+}
+
+func (n *newestPDF) see(name string, at time.Time) {
+	if !at.Before(n.at) {
+		n.name, n.at = name, at
 	}
-	return a
 }
