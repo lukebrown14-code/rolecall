@@ -620,7 +620,7 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 			return os.Symlink(p+"-file", p)
 		},
 		"a folder": func(p string) error { return os.Mkdir(p, privateDirMode) },
-		"a pipe":   func(p string) error { return syscall.Mkfifo(p, uint32(privateFileMode)) },
+		"a pipe":   plantPipe,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)

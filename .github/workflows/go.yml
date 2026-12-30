@@ -132,6 +132,27 @@ jobs:
           CGO_ENABLED=0 go test -tags nogui ./internal/desktop/window/... ./cmd/rolecall
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
 
+  # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
+  # and say which ticket adds it.
+  windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Cache Windows Go build objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~\AppData\Local\go-build
+          key: gocache-windows-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: |
+            gocache-windows-${{ runner.os }}-
+      - run: go vet -tags nogui ./...
+      - run: go test -tags nogui ./...
+
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
   # there. This job installs pinned copies and runs those tests; any skip fails it, so the
   # PDF toolchain cannot silently go untested again. Versions match docs/archive/phase-1-final-review.md.
