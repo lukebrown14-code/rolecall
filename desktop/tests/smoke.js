@@ -2,11 +2,12 @@ const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { cp, readFile, writeFile } = require("node:fs/promises");
+const { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { createServer } = require("node:http");
-const { app, crashReporter, dialog, shell, session } = require("electron");
+const { app, crashReporter, dialog, nativeTheme, shell, session } = require("electron");
 
 const lead = "Observatory Systems Engineer <b>Lead</b>";
 const company = "Example Observatory <img src=x onerror=window.adRan=true>";
@@ -94,6 +95,15 @@ async function waitFor(contents, expression, message) {
       const result = await contents.executeJavaScript(expression);
       if (result) return result;
     }
+    await delay(100);
+  } while (Date.now() < deadline);
+  assert.fail(message);
+}
+
+async function until(check, message, limit = 15_000) {
+  const deadline = Date.now() + limit;
+  do {
+    if (await check()) return;
     await delay(100);
   } while (Date.now() < deadline);
   assert.fail(message);
@@ -237,6 +247,113 @@ async function openJobLink(contents) {
   console.log("HTTPS links opened in the browser stand-in. Other schemes and credentials were refused.");
 }
 
+async function changeTheme(contents, mode) {
+  const clicked = await contents.executeJavaScript(`(() => {
+    const button = document.querySelector('#more-theme button[value="${mode}"]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  assert.ok(clicked, `The ${mode} theme choice is missing`);
+  await until(async () => nativeTheme.themeSource === mode &&
+    await contents.executeJavaScript(`document.documentElement.classList.contains(${JSON.stringify(mode)}) === ${mode !== "system"}`),
+  `The window did not apply the ${mode} theme`);
+}
+
+async function downloadFiles(window) {
+  const contents = window.webContents;
+  await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/submitted"]\').click()');
+  await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Submitted"',
+    "Submitted did not load");
+  const href = await contents.executeJavaScript(`(async () => {
+    for (const row of document.querySelectorAll("a.queue-row")) {
+      const response = await fetch(row.href);
+      const html = await response.text();
+      if (html.includes('id="download-all-pdfs"') && html.includes('Download the built')) return row.href;
+    }
+    return "";
+  })()`);
+  assert.ok(href, "No fictional Application with built PDFs was available");
+  await contents.executeJavaScript(`location.assign(${JSON.stringify(href)})`);
+  await waitFor(contents, '!!document.querySelector("#download-all-pdfs")', "The Application PDFs did not load");
+  const details = await contents.executeJavaScript(`(() => {
+    const button = document.querySelector('#application-files button[aria-label^="Download the built"]');
+    const name = button?.closest(".file")?.querySelector(".filename span")?.textContent.trim();
+    return button && name ? { name, href: button.getAttribute("hx-post") } : null;
+  })()`);
+  assert.ok(details, "There was no built PDF to download");
+  const selected = process.env.ROLECALL_TEST_DOWNLOADS;
+
+  // A missing folder gives a clear reason and offers the native folder picker.
+  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await waitFor(contents, '!!document.querySelector("#dialog-body .error-text")', "The missing Downloads folder was not explained");
+  const folderError = await contents.executeJavaScript('document.querySelector("#dialog-body .error-text").textContent');
+  assert.match(folderError, /does not exist/);
+  dialog.showOpenDialog = async (_parent, options) => {
+    assert.equal(options.title, "Choose Downloads folder");
+    return { canceled: false, filePaths: [selected] };
+  };
+  await contents.executeJavaScript('document.querySelector("#dialog-body button.button-primary").click()');
+  await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved Downloads:")',
+    "The Downloads folder picker did not save the chosen folder");
+  const savedPath = path.join(selected, details.name);
+  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await until(() => existsSync(savedPath), "The chosen folder did not receive the PDF");
+  await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Saved ")',
+    "The downloaded PDF did not report a save");
+  const original = readFileSync(savedPath);
+
+  // A clash pauses for the Owner and Skip keeps the existing bytes.
+  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
+    "A single-file name clash was not shown");
+  await contents.executeJavaScript('document.querySelector(\'#dialog-body button[name="action"][value="skip"]\').click()');
+  await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Skipped")',
+    "The Owner could not keep the existing file");
+  assert.deepEqual(readFileSync(savedPath), original, "Skip replaced the existing file");
+
+  // Download all warns about the same name, then records the Owner's choice.
+  await contents.executeJavaScript('document.querySelector("#download-all-pdfs").click()');
+  await waitFor(contents, 'document.querySelector("#dialog-body")?.textContent.includes("already exists")',
+    "Download all did not warn about a name clash");
+  await contents.executeJavaScript('document.querySelector(\'#dialog-body button[name="action"][value="skip"]\').click()');
+  await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Skipped")',
+    "Download all did not finish after the clash choice");
+  await contents.executeJavaScript('document.querySelector(\'#feedback button[aria-label^="Reveal"]\').click()');
+  await delay(100);
+  const revealLog = readFileSync(process.env.ROLECALL_TEST_REVEAL_LOG, "utf8");
+  assert.ok(readdirSync(selected).some((name) => revealLog.includes("file://" + encodeURI(path.join(selected, name)))),
+    "Show in folder did not reach the file-manager stand-in");
+  assert.deepEqual(readFileSync(savedPath), original, "Download all replaced a file without the Owner choosing Replace");
+
+  // Hold the native download response after Go has copied the file. Closing must wait
+  // until the page has received the answer to its POST.
+  rmSync(selected, { recursive: true, force: true });
+  mkdirSync(selected, { recursive: true });
+  let release;
+  const held = new Promise((resolve) => {
+    contents.session.webRequest.onHeadersReceived({ urls: ["http://127.0.0.1/*"] }, (details, callback) => {
+      if (new URL(details.url).pathname.endsWith("/files/download")) {
+        resolve(() => callback({}));
+      } else callback({});
+    });
+  });
+  await contents.executeJavaScript(`document.querySelector('#application-files button[aria-label^="Download the built"]').click()`);
+  release = await held;
+  const closed = once(window, "closed");
+  window.close();
+  await delay(250);
+  assert.ok(!window.isDestroyed(), "The window closed while a download POST was unanswered");
+  assert.match(window.getTitle(), /^Saving…/, "The window did not show that the download was still in progress");
+  release();
+  await until(() => !window.isDestroyed() && !window.getTitle().startsWith("Saving"),
+    "The window did not clear its saving state after the download answer");
+  window.close();
+  await Promise.race([closed, delay(5000).then(() => assert.fail("The window stayed open after the download answer"))]);
+  assert.ok(existsSync(savedPath), "The held download did not finish saving before close");
+  console.log("Theme changes, one-file and all-file downloads, clash choices, folder picking and close during a download worked.");
+}
+
 async function dropOnPage(contents) {
   const url = "https://example.test/drop";
   const link = { items: [{ mimeType: "text/uri-list", data: url }, { mimeType: "text/plain", data: url }] };
@@ -335,6 +452,11 @@ async function test(window) {
   const contents = window.webContents;
   const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
   await waitFor(contents, screen("Today"), "Today did not load");
+  assert.equal(nativeTheme.themeSource, "dark", "The saved theme was not set before the window opened");
+  assert.equal(window.getBackgroundColor(), "#222528", "The dark window background flashed light");
+  await changeTheme(contents, "light");
+  await changeTheme(contents, "system");
+  await changeTheme(contents, "dark");
   assert.ok(await contents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined"'),
     "The page has access to Node");
   const { sandbox, contextIsolation, nodeIntegration } = contents.getLastWebPreferences();
@@ -372,7 +494,7 @@ async function test(window) {
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
   await openJobLink(contents);
   await switchWorkspace(window);
-  window.close();
+  await downloadFiles(window);
 }
 
 app.on("browser-window-created", (_event, window) => {
@@ -385,7 +507,8 @@ app.on("browser-window-created", (_event, window) => {
   });
   test(window).catch((error) => {
     // Electron load errors can contain the single-use sign-in link.
-    console.error(error instanceof assert.AssertionError ? error.message : "The desktop smoke test failed.");
+    const message = error instanceof assert.AssertionError ? error.message : `${error.name}: ${error.message}`;
+    console.error(message.replace(/http:\/\/127\.0\.0\.1:[^\s'"`]+/g, "[local address]"));
     app.exit(1);
   });
 });

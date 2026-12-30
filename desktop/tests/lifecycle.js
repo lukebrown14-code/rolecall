@@ -821,12 +821,15 @@ async function aGarbledGoProgramIsExplained() {
 
 async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
   const done = path.join(root, "native-actions-done");
+  const revealFile = path.join(root, "native-actions-reveal.pdf");
+  writeFileSync(revealFile, "fictional PDF stand-in");
   await insteadOfGo(() => {
     writeFileSync(goProgram, '#!/bin/sh\nexec node "$(dirname "$0")/../../../tests/native-peer.js"\n');
     chmodSync(goProgram, 0o755);
   }, async () => {
-    const run = await startWorking({ ROLECALL_TEST_NATIVE_DONE: done });
+    const run = await startWorking({ ROLECALL_TEST_NATIVE_DONE: done, ROLECALL_TEST_REVEAL_FILE: revealFile });
     await until(() => existsSync(done), "The native request checks did not finish");
+    await run.line("REVEAL " + revealFile);
     await run.line("EXTERNAL https://example.test/from-pipe");
     assert.ok(!run.has("UNEXPECTED-FOLDER-DIALOG"));
     assert.equal(await run.do("loadChildFrame"), "net::ERR_BLOCKED_BY_CLIENT");
@@ -842,7 +845,7 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
     await run.do("followBrowserFailure");
     await run.line("LINK-MESSAGE browser");
     await run.do("downloadLinks");
-    await run.line("DOWNLOAD local completed");
+    await run.line("DOWNLOAD local cancelled");
     await run.line("DOWNLOAD foreign cancelled");
     assert.ok(!existsSync(done + ".contacted"), "A download contacted a second server");
     await run.do("close");

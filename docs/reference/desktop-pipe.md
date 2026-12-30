@@ -120,10 +120,12 @@ Each action is one method of [`screens.Host`](../../internal/desktop/screens/hos
 | `reload` | `url`, a fresh sign-in link at the current loopback origin, optional `request_id` | none | Works |
 | `pick_folder` | `title`, optional absolute `initial` path and `request_id` | Absolute `path`, absent if the Owner cancelled | Works |
 | `open_external` | `url`, an absolute HTTPS address without credentials | none | Works |
-| `reveal` | `paths`, one or more absolute paths | none | Reserved for #529 |
-| `set_appearance` | `mode`: `system`, `light` or `dark` | none | Reserved for #529 |
+| `reveal` | `paths`, one or more absolute paths | none | Works: macOS and Linux use Go's native file-manager action; Windows asks Electron to select the first checked file |
+| `set_appearance` | `mode`: `system`, `light` or `dark` | none | Works: set before the main window opens, then on each Settings change |
 
-Until a reserved action is built, the child sends no request for it and the screen gets an error.
+Before `ready`, the child may send `set_appearance` once it has read the saved Theme. The parent
+applies it to Electron and the starting notice before opening the main window. Until then, both
+follow the system setting.
 
 - **Match replies by `id`.** Use a positive integer. Requests can overlap, and replies can come in
   any order. Go ignores a late reply after a request ends.

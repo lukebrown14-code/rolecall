@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -145,11 +146,54 @@ func (p *parent) open() {
 	}
 	p.send(`{"type":"start"}`)
 	ready := p.next()
+	if ready["action"] == "set_appearance" {
+		if ready["type"] != "request" || ready["mode"] != "system" && ready["mode"] != "light" && ready["mode"] != "dark" {
+			p.t.Fatalf("message before ready = %v, want a valid set_appearance request", ready)
+		}
+		id := ready["id"]
+		p.send(fmt.Sprintf(`{"type":"reply","id":%.0f}`, id))
+		ready = p.next()
+	}
 	link, _ := ready["url"].(string)
 	if ready["type"] != "ready" || link == "" {
 		p.t.Fatalf("message after start = %v, want ready with a link", ready)
 	}
 	p.signIn(link)
+}
+
+func TestDesktopPipeAppliesSavedThemeBeforeReady(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "")
+	home, workspace := t.TempDir(), legacyWorkspace(t)
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("workspace = %q\ntheme = \"dark\"\n", workspace)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := config.Load(home, ""); err != nil || cfg.Theme != config.ThemeDark {
+		t.Fatalf("saved theme load = %q, %v; want dark", cfg.Theme, err)
+	}
+	p := startParent(t, home, "--dir", workspace)
+	if hello := p.next(); hello["type"] != "hello" {
+		t.Fatalf("first message = %v, want hello", hello)
+	}
+	p.send(`{"type":"start"}`)
+	request := p.next()
+	if request["type"] != "request" || request["action"] != "set_appearance" || request["mode"] != "dark" {
+		t.Fatalf("message before ready = %v, want dark appearance", request)
+	}
+	p.send(fmt.Sprintf(`{"type":"reply","id":%.0f}`, request["id"]))
+	ready := p.next()
+	if ready["type"] != "ready" {
+		t.Fatalf("message after appearance = %v, want ready", ready)
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Fatalf("exit after pipe closed: %v; stderr: %s", err, p.stderr.String())
+	}
 }
 
 // signIn uses the single-use link.

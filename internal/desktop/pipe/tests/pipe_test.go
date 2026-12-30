@@ -241,3 +241,19 @@ func TestThePipeRefusesInvalidNativeActionValues(t *testing.T) {
 		t.Errorf("relative initial folder: ok = %v, err = %v, want refusal", ok, err)
 	}
 }
+
+func TestSetAppearanceSendsTheChosenMode(t *testing.T) {
+	p := connect(t)
+	done := make(chan error, 1)
+	go func() { done <- p.pipe.SetAppearance("dark") }()
+	p.hears(`{"type":"request","id":1,"action":"set_appearance","mode":"dark"}`)
+	p.says(`{"type":"reply","id":1}`)
+	if err := result(t, done); err != nil {
+		t.Fatalf("SetAppearance: %v", err)
+	}
+	for _, mode := range []string{"", "Dark", "blue"} {
+		if err := p.pipe.SetAppearance(mode); err == nil {
+			t.Errorf("SetAppearance(%q) succeeded, want refusal", mode)
+		}
+	}
+}

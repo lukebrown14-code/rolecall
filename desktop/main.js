@@ -1,9 +1,9 @@
 const { spawn } = require("node:child_process");
-const { mkdirSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdirSync, rmSync, statSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app, BrowserWindow, clipboard, dialog, Menu, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, shell } = require("electron");
 const { installMenu } = require("./menu");
 
 app.disableHardwareAcceleration(); // Keep idle memory under 350 MiB (docs/research/electron-ubuntu-24-04.md).
@@ -93,6 +93,25 @@ function localAddress(raw, origin) {
   const url = URL.parse(raw);
   return url?.protocol === "http:" && url.origin === origin && !url.username && !url.password;
 }
+
+function windowBackground() {
+  return nativeTheme.shouldUseDarkColors ? "#222528" : "#fffefa";
+}
+
+function applyAppearance(mode) {
+  if (!["system", "light", "dark"].includes(mode)) return false;
+  nativeTheme.themeSource = mode;
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.setBackgroundColor(windowBackground());
+  }
+  return true;
+}
+
+nativeTheme.on("updated", () => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.setBackgroundColor(windowBackground());
+  }
+});
 
 // Closes a window, but not while a save is unanswered, so a failed one is never lost unseen.
 // The states and what can happen in each are a table in docs/reference/desktop-pipe.md.
@@ -367,6 +386,7 @@ async function pickFolder(window, { title, initial }) {
 function openWindow(origin, hold, sessionEnded) {
   const window = new BrowserWindow({
     title: "Rolecall",
+    backgroundColor: windowBackground(),
     width: 1280,
     height: 840,
     minWidth: 420,
@@ -399,10 +419,7 @@ function openWindow(origin, hold, sessionEnded) {
     void explainLink(window, url);
     return { action: "deny" };
   });
-  session.on("will-download", (event, item) => {
-    const chain = item.getURLChain();
-    if (!chain.length || !chain.every((address) => localAddress(address, origin))) event.preventDefault();
-  });
+  session.on("will-download", (event) => event.preventDefault());
   window.on("close", hold);
   // Windows sends these, and no before-quit, at shutdown, restart and logout.
   window.on("query-session-end", (event) => {
@@ -417,6 +434,7 @@ function openWindow(origin, hold, sessionEnded) {
 function openNotice(title, text) {
   const notice = new BrowserWindow({
     title,
+    backgroundColor: windowBackground(),
     width: 440,
     height: 180,
     resizable: false,
@@ -431,7 +449,7 @@ function openNotice(title, text) {
     },
   });
   const page = `<!doctype html><meta charset="utf-8"><title>${title}</title>` +
-    `<style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;margin:2rem}</style><p>${text}</p>`;
+    `<style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;margin:2rem;background:Canvas;color:CanvasText}</style><p>${text}</p>`;
   notice.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(page)).catch(() => {}); // it may have closed
   return notice;
 }
@@ -689,7 +707,9 @@ function startDesktop() {
 
   async function nativeAction(message) {
     const request = ["type", "id", "action"];
-    if (window.isDestroyed()) return { error: "The Rolecall window is closed." };
+    if (message.action !== "set_appearance" && (!window || window.isDestroyed())) {
+      return { error: "The Rolecall window is closed." };
+    }
     if (Object.hasOwn(message, "request_id") &&
         (typeof message.request_id !== "string" || !/^[1-9][0-9]*$/.test(message.request_id) ||
          !Number.isSafeInteger(Number(message.request_id)))) return { error: "Invalid browser request ID." };
@@ -703,6 +723,24 @@ function startDesktop() {
       case "reload":
         if (fields(message, [...request, "url"], ["request_id"])) return queueReload(message);
         break;
+      case "set_appearance":
+        if (fields(message, [...request, "mode"]) && applyAppearance(message.mode)) return {};
+        break;
+      case "reveal": {
+        if (!fields(message, [...request, "paths"]) || !Array.isArray(message.paths) || !message.paths.length) break;
+        for (const file of message.paths) {
+          if (typeof file !== "string" || !folderPath(file) || /[\u0000-\u001f\u007f-\u009f]/u.test(file)) {
+            return { error: "Invalid file to reveal." };
+          }
+          try {
+            if (!statSync(file).isFile()) return { error: "The file to reveal is unavailable." };
+          } catch {
+            return { error: "The file to reveal is unavailable." };
+          }
+        }
+        shell.showItemInFolder(message.paths[0]);
+        return {};
+      }
       default:
         return { error: "This desktop action is not available yet." };
     }
@@ -718,7 +756,9 @@ function startDesktop() {
       stopped();
       return;
     }
-    if (Buffer.byteLength(line) >= 1 << 20 || message?.type !== expected) {
+    const earlyAppearance = expected === "ready" && message?.type === "request" &&
+      message.action === "set_appearance";
+    if (Buffer.byteLength(line) >= 1 << 20 || (message?.type !== expected && !earlyAppearance)) {
       stopped();
       return;
     }
@@ -759,7 +799,8 @@ function startDesktop() {
         break;
       }
       case "request":
-        if (!Number.isSafeInteger(message.id) || message.id <= 0) {
+        if (!Number.isSafeInteger(message.id) || message.id <= 0 ||
+            (expected === "ready" && message.action !== "set_appearance")) {
           stopped();
           return;
         }

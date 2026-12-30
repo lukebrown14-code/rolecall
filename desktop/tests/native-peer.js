@@ -45,6 +45,11 @@ server.listen(0, "127.0.0.1", async () => {
       { action: "open_external", url: 12 },
       { action: "pick_folder", title: "Choose Workspace", initial: "relative/path" },
       { action: "pick_folder", title: null },
+      { action: "set_appearance", mode: "dark" },
+      { action: "set_appearance", mode: "blue" },
+      { action: "reveal", paths: [process.env.ROLECALL_TEST_REVEAL_FILE] },
+      { action: "reveal", paths: [process.env.ROLECALL_TEST_REVEAL_FILE, process.env.ROLECALL_TEST_REVEAL_FILE + "\n"] },
+      { action: "reveal", paths: ["relative.pdf"] },
       { action: "reload", url: "http://localhost:3000/?t=test" },
       { action: "reload", url: address + "/?t=test&other=invalid" },
       { action: "unknown" },
@@ -55,7 +60,7 @@ server.listen(0, "127.0.0.1", async () => {
       const reply = JSON.parse((await parent.next()).value);
       assert.equal(reply.type, "reply");
       assert.equal(reply.id, id);
-      if (index === 0) assert.deepEqual(reply, { type: "reply", id });
+      if (index === 0 || index === 7 || index === 9) assert.deepEqual(reply, { type: "reply", id });
       else assert.ok(reply.error, "an invalid action succeeded");
     }
     writeFileSync(process.env.ROLECALL_TEST_NATIVE_DONE, "");

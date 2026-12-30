@@ -7,7 +7,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
 ulimit -c 0
-mkdir -p "$scratch/app" "$scratch/home" "$scratch/config/rolecall" "$scratch/tmp"
+mkdir -p "$scratch/app" "$scratch/home" "$scratch/config/rolecall" "$scratch/tmp" "$scratch/downloads-chosen" "$scratch/stand-ins"
 export TMPDIR="$scratch/tmp"
 cp desktop/package.json desktop/package-lock.json desktop/main.js desktop/menu.js desktop/fuses.mjs "$scratch/app/"
 cp -R desktop/tests examples/workspace "$scratch/app/"
@@ -28,7 +28,16 @@ export XDG_CONFIG_HOME="$scratch/config"
 export XDG_CACHE_HOME="$scratch/cache"
 export XDG_DATA_HOME="$scratch/share"
 export XDG_STATE_HOME="$scratch/state"
-printf 'workspace = "%s"\n' "$scratch/app/workspace" > "$XDG_CONFIG_HOME/rolecall/config.toml"
+printf 'workspace = "%s"\ndownloads = "%s"\ntheme = "dark"\n' \
+  "$scratch/app/workspace" "$scratch/downloads-missing" > "$XDG_CONFIG_HOME/rolecall/config.toml"
+cat > "$scratch/stand-ins/gdbus" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$ROLECALL_TEST_REVEAL_LOG"
+EOF
+chmod +x "$scratch/stand-ins/gdbus"
+export PATH="$scratch/stand-ins:$PATH"
+export ROLECALL_TEST_DOWNLOADS="$scratch/downloads-chosen"
+export ROLECALL_TEST_REVEAL_LOG="$scratch/reveal.log"
 
 # Only for local testing on hosts that block Chromium's sandbox. CI tests with it enabled.
 set --
