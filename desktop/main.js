@@ -26,7 +26,11 @@ const watchPage = `(() => {
   const unanswered = new Map(); // to when each counts as a save
   let heldBack;
   let leaving = false; // the next page has been asked for
-  const saving = () => unanswered.values().some((from) => Date.now() >= from);
+  const saving = () => heldBack?.length > 0 || unanswered.values().some((from) => Date.now() >= from);
+  const stay = () => { // the next page must not come and take a save or its answer away
+    if (leaving) window.stop();
+    leaving = false;
+  };
   window.rolecallSaving = (closing) => {
     const late = heldBack ?? [];
     heldBack = undefined;
@@ -35,16 +39,15 @@ const watchPage = `(() => {
     return saving();
   };
   document.addEventListener("htmx:confirm", (event) => {
-    if (!heldBack) return;
+    if (!heldBack || event.detail.verb === "get") return;
     event.preventDefault();
     heldBack.push(() => event.detail.issueRequest());
+    stay();
   });
   document.addEventListener("htmx:beforeSend", ({ detail: { xhr, requestConfig } }) => {
     unanswered.set(xhr, requestConfig.verb === "get" ? Date.now() + ${slowRead} : 0);
     xhr.addEventListener("loadend", () => unanswered.delete(xhr));
-    if (!leaving || requestConfig.verb === "get") return;
-    window.stop(); // the next page must not come and take the answer away
-    leaving = false;
+    if (requestConfig.verb !== "get") stay();
   });
   window.addEventListener("beforeunload", (event) => {
     leaving = !saving();
@@ -62,11 +65,13 @@ function guardSaves(window) {
   let checking = false; // finding out whether to close, or asking the Owner
   let again = false; // another close came meanwhile
   let waiting = false; // the title says "Saving…", for a close or a page that was not left
+  let agreed = false; // the page's answer may close the window: nothing was held up since it was asked
   let held = false; // a close was held up, so the next one asks the Owner
   let failed = false;
   let answered; // closes the question
   let question;
 
+  // A second window would need these registered once and routed by webContentsId: a session keeps one of each.
   const { webRequest } = contents.session;
   webRequest.onBeforeRequest(({ id, method, url }, callback) => {
     const read = method === "GET" || method === "HEAD";
@@ -82,16 +87,22 @@ function guardSaves(window) {
   contents.on("render-process-gone", () => requests.clear());
 
   const seen = () => requests.values().some((from) => Date.now() >= from);
+  async function askPage(closing) {
+    const page = (async () => contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${closing}))`))();
+    return Promise.race([page.catch(() => false), delay(checkTimeout)]);
+  }
   // A page that has not answered in time counts as having no save that Electron has not seen.
   async function unansweredSave(closing) {
     const start = Date.now();
     for (;;) {
-      if (seen()) return true;
-      const page = (async () => contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${closing}))`))();
-      const answer = await Promise.race([page.catch(() => false), delay(checkTimeout)]);
-      if (answer || seen()) return true;
+      if (closing && seen()) return true;
+      const last = Date.now() - start >= slowRead; // before asking, so that a read that old has counted
+      const answer = await askPage(closing);
+      if (answer) return true;
       // Before a close, a read that has just begun has a second to end, or to count as a save.
-      if (answer === undefined || !closing || !requests.size || Date.now() - start >= slowRead) return false;
+      // After one was held, Electron can hear a little later than the page that a request ended.
+      const unsure = closing ? requests.size > 0 : seen();
+      if (answer === undefined || !unsure || last) return seen();
       await delay(20);
     }
   }
@@ -100,6 +111,7 @@ function guardSaves(window) {
   async function wait() {
     if (waiting) return;
     waiting = true;
+    agreed = false;
     answered = new AbortController();
     window.setTitle("Saving… - Rolecall");
     do await delay(100);
@@ -137,12 +149,16 @@ function guardSaves(window) {
     while (again && !failed && !window.isDestroyed()) {
       again = false;
       // While the title says "Saving…" the Owner has not seen the answer, so no close goes through.
-      const closing = !waiting;
-      const saving = await unansweredSave(closing);
+      agreed = !waiting;
+      const saving = await unansweredSave(agreed);
       if (failed || window.isDestroyed()) break;
-      if (!saving) {
-        if (closing && !waiting) window.destroy();
-      } else if (held) {
+      if (agreed && !saving) {
+        window.destroy();
+        break;
+      }
+      askPage(false); // the window stays, so the page sends what it held back
+      if (!saving) continue;
+      if (held) {
         question = ask().catch(() => {});
         await question;
         again = false; // the question answered every close until now

@@ -149,7 +149,10 @@ says the change was saved.
   the parent asks it before each close.
 - **Agreeing to close is one step.** When the page says that nothing is unanswered, it also stops
   starting saves. Its answer is then still true when the window goes. If the window stays after all,
-  the page sends what it held back.
+  the page sends what it held back at once. Until then it counts as unanswered, so the page cannot be
+  left.
+- **The parent can hear later than the page** that a request has ended. Once a close or a move was
+  blocked, it goes by the page, and waits up to a second for the two to agree before it asks the Owner.
 - **A page that does not answer within a second** is stuck, and the parent goes by the requests it
   saw itself. A `GET` that has just begun first gets a second to end, or to count as a save.
 - **The title says "Saving…"** once a close or a move to another page is held up, until nothing is
@@ -158,19 +161,19 @@ says the change was saved.
 `guardSaves` in `desktop/main.js` follows this table. Each cell is what the window does or becomes.
 Closed means that the window goes and stdin closes.
 
-| What happens | Open | Checking: the page has been asked | Held: "Saving…" in the title | Question open | Failed: error message open |
-| --- | --- | --- | --- | --- | --- |
-| Close or Quit | Checking | Remembered, then checked again | Checked again: Question if still unanswered, otherwise stays Held until the title goes back | Nothing, the question is already there | Not checked. The app ends once the message is closed |
-| Page: nothing unanswered | – | **Closed**, in the same step | Open, title put back | Question goes, Open | – |
-| Page: a save is unanswered | – | Held | Held | Question | – |
-| Page does not answer in 1 second | – | Closed, unless the parent has seen an unanswered request: then Held | The same rule: Open or Held | The same rule: Open or Question | – |
-| Late answer from the page | – | Cannot come after Closed. If Held, the next question undoes it | Ignored | Ignored | – |
-| Save started | Sent | Before the answer: counts, so Held. After it: held back, and sent only if the window stays | Sent, stays Held | Sent, Question stays | – |
-| Save answered | Shown | Counts as nothing unanswered | Open, title put back | Question goes, Open | – |
-| Wait / Close anyway | – | – | – | Held / Closed | – |
-| Page crashes, or the child ends | Failed | Failed | Failed | Question goes first, then Failed | Ignored, one message is enough |
-| Windows session end | Held if the parent has seen an unanswered request, otherwise the session ends | The same | Held off, and counts as another close | Held off | Session ends |
-| Link, reload or Back | Leaves, or stays as Held if a save is unanswered. A save started before the next page comes stops the leaving | The same | Page stays | Page stays | – |
+| What happens | Open | Checking: the page has been asked | Agreed: the page said yes, the parent is still deciding | Move blocked: "Saving…" | Close blocked: "Saving…" | Question open | Failed: error message open |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Close or Quit | Checking | Remembered, then checked again | Remembered, then checked again if the window stays | Close blocked, no question. If just answered, stays until the title goes back | The page is asked again. Question if still unanswered, otherwise stays until the title goes back | Nothing, the question is already there | Not checked. The app ends once the message is closed |
+| Page: nothing unanswered | – | Agreed | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Page: a save is unanswered | – | Close blocked | – | Move blocked | Close blocked | Question | – |
+| Page does not answer in 1 second | – | Closed, unless the parent has seen an unanswered request: then Close blocked | – | The same rule: Open or Move blocked | The same rule: Open or Close blocked | The same rule: Open or Question | – |
+| The parent decides | – | – | **Closed**, or Close blocked if a `GET` has now taken over a second. The page is asked again while a `GET` is younger than that | – | – | – | – |
+| Save started | Sent | Counts, so Close blocked | Held back. Sent as soon as the page is asked again or the window stays. Not made if the window closes in the same moment | Sent | Sent | Sent | – |
+| Save answered | Shown | Counts as nothing unanswered | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Link, reload or Back | Leaves, or Move blocked if a save is unanswered. A save started before the next page comes stops the leaving | The same | Leaves, or Move blocked if a save is held back. The close is then off | Page stays | Page stays | Page stays | – |
+| Wait / Close anyway | – | – | – | – | – | Close blocked / Closed | – |
+| Page crashes, or the child ends | Failed | Failed | Failed | Failed | Failed | Question goes first, then Failed | Ignored, one message is enough |
+| Windows session end | Close blocked if the parent has seen an unanswered request, otherwise the session ends | The same | The same | Held off, and counts as a close | Held off, and counts as a close | Held off | Session ends |
 
 **Close anyway** closes the window and stdin. The child still makes a save it had read, but the save
 may be refused, be dropped unread, or not have left the window, so the parent does not promise it.

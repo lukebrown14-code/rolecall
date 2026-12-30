@@ -129,7 +129,7 @@ async function open(window, { page, prepare }) {
   await loaded;
   await inPage(window, prepare);
   contents.session.webRequest.onSendHeaders((details) => {
-    if (details.method === "POST" || details.url.includes("/files/history")) console.log("SENT");
+    if (details.method === "POST" || details.url.includes("/files/history")) console.log(`SENT ${details.method}`);
     if (new URL(details.url).pathname.endsWith("/events")) console.log("FOLLOWING");
   });
 }
@@ -224,7 +224,29 @@ const commands = {
     afterAnswer(window, () => inPage(window, track.send));
     window.close();
   },
-  // The same, but Electron does not go through with the close.
+  // The same, and the page is loaded again before Electron acts.
+  async closeSubmitReload(window) {
+    await open(window, track);
+    afterAnswer(window, async () => {
+      await inPage(window, track.send);
+      window.webContents.reload();
+    });
+    window.close();
+  },
+  // The page is on its way out when the save is held back, and Electron then backs off.
+  async reloadSubmitCallOff(window) {
+    await open(window, track);
+    await inPage(window, `window.rolecallSaving(true); location.reload(); ${track.send}`);
+    await delay(500);
+    await inPage(window, "window.rolecallSaving(false)");
+  },
+  // A read that will be slow, on a page with a form to save.
+  async slowRead(window) {
+    await open(window, interest);
+    await inPage(window, history.send);
+  },
+  submitInterestNow: (window) => inPage(window, interest.send),
+  // The same as closeThenSubmit, but Electron does not go through with the close.
   async callOffThenSubmit(window) {
     await open(window, track);
     await inPage(window, "window.rolecallSaving(true)");

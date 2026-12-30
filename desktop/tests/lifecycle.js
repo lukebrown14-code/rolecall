@@ -533,6 +533,36 @@ async function noSaveStartsOnceThePageAgreesToClose() {
   assert.ok(!hasTrack(workspace));
 }
 
+// Loading the page again in that moment may not throw the save away either.
+async function reloadingKeepsASaveHeldBack(command) {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  await run.do(command);
+  await run.line("SENT POST");
+  await assertSavedThenCloses(workspace, run);
+}
+
+const reloadingAfterASaveHeldBackKeepsIt = () => reloadingKeepsASaveHeldBack("closeSubmitReload");
+const savingAfterAReloadHeldBackKeepsIt = () => reloadingKeepsASaveHeldBack("reloadSubmitCallOff");
+
+// The close backs off for a slow read. A save made after that is sent at once, though the read
+// goes on.
+async function aSaveIsSentWhileASlowReadHoldsTheWindow() {
+  const { run, go, release } = await unansweredSave({}, "slowRead");
+  try {
+    await run.do("close"); // while the read is too young to count
+    await assertHeld(run, go);
+    await run.do("submitInterestNow");
+    await delay(500);
+    assert.ok(run.has("SENT POST"), "The save was held back until the read ended");
+  } finally {
+    release();
+  }
+  await assertTitlePutBack(run);
+  await run.do("close");
+  await assertEnded(run);
+}
+
 // If the window stays after all, what was held back is saved.
 async function aSaveHeldBackIsMadeWhenTheWindowStays() {
   const workspace = newWorkspace();
@@ -744,7 +774,8 @@ async function main() {
     followingALinkByKeyboardWaitsForASave, goingBackWaitsForASave, goingBackFromThePageWaitsForASave,
     aSaveNotYetSentKeepsThePage, closingWithASaveNeverSentAsks, quittingWithASaveNeverSentAsks,
     twoQuickClosesAsk, twoQuickQuitsAsk, twoQuickIdleClosesClose, noSaveStartsOnceThePageAgreesToClose,
-    aSaveHeldBackIsMadeWhenTheWindowStays, closingAsTheAnswerComesKeepsTheWindow,
+    reloadingAfterASaveHeldBackKeepsIt, savingAfterAReloadHeldBackKeepsIt,
+    aSaveIsSentWhileASlowReadHoldsTheWindow, aSaveHeldBackIsMadeWhenTheWindowStays, closingAsTheAnswerComesKeepsTheWindow,
     gettingStuckWhileHeldDoesNotTrapTheWindow, aSaveWhileLeavingKeepsThePage, aCrashReplacesTheQuestion, goEndingReplacesTheQuestion,
     aCrashDuringACloseIsExplained, closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
