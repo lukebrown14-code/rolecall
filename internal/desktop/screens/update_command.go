@@ -52,7 +52,7 @@ func commandForInstall(system, executable, home, tag string, buildSettings []deb
 		if err != nil {
 			_, err = os.Lstat(filepath.Join(prefix, "bin", "rolecall"))
 		}
-		if !filepath.IsAbs(appDir) || strings.HasPrefix(appDir, "/Volumes/") || strings.Contains(appDir, "/AppTranslocation/") || (link != executable && !os.IsNotExist(err)) {
+		if !filepath.IsAbs(appDir) || strings.HasPrefix(executable, "/Volumes/") || strings.Contains(executable, "/AppTranslocation/") || (link != executable && !os.IsNotExist(err)) {
 			return fallback, unknown
 		}
 	case strings.HasSuffix(executable, "/share/rolecall/rolecall"):

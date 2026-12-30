@@ -76,7 +76,9 @@ func TestMacUpdateDoesNotInstallFromATemporaryBundle(t *testing.T) {
 	home := t.TempDir()
 	for _, executable := range []string{
 		"/Volumes/Rolecall/Rolecall.app/Contents/MacOS/rolecall",
+		"/Volumes/Rolecall.app/Contents/MacOS/rolecall",
 		"/private/var/folders/example/AppTranslocation/id/d/Rolecall.app/Contents/MacOS/rolecall",
+		"/private/var/folders/example/AppTranslocation/Rolecall.app/Contents/MacOS/rolecall",
 	} {
 		command, _ := commandForInstall("darwin", executable, home, "v1.2.0", nil, filepath.EvalSymlinks)
 		if !strings.HasPrefix(command, "open ") {
