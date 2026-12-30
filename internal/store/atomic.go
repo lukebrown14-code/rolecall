@@ -32,8 +32,12 @@ type osFiles struct{}
 func (osFiles) CreateTemp(dir, pattern string) (AtomicFile, error) {
 	return os.CreateTemp(dir, pattern)
 }
-func (osFiles) Rename(a, b string) error                     { return os.Rename(a, b) }
-func (osFiles) Remove(path string) error                     { return os.Remove(path) }
+func (osFiles) Rename(a, b string) error {
+	return whileInUse(func() error { return os.Rename(a, b) })
+}
+func (osFiles) Remove(path string) error {
+	return whileInUse(func() error { return os.Remove(path) })
+}
 func (osFiles) MkdirAll(path string, mode os.FileMode) error { return os.MkdirAll(path, mode) }
 func (osFiles) Mkdir(path string, mode os.FileMode) error    { return os.Mkdir(path, mode) }
 func (osFiles) RemoveAll(path string) error                  { return os.RemoveAll(path) }

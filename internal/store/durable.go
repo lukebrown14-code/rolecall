@@ -108,7 +108,7 @@ func (d deferredFiles) CreateTemp(dir, pattern string) (AtomicFile, error) {
 }
 
 func (d deferredFiles) Rename(from, to string) error {
-	if err := os.Rename(from, to); err != nil {
+	if err := d.osFiles.Rename(from, to); err != nil {
 		return err
 	}
 	d.batch.file(to)

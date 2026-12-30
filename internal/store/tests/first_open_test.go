@@ -25,8 +25,6 @@ func openAndClose(t *testing.T, root string) *store.Store {
 
 // Each program opens its own Store, as here, and the Workspace lock makes them take turns.
 func TestProgramsStartingTogetherSaveOneFirstOpenBackup(t *testing.T) {
-	// Without it each saves a backup of its own, or stops. Nothing is lost or replaced.
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	for name, workspace := range testenv.ExistingWorkspaces(firstOpenFixtures) {
 		t.Run(name, func(t *testing.T) {
 			root := workspace(t)

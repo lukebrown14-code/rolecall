@@ -14,6 +14,19 @@ Until you add a Lead, the app lists the setup steps left. Add Tracks and a Searc
 under **More › Settings**. `rolecall doctor` checks your setup and `rolecall --help` lists the
 remaining CLI commands.
 
+### This disk cannot lock files
+
+On Windows, Rolecall locks the Workspace while it saves. Some network and removable disks
+cannot do that, so Rolecall does not open a Workspace there, and changes nothing. To move it:
+
+1. Close Rolecall and your AI client.
+2. Copy the whole Workspace folder, hidden files too, to a disk on this computer.
+3. Open the copy: **Choose folder…** on the screen that reports the problem. From a terminal,
+   use `rolecall --dir` with the copy, or set `workspace` in `config.toml`.
+4. Connect your AI client again if its command names the old folder.
+
+Keep working in the copy. The old folder does not get your later changes.
+
 ## The desktop app
 
 | Screen | What it shows |

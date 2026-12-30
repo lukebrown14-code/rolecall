@@ -296,8 +296,12 @@ func TestBrokenSettingsFilesOfferOpenInEditor(t *testing.T) {
 		if answer := s.form(button, nil); !strings.Contains(answer, "Opening config.toml in your editor") {
 			t.Fatalf("the answer: %s", answer)
 		}
-		if len(e.started) != 1 || e.started[0].Args[len(e.started[0].Args)-1] != path {
+		if len(e.started) != 1 {
 			t.Fatalf("started %v, want the Editor on %s", e.started, path)
+		}
+		args := e.started[0].Args
+		if target := args[len(args)-1]; target != path && target != path+":1" {
+			t.Fatalf("Editor target %q, want %s", target, path)
 		}
 	})
 	t.Run("the browser names no path", func(t *testing.T) {

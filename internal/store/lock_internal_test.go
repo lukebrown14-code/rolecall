@@ -54,14 +54,6 @@ func legacyBench(t *testing.T) (root string) {
 	return root
 }
 
-// needsLock skips a test of the Workspace lock where there is none.
-func needsLock(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet (#503)")
-	}
-}
-
 // importedBench is legacyBench imported, as a tree of files that lockBench copies: an import
 // for each test takes far longer.
 var importedBench struct {
@@ -72,7 +64,6 @@ var importedBench struct {
 // lockBench is legacyBench imported, as every writer opens it.
 func lockBench(t *testing.T) (s *Store, folder string) {
 	t.Helper()
-	needsLock(t)
 	root := filepath.Join(t.TempDir(), "workspace")
 	if err := os.CopyFS(root, importBench(t)); err != nil {
 		t.Fatal(err)
@@ -136,7 +127,6 @@ func importBench(t *testing.T) fstest.MapFS {
 // hold takes the Workspace lock as another program would, until the test ends or release is called.
 func hold(t *testing.T, root string) (release func()) {
 	t.Helper()
-	needsLock(t)
 	other, err := openFolder(root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -936,24 +926,86 @@ func TestAKilledProgramLeavesTheWorkspaceUnlocked(t *testing.T) {
 	}
 }
 
-// Some network disks have no locks, and a Workspace there can still be written. Any other
-// failure to lock is not the lock being free.
-func TestAFileSystemWithoutLocksIsWrittenUnlocked(t *testing.T) {
+// A lock that could not be asked for is not the lock being free.
+func TestALockThatFailsRefusesTheWrite(t *testing.T) {
 	s, folder := lockBench(t)
-	s.lock.try = func(*os.File) error { return errNoLocks }
-	if err := s.EnsureNotes(folder); err != nil {
-		t.Fatal(err)
-	}
 	s.lock.try = func(*os.File) error { return syscall.EIO }
+	before := workspaceTree(t, s.root)
 	if err := s.WriteDocument(folder, "notes.md", []byte("x")); !errors.Is(err, syscall.EIO) || !strings.Contains(err.Error(), lockFile) {
 		t.Errorf("a lock that failed: %v", err)
 	}
-	// One call of this process at a time still.
-	s.lock.try = func(*os.File) error { return errNoLocks }
-	s.lock.wait = 30 * time.Millisecond
-	err := s.Exclusively(t.Context(), func(*Store) error { return s.EnsureNotes(folder) })
-	if !errors.Is(err, ErrLocked) {
-		t.Errorf("two writers at once: %v", err)
+	if !maps.Equal(before, workspaceTree(t, s.root)) {
+		t.Error("it wrote")
+	}
+}
+
+// Every writer is refused on a disk that cannot lock, and leaves every file as it was.
+func TestEveryWriterIsRefusedOnADiskThatCannotLock(t *testing.T) {
+	for name, write := range writers {
+		t.Run(name, func(t *testing.T) {
+			s, folder := lockBench(t)
+			prepare(t, s, name, folder)
+			before := workspaceTree(t, s.root)
+			defer SimulateDiskWithoutLocks(s.root)()
+			if err := write(s, folder); !errors.Is(err, ErrCannotLock) {
+				t.Errorf("write = %v, want ErrCannotLock", err)
+			}
+			if !maps.Equal(before, workspaceTree(t, s.root)) {
+				t.Error("it changed the Workspace")
+			}
+		})
+	}
+}
+
+// The caller cancels, or the time limit passes, while the lock file is being opened: the lock
+// is then free to take, and the change must still not run.
+func TestAChangeIsNotMadeOnceTheWaitHasEndedWhileTheLockWasOpened(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		noLocks bool
+		late    bool
+		want    error
+	}{
+		{"cancelled", false, false, context.Canceled},
+		{"past the time limit", false, true, ErrLocked},
+		{"cancelled, on a disk without locks", true, false, context.Canceled},
+		{"past the time limit, on a disk without locks", true, true, ErrLocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := lockBench(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.noLocks {
+				s.lock.try = func(*os.File) error { return errNoLocks }
+			}
+			s.lock.looked = func() {
+				if tc.late {
+					time.Sleep(2 * s.lock.wait)
+				} else {
+					cancel()
+				}
+			}
+			if tc.late {
+				s.lock.wait = 100 * time.Millisecond
+			}
+			before := workspaceTree(t, s.root)
+			err := s.Exclusively(ctx, func(held *Store) error {
+				t.Error("the change ran")
+				return held.AddTrack("Robotics")
+			})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("Exclusively = %v, want %v", err, tc.want)
+			}
+			if !maps.Equal(before, workspaceTree(t, s.root)) {
+				t.Error("it wrote")
+			}
+			// The lock and this program's turn are both free again.
+			s.lock.looked, s.lock.try, s.lock.wait = nil, tryLock, lockWait
+			hold(t, s.root)()
+			if err := s.AddTrack("Next"); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 

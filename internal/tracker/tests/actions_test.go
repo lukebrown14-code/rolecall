@@ -25,6 +25,7 @@ func TestActionCommandBecomesAnUnstartedProcess(t *testing.T) {
 }
 
 func TestActionEditFileCommand(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows editor arguments are covered by TestWindowsEditorKeepsBackslashesAndQuotedArguments")
 	const path = "/w/jobs/a b/jd.md"
 	for _, tc := range []struct {
 		editor string

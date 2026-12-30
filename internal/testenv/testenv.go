@@ -63,6 +63,7 @@ func skipDatabaseSyncs() {
 
 // Main is a TestMain body: Hermetic, the package's tests, then any package cleanups.
 func Main(m *testing.M) {
+	fakeWindowsTool()
 	Hermetic()
 	skipDatabaseSyncs()
 	code := m.Run()
