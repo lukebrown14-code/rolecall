@@ -392,7 +392,7 @@ const reasonServerKey = "Rolecall sets it itself"
 var editRules = func() map[string]keyRule {
 	rules := maps.Clone(captureRules)
 	maps.Copy(rules, updateRules)
-	rules[keyFit] = choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
+	rules[keyFit] = choiceRule(store.Fits)
 	rules[keyListing] = choiceRule(store.ListingValues)
 	rules["listing_checked"] = keyRule{want: wantDate, read: readDate}
 	rules["followed_up"] = keyRule{want: wantDate, read: readDate}

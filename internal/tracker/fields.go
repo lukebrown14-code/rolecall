@@ -223,7 +223,7 @@ func roleFields(v FormAnswers, tracks []string, now func() time.Time) []Field {
 	closes := Field{Key: KeyCloses, Label: LabelCloses, Kind: KindDate, Value: v.Closes, Placeholder: DateHint,
 		Validate: fieldDateRule("Closes isn't a real date", DateHint, now, readFieldDate), Echo: fieldDateEcho(now)}
 	fit := Field{Key: KeyFit, Label: LabelFit, Kind: KindChoice, Value: v.Fit, Choices: []FieldChoice{{Value: "", Label: FitUnassessed}}}
-	for _, f := range []string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor} {
+	for _, f := range store.Fits {
 		fit.Choices = append(fit.Choices, FieldChoice{Value: f, Label: f})
 	}
 	return []Field{link, title, company, track, closes, fit}
