@@ -22,7 +22,11 @@ dialog.showMessageBox = async (...args) => {
   const options = args.at(-1);
   // macOS holds up the whole program while an unparented message is open. Do the same for a
   // second, without one turn of the event loop, then see that Go has already been ended.
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+  const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  pause(1000);
+  // Go takes up to three seconds more to end when the browser holds a spare connection open.
+  const deadline = Date.now() + 4000;
+  while (options.type === "error" && !process.env.ROLECALL_TEST_READING && goRunning() && Date.now() < deadline) pause(50);
   console.log("DIALOG " + JSON.stringify({ ...options, goRunning: goRunning() }));
   if (!process.env.ROLECALL_TEST_READING) {
     const signals = [AbortSignal.timeout(1000), options.signal].filter(Boolean);
