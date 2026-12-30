@@ -3,6 +3,7 @@ package testenv
 import (
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -43,7 +44,7 @@ func ExistingWorkspaces(fixtures string) map[string]func(testing.TB) string {
 		},
 		// v0.7.4 and earlier: text files and no database, which the first open imports.
 		"before the database": func(t testing.TB) string {
-			return besideNothing(t, filepath.Join(fixtures, "restart-workspace"))
+			return BeforeDatabaseWorkspace(t, fixtures)
 		},
 	}
 }
@@ -52,6 +53,19 @@ func ExistingWorkspaces(fixtures string) map[string]func(testing.TB) string {
 func BeforeV1Workspace(t testing.TB, fixtures string) string {
 	t.Helper()
 	return besideNothing(t, filepath.Join(fixtures, "v0.11-workspace"))
+}
+
+// BeforeDatabaseWorkspace is the same Workspace as v0.7.4 and earlier kept it: the files
+// v0.11.2 imported, which it left in the recovery folder, without what the import added.
+func BeforeDatabaseWorkspace(t testing.TB, fixtures string) string {
+	t.Helper()
+	root := besideNothing(t, filepath.Join(fixtures, "v0.11-workspace", ".rolecall-original"))
+	for _, added := range []string{databaseFile, ".versions"} {
+		if err := os.RemoveAll(filepath.Join(root, added)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
 }
 
 func besideNothing(t testing.TB, src string) string {
@@ -130,53 +144,153 @@ func RequireUnchanged(t testing.TB, root string, before map[string]string) {
 	}
 }
 
-// records is every row of every table in root's database, and its version, or nothing when
-// root has no database.
-func records(t testing.TB, root string) []string {
+// Before is a Workspace as it was before V1 first opened it.
+type Before struct {
+	// State is what WorkspaceState saw.
+	State map[string]string
+	// rows are its database's records. A Workspace from before the database has none.
+	rows []string
+	// imported are the records importing it gives, for a Workspace from before the database.
+	imported []string
+}
+
+// RecordBefore records the Workspace at root without opening it.
+func RecordBefore(t testing.TB, root string) Before {
 	t.Helper()
-	path := filepath.Join(root, databaseFile)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil
+	before := Before{State: WorkspaceState(t, root)}
+	var err error
+	if _, hasDatabase := before.State[databaseFile]; hasDatabase {
+		before.rows, err = records(root)
+	} else {
+		// Imported from a copy, so that root stays unopened.
+		before.imported, err = importedRecords(besideNothing(t, root))
 	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = db.Close() }()
-	var found []string
-	read := func(label, query string) {
-		rows, err := db.Query(query)
+	return before
+}
+
+// records is every row of every table in root's database, and its version.
+func records(root string) ([]string, error) {
+	return readRecords(root, func(db *sql.DB) ([]string, error) {
+		tables, err := column(db, "SELECT name FROM sqlite_schema WHERE type='table'")
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
-		defer func() { _ = rows.Close() }()
-		columns, err := rows.Columns()
+		version, err := column(db, "PRAGMA user_version")
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
-		values, targets := make([]any, len(columns)), make([]any, len(columns))
-		for i := range values {
-			targets[i] = &values[i]
-		}
-		for rows.Next() {
-			if err := rows.Scan(targets...); err != nil {
-				t.Fatal(err)
+		found := []string{"version " + version[0]}
+		for _, table := range tables {
+			rows, err := tableRows(db, table, nil)
+			if err != nil {
+				return nil, err
 			}
-			found = append(found, fmt.Sprintf("%s: %q", label, values))
+			found = append(found, rows...)
 		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
+		return found, nil
+	})
+}
+
+// importedTables hold what an import reads from the Owner's files. The rest are Rolecall's
+// own notes, such as when it first opened the Workspace, and may differ between two imports.
+var importedTables = []string{
+	"applications", "application_contacts", "application_sent_files", "status_history", "document_versions",
+	"profile_sections", "profile_records", "profile_versions", "setting_items", "tracks",
+}
+
+// importTimes are the columns that say when the import ran.
+var importTimes = []string{"created", "recorded"}
+
+// importedRecords opens the Workspace at root, which imports it, and reads what it imported.
+func importedRecords(root string) ([]string, error) {
+	if err := opens(root); err != nil {
+		return nil, err
+	}
+	return readRecords(root, func(db *sql.DB) ([]string, error) {
+		var found []string
+		for _, table := range importedTables {
+			rows, err := tableRows(db, table, importTimes)
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, rows...)
 		}
+		return found, nil
+	})
+}
+
+// opens reports whether Rolecall opens the Workspace at root and reads every Application.
+func opens(root string) error {
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		return err
 	}
-	read("version", "PRAGMA user_version")
-	read("schema", "SELECT name FROM sqlite_schema WHERE type='table'")
-	tables := slices.Clone(found[1:])
-	for _, table := range tables {
-		name := strings.Trim(strings.TrimPrefix(table, "schema: "), `[]"`)
-		read(name, `SELECT * FROM "`+name+`"`)
+	_, err = s.Scan()
+	return errors.Join(err, s.Close())
+}
+
+func readRecords(root string, read func(*sql.DB) ([]string, error)) ([]string, error) {
+	path := (&url.URL{Scheme: "file", Path: filepath.Join(root, databaseFile), RawQuery: "mode=ro"}).String()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
 	}
+	defer func() { _ = db.Close() }()
+	found, err := read(db)
 	slices.Sort(found)
-	return found
+	return found, err
+}
+
+// column is the first column of each row query finds.
+func column(db *sql.DB, query string) ([]string, error) {
+	rows, err := db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var found []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		found = append(found, value)
+	}
+	return found, rows.Err()
+}
+
+// tableRows is every row of table as text, without the columns named in except.
+func tableRows(db *sql.DB, table string, except []string) ([]string, error) {
+	rows, err := db.Query(`SELECT * FROM "` + table + `"`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	values, targets := make([]any, len(columns)), make([]any, len(columns))
+	for i := range values {
+		targets[i] = &values[i]
+	}
+	var found []string
+	for rows.Next() {
+		if err := rows.Scan(targets...); err != nil {
+			return nil, err
+		}
+		row := table
+		for i, name := range columns {
+			if !slices.Contains(except, name) {
+				row += fmt.Sprintf(" %s=%q", name, fmt.Sprint(values[i]))
+			}
+		}
+		found = append(found, row)
+	}
+	return found, rows.Err()
 }
 
 // FirstOpen is what every way of starting Rolecall promises an Owner with a Workspace from
@@ -188,7 +302,7 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 		t.Run(name, func(t *testing.T) {
 			t.Run("saves one full backup", func(t *testing.T) {
 				root := workspaces[name](t)
-				files, rows := WorkspaceState(t, root), records(t, root)
+				before := RecordBefore(t, root)
 
 				if opened, told := open(t, root); !opened {
 					t.Fatalf("Workspace did not open: %s", told)
@@ -197,7 +311,7 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 				if len(backups) != 1 {
 					t.Fatalf("backups after the first open = %v, want 1", backups)
 				}
-				requireFull(t, backups[0], files, rows)
+				RequireFullBackup(t, root, backups[0], before)
 
 				if opened, told := open(t, root); !opened {
 					t.Fatalf("Workspace did not open again: %s", told)
@@ -206,7 +320,8 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 					t.Fatalf("backups after the second open = %v, want only %v", again, backups)
 				}
 				// The Owner may move a backup elsewhere, which is not a reason for another.
-				if err := os.Rename(backups[0], filepath.Join(t.TempDir(), "kept")); err != nil {
+				kept := filepath.Join(t.TempDir(), "kept")
+				if err := os.Rename(backups[0], kept); err != nil {
 					t.Fatal(err)
 				}
 				if opened, told := open(t, root); !opened {
@@ -215,62 +330,175 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 				if again := BackupsBeside(t, root); len(again) != 0 {
 					t.Errorf("backed up again once the first was moved: %v", again)
 				}
+				RequireFullBackup(t, root, kept, before)
 			})
 			t.Run("does not open when it cannot save one", func(t *testing.T) {
 				root := workspaces[name](t)
-				before := WorkspaceState(t, root)
+				before := RecordBefore(t, root)
 				allow := refuseNewFiles(t, filepath.Dir(root))
 
 				opened, told := open(t, root)
 				if opened {
 					t.Error("Workspace opened without a backup")
-				} else if !strings.Contains(strings.ToLower(told), "back up") {
+				} else if !SaysBackupFailed(told, root) {
 					t.Errorf("the Owner was not told the backup failed: %q", told)
 				}
-				RequireUnchanged(t, root, before)
+				RequireUnchanged(t, root, before.State)
 
 				// A refused open is not the first open: the backup is still owed.
 				allow()
 				if opened, told := open(t, root); !opened {
 					t.Fatalf("Workspace did not open once the folder could be written: %s", told)
 				}
-				if backups := BackupsBeside(t, root); len(backups) != 1 {
-					t.Errorf("backups once the folder could be written = %v, want 1", backups)
-				}
+				RequireOneFullBackup(t, root, before)
 			})
 		})
 	}
 }
 
-// requireFull checks that backup holds each file and record the Workspace had before V1 opened
-// it and, when it had a database, that Rolecall can restore it.
-func requireFull(t testing.TB, backup string, files map[string]string, rows []string) {
+// SaysBackupFailed reports whether told, which Rolecall said on refusing the Workspace at
+// root, mentions the backup. The path of a test's own folder, which may, does not count.
+func SaysBackupFailed(told, root string) bool {
+	told = strings.ToLower(strings.ReplaceAll(told, filepath.Dir(root), ""))
+	return strings.Contains(told, "back up") || strings.Contains(told, "backup")
+}
+
+// RequireOneFullBackup fails unless there is one backup beside the Workspace at root, and it
+// is a full one.
+func RequireOneFullBackup(t testing.TB, root string, before Before) {
 	t.Helper()
-	contents := func(state string) string {
-		_, sum, _ := strings.Cut(state, " ")
-		return sum
+	backups := BackupsBeside(t, root)
+	if len(backups) != 1 {
+		t.Fatalf("backups = %v, want 1", backups)
 	}
-	saved := WorkspaceState(t, backup)
-	for name, was := range files {
-		// The database is copied by its records, not its bytes.
-		if name == databaseFile || contents(was) == "" {
+	RequireFullBackup(t, root, backups[0], before)
+}
+
+// RequireFullBackup fails when BackupProblem finds something wrong with backup.
+func RequireFullBackup(t testing.TB, root, backup string, before Before) {
+	t.Helper()
+	if err := BackupProblem(t, root, backup, before); err != nil {
+		t.Errorf("%s is not a full backup: %v", filepath.Base(backup), err)
+	}
+}
+
+// BackupProblem is why backup could not give the Owner back the Workspace that before
+// recorded, or nil when it could. The backup must hold every file and restore to a Workspace
+// that opens with the same records, and still do so after every file in the live Workspace at
+// root is overwritten: a backup that shares a file with it is lost with it. The live files are
+// put back afterwards, so nothing may have the Workspace open.
+func BackupProblem(t testing.TB, root, backup string, before Before) error {
+	t.Helper()
+	if err := restores(t, backup, before); err != nil {
+		return err
+	}
+	putBack := overwriteFiles(t, root)
+	defer putBack()
+	if err := restores(t, backup, before); err != nil {
+		return fmt.Errorf("after the live Workspace was edited: %w", err)
+	}
+	return nil
+}
+
+func restores(t testing.TB, backup string, before Before) error {
+	t.Helper()
+	if err := holdsFiles(t, backup, before.State); err != nil {
+		return fmt.Errorf("backup: %w", err)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	// A copy of a Workspace from before the database may have no seal, and is used as it is.
+	_, err := os.Lstat(filepath.Join(backup, "rolecall-backup.sha256"))
+	if before.rows == nil && errors.Is(err, os.ErrNotExist) {
+		err = os.CopyFS(restored, os.DirFS(backup))
+	} else {
+		err = store.RestoreBackup(backup, restored)
+	}
+	if err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	var got []string
+	want := before.rows
+	if want != nil {
+		// Read before opening, which may upgrade the records.
+		if got, err = records(restored); err == nil {
+			err = opens(restored)
+		}
+	} else {
+		want = before.imported
+		got, err = importedRecords(restored)
+	}
+	if err != nil {
+		return fmt.Errorf("open the restored Workspace: %w", err)
+	}
+	if !slices.Equal(got, want) {
+		return fmt.Errorf("the restored Workspace has different records: got %d rows, want %d", len(got), len(want))
+	}
+	if err := holdsFiles(t, restored, before.State); err != nil {
+		return fmt.Errorf("restored Workspace: %w", err)
+	}
+	return nil
+}
+
+// holdsFiles reports the files in state that the folder at root lacks or holds differently.
+// The database is compared by its records, not its bytes.
+func holdsFiles(t testing.TB, root string, state map[string]string) error {
+	t.Helper()
+	now := WorkspaceState(t, root)
+	var problems []error
+	for _, name := range slices.Sorted(maps.Keys(state)) {
+		_, want, isFile := strings.Cut(state[name], " ")
+		if !isFile || name == databaseFile {
 			continue
 		}
-		if now, ok := saved[name]; !ok {
-			t.Errorf("backup is missing %s", name)
-		} else if contents(now) != contents(was) {
-			t.Errorf("backup holds a different %s", name)
+		if found, ok := now[name]; !ok {
+			problems = append(problems, fmt.Errorf("%s is missing", name))
+		} else if _, got, _ := strings.Cut(found, " "); got != want {
+			problems = append(problems, fmt.Errorf("%s is different", name))
 		}
 	}
-	if rows == nil {
-		return
+	return errors.Join(problems...)
+}
+
+// overwriteFiles writes over every file under root in place, as an edit does, so that a hard
+// link or symbolic link to one changes with it. putBack undoes that the same way.
+func overwriteFiles(t testing.TB, root string) (putBack func()) {
+	t.Helper()
+	type file struct {
+		path string
+		data []byte
+		info fs.FileInfo
 	}
-	if got := records(t, backup); !slices.Equal(got, rows) {
-		t.Errorf("backup holds different records from the Workspace before it opened:\n got %d rows\nwant %d rows", len(got), len(rows))
+	var files []file
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() || entry.Name() == lockFile {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files = append(files, file{path, data, info})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := store.RestoreBackup(backup, filepath.Join(t.TempDir(), "restored")); err != nil {
-		t.Errorf("backup does not restore: %v", err)
+	putBack = func() {
+		for _, f := range files {
+			err := os.WriteFile(f.path, f.data, f.info.Mode().Perm())
+			if err = errors.Join(err, os.Chtimes(f.path, f.info.ModTime(), f.info.ModTime())); err != nil {
+				t.Error(err)
+			}
+		}
 	}
+	for _, f := range files {
+		if err := os.WriteFile(f.path, []byte("edited after the backup"), f.info.Mode().Perm()); err != nil {
+			putBack()
+			t.Fatal(err)
+		}
+	}
+	return putBack
 }
 
 // refuseNewFiles makes dir a folder nothing can be added to, until allow is called or the

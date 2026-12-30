@@ -17,7 +17,7 @@ import (
 
 // The full backup before V1 first opens a Workspace (ADR-0025), seen from outside the built
 // program. The Desktop app's half is in cmd/rolecall/first_open_test.go, and a crash partway
-// in internal/store/first_open_internal_test.go.
+// in internal/store/first_open_crash_test.go.
 
 const (
 	fixtures      = "../../../fixtures"
@@ -93,6 +93,7 @@ func TestTheFirstOpenBackupIsSavedOnceForEveryProgram(t *testing.T) {
 	t.Skip("#521 saves the backup before V1 first opens a Workspace")
 	binary := buildRolecall(t)
 	root := testenv.BeforeV1Workspace(t, fixtures)
+	before := testenv.RecordBefore(t, root)
 	if opened, told := openWithMCP(t, binary, "mcp", "--dir", root); !opened {
 		t.Fatal(told)
 	}
@@ -102,9 +103,7 @@ func TestTheFirstOpenBackupIsSavedOnceForEveryProgram(t *testing.T) {
 	if opened, told := openInBrowserMode(t, binary, root); !opened {
 		t.Fatal(told)
 	}
-	if backups := testenv.BackupsBeside(t, root); len(backups) != 1 {
-		t.Errorf("backups after Browser mode too = %v, want 1", backups)
-	}
+	testenv.RequireOneFullBackup(t, root, before)
 }
 
 // A disk that fills partway through the backup stops the open. A limit on file size stands in
@@ -125,15 +124,15 @@ func TestAFullDiskDuringTheFirstOpenBackupStopsTheOpen(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "cv", "large.pdf"), make([]byte, largeCV), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before := testenv.WorkspaceState(t, root)
+	before := testenv.RecordBefore(t, root)
 
 	opened, told := openWithMCP(t, sh, "-c", `ulimit -f "$1" && shift && exec "$@"`, "sh", limitBlocks, binary, "mcp", "--dir", root)
 	if opened {
 		t.Error("Workspace opened without a backup")
-	} else if !strings.Contains(strings.ToLower(told), "back up") {
+	} else if !testenv.SaysBackupFailed(told, root) {
 		t.Errorf("the Owner was not told the backup failed: %q", told)
 	}
-	testenv.RequireUnchanged(t, root, before)
+	testenv.RequireUnchanged(t, root, before.State)
 	if backups := testenv.BackupsBeside(t, root); len(backups) != 0 {
 		t.Errorf("left an incomplete backup: %v", backups)
 	}
@@ -141,9 +140,7 @@ func TestAFullDiskDuringTheFirstOpenBackupStopsTheOpen(t *testing.T) {
 	if opened, told := openWithMCP(t, binary, "mcp", "--dir", root); !opened {
 		t.Fatalf("Workspace did not open once there was room: %s", told)
 	}
-	if backups := testenv.BackupsBeside(t, root); len(backups) != 1 {
-		t.Errorf("backups once there was room = %v, want 1", backups)
-	}
+	testenv.RequireOneFullBackup(t, root, before)
 }
 
 // A Workspace V1 creates has nothing from before V1 to keep. This holds already, so it is not
