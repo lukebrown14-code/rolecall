@@ -594,7 +594,7 @@ func applicationValues(a Application, lines []string) ([]any, error) {
 		}
 		i := slices.Index(applicationColumns, key)
 		if i < 0 {
-			return nil, &advised{err: fmt.Errorf("unsupported Application field %q", key), line: n + 1,
+			return nil, &advised{err: errors.New("unsupported Application field"), line: n + 1,
 				do: "Move that line to notes.md in the same folder"}
 		}
 		v, err := scalar(raw)
@@ -630,7 +630,7 @@ func (s *Store) insertApplication(tx *sql.Tx, folder string, data []byte) error 
 		return err
 	}
 	if !listed {
-		return &advised{err: fmt.Errorf("its Track %q is not listed in workspace.json", want.Track),
+		return &advised{err: errors.New("its Track is not listed in workspace.json"),
 			do: fmt.Sprintf("Add it to \"tracks\" in %s, or change the track: line", filepath.Join(s.root, legacyWorkspaceFile))}
 	}
 	got, err := s.insertRow(tx, folder, row)
