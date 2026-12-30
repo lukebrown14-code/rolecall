@@ -217,10 +217,11 @@ func (s *Store) OpenCVPDF(cv CV) (io.ReadSeekCloser, string, time.Time, error) {
 
 // openRegular opens a regular file, so a link put in its place is never followed.
 func openRegular(path string) (*os.File, error) {
-	seen, err := identify(path)
+	seen, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
+	pinned(seen)
 	if !seen.Mode().IsRegular() {
 		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
 	}

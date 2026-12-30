@@ -13,7 +13,8 @@ func TestSyncDirFlushesAFolderWithALongPath(t *testing.T) {
 	if err := os.MkdirAll(dir, privateDirMode); err != nil {
 		t.Fatal(err)
 	}
-	if err := (osFiles{}).SyncDir(dir); err != nil {
+	// syncDir itself, so that no error it returns, "unsupported" included, is passed over.
+	if err := syncDir(dir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identify(dir); err != nil {

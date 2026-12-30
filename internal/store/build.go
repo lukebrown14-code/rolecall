@@ -195,7 +195,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	written, err := identify(path)
+	written, err := os.Stat(path)
 	if err != nil {
 		return "", err
 	}
@@ -209,14 +209,7 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 		}
 		old := filepath.Join(dir, entry.Name())
 		// On a filesystem that ignores case, a differently spelled name is the new file.
-		info, err := identify(old)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if os.SameFile(info, written) {
+		if info, err := os.Lstat(old); err != nil || os.SameFile(info, written) {
 			continue
 		}
 		if err := s.fs().Remove(old); err != nil {
@@ -267,8 +260,7 @@ func (s *Store) publish(dir, name string, data []byte, folder string) (string, e
 		}
 		return path, nil
 	}
-	// A CV's older PDFs are deleted once this returns.
-	if err := s.writeDurably(path, data, privateFileMode); err != nil {
+	if err := s.atomicWrite(path, data, privateFileMode); err != nil {
 		return "", err
 	}
 	return path, nil

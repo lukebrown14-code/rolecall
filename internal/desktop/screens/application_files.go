@@ -423,8 +423,6 @@ func refusedFile(err error) string {
 		return store.ErrAttachedTooLarge.Error()
 	case errors.Is(err, store.ErrAttachedChanged):
 		return "the attached file changed since this page was drawn. Check it, then try again"
-	case errors.Is(err, store.ErrNotDurable):
-		return store.ErrNotDurable.Error()
 	case errors.Is(err, store.ErrAttachedName), errors.Is(err, store.ErrAttachedType),
 		errors.Is(err, store.ErrAttachedEmpty), errors.Is(err, store.ErrAttachedTooLarge):
 		return err.Error()

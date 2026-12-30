@@ -1,16 +1,9 @@
 package store
 
 import (
-	"errors"
 	"os"
 	"syscall"
 )
-
-// cannotFlush reports that the file system does not flush folders.
-func cannotFlush(err error) bool {
-	const invalidFunction, invalidParameter = syscall.Errno(1), syscall.Errno(87)
-	return errors.Is(err, errors.ErrUnsupported) || errors.Is(err, invalidFunction) || errors.Is(err, invalidParameter)
-}
 
 // syncDir flushes a folder's entries to disk. Windows flushes only through a handle that
 // may write, which os.Open does not give for a folder.

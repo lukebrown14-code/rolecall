@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -53,5 +55,40 @@ func TestAFailedLookupDeletesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("the file was deleted: %v", err)
+	}
+}
+
+// Once the new file is in place the replacement is made, even if the old one then cannot be
+// identified: it is left, and the new one is reported as attached.
+func TestAnOldFileThatCannotBeIdentifiedIsLeftBehind(t *testing.T) {
+	s := &Store{root: t.TempDir(), attachMu: &sync.Mutex{}}
+	upload := func(name string) Upload {
+		u, err := ReadUpload(name, strings.NewReader(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	_, old, err := s.attach(CVSlot(), upload("Old.pdf"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(s.root, cvDir, attachedDir)
+	real := identify
+	t.Cleanup(func() { identify = real })
+	identify = func(path string) (os.FileInfo, error) {
+		if _, err := real(filepath.Join(dir, "New.pdf")); err == nil && filepath.Base(path) == "Old.pdf" {
+			return nil, errors.New("injected lookup failure")
+		}
+		return real(path)
+	}
+	_, now, err := s.attach(CVSlot(), upload("New.pdf"), old.Version())
+	if err != nil || now.Name != "New.pdf" {
+		t.Fatalf("attach = %+v, %v; want New.pdf attached", now, err)
+	}
+	for _, name := range []string{"Old.pdf", "New.pdf"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

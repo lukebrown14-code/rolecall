@@ -156,9 +156,7 @@ func (d *managedDocument) record(db interface {
 	}
 	existing, err := readRegular(file)
 	if errors.Is(err, os.ErrNotExist) {
-		if err = d.s.writeDurably(file, data, privateFileMode); errors.Is(err, ErrNotDurable) {
-			_ = d.s.fs().Remove(file) // so that the next try writes and flushes it again
-		}
+		err = d.s.atomicWrite(file, data, privateFileMode)
 	} else if err == nil && !bytes.Equal(existing, data) {
 		err = errors.New("damaged Document snapshot")
 	}

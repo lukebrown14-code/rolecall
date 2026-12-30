@@ -287,7 +287,7 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 		return nil, nil, err
 	}
 	var written os.FileInfo
-	unsaved, err := atomicPublish(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
+	err = atomicWriteIf(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
 		// Where the disk has no locks another process may have written meanwhile.
 		again, _, err := s.held(slot)
 		if err != nil {
@@ -302,29 +302,26 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if err != nil {
 		return nil, nil, err
 	}
-	// Nothing old goes for a new file that may not survive. A first attach replaces nothing;
-	// a file put back does, as what it was kept in goes next.
-	if unsaved != nil && (len(held) > 0 || !u.at.IsZero()) {
-		if err := s.takeBack(dir, u.name, held, before); err != nil {
-			return nil, nil, errors.Join(unsaved, err)
-		}
-		return nil, nil, unsaved
-	}
 	if err := s.clear(dir, held); err != nil {
-		there, lookErr := stillThere(dir, held[0])
-		if there {
+		if there, _ := stillThere(dir, held[0]); there {
 			// The old file will not go: take the new one away again rather than keep two.
 			_ = s.fs().Remove(filepath.Join(dir, u.name))
-		}
-		if there || lookErr != nil {
 			return nil, nil, err
 		}
+		// Gone, or not identified and so left: the new file is in place and counts, which is
+		// what is reported. The next change to the Slot clears what is left.
 	}
 	// The folder is listed because the disk may spell the name otherwise: one that ignores
 	// case can keep the capitals of the file replaced.
 	files, err := attachedFiles(dir)
 	if err != nil {
-		return nil, nil, err
+		// The replacement is made: an old file left behind that cannot be looked at does not
+		// undo it.
+		info, lookErr := identify(filepath.Join(dir, u.name))
+		if lookErr != nil {
+			return nil, nil, err
+		}
+		files = []*Attached{{Name: u.name, Size: info.Size(), At: info.ModTime(), info: info}}
 	}
 	i := slices.IndexFunc(files, func(a *Attached) bool { return os.SameFile(a.info, written) })
 	if i < 0 {
@@ -368,28 +365,6 @@ func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error
 	// Best effort: the file is gone; this only makes that durable.
 	_ = s.fs().SyncDir(dir)
 	return before, nil
-}
-
-// takeBack leaves a Slot as it was after the file published as name turned out not to be
-// safely saved: the new file is removed, or, where it took the old one's name, the old one
-// is written over it again.
-func (s *Store) takeBack(dir, name string, held []*Attached, before *Upload) error {
-	if len(held) > 0 {
-		there, err := stillThere(dir, held[0])
-		if err != nil {
-			return err
-		}
-		if !there {
-			return atomicWriteIf(s.files, filepath.Join(dir, held[0].Name), before.data, privateFileMode, func(temp string) error {
-				return os.Chtimes(temp, before.at, before.at)
-			})
-		}
-	}
-	err := s.fs().Remove(filepath.Join(dir, name))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
 }
 
 // readBack reads an attached file as an Upload that Attach puts back as it was.
