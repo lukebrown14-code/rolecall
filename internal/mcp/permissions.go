@@ -182,7 +182,7 @@ func allowedTrack(track string, tracks []string) error {
 		}
 		return nil
 	}
-	if store.ValidTrackList([]string{track}) != nil || strings.HasPrefix(track, ".") || strings.EqualFold(track, archiveTrack) || strings.EqualFold(track, "manual-sweeps") {
+	if store.ValidTrackName(track, nil) != nil || store.ValidTrackList([]string{track}) != nil {
 		return &Error{Code: Invalid, Reason: fmt.Sprintf("track %q is not a valid Track name", track)}
 	}
 	return nil

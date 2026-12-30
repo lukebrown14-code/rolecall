@@ -1110,3 +1110,20 @@ func TestApplyRulesNeverWritesThroughASymlink(t *testing.T) {
 		t.Errorf("apply_rules = %+v", out)
 	}
 }
+
+// Every tool that names a new Track refuses the folders jobs/ uses for something else, which
+// check_workspace skips.
+func TestANewTrackMayNotTakeAReservedFolderName(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopy(t)
+	for _, name := range []string{"_archive", "_Archive", "manual-sweeps", "Manual-Sweeps", ".git"} {
+		refuses(t, session, root, "create_track", map[string]any{"name": name}, mcp.Invalid)
+		if result := callTool(t, session, "rename_track", map[string]any{"name": "SWE", "new_name": name}); !result.IsError {
+			t.Errorf("rename_track to %q accepted", name)
+		}
+		if result := callTool(t, session, "apply_track_suggestion", map[string]any{"approved": true, "create_track": true, "role": role("sweeper", name),
+			"positioning": map[string]any{"emphasis": "Craft", "tone": "", "restrictions": "", "revision": 0}}); !result.IsError {
+			t.Errorf("apply_track_suggestion for %q accepted", name)
+		}
+	}
+}

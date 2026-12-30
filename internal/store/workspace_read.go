@@ -106,7 +106,7 @@ func ValidTrackList(tracks []string) error {
 		if t != DisplayText(t) {
 			return fmt.Errorf("Track %q contains a control character", DisplayText(t))
 		}
-		if err := ValidTrackName(t, nil); err != nil {
+		if err := usableTrackName(t); err != nil {
 			return err
 		}
 		for _, earlier := range tracks[:i] {
