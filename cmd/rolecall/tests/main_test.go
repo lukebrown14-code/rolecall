@@ -61,6 +61,14 @@ func legacyWorkspace(t *testing.T) string {
 	return ws
 }
 
+// interrupt ends cmd as Ctrl+C does. Windows cannot send that to another program, so there cmd is
+// killed: left alone, it would run until its test's time limit.
+func interrupt(cmd *exec.Cmd) {
+	if cmd.Process.Signal(os.Interrupt) != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
 func TestCLIBrowserModeServesDesktop(t *testing.T) {
 	binary := buildRolecall(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -76,7 +84,7 @@ func TestCLIBrowserModeServesDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = cmd.Process.Signal(os.Interrupt)
+		interrupt(cmd)
 		_ = cmd.Wait()
 	}()
 	line, err := bufio.NewReader(out).ReadString('\n')
@@ -124,7 +132,7 @@ func TestCLIBrowserLinkWorksOnceAndEnterPrintsANewOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = cmd.Process.Signal(os.Interrupt)
+		interrupt(cmd)
 		_ = cmd.Wait()
 	}()
 	lines := bufio.NewScanner(stdout)

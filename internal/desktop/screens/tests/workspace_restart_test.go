@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -208,14 +209,28 @@ func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *
 	}
 	t.Cleanup(func() { client.Close() })
 	call := func(name string, args map[string]any) *sdk.CallToolResult {
-		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
-		if err != nil {
-			t.Fatal(err)
+		t.Helper()
+		// Windows has no Workspace lock yet (#503). There the app's own recording of a Document
+		// can meet a client's change, and SQLite then refuses the change, whole and at once.
+		tries := 1
+		if runtime.GOOS == "windows" {
+			tries = 5
 		}
-		if result.IsError {
-			t.Fatalf("%s failed: %v", name, result.Content)
+		for {
+			result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.IsError {
+				return result
+			}
+			said := result.Content[0].(*sdk.TextContent).Text
+			if tries--; tries == 0 || !strings.Contains(said, string(mcp.ExternalFailed)) {
+				t.Fatalf("%s failed: %s", name, said)
+			}
+			t.Logf("%s is tried again: %s", name, said)
+			time.Sleep(50 * time.Millisecond)
 		}
-		return result
 	}
 	return call
 }
