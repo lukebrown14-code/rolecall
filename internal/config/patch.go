@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -15,10 +16,14 @@ const (
 	fileMode = 0o600
 )
 
+var patchMu sync.Mutex
+
 // Patch sets one top-level key in the config file at path. Comments, other lines and the
 // key's trailing comment are kept; a missing key is added before the first table, and a
 // missing file is created. value is a string, int or bool.
 func Patch(path, key string, value any) error {
+	patchMu.Lock()
+	defer patchMu.Unlock()
 	var lit string
 	switch v := value.(type) {
 	case string:
