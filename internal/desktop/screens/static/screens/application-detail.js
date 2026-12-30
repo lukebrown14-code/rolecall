@@ -112,10 +112,28 @@
     if (!copy) {
       return;
     }
+    var promptCopy = copy.classList.contains("record-copy-prompt");
+    var fallback = promptCopy ? copy.nextElementSibling : null;
+    if (promptCopy) {
+      document.querySelectorAll("[data-copy-fallback]").forEach(function (text) {
+        text.hidden = true;
+      });
+    }
     navigator.clipboard.writeText(copy.getAttribute("data-copy")).then(function () {
-      copy.textContent = "Link copied";
+      if (promptCopy) {
+        say(copy.getAttribute("data-copy-task") + " prompt copied.");
+      } else {
+        copy.textContent = "Link copied";
+      }
     }, function () {
-      copy.textContent = "Select the address above to copy it";
+      if (promptCopy) {
+        if (fallback && fallback.hasAttribute("data-copy-fallback")) {
+          fallback.hidden = false;
+        }
+        say(copy.getAttribute("data-copy-task") + " prompt copy failed. Select and copy the prompt shown below.");
+      } else {
+        copy.textContent = "Select the address above to copy it";
+      }
     });
   });
 })();
