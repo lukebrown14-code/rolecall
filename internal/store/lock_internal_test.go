@@ -625,8 +625,12 @@ func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(s.lock.path)
-	if err != nil || info.Mode() != privateFileMode || info.Size() != 0 {
-		t.Errorf("lock = %v, %v", info, err)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatalf("lock = %v, %v", info, err)
+	}
+	// Windows ignores Unix permissions; private Workspace files are #533.
+	if runtime.GOOS != "windows" && info.Mode() != privateFileMode {
+		t.Errorf("lock mode = %v", info.Mode())
 	}
 }
 
@@ -807,7 +811,9 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
-			if err := plant(s.lock.path); err != nil {
+			if err := plant(s.lock.path); errors.Is(err, errors.ErrUnsupported) {
+				t.Skip("this system puts no pipe in a folder")
+			} else if err != nil {
 				t.Fatal(err)
 			}
 			before := workspaceTree(t, s.root)
@@ -823,6 +829,66 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 			}
 			if _, err := os.Lstat(outside); !os.IsNotExist(err) {
 				t.Errorf("a file was made through the link: %v", err)
+			}
+		})
+	}
+}
+
+// A link put there just after the look at the path is not followed by the open. Wherever the
+// link leads, nothing there is made, locked or changed.
+func TestALinkThatAppearsAfterTheLookIsNotFollowed(t *testing.T) {
+	for name, tc := range map[string]struct{ there, target bool }{
+		"in place of the file, to a file": {true, true},
+		"in place of the file, to none":   {true, false},
+		"where no file was, to a file":    {false, true},
+		"where no file was, to none":      {false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := lockBench(t)
+			if tc.there {
+				if err := os.WriteFile(s.lock.path, nil, privateFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The target is the lock of another Workspace, which is held: a writer that asks for
+			// the lock of what the link leads to waits in vain, and says so.
+			other := t.TempDir()
+			target := filepath.Join(other, lockFile)
+			if tc.target {
+				if err := os.WriteFile(target, []byte("mine"), privateFileMode); err != nil {
+					t.Fatal(err)
+				}
+				defer hold(t, other)()
+			}
+			swapped := false
+			s.lock.looked = func() {
+				if swapped {
+					return
+				}
+				swapped = true
+				if tc.there {
+					if err := os.Remove(s.lock.path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Symlink(target, s.lock.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.lock.wait = 200 * time.Millisecond
+			err := s.Exclusively(t.Context(), func(*Store) error { t.Error("the change ran"); return nil })
+			if !swapped {
+				t.Fatal("the lock was opened without a call of looked between the look and the open, so this test shows nothing")
+			}
+			if err == nil || errors.Is(err, ErrLocked) || !strings.Contains(err.Error(), s.lock.path) {
+				t.Errorf("a write = %v, want a refusal naming the lock", err)
+			}
+			info, err := os.Lstat(target)
+			if tc.target != (err == nil) {
+				t.Fatalf("the file outside the Workspace: %v", err)
+			}
+			if tc.target && info.Size() != int64(len("mine")) {
+				t.Errorf("the file outside the Workspace was changed: %v", info)
 			}
 		})
 	}
@@ -897,6 +963,12 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 	s, _ := lockBench(t)
 	release := hold(t, s.root)
 	defer release()
+	if runtime.GOOS == "windows" {
+		// Windows may refuse to delete a file that is open, so then it cannot happen.
+		if err := os.Remove(s.lock.path); err != nil {
+			return
+		}
+	}
 	asked := 0
 	s.lock.try = func(f *os.File) error {
 		if asked++; asked == 1 {

@@ -85,6 +85,8 @@ type config struct {
 	hostReload   bool
 	fetcher      sweep.Fetcher
 	updates      *updateChecks
+
+	updateInstaller *UpdateInstaller
 }
 
 // WithWatchWindow sets how long a burst of file events is grouped before it becomes one

@@ -597,7 +597,7 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	<-held
 	// The save is posted while the other writer holds the lock, and waits for it.
 	go func() { saved <- e.save() }()
-	awaitLockWaiters(t, m.root, 2)
+	awaitWriter(t, m.store)
 	close(waiting)
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -637,7 +637,7 @@ func TestEditIsSavedAfterItsPageHasGone(t *testing.T) {
 			r.Body = io.NopCloser(strings.NewReader(e.form.Encode()))
 		})
 	}()
-	awaitLockWaiters(t, m.root, 2)
+	awaitWriter(t, m.store)
 	leave()
 	time.Sleep(100 * time.Millisecond) // long enough for a save that gives up to do so
 	close(release)

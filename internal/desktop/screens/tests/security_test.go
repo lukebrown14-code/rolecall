@@ -974,6 +974,65 @@ func status(t *testing.T, link string) int {
 	return res.StatusCode
 }
 
+// readTime is the longest a started program may take to say something, on a slow computer too.
+const readTime = 30 * time.Second
+
+// readUntil reads what a program writes, line by line, up to the first line that holds want.
+// Rolecall may first report a slow import. It returns every line it read, and an error if the
+// program stopped writing or wait passed first. After wait it leaves the reading to end with
+// from, which the caller closes.
+func readUntil(from io.Reader, want string, wait time.Duration) ([]string, error) {
+	lines, ended := make(chan string), make(chan error, 1)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		scanner := bufio.NewScanner(from)
+		for scanner.Scan() {
+			select {
+			case lines <- scanner.Text():
+			case <-done:
+				return
+			}
+		}
+		ended <- scanner.Err()
+	}()
+	var said []string
+	late := time.After(wait)
+	for {
+		select {
+		case line := <-lines:
+			said = append(said, line)
+			if strings.Contains(line, want) {
+				return said, nil
+			}
+		case err := <-ended:
+			return said, errors.Join(fmt.Errorf("the program stopped writing before it said %q", want), err)
+		case <-late:
+			return said, fmt.Errorf("the program did not say %q within %s", want, wait)
+		}
+	}
+}
+
+func TestReadUntilPassesASlowImportsProgress(t *testing.T) {
+	t.Parallel()
+	const (
+		progress = "Importing this Workspace into rolecall.sqlite. This happens once.\nCopying its files…\nImported 1 of 2 Applications\n"
+		wanted   = "Could not open a browser"
+	)
+	said, err := readUntil(strings.NewReader(progress+wanted+": open the link above yourself.\n"), wanted, readTime)
+	if err != nil || len(said) != 4 || !strings.HasPrefix(said[3], wanted) {
+		t.Errorf("after the progress lines: %q, %v", said, err)
+	}
+	if said, err := readUntil(strings.NewReader(progress), wanted, readTime); err == nil || len(said) != 3 {
+		t.Errorf("a program that stopped writing: %q, %v", said, err)
+	}
+	silent, writer := io.Pipe()
+	defer writer.Close()
+	if said, err := readUntil(silent, wanted, 10*time.Millisecond); err == nil || len(said) != 0 {
+		t.Errorf("a program that says nothing: %q, %v", said, err)
+	}
+}
+
 const useTheLink = "open the link above yourself"
 
 // The command itself: a real listener, the printed link, the browser program and the
@@ -1041,18 +1100,17 @@ func TestServeCommand(t *testing.T) {
 			s := serveWithStderr(t, binary, openers, report)
 			report.Close()
 			// A slow import reports its progress first.
-			var message string
-			for lines := bufio.NewReader(reported); !strings.Contains(message, "Could not open a browser"); {
-				line, err := lines.ReadString('\n')
-				if message += line; err != nil {
-					t.Fatalf("stderr = %q, then %v", message, err)
+			said, err := readUntil(reported, "Could not open a browser", readTime)
+			if err != nil {
+				t.Fatalf("%v; stderr = %q", err, said)
+			}
+			if !strings.Contains(said[len(said)-1], "link above") {
+				t.Errorf("stderr = %q, want it to point at the printed link", said)
+			}
+			for _, line := range said {
+				if strings.Contains(line, "http") || strings.Contains(line, "t=") || strings.Contains(line, parse(t, s.link).Query().Get("t")) {
+					t.Error("the error shows a link")
 				}
-			}
-			if !strings.Contains(message, "link above") {
-				t.Errorf("stderr = %q, want it to point at the printed link", message)
-			}
-			if strings.Contains(message, "http") || strings.Contains(message, "t=") || strings.Contains(message, parse(t, s.link).Query().Get("t")) {
-				t.Error("the error shows a link")
 			}
 			s.end(syscall.SIGINT)
 		})

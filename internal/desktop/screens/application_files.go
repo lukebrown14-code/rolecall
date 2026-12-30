@@ -477,7 +477,7 @@ func (a *app) attach(t *template.Template) http.HandlerFunc {
 			if errors.Is(err, store.ErrAttachedChanged) {
 				a.changedNow(id)
 			}
-			say("Not attached: " + refusedFile(err) + ".")
+			say(name(id, r) + " · Not attached: " + refusedFile(err) + ".")
 			return
 		}
 		a.changedNow(id)

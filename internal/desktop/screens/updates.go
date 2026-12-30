@@ -3,6 +3,7 @@ package screens
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -31,6 +32,42 @@ func WithUpdates(version, endpoint string) Option {
 	return func(c *config) {
 		c.updates = &updateChecks{version: version, endpoint: cmp.Or(endpoint, latestRelease)}
 	}
+}
+
+// UpdateInstaller is how this kind of install takes an update (ADR-0026).
+type UpdateInstaller struct {
+	// Keys are the public halves of the keys this project may sign a release with. One
+	// signature from any of them is enough, so that a new key can replace an old one.
+	Keys []ed25519.PublicKey
+	// File is the name of the release file this install takes.
+	File string
+	// Checked, when a test sets it, runs once for each update that passes its check: after the
+	// last read that the check relies on, and before anything opens or reads the file again
+	// for the installer. Every byte the update keeps in a file must be written and flushed
+	// before it runs, and none written after. It is nil in production.
+	//
+	// Another program could change the file at this moment, so the tests change it here. They
+	// cannot see all of this, so whoever writes or reviews the update (#554) must check that:
+	//   - it is called at exactly this point, and not later;
+	//   - no copy is made or finished after it, even one that is removed again at once;
+	//   - no copy is kept where the tests do not look: outside the home, temporary, cache and
+	//     Workspace folders, unless Linux shows it open, or in another program;
+	//   - no copy is kept in a form they cannot read, such as compressed, encrypted or inside
+	//     another file. They report a new file over 64 KiB that they do not recognise, but not
+	//     a smaller one, nor one in or beside the Workspace;
+	//   - no copy has the name of the Workspace's database, which they never open.
+	Checked func()
+	// Install gives the installer the checked update, and returns nil once the installer has
+	// taken over. Reading update gives the bytes that were checked, or fails: a file changed
+	// since the check is never read to its end without an error. An Install that has not read
+	// all of update without an error installs nothing.
+	Install func(ctx context.Context, update io.Reader) error
+}
+
+// WithUpdateInstaller lets the Owner install an update from inside the app. Nothing uses it
+// yet: #554 adds the update, and #555 and #556 the installer for each system.
+func WithUpdateInstaller(i UpdateInstaller) Option {
+	return func(c *config) { c.updateInstaller = &i }
 }
 
 type updateChecks struct {

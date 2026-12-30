@@ -3,6 +3,26 @@
 [Issue #510](https://github.com/lukebrown14-code/rolecall/issues/510) must apply these
 checks to every package. The smoke test changes only its temporary copy of Electron.
 
+## The two programs
+
+Install both in one folder:
+
+| Program | Name | Finds the other |
+| --- | --- | --- |
+| Electron's executable, with the app in `resources/app` | `rolecall-desktop` (`rolecall-desktop.exe` on Windows) | Starts `rolecall desktop-pipe` from its own folder |
+| The Go program | `rolecall` (`rolecall.exe`) | Opens `rolecall-desktop` from its own folder |
+
+On macOS both are in `Rolecall.app/Contents/MacOS`, and `rolecall-desktop` is the bundle's
+executable. A `rolecall` on `PATH` must be a link to the one in that folder, not a copy.
+The app launcher starts `rolecall-desktop`.
+
+Without `rolecall-desktop` beside it, `rolecall` still opens the old window until the cutover
+([#516](https://github.com/lukebrown14-code/rolecall/issues/516)). The build without a window
+says where it looked. The names are set in
+[`desktop_app.go`](../../cmd/rolecall/desktop_app.go) and `startDesktop` in
+[`main.js`](../../desktop/main.js). Windows must not name the Electron executable `Rolecall.exe`,
+which is the same file name as `rolecall.exe`.
+
 ## Before signing
 
 Stage the app, then set and read back the fuses on the **actual staged app**. Run these

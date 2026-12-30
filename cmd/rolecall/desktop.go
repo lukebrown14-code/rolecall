@@ -251,9 +251,18 @@ func listenWorkspace(ws *store.Store, options ...screens.Option) (*screens.Serve
 
 // desktopCommand is `rolecall [--dir PATH]`: the Desktop app in a native window over the
 // in-process loopback server, signed in with a single-use in-memory token (ADR-0014).
+// An installed Rolecall opens the Electron app instead (ADR-0025), until the cutover removes
+// the native window.
 func desktopCommand(dir string) error {
+	app, expected, err := findDesktopApp()
+	if err != nil {
+		return err
+	}
+	if app != "" {
+		return openDesktopApp(app, dir)
+	}
 	if !window.BuiltWithGUI() {
-		return window.ErrNoGUI
+		return fmt.Errorf("%w (none at %s)", window.ErrNoGUI, expected)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

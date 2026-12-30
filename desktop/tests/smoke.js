@@ -375,7 +375,8 @@ async function test(window) {
   window.close();
 }
 
-app.once("browser-window-created", (_event, window) => {
+app.on("browser-window-created", (_event, window) => {
+  if (window.getTitle() !== "Rolecall") return; // a notice that Rolecall is starting
   window.webContents.on("did-start-navigation", ({ url }) => {
     if (new URL(url).searchParams.has("t")) {
       console.error("A sign-in token reached a navigation.");
