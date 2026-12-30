@@ -92,6 +92,13 @@ if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
   global.setTimeout = (run, ms, ...args) => realSetTimeout(run, ms === 30_000 ? wait : ms, ...args);
 }
 
+if (process.env.ROLECALL_TEST_ACTIVATE_ON_START) {
+  setTimeout(() => {
+    app.emit("activate", {}, true);
+    console.log("ACTIVATE-SENT");
+  }, 100);
+}
+
 // The Go program has accepted start: from here a slow start is not a failure.
 const { spawn } = childProcess;
 childProcess.spawn = (...args) => {

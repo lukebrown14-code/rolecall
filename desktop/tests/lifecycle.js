@@ -790,6 +790,24 @@ async function aSilentGoProgramIsExplained() {
     start({ ROLECALL_TEST_HELLO_TIMEOUT: "1000" }), /did not start/, /install Rolecall again/i));
 }
 
+async function aFailureBeforeReadyUsesStartupAdvice() {
+  newWorkspace();
+  const earlyFailure = () => {
+    writeFileSync(goProgram, '#!/bin/sh\necho \'{"type":"hello","version":"dev"}\'\nread start\nexit 1\n');
+    chmodSync(goProgram, 0o755);
+  };
+  await insteadOfGo(earlyFailure, async () => {
+    const run = start();
+    const shown = await run.dialog();
+    assert.match(shown.message, /stopped working/);
+    assert.match(shown.detail, /Open Rolecall again/);
+    assert.doesNotMatch(shown.detail, /last change was saved/);
+    await run.line("DIALOG-CLOSED");
+    assert.equal((await run.exited()).code, 1);
+    await nothingRunning();
+  });
+}
+
 async function aGarbledGoProgramIsExplained() {
   newWorkspace();
   // Speaks out of turn after start, then waits for its stdin to close, as Go does.
@@ -950,6 +968,25 @@ async function openingAgainWhileStartingSaysSo() {
     release();
     await run.line("LOADED");
     assert.equal(run.all("NOTICE").length, 1);
+    process.kill(run.pid, "SIGTERM");
+    await assertEnded(run);
+  } finally {
+    release();
+  }
+}
+
+async function firstActivateWaitsForTheStartingNoticeDelay() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(workspace, ".rolecall-lock"), "", { mode: 0o600 });
+  const release = await holdLock(workspace);
+  try {
+    const run = start({ ROLECALL_TEST_ACTIVATE_ON_START: "1" });
+    await run.line("ACTIVATE-SENT");
+    await delay(500);
+    assert.equal(run.all("NOTICE Starting Rolecall").length, 0, "The first activate showed the notice early");
+    await run.line("NOTICE Starting Rolecall");
+    release();
+    await run.line("LOADED");
     process.kill(run.pid, "SIGTERM");
     await assertEnded(run);
   } finally {
@@ -1259,7 +1296,8 @@ async function main() {
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
     aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,
-    aGarbledGoProgramIsExplained]) {
+    aGarbledGoProgramIsExplained, aFailureBeforeReadyUsesStartupAdvice,
+    firstActivateWaitsForTheStartingNoticeDelay]) {
     if (only && !test.name.match(only)) continue;
     await test();
     console.log(`${test.name}: passed.`);
