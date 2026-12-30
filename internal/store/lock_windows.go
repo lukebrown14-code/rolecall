@@ -19,17 +19,20 @@ const lockedByte = 0x7fffffff
 
 // tryLock asks for the system's lock on f without waiting. The lock belongs to the open
 // handle, so it keeps out another Store in this process as well as another process.
-//
-// It never reports errNoLocks: a disk that cannot lock here refuses the write.
 func tryLock(f *os.File) error {
-	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY,
-		0, 1, 0, &windows.Overlapped{OffsetHigh: lockedByte})
+	return lockError(windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY,
+		0, 1, 0, &windows.Overlapped{OffsetHigh: lockedByte}))
+}
+
+// lockError is what LockFileEx said, as await reads it. It is never errNoLocks: a disk that
+// cannot lock refuses the write here.
+func lockError(err error) error {
 	switch {
 	case errors.Is(err, windows.ERROR_LOCK_VIOLATION):
 		return errLockHeld
-	case errors.Is(err, errors.ErrUnsupported):
-		// Not passed on as it is, so that nothing takes it for a disk to write unlocked.
-		return errors.New("the disk cannot lock files")
+	case errors.Is(err, windows.ERROR_NOT_SUPPORTED), errors.Is(err, windows.ERROR_CALL_NOT_IMPLEMENTED),
+		errors.Is(err, windows.ERROR_INVALID_FUNCTION): // what some redirected disks answer
+		return ErrCannotLock
 	}
 	return err
 }

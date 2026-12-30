@@ -4,6 +4,7 @@ package store
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"testing"
 	"time"
@@ -68,5 +69,36 @@ func TestAReadOnlyLockFileRefusesTheWrite(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(s.lock.path, 0o600) })
 	if err := s.EnsureNotes(folder); !errors.Is(err, os.ErrPermission) {
 		t.Errorf("write = %v, want a refusal", err)
+	}
+}
+
+func TestADiskThatCannotLockIsRefusedInPlainWords(t *testing.T) {
+	for _, said := range []error{windows.ERROR_NOT_SUPPORTED, windows.ERROR_CALL_NOT_IMPLEMENTED, windows.ERROR_INVALID_FUNCTION} {
+		t.Run(said.Error(), func(t *testing.T) {
+			if got := lockError(said); got != ErrCannotLock {
+				t.Fatalf("lockError(%v) = %v, want ErrCannotLock", said, got)
+			}
+			s, folder := lockBench(t)
+			s.lock.try = func(*os.File) error { return lockError(said) }
+			before := workspaceTree(t, s.root)
+			if err := s.EnsureNotes(folder); err != ErrCannotLock {
+				t.Errorf("write = %v, want ErrCannotLock", err)
+			}
+			if !maps.Equal(before, workspaceTree(t, s.root)) {
+				t.Error("the refused write changed the Workspace")
+			}
+		})
+	}
+}
+
+func TestOtherLockFailuresAreNotTakenForADiskWithoutLocks(t *testing.T) {
+	if got := lockError(nil); got != nil {
+		t.Errorf("lockError(nil) = %v", got)
+	}
+	if got := lockError(windows.ERROR_LOCK_VIOLATION); got != errLockHeld {
+		t.Errorf("a held lock = %v, want errLockHeld", got)
+	}
+	if got := lockError(windows.ERROR_ACCESS_DENIED); got != windows.ERROR_ACCESS_DENIED {
+		t.Errorf("another failure = %v, want it as it is", got)
 	}
 }

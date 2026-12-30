@@ -108,7 +108,8 @@ refuse the write and name the file. The lock goes when its program ends, so one 
 nothing. The first write makes the file; a symlink there is refused. Readers neither need it nor
 make it. Editors do not take it, so a writer also checks that a file is
 unchanged just before replacing it. On a disk without such locks, writes go on with that check alone,
-except on Windows, where the write is refused. Windows locks one byte at offset `0x7fffffff` × 4 GiB,
+except on Windows, where the write is refused and the Owner is told to copy the folder to a disk on
+this computer ([the guide](../guide.md#this-disk-cannot-lock-files)). Windows locks one byte at offset `0x7fffffff` × 4 GiB,
 far past the end of the file, so the file can still be read and copied. While another program has the
 file open without sharing it, a write waits as it does for the lock.
 

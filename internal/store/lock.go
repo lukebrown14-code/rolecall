@@ -40,6 +40,43 @@ const lockWait = 10 * time.Second
 // os.PathError around it names the lock file.
 var ErrLocked = errors.New("another program is still writing to this Workspace after 10 seconds, so this change was not made; try again")
 
+// ErrCannotLock refuses a write on a disk that has no way to lock files. It is read by the
+// Owner as it stands, wherever it reaches them, so it says what to do.
+var ErrCannotLock error = cannotLock{}
+
+type cannotLock struct{}
+
+func (cannotLock) Error() string {
+	return "This disk cannot lock files, so Rolecall cannot safely save there. Nothing was changed. " +
+		"Copy the whole Workspace folder to a disk on this computer, then open the copy."
+}
+
+// lockless holds the folders that SimulateDiskWithoutLocks named.
+var lockless sync.Map
+
+// SimulateDiskWithoutLocks is for tests of what the Owner is told: until undo is called, every
+// Workspace in or below dir is refused as on a disk that cannot lock files. It only ever
+// refuses writes.
+func SimulateDiskWithoutLocks(dir string) (undo func()) {
+	dir = filepath.Clean(dir)
+	lockless.Store(dir, true)
+	return func() { lockless.Delete(dir) }
+}
+
+// tryOrRefuse is tryLock, or the refusal where a test stands a disk without locks.
+func tryOrRefuse(f *os.File) (err error) {
+	lockless.Range(func(dir, _ any) bool {
+		if within, relErr := filepath.Rel(dir.(string), f.Name()); relErr == nil && filepath.IsLocal(within) {
+			err = ErrCannotLock
+		}
+		return err == nil
+	})
+	if err != nil {
+		return err
+	}
+	return tryLock(f)
+}
+
 // ErrNotImported refuses a write to a Workspace that Open found still in its old files.
 // OpenWorkspace imports them; until then Rolecall only reads them.
 var ErrNotImported = errors.New("this Workspace has not been imported yet, so nothing was changed; open it in Rolecall first")
@@ -142,7 +179,7 @@ func (s *Store) Writing() bool {
 }
 
 func newWorkspaceLock(root string) *workspaceLock {
-	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryLock}
+	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryOrRefuse}
 }
 
 // Exclusively runs change while no other writer of the Workspace, in this program or
@@ -181,6 +218,11 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 	if err := s.refuseIfUpgraded(); err != nil {
 		return err
 	}
+	// The last look before the change: a caller told that it was cancelled can rely on
+	// nothing having been written.
+	if ctx.Err() != nil {
+		return s.lock.failure(context.Cause(ctx))
+	}
 	held := *s
 	held.locked = true
 	return change(&held)
@@ -218,24 +260,34 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		return nil, l.failure(ErrLocked)
 	}
 	f, err := l.acquire(ctx)
-	switch {
-	case errors.Is(err, errNoLocks):
-		// Some network disks have no locks. Writing goes on there, as it did before there
-		// was a lock: refusing would shut the Owner out of their own Workspace. The turn still
-		// keeps this program's writers apart, and each write still looks at the bytes just
-		// before it renames, so two programs are less safe there but not unguarded.
-		return func() { <-l.turn }, nil
-	case err != nil:
+	// Some network disks have no locks. Writing goes on there, as it did before there was a
+	// lock: refusing would shut the Owner out of their own Workspace. The turn still keeps this
+	// program's writers apart, and each write still looks at the bytes just before it renames,
+	// so two programs are less safe there but not unguarded. Windows refuses instead
+	// (ErrCannotLock).
+	noLocks := errors.Is(err, errNoLocks)
+	if err != nil && !noLocks {
 		l.failed(err) // before the turn passes, so the next writer sees it
 		<-l.turn
 		return nil, err
 	}
-	return func() {
-		// Unlocked before it is closed, as a program started this instant may share the file.
-		_ = unlock(f)
-		_ = f.Close()
+	release = func() {
+		if !noLocks {
+			// Unlocked before it is closed, as a program started this instant may share the file.
+			_ = unlock(f)
+			_ = f.Close()
+		}
 		<-l.turn
-	}, nil
+	}
+	// Opening and asking for the lock can take long, and the caller may have cancelled, or the
+	// time limit passed, meanwhile.
+	if ctx.Err() != nil {
+		err := l.failure(context.Cause(ctx))
+		l.failed(err)
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // acquire opens the lock file and waits until its lock is this process's. Any error but
@@ -299,6 +351,9 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 		err := l.try(f)
 		if err == nil || errors.Is(err, errNoLocks) {
 			return err
+		}
+		if errors.Is(err, ErrCannotLock) {
+			return err // as it stands: the Owner reads it
 		}
 		if !errors.Is(err, errLockHeld) {
 			return l.failure(err)
