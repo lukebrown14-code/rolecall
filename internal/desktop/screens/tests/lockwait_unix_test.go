@@ -10,8 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"golang.org/x/sys/unix"
 )
+
+// awaitWriter returns once a write through s waits for the Workspace lock, which another Store
+// has. v1 has a helper of the same name, so the tests that call it are the same there.
+func awaitWriter(t *testing.T, s *store.Store) {
+	t.Helper()
+	awaitLockWaiters(t, s.Root(), 2)
+}
 
 // awaitLockWaiters returns once n files of this process are open on root's Workspace lock
 // file for writing. A writer keeps the file open while it holds the lock and while it waits

@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package screens_test
 
 import (
@@ -31,7 +29,7 @@ func TestUndoKeepsAChangeMadeWhileTheRequestWaited(t *testing.T) {
 			answer := make(chan string, 1)
 			must(t, other.Exclusively(context.Background(), func(held *store.Store) error {
 				go func() { answer <- s.do(req) }()
-				awaitLockWaiters(t, s.root, 2)
+				awaitWriter(t, s.store)
 				return c.theirs(held)
 			}))
 			out := <-answer

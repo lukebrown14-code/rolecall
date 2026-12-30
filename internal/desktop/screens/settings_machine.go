@@ -274,6 +274,12 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		// Before anything is changed, the chosen folder included: opening it may import it. A save
+		// that arrives after this is still made, as SwitchWorkspace lets it finish.
+		if a.server.saveInProgress() {
+			say("A save is still in progress. Wait for it to finish, then switch Workspace.")
+			return
+		}
 		nextWS, err := OpenWorkspaceFolder(picked)
 		if err != nil {
 			say(store.DisplayText(err.Error()))

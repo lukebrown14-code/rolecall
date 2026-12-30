@@ -4,12 +4,15 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // closingPost is a change a page sends, as the window does.
@@ -32,11 +35,17 @@ func closingPost(t *testing.T, l *live, form io.Reader) *http.Request {
 // The Owner saves while an AI client is writing, then closes Rolecall. The save waits for its
 // turn, so closing waits for the save, past the time it gives the pages to finish too.
 func TestClosingKeepsASaveThatIsWaiting(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet (#503)")
+	}
 	t.Parallel()
 	for name, busy := range map[string]time.Duration{"a moment": 200 * time.Millisecond, "past the grace period": 4 * time.Second} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := startLive(t)
+			root := filepath.Join(t.TempDir(), "workspace")
+			must(t, testenv.PrepareSQLiteFixture(root, fixture))
+			own := another(t, root)
+			l := startLiveWithStore(t, own)
 			req := closingPost(t, l, strings.NewReader("name=Robotics"))
 			other := another(t, l.root)
 			answered, stopped := make(chan struct{}), make(chan error, 1)
@@ -47,7 +56,7 @@ func TestClosingKeepsASaveThatIsWaiting(t *testing.T) {
 						res.Body.Close()
 					}
 				}()
-				awaitLockWaiters(t, l.root, 2)
+				awaitWriter(t, own)
 				go func() { stopped <- l.stop() }()
 				time.Sleep(busy)
 				return nil
@@ -98,6 +107,9 @@ func TestClosingDoesNotWaitForAHalfSentForm(t *testing.T) {
 // Closing the window drops the page's connection. A save already sent is still made, though
 // it was waiting for another writer when the page went.
 func TestClosingTheWindowKeepsAnEditThatIsWaiting(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet (#503)")
+	}
 	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
@@ -125,7 +137,7 @@ func TestClosingTheWindowKeepsAnEditThatIsWaiting(t *testing.T) {
 			r.Body = io.NopCloser(strings.NewReader(e.form.Encode()))
 		})
 	}()
-	awaitLockWaiters(t, m.root, 2)
+	awaitWriter(t, m.store)
 	leave()
 	time.Sleep(100 * time.Millisecond) // long enough for a save that gives up to do so
 	close(release)
