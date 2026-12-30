@@ -120,7 +120,7 @@ Each action is one method of [`screens.Host`](../../internal/desktop/screens/hos
 | `reload` | `url`, a fresh sign-in link at the current loopback origin, optional `request_id` | none | Works |
 | `pick_folder` | `title`, optional absolute `initial` path and `request_id` | Absolute `path`, absent if the Owner cancelled | Works |
 | `open_external` | `url`, an absolute HTTPS address without credentials | none | Works |
-| `reveal` | `paths`, one or more absolute paths | none | Works: macOS and Linux use Go's native file-manager action; Windows asks Electron to select the first checked file |
+| `reveal` | `paths`, one or more absolute paths | none | Works: Go selects files in Finder, Linux file managers and Explorer; paths are never sent to Electron |
 | `set_appearance` | `mode`: `system`, `light` or `dark` | none | Works: set before the main window opens, then on each Settings change |
 
 Before `ready`, the child may send `set_appearance` once it has read the saved Theme. The parent

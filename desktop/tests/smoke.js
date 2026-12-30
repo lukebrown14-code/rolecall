@@ -247,7 +247,8 @@ async function openJobLink(contents) {
   console.log("HTTPS links opened in the browser stand-in. Other schemes and credentials were refused.");
 }
 
-async function changeTheme(contents, mode) {
+async function changeTheme(window, mode) {
+  const contents = window.webContents;
   const clicked = await contents.executeJavaScript(`(() => {
     const button = document.querySelector('#more-theme button[value="${mode}"]');
     if (!button) return false;
@@ -258,6 +259,9 @@ async function changeTheme(contents, mode) {
   await until(async () => nativeTheme.themeSource === mode &&
     await contents.executeJavaScript(`document.documentElement.classList.contains(${JSON.stringify(mode)}) === ${mode !== "system"}`),
   `The window did not apply the ${mode} theme`);
+  const dark = mode === "dark" || mode === "system" && nativeTheme.shouldUseDarkColors;
+  assert.equal(window.getBackgroundColor().toLowerCase(), dark ? "#222528" : "#fffefa",
+    `The window background did not follow the ${mode} theme`);
 }
 
 async function downloadFiles(window) {
@@ -320,7 +324,7 @@ async function downloadFiles(window) {
   await waitFor(contents, 'document.querySelector("#feedback")?.textContent.includes("Skipped")',
     "Download all did not finish after the clash choice");
   await contents.executeJavaScript('document.querySelector(\'#feedback button[aria-label^="Reveal"]\').click()');
-  await delay(100);
+  await until(() => existsSync(process.env.ROLECALL_TEST_REVEAL_LOG), "Show in folder did not reach the file manager");
   const revealLog = readFileSync(process.env.ROLECALL_TEST_REVEAL_LOG, "utf8");
   assert.ok(readdirSync(selected).some((name) => revealLog.includes("file://" + encodeURI(path.join(selected, name)))),
     "Show in folder did not reach the file-manager stand-in");
@@ -454,9 +458,16 @@ async function test(window) {
   await waitFor(contents, screen("Today"), "Today did not load");
   assert.equal(nativeTheme.themeSource, "dark", "The saved theme was not set before the window opened");
   assert.equal(window.getBackgroundColor(), "#222528", "The dark window background flashed light");
-  await changeTheme(contents, "light");
-  await changeTheme(contents, "system");
-  await changeTheme(contents, "dark");
+  await changeTheme(window, "light");
+  await changeTheme(window, "system");
+  await changeTheme(window, "dark");
+  // Exercise the same nativeTheme event Electron receives when the system appearance changes.
+  nativeTheme.themeSource = "light";
+  nativeTheme.emit("updated");
+  assert.equal(window.getBackgroundColor().toLowerCase(), "#fffefa", "The system theme update did not refresh the window background");
+  nativeTheme.themeSource = "dark";
+  nativeTheme.emit("updated");
+  assert.equal(window.getBackgroundColor().toLowerCase(), "#222528", "The dark system update did not refresh the window background");
   assert.ok(await contents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined"'),
     "The page has access to Node");
   const { sandbox, contextIsolation, nodeIntegration } = contents.getLastWebPreferences();

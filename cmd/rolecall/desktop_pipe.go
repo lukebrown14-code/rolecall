@@ -83,11 +83,8 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 	}
 	// Set the saved theme before the parent creates the main window. Until this
 	// request is answered, Electron and its starting notice follow the system.
-	if cfg, loadErr := config.Load(home, ""); loadErr == nil {
-		if err := shell.SetAppearance(cfg.Theme); err != nil {
-			server.Close()
-			return err
-		}
+	if cfg, loadErr := config.Load(home, *dir); loadErr == nil {
+		_ = shell.SetAppearance(cfg.Theme)
 	}
 	if err := shell.Ready(server.WindowURL); err != nil {
 		server.Close()

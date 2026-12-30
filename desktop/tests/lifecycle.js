@@ -821,15 +821,12 @@ async function aGarbledGoProgramIsExplained() {
 
 async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
   const done = path.join(root, "native-actions-done");
-  const revealFile = path.join(root, "native-actions-reveal.pdf");
-  writeFileSync(revealFile, "fictional PDF stand-in");
   await insteadOfGo(() => {
     writeFileSync(goProgram, '#!/bin/sh\nexec node "$(dirname "$0")/../../../tests/native-peer.js"\n');
     chmodSync(goProgram, 0o755);
   }, async () => {
-    const run = await startWorking({ ROLECALL_TEST_NATIVE_DONE: done, ROLECALL_TEST_REVEAL_FILE: revealFile });
+    const run = await startWorking({ ROLECALL_TEST_NATIVE_DONE: done });
     await until(() => existsSync(done), "The native request checks did not finish");
-    await run.line("REVEAL " + revealFile);
     await run.line("EXTERNAL https://example.test/from-pipe");
     assert.ok(!run.has("UNEXPECTED-FOLDER-DIALOG"));
     assert.equal(await run.do("loadChildFrame"), "net::ERR_BLOCKED_BY_CLIENT");

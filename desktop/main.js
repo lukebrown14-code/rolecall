@@ -1,5 +1,5 @@
 const { spawn } = require("node:child_process");
-const { mkdirSync, rmSync, statSync, writeFileSync } = require("node:fs");
+const { mkdirSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -726,21 +726,6 @@ function startDesktop() {
       case "set_appearance":
         if (fields(message, [...request, "mode"]) && applyAppearance(message.mode)) return {};
         break;
-      case "reveal": {
-        if (!fields(message, [...request, "paths"]) || !Array.isArray(message.paths) || !message.paths.length) break;
-        for (const file of message.paths) {
-          if (typeof file !== "string" || !folderPath(file) || /[\u0000-\u001f\u007f-\u009f]/u.test(file)) {
-            return { error: "Invalid file to reveal." };
-          }
-          try {
-            if (!statSync(file).isFile()) return { error: "The file to reveal is unavailable." };
-          } catch {
-            return { error: "The file to reveal is unavailable." };
-          }
-        }
-        shell.showItemInFolder(message.paths[0]);
-        return {};
-      }
       default:
         return { error: "This desktop action is not available yet." };
     }

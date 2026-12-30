@@ -196,6 +196,38 @@ func TestDesktopPipeAppliesSavedThemeBeforeReady(t *testing.T) {
 	}
 }
 
+func TestDesktopPipeOpensWhenAppearanceIsRejected(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "")
+	home, workspace := t.TempDir(), legacyWorkspace(t)
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("theme = \"dark\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startParent(t, home, "--dir", workspace)
+	if hello := p.next(); hello["type"] != "hello" {
+		t.Fatalf("first message = %v, want hello", hello)
+	}
+	p.send(`{"type":"start"}`)
+	request := p.next()
+	if request["type"] != "request" || request["action"] != "set_appearance" || request["mode"] != "dark" {
+		t.Fatalf("message before ready = %v, want dark appearance", request)
+	}
+	p.send(fmt.Sprintf(`{"type":"reply","id":%.0f,"error":"appearance unavailable"}`, request["id"]))
+	ready := p.next()
+	if ready["type"] != "ready" {
+		t.Fatalf("message after rejected appearance = %v, want ready", ready)
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Fatalf("exit after pipe closed: %v; stderr: %s", err, p.stderr.String())
+	}
+}
+
 // signIn uses the single-use link.
 func (p *parent) signIn(link string) {
 	p.t.Helper()
@@ -911,8 +943,16 @@ func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
 		t.Skip("Windows cannot pause a program with a signal")
 	}
 	workspace := legacyWorkspace(t)
+	home := t.TempDir()
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte(fmt.Sprintf("workspace = %q\ntheme = \"dark\"\n", workspace)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	database := filepath.Join(workspace, "rolecall.sqlite")
-	p := startParent(t, t.TempDir(), "--dir", workspace)
+	p := startParent(t, home, "--dir", workspace)
 	p.next()
 	p.send(`{"type":"start"}`)
 	// The import works in a folder of this name, so it has begun once there is one.

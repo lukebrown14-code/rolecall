@@ -31,7 +31,6 @@ const (
 	actionReload       = "reload"
 	actionPickFolder   = "pick_folder"
 	actionOpenExternal = "open_external"
-	actionReveal       = "reveal"
 	actionAppearance   = "set_appearance"
 
 	// replyTimeout bounds the wait for an action no person answers, so a parent that stops
@@ -49,16 +48,15 @@ var (
 
 // outgoing is a message to the parent. Each type uses the fields the contract gives it.
 type outgoing struct {
-	Type      string   `json:"type"`
-	Version   string   `json:"version,omitempty"`
-	URL       string   `json:"url,omitempty"`
-	ID        uint64   `json:"id,omitempty"`
-	Action    string   `json:"action,omitempty"`
-	Title     string   `json:"title,omitempty"`
-	Initial   string   `json:"initial,omitempty"`
-	RequestID string   `json:"request_id,omitempty"`
-	Paths     []string `json:"paths,omitempty"`
-	Mode      string   `json:"mode,omitempty"`
+	Type      string `json:"type"`
+	Version   string `json:"version,omitempty"`
+	URL       string `json:"url,omitempty"`
+	ID        uint64 `json:"id,omitempty"`
+	Action    string `json:"action,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Initial   string `json:"initial,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
+	Mode      string `json:"mode,omitempty"`
 }
 
 // reply is the result of one native action.
