@@ -87,6 +87,26 @@ func hasRole(t *testing.T, s *store.Store) {
 		SearchTerms: []string{"golang", "api"}, Evidence: "Fictional evidence", Gaps: "None"}))
 }
 
+// nothing is the setup of a call whose fixture already has something to lose.
+func nothing(*testing.T, *store.Store) {}
+
+func hasAttached(t *testing.T, s *store.Store) {
+	t.Helper()
+	slot, err := store.ApplicationSlot(filepath.Join(s.Root(), "jobs", writtenID), store.AttachedResume)
+	must(t, err)
+	file, err := store.ReadUpload("old.pdf", strings.NewReader("%PDF-1.4 fictional"))
+	must(t, err)
+	_, _, err = s.Attach(slot, file, "")
+	must(t, err)
+}
+
+func roleRevision(t *testing.T, s *store.Store) store.Revision {
+	t.Helper()
+	roles, err := s.TargetRoles()
+	must(t, err)
+	return roles[slices.IndexFunc(roles, func(r store.TargetRole) bool { return r.ID == "fictional" })].Revision
+}
+
 func hasAnswer(t *testing.T, s *store.Store, value string) {
 	t.Helper()
 	doc, err := s.FormAnswersDocument()
@@ -98,6 +118,58 @@ func hasAnswer(t *testing.T, s *store.Store, value string) {
 var longNotes = strings.Repeat("The same opening words. ", 40)
 
 var replacements = map[string]replacement{
+	"a deleted document": {
+		tool: "delete_document", setup: nothing,
+		args: func(t *testing.T, session *sdk.ClientSession, _ *store.Store) args {
+			return args{"id": writtenID, "file": "resume", "was": documentVersions(t, session, writtenID, "resume").current()}
+		},
+		want: []string{"Application \"" + writtenID + "\""},
+	},
+	"an attached file, by another": {
+		tool: "attach_file", setup: hasAttached,
+		args: func(t *testing.T, session *sdk.ClientSession, _ *store.Store) args {
+			return args{"id": writtenID, "document": "resume", "name": "new.pdf", "content_base64": "JVBERi0xLjQ=",
+				"was": documentVersions(t, session, writtenID, "attached-resume").current()}
+		},
+		want: []string{"Application \"" + writtenID + "\"", `attached now: "old.pdf"`},
+	},
+	"an attached file, by none": {
+		tool: "remove_attached_file", setup: hasAttached,
+		args: func(t *testing.T, session *sdk.ClientSession, _ *store.Store) args {
+			return args{"id": writtenID, "document": "resume", "was": documentVersions(t, session, writtenID, "attached-resume").current()}
+		},
+		want: []string{"Application \"" + writtenID + "\"", `attached now: "old.pdf"`},
+	},
+	"the order of the Tracks": {
+		tool: "reorder_tracks", setup: nothing,
+		args: func(t *testing.T, _ *sdk.ClientSession, s *store.Store) args {
+			names, err := s.Tracks()
+			must(t, err)
+			slices.Reverse(names)
+			return args{"names": names}
+		},
+		want: []string{"all Tracks", `order now: "SWE", "Platform"`},
+	},
+	"a deleted role family": {
+		tool: "delete_target_role", setup: hasRole,
+		args: func(t *testing.T, _ *sdk.ClientSession, s *store.Store) args {
+			return args{"id": "fictional", "revision": roleRevision(t, s)}
+		},
+		want: []string{`role family "fictional"`, `track: "SWE"`, `titles: "Backend Engineer", "Go Developer"`},
+	},
+	"a deleted item, by putting it back": {
+		tool: "restore_deleted_item", setup: func(t *testing.T, s *store.Store) {
+			hasRole(t, s)
+			_, err := s.DeleteTargetRole("fictional", roleRevision(t, s))
+			must(t, err)
+		},
+		args: func(t *testing.T, _ *sdk.ClientSession, s *store.Store) args {
+			items, err := s.DeletedItems()
+			must(t, err)
+			return args{"deleted_item": items[0].ID}
+		},
+		want: []string{`role family "fictional"`, "deleted: "},
+	},
 	"an event without its date, contacts and notes": {
 		tool: "save_application_event", setup: hasEvent,
 		args: func(t *testing.T, _ *sdk.ClientSession, s *store.Store) args {
