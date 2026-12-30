@@ -97,6 +97,13 @@
     } else if (!document.hidden && !source) {
       var since = Date.now() - seenAt < MAX_HIDDEN ? version : "";
       source = new EventSource(address + "?since=" + encodeURIComponent(since));
+      source.addEventListener("error", function () {
+        // Closed for good, as when the desktop window keeps a page that was being left.
+        if (source === this && source.readyState === EventSource.CLOSED) {
+          source = null;
+          setTimeout(followVisibility, 1000);
+        }
+      });
       on("changed", onChanged);
       on("refresh", onRefresh);
       on("handoff", onHandoff);

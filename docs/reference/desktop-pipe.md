@@ -147,31 +147,48 @@ says the change was saved.
 - **The page says** whether a save is unanswered, from the moment it starts one. That is before the
   parent sees a request. The page does not let itself be left or loaded again until the answer, and
   the parent asks it before each close.
-- **The whole question takes a second at most.** A page that does not say by then is stuck, and the
-  parent goes by the requests it saw itself.
+- **Agreeing to close is one step.** When the page says that nothing is unanswered, it also stops
+  starting saves. Its answer is then still true when the window goes. If the window stays after all,
+  the page sends what it held back.
+- **A page that does not answer within a second** is stuck, and the parent goes by the requests it
+  saw itself. A `GET` that has just begun first gets a second to end, or to count as a save.
 - **The title says "Saving…"** once a close or a move to another page is held up, until nothing is
   unanswered.
 
-| The Owner, or the system, asks to close or quit | The parent |
-| --- | --- |
-| Nothing is unanswered | Closes at once. A `GET` still being answered has up to a second to end |
-| First time with a save unanswered | Stays open, and shows the answer when it comes |
-| Again, before the answer | Asks: **Wait** (the default) or **Close anyway** |
-| Again, after the answer | Closes |
+`guardSaves` in `desktop/main.js` follows this table. Each cell is what the window does or becomes.
+Closed means that the window goes and stdin closes.
+
+| What happens | Open | Checking: the page has been asked | Held: "Saving…" in the title | Question open | Failed: error message open |
+| --- | --- | --- | --- | --- | --- |
+| Close or Quit | Checking | Remembered, then checked again | Checked again: Question if still unanswered, otherwise stays Held until the title goes back | Nothing, the question is already there | Not checked. The app ends once the message is closed |
+| Page: nothing unanswered | – | **Closed**, in the same step | Open, title put back | Question goes, Open | – |
+| Page: a save is unanswered | – | Held | Held | Question | – |
+| Page does not answer in 1 second | – | Closed, unless the parent has seen an unanswered request: then Held | The same rule: Open or Held | The same rule: Open or Question | – |
+| Late answer from the page | – | Cannot come after Closed. If Held, the next question undoes it | Ignored | Ignored | – |
+| Save started | Sent | Before the answer: counts, so Held. After it: held back, and sent only if the window stays | Sent, stays Held | Sent, Question stays | – |
+| Save answered | Shown | Counts as nothing unanswered | Open, title put back | Question goes, Open | – |
+| Wait / Close anyway | – | – | – | Held / Closed | – |
+| Page crashes, or the child ends | Failed | Failed | Failed | Question goes first, then Failed | Ignored, one message is enough |
+| Windows session end | Held if the parent has seen an unanswered request, otherwise the session ends | The same | Held off, and counts as another close | Held off | Session ends |
+| Link, reload or Back | Leaves, or stays as Held if a save is unanswered. A save started before the next page comes stops the leaving | The same | Page stays | Page stays | – |
 
 **Close anyway** closes the window and stdin. The child still makes a save it had read, but the save
 may be refused, be dropped unread, or not have left the window, so the parent does not promise it.
 An ordinary close keeps stdin open until the save is answered, so nothing is dropped there. If the answer comes
 first, the question closes by itself.
 
-The same holds for Quit, `SIGTERM`, and the end of the session at shutdown, restart or logout.
+The same holds for Quit, `SIGTERM` sent to the parent alone, and the end of the session at shutdown, restart or logout.
 macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to the window,
 which holds the session only while a save is unanswered, then `session-end`, which closes stdin.
 Windows wants the answer to the first at once, so there the parent goes by what it has seen, without
 asking the page.
 
-If the page itself crashes, the parent closes stdin and tells the Owner to check that the last change was
-saved.
+**Ctrl+C in a terminal is different.** It reaches the child as well as the parent, so the child can
+stop while the page still has a save to send. This affects only someone who starts the app from a
+terminal.
+
+If the page itself crashes, the parent closes stdin at once, takes away the question if it is
+open, and tells the Owner to check that the last change was saved.
 
 | Exit status | Meaning |
 | --- | --- |

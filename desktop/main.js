@@ -12,37 +12,60 @@ const helloTimeout = 30_000;
 // Rolecall answers a page well within this. A GET that takes longer may be waiting to write, as
 // opening a Document's history can, so it then counts as a save. No list of routes to keep.
 const slowRead = 1_000;
-// How long finding out whether a save is unanswered may take. A page that is stuck, or that keeps
-// asking for things, cannot hold the window.
+// How long the page has to answer before a close. A page that is stuck cannot hold the window.
 const checkTimeout = 1_000;
 
 // Runs in every page, and is what says that a save is unanswered: the page knows from the moment
 // it starts, before Electron sees a request. Until it is answered the page does not let
-// itself be left, by a link, a key, Back or a reload. Electron asks it before a close.
+// itself be left, by a link, a key, Back or a reload.
+//
+// rolecallSaving(true) is Electron asking to close. If the page says that nothing is unanswered,
+// it starts no save after that, so its answer stays true until the window has gone. Any other
+// question says that the window stayed, and starts what was held back.
 const watchPage = `(() => {
   const unanswered = new Map(); // to when each counts as a save
-  window.rolecallSaving = () => unanswered.values().some((from) => Date.now() >= from);
+  let heldBack;
+  let leaving = false; // the next page has been asked for
+  const saving = () => unanswered.values().some((from) => Date.now() >= from);
+  window.rolecallSaving = (closing) => {
+    const late = heldBack ?? [];
+    heldBack = undefined;
+    for (const start of late) start();
+    if (closing && !saving()) heldBack = [];
+    return saving();
+  };
+  document.addEventListener("htmx:confirm", (event) => {
+    if (!heldBack) return;
+    event.preventDefault();
+    heldBack.push(() => event.detail.issueRequest());
+  });
   document.addEventListener("htmx:beforeSend", ({ detail: { xhr, requestConfig } }) => {
     unanswered.set(xhr, requestConfig.verb === "get" ? Date.now() + ${slowRead} : 0);
     xhr.addEventListener("loadend", () => unanswered.delete(xhr));
+    if (!leaving || requestConfig.verb === "get") return;
+    window.stop(); // the next page must not come and take the answer away
+    leaving = false;
   });
   window.addEventListener("beforeunload", (event) => {
-    if (window.rolecallSaving()) event.preventDefault();
+    leaving = !saving();
+    if (!leaving) event.preventDefault();
   });
 })()`;
 
-// Holds a window while a save is unanswered, so a failed one is never lost unseen. holdForSave
-// says whether a close must wait. The window then stays to show the answer. Asked again before
-// that, holdForSave asks the Owner. saving is what is known without asking the page.
+// Closes a window, but not while a save is unanswered, so a failed one is never lost unseen.
+// The states and what can happen in each are a table in docs/reference/desktop-pipe.md.
 function guardSaves(window) {
   const contents = window.webContents;
   // What Electron sees, for when the page cannot be asked: unanswered requests, each to when it
   // counts as a save.
   const requests = new Map();
-  let held = false; // a close was held up
-  let waiting = false; // the title says so, for that or for a page that was not left
-  let busy = false;
-  let answered;
+  let checking = false; // finding out whether to close, or asking the Owner
+  let again = false; // another close came meanwhile
+  let waiting = false; // the title says "Saving…", for a close or a page that was not left
+  let held = false; // a close was held up, so the next one asks the Owner
+  let failed = false;
+  let answered; // closes the question
+  let question;
 
   const { webRequest } = contents.session;
   webRequest.onBeforeRequest(({ id, method, url }, callback) => {
@@ -59,20 +82,16 @@ function guardSaves(window) {
   contents.on("render-process-gone", () => requests.clear());
 
   const seen = () => requests.values().some((from) => Date.now() >= from);
-  // What the page says, or undefined if it does not in time.
-  const askPage = (timeout) => Promise.race([
-    (async () => contents.mainFrame.executeJavaScript("Boolean(window.rolecallSaving?.())"))()
-      .catch(() => undefined),
-    delay(timeout),
-  ]);
-  async function unansweredSave() {
-    const deadline = Date.now() + checkTimeout;
+  // A page that has not answered in time counts as having no save that Electron has not seen.
+  async function unansweredSave(closing) {
+    const start = Date.now();
     for (;;) {
       if (seen()) return true;
-      const page = await askPage(Math.max(0, deadline - Date.now()));
-      if (page || seen()) return true;
-      // A read that has just begun ends, or counts as a save, before the deadline.
-      if (page === undefined || !requests.size || Date.now() >= deadline) return false;
+      const page = (async () => contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${closing}))`))();
+      const answer = await Promise.race([page.catch(() => false), delay(checkTimeout)]);
+      if (answer || seen()) return true;
+      // Before a close, a read that has just begun has a second to end, or to count as a save.
+      if (answer === undefined || !closing || !requests.size || Date.now() - start >= slowRead) return false;
       await delay(20);
     }
   }
@@ -84,9 +103,9 @@ function guardSaves(window) {
     answered = new AbortController();
     window.setTitle("Saving… - Rolecall");
     do await delay(100);
-    while (!window.isDestroyed() && (seen() || await askPage(checkTimeout)));
+    while (!window.isDestroyed() && await unansweredSave(false));
     waiting = held = false;
-    answered.abort(); // closes the question
+    answered.abort();
     if (!window.isDestroyed()) window.setTitle(contents.getTitle());
   }
   window.on("page-title-updated", (event) => {
@@ -112,22 +131,36 @@ function guardSaves(window) {
   }
 
   async function holdForSave() {
-    if (busy) return true;
-    busy = true;
-    try {
-      if (!held && !(await unansweredSave())) return false;
-      if (window.isDestroyed()) return false;
-      if (held) await ask();
-      else {
-        wait();
+    again = true;
+    if (checking) return;
+    checking = true;
+    while (again && !failed && !window.isDestroyed()) {
+      again = false;
+      // While the title says "Saving…" the Owner has not seen the answer, so no close goes through.
+      const closing = !waiting;
+      const saving = await unansweredSave(closing);
+      if (failed || window.isDestroyed()) break;
+      if (!saving) {
+        if (closing && !waiting) window.destroy();
+      } else if (held) {
+        question = ask().catch(() => {});
+        await question;
+        again = false; // the question answered every close until now
+      } else {
         held = true;
+        wait();
       }
-      return true;
-    } finally {
-      busy = false;
     }
+    checking = false;
   }
-  return { saving: () => waiting || seen(), holdForSave };
+
+  // Something else went wrong: its message takes the place of the question.
+  function giveUp() {
+    failed = true;
+    answered?.abort();
+    return question;
+  }
+  return { saving: () => waiting || seen(), holdForSave, giveUp };
 }
 
 function openWindow(signIn, hold, sessionEnded) {
@@ -195,7 +228,7 @@ function startDesktop() {
     if (expected === "hello") child.kill("SIGKILL");
     // Before ready, the Go program's own words say why it could not start.
     const detail = !ready && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
-    failure = Promise.resolve()
+    failure = Promise.all(BrowserWindow.getAllWindows().map((window) => window.giveUp()))
       .then(() => dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] }))
       .catch(() => {});
   }
@@ -206,17 +239,12 @@ function startDesktop() {
   const stopped = () => fail("Rolecall stopped working.", checkSaved);
 
   app.on("window-all-closed", () => app.quit());
-  // Holds up a close, a quit or the end of the session until it is known that no save is
-  // unanswered, then closes the window. A Go program that was told to stop can no longer be
-  // waited for.
+  // Every close, quit and held end of the session comes here. A Go program that was told to stop
+  // can no longer be waited for.
   function hold(event) {
     if (stopping) return;
     event.preventDefault();
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.holdForSave().catch(() => false).then((held) => {
-        if (!held && !window.isDestroyed()) window.destroy();
-      });
-    }
+    for (const window of BrowserWindow.getAllWindows()) window.holdForSave();
   }
   // Ends Go, which finishes what it is writing and exits.
   function finish() {

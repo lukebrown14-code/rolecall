@@ -130,6 +130,7 @@ async function open(window, { page, prepare }) {
   await inPage(window, prepare);
   contents.session.webRequest.onSendHeaders((details) => {
     if (details.method === "POST" || details.url.includes("/files/history")) console.log("SENT");
+    if (new URL(details.url).pathname.endsWith("/events")) console.log("FOLLOWING");
   });
 }
 
@@ -146,6 +147,21 @@ async function submitAndClose(window, save) {
   window.close();
 }
 
+// Runs next between the page's answer to a close and what Electron does with it.
+function afterAnswer(window, next) {
+  const { mainFrame } = window.webContents;
+  const ask = mainFrame.executeJavaScript;
+  mainFrame.executeJavaScript = async function (script, ...rest) {
+    const answer = await ask.call(this, script, ...rest);
+    if (script.includes("rolecallSaving") && answer === false) {
+      mainFrame.executeJavaScript = ask;
+      await next();
+      await delay(250);
+    }
+    return answer;
+  };
+}
+
 const commands = {
   submit: (window) => submit(window, track),
   history: (window) => submit(window, history),
@@ -156,6 +172,8 @@ const commands = {
     await inPage(window, track.send);
   },
   send: (window) => inPage(window, "XMLHttpRequest.prototype.send = window.reallySend; void window.heldBack.forEach((send) => send())"),
+  prepare: (window) => open(window, track),
+  submitPrepared: (window) => inPage(window, track.send),
   submitAndClose: (window) => submitAndClose(window, track),
   uploadAndClose: (window) => submitAndClose(window, upload),
   // The Owner goes to another screen, or loads this one again.
@@ -177,6 +195,11 @@ const commands = {
   // htmx gives up the form's request, as for a lost connection.
   abort: (window) => window.webContents.executeJavaScript(
     'void htmx.trigger(document.querySelector("#dialog form[hx-post]"), "htmx:abort")'),
+  // The Owner closes before the title says that the answer has come.
+  async abortAndClose(window) {
+    await commands.abort(window);
+    window.close();
+  },
   state: async (window) => ({ title: window.getTitle(), ...await inPage(window, `({
     page: location.pathname.split("/").pop(),
     open: document.getElementById("dialog").open,
@@ -185,6 +208,38 @@ const commands = {
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`) }),
   close: (window) => window.close(),
+  // Two closes in one turn, so the second comes before the page has answered the first.
+  closeTwice(window) {
+    window.close();
+    window.close();
+  },
+  quitTwice() {
+    app.quit();
+    app.quit();
+  },
+  // A save starts just after the page has said that nothing is unanswered, while Electron, which
+  // is slow, has not acted on it yet. The page then has a quarter of a second to send it.
+  async closeThenSubmit(window) {
+    await open(window, track);
+    afterAnswer(window, () => inPage(window, track.send));
+    window.close();
+  },
+  // The same, but Electron does not go through with the close.
+  async callOffThenSubmit(window) {
+    await open(window, track);
+    await inPage(window, "window.rolecallSaving(true)");
+    await inPage(window, track.send);
+    await delay(500);
+    const { open: before } = await commands.state(window);
+    await inPage(window, "window.rolecallSaving(false)");
+    return { before };
+  },
+  // The page crashes while Electron waits for its answer.
+  crashAndClose(window) {
+    void inPage(window, "for (;;);").catch(() => {});
+    window.close();
+    window.webContents.forcefullyCrashRenderer();
+  },
   quit: () => app.quit(),
   // What Windows sends a window at shutdown, restart and logout. Linux cannot send it.
   logoff(window) {
