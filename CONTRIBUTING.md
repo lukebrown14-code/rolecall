@@ -124,7 +124,9 @@ The repository holds no personal data
 
 ## Working conventions
 
+- [docs/handbook/README.md](docs/handbook/README.md) indexes the user and contributor guides, including the [architecture overview](docs/handbook/architecture/system-overview.md).
 - [CODING_STANDARDS.md](docs/reference/CODING_STANDARDS.md) lists the review judgement calls and where tests live.
+- [spec.md](docs/reference/spec.md) specifies screens, storage, stats and Plugin workflows; [desktop-smoke-test.md](docs/reference/desktop-smoke-test.md) covers manual native-window verification.
 - [GLOSSARY.md](GLOSSARY.md) defines the terms to use in code, issues and docs.
 - [docs/adr/](docs/adr/) holds the architecture decisions. Read the relevant ADR before
   changing a rule it sets; propose a new ADR to change one.
@@ -178,7 +180,7 @@ checksum and signature. Instead:
    installs the previous release, and a user can pin one with `ROLECALL_VERSION=vX.Y.W`.
 2. Fix forward on a branch, merge, and release the next patch version.
 3. If the bad version changed Workspace files, an older build may not read them. Tell users to
-   restore the backup they saved before upgrading ([backup-and-upgrade](docs/backup-and-upgrade.md)).
+   restore the backup they saved before upgrading ([backup-and-restore](docs/handbook/operations/backup-and-restore.md)).
 
 ### Workflow Actions
 

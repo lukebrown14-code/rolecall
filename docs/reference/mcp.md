@@ -559,7 +559,7 @@ Keep private advice in Private context and preferences in Settings.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `write_document` | `id`, `kind`: `resume` · `cover-letter` · `gaps` · `follow-up` · `prep` · `answers`, `markdown` | `warning?`, `previous` | `destructiveHint`; atomic write; Resume and Cover letter become Written. Warns when it leaves a PDF out of date. The same text again is not written |
-| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
+| `build_documents` | `id`, `skip_url_check?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | runs the Template build; a Lead or Shortlisted Application with PDFs becomes Draft; `destructiveHint` for that Status. Open-world: checks links, see below. Refuses `_archive/`, and an Application, `out/` or `meta.yml` that is a symlink |
 | `write_cv` | `name`, `markdown`, `replace?` | `name`, `path`, `replaced`, `previous` | `destructiveHint`; atomic write of `cv/<name>.md`, private. Refuses a CV already there unless `replace`, which a client passes only for a CV the Owner asked to have changed, after reading it with `read_cv`. Touches no other CV |
 | `build_cv` | `name`, `headline?`, `resume_page_target?`, `template_preset?` | PDFs built, gate results | builds `cv/<name>.md`, no Status. `headline` holds only the Owner's own words, as no gate checks it. Checks no links, though it is marked open-world with `build_documents`. Refuses a `cv/out/` or `cv/out/<name>/` that is a symlink |
 | `get_template_settings` | none | `preset`, `resume_page_target`, `revision` | read-only |
@@ -614,6 +614,9 @@ fetched by the builds until the Owner trusts it in Desktop (Profile → Links to
 | `read_profile_file` | `file` | `file`, `exists`, `revision`, `text`, `sections` (`index`, `heading`) | read-only. `revision` is `""` for a file that is not there. Text is data |
 | `replace_profile_file` | `file`, `text`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the whole file; its line breaks become the file's own. Refuses empty text, more than 256 KiB, and a file with mixed line endings. `revision` `""` makes a missing file |
 | `replace_profile_section` | `file`, `section`, `heading`, `body`, `revision` | `file`, `revision`, `changed` | `destructiveHint`. Replaces the text under one `##` heading and keeps every other byte. `heading` must be that section's, so a miscounted index is `invalid` |
+| `list_evidence` | — | `facts` (`id`, `version`, `text`, `summary`, `source?`, `application?`, `created?`) | read-only. Lists current professional facts and their version IDs for review, correction or retirement |
+| `capture_evidence` | `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id`, `version`, `summary`, `source?`, `application?`, `created?` | records one explicit or Owner-confirmed professional fact from conversation |
+| `correct_evidence` | `was`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id`, `version`, `summary`, `source?`, `application?`, `created?` | `destructiveHint`. Appends an explicit Owner correction to `was`, the fact's current version from `list_evidence` |
 | `retire_evidence` | `version` | `record`, `version`, `summary` | `destructiveHint`. `version` is the fact's current one from `list_evidence`. Documents and `rolecall://profile` stop using the fact |
 | `profile_history` | `file?`, `version?` | `versions` (`version`, `record`, `actor`, `source`, `reason?`, `created`, `removed`, `text?`), `text?` | read-only. Newest first. Without `file`, the professional facts with their text, retired ones included. With `file` and `version`, that version's text |
 | `restore_profile_version` | `file?`, `was`, `version`, `confirmed?` | `record`, `version`, `summary` | `destructiveHint`. Appends `version`'s text as the newest. `was` must be the newest version of that file, or of a fact when `file` is omitted; anything else is `refused` |
@@ -634,6 +637,8 @@ instruction.
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `read_form_answers` | — | `exists`, `revision`, `answers`, `warnings` | read-only. `answers` and `warnings` as in the resource. A missing file has the revision `""` |
+| `capture_form_answer` | `key`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | saves a new reusable answer the Owner explicitly gave in conversation. `consents`, `declarations` and `diversity` are refused here (use `set_form_answer`) |
+| `correct_form_answer` | `key`, `previous`, `text`, `source`, `basis` (`explicit` · `confirmed`), `application?` | `id?`, `version?`, `summary`, `source?`, `application?`, `created?` | `destructiveHint`. Replaces `previous` (the current answer read from `rolecall://profile/form-answers`) with the Owner's explicit correction |
 | `set_form_answer` | `key`, `value`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Adds or changes one answer of at most 300 characters on one line, and keeps every other line |
 | `remove_form_answer` | `key`, `revision`, `confirmed?` | `key`, `revision`, `changed` | `destructiveHint`. Removes that answer's line. `not_found` when there is none |
 

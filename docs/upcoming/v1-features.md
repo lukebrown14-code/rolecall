@@ -35,7 +35,14 @@ A summary of the open `v1` issues.
 - Install from the app on Windows and Linux
 - Back up and verify before installing
 
-# 4. Release
+# 4. App improvements
+
+- Connect an AI client from Settings (#566)
+- Copy a ready-made AI prompt from an Application (#473)
+- Filter job boards by how they are searched and what they are (#568)
+- Polish every screen once the Electron app is built (#567)
+
+# 5. Release
 
 - Plain-English Release notes and upgrade guide
 - Testing on real computers

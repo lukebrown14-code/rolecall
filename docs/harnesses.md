@@ -11,7 +11,7 @@ Workspace through MCP and the Rolecall skill.
 
 You read and edit the results in the Desktop app, `rolecall`. The client and app can run independently.
 
-**Install v0.8.0 or later.** Every install option in [install.md](install.md) gives a current
+**Install v0.8.0 or later.** Every install option in [handbook/setup/install.md](handbook/setup/install.md) gives a current
 release with `rolecall mcp`. Check with `rolecall --version`.
 
 ## Find the Plugin
@@ -132,3 +132,11 @@ installed Plugin and give it your request.
 - Skill not listed: check the `rolecall` link points to the Plugin’s `skills/rolecall` folder,
   then start a new session.
 - A skill stops and says the tools are not connected: add the server as above.
+
+## AI guardrails
+
+Under **More › Settings › AI guardrails** in the Desktop app, you choose **Ask each time** (the
+default), **Block** or **Allow** for six categories of client changes: **Profile**, **Form answers**,
+**Applications**, **Documents and files**, **Tracks**, and **Search and settings**. Everyday work—saving
+Leads, updating job ads, assessing Fit, writing drafts and building PDFs—always proceeds without a
+guardrail prompt. See [AI guardrails, activity log and handoff](handbook/features/ai-guardrails-and-handoff.md) and [reference/mcp.md](reference/mcp.md#guardrails) for the full tool mapping.
