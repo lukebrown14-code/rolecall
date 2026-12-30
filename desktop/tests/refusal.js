@@ -1,6 +1,7 @@
 // A refused save from a record stays on screen, with the Application's name, whenever another
 // record is opened. smoke.sh runs this in Electron, on the hidden display, after smoke.js.
 const assert = require("node:assert/strict");
+const { cpSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -14,6 +15,8 @@ const applied = `submitted?app=${encodeURIComponent("SWE/mallee-robotics-softwar
 const appliedAt = "Mallee Robotics";
 const notRecorded = /Follow-up not recorded/;
 const notAnswering = /Rolecall is not answering/;
+// Its own Workspace: smoke.js leaves Rolecall set to another one.
+const workspace = path.join(__dirname, "..", "refusal-workspace");
 const draft = "SWE/corella-pay-software-engineer-payments-platform-2026-11-05";
 const draftAt = "Corella Pay";
 
@@ -145,7 +148,7 @@ async function test(window) {
   await openAnother();
   await said(changed, "An Application named in passing is not named", "Interest");
 
-  const database = new DatabaseSync(path.join(__dirname, "..", "workspace", "rolecall.sqlite"), { timeout: 5_000 });
+  const database = new DatabaseSync(path.join(workspace, "rolecall.sqlite"), { timeout: 5_000 });
   database.exec(`CREATE TRIGGER refuse_follow_up BEFORE UPDATE ON applications
     BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`);
   try {
@@ -206,4 +209,6 @@ app.once("browser-window-created", (_event, window) => {
     app.exit(1);
   });
 });
+cpSync(path.join(__dirname, "..", "untouched"), workspace, { recursive: true });
+writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), `workspace = ${JSON.stringify(workspace)}\n`);
 require("../main.js");
