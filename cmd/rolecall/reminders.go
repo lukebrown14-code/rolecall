@@ -16,10 +16,16 @@ const (
 )
 
 func runReminders(ctx context.Context, server *screens.Server) {
-	ticker := time.NewTicker(reminderPollInterval)
+	runRemindersEvery(ctx, server, reminderPollInterval, func(body string) error {
+		return nativeReminder(ctx, runtime.GOOS, body)
+	})
+}
+
+func runRemindersEvery(ctx context.Context, server *screens.Server, interval time.Duration, notify func(string) error) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		server.CheckReminders(func(body string) error { return nativeReminder(ctx, runtime.GOOS, body) })
+		server.CheckReminders(ctx, notify)
 		select {
 		case <-ctx.Done():
 			return
