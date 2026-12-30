@@ -92,10 +92,21 @@ var (
 // AccessUnknown is the access of a Source never tested.
 const AccessUnknown = "unknown"
 
+// Source kinds describe what is listed, independently of how a Source is searched.
+const (
+	SourceCompany  = "company"
+	SourceJobBoard = "job_board"
+)
+
+func validSourceKind(kind string) bool {
+	return kind == SourceCompany || kind == SourceJobBoard
+}
+
 // Source is one entry of the sources registry: where the Sweep looks for Leads.
 type Source struct {
 	Name             string         `json:"name"`
 	Type             string         `json:"type"`
+	Kind             string         `json:"kind,omitempty"`
 	Platform         string         `json:"platform,omitempty"`
 	Targets          []string       `json:"targets,omitempty"`
 	URL              string         `json:"url,omitempty"`
@@ -105,6 +116,21 @@ type Source struct {
 	ApplicantsFormat string         `json:"applicants_format,omitempty"`
 	Notes            string         `json:"notes,omitempty"`
 	Rules            map[string]int `json:"rules,omitempty"`
+}
+
+// EffectiveKind returns the Owner's choice or the default for the Source's Platform.
+func (s Source) EffectiveKind() string {
+	if validSourceKind(s.Kind) {
+		return s.Kind
+	}
+	switch s.Platform {
+	case "greenhouse", "ashby", "lever", "smartrecruiters":
+		return SourceCompany
+	case "michaelpage":
+		return SourceJobBoard
+	default:
+		return ""
+	}
 }
 
 // On reports whether the Source is enabled: true unless enabled is false.
@@ -403,7 +429,7 @@ func (s *Store) AddSource(src Source) error {
 	})
 }
 
-// UpdateSource rewrites the named Source's name, type, platform, targets, URL and access,
+// UpdateSource rewrites the named Source's name, type, kind, platform, targets, URL and access,
 // by the rules AddSource checks. Its other keys (enabled, notes, rules and the rest) and
 // its place in the list are kept.
 func (s *Store) UpdateSource(name string, src Source) error {
@@ -438,7 +464,7 @@ func (s *Store) UpdateSource(name string, src Source) error {
 }
 
 // sourceFormKeys are the keys of a Source its form edits; UpdateSource keeps every other.
-var sourceFormKeys = []string{keySourceName, keySourceType, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess}
+var sourceFormKeys = []string{keySourceName, keySourceType, keySourceKind, keySourcePlatform, keySourceTargets, keySourceURL, keySourceAccess}
 
 // The keys of a Source named more than once; keySourceURL is its search page.
 const (
@@ -446,6 +472,7 @@ const (
 	keySourcePlatform = "platform"
 	keySourceTargets  = "targets"
 	keySourceType     = "type"
+	keySourceKind     = "kind"
 	keySourceURL      = "url"
 	keySourceAccess   = "access"
 )
@@ -473,6 +500,8 @@ func checkSource(src Source) (Source, error) {
 		return src, errors.New("type must be api, browser or manual")
 	case src.Type == SourceAPI && !slices.Contains(SourcePlatforms, src.Platform):
 		return src, errors.New("an api Source needs a platform: " + strings.Join(SourcePlatforms, ", "))
+	case src.Kind != "" && !validSourceKind(src.Kind):
+		return src, errors.New("kind must be company or job_board")
 	case src.Access != "" && !slices.Contains(SourceAccess, src.Access):
 		return src, errors.New("access must be one of " + strings.Join(SourceAccess, ", "))
 	}

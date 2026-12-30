@@ -18,6 +18,16 @@
 {{- with .Updates}}{{template "update-panel" .}}{{end}}
 {{- with .Error}}{{template "error-state" .}}
 {{- else}}
+{{- with .SourceFilters}}
+<form class="source-filters" method="get" action="{{.Action}}">
+<input type="hidden" name="page" value="job-boards">
+{{template "select" .How}}
+{{template "select" .Kind}}
+<button type="submit" class="button-outline">Apply filters</button>
+{{- with .Clear}}<a class="link" href="{{.}}">Clear filters</a>{{end}}
+</form>
+<p class="muted" role="status">{{.Count}}</p>
+{{- end}}
 {{- with .Empty}}<p class="muted">{{.}}</p>{{end}}
 {{- range .Settings}}{{template "setting" .}}{{end}}
 {{- with .Add}}<p class="settings-add"><button type="button" class="button-outline" id="{{.ID}}" hx-get="{{.Href}}" hx-target="#dialog-body" hx-swap="innerHTML">{{.Label}}</button></p>{{end}}

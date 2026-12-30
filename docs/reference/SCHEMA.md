@@ -675,6 +675,7 @@ Owner searches:
 |---|---|---|---|
 | `name` | string | ✅ | unique, ignoring case. What `meta.yml` `source` and the rules name |
 | `type` | `api` · `browser` · `manual` | ✅ | `api`: the Sweep fetches it. `browser`: a site the agent reads in a browser. `manual`: searched by hand |
+| `kind` | `company` · `job_board` | — | company careers board, or a job board such as a recruiter or aggregator |
 | `platform` | string | `api` | a registered Platform (`greenhouse`, `ashby`, `lever`, `smartrecruiters`, `michaelpage`) |
 | `targets` | list of strings | `api` | that Platform's boards |
 | `url` | string | — | the search page, for `browser` and `manual` Sources: a full `http://` or `https://` address, used as written |
@@ -687,6 +688,12 @@ Owner searches:
 | `last_swept` | date string (`YYYY-MM-DD`) | — | optional baseline date for the latest successful manual search |
 | `rules` | object | — | this Source's own `max_applicants` and `max_posting_age_days` |
 | `role_ids` | list of strings | — | the role ids in `jobs/roles.json` this Source is worth searching for; read by the agent |
+
+When `kind` is absent, Greenhouse, Ashby, Lever and SmartRecruiters count as Company boards.
+Michael Page counts as a Job board. Other Sources show as Not set until the
+Owner chooses a kind. Opening Settings leaves the stored entries as they were.
+The filters in Settings → Job boards affect which rows are shown. Source inclusion and
+enabled state still determine what a search uses.
 
 A field set to `null` is the same as one left out. No other field is read. The Sweep and
 `list_sources` name any other (usually a typo) in one warning and carry on; the file keeps it.
