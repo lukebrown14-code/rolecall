@@ -336,7 +336,7 @@ func tooLong(err error) error {
 
 // restoreSealed copies a backup that has no list, whose seal covers everything it holds. The
 // seal and the database are checked against the names the backup was saved with, whatever
-// this system can call them.
+// this system can call them: the ones on this disk, or else those with what WSL moved put back.
 func restoreSealed(source, stage string, seal []byte, report *RestoreReport) error {
 	if !windowsNames {
 		if _, err := workspaceFiles(source, stage, sealedNames...); err != nil {
@@ -349,14 +349,18 @@ func restoreSealed(source, stage string, seal []byte, report *RestoreReport) err
 	if err != nil {
 		return err
 	}
+	nameOf := slashName
+	if backupDigest(found) != string(seal) {
+		nameOf = func(rel string) string { return writtenName(slashName(rel)) }
+	}
 	var names []string
 	for rel := range found {
-		names = append(names, logicalName(rel))
+		names = append(names, nameOf(rel))
 	}
 	to := restoreNames(names)
 	names = append(workspaceNames(), sealedNames...)
 	_, err = copyWorkspaceFiles(source, stage, func(rel string) string {
-		return filepath.FromSlash(to[logicalName(rel)])
+		return filepath.FromSlash(to[nameOf(rel)])
 	}, names...)
 	if err != nil {
 		return err
@@ -372,7 +376,7 @@ func restoreSealed(source, stage string, seal []byte, report *RestoreReport) err
 	}
 	files := map[string][sha256.Size]byte{}
 	for rel, sum := range staged {
-		name := filepath.FromSlash(from[logicalName(rel)])
+		name := filepath.FromSlash(from[slashName(rel)])
 		if strings.HasSuffix(rel, string(filepath.Separator)) {
 			name += string(filepath.Separator)
 		}
@@ -382,10 +386,8 @@ func restoreSealed(source, stage string, seal []byte, report *RestoreReport) err
 	return checkCopied(stage, files, seal)
 }
 
-// logicalName is the name with slashes of rel, a key of what workspaceFiles gives.
-func logicalName(rel string) string {
-	return writtenName(strings.TrimSuffix(filepath.ToSlash(rel), "/"))
-}
+// slashName is the name with slashes of rel, a key of what workspaceFiles gives.
+func slashName(rel string) string { return strings.TrimSuffix(filepath.ToSlash(rel), "/") }
 
 // A nil seal creates a backup. Restore verifies the staged bytes against the
 // existing seal before opening the database, leaving the backup untouched.

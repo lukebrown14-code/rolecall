@@ -171,3 +171,22 @@ func TestRestoreRefusesWhenRecordsPointAtARenamedName(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+// A Windows disk keeps a name WSL wrote with "a:b" in it as other characters, and a backup
+// saved by the Windows app is sealed with those. It restores as it is.
+func TestRestoreOfABackupSavedOnWindowsKeepsTheNamesWSLWrote(t *testing.T) {
+	asWindows(t)
+	const name = "profile/ab.md"
+	backup := linuxBackup(t, map[string]string{name: "colon"})
+	dest := filepath.Join(t.TempDir(), "restored")
+	report, err := RestoreBackupReport(backup, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dest, filepath.FromSlash(name))); err != nil || string(got) != "colon" {
+		t.Errorf("%s = %q, %v", name, got, err)
+	}
+	if len(report.Renamed) != 0 {
+		t.Errorf("renamed %v", report.Renamed)
+	}
+}
