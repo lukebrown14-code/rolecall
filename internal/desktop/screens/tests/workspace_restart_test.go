@@ -208,12 +208,13 @@ func restartClient(t *testing.T, ws *store.Store) func(string, map[string]any) *
 	}
 	t.Cleanup(func() { client.Close() })
 	call := func(name string, args map[string]any) *sdk.CallToolResult {
+		t.Helper()
 		result, err := client.CallTool(t.Context(), &sdk.CallToolParams{Name: name, Arguments: args})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if result.IsError {
-			t.Fatalf("%s failed: %v", name, result.Content)
+			t.Fatalf("%s failed: %s", name, result.Content[0].(*sdk.TextContent).Text)
 		}
 		return result
 	}

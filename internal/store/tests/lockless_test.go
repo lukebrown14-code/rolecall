@@ -28,22 +28,27 @@ func TestACopyFromADiskThatCannotLockOpensAndHoldsEverything(t *testing.T) {
 				t.Fatalf("OpenWorkspace = %v, want ErrCannotLock", err)
 			}
 			testenv.RequireUnchanged(t, root, before.State)
+			if backups := testenv.BackupsBeside(t, root); len(backups) != 0 {
+				t.Errorf("a refused open saved %v", backups)
+			}
 
 			copied := filepath.Join(t.TempDir(), "copy")
 			if err := os.CopyFS(copied, os.DirFS(root)); err != nil {
 				t.Fatal(err)
 			}
-			openWorkspace(t, copied)
-			var err error
-			if _, imported := before.State["rolecall.sqlite"]; imported {
-				err = testenv.DataProblem(t, copied, before)
-			} else {
-				// Its database is made by the open above, from the same files.
-				err = testenv.RestoreProblem(t, root, before)
-			}
+			s, err := store.OpenWorkspace(copied)
 			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Scan(); err != nil {
 				t.Error(err)
 			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			// The first open of the copy backs it up before changing anything, and that backup
+			// restores to every record and file the Workspace had.
+			testenv.RequireOneFullBackup(t, copied, before)
 		})
 	}
 }

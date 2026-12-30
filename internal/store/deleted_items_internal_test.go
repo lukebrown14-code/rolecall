@@ -28,6 +28,7 @@ func populated(t *testing.T) string {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
+	forgetSetupBackups(t, root)
 	apps, err := s.Scan()
 	if err != nil || len(apps) == 0 {
 		t.Fatalf("Scan = %d, %v", len(apps), err)

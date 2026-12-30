@@ -31,7 +31,7 @@ const statsFollowUpDays = 14
 // startStats is the Desktop app on fixtures/workspace with its clock fixed.
 func startStats(t *testing.T) *run {
 	t.Helper()
-	return startStatsIn(t, testenv.SQLiteFixture(t, fixture))
+	return startStatsIn(t, testenv.ImportedFixture(t, fixture))
 }
 
 // startStatsIn is startStats on another Workspace, for the empty and escaped-text cases.

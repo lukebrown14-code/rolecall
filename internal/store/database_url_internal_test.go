@@ -15,8 +15,8 @@ func TestDatabaseURLNeverNamesADriveAsAServer(t *testing.T) {
 }
 
 // A folder that cannot be flushed stops an upgrade, so a plain one must flush.
-func TestSyncDirFlushesAFolder(t *testing.T) {
-	if err := syncDir(t.TempDir()); err != nil {
+func TestFlushDirFlushesAFolder(t *testing.T) {
+	if err := flushDir(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 }

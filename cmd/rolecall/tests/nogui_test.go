@@ -209,7 +209,7 @@ func TestCLINoGUI(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() {
-			_ = cmd.Process.Signal(os.Interrupt)
+			interrupt(cmd)
 			_ = cmd.Wait()
 		}()
 
