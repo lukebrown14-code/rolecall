@@ -53,9 +53,6 @@ const (
 	sinceParam  = "since"
 	refreshData = "{}"
 
-	// archiveDir is the track folder the Watcher never reports; a change there is no
-	// Application's.
-	archiveDir = "_archive"
 	// applicationDepth is the number of path segments below jobs/ that name an
 	// Application: jobs/<track>/<application>.
 	applicationDepth = 2
@@ -109,7 +106,7 @@ func applicationIDs(jobs string, folders []string) (ids []string, full bool) {
 			continue
 		}
 		parts := strings.Split(rel, string(filepath.Separator))
-		if parts[0] == archiveDir {
+		if parts[0] == store.ArchiveDir {
 			continue
 		}
 		if len(parts) < applicationDepth {

@@ -449,7 +449,7 @@ func checkWorkspace(s *store.Store) Tool {
 }
 
 func readableApplicationID(s *store.Store, id string) (string, *Error) {
-	if strings.HasPrefix(id, archiveTrack+"/") {
+	if strings.HasPrefix(id, store.ArchiveDir+"/") {
 		folder, err := s.ResolveApplicationID(id)
 		if err != nil {
 			return "", pathFailure(err)

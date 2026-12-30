@@ -193,7 +193,7 @@ func (s *Store) legacyFolders() ([]string, error) {
 	}
 	var dirs []string
 	for _, track := range tracks {
-		if track.Name() == manualSweepsDir {
+		if track.Name() == ManualSweepsDir {
 			continue
 		}
 		if track.Type()&os.ModeSymlink != 0 {
@@ -668,7 +668,7 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 // ArchivedApplication reports a read-only imported record. Legacy archives
 // remain outside the readable Application contract.
 func (s *Store) ArchivedApplication(folder string) bool {
-	return s.Imported() && filepath.Dir(filepath.Clean(folder)) == filepath.Join(s.root, "jobs", archiveDir)
+	return s.Imported() && filepath.Dir(filepath.Clean(folder)) == filepath.Join(s.root, "jobs", ArchiveDir)
 }
 
 func checkFlowFields(raw string, allowed ...string) error {

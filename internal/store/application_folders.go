@@ -17,13 +17,13 @@ type BrokenFolder struct {
 	Problem string
 }
 
-// archiveDir is the migration archive under jobs/: read-only, and no reader opens it
+// ArchiveDir is the migration archive under jobs/: read-only, and no reader opens it
 // (SCHEMA.md).
-const archiveDir = "_archive"
+const ArchiveDir = "_archive"
 
 // nonTrackJobsEntries are the folders directly under jobs/ that hold no Applications
 // (SCHEMA.md): the migration archive and the manual Sweep records.
-var nonTrackJobsEntries = []string{archiveDir, manualSweepsDir}
+var nonTrackJobsEntries = []string{ArchiveDir, ManualSweepsDir}
 
 // symlinkProblem is the finding for jobs/, a track or an Application folder that is a
 // symlink. The check never follows one, so what is behind it is not read.

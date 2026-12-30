@@ -85,7 +85,7 @@ func ValidTrackName(name string, existing []string) error {
 		return errors.New("Track name is empty")
 	case strings.ContainsAny(name, `/\`):
 		return errors.New("Track name cannot contain /")
-	case name == "." || name == ".." || name == "_archive":
+	case name == "." || name == ".." || name == ArchiveDir:
 		return fmt.Errorf("Track name cannot be %s", name)
 	}
 	for _, t := range existing {

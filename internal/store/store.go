@@ -212,7 +212,7 @@ func (s *Store) Scan() ([]Application, error) {
 		return nil, err
 	}
 	for _, track := range tracks {
-		if !track.IsDir() || track.Name() == "_archive" {
+		if !track.IsDir() || track.Name() == ArchiveDir {
 			continue
 		}
 		folders, err := os.ReadDir(filepath.Join(s.root, "jobs", track.Name()))

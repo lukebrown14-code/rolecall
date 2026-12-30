@@ -182,7 +182,7 @@ func allowedTrack(track string, tracks []string) error {
 		}
 		return nil
 	}
-	if store.ValidTrackList([]string{track}) != nil || strings.HasPrefix(track, ".") || strings.EqualFold(track, archiveTrack) || strings.EqualFold(track, "manual-sweeps") {
+	if store.ValidTrackList([]string{track}) != nil || strings.HasPrefix(track, ".") || strings.EqualFold(track, store.ArchiveDir) || strings.EqualFold(track, store.ManualSweepsDir) {
 		return &Error{Code: Invalid, Reason: fmt.Sprintf("track %q is not a valid Track name", track)}
 	}
 	return nil
@@ -271,13 +271,10 @@ func readCurrency(v any) (string, bool) {
 	return s, ok && len(s) == codeLength && !strings.ContainsFunc(s, func(r rune) bool { return r < 'A' || r > 'Z' })
 }
 
-// archiveTrack is the folder under jobs/ that is a read-only archive (SCHEMA.md).
-const archiveTrack = "_archive"
-
 // inArchive reports that folder, with its links followed, is in the archive. They are
 // compared as files, so a case-insensitive disk cannot reach it as _Archive.
 func inArchive(root, folder string) bool {
-	archive, err := os.Stat(filepath.Join(root, "jobs", archiveTrack))
+	archive, err := os.Stat(filepath.Join(root, "jobs", store.ArchiveDir))
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist) // one that cannot be told apart is not served
 	}
