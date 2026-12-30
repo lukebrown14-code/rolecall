@@ -71,6 +71,7 @@ func legacyLead(t *testing.T, root, name, meta string) string {
 
 // The store gives every fixture line the verdict SCHEMA.md does.
 func TestMetaLinesMatchTheSharedConformanceFixture(t *testing.T) {
+	t.Parallel()
 	c := readConformance(t)
 	root := t.TempDir()
 	s, err := store.Open(root)
@@ -93,6 +94,7 @@ func TestMetaLinesMatchTheSharedConformanceFixture(t *testing.T) {
 // Whole meta.yml texts are malformed, on the line and for the reason the fixture names, on
 // both sides.
 func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
+	t.Parallel()
 	c := readConformance(t)
 	root := t.TempDir()
 	s, err := store.Open(root)
@@ -128,6 +130,7 @@ func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 
 // Create names a folder by SCHEMA's slug rule.
 func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
+	t.Parallel()
 	c := readConformance(t)
 	for _, v := range c.Slugs {
 		checkVector(t, v.Name, func() []string {
@@ -149,6 +152,7 @@ func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
 }
 
 func TestAdFactTablesMatchTheSharedConformanceFixture(t *testing.T) {
+	t.Parallel()
 	c := readConformance(t)
 	enums := map[string][]string{
 		"work_arrangement": store.WorkArrangements,

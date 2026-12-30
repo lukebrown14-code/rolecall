@@ -23,6 +23,7 @@ func gitignoreLines(t *testing.T, root string) []string {
 
 // A new Workspace keeps its lock file and the kept copies out of its git repository.
 func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
@@ -46,6 +47,7 @@ func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
 // For a Workspace made before that, the lines are appended: nothing the Owner wrote goes,
 // a missing final newline is not run into, and a second call adds nothing.
 func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, ".gitignore")
 	mine := "# mine\nout/\n*.swp"
@@ -84,6 +86,7 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 // A line the Owner already wrote, in another spelling, is not added again; a Workspace
 // with no .gitignore gets one.
 func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, ".gitignore")
 	mine := "/.rolecall-lock\n**/.previous\n"
@@ -119,6 +122,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 // An anchored .previous/ names only the top folder, so the copies under profile/ are
 // still not ignored and the line is added.
 func TestIgnoreLockAndKeptWantsKeptCopiesIgnoredAtEveryDepth(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/.previous/\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -136,6 +140,7 @@ func TestIgnoreLockAndKeptWantsKeptCopiesIgnoredAtEveryDepth(t *testing.T) {
 
 // A .gitignore that is a link is not written through.
 func TestIgnoreLockAndKeptRefusesALinkedGitignore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	if err := os.WriteFile(outside, []byte("x\n"), 0o600); err != nil {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestNotesUndoPreservesALaterEdit(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := filepath.Join(s.Root(), "jobs", "SWE", "orbit")
 	original, err := s.ReadNotes(folder)

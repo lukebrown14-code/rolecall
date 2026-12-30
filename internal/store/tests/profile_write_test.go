@@ -25,6 +25,7 @@ func profileText(t *testing.T, s *store.Store) string {
 }
 
 func TestSetProfileSectionKeepsEveryOtherByte(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\n\nIntro line.\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Old |\n\n## Experience\n\n- one\n- two\n\n## Summary\n\nOld summary.\n")
 	rev := profileRevisionOf(t, s)
 	if _, _, err := s.SetProfileSection(2, "New summary.\n\nA second line.", rev); err != nil {
@@ -37,6 +38,7 @@ func TestSetProfileSectionKeepsEveryOtherByte(t *testing.T) {
 }
 
 func TestSetProfileSectionTargetsTheRightDuplicateHeading(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\n\n## Summary\n\nFirst.\n\n## Other\n\nmiddle\n\n## Summary\n\nSecond.\n")
 	rev := profileRevisionOf(t, s)
 	if _, _, err := s.SetProfileSection(2, "Second edited.", rev); err != nil {
@@ -49,6 +51,7 @@ func TestSetProfileSectionTargetsTheRightDuplicateHeading(t *testing.T) {
 }
 
 func TestSetProfileSectionIgnoresHeadingsInFencedCode(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\n\n## One\n\n```\n## Not a section\n```\n\n## Two\n\nbody\n")
 	rev := profileRevisionOf(t, s)
 	// Index 1 is Two, because the fenced `## Not a section` is not a heading.
@@ -62,6 +65,7 @@ func TestSetProfileSectionIgnoresHeadingsInFencedCode(t *testing.T) {
 }
 
 func TestSetProfileSectionKeepsCRLF(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\r\n\r\n## One\r\n\r\nold\r\n\r\n## Two\r\n\r\nbody\r\n")
 	rev := profileRevisionOf(t, s)
 	if _, _, err := s.SetProfileSection(0, "new\nline", rev); err != nil {
@@ -74,6 +78,7 @@ func TestSetProfileSectionKeepsCRLF(t *testing.T) {
 }
 
 func TestSetProfileSectionRefusesAChangedFile(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\n\n## One\n\nold\n")
 	rev := profileRevisionOf(t, s)
 	writeMasterProfile(t, s, "# Me\n\n## One\n\nchanged by hand\n")
@@ -87,6 +92,7 @@ func TestSetProfileSectionRefusesAChangedFile(t *testing.T) {
 }
 
 func TestSetProfileContactKeepsEveryOtherByte(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\n\nIntro.\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Old |\n| GitHub | github.com/old |\n| Website | old.test |\n\n## Experience\n\n- Job\n")
 	rev := profileRevisionOf(t, s)
 	if _, _, err := s.SetProfileContact(map[string]string{"Name": "New", "Email": "sam@example.test", "Phone": " "}, rev); err != nil {
@@ -99,6 +105,7 @@ func TestSetProfileContactKeepsEveryOtherByte(t *testing.T) {
 }
 
 func TestSetProfileContactAddsTheSectionAfterTheTitle(t *testing.T) {
+	t.Parallel()
 	s := profileWriteStore(t, "# Me\n\n## Experience\n\n- Job\n")
 	rev := profileRevisionOf(t, s)
 	if _, _, err := s.SetProfileContact(map[string]string{"Name": "A", "Email": "jobs@example.test"}, rev); err != nil {
@@ -111,6 +118,7 @@ func TestSetProfileContactAddsTheSectionAfterTheTitle(t *testing.T) {
 }
 
 func TestPutMasterProfileBackUndoesTheWrite(t *testing.T) {
+	t.Parallel()
 	original := "# Me\n\n## One\n\nold\n"
 	s := profileWriteStore(t, original)
 	rev := profileRevisionOf(t, s)
@@ -132,6 +140,7 @@ func TestPutMasterProfileBackUndoesTheWrite(t *testing.T) {
 
 // The import refuses a Profile reached through a link, and never writes through one.
 func TestImportRefusesASymlinkedProfileFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
@@ -161,6 +170,7 @@ func TestImportRefusesASymlinkedProfileFile(t *testing.T) {
 }
 
 func TestImportRefusesASymlinkedProfileFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
@@ -183,6 +193,7 @@ func TestImportRefusesASymlinkedProfileFolder(t *testing.T) {
 }
 
 func TestProfileSectionsOfIgnoresFencedHeadings(t *testing.T) {
+	t.Parallel()
 	text := "# Me\n\n## One\n\n```md\n## Not a section\n```\n\n## Two\n\n- a\n- b\n"
 	sections := store.ProfileSectionsOf(text)
 	if len(sections) != 2 || sections[0].Heading != "One" || sections[1].Heading != "Two" {
@@ -217,6 +228,7 @@ func profileRevisionOf(t *testing.T, s *store.Store) string {
 }
 
 func TestStartMasterProfileWritesTheSkeletonOnceAndNeverOverwrites(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)

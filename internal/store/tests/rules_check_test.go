@@ -100,6 +100,7 @@ func snapshot(t *testing.T, root string) map[string]string {
 }
 
 func TestCheckRulesOnOneLead(t *testing.T) {
+	t.Parallel()
 	label := func(l string) string { return "posted_label: " + strconv.Quote(l) + "\n" }
 	expired := func(days, l string) []string {
 		return []string{`lead: expired certain: ` + days + ` ("` + l + `"); limit 1 days`}
@@ -176,6 +177,7 @@ func TestCheckRulesOnOneLead(t *testing.T) {
 }
 
 func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, limit30)
 	writeLead(t, s, "accenture", savedMeta("Accenture", "posted_label: \"Posted 30+ Days Ago\"\n"))
 	writeLead(t, s, "heart", savedMeta("Heart Foundation", "posted_label: \"1mo ago\"\n"))
@@ -209,6 +211,7 @@ func TestCheckRulesIsADryRunOverLeadsAndDrafts(t *testing.T) {
 }
 
 func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{}`)
 	older := writeLead(t, s, "z-older", savedMeta("Hassett", "", "Lead 2026-11-01"))
 	writeLead(t, s, "a-newer", savedMeta("Hassett", "", "Lead 2026-11-05"))
@@ -226,6 +229,7 @@ func TestCheckRulesListsOnlyTheLaterOfTwoDuplicateLeads(t *testing.T) {
 // Saved in the same second, the one the Owner asked to have saved anyway came second,
 // whatever its folder is called, so the other is not its duplicate.
 func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{}`)
 	writeLead(t, s, "z-original", savedMeta("Hassett", ""))
 	writeLead(t, s, "a-saved-anyway", savedMeta("Hassett", "filter_overruled: true\n"))
@@ -238,6 +242,7 @@ func TestCheckRulesNeverTakesAnAdSavedAnywayForTheOriginal(t *testing.T) {
 // when the rules are checked, so CheckRules reports those as a RulesError that names the
 // key and never the value.
 func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, config, key string
 		atImport          bool
@@ -288,6 +293,7 @@ func TestCheckRulesRefusesRulesItCannotRead(t *testing.T) {
 }
 
 func TestImportRefusesAWorkspaceFileThatIsNotJSON(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeWorkspaceJSON(t, root, "{")
 	if s, err := store.OpenWorkspace(root); err == nil {
@@ -297,6 +303,7 @@ func TestImportRefusesAWorkspaceFileThatIsNotJSON(t *testing.T) {
 }
 
 func TestDismissByRule(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 11, 16, 9, 30, 0, 0, time.UTC)
 	const keys = "posted_label: \"Posted 30+ Days Ago\"\n"
 	for _, c := range []struct {
@@ -335,6 +342,7 @@ func TestDismissByRule(t *testing.T) {
 }
 
 func TestDismissByRuleRefusesAnUnknownReason(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{}`)
 	folder := writeLead(t, s, "lead", savedMeta("Acme", ""))
 	if written, err := s.DismissByRule(folder, "bored", "x", checkDay); err == nil || written {

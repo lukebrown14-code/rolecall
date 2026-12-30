@@ -87,6 +87,7 @@ func names(t *testing.T, dir string) []string {
 }
 
 func TestAttachReplaceAndRemove(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"sent/attached/resume/First.pdf": "sent"})
 	s := openWorkspace(t, root)
 	original := filepath.Join(t.TempDir(), "First.pdf")
@@ -159,6 +160,7 @@ func TestAttachReplaceAndRemove(t *testing.T) {
 
 // A name is kept exactly or refused, and a refused file leaves nothing behind.
 func TestAttachedFileNames(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{})
 	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
@@ -204,6 +206,7 @@ type countingReader struct{ n int }
 func (r *countingReader) Read(p []byte) (int, error) { r.n += len(p); return len(p), nil }
 
 func TestAttachedFileSizes(t *testing.T) {
+	t.Parallel()
 	if _, err := store.ReadUpload("a.pdf", strings.NewReader("")); !errors.Is(err, store.ErrAttachedEmpty) {
 		t.Errorf("empty: %v", err)
 	}
@@ -226,6 +229,7 @@ func TestAttachedFileSizes(t *testing.T) {
 
 // Only what the caller last read is replaced or removed.
 func TestAttachRefusesAFileThatChanged(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{})
 	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
@@ -298,6 +302,7 @@ func (f attachFS) Remove(p string) error {
 
 // Whatever step fails, the file that was there stays, alone.
 func TestAttachThatFailsKeepsTheOldFile(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{"create", "write", "sync", "rename", "remove"} {
 		root, folder := sentWorkspace(t, map[string]string{"attached/resume/Old.pdf": "old"})
 		s, err := openFS(t, root, attachFS{step: step})
@@ -317,6 +322,7 @@ func TestAttachThatFailsKeepsTheOldFile(t *testing.T) {
 
 // Another process attaching while the copy is made is not overwritten.
 func TestAttachKeepsAFileThatAppearedMeanwhile(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{})
 	theirs := filepath.Join(folder, "attached", "resume", "Theirs.pdf")
 	s, err := openFS(t, root, attachFS{beforeMove: func() { _ = os.WriteFile(theirs, []byte("theirs"), 0o600) }})
@@ -336,6 +342,7 @@ func TestAttachKeepsAFileThatAppearedMeanwhile(t *testing.T) {
 // What a crash can leave reads as one whole file, and the next change tidies up. Files
 // Rolecall would not have put there are neither read nor deleted.
 func TestAttachedReadsPastWhatACrashLeft(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{
 		"attached/resume/.meta-123":      "half a fi",
 		"attached/resume/.DS_Store":      "x",
@@ -369,6 +376,7 @@ func TestAttachedReadsPastWhatACrashLeft(t *testing.T) {
 
 // A clock that went back does not make the old file count.
 func TestAttachAfterTheClockWentBack(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"attached/resume/Old.pdf": "old"})
 	later := time.Now().Add(48 * time.Hour)
 	if err := os.Chtimes(filepath.Join(folder, "attached", "resume", "Old.pdf"), later, later); err != nil {
@@ -385,6 +393,7 @@ func TestAttachAfterTheClockWentBack(t *testing.T) {
 // A new name that differs only in capitals replaces the file, where the disk ignores case
 // as where it does not.
 func TestAttachANameThatDiffersOnlyInCase(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{})
 	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
@@ -401,6 +410,7 @@ func TestAttachANameThatDiffersOnlyInCase(t *testing.T) {
 
 // Nothing is read or written through a link, at any level.
 func TestAttachedFollowsNoLink(t *testing.T) {
+	t.Parallel()
 	for _, level := range []string{"jobs", "jobs/SWE", "jobs/SWE/role", "jobs/SWE/role/attached", "jobs/SWE/role/attached/resume", "cv", "cv/attached"} {
 		for _, where := range []string{"outside", "inside"} {
 			root, folder := sentWorkspace(t, map[string]string{"attached/resume/Here.pdf": "here"})
@@ -448,6 +458,7 @@ func TestAttachedFollowsNoLink(t *testing.T) {
 // A link in place of the file is not an attached file: it is not read or frozen, and
 // attaching under its name leaves what it points at alone.
 func TestAttachedLinkIsNoFile(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"attached/cover-letter/Letter.txt": "letter"})
 	secret := filepath.Join(t.TempDir(), "secret.pdf")
 	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
@@ -482,6 +493,7 @@ func TestAttachedLinkIsNoFile(t *testing.T) {
 }
 
 func TestAttachNeedsARealApplication(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{})
 	s := openWorkspace(t, root)
 	for _, document := range []string{"", "cv", "Resume", "..", "../../x", "sent"} {
@@ -515,6 +527,7 @@ func TestAttachNeedsARealApplication(t *testing.T) {
 
 // A Workspace reached through a link, as every macOS temporary folder is, works.
 func TestAttachInALinkedWorkspace(t *testing.T) {
+	t.Parallel()
 	root, _ := sentWorkspace(t, map[string]string{})
 	link := filepath.Join(t.TempDir(), "ws")
 	if err := os.Symlink(root, link); err != nil {
@@ -528,6 +541,7 @@ func TestAttachInALinkedWorkspace(t *testing.T) {
 
 // Two requests made from one read: one is carried out, the other is told.
 func TestTwoAttachesFromOneReadAttachOnce(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"attached/resume/Old.pdf": "old"})
 	s := openWorkspace(t, root)
 	slot := slotOf(t, folder, store.AttachedResume)
@@ -562,6 +576,7 @@ func TestTwoAttachesFromOneReadAttachOnce(t *testing.T) {
 // Two processes replacing one file over and over: a scan always finds a file, each file read
 // is whole, and one is left.
 func TestAttachFromTwoProcesses(t *testing.T) {
+	t.Parallel()
 	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	root, folder := sentWorkspace(t, map[string]string{"attached/resume/Start.pdf": "start"})
 	slot := slotOf(t, folder, store.AttachedResume)
@@ -625,6 +640,7 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 
 // sent/ freezes the attached files, and the manifest lists them.
 func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
+	t.Parallel()
 	files := copyMap(readyFiles)
 	files["attached/resume/Résumé \U0001f389.docx"] = "attached resume"
 	files["attached/cover-letter/Letter.txt"] = "attached letter"
@@ -661,6 +677,7 @@ func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
 
 // An attached file that cannot be copied stops the move, as any other does.
 func TestMoveStopsWhenAnAttachedFileIsNotCopied(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "resume", "attached/resume/Mine.pdf": "mine"})
 	n := 0
 	s, err := openFS(t, root, sentFS{failAt: 2, n: &n}) // resume.md, then the attached file
@@ -682,6 +699,7 @@ func TestMoveStopsWhenAnAttachedFileIsNotCopied(t *testing.T) {
 
 // An attached file, whatever its name, is nothing to the rest of the store.
 func TestAttachedFilesConfuseNoOtherReader(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"jd.md": "jd"})
 	s := openWorkspace(t, root)
 	before, err := s.ScanFolder(folder)

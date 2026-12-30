@@ -14,6 +14,7 @@ const sweepReport = "jobs/sweep-candidates.md"
 
 // The Sweep's report goes to the Workspace's own file or nowhere, whoever calls.
 func TestWriteSweepReportRefusesALink(t *testing.T) {
+	t.Parallel()
 	for name, lay := range map[string]func(t *testing.T, root, outside string){
 		"jobs leads outside": func(t *testing.T, root, outside string) { symlink(t, outside, filepath.Join(root, "jobs")) },
 		"jobs leads to another folder of the Workspace": func(t *testing.T, root, _ string) {
@@ -78,6 +79,7 @@ func (f swapFS) CreateTemp(dir, pattern string) (store.AtomicFile, error) {
 func (f swapFile) Sync() error { f.swap(); return f.File.Sync() }
 
 func TestWriteSweepReportLooksAgainBeforeItPublishes(t *testing.T) {
+	t.Parallel()
 	root, outside := workspaceRoot(t), t.TempDir()
 	theirs := filepath.Join(outside, "theirs.md")
 	s, err := openFS(t, root, swapFS{failingFS{"none"}, func() { symlink(t, theirs, filepath.Join(root, sweepReport)) }})
@@ -95,6 +97,7 @@ func TestWriteSweepReportLooksAgainBeforeItPublishes(t *testing.T) {
 // Only what is inside the Workspace is judged: its own path may be a link, as a macOS
 // temp folder's is.
 func TestAWorkspaceReachedThroughALinkKeepsWorking(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
 	symlink(t, t.TempDir(), root)
 	mkdir(t, filepath.Join(root, "profile"))
@@ -118,6 +121,7 @@ func TestAWorkspaceReachedThroughALinkKeepsWorking(t *testing.T) {
 // The import takes no Profile file through a link, whether it leads outside the Workspace or
 // to another file inside it; a Profile file that is missing is just missing.
 func TestAProfileFileNeverComesFromOutside(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	writeText(t, filepath.Join(outside, "theirs.yml"), "ZEBRA")
 	for name, link := range map[string]func(root string){

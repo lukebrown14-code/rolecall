@@ -12,6 +12,7 @@ import (
 // The database is opened by a URL, where these characters would otherwise end the path or
 // start an escape. Windows allows no "?" in a name, so the URL's own test covers it.
 func TestAWorkspaceOpensFromAFolderWithURLCharactersInItsName(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "a #1 100% été")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)

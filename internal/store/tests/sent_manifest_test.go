@@ -34,6 +34,7 @@ func withMeta(t *testing.T, folder, lines string) {
 // A move to Applied records what was sent: when, where, the employer's reference, the
 // salary given and each copied file with its size.
 func TestMoveToAppliedWritesTheManifest(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	withMeta(t, folder, "url: https://jobs.example.test/1\nsource: seek\nsalary_expected: 160000\n"+
 		"salary_basis: incl_super\nsalary_stated_as: \"$150k - $170k\"\n")
@@ -69,6 +70,7 @@ files:
 
 // Nothing unknown gets a line, and a copy of no files still says so.
 func TestManifestLeavesOutWhatIsNotKnown(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{})
 	s := openWorkspace(t, root)
 	if _, err := s.Move(folder, store.StatusApplied, appliedAt); err != nil {
@@ -81,6 +83,7 @@ func TestManifestLeavesOutWhatIsNotKnown(t *testing.T) {
 
 // A manifest that cannot be written leaves no sent/ and moves nothing.
 func TestManifestFailureLeavesNothing(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "resume"})
 	n := 0
 	s, err := openFS(t, root, sentFS{failAt: 2, n: &n}) // the resume, then the manifest
@@ -98,6 +101,7 @@ func TestManifestFailureLeavesNothing(t *testing.T) {
 
 // An existing sent/ is kept as it is, and the move says so.
 func TestMoveSaysItKeptAnEarlierSent(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
 	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, appliedAt)
@@ -111,6 +115,7 @@ func TestMoveSaysItKeptAnEarlierSent(t *testing.T) {
 
 // An application ID that no new sent/ would record is refused before anything changes.
 func TestApplicationIDIsNeverDropped(t *testing.T) {
+	t.Parallel()
 	applied := sentDraftMeta + "  - {status: Applied, at: 2026-01-02T00:00:00Z}\n"
 	for _, tc := range []struct {
 		name, status, meta string

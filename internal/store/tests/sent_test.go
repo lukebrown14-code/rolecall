@@ -127,6 +127,7 @@ func copyMap(m map[string]string) map[string]string {
 
 // A copy that fails part way leaves no sent/, so the next call builds a whole one.
 func TestRecordSentFailureLeavesNoSentAndRetryCompletes(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
 	s, err := openFS(t, root, sentFS{failAt: 2, n: &n})
@@ -155,6 +156,7 @@ func TestRecordSentFailureLeavesNoSentAndRetryCompletes(t *testing.T) {
 
 // The final rename failing leaves no sent/ and no staging folder either.
 func TestRecordSentRenameFailureLeavesNothing(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
 	s, err := openFS(t, root, sentFS{failRename: "sent", n: &n})
@@ -173,6 +175,7 @@ func TestRecordSentRenameFailureLeavesNothing(t *testing.T) {
 // A symlinked doc or PDF is not the harness's file: it is not copied, while regular
 // files are, byte for byte with their Owner's permission bits.
 func TestRecordSentSkipsSymlinks(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "resume", "out/Owner Resume Role.pdf": "%PDF"})
 	secret := filepath.Join(t.TempDir(), "secret.txt")
 	if err := os.WriteFile(secret, []byte("outside the Workspace"), 0o600); err != nil {
@@ -204,6 +207,7 @@ func TestRecordSentSkipsSymlinks(t *testing.T) {
 
 // sent/ is as private as the rest of the Workspace, so doctor says nothing about it.
 func TestRecordSentIsPrivate(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	s := openWorkspace(t, root)
 	if err := s.RecordSent(folder); err != nil {
@@ -231,6 +235,7 @@ func TestRecordSentIsPrivate(t *testing.T) {
 // A draft the Harness wrote under a loose umask (0644) is still frozen private: sent/ is
 // the Owner's record of what an employer saw, not a mirror of the draft's permissions.
 func TestRecordSentTightensLooseDrafts(t *testing.T) {
+	t.Parallel()
 	testenv.NeedsPrivateFiles(t)
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	for name := range readyFiles {
@@ -255,6 +260,7 @@ func TestRecordSentTightensLooseDrafts(t *testing.T) {
 
 // An existing sent/ is never touched, and Move says it made none.
 func TestMoveKeepsAnExistingSent(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"resume.md": "new", "sent/resume.md": "earlier"})
 	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusApplied, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
@@ -268,6 +274,7 @@ func TestMoveKeepsAnExistingSent(t *testing.T) {
 
 // Move to Applied freezes sent/ and appends; a failed copy appends nothing.
 func TestMoveToAppliedFreezesThenAppends(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
@@ -298,6 +305,7 @@ func TestMoveToAppliedFreezesThenAppends(t *testing.T) {
 
 // A failed append removes the sent/ the move just made, so nothing is half moved.
 func TestMoveAppendFailureRemovesTheSentItMade(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	n := 0
 	s, err := openFS(t, root, sentFS{n: &n})
@@ -319,6 +327,7 @@ func TestMoveAppendFailureRemovesTheSentItMade(t *testing.T) {
 // A move to the Status it already has writes nothing: an Applied Application without
 // sent/ (imported, say) is not frozen from today's files.
 func TestMoveToCurrentStatusWritesNothing(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	meta := filepath.Join(folder, "meta.yml")
 	applied := sentDraftMeta + "  - {status: Applied, at: 2026-01-02T00:00:00Z}\n"
@@ -341,6 +350,7 @@ func TestMoveToCurrentStatusWritesNothing(t *testing.T) {
 
 // Moves to other Statuses make no sent/.
 func TestMoveElsewhereMakesNoSent(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	s := openWorkspace(t, root)
 	r, err := s.Move(folder, store.StatusInterviewing, time.Now())
@@ -369,6 +379,7 @@ func equalTree(a, b map[string]string) bool {
 
 // The form answers are part of what was sent; the Owner's notes are not.
 func TestRecordSentKeepsAnswers(t *testing.T) {
+	t.Parallel()
 	root, folder := sentWorkspace(t, map[string]string{"answers.md": "answers", "notes.md": "notes"})
 	s := openWorkspace(t, root)
 	if err := s.RecordSent(folder); err != nil {

@@ -59,6 +59,7 @@ func sentFiles(company, role string) []string {
 }
 
 func TestOldReleaseFixturesOpenWithTheirRecords(t *testing.T) {
+	t.Parallel()
 	for version, want := range oldReleaseFixtures {
 		t.Run(version, func(t *testing.T) {
 			root := t.TempDir()

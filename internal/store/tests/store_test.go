@@ -11,6 +11,7 @@ import (
 )
 
 func TestScanFixture(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../../fixtures/workspace")); err != nil {
 		t.Fatal(err)
@@ -67,6 +68,7 @@ func TestScanFixture(t *testing.T) {
 }
 
 func TestRepeatedStatusEntriesNamesEachRepeatOnce(t *testing.T) {
+	t.Parallel()
 	a := store.Application{StatusLog: []store.StatusEntry{
 		{Status: "Applied", At: "2026-03-01"},
 		{Status: "Lead", At: "2026-03-05"},

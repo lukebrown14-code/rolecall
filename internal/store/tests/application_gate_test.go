@@ -14,6 +14,7 @@ import (
 // A folder that is not an Application is not a write target: every folder-scoped
 // method refuses it before touching anything.
 func TestApplicationGateRefusesFolderWithoutMetadata(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
@@ -46,6 +47,7 @@ func TestApplicationGateRefusesFolderWithoutMetadata(t *testing.T) {
 
 // A malformed Application is still an Application, but its write methods refuse it.
 func TestApplicationGateRefusesMalformedFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
@@ -75,6 +77,7 @@ func TestApplicationGateRefusesMalformedFolder(t *testing.T) {
 
 // Every write routed through the injected filesystem fails when the filesystem does.
 func TestFailureInjectionCoversEveryWrite(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"write", "rename"} {
 		for _, tc := range []struct {
 			name string
@@ -116,6 +119,7 @@ func TestFailureInjectionCoversEveryWrite(t *testing.T) {
 
 // Initialize writes through the same seam.
 func TestFailureInjectionCoversInitialize(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"write", "rename"} {
 		t.Run(stage, func(t *testing.T) {
 			root := t.TempDir()
@@ -129,6 +133,7 @@ func TestFailureInjectionCoversInitialize(t *testing.T) {
 // Folder creation is injectable too: a failing Mkdir fails both Create and Initialize,
 // so no test path reaches the real OS for a folder a write needs.
 func TestFailureInjectionCoversFolderCreation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)

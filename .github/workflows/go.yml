@@ -167,7 +167,9 @@ jobs:
           restore-keys: |
             gocache-windows-${{ runner.os }}-
       - run: go vet -tags nogui ./...
-      - run: go test -tags nogui ./...
+      # Every write syncs to disk, which is slow on this runner: the largest packages come
+      # close to Go's 10-minute default.
+      - run: go test -timeout 20m -tags nogui ./...
 
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
   # there. This job installs pinned copies and runs those tests; any skip fails it, so the

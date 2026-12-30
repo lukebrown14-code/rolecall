@@ -56,6 +56,7 @@ func parseAnswers(t *testing.T, text string) store.FormAnswers {
 }
 
 func TestTheSchemaExampleReadsWhole(t *testing.T) {
+	t.Parallel()
 	got := parseAnswers(t, schemaExample(t))
 
 	if len(got.Warnings) != 0 {
@@ -89,6 +90,7 @@ func TestTheSchemaExampleReadsWhole(t *testing.T) {
 }
 
 func TestBlankAnswersAndCommentsAreUnknown(t *testing.T) {
+	t.Parallel()
 	got := parseAnswers(t, "# mine\n\nidentity:\n  title:\n  legal_first: Alex  # as on the passport\n"+
 		"address: {city: \"\", state: QLD}\ndiversity:\nflexible_work:\n")
 
@@ -104,6 +106,7 @@ func TestBlankAnswersAndCommentsAreUnknown(t *testing.T) {
 }
 
 func TestAnUnknownKeyIsWarnedAboutNamingItsLineAndLeftOut(t *testing.T) {
+	t.Parallel()
 	got := parseAnswers(t, "identity: {legal_frist: Alex}\nhobbies:\n  first: chess\nnickname: Al\n"+
 		"diversity: {veteran: \"No\"}\n")
 
@@ -122,6 +125,7 @@ func TestAnUnknownKeyIsWarnedAboutNamingItsLineAndLeftOut(t *testing.T) {
 }
 
 func TestQuestionsTakeAnyKey(t *testing.T) {
+	t.Parallel()
 	got := parseAnswers(t, "questions:\n  drivers_licence: \"Yes\"\n  years_python: 5\n")
 
 	want := map[string]any{"drivers_licence": "Yes", "years_python": "5"}
@@ -131,6 +135,7 @@ func TestQuestionsTakeAnyKey(t *testing.T) {
 }
 
 func TestNeedsSponsorshipBecomesABoolean(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]bool{
 		"work_rights: {needs_sponsorship: true}\n":      true,
 		"work_rights:\n  needs_sponsorship: false\n":    false,
@@ -144,6 +149,7 @@ func TestNeedsSponsorshipBecomesABoolean(t *testing.T) {
 }
 
 func TestConsentsTakeAcceptOrDecline(t *testing.T) {
+	t.Parallel()
 	got := parseAnswers(t, "consents: {privacy_statement: accept, marketing_opt_ins: decline}\n")
 	if want := map[string]any{"privacy_statement": "accept", "marketing_opt_ins": "decline"}; !reflect.DeepEqual(got.Answers["consents"], want) {
 		t.Errorf("consents = %v", got.Answers["consents"])
@@ -151,6 +157,7 @@ func TestConsentsTakeAcceptOrDecline(t *testing.T) {
 }
 
 func TestABrokenLineFailsNamingItButNotTheAnswer(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		text string
 		line int

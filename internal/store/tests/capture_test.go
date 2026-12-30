@@ -76,6 +76,7 @@ func failRecordWrites(t *testing.T, root, kind string) {
 const leadLog = "status_log:\n  - {status: Lead, at: 2026-11-01T00:00:00Z}\n"
 
 func TestCaptureSavesTheAdAndItsFacts(t *testing.T) {
+	t.Parallel()
 	s := captureStore(t)
 	now := time.Date(2026, 12, 14, 1, 2, 3, 0, time.UTC)
 	folder, err := s.Capture(map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE", "added_by": "agent", "pay_min": "95.5",
@@ -97,6 +98,7 @@ func TestCaptureSavesTheAdAndItsFacts(t *testing.T) {
 }
 
 func TestCaptureRefusesWhatANewLeadCannotHold(t *testing.T) {
+	t.Parallel()
 	s := captureStore(t)
 	for key, value := range map[string]string{
 		"status_log": "[]", "filter_reason": "expired", "close_reason": "other", "made_up": "x", // not a new Lead's
@@ -116,6 +118,7 @@ func TestCaptureRefusesWhatANewLeadCannotHold(t *testing.T) {
 
 // Writers in one process take turns, so none runs out of attempts or loses its key.
 func TestParallelPatchesAllLand(t *testing.T) {
+	t.Parallel()
 	testenv.SkipOnWindows(t, "writers queue for the lock, which outlasts its 10s on a slow Windows runner; revisit with the Windows lock (#503)")
 	s := captureStore(t)
 	folder, err := s.Create(store.CreateFields{Title: "Engineer", Company: "Acme", Track: "SWE"}, time.Now())
@@ -177,6 +180,7 @@ func failures() []failure {
 
 // Whatever fails, jd_completeness describes the jd.md beside it or is not set.
 func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
+	t.Parallel()
 	const oldAd, newAd = "A blurb.\n", "The whole ad.\n"
 	for _, was := range []string{"blurb", "full", ""} {
 		for _, hasAd := range []bool{true, false} {
@@ -240,6 +244,7 @@ func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 // Whatever fails, a stop between the writes included, fit is the verdict of the fit.md
 // beside it or is not set.
 func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
+	t.Parallel()
 	const oldReasoning, newReasoning = "# Fit: Poor\n", "# Fit: Strong\n"
 	for _, was := range []string{"Poor", "Strong", ""} {
 		for _, f := range failures() {
@@ -299,6 +304,7 @@ func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
 // A capture is its folder with both files or nothing at all: the jd.md write or the
 // record write fails.
 func TestAFailedCaptureLeavesNoFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		fail   func(n int) bool

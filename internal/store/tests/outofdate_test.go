@@ -13,6 +13,7 @@ import (
 )
 
 func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
+	t.Parallel()
 	built := time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)
 	const resumePDF, letterPDF = "out/Owner Resume Role.pdf", "out/Owner Role Cover Letter.pdf"
 	type file struct {
@@ -114,6 +115,7 @@ func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
 
 // An attached PDF counts as the Document's PDF only while it is newer than the text beside it.
 func TestAnAttachedPDFOlderThanItsDocumentIsNotReady(t *testing.T) {
+	t.Parallel()
 	attachedAt := time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)
 	const pdf = "%PDF-1.7\nattached\n%%EOF"
 	for name, tc := range map[string]struct {

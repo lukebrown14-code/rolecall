@@ -8,6 +8,7 @@ import (
 )
 
 func TestLegacyFilesFindsDashboardEraFilesInJobsAndRoot(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	if got := s.LegacyFiles(); len(got) != 0 {
 		t.Fatalf("fixture Workspace LegacyFiles = %v, want none", got)

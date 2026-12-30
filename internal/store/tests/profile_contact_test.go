@@ -17,6 +17,7 @@ func readMasterProfile(t *testing.T, s *store.Store) string {
 }
 
 func TestSetContactFillsAnEmptyStarterProfile(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
 	if err := store.InitializeWorkspace(root, nil, nil, store.SearchArea{}); err != nil {
 		t.Fatal(err)
@@ -43,6 +44,7 @@ func TestSetContactFillsAnEmptyStarterProfile(t *testing.T) {
 }
 
 func TestSetContactKeepsEverythingOutsideTheContactTable(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "# Me\n\nIntro.\n\n## Contact\n\n| Field | Value |\n| :-- | :-- |\n| Name | Old |\n| GitHub | github.com/old |\n| Website | old.test |\n\n## Experience\n\n- Job\n")
 	if err := s.SetContact(map[string]string{"Name": "New", "Email": "sam@example.test"}); err != nil {
@@ -55,6 +57,7 @@ func TestSetContactKeepsEverythingOutsideTheContactTable(t *testing.T) {
 }
 
 func TestSetContactAddsTheSectionAfterTheTitle(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "# Me\n\n## Experience\n\n- Job\n")
 	if err := s.SetContact(map[string]string{"Name": "A", "Email": "jobs@example.test"}); err != nil {
@@ -67,6 +70,7 @@ func TestSetContactAddsTheSectionAfterTheTitle(t *testing.T) {
 }
 
 func TestSetContactStartsAMissingProfile(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)

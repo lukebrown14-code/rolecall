@@ -12,6 +12,7 @@ import (
 
 // AUD-020: Today and the reminder poll read every Application's events in one query.
 func TestAllApplicationEventsMatchesEachApplication(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../../examples/workspace")); err != nil {
 		t.Fatal(err)
