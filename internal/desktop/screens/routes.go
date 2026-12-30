@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
@@ -62,6 +63,10 @@ type app struct {
 	reveals *tokenStore[[]string]
 	// server is the owning loopback Server, used to rebind the active Workspace live.
 	server *Server
+	// saves counts the POSTs being answered from this Workspace, but not one that switches to
+	// another, and saving is the same count, to read. The Workspace closes only once they end.
+	saves  sync.WaitGroup
+	saving atomic.Int64
 	// batches tracks in-progress "Download all PDFs" clash state machines keyed by opaque
 	// random tokens so HTTP requests never supply paths or file lists.
 	batches *tokenStore[*downloadBatch]
