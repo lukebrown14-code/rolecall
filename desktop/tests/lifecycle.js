@@ -17,7 +17,7 @@ const goProgram = path.join(dist, "rolecall");
 async function until(check, message, limit = 20_000) {
   const deadline = Date.now() + limit;
   for (;;) {
-    const found = check();
+    const found = await check();
     if (found) return found;
     assert.ok(Date.now() < deadline, message);
     await delay(50);
@@ -518,7 +518,8 @@ async function aSaveWhileLeavingKeepsThePage() {
 async function closingAsThePageGoesAsksTheNext() {
   newWorkspace();
   const run = await startWorking();
-  const { held } = await run.do("closeAsThePageGoes");
+  const { held, replacementAnswer } = await run.do("closeAsThePageGoes");
+  assert.equal(replacementAnswer, false, "The replacement page did not agree to close");
   assert.ok(!(held > 1_500), `The next page was not asked, and held the window for ${held} ms`);
   await assertEnded(run);
 }
@@ -787,9 +788,111 @@ async function aGarbledGoProgramIsExplained() {
   await insteadOfGo(garbled, () => expectFailure(start(), /stopped working/, /Open Rolecall again/));
 }
 
+async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
+  const done = path.join(root, "native-actions-done");
+  await insteadOfGo(() => {
+    writeFileSync(goProgram, '#!/bin/sh\nexec node "$(dirname "$0")/../../../tests/native-peer.js"\n');
+    chmodSync(goProgram, 0o755);
+  }, async () => {
+    const run = await startWorking({ ROLECALL_TEST_NATIVE_DONE: done });
+    await until(() => existsSync(done), "The native request checks did not finish");
+    await run.line("EXTERNAL https://example.test/from-pipe");
+    assert.ok(!run.has("UNEXPECTED-FOLDER-DIALOG"));
+    await run.do("followHTTPS");
+    await run.line("EXTERNAL https://example.test/from-page");
+    await run.do("followRedirect");
+    await run.line("EXTERNAL https://example.test/from-redirect");
+    await run.do("followRefusedRedirect");
+    assert.equal(await run.do("heading"), "Native actions test");
+    assert.ok(!run.has("EXTERNAL http:"));
+    await run.line("LINK-MESSAGE https");
+    await run.line("COPIED http://example.test/refused");
+    await run.do("followBrowserFailure");
+    await run.line("LINK-MESSAGE browser");
+    await run.do("downloadLinks");
+    await run.line("DOWNLOAD local completed");
+    await run.line("DOWNLOAD foreign cancelled");
+    await run.do("close");
+    await assertEnded(run);
+  });
+}
+
+async function recoveringTheWorkspaceReloadsTheWindow() {
+  const workspace = newWorkspace();
+  const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
+  writeFileSync(config, "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_RECOVERY: "1" });
+  assert.match(await run.do("heading"), /Couldn’t read/);
+  writeFileSync(config, `workspace = ${JSON.stringify(workspace)}\n`);
+  await run.do("recoveryRetry");
+  await until(async () => (await run.do("heading")) === "Today", "Today did not load upon recovery");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function closingWithThePickerOpenEndsItsWait() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_PICK: "1", ROLECALL_TEST_RECOVERY: "1" });
+  await run.do("recoveryChoose");
+  await run.line("FOLDER-DIALOG");
+  assert.match(await run.do("duplicateRecoveryChoose"), /already has a folder picker open/);
+  assert.ok(!(await run.do("logoff")).held, "An open picker counted as a save");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function pickerDoesNotHideAnotherSaveFromClose() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_PICK: "1", ROLECALL_TEST_RECOVERY: "1" });
+  await run.do("recoveryChoose");
+  await run.line("FOLDER-DIALOG");
+  await run.do("holdRecoverySave");
+  await run.do("close");
+  await until(async () => (await run.do("title")).startsWith("Saving"), "The close did not wait for the save");
+  assert.match(await run.do("heading"), /Couldn’t read/, "The window closed with a save pending");
+  await run.do("releaseRecoverySave");
+  await until(async () => !(await run.do("title")).startsWith("Saving"), "The title stayed on Saving");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function theChosenFolderIsASaveAgain() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_CHOSEN_FOLDER: workspace, ROLECALL_TEST_RECOVERY: "1" });
+  await run.do("holdChosenFolder");
+  await run.do("close");
+  await until(async () => {
+    const title = await run.do("title");
+    assert.equal(typeof title, "string", "The window closed before the chosen folder was saved");
+    return title.startsWith("Saving");
+  }, "The chosen folder did not count as a save");
+  await run.do("releaseChosenFolder");
+  await until(async () => (await run.do("heading")) === "Today", "Today did not load after choosing a Workspace");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function aFinishedLateWriteStillGetsReloadReview() {
+  const workspace = newWorkspace();
+  const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
+  writeFileSync(config, "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_LATE_WRITE: "1", ROLECALL_TEST_RECOVERY: "1" });
+  writeFileSync(config, `workspace = ${JSON.stringify(workspace)}\n`);
+  await run.do("retryWithLateWrite");
+  await run.line("LATE-WRITE-REVIEW");
+  await until(async () => (await run.do("heading")) === "Today", "Today did not load after reviewing a late save");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function main() {
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
-  for (const test of [anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
+  for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
+    closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
+    theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
     closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves, theQuestionClosesOnceAnswered,
     endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
     closingAsASaveIsSentIsHeld, closingAsAFileIsSentIsHeld, leavingThePageWaitsForASave,
