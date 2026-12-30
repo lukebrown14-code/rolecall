@@ -16,6 +16,7 @@ func writeConfig(t *testing.T, body string) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	if body != "" {
 		path := filepath.Join(home, ".config", "rolecall", "config.toml")
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

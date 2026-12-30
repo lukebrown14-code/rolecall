@@ -415,6 +415,13 @@ func uploadedFile(q *http.Request) (string, *multipart.Part, error) {
 	}
 }
 
+// unfinished reports that a file was attached or put back, but not all of the change was made.
+// The error's own text tells the Owner so.
+func unfinished(err error) bool {
+	_, ok := errors.AsType[*store.UnfinishedError](err)
+	return ok
+}
+
 // refusedFile says why a file was not attached or removed.
 func refusedFile(err error) string {
 	var tooLong *http.MaxBytesError
@@ -458,13 +465,15 @@ func (a *app) attach(t *template.Template) http.HandlerFunc {
 		var undo *undoAction
 		if err == nil {
 			undo = a.undoLog.change(func() (string, undoFunc) {
-				if _, err = a.session.Attach(slot, filename, part, query.Get("was")); err != nil {
+				if _, err = a.session.Attach(slot, filename, part, query.Get("was")); err != nil && !unfinished(err) {
 					return "", nil
 				}
 				return name(id, r) + " · " + done, a.undoFile(id)
 			})
 		}
-		if err != nil {
+		if unfinished(err) {
+			done += " · " + err.Error()
+		} else if err != nil {
 			if errors.Is(err, store.ErrAttachedChanged) {
 				a.changedNow(id)
 			}
@@ -485,6 +494,10 @@ func (a *app) undoFile(id string) undoFunc {
 			return "", moved
 		}
 		res, err := a.session.Undo()
+		if unfinished(err) {
+			a.changedNow(id)
+			return "", err
+		}
 		if err != nil {
 			return "", errors.New("rolecall could not put the file back")
 		}

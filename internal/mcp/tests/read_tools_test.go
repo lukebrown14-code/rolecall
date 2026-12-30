@@ -65,6 +65,7 @@ func legacyFixtureStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -455,6 +456,7 @@ func TestCheckWorkspaceNamesASymlinkedJobsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err := os.Symlink(outside, filepath.Join(root, "jobs")); err != nil {
 		t.Skipf("no symlinks here: %v", err)
 	}
@@ -499,6 +501,7 @@ func TestSymlinksOutOfTheWorkspaceAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	write(t, filepath.Join(outside, "jd.md"), secret)
 	if err := os.RemoveAll(folder); err != nil {
 		t.Fatal(err)
@@ -541,6 +544,7 @@ func TestALinkedFileOutOfTheWorkspaceIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	// A Workspace that holds a symlink cannot be imported, so it is made after.
 	if err := os.Symlink(outside, filepath.Join(folder, "notes.md")); err != nil {
 		t.Fatal(err)
@@ -585,6 +589,7 @@ func TestMalformedMetaIsFlaggedAndQuotesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	session := newSession(t, s, "")
 
 	listed := callTool(t, session, "list_applications", map[string]any{})
@@ -676,6 +681,7 @@ func formAnswersSession(t *testing.T, text string) (*sdk.ClientSession, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return newSession(t, s, ""), root
 }
 
@@ -696,6 +702,7 @@ func TestFormAnswersResource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = es.Close() })
 	_, err = newSession(t, es, "").ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "rolecall://profile/form-answers"})
 	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: does not exist") {
 		t.Errorf("missing form-answers: err = %v, want one naming the path", err)

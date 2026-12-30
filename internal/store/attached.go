@@ -57,6 +57,21 @@ var (
 	errLinkedFolder = errors.New("is not a folder, or is a link to one")
 )
 
+// UnfinishedError reports a replacement that was saved while the file it replaces could not
+// be cleared, so the Slot may hold both. Undo makes a replacement too.
+type UnfinishedError struct {
+	InUse string // the name of the file the Slot serves, or "" when that cannot be read
+	Cause error  // not unwrapped: its kind would say that nothing was changed
+}
+
+func (e *UnfinishedError) Error() string {
+	inUse := "Rolecall cannot read which one is in use"
+	if e.InUse != "" {
+		inUse = "In use now: " + e.InUse
+	}
+	return "not finished: the file was saved, but the one it replaces could not be checked or removed, so both may be there. " + inUse
+}
+
 // Slot is one place that holds an attached file: a Document of an Application, or the
 // general CV. The zero Slot is none of them.
 type Slot struct{ folder, document string }
@@ -254,6 +269,8 @@ func openAttached(dir string, a *Attached) (*os.File, error) {
 // The new file appears whole, and only then does the old one go, so the Slot is never
 // empty in between. Two calls at once run one after the other. Should two files be left all
 // the same, the newest is the one that counts, and the next change to the Slot clears the other.
+// The error is then an UnfinishedError, and now is the file that counts, or the new one when
+// that cannot be read.
 func (s *Store) Attach(slot Slot, u Upload, was string) (before *Upload, now *Attached, err error) {
 	err = s.exclusively(func(s *Store) error {
 		before, now, err = s.attach(slot, u, was)
@@ -302,25 +319,44 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.clear(dir, held); err != nil && stillThere(dir, held[0]) {
-		// The old file will not go: take the new one away again rather than keep two.
-		_ = s.fs().Remove(filepath.Join(dir, u.name))
-		return nil, nil, err
+	var unfinished error
+	if err := s.clear(dir, held); err != nil {
+		there, lookErr := stillThere(dir, held[0])
+		if there && s.fs().Remove(filepath.Join(dir, u.name)) == nil {
+			// The old file will not go: the new one was taken away again rather than keep two.
+			return nil, nil, err
+		}
+		if there || lookErr != nil {
+			unfinished = err // a file that is not identified is left
+		}
 	}
 	// The folder is listed because the disk may spell the name otherwise: one that ignores
 	// case can keep the capitals of the file replaced.
 	files, err := attachedFiles(dir)
 	if err != nil {
-		return nil, nil, err
+		// The new file is there, but a pending version stays so: the next look at the history
+		// settles it by what the Slot then holds.
+		info, lookErr := os.Lstat(filepath.Join(dir, u.name))
+		if lookErr != nil {
+			return nil, nil, err
+		}
+		now = &Attached{Name: u.name, Size: info.Size(), At: info.ModTime(), info: info}
+		return before, now, &UnfinishedError{Cause: errors.Join(unfinished, err)}
 	}
 	i := slices.IndexFunc(files, func(a *Attached) bool { return os.SameFile(a.info, written) })
 	if i < 0 {
 		return nil, nil, ErrAttachedChanged // another process replaced it just now
 	}
+	if unfinished != nil && i > 0 {
+		return before, newest(files), &UnfinishedError{InUse: newest(files).Name, Cause: unfinished}
+	}
 	if history != nil {
 		if err := history.finish(version, true); err != nil {
 			return nil, nil, err
 		}
+	}
+	if unfinished != nil {
+		return before, files[i], &UnfinishedError{InUse: files[i].Name, Cause: unfinished}
 	}
 	return before, files[i], nil
 }
@@ -379,7 +415,7 @@ func readBack(dir string, a *Attached) (*Upload, error) {
 // so its Version. A new one is always later than the one it replaces, even where the clock
 // went back or ticks too slowly to tell them apart.
 func stamp(temp string, u Upload, old *Attached) (os.FileInfo, error) {
-	info, err := os.Lstat(temp)
+	info, err := identify(temp) // before the rename takes the temporary name away
 	if err != nil {
 		return nil, err
 	}
@@ -395,15 +431,25 @@ func stamp(temp string, u Upload, old *Attached) (os.FileInfo, error) {
 
 // stillThere reports that dir holds the very file a was looked up as. Another of the same
 // name is not it: the one that replaced it, or one another process wrote just now.
-func stillThere(dir string, a *Attached) bool {
-	info, err := os.Lstat(filepath.Join(dir, a.Name))
-	return err == nil && os.SameFile(info, a.info)
+func stillThere(dir string, a *Attached) (bool, error) {
+	info, err := identify(filepath.Join(dir, a.Name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(info, a.info), nil
 }
 
 // clear deletes the files of held that are still there, the one that counts last.
 func (s *Store) clear(dir string, held []*Attached) error {
 	for _, a := range slices.Backward(held) {
-		if !stillThere(dir, a) {
+		there, err := stillThere(dir, a)
+		if err != nil {
+			return err
+		}
+		if !there {
 			continue
 		}
 		if err := s.fs().Remove(filepath.Join(dir, a.Name)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -528,7 +574,7 @@ func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached
 			if checkAttachedName(name) != nil {
 				continue
 			}
-			info, err := os.Lstat(filepath.Join(dir, name))
+			info, err := identify(filepath.Join(dir, name))
 			if errors.Is(err, os.ErrNotExist) {
 				whole = false
 				continue

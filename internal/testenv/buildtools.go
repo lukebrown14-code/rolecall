@@ -3,6 +3,7 @@ package testenv
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -45,6 +46,9 @@ const (
 // FakeBuildTools installs the stand-ins for the length of the test.
 func FakeBuildTools(t testing.TB) *BuildTools {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the pandoc, typst and pdftotext stand-ins are shell scripts; PDFs on Windows are #534")
+	}
 	tools := &BuildTools{t: t, dir: t.TempDir()}
 	for name, body := range buildStubs {
 		tools.stub(name, body)

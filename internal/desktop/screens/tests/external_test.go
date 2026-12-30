@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // recordingEditor is a stubbed process boundary: it records the command each "Open in
@@ -69,6 +70,7 @@ func editAddress(t *testing.T, page, want string) string {
 const odd = `SWE/- Lead "Dev"`
 
 func TestOpenInEditorComposesTheEditorsCommand(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows allows no file name holding a quote or angle bracket")
 	t.Parallel()
 	root := workspaceWith(t, record{odd, draftMeta, map[string]string{
 		"jd.md":                        "Platform engineer.\n",

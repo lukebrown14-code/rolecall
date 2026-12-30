@@ -323,6 +323,7 @@ func TestAttachedPDFHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	slot, err := store.ApplicationSlot(folder, store.AttachedResume)
 	if err != nil {
 		t.Fatal(err)
@@ -519,6 +520,7 @@ func TestAttachedNonPDFHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	const name = "attached/resume.pdf"
 	history, err := s.DocumentHistory(folder, name)
 	if err != nil || len(history) != 1 || history[0].Reason != "Imported" {

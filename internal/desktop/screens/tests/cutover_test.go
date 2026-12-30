@@ -56,7 +56,7 @@ func TestCutoverHeadless(t *testing.T) {
 	root := restartWorkspace(t)
 	original := restartFile(t, root, restartMeta)
 	cmd := exec.CommandContext(t.Context(), build(t), "mcp", "--dir", root)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &sdk.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +144,7 @@ func TestCutoverInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = legacy.Close() })
 	// A crash during the private import leaves an untrusted partial copy.
 	writeFile(t, filepath.Join(root, ".rolecall-import-123/rolecall.sqlite"), "partial")
 	db := openProduction(t, root)
@@ -159,10 +160,15 @@ func TestCutoverInterrupted(t *testing.T) {
 	if _, err := store.Open(root); err == nil {
 		t.Fatal("read legacy data from an interrupted cutover")
 	}
-	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	reopened := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, reopened), root)
 	says(t, m.get("/leads"), "Fern Systems")
 	if err := legacy.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"title": "Old writer"}); err == nil {
 		t.Fatal("pre-migration writer changed the original")
+	}
+	// Windows renames no database that is held open.
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Rename(live, filepath.Join(root, "missing.sqlite")); err != nil {
 		t.Fatal(err)
@@ -298,7 +304,7 @@ func TestCutoverDocumentSettingsSharedWithHarness(t *testing.T) {
 	const original = `{"tracks":["SWE"],"templatePreset":"large_text"}`
 	put(t, filepath.Join(root, "workspace.json"), original)
 	cmd := exec.CommandContext(t.Context(), build(t), "mcp", "--dir", root)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	client, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), &sdk.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		t.Fatal(err)

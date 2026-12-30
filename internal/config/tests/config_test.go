@@ -210,7 +210,7 @@ func TestLoadFindsInstalledPluginWhenUnset(t *testing.T) {
 
 	cmd := exec.Command(installedExecutable, "-test.run=^TestLoadFindsInstalledPluginWhenUnset$")
 	cmd.Env = withoutEnvironment(os.Environ(), "ROLECALL_PLUGIN", "ROLECALL_PLUGIN_TEST_HELPER", "HOME")
-	cmd.Env = append(cmd.Env, "HOME="+home, "ROLECALL_PLUGIN_TEST_HELPER=1")
+	cmd.Env = append(cmd.Env, "HOME="+home, "USERPROFILE="+home, "ROLECALL_PLUGIN_TEST_HELPER=1")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("installed config loader failed: %s (%v)", output, err)

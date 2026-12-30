@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestDetectWSL(t *testing.T) {
@@ -37,7 +38,7 @@ func fakeBin(t *testing.T, scripts map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range scripts {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, testenv.Exe(name)), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,6 +57,7 @@ func TestOnPath(t *testing.T) {
 // Capture runs in the folder asked for, hands over stdin and the added environment, and
 // passes each argument as it is: no shell reads them.
 func TestCaptureRunsWithoutAShell(t *testing.T) {
+	testenv.SkipOnWindows(t, "the stand-in program is a /bin/sh script")
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +79,7 @@ func TestCaptureRunsWithoutAShell(t *testing.T) {
 }
 
 func TestCaptureStopsOnTimeoutAndCancel(t *testing.T) {
+	testenv.SkipOnWindows(t, "the stand-in program is a /bin/sh script")
 	// The sleep is the shell's child, which keeps the output open after the shell dies.
 	slow := process.Job{Name: "/bin/sh", Args: []string{"-c", "/bin/sleep 30; echo late"}}
 	start := time.Now()

@@ -10,6 +10,7 @@ import (
 // A status_log timestamp counts on its date in the Owner's zone; a date-only value, and a
 // zoneless next_step time, keep the day written (SCHEMA status_log).
 func TestLocalDayReadsATimestampInTheOwnersZone(t *testing.T) {
+	t.Parallel()
 	sydney := time.FixedZone("AEDT", 11*60*60)
 	newYork := time.FixedZone("EST", -5*60*60)
 	for _, tc := range []struct {
@@ -42,6 +43,7 @@ func TestLocalDayReadsATimestampInTheOwnersZone(t *testing.T) {
 
 // Today is the clock's own date, whatever the process zone, comparable with LocalDay.
 func TestTodayIsTheClocksOwnDate(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 18, 7, 0, 0, 0, time.FixedZone("AEDT", 11*60*60))
 	if got := store.Today(now); got.Format(time.DateOnly) != "2026-11-18" || got.Location() != time.UTC {
 		t.Errorf("Today = %v", got)

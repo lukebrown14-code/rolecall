@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -51,9 +52,18 @@ func legacyBench(t *testing.T) (root string) {
 	return root
 }
 
+// needsLock skips a test of the Workspace lock where there is none.
+func needsLock(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet (#503)")
+	}
+}
+
 // lockBench is legacyBench imported, as every writer opens it.
 func lockBench(t *testing.T) (s *Store, folder string) {
 	t.Helper()
+	needsLock(t)
 	root := legacyBench(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -70,6 +80,7 @@ func lockBench(t *testing.T) (s *Store, folder string) {
 // hold takes the Workspace lock as another program would, until the test ends or release is called.
 func hold(t *testing.T, root string) (release func()) {
 	t.Helper()
+	needsLock(t)
 	other, err := openFolder(root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -439,6 +450,7 @@ func TestNoWriterChangesAWorkspaceThatIsNotImported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	folder := filepath.Join(root, "jobs", "SWE", "acme")
 	before := workspaceTree(t, root)
 	for name, write := range writers {
@@ -723,7 +735,7 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 			return os.Symlink(p+"-file", p)
 		},
 		"a folder": func(p string) error { return os.Mkdir(p, privateDirMode) },
-		"a pipe":   func(p string) error { return syscall.Mkfifo(p, uint32(privateFileMode)) },
+		"a pipe":   plantPipe,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
@@ -832,6 +844,7 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		t.Cleanup(func() { _ = other.Close() })
 		other.lock.wait = 30 * time.Millisecond
 		if _, err := other.lock.take(t.Context()); !errors.Is(err, ErrLocked) {
 			t.Errorf("another writer = %v, want it kept out", err)

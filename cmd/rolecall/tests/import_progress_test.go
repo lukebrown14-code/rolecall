@@ -17,7 +17,7 @@ func TestMCPQuickImportWritesNoProgress(t *testing.T) {
 	workspace := legacyWorkspace(t)
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(binary, "mcp", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	cmd.Stdin = strings.NewReader("")
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	started := time.Now()

@@ -29,7 +29,7 @@ func TestSkillsNameNoScriptsAndOnlyToolsThatExist(t *testing.T) {
 	}
 	workspace := legacyWorkspace(t)
 	cmd := exec.Command(buildRolecall(t), "mcp", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
 	ctx := context.Background()
 	session, err := sdk.NewClient(&sdk.Implementation{Name: "skills-test", Version: "0"}, nil).
 		Connect(ctx, &sdk.CommandTransport{Command: cmd}, nil)

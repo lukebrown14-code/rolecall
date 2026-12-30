@@ -12,6 +12,7 @@ import (
 // A Workspace copied with default modes is made private when a writer opens it: the root
 // (which closes everything below it), the database, the lock and the recovery copy.
 func TestOpeningTightensLooseModes(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("no Unix modes")
 	}
@@ -54,6 +55,7 @@ func TestOpeningTightensLooseModes(t *testing.T) {
 
 // Modes stricter than private are kept: opening never loosens one.
 func TestOpeningKeepsStricterModes(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("no Unix modes")
 	}

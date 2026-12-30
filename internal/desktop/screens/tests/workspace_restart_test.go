@@ -56,6 +56,7 @@ func TestImportedHistoryProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = yaml.Close() })
 	sqlite := openProduction(t, imported)
 	firstApplied := store.StatusEntry{Status: store.StatusApplied, At: "2026-09-25", Approx: true}
 	lastChange := store.StatusEntry{Status: store.StatusLead, At: "2026-09-27T10:00:00Z"}
@@ -404,14 +405,17 @@ func TestApplicationsRelocated(t *testing.T) {
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Platform","SWE"]}`)
 	importWorkspace(t, root)
-	info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
-	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("database must be private: %v %v", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
+		if err != nil || info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("database must be private: %v %v", info, err)
+		}
+	})
 	ws, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ws.Close() })
 	if err = ws.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"track": "Platform"}); err != nil {
 		t.Fatal(err)
 	}

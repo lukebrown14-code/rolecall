@@ -139,6 +139,7 @@ type Store struct {
 	// this process none of them sees another half done. It is apart from lock because a read
 	// takes it too, and a read never needs the Workspace lock.
 	attachMu *sync.Mutex
+	watches  *commitWatches
 	// keepsPrevious marks a Store from KeepingPrevious, kept is who it tells, and own is what
 	// this process wrote through one.
 	keepsPrevious bool
@@ -192,7 +193,7 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 	if !info.IsDir() {
 		return nil, &os.PathError{Op: "open", Path: root, Err: errors.New("Workspace is not a directory")}
 	}
-	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, own: &ownWrites{sums: map[string][sha256.Size]byte{}},
+	return &Store{root: root, files: files, lock: newWorkspaceLock(root), attachMu: &sync.Mutex{}, watches: newCommitWatches(), own: &ownWrites{sums: map[string][sha256.Size]byte{}},
 		activity: &activityLog{path: filepath.Join(root, ActivityFile)}, cache: newFileCache()}, nil
 }
 
