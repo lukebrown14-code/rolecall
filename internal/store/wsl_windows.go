@@ -18,6 +18,12 @@ func windowsLink(path string) string {
 	return target
 }
 
+// The system calls, so that a test can answer for a computer with WSL.
+var (
+	queryDosDevice = windows.QueryDosDevice
+	finalPathName  = windows.GetFinalPathNameByHandle
+)
+
 // pathChars holds the longest path Windows gives.
 const pathChars = 1 << 15
 
@@ -27,7 +33,7 @@ func driveTarget(drive string) string {
 		return ""
 	}
 	buf := make([]uint16, pathChars)
-	if _, err := windows.QueryDosDevice(name, &buf[0], pathChars); err != nil {
+	if _, err := queryDosDevice(name, &buf[0], pathChars); err != nil {
 		return ""
 	}
 	return windows.UTF16ToString(buf)
@@ -49,7 +55,7 @@ func finalPath(path string) string {
 	const ntName = 0x2
 	buf := make([]uint16, pathChars)
 	for _, flags := range []uint32{0, ntName} {
-		if n, err := windows.GetFinalPathNameByHandle(h, &buf[0], pathChars, flags); err == nil && n < pathChars {
+		if n, err := finalPathName(h, &buf[0], pathChars, flags); err == nil && n < pathChars {
 			return windows.UTF16ToString(buf[:n])
 		}
 	}

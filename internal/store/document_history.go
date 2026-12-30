@@ -35,7 +35,7 @@ type DocumentVersion struct {
 
 func managedName(name string) bool {
 	switch name {
-	case jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", "answers.md":
+	case jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", answersFile:
 		return true
 	}
 	return attachmentDocument(name) != "" || path.Dir(name) == outDir && path.Clean(name) == name && !strings.Contains(name, "\\") && path.Ext(name) == pdfExt

@@ -129,26 +129,33 @@ func wslName(path string) bool {
 	return ok && (strings.EqualFold(server, "wsl$") || strings.EqualFold(server, "wsl.localhost"))
 }
 
-// wslDevice reports an NT device path that is WSL's: its file system, or the network one
-// with a WSL server name, as for a mapped drive.
+// wslDevice reports an NT device path that is WSL's: its file system, or a network one with a
+// WSL server name, as for a mapped drive. Such a path is \Device\, a file system, then for
+// some the provider and the drive, each starting with ";", and then the server.
 func wslDevice(target string) bool {
-	lower := strings.ToLower(target)
-	if !strings.HasPrefix(lower, `\device\`) {
+	rest, ok := strings.CutPrefix(strings.ToLower(target), `\device\`)
+	if !ok {
 		return false
 	}
-	parts := strings.Split(lower, `\`)
-	for i, part := range parts {
-		if part == "p9rdr" || part == ";p9rdr" {
+	parts := strings.Split(rest, `\`)
+	if parts[0] == p9 {
+		return true
+	}
+	network := parts[0] == "mup" || parts[0] == "lanmanredirector"
+	for _, part := range parts[1:] {
+		if !strings.HasPrefix(part, ";") {
+			return network && wslName(`\\`+part)
+		}
+		if part == ";"+p9 {
 			return true
 		}
-		// The server follows the network file system's name, or a drive's own part.
-		drive := strings.HasPrefix(part, ";") && strings.Contains(part, ":")
-		if (part == "mup" || drive) && i+1 < len(parts) && wslName(`\\`+parts[i+1]) {
-			return true
-		}
+		network = network || strings.Contains(part, ":")
 	}
 	return false
 }
+
+// p9 is the provider of WSL's file system.
+const p9 = "p9rdr"
 
 // followWindows is where path leads through its drive or its first link, or "" for neither.
 func followWindows(path string, w windowsPaths) string {

@@ -62,7 +62,7 @@ func TestARehearsalStopsAtTheFirstWrite(t *testing.T) {
 var writeAround = []string{
 	// Making, importing, opening, backing up and restoring a whole Workspace.
 	"Backup", "InitializeStarterWorkspace", "createDatabaseFile", "cutover", "makeWorkspaceDirs", "markImported",
-	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "copyWorkspaceFiles", "tightenModes",
+	"prepareOriginal", "publishCopy", "copyHashed", "copyListed", "emptyBut", "copyDatabase", "databaseDigest", "dropName", "publishWithoutRenameNew", "withdrawFromLog", "writeNew", "checkCopy", "publishImportedVersions", "copyWorkspaceFiles", "RestoreBackupReport", "tightenModes",
 	// A copy for the Owner to open, the activity log, and feedback, which is everyday work.
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.

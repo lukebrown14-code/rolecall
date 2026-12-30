@@ -122,7 +122,7 @@ func (s *Store) ImportApplication(fields CreateFields, status string, applied ti
 // makeFolder makes the first free folder named slug, or slug-2 and so on, on track, with
 // record and jd in it. A failure leaves no folder.
 func (s *Store) makeFolder(track, slug string, record *applicationColumnsRow, jd []byte, notes string, assessment *RoleAssessment) (folder string, err error) {
-	parent := filepath.Join(s.root, "jobs", track)
+	parent := filepath.Join(s.root, "jobs", TrackFolder(track))
 	if err = s.fs().MkdirAll(parent, privateDirMode); err != nil {
 		return "", err
 	}

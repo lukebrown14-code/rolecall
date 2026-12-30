@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,12 +20,19 @@ const backupSeal = "rolecall-backup.sha256"
 
 // Hash both names and contents, including empty directories, in portable order.
 func backupDigest(files map[string][sha256.Size]byte) string {
+	named := make(map[string][sha256.Size]byte, len(files))
+	for name, sum := range files {
+		named[filepath.ToSlash(name)] = sum
+	}
+	return digestOfNames(named)
+}
+
+// digestOfNames is backupDigest of names that already have slashes, in which a backslash is
+// part of a name.
+func digestOfNames(files map[string][sha256.Size]byte) string {
 	h := sha256.New()
-	names := slices.SortedFunc(maps.Keys(files), func(a, b string) int {
-		return strings.Compare(filepath.ToSlash(a), filepath.ToSlash(b))
-	})
-	for _, name := range names {
-		_, _ = fmt.Fprintf(h, "%q %x\n", filepath.ToSlash(name), files[name])
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		_, _ = fmt.Fprintf(h, "%q %x\n", name, files[name])
 	}
 	return fmt.Sprintf("Rolecall backup v1 %x\n", h.Sum(nil))
 }
@@ -97,7 +105,10 @@ func (s *Store) Backup(dest string) error {
 		if err := copyActivity(s.root, stage); err != nil {
 			return err
 		}
-		return verifyCopy(stage, nil)
+		if err := verifyCopy(stage, nil); err != nil {
+			return err
+		}
+		return writeBackupNames(stage)
 	})
 }
 
@@ -177,6 +188,8 @@ type RestoreReport struct {
 	NotHeld []NotHeld
 	// Renamed are what this system could not hold under its own name.
 	Renamed []Renamed
+	// RenamedList is the file beside the restored folder that lists every one of Renamed.
+	RenamedList string
 	// Unlisted are files in the backup folder that its list does not name, so were left there.
 	Unlisted []string
 }
@@ -194,11 +207,8 @@ func (r RestoreReport) Note() string {
 		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
 	}
 	if len(r.Renamed) > 0 {
-		names := make([]string, len(r.Renamed))
-		for i, n := range r.Renamed {
-			names[i] = n.Path + " as " + n.As
-		}
-		note.WriteString("Restored under another name, because Windows cannot keep the old one: " + noteNames(names) + ". ")
+		fmt.Fprintf(&note, "%d files or folders were given another name, because this computer cannot keep the old one. Every one is listed in %s. ",
+			len(r.Renamed), DisplayText(r.RenamedList))
 	}
 	if len(r.Unlisted) > 0 {
 		note.WriteString("Not restored, because the backup's list does not name them: " + noteNames(r.Unlisted) + ". They are still in the backup folder. ")
@@ -230,31 +240,47 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
+		folds := windowsNames
+		if !folds {
+			if folds, err = diskFoldsCase(stage); err != nil {
+				return err
+			}
+		}
+		var plan restorePlan
 		list, err := readRegular(filepath.Join(source, backupListName))
 		switch {
 		case err == nil:
-			err = restoreWhole(source, stage, seal, list, &report)
+			plan, err = restoreWhole(source, stage, seal, list, folds, &report)
 		case !errors.Is(err, os.ErrNotExist):
 		case string(seal) == wholeSeal:
 			err = fmt.Errorf("backup is damaged or incomplete: %s is missing, so Rolecall cannot tell what else is. To use the backup as it is, copy its folder, delete %s from the copy and open the copy", backupListName, backupSeal)
 		default:
-			err = restoreSealed(source, stage, seal, &report)
+			plan, err = restoreSealed(source, stage, seal, folds)
+			if errors.Is(err, errDamaged) {
+				err = whatWasLost(source, err)
+			}
 		}
 		if err != nil {
 			return err
 		}
-		if _, err := os.Lstat(filepath.Join(stage, databaseName)); errors.Is(err, os.ErrNotExist) {
-			return nil // from before the database, and so before Guardrails
+		if err := plan.settle(stage); err != nil {
+			return err
 		}
-		if len(report.Renamed) > 0 {
-			if err := recordedNames(stage, report.Renamed); err != nil {
+		if report.Renamed = renamed(plan.to); len(report.Renamed) > 0 {
+			if report.RenamedList, err = writeRenamedList(filepath.Clean(dest), report.Renamed); err != nil {
 				return err
 			}
+		}
+		if _, err := os.Lstat(filepath.Join(stage, databaseName)); errors.Is(err, os.ErrNotExist) {
+			return nil // from before the database, and so before Guardrails
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
 		return err
 	})
 	if err != nil {
+		if report.RenamedList != "" {
+			_ = os.Remove(report.RenamedList) // it names a folder that was not made
+		}
 		return RestoreReport{}, err
 	}
 	return report, nil
@@ -334,56 +360,132 @@ func tooLong(err error) error {
 	return err
 }
 
+// errDamaged is a backup whose files are not the ones it was saved with.
+var errDamaged = errors.New("backup is damaged or incomplete")
+
 // restoreSealed copies a backup that has no list, whose seal covers everything it holds. The
 // seal and the database are checked against the names the backup was saved with, whatever
-// this system can call them: the ones on this disk, or else those with what WSL moved put back.
-func restoreSealed(source, stage string, seal []byte, report *RestoreReport) error {
-	if !windowsNames {
+// this system can call them.
+func restoreSealed(source, stage string, seal []byte, folds bool) (restorePlan, error) {
+	if !windowsNames && !folds {
 		if _, err := workspaceFiles(source, stage, sealedNames...); err != nil {
-			return err
+			return restorePlan{}, err
 		}
-		return verifyCopy(stage, seal)
+		return restorePlan{}, verifyCopy(stage, seal)
 	}
-	source = verbatim(source)
-	found, err := workspaceFiles(source, "", sealedNames...)
+	onDisk := verbatim(source)
+	found, err := workspaceFiles(onDisk, "", sealedNames...)
 	if err != nil {
-		return err
+		return restorePlan{}, err
 	}
-	nameOf := slashName
-	if backupDigest(found) != string(seal) {
-		nameOf = func(rel string) string { return writtenName(slashName(rel)) }
+	nameOf, err := savedNames(found, seal)
+	if err != nil {
+		return restorePlan{}, err
 	}
 	var names []string
+	disk := map[string]string{}
 	for rel := range found {
-		names = append(names, nameOf(rel))
+		name := nameOf(slashName(rel))
+		names = append(names, name)
+		disk[name] = rel
 	}
-	to := restoreNames(names)
-	names = append(workspaceNames(), sealedNames...)
-	_, err = copyWorkspaceFiles(source, stage, func(rel string) string {
-		return filepath.FromSlash(to[nameOf(rel)])
-	}, names...)
+	plan := planRestore(source, names, folds, func(name string) ([]byte, error) {
+		return readRegular(filepath.Join(onDisk, disk[name]))
+	})
+	_, err = copyWorkspaceFiles(onDisk, stage, func(rel string) string {
+		return filepath.FromSlash(plan.to[nameOf(slashName(rel))])
+	}, append(workspaceNames(), sealedNames...)...)
 	if err != nil {
-		return err
+		return plan, err
 	}
 	// Read back, under the names the files had.
 	staged, err := workspaceFiles(stage, "", sealedNames...)
 	if err != nil {
-		return err
+		return plan, err
 	}
 	from := map[string]string{}
-	for name, as := range to {
+	for name, as := range plan.to {
 		from[as] = name
 	}
 	files := map[string][sha256.Size]byte{}
 	for rel, sum := range staged {
+		was, ok := disk[from[slashName(rel)]]
+		if !ok || found[was] != sum {
+			return plan, errDamaged
+		}
 		name := filepath.FromSlash(from[slashName(rel)])
 		if strings.HasSuffix(rel, string(filepath.Separator)) {
 			name += string(filepath.Separator)
 		}
 		files[name] = sum
 	}
-	report.Renamed = renamed(to)
-	return checkCopied(stage, files, seal)
+	if len(files) != len(found) {
+		return plan, errDamaged
+	}
+	db, err := workspaceDB(stage)
+	if err != nil {
+		return plan, err
+	}
+	return plan, errors.Join(validateSnapshot(db, files), db.Close())
+}
+
+// mostGuessed bounds the names whose spelling is tried both ways, which doubles with each.
+const mostGuessed = 12
+
+// savedNames gives each name on disk, with slashes, the spelling it was sealed with. A Windows
+// disk may hold a character that WSL moved there, or that the name really had, so each such
+// name is decided on its own: by the spellings that the seal matches.
+func savedNames(found map[string][sha256.Size]byte, seal []byte) (func(string) string, error) {
+	var moved []string
+	for rel := range found {
+		if name := slashName(rel); writtenName(path.Base(name)) != path.Base(name) {
+			moved = append(moved, name)
+		}
+	}
+	slices.Sort(moved)
+	asIs := map[string]bool{}
+	nameOf := func(disk string) string {
+		parts := strings.Split(disk, "/")
+		name := make([]string, len(parts))
+		for i, part := range parts {
+			if name[i] = writtenName(part); asIs[strings.Join(parts[:i+1], "/")] {
+				name[i] = part
+			}
+		}
+		return strings.Join(name, "/")
+	}
+	matches := func() bool {
+		named := map[string][sha256.Size]byte{}
+		for rel, sum := range found {
+			name := nameOf(slashName(rel))
+			if strings.HasSuffix(rel, string(filepath.Separator)) {
+				name += "/"
+			}
+			named[name] = sum
+		}
+		return digestOfNames(named) == string(seal)
+	}
+	// All moved by WSL first, then none, which between them cover a backup from one system.
+	if matches() {
+		return nameOf, nil
+	}
+	for _, name := range moved {
+		asIs[name] = true
+	}
+	if matches() {
+		return nameOf, nil
+	}
+	if len(moved) <= mostGuessed {
+		for mask := range 1 << len(moved) {
+			for i, name := range moved {
+				asIs[name] = mask&(1<<i) != 0
+			}
+			if matches() {
+				return nameOf, nil
+			}
+		}
+	}
+	return nil, errDamaged
 }
 
 // slashName is the name with slashes of rel, a key of what workspaceFiles gives.
@@ -403,7 +505,7 @@ func verifyCopy(stage string, seal []byte) error {
 func checkCopied(stage string, files map[string][sha256.Size]byte, seal []byte) error {
 	digest := backupDigest(files)
 	if seal != nil && string(seal) != digest {
-		return errors.New("backup is damaged or incomplete")
+		return errDamaged
 	}
 	db, err := workspaceDB(stage)
 	if err != nil {

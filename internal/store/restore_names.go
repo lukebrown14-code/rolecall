@@ -2,8 +2,10 @@ package store
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -68,58 +70,127 @@ func safeName(part string) string {
 	return part
 }
 
-// restoreNames is where each of names, with slashes, is restored. Names that Windows holds
-// keep theirs, so a renamed one never takes the place of another. Of two that differ only in
-// letter case, the first in order keeps its name.
-func restoreNames(names []string) map[string]string {
-	sorted := slices.Clone(names)
-	depth := func(name string) int { return strings.Count(name, "/") }
-	slices.SortFunc(sorted, func(a, b string) int {
-		return cmp.Or(cmp.Compare(depth(a), depth(b)), strings.Compare(a, b))
-	})
-	to := make(map[string]string, len(sorted))
-	if !windowsNames {
-		for _, name := range sorted {
+// TrackFolder is the folder under jobs/ that holds a Track's Applications: its name, unless
+// Windows cannot keep it. Then it is a safe name, which no other Track's name leads to, and
+// the Track keeps its own. A restore and a new Application both use it.
+func TrackFolder(track string) string {
+	if !windowsNames || windowsHolds(track) {
+		return track
+	}
+	sum := sha256.Sum256([]byte(track))
+	return safeName(track) + "-" + hex.EncodeToString(sum[:trackSumLen])
+}
+
+const trackSumLen = 3
+
+// restoreNames is where each of names, with slashes, is restored. used are the names that
+// Rolecall or its records refer to, with their folders. They are given out first, and no
+// other name takes one of them, in whatever letter case. Then names that Windows holds keep
+// theirs, so a renamed one never takes the place of another. folds is whether the disk that
+// is restored to takes names that differ only in letter case for one.
+func restoreNames(names []string, used map[string]bool, folds bool) map[string]string {
+	to := make(map[string]string, len(names))
+	holds := func(part string) bool { return !windowsNames || windowsHolds(part) }
+	if !windowsNames && !folds {
+		for _, name := range names {
 			to[name] = name
 		}
 		return to
 	}
+	// The names each folder keeps for what Rolecall reads, by their spelling in capitals.
+	kept := map[string]map[string]string{}
+	keep := func(name string) {
+		dir := path.Dir(name)
+		if kept[dir] == nil {
+			kept[dir] = map[string]string{}
+		}
+		kept[dir][strings.ToUpper(path.Base(name))] = path.Base(name)
+	}
+	folders := map[string]bool{".": true}
+	for _, name := range names {
+		for dir := path.Dir(name); !folders[dir]; dir = path.Dir(dir) {
+			folders[dir] = true
+		}
+	}
+	for dir := range folders {
+		for _, name := range managedNames(dir) {
+			keep(path.Join(dir, name))
+		}
+	}
+	for name := range used {
+		keep(name)
+	}
+	rank := func(name string) int {
+		switch {
+		case !holds(path.Base(name)):
+			return rankUnheld
+		case used[name] || kept[path.Dir(name)][strings.ToUpper(path.Base(name))] == path.Base(name):
+			return rankUsed
+		}
+		return rankHeld
+	}
+	sorted := slices.Clone(names)
+	depth := func(name string) int { return strings.Count(name, "/") }
+	slices.SortFunc(sorted, func(a, b string) int {
+		return cmp.Or(cmp.Compare(depth(a), depth(b)), cmp.Compare(rank(a), rank(b)), strings.Compare(a, b))
+	})
 	taken := map[string]bool{}
+	claim := func(name, part string) bool {
+		parent := path.Dir(name)
+		if moved, ok := to[parent]; ok {
+			parent = moved
+		}
+		at := path.Join(parent, part)
+		if taken[strings.ToUpper(at)] {
+			return false
+		}
+		if other, ok := kept[path.Dir(name)][strings.ToUpper(part)]; ok && rank(name) != rankUsed && other != path.Base(name) {
+			return false
+		}
+		taken[strings.ToUpper(at)], to[name] = true, at
+		return true
+	}
+	substitute := func(name string) {
+		part := path.Base(name)
+		switch {
+		case !windowsNames:
+		case path.Dir(name) == jobsSegment:
+			part = TrackFolder(part)
+		default:
+			part = safeName(part)
+		}
+		ext := path.Ext(part)
+		stem := strings.TrimSuffix(part, ext)
+		if stem == "" {
+			stem, ext = part, ""
+		}
+		for n := 2; !claim(name, part); n++ {
+			part = stem + "-" + strconv.Itoa(n) + ext
+		}
+	}
+	// A folder's names are settled before what is in it.
 	for start, end := 0, 0; start < len(sorted); start = end {
 		for end = start; end < len(sorted) && depth(sorted[end]) == depth(sorted[start]); end++ {
 		}
-		claim := func(name, part string) bool {
-			parent := path.Dir(name)
-			if moved, ok := to[parent]; ok {
-				parent = moved
-			}
-			at := path.Join(parent, part)
-			if taken[strings.ToUpper(at)] {
-				return false
-			}
-			taken[strings.ToUpper(at)], to[name] = true, at
-			return true
-		}
 		var others []string
 		for _, name := range sorted[start:end] {
-			if part := path.Base(name); !windowsHolds(part) || !claim(name, part) {
+			if part := path.Base(name); !holds(part) || !claim(name, part) {
 				others = append(others, name)
 			}
 		}
 		for _, name := range others {
-			part := safeName(path.Base(name))
-			ext := path.Ext(part)
-			stem := strings.TrimSuffix(part, ext)
-			if stem == "" {
-				stem, ext = part, ""
-			}
-			for n := 2; !claim(name, part); n++ {
-				part = stem + "-" + strconv.Itoa(n) + ext
-			}
+			substitute(name)
 		}
 	}
 	return to
 }
+
+// The order in which names are given out.
+const (
+	rankUsed = iota
+	rankHeld
+	rankUnheld
+)
 
 // renamed lists what to restores under a name of its own. What is in a renamed folder, and
 // keeps its name there, is left out.
@@ -171,13 +242,31 @@ func verbatim(at string) string {
 	return `\\?\` + at
 }
 
+// diskFoldsCase asks the disk that dir is on whether it takes names that differ only in
+// letter case for one, as a Mac's and a Windows disk usually do. A test sets it.
+var diskFoldsCase = func(dir string) (folds bool, err error) {
+	probe, err := os.CreateTemp(dir, ".rolecall-case-")
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, os.Remove(probe.Name())) }()
+	if err = probe.Close(); err != nil {
+		return false, err
+	}
+	_, err = os.Lstat(filepath.Join(dir, strings.ToUpper(filepath.Base(probe.Name()))))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // writtenName is name, as it is on a Windows disk, with what WSL moved put back.
 func writtenName(name string) string {
 	if !windowsNames {
 		return name
 	}
 	return strings.Map(func(r rune) rune {
-		if r >= privateUse && r < privateUse+0x80 && r != privateUse+'\\' && r != privateUse && reservedChar(r-privateUse) {
+		if r > privateUse && r < privateUse+0x80 && reservedChar(r-privateUse) {
 			return r - privateUse
 		}
 		return r
@@ -195,36 +284,10 @@ func localName(name string) bool {
 	return true
 }
 
-// ErrRecordedName reports a backup whose records point at a name that Windows cannot keep.
-var ErrRecordedName = errors.New("restoring it under another name would leave Rolecall's records pointing at nothing")
-
-// recordedNames is an error when the database copied to stage points at something that was
-// renamed: an Application is found by the path it records, which has its Track's name in it.
-func recordedNames(stage string, renamed []Renamed) (err error) {
-	db, err := workspaceDB(stage)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, db.Close()) }()
-	rows, err := db.Query("SELECT folder FROM applications UNION SELECT path FROM application_sent_files")
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var at string
-		if err := rows.Scan(&at); err != nil {
-			return err
-		}
-		for _, r := range renamed {
-			if at == r.Path || strings.HasPrefix(at, r.Path+"/") {
-				return fmt.Errorf("this backup holds %s, which Windows cannot keep, and %w. Nothing was restored. "+
-					"Open Rolecall in WSL and, if it is a Track's name, go to More › Settings › Tracks and use Rename. "+
-					`A name must have none of < > : " | ? * \, not end in a dot or a space, not be a Windows device name such as CON, `+
-					"and differ from the others by more than letter case. Then save a new backup and restore that one",
-					DisplayText(r.Path), ErrRecordedName)
-			}
-		}
-	}
-	return rows.Err()
+// SimulateWindowsNames is for tests of what the Owner is told: until undo is called, a
+// restore keeps to the names Windows can hold.
+func SimulateWindowsNames() (undo func()) {
+	was := windowsNames
+	windowsNames = true
+	return func() { windowsNames = was }
 }

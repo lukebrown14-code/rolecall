@@ -407,7 +407,7 @@ func (b *savedBackup) readAgain() error {
 	seal, data, err := sealAndList(b.path)
 	var list backupList
 	if err == nil {
-		list, _, err = checkHeld(b.path, "", seal, data)
+		list, _, err = checkHeld(b.path, "", seal, data, nil)
 	}
 	if err != nil || !bytes.Equal(list.bytes(), b.list.bytes()) {
 		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
@@ -932,7 +932,7 @@ func readWhole(path string) (backupList, error) {
 	if err != nil {
 		return backupList{}, err
 	}
-	list, _, err := checkWhole(path, "", seal, data)
+	list, _, err := checkWhole(path, "", seal, data, nil)
 	return list, err
 }
 
@@ -945,22 +945,22 @@ func sealAndList(path string) (seal, data []byte, err error) {
 }
 
 // checkHeld is checkWhole but for opening the database.
-func checkHeld(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
+func checkHeld(source, stage string, seal, data []byte, to map[string]string) (list backupList, unmade []NotHeld, err error) {
 	if list, err = parseBackupList(data); err != nil {
 		return list, nil, err
 	}
-	if string(seal) != wholeSeal && string(seal) != backupDigest(list.sums()) {
+	if string(seal) != wholeSeal && string(seal) != digestOfNames(list.namedSums()) {
 		return list, nil, fmt.Errorf("%s does not match the backup", backupSeal)
 	}
-	unmade, err = list.checkCopy(source, stage)
+	unmade, err = list.checkCopy(source, stage, to)
 	return list, unmade, err
 }
 
 // checkWhole is everything a restore requires of the whole backup at source, whose seal and
 // list are given. It copies the backup to stage unless that is "", and returns the links that
 // could not be made there. It writes nothing in source.
-func checkWhole(source, stage string, seal, data []byte) (list backupList, unmade []NotHeld, err error) {
-	if list, unmade, err = checkHeld(source, stage, seal, data); err != nil {
+func checkWhole(source, stage string, seal, data []byte, to map[string]string) (list backupList, unmade []NotHeld, err error) {
+	if list, unmade, err = checkHeld(source, stage, seal, data, to); err != nil {
 		return list, nil, err
 	}
 	if _, ok := list.entries[databaseName]; !ok || slices.Contains(list.differs, databaseName) {
@@ -980,13 +980,19 @@ func checkWhole(source, stage string, seal, data []byte) (list backupList, unmad
 
 // restoreWhole copies the whole backup at source to stage. It reports what the backup never
 // held, and what is in it that the list does not name.
-func restoreWhole(source, stage string, seal, data []byte, report *RestoreReport) error {
-	list, unmade, err := checkWhole(source, stage, seal, data)
+func restoreWhole(source, stage string, seal, data []byte, folds bool, report *RestoreReport) (restorePlan, error) {
+	list, err := parseBackupList(data)
 	if err != nil {
-		return fmt.Errorf("backup is damaged or incomplete: %w", err)
+		return restorePlan{}, fmt.Errorf("backup is damaged or incomplete: %w", err)
+	}
+	plan := planRestore(source, list.restored(), folds, func(name string) ([]byte, error) {
+		return readRegular(storedPath(source, list.entries[name].stored))
+	})
+	_, unmade, err := checkWhole(source, stage, seal, data, plan.to)
+	if err != nil {
+		return plan, fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
 	report.NotHeld = append(list.notHeld(), unmade...)
-	report.Renamed = renamed(restoreNames(list.restored()))
 	report.Unlisted, err = list.unlisted(source)
-	return err
+	return plan, err
 }

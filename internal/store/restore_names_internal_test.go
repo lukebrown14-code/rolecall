@@ -29,14 +29,14 @@ func TestRestoreNames(t *testing.T) {
 		"profile", "profile/CON", "profile/nul.md", "profile/a:b.md", "profile/a_b.md", `profile/q?"<>|*\.md`,
 		"profile/trail.", "profile/space ", "profile/Case.md", "profile/case.md",
 		"jobs", "jobs/x:y", "jobs/x:y/ad.md",
-	})
+	}, nil, true)
 	want := map[string]string{
 		"profile": "profile", "profile/CON": "profile/CON_", "profile/nul.md": "profile/nul_.md",
 		"profile/a_b.md": "profile/a_b.md", "profile/a:b.md": "profile/a_b-2.md",
 		`profile/q?"<>|*\.md`: "profile/q_______.md",
 		"profile/trail.":      "profile/trail_", "profile/space ": "profile/space_",
 		"profile/Case.md": "profile/Case.md", "profile/case.md": "profile/case-2.md",
-		"jobs": "jobs", "jobs/x:y": "jobs/x_y", "jobs/x:y/ad.md": "jobs/x_y/ad.md",
+		"jobs": "jobs", "jobs/x:y": "jobs/" + TrackFolder("x:y"), "jobs/x:y/ad.md": "jobs/" + TrackFolder("x:y") + "/ad.md",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("restoreNames = %q, want %q", got, want)
@@ -74,8 +74,11 @@ func linuxBackup(t *testing.T, odd map[string]string, sql ...string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// By names with slashes, in which a backslash is part of a name.
 	sealed := map[string][32]byte{}
-	maps.Copy(sealed, files)
+	for rel, sum := range files {
+		sealed[filepath.ToSlash(rel)] = sum
+	}
 	for _, name := range slices.Sorted(maps.Keys(odd)) {
 		at := storedPath(backup, name)
 		if err := os.MkdirAll(at[:strings.LastIndexByte(at, filepath.Separator)], 0o700); err != nil {
@@ -89,7 +92,7 @@ func linuxBackup(t *testing.T, odd map[string]string, sql ...string) string {
 			t.Fatal(err)
 		}
 		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-			sealed[filepath.FromSlash(dir)+string(filepath.Separator)] = [32]byte{}
+			sealed[dir+"/"] = [32]byte{}
 		}
 		sum, err := copyHashed(at, "", &durableBatch{})
 		if err != nil {
@@ -99,9 +102,9 @@ func linuxBackup(t *testing.T, odd map[string]string, sql ...string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sealed[filepath.FromSlash(name)] = [32]byte(b)
+		sealed[name] = [32]byte(b)
 	}
-	if err := os.WriteFile(filepath.Join(backup, backupSeal), []byte(backupDigest(sealed)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(backup, backupSeal), []byte(digestOfNames(sealed)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return backup
@@ -116,7 +119,7 @@ func TestRestoreKeepsNamesThatWindowsCannotHold(t *testing.T) {
 		"profile/CON_": "device\r\n", "profile/a_b.md": "colon\n",
 		"profile/trail_": "dot", "profile/plain.md": "Line one\r\nLine two\n",
 	}
-	if runtime.GOOS != "windows" { // no Windows folder holds both
+	if keepsBothCases(t) {
 		odd["profile/Case.md"], odd["profile/case.md"] = "upper", "lower"
 		want["profile/Case.md"], want["profile/case-2.md"] = "upper", "lower"
 	}
@@ -145,30 +148,14 @@ func TestRestoreKeepsNamesThatWindowsCannotHold(t *testing.T) {
 			t.Errorf("%s has mode %v", name, info.Mode())
 		}
 	}
-	for _, old := range []string{"profile/CON as profile/CON_", "profile/a:b.md as profile/a_b.md", "profile/trail. as profile/trail_"} {
-		if !strings.Contains(report.Note(), old) {
-			t.Errorf("the note %q does not say %q", report.Note(), old)
+	listed := renameList(t, report)
+	for _, old := range []string{`"profile/CON" as "profile/CON_"`, `"profile/a:b.md" as "profile/a_b.md"`, `"profile/trail." as "profile/trail_"`} {
+		if !strings.Contains(listed, old) {
+			t.Errorf("the list %q does not say %q", listed, old)
 		}
 	}
 	if _, err := RestoreBackupReport(backup, filepath.Join(t.TempDir(), "again")); err != nil {
 		t.Errorf("the backup no longer restores: %v", err)
-	}
-}
-
-func TestRestoreRefusesWhenRecordsPointAtARenamedName(t *testing.T) {
-	asWindows(t)
-	backup := linuxBackup(t, map[string]string{"jobs/Go: Backend/acme-2026-01-01/ad.md": "ad"},
-		"INSERT INTO tracks(name,position) VALUES('Go: Backend',90)",
-		`INSERT INTO applications(folder,track_id,title,company)
-		 SELECT 'jobs/Go: Backend/acme-2026-01-01',id,'Engineer','Acme' FROM tracks WHERE name='Go: Backend'`)
-	parent := t.TempDir()
-	_, err := RestoreBackupReport(backup, filepath.Join(parent, "restored"))
-	if !errors.Is(err, ErrRecordedName) || !strings.Contains(err.Error(), "jobs/Go: Backend") ||
-		!strings.Contains(err.Error(), "Rename") {
-		t.Fatalf("err = %v", err)
-	}
-	if left, _ := os.ReadDir(parent); len(left) != 0 {
-		t.Errorf("left behind: %v", left)
 	}
 }
 

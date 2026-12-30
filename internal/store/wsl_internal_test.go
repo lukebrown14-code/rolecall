@@ -19,6 +19,9 @@ func TestWindowsPathLeadsIntoWSL(t *testing.T) {
 	}
 	drives := map[string]string{
 		"C:": `\Device\HarddiskVolume3`,
+		"P:": `\Device\LanmanRedirector\;P:000000000001e8a1\server\share\p9rdr`,
+		"Q:": `\Device\Mup\;LanmanRedirector\;Q:000000000001e8a1\server\share\;p9rdr`,
+		"R:": `\Device\P9Rdr\;R:000000000001e8a1\server\share`,
 		"D:": `\Device\HarddiskVolume4`,
 		"S:": `\??\C:\Users\sam\link`,
 		"T:": `\??\C:\Users\sam`,

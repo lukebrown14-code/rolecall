@@ -903,9 +903,23 @@ the Plugin default for the rest, and names the overrides it used.
 
 A backup saved on Linux may hold names that Windows cannot keep: one with `< > : " | ? * \` or
 a control character, one ending in a dot or a space, a device name, or two that differ only in
-letter case. Restore writes each under a safe name (`_` for a character, `-2` for a clash) and
-lists it. It restores nothing when `applications` or `application_sent_files` records such a
-path. The backup is never written.
+letter case. The backup is never written.
+
+- Names that Rolecall reads, and paths that `applications`, `application_sent_files`,
+  `resume_sources`, `document_versions`, `browser_submissions` or a sent `manifest.yml` refer
+  to, are given out first. Another name gets `_` for a character or `-2` for a clash.
+- A Track whose name is such a name keeps it. Its folder under `jobs/` is the safe name with a
+  short hash of the Track's name, for a restored and a new Application alike.
+  `applications.folder`, `application_sent_files.path` and `profile_versions.application`
+  follow the folder.
+- Every referred path must then lead to what it led to in the backup, or nothing is restored.
+- Links inside the folder follow renames. One that no longer leads where it did is named.
+- Every rename is listed in `<restored folder>-renamed-files.txt`.
+
+A disk that takes names differing only in letter case for one, such as a Mac's, gets the same
+`-2` names for those clashes, and no other renames. Restore asks the disk. A Save backup also
+holds `rolecall-backup-names.txt`, one quoted path to a line, so that restore can name a file
+lost in copying. The seal does not cover it and nothing is restored from it.
 
 ## Fixtures
 

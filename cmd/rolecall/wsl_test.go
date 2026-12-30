@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,15 +22,16 @@ import (
 )
 
 // everything is every file and folder under root, lock and database side files included,
-// with its mode, time and bytes.
+// with its mode, time, size and bytes. Each path is asked for itself: on Windows, what a
+// folder's listing says of a file just written can be older.
 func everything(t *testing.T, root string) map[string]string {
 	t.Helper()
 	found := map[string]string{}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := entry.Info()
+		info, err := os.Lstat(path)
 		if err != nil {
 			return err
 		}
@@ -40,13 +43,29 @@ func everything(t *testing.T, root string) map[string]string {
 			}
 			sum = sha256.Sum256(data)
 		}
-		found[path] = fmt.Sprintf("%v %d %x", info.Mode(), info.ModTime().UnixNano(), sum)
+		found[path] = fmt.Sprintf("mode %v, time %d, size %d, sha256 %x", info.Mode(), info.ModTime().UnixNano(), info.Size(), sum[:])
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// same fails naming every path under root that is not as before.
+func same(t *testing.T, way, root string, before map[string]string) {
+	t.Helper()
+	after := everything(t, root)
+	all := maps.Clone(before)
+	maps.Copy(all, after)
+	for _, path := range slices.Sorted(maps.Keys(all)) {
+		if before[path] != after[path] {
+			t.Errorf("%s changed %s\n  was: %s\n  now: %s", way, path, cmp.Or(before[path], "not there"), cmp.Or(after[path], "not there"))
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
 }
 
 // The Windows app refuses a Workspace inside WSL however it is asked to use one, says how to
@@ -90,13 +109,12 @@ func TestEveryWayIntoAWorkspaceInsideWSLIsRefusedAndChangesNothing(t *testing.T)
 			}
 
 			before := everything(t, wsl)
+			same(t, "doing nothing", wsl, before)
 			t.Cleanup(store.SimulateInsideWSL(wsl))
 			want := store.ErrInsideWSL.Error()
 			unchanged := func(way string) {
 				t.Helper()
-				if !maps.Equal(everything(t, wsl), before) {
-					t.Fatalf("%s changed the folder inside WSL", way)
-				}
+				same(t, way, wsl, before)
 			}
 
 			for way, run := range map[string]func() error{
@@ -150,12 +168,12 @@ func TestEveryWayIntoAWorkspaceInsideWSLIsRefusedAndChangesNothing(t *testing.T)
 				}
 			}
 			_, post := shows("--dir", root, root, empty)
-			for way, path := range map[string]string{"Choose folder": "/recovery/choose", "Create new Workspace": "/recovery/create"} {
-				// The host hands out root, then the empty folder.
+			// The host hands out root, then the empty folder.
+			for _, path := range []string{"/recovery/choose", "/recovery/create"} {
 				if said := post(path); !strings.Contains(said, want) {
-					t.Errorf("%s said %q", way, said)
+					t.Errorf("%s said %q", path, said)
 				}
-				unchanged(way)
+				unchanged(path)
 			}
 
 			// Settings › Folders and editor › Switch Workspace…
