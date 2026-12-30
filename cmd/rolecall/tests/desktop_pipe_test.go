@@ -115,9 +115,25 @@ func (p *parent) waitForExit() error {
 	case <-p.exited:
 		return p.exitErr
 	case <-time.After(pipeWait):
-		p.t.Fatal("the child did not exit")
+		p.t.Fatalf("the child did not exit; its stderr and goroutines: %s", p.goroutines())
 	}
 	return nil
+}
+
+// goroutines ends a child that is stuck, and returns its stderr with what each goroutine was
+// doing, which Go prints for SIGQUIT.
+func (p *parent) goroutines() string {
+	if runtime.GOOS != "windows" {
+		_ = exec.Command("kill", "-QUIT", fmt.Sprint(p.cmd.Process.Pid)).Run()
+		select {
+		case <-p.exited:
+			return p.stderr.String()
+		case <-time.After(5 * time.Second):
+		}
+	}
+	_ = p.cmd.Process.Kill()
+	<-p.exited
+	return "(it did not answer SIGQUIT) " + p.stderr.String()
 }
 
 // open goes through the start of the contract and signs in with the link.
@@ -491,8 +507,16 @@ func TestStoppingAnswersWhatHasArrived(t *testing.T) {
 				})
 			}
 			sent.Wait()
-			tc.stop(p)
-			p.signal("CONT")
+			if tc.mode == "browser" && runtime.GOOS == "darwin" {
+				// macOS sometimes never delivers a Ctrl+C sent to a paused
+				// program: Go was still waiting for it 12 seconds after the
+				// program carried on. Sent just after, it always arrived.
+				p.signal("CONT")
+				tc.stop(p)
+			} else {
+				tc.stop(p)
+				p.signal("CONT")
+			}
 			if err := p.waitForExit(); err != nil {
 				t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
 			}
@@ -506,6 +530,64 @@ func TestStoppingAnswersWhatHasArrived(t *testing.T) {
 				if !strings.Contains(string(notes), "Sent while closing") {
 					t.Errorf("%s: the change was lost (%v)", rel, err)
 				}
+			}
+		})
+	}
+}
+
+// Pages that keep asking, on old connections and new ones, do not hold up the end. Only a write
+// in progress does. What is allowed is the grace periods in Serve and room for a slow computer.
+func TestStoppingIsNotHeldUpByNewRequests(t *testing.T) {
+	const allowed = 10 * time.Second
+	for _, tc := range []struct {
+		mode string
+		open func(t *testing.T, workspace string) *parent
+		stop func(p *parent)
+	}{
+		{"pipe", openPipe, func(p *parent) { _ = p.stdin.Close() }},
+		{"browser", openBrowser, func(p *parent) { _ = p.cmd.Process.Signal(os.Interrupt) }},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			if runtime.GOOS == "windows" && tc.mode == "browser" {
+				t.Skip("Windows cannot send another program Ctrl+C")
+			}
+			p := tc.open(t, legacyWorkspace(t))
+			token := p.pageToken()
+			var asking sync.WaitGroup
+			defer asking.Wait()
+			for i := range 8 {
+				client := &http.Client{Jar: p.client.Jar, Timeout: pipeWait, Transport: &http.Transport{DisableKeepAlives: i%2 == 0}}
+				asking.Go(func() {
+					for n := 0; ; n++ {
+						select {
+						case <-p.exited:
+							return
+						default:
+						}
+						req := p.post("/settings/track/add", token, url.Values{"name": {fmt.Sprintf("Track %d %d", i, n)}})
+						if i%4 > 1 {
+							req.Method, req.Body, req.ContentLength = http.MethodGet, nil, 0
+							req.URL.Path = p.base + "/today"
+						}
+						if res, err := client.Do(req); err == nil {
+							_, _ = io.Copy(io.Discard, res.Body)
+							res.Body.Close()
+						} else {
+							time.Sleep(time.Millisecond)
+						}
+					}
+				})
+			}
+			time.Sleep(500 * time.Millisecond)
+			asked := time.Now()
+			tc.stop(p)
+			if err := p.waitForExit(); err != nil {
+				t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
+			}
+			if took := time.Since(asked); took > allowed {
+				t.Errorf("stopping took %v, want under %v", took, allowed)
+			} else {
+				t.Logf("stopping took %v", took)
 			}
 		})
 	}
@@ -715,36 +797,12 @@ func TestDesktopPipeClosingEndsAStartThatWaitsForTheLock(t *testing.T) {
 	}
 	workspace := legacyWorkspace(t)
 	_, release := holdLock(t, workspace)
-	// holdLock imported the Workspace. Make it one that was never imported again.
-	database := filepath.Join(workspace, "rolecall.sqlite")
-	for _, name := range []string{database, database + "-wal", database + "-shm"} {
-		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
-	if err := os.RemoveAll(filepath.Join(workspace, ".rolecall-original")); err != nil {
-		t.Fatal(err)
-	}
+	forgetImport(t, workspace)
 	p := startParent(t, t.TempDir(), "--dir", workspace)
 	p.next()
 	p.send(`{"type":"start"}`)
 	p.awaitLock(workspace) // nothing else in the child takes it before the Workspace is open
-	if err := p.stdin.Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-p.exited:
-		if p.exitErr != nil {
-			t.Errorf("exit = %v, want 0; stderr: %s", p.exitErr, p.stderr.String())
-		}
-	case <-time.After(3 * time.Second):
-		t.Error("the child stayed behind, waiting for the lock")
-	}
-	release()
-	_ = p.waitForExit()
-	if _, err := os.Stat(database); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the Workspace was imported after the parent went: %v", err)
-	}
+	p.endsWhileLocked(workspace, release)
 }
 
 // Once starting has begun to write, the parent going does not cut it short.
@@ -782,5 +840,65 @@ func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
 	}
 	if stages, _ := filepath.Glob(filepath.Join(workspace, ".rolecall-import-*")); len(stages) > 0 {
 		t.Errorf("the import left %v behind", stages)
+	}
+}
+
+// The same with no config.toml, where starting finds a Workspace in the default folder, or the
+// one that was the default before.
+func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a start up")
+	}
+	for _, folder := range []string{"rolecall", filepath.Join(".rolecall", "workspace")} {
+		t.Run(folder, func(t *testing.T) {
+			home := t.TempDir()
+			workspace := filepath.Join(home, folder)
+			if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+				t.Fatal(err)
+			}
+			_, release := holdLock(t, workspace)
+			forgetImport(t, workspace)
+			p := startParent(t, home)
+			p.next()
+			p.send(`{"type":"start"}`)
+			p.awaitLock(workspace)
+			p.endsWhileLocked(workspace, release)
+			if _, err := os.Stat(filepath.Join(home, ".config", "rolecall", "config.toml")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("config.toml was written, though the Workspace was not opened: %v", err)
+			}
+		})
+	}
+}
+
+// forgetImport makes a Workspace that holdLock imported one that never was.
+func forgetImport(t *testing.T, workspace string) {
+	t.Helper()
+	database := filepath.Join(workspace, "rolecall.sqlite")
+	for _, name := range []string{database, database + "-wal", database + "-shm", filepath.Join(workspace, ".rolecall-original")} {
+		if err := os.RemoveAll(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// endsWhileLocked closes the pipe while the child waits for the lock to import workspace. The
+// child must end then, and the import must never happen.
+func (p *parent) endsWhileLocked(workspace string, release func()) {
+	p.t.Helper()
+	if err := p.stdin.Close(); err != nil {
+		p.t.Fatal(err)
+	}
+	select {
+	case <-p.exited:
+		if p.exitErr != nil {
+			p.t.Errorf("exit = %v, want 0; stderr: %s", p.exitErr, p.stderr.String())
+		}
+	case <-time.After(3 * time.Second):
+		p.t.Error("the child stayed behind, waiting for the lock")
+	}
+	release()
+	_ = p.waitForExit()
+	if _, err := os.Stat(filepath.Join(workspace, "rolecall.sqlite")); !errors.Is(err, os.ErrNotExist) {
+		p.t.Errorf("the Workspace was imported after the parent went: %v", err)
 	}
 }

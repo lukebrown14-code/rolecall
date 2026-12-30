@@ -117,7 +117,8 @@ Until a reserved action is built, the child sends no request for it and the scre
   redirects from the page. A job ad can contain untrusted text.
 - **Acknowledge a queued reload at once.** The POST that requested it cannot be answered until Go
   gets this reply. Electron redeems the latest link in its in-memory session and navigates once the window has no
-  unanswered saves. If another write overlapped, the Owner can review its result before reloading.
+  unanswered saves. The page also sends any save it held back during a close check. If another write overlapped, the
+  Owner can review its result before reloading.
   The token never enters a window address. Go sends no page redirect on a successful Electron
   switch or recovery.
 - **Bound unattended waits.** Go gives up on `reload`, `open_external` and other actions that
@@ -132,8 +133,9 @@ The parent closes the child's stdin, then waits for it to exit. If the parent cr
 closes the pipe, and the same thing happens. No signal is needed, because Windows has none to send.
 The child then:
 
-1. answers as usual for a quarter of a second, so a request that has arrived but is not read yet
-   is not cut off, then takes no new requests and ends live refresh;
+1. answers as usual for a quarter of a second, to read requests that have already arrived, then
+   takes no new requests and ends live refresh. On a computer that stalls for longer, a request
+   that is still unread can be dropped;
 2. fails native actions still waiting for a reply;
 3. gives requests in progress 3 seconds to finish, and longer while one is writing to the
    Workspace, so a save is still answered. Opening a page can write too;
@@ -158,30 +160,58 @@ says the change was saved.
   second, because opening a Document's history writes too. The live refresh stream never counts. There
   is no list of routes, so a new one that writes is covered. A request that fails or is given up
   counts as answered.
-- **Before each close** the parent asks the page, which knows of a save before the parent sees it. A
-  page that does not say within a second is stuck, and the parent goes by what it saw itself.
-- **While a save is unanswered** the page cannot be left or loaded again, and a close that is held up
-  shows "Saving…" in the title until the answer comes.
+- **The page says** whether a save is unanswered, from the moment it starts one. That is before the
+  parent sees a request. The page does not let itself be left or loaded again until the answer, and
+  the parent asks it before each close. Links in an application list swap the record in place, so they
+  do not go through `beforeunload`, and a save already sent carries on. One that was held back is sent
+  before the swap takes its form away.
+- **Agreeing to close is one step.** When the page says that nothing is unanswered, it also stops
+  starting saves. Its answer is then still true when the window goes. If the window stays after all,
+  the page sends what it held back at once. Until then it counts as unanswered, so the page cannot be
+  left.
+- **The parent can hear later than the page** that a request has ended. Once a close or a move was
+  blocked, it goes by the page, and waits up to a second for the two to agree before it asks the Owner.
+- **A page that does not answer within three seconds** is stuck, and the parent goes by the requests it
+  saw itself. An error is not an answer, because the page may have crashed. If the next page takes its
+  place, that one is asked instead. A `GET` that has just begun first gets a second to end, or to
+  count as a save.
+- **The title says "Saving…"** once a close or a move to another page is held up, until nothing is
+  unanswered.
 
-| The Owner, or the system, asks to close or quit | The parent |
-| --- | --- |
-| Nothing is unanswered | Closes at once. A `GET` still being answered has up to a second to end |
-| First time with a save unanswered | Stays open, and shows the answer when it comes |
-| Again, before the answer | Asks: **Wait** (the default) or **Close anyway** |
-| Again, after the answer | Closes |
+`guardSaves` in `desktop/main.js` follows this table. Each cell is what the window does or becomes.
+Closed means that the window goes and stdin closes.
 
-**Close anyway** closes the window and stdin. The child still answers what had reached it, but the save
-may be refused, or not have left the window, so the parent does not promise it. If the answer comes
+| What happens | Open | Checking: the page has been asked | Agreed: the page said yes, the parent is still deciding | Move blocked: "Saving…" | Close blocked: "Saving…" | Question open | Failed: error message open |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Close or Quit | Checking, or straight to Close blocked if the parent already sees an unanswered request | Remembered, then checked again | Remembered, then checked again if the window stays | Close blocked, no question. If just answered, stays until the title goes back | The page is asked again. Question if still unanswered, otherwise stays until the title goes back | Nothing, the question is already there | Not checked. The app ends once the message is closed |
+| Page: nothing unanswered | – | Agreed | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Page: a save is unanswered | – | Close blocked | – | Move blocked | Close blocked | Question | – |
+| Page does not answer in 3 seconds | – | Closed, unless the parent has seen an unanswered request: then Close blocked | – | The same rule: Open or Move blocked | The same rule: Open or Close blocked | The same rule: Open or Question | – |
+| The parent decides | – | – | **Closed**, or Close blocked if a `GET` has now taken over a second. The page is asked again while a `GET` is younger than that | – | – | – | – |
+| Save started | Sent | Counts, so Close blocked | Held back. Sent as soon as the page is asked again or the window stays. Not made if the window closes in the same moment | Sent | Sent | Sent | – |
+| Save answered | Shown | Counts as nothing unanswered | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Link to another page, reload or Back. Links in an application list are not among these: they swap in place | Leaves, or Move blocked if a save is unanswered. A save started before the next page comes stops the leaving | The same | Leaves, or Move blocked if a save is held back. The close is then off | Page stays | Page stays | Page stays | – |
+| Wait / Close anyway | – | – | – | – | – | Close blocked / Closed | – |
+| Page crashes, or the child ends | Failed | Failed | Failed | Failed | Failed | Question goes first, then Failed | Ignored, one message is enough |
+| Windows session end | Close blocked if the parent has seen an unanswered request, otherwise the session ends | The same | The same | Held off, and counts as a close | Held off, and counts as a close | Held off | Session ends |
+
+**Close anyway** closes the window and stdin. The child still makes a save it had read, but the save
+may be refused, be dropped unread, or not have left the window, so the parent does not promise it.
+An ordinary close keeps stdin open until the save is answered, so nothing is dropped there. If the answer comes
 first, the question closes by itself.
 
-The same holds for Quit, `SIGTERM`, and the end of the session at shutdown, restart or logout.
+The same holds for Quit, `SIGTERM` sent to the parent alone, and the end of the session at shutdown, restart or logout.
 macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to the window,
 which holds the session only while a save is unanswered, then `session-end`, which closes stdin.
 Windows wants the answer to the first at once, so there the parent goes by what it has seen, without
 asking the page.
 
-If the page itself crashes, the parent closes stdin and tells the Owner to check that the last change was
-saved.
+**Ctrl+C in a terminal is different.** It reaches the child as well as the parent, so the child can
+stop while the page still has a save to send. This affects only someone who starts the app from a
+terminal.
+
+If the page itself crashes, the parent closes stdin at once, takes away the question if it is
+open, and tells the Owner to check that the last change was saved.
 
 | Exit status | Meaning |
 | --- | --- |

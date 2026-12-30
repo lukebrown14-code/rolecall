@@ -137,6 +137,28 @@ const finished = (window, page) => new Promise((resolve) => {
   });
 });
 
+// Interest on an Application, whose answer is drawn in place of the form that sent it.
+const interest = {
+  page: `leads?app=${encodeURIComponent("SWE/kestrel-freight-backend-engineer-go-2026-11-14")}&tab=fit`,
+  prepare: "void 0",
+  send: `{
+    const field = document.getElementById("owner-interest");
+    field.value = "High";
+    field.form.requestSubmit();
+  }`,
+};
+
+// The page is slow: it holds each save back until "send".
+const holdBack = `{
+  const send = window.reallySend = XMLHttpRequest.prototype.send;
+  window.heldBack = [];
+  XMLHttpRequest.prototype.send = function (...args) { window.heldBack.push(() => send.apply(this, args)); };
+}`;
+
+function press(window, keyCode) {
+  for (const type of ["rawKeyDown", "char", "keyUp"]) window.webContents.sendInputEvent({ type, keyCode });
+}
+
 async function open(window, { page, prepare }) {
   const contents = window.webContents;
   const loaded = finished(window, page);
@@ -144,7 +166,8 @@ async function open(window, { page, prepare }) {
   await loaded;
   await inPage(window, prepare);
   contents.session.webRequest.onSendHeaders((details) => {
-    if (details.method === "POST" || details.url.includes("/files/history")) console.log("SENT");
+    if (details.method === "POST" || details.url.includes("/files/history")) console.log(`SENT ${details.method}`);
+    if (new URL(details.url).pathname.endsWith("/events")) console.log("FOLLOWING");
   });
 }
 
@@ -161,32 +184,83 @@ async function submitAndClose(window, save) {
   window.close();
 }
 
+// Runs next between the page's answer to a close and what Electron does with it.
+function afterAnswer(window, next) {
+  const { mainFrame } = window.webContents;
+  const ask = mainFrame.executeJavaScript;
+  mainFrame.executeJavaScript = async function (script, ...rest) {
+    const answer = await ask.call(this, script, ...rest);
+    if (script.includes("rolecallSaving") && answer === false) {
+      mainFrame.executeJavaScript = ask;
+      await next();
+      await delay(250);
+    }
+    return answer;
+  };
+}
+
 const commands = {
   submit: (window) => submit(window, track),
   history: (window) => submit(window, history),
+  submitInterest: (window) => submit(window, interest),
+  async submitHeldBack(window) {
+    await open(window, track);
+    await inPage(window, holdBack);
+    await inPage(window, track.send);
+  },
+  send: (window) => inPage(window, "XMLHttpRequest.prototype.send = window.reallySend; void window.heldBack.forEach((send) => send())"),
+  prepare: (window) => open(window, track),
+  submitPrepared: (window) => inPage(window, track.send),
   submitAndClose: (window) => submitAndClose(window, track),
   uploadAndClose: (window) => submitAndClose(window, upload),
   // The Owner goes to another screen, or loads this one again.
   leave: (window) => inPage(window, `void document.querySelector('.masthead-link[href$="/today"]').click()`),
   reload: (window) => window.webContents.reload(),
+  back: (window) => window.webContents.navigationHistory.goBack(),
+  pageBack: (window) => inPage(window, "void history.back()"),
+  // Closes the dialog, whose form then goes, and follows a link with the keyboard.
+  async keyboard(window) {
+    await inPage(window, `document.getElementById("dialog").close();
+      document.querySelector('.masthead-link[href$="/today"]').focus()`);
+    press(window, "Return");
+  },
+  // Live refresh, or the Owner, has put something else where the form was.
+  redraw: (window) => inPage(window, `void document.getElementById("record-interest").remove()`),
   // The page is stuck, and answers nothing.
   hang: (window) => void inPage(window, "for (;;);").catch(() => {}),
   crash: (window) => window.webContents.forcefullyCrashRenderer(),
   // htmx gives up the form's request, as for a lost connection.
   abort: (window) => window.webContents.executeJavaScript(
     'void htmx.trigger(document.querySelector("#dialog form[hx-post]"), "htmx:abort")'),
+  // The Owner closes before the title says that the answer has come.
+  async abortAndClose(window) {
+    await commands.abort(window);
+    window.close();
+  },
   state: async (window) => ({ title: window.getTitle(), ...await inPage(window, `({
     page: location.pathname.split("/").pop(),
     open: document.getElementById("dialog").open,
     error: document.querySelector("#dialog[open]")?.innerText ?? "",
+    said: document.getElementById("feedback").innerText,
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`) }),
   recoveryRetry: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/retry"]\').click()'),
   duplicateRecoveryChoose: (window) => window.webContents.executeJavaScript(
     'fetch("recovery/choose", { method: "POST", headers: JSON.parse(document.body.getAttribute("hx-headers")) }).then((res) => res.text())'),
+  async holdRecoverySave(window) {
+    const contents = window.webContents;
+    await new Promise((resolve) => {
+      contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/held-save"] }, (_details, release) => {
+        commands.releaseRecoverySave = () => release({});
+        resolve();
+      });
+      void inPage(window, 'void fetch("held-save", { method: "POST" })');
+    });
+  },
   recoveryChoose: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
+  title: (window) => window.getTitle(),
   heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
   followHTTPS: (window) => window.webContents.executeJavaScript(
     'void location.assign("https://example.test/from-page")'),
@@ -199,6 +273,113 @@ const commands = {
     window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);
   },
   close: (window) => window.close(),
+  // Two closes in one turn, so the second comes before the page has answered the first.
+  closeTwice(window) {
+    window.close();
+    window.close();
+  },
+  quitTwice() {
+    app.quit();
+    app.quit();
+  },
+  // A save starts just after the page has said that nothing is unanswered, while Electron, which
+  // is slow, has not acted on it yet. The page then has a quarter of a second to send it.
+  async closeThenSubmit(window) {
+    await open(window, track);
+    afterAnswer(window, () => inPage(window, track.send));
+    window.close();
+  },
+  // The same, and the page is loaded again before Electron acts.
+  async closeSubmitReload(window) {
+    await open(window, track);
+    afterAnswer(window, async () => {
+      await inPage(window, track.send);
+      window.webContents.reload();
+    });
+    window.close();
+  },
+  // The page is on its way out when the save is held back, and Electron then backs off.
+  async reloadSubmitCallOff(window) {
+    await open(window, track);
+    await inPage(window, `window.rolecallSaving(true); location.reload(); ${track.send}`);
+    await delay(500);
+    await inPage(window, "window.rolecallSaving(false)");
+  },
+  // A link in the list puts another Application where the form was, while its save is held back.
+  // Electron then backs off.
+  async submitSwapCallOff(window) {
+    await open(window, interest);
+    await inPage(window, `new Promise((resolve) => {
+      const form = document.getElementById("owner-interest").form;
+      window.rolecallSaving(true);
+      ${interest.send}
+      document.querySelector('.queue-row:not([aria-current]) a[href], a.queue-row:not([aria-current])').click();
+      const swapped = setInterval(() => {
+        if (form.isConnected) return;
+        clearInterval(swapped);
+        resolve();
+      }, 20);
+    })`);
+    await inPage(window, "window.rolecallSaving(false)");
+  },
+  // The page goes without answering, and another comes. Says how long that one held the window.
+  async closeAsThePageGoes(window) {
+    const contents = window.webContents;
+    const { mainFrame } = contents;
+    const ask = mainFrame.executeJavaScript;
+    mainFrame.executeJavaScript = () => new Promise(() => {});
+    let ready = Infinity;
+    contents.prependOnceListener("dom-ready", () => {
+      mainFrame.executeJavaScript = ask;
+      ready = Date.now();
+    });
+    const closed = new Promise((resolve) => window.once("closed", resolve));
+    window.close();
+    contents.reload();
+    await closed;
+    return { held: Date.now() - ready };
+  },
+  // A read that will be slow, on a page with a form to save.
+  async slowRead(window) {
+    await open(window, interest);
+    await inPage(window, history.send);
+  },
+  submitInterestNow: (window) => inPage(window, interest.send),
+  // The same as closeThenSubmit, but Electron does not go through with the close.
+  async callOffThenSubmit(window) {
+    await open(window, track);
+    await inPage(window, "window.rolecallSaving(true)");
+    await inPage(window, track.send);
+    await delay(500);
+    const { open: before } = await commands.state(window);
+    await inPage(window, "window.rolecallSaving(false)");
+    return { before };
+  },
+  // The same, but a busy computer is slow to tell Electron.
+  slowCrashAndClose(window) {
+    for (const source of [app, window.webContents]) {
+      const emit = source.emit;
+      source.emit = function (name, ...args) {
+        if (name !== "render-process-gone") return emit.call(this, name, ...args);
+        // Electron says nothing of a window that has gone.
+        setTimeout(() => window.isDestroyed() || emit.call(this, name, ...args), 1_500);
+      };
+    }
+    commands.crashAndClose(window);
+  },
+  // An error is not an answer, and comes before Electron hears of the crash.
+  errorAndClose(window) {
+    const { mainFrame } = window.webContents;
+    mainFrame.executeJavaScript = () => Promise.reject(new Error("fictional"));
+    window.close();
+    setTimeout(() => window.isDestroyed() || window.webContents.forcefullyCrashRenderer(), 500);
+  },
+  // The page crashes while Electron waits for its answer.
+  crashAndClose(window) {
+    void inPage(window, "for (;;);").catch(() => {});
+    window.close();
+    window.webContents.forcefullyCrashRenderer();
+  },
   quit: () => app.quit(),
   // What Windows sends a window at shutdown, restart and logout. Linux cannot send it.
   logoff(window) {

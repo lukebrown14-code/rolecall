@@ -76,12 +76,26 @@ async function waitFor(contents, expression, message) {
 
 async function switchWorkspace(window) {
   const contents = window.webContents;
+  let lateResponse;
+  const lateSave = new Promise((resolve) => { lateResponse = resolve; });
   let reloadPrompt;
   const prompted = new Promise((resolve) => { reloadPrompt = resolve; });
   dialog.showMessageBox = async (_parent, options) => {
     assert.match(options.message, /Workspace/);
     const response = options.buttons.indexOf("Reload Workspace");
     assert.ok(response >= 0, "There is no way to continue after checking the other save");
+    // Model a close that the page had agreed to before the Owner chose Reload Workspace.
+    const heldBack = await contents.executeJavaScript(`(() => {
+      if (window.rolecallSaving(true)) return false;
+      const form = document.createElement("form");
+      form.setAttribute("hx-post", "late-save");
+      form.setAttribute("hx-swap", "none");
+      document.body.append(form);
+      htmx.process(form);
+      form.requestSubmit();
+      return true;
+    })()`);
+    assert.ok(heldBack, "The page already had an unanswered save");
     reloadPrompt();
     return { response };
   };
@@ -124,9 +138,10 @@ async function switchWorkspace(window) {
   const held = new Promise((resolve) => { holdResponse = resolve; });
   const switched = new Promise((resolve) => {
     contents.session.webRequest.onHeadersReceived({
-      urls: ["*://127.0.0.1/*/held-save", "*://127.0.0.1/*/settings/workspace/switch"],
+      urls: ["*://127.0.0.1/*/held-save", "*://127.0.0.1/*/late-save", "*://127.0.0.1/*/settings/workspace/switch"],
     }, ({ url, statusCode, responseHeaders }, continueResponse) => {
       if (url.endsWith("/held-save")) holdResponse(() => continueResponse({}));
+      else if (url.endsWith("/late-save")) lateResponse(() => continueResponse({}));
       else {
         continueResponse({});
         resolve({ statusCode, responseHeaders });
@@ -140,7 +155,10 @@ async function switchWorkspace(window) {
     if (new URL(url).searchParams.has("t")) signedIn = true;
   });
   const opening = [];
-  const record = ({ url, isMainFrame }) => { if (isMainFrame) opening.push(url); };
+  const origin = new URL(contents.getURL()).origin;
+  const record = ({ url, isMainFrame }) => {
+    if (isMainFrame && new URL(url).origin === origin) opening.push(url);
+  };
   contents.on("did-start-navigation", record);
   try {
     await contents.executeJavaScript(clickSwitch);
@@ -149,11 +167,22 @@ async function switchWorkspace(window) {
     assert.ok(!Object.keys(response.responseHeaders).some((key) => key.toLowerCase() === "hx-redirect"));
     await delay(100);
     assert.equal(opening.length, 0, "The window navigated while another POST was unanswered");
+    const opened = [];
+    shell.openExternal = async (url) => { opened.push(url); };
+    await contents.executeJavaScript('void location.assign("https://example.test/while-saving")');
+    assert.deepEqual(opened, ["https://example.test/while-saving"]);
+    assert.ok(new URL(contents.getURL()).pathname.endsWith("/settings"), "An outside link left the app page");
     assert.ok((await readFile(config, "utf8")).includes(JSON.stringify(next)), "The chosen path was altered");
   } finally {
     release();
   }
   await Promise.race([prompted, delay(5000).then(() => assert.fail("Reload skipped review of the other save"))]);
+  const releaseLate = await Promise.race([lateSave, delay(5000).then(() => assert.fail("The held-back save was never sent"))]);
+  try {
+    assert.equal(opening.length, 0, "The window navigated before the held-back save was answered");
+  } finally {
+    releaseLate();
+  }
   await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Today"',
     "Today did not load after switching Workspace");
   contents.off("did-start-navigation", record);

@@ -62,6 +62,7 @@ function start(env = {}) {
     exit: () => exit,
     exited: () => until(() => exit, "Electron did not exit"),
     line: (start) => until(() => lines.find((line) => line.startsWith(start)), `No ${start} from Electron`),
+    all: (start) => lines.filter((line) => line.startsWith(start)),
     has: (start) => lines.some((line) => line.startsWith(start)),
     async dialog() {
       return JSON.parse((await this.line("DIALOG ")).slice("DIALOG ".length));
@@ -160,6 +161,15 @@ async function assertHeld(run, go) {
   assert.match(state.title, /^Saving…/, "The title does not say why the window is still open");
 }
 
+// Electron asks the page several times a second whether it is still waiting.
+async function assertTitlePutBack(run) {
+  for (const deadline = Date.now() + 3_000; ; await delay(100)) {
+    const { title } = await run.do("state");
+    if (/^(?!Saving).+ - Rolecall$/.test(title)) return;
+    assert.ok(Date.now() < deadline, `The title was not put back: ${title}`);
+  }
+}
+
 // The save fails, because the lock is held for more than ten seconds, and the Owner sees it.
 async function assertFailureShown(run) {
   const deadline = Date.now() + 20_000;
@@ -172,7 +182,7 @@ async function assertFailureShown(run) {
   } while (!/still writing/.test(state.error) && Date.now() < deadline);
   assert.match(state.error, /still writing.*try again/s, "The retry message is not shown");
   assert.equal(state.value, "Robotics", "The typed text was lost");
-  assert.equal(state.title, "Settings - Rolecall", "The title was not put back");
+  await assertTitlePutBack(run);
 }
 
 async function assertEnded(run) {
@@ -183,11 +193,11 @@ async function assertEnded(run) {
 // The window has stayed to show the answer; the next close goes through.
 async function assertSavedThenCloses(workspace, run) {
   await until(() => hasTrack(workspace), "The change was not saved");
-  await delay(1_000);
+  await delay(1_500);
   const state = await run.do("state");
   assert.ok(!state.gone, "The window closed before the next close");
   assert.ok(!state.open, "The saved form is still open");
-  assert.equal(state.title, "Settings - Rolecall", "The title was not put back");
+  await assertTitlePutBack(run);
   await run.do("close");
   await assertEnded(run);
 }
@@ -289,6 +299,8 @@ async function endingTheSessionIsHeldForASave() {
   try {
     assert.ok((await run.do("logoff")).held, "The end of the session was not held");
     await assertHeld(run, go);
+    assert.ok((await run.do("logoff")).held, "The end of the session was not held again");
+    await run.line("DIALOG-CLOSED");
   } finally {
     release();
   }
@@ -397,6 +409,249 @@ const leavingThePageWaitsForASave = () => leavingWaitsForASave("leave");
 const reloadingWaitsForASave = () => leavingWaitsForASave("reload");
 const leavingAfterAHeldCloseWaitsForASave = () => leavingWaitsForASave("close", "leave");
 
+const followingALinkByKeyboardWaitsForASave = () => leavingWaitsForASave("keyboard");
+const goingBackWaitsForASave = () => leavingWaitsForASave("back");
+const goingBackFromThePageWaitsForASave = () => leavingWaitsForASave("pageBack");
+
+// The page has begun the save, and is slow to send it, so Electron has seen no request.
+async function heldBackSave(env) {
+  const workspace = newWorkspace();
+  const run = await startWorking(env);
+  await run.do("submitHeldBack");
+  return { workspace, run };
+}
+
+async function aSaveNotYetSentKeepsThePage() {
+  const { workspace, run } = await heldBackSave();
+  for (const command of ["leave", "reload", "back"]) {
+    await run.do(command);
+    await delay(500);
+    const state = await run.do("state");
+    assert.equal(state.page, "settings", `${command}: the page was left before the save was sent`);
+    assert.equal(state.value, "Robotics", `${command}: the typed text was lost`);
+    assert.match(state.title, /^Saving…/, "The title does not say why the page stays");
+  }
+  await run.do("send");
+  await assertSavedThenCloses(workspace, run);
+}
+
+// A save that never leaves the page, or a page that is wrong about it, cannot trap the window.
+async function aSaveNeverSentDoesNotTrapTheWindow(command) {
+  const { run } = await heldBackSave({ ROLECALL_TEST_ANSWER: "1" });
+  await run.do(command);
+  await until(() => goProcess(), "The Go program ended");
+  await delay(1_500);
+  assert.match((await run.do("state")).title, /^Saving…/, "The title does not say why the window is still open");
+  assert.ok(!run.has("DIALOG "), "The first try asked a question");
+  await run.do(command);
+  assert.match((await run.dialog()).message, /still saving your change/);
+  await assertEnded(run);
+}
+
+const closingWithASaveNeverSentAsks = () => aSaveNeverSentDoesNotTrapTheWindow("close");
+const quittingWithASaveNeverSentAsks = () => aSaveNeverSentDoesNotTrapTheWindow("quit");
+
+// The second close comes while the page is still being asked about the first.
+async function twoQuickTriesAsk(command) {
+  const { workspace, run } = await heldBackSave();
+  await run.do(command);
+  assert.match((await run.dialog()).message, /still saving your change/);
+  await run.line("DIALOG-CLOSED");
+  await assertHeld(run, goProcess());
+  await run.do("send");
+  await assertSavedThenCloses(workspace, run);
+}
+
+const twoQuickClosesAsk = () => twoQuickTriesAsk("closeTwice");
+const twoQuickQuitsAsk = () => twoQuickTriesAsk("quitTwice");
+
+// The Owner cannot have seen an answer that came only just before the second close.
+async function closingAsTheAnswerComesKeepsTheWindow() {
+  const { run, release } = await unansweredSave();
+  try {
+    await run.do("close");
+    await run.do("abortAndClose");
+    await assertTitlePutBack(run);
+    assert.ok(!run.has("DIALOG "), "Closing asked about a save that was answered");
+    await run.do("close");
+  } finally {
+    release();
+  }
+  await assertEnded(run);
+}
+
+// The page gets stuck after its save held up a close.
+async function gettingStuckWhileHeldDoesNotTrapTheWindow() {
+  const { run } = await heldBackSave();
+  await run.do("close");
+  await run.do("hang");
+  await delay(4_500); // longer than the page is given to answer
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// The Owner has begun to leave, and saves before the next screen has come.
+async function aSaveWhileLeavingKeepsThePage() {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  await run.do("prepare");
+  const go = goProcess();
+  process.kill(go, "SIGSTOP");
+  const release = await holdLock(workspace);
+  try {
+    await run.do("leave");
+    await delay(300);
+    await run.do("submitPrepared");
+    await run.line("SENT");
+    process.kill(go, "SIGCONT");
+    await assertFailureShown(run);
+    await run.line("FOLLOWING"); // live refresh goes on
+  } finally {
+    process.kill(go, "SIGCONT");
+    release();
+  }
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// The page that was asked is replaced before it answers, so the next one is asked.
+async function closingAsThePageGoesAsksTheNext() {
+  newWorkspace();
+  const run = await startWorking();
+  const { held } = await run.do("closeAsThePageGoes");
+  assert.ok(!(held > 1_500), `The next page was not asked, and held the window for ${held} ms`);
+  await assertEnded(run);
+}
+
+// Two quick closes with nothing to save are one.
+async function twoQuickIdleClosesClose() {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do("closeTwice");
+  await assertEnded(run);
+  assert.ok(!run.has("DIALOG "), "Closing asked a question");
+}
+
+// Once the page agrees to close it starts no save, so none is cut off by the window going.
+async function noSaveStartsOnceThePageAgreesToClose() {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  await run.do("closeThenSubmit");
+  await assertEnded(run);
+  assert.ok(!run.has("SENT"), "A save was sent from a window that was closing");
+  assert.ok(!hasTrack(workspace));
+}
+
+// Loading the page again in that moment may not throw the save away either.
+async function reloadingKeepsASaveHeldBack(command) {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  await run.do(command);
+  await run.line("SENT POST");
+  await assertSavedThenCloses(workspace, run);
+}
+
+const reloadingAfterASaveHeldBackKeepsIt = () => reloadingKeepsASaveHeldBack("closeSubmitReload");
+const savingAfterAReloadHeldBackKeepsIt = () => reloadingKeepsASaveHeldBack("reloadSubmitCallOff");
+
+async function aSwapSendsASaveHeldBack() {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do("submitSwapCallOff");
+  await delay(500);
+  assert.ok(run.has("SENT POST"), "The save went with its form");
+  await assertTitlePutBack(run);
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// The close backs off for a slow read. A save made after that is sent at once, though the read
+// goes on.
+async function aSaveIsSentWhileASlowReadHoldsTheWindow() {
+  const { run, go, release } = await unansweredSave({}, "slowRead");
+  try {
+    await run.do("close"); // while the read is too young to count
+    await assertHeld(run, go);
+    await run.do("submitInterestNow");
+    await delay(500);
+    assert.ok(run.has("SENT POST"), "The save was held back until the read ended");
+  } finally {
+    release();
+  }
+  await assertTitlePutBack(run);
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// If the window stays after all, what was held back is saved.
+async function aSaveHeldBackIsMadeWhenTheWindowStays() {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  assert.ok((await run.do("callOffThenSubmit")).before, "The form closed before the save was made");
+  await run.line("SENT");
+  await assertSavedThenCloses(workspace, run);
+}
+
+// Go is stalled for far longer than it goes on answering once its pipe closes. An ordinary
+// close does not close the pipe until the save is answered, so that limit cannot cut it off.
+async function closingWaitsForAStalledGo() {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  const go = goProcess();
+  // Opening the form needs Go, so it stops once the page holds the save back.
+  await run.do("submitHeldBack");
+  process.kill(go, "SIGSTOP");
+  try {
+    await run.do("send");
+    await run.line("SENT");
+    await run.do("close");
+    await delay(3_000);
+    await assertHeld(run, go);
+  } finally {
+    process.kill(go, "SIGCONT");
+  }
+  await assertSavedThenCloses(workspace, run);
+}
+
+// The answer to a save is a normal page that says it was refused, and where that would be
+// drawn has gone.
+async function aRefusalIsSaidWhenItsFormHasGone() {
+  const { run, release } = await unansweredSave({}, "submitInterest");
+  try {
+    await run.do("redraw");
+    await run.do("close");
+    let state;
+    await delay(9_000);
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline; await delay(500)) {
+      state = await run.do("state");
+      if (state.said) break;
+    }
+    assert.match(state.said, /Owner Interest could not be saved/, "The refusal was lost");
+    await assertTitlePutBack(run);
+  } finally {
+    release();
+  }
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// A held close whose save is given up: nothing more will come, so the title goes back.
+async function theTitleIsPutBackAfterADroppedRequest() {
+  const { run, release } = await unansweredSave();
+  try {
+    await run.do("close");
+    await delay(500);
+    assert.match((await run.do("state")).title, /^Saving…/);
+    await run.do("abort");
+    await assertTitlePutBack(run);
+    await run.do("close");
+    assert.ok(!run.has("DIALOG "), "Closing asked a question");
+  } finally {
+    release();
+  }
+  await assertEnded(run);
+}
+
 // Opening a Document's history writes, though it is a GET.
 async function openingHistoryIsHeld() {
   const { run, go, release } = await unansweredSave({}, "history");
@@ -407,7 +662,9 @@ async function openingHistoryIsHeld() {
     release();
   }
   await delay(1_000);
-  assert.ok((await run.do("state")).open, "The history is not shown");
+  const state = await run.do("state");
+  assert.ok(state.open, "The history is not shown");
+  await assertTitlePutBack(run);
   await run.do("close");
   await assertEnded(run);
 }
@@ -435,6 +692,47 @@ async function aCrashedPageIsExplained() {
   assert.equal((await run.exited()).code, 1, "Electron's exit status after a failure");
   await nothingRunning();
 }
+
+// Something goes wrong while the Owner reads the question, whose answer no longer matters. The
+// message takes its place, and Go has been ended before it shows.
+async function aFailureReplacesTheQuestion(fault, message) {
+  const { workspace, run, go, release } = await unansweredSave({ ROLECALL_TEST_READING: "1", ROLECALL_TEST_ANSWER: "1" });
+  try {
+    await run.do("close");
+    await run.do("close");
+    await run.dialog();
+    await fault(run, go);
+    await until(() => run.all("DIALOG").length >= 3, "The failure was not told");
+  } finally {
+    release();
+  }
+  const [question, closed, failure] = run.all("DIALOG");
+  assert.match(question, /still saving/);
+  assert.equal(closed, "DIALOG-CLOSED", "The message opened on top of the question");
+  assert.match(failure, message);
+  await until(() => !goProcess(), "The Go program was not ended");
+  process.kill(run.pid, "SIGKILL"); // the Owner is still reading
+  await nothingRunning();
+  return workspace;
+}
+
+async function aCrashReplacesTheQuestion() {
+  const workspace = await aFailureReplacesTheQuestion((run) => run.do("crash"), /window stopped working/);
+  assert.ok(hasTrack(workspace), "The write in progress was cut short");
+}
+
+const goEndingReplacesTheQuestion = () => aFailureReplacesTheQuestion(
+  (_run, go) => process.kill(go, "SIGKILL"), /Rolecall stopped working/);
+
+async function aCrashDuringACloseIsExplained(command = "crashAndClose") {
+  newWorkspace();
+  const run = await startWorking();
+  await run.do(command);
+  await expectFailure(run, /window stopped working/, /check that your last change was saved/);
+}
+
+const aCrashHeardOfLateIsExplained = () => aCrashDuringACloseIsExplained("slowCrashAndClose");
+const anErrorIsNotThePagesAnswer = () => aCrashDuringACloseIsExplained("errorAndClose");
 
 async function killingElectronEndsGo() {
   newWorkspace();
@@ -543,14 +841,38 @@ async function closingWithThePickerOpenEndsItsWait() {
   await assertEnded(run);
 }
 
+async function pickerDoesNotHideAnotherSaveFromClose() {
+  newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_PENDING_PICK: "1", ROLECALL_TEST_RECOVERY: "1" });
+  await run.do("recoveryChoose");
+  await run.line("FOLDER-DIALOG");
+  await run.do("holdRecoverySave");
+  await run.do("close");
+  await until(async () => (await run.do("title")).startsWith("Saving"), "The close did not wait for the save");
+  assert.match(await run.do("heading"), /Couldn’t read/, "The window closed with a save pending");
+  await run.do("releaseRecoverySave");
+  await until(async () => !(await run.do("title")).startsWith("Saving"), "The title stayed on Saving");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function main() {
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
-    closingWithThePickerOpenEndsItsWait, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
+    closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
     closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves, theQuestionClosesOnceAnswered,
     endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
     closingAsASaveIsSentIsHeld, closingAsAFileIsSentIsHeld, leavingThePageWaitsForASave,
     reloadingWaitsForASave, leavingAfterAHeldCloseWaitsForASave, openingHistoryIsHeld,
+    followingALinkByKeyboardWaitsForASave, goingBackWaitsForASave, goingBackFromThePageWaitsForASave,
+    aSaveNotYetSentKeepsThePage, closingWithASaveNeverSentAsks, quittingWithASaveNeverSentAsks,
+    closingAsThePageGoesAsksTheNext, twoQuickClosesAsk, twoQuickQuitsAsk, twoQuickIdleClosesClose, noSaveStartsOnceThePageAgreesToClose,
+    reloadingAfterASaveHeldBackKeepsIt, savingAfterAReloadHeldBackKeepsIt,
+    aSaveIsSentWhileASlowReadHoldsTheWindow, aSaveHeldBackIsMadeWhenTheWindowStays, closingAsTheAnswerComesKeepsTheWindow,
+    gettingStuckWhileHeldDoesNotTrapTheWindow, aSaveWhileLeavingKeepsThePage, aCrashReplacesTheQuestion, goEndingReplacesTheQuestion,
+    aCrashDuringACloseIsExplained, aCrashHeardOfLateIsExplained, anErrorIsNotThePagesAnswer,
+    aSwapSendsASaveHeldBack, closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
     aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,

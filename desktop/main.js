@@ -13,54 +13,81 @@ const helloTimeout = 30_000;
 // Rolecall answers a page well within this. A GET that takes longer may be waiting to write, as
 // opening a Document's history can, so it then counts as a save. No list of routes to keep.
 const slowRead = 1_000;
-// How long a page has to say whether it is saving. One that hangs cannot hold the window.
-const pageTimeout = 1_000;
+// How long the page has to answer before a close. A page that is stuck cannot hold the window. A
+// page that has crashed is as silent, and on a busy computer it can take a second to hear of that.
+const checkTimeout = 3_000;
 
-// Runs in every page. The page knows of a save before Electron sees the request. It also stops
-// itself from being left, by a link or a reload, and guardSaves then lets it go or not.
+// Runs in every page, and is what says that a save is unanswered: the page knows from the moment
+// it starts, before Electron sees a request. Until it is answered the page does not let
+// itself be left, by a link, a key, Back or a reload.
+//
+// rolecallSaving(true) is Electron asking to close. If the page says that nothing is unanswered,
+// it starts no save after that, so its answer stays true until the window has gone. Any other
+// question says that the window stayed, and starts what was held back.
 const watchPage = `(() => {
-  const unanswered = new Map();
-  window.rolecallSaving = (pickers) => {
-    const ignored = new Set(pickers);
-    return unanswered.values().some((path) => !ignored.delete(path));
+  const unanswered = new Map(); // to when each counts as a save
+  let heldBack;
+  let leaving = false; // the next page has been asked for
+  let pickerPaths = [];
+  const saving = () => {
+    const ignored = new Set(pickerPaths);
+    return heldBack?.length > 0 || unanswered.values().some(({ from, path }) =>
+      !ignored.delete(path) && Date.now() >= from);
   };
-  document.addEventListener("htmx:beforeSend", ({ detail: { xhr, requestConfig } }) => {
-    if (requestConfig.verb === "get") return;
-    unanswered.set(xhr, new URL(requestConfig.path, location.href).pathname);
-    xhr.addEventListener("loadend", () => unanswered.delete(xhr));
+  const stay = () => { // the next page must not come and take a save or its answer away
+    if (leaving) window.stop();
+    leaving = false;
+  };
+  window.rolecallSetPickers = (pickers) => { pickerPaths = pickers; };
+  window.rolecallSaving = (closing, pickers = pickerPaths) => {
+    pickerPaths = pickers;
+    const late = heldBack ?? [];
+    heldBack = undefined;
+    for (const start of late) start();
+    if (closing && !saving()) heldBack = [];
+    return saving();
+  };
+  document.addEventListener("htmx:confirm", (event) => {
+    if (!heldBack || event.detail.verb === "get") return;
+    event.preventDefault();
+    heldBack.push(() => event.detail.issueRequest());
+    stay();
   });
-  window.addEventListener("beforeunload", (event) => event.preventDefault());
+  // What is drawn next may remove the form of a save that is held back.
+  document.addEventListener("htmx:beforeSwap", () => heldBack?.splice(0).forEach((start) => start()));
+  document.addEventListener("htmx:beforeSend", ({ detail: { xhr, requestConfig } }) => {
+    unanswered.set(xhr, {
+      from: requestConfig.verb === "get" ? Date.now() + ${slowRead} : 0,
+      path: new URL(requestConfig.path, location.href).pathname,
+    });
+    xhr.addEventListener("loadend", () => unanswered.delete(xhr));
+    if (requestConfig.verb !== "get") stay();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    leaving = !saving();
+    if (!leaving) event.preventDefault();
+  });
 })()`;
 
-// Watches for saves the window sent that are unanswered, so a failed one is never lost unseen.
-// Returns saving, what Electron itself can see now, and holdForSave, which asks the page too
-// and says whether a close must wait. The window then stays to show the answer. Asked again
-// before that, holdForSave asks the Owner.
-function guardSaves(window, origin, savesAnswered) {
+// Closes a window, but not while a save is unanswered, so a failed one is never lost unseen.
+// The states and what can happen in each are a table in docs/reference/desktop-pipe.md.
+function guardSaves(window, origin) {
   const contents = window.webContents;
-  const requests = new Map(); // browser request ID to save state
-  let held = false; // a close was held up
-  let waiting = false; // the title says so, for that or for a page that was not left
-  let busy = false;
-  let answered = new AbortController();
+  // What Electron sees, for when the page cannot be asked: unanswered requests, each to when it
+  // counts as a save.
+  const requests = new Map();
+  let writeSequence = 0;
+  let confirmedReload = false;
+  let checking = false; // finding out whether to close, or asking the Owner
+  let again = false; // another close came meanwhile
+  let waiting = false; // the title says "Saving…", for a close or a page that was not left
+  let agreed = false; // the page's answer may close the window: nothing was held up since it was asked
+  let held = false; // a close was held up, so the next one asks the Owner
+  let failed = false;
+  let answered; // closes the question
+  let question;
 
-  const countsAsSave = (request) => !request.picking && Date.now() >= request.from;
-  const saving = () => requests.values().some(countsAsSave);
-  function wait() {
-    waiting = true;
-    window.setTitle("Saving… - Rolecall");
-  }
-  function settle() {
-    if (!waiting || saving() || window.isDestroyed()) return;
-    waiting = held = false;
-    answered.abort(); // closes the question
-    answered = new AbortController();
-    window.setTitle(contents.getTitle());
-  }
-  window.on("page-title-updated", (event) => {
-    if (waiting) event.preventDefault();
-  });
-
+  // A second window would need these registered once and routed by webContentsId: a session keeps one of each.
   const { webRequest } = contents.session;
   webRequest.onBeforeRequest(({ id, method, url }, callback) => {
     const read = method === "GET" || method === "HEAD";
@@ -68,7 +95,10 @@ function guardSaves(window, origin, savesAnswered) {
     const stream = read && /^\/[^/]+\/events$/.test(URL.parse(url)?.pathname);
     if (!stream) {
       const writes = [...requests.values()].filter((request) => request.write);
-      if (!read) for (const request of writes) request.overlapped = true;
+      if (!read) {
+        writeSequence++;
+        for (const request of writes) request.overlapped = true;
+      }
       requests.set(id, {
         from: read ? Date.now() + slowRead : 0,
         path: URL.parse(url)?.pathname,
@@ -89,48 +119,72 @@ function guardSaves(window, origin, savesAnswered) {
     callback({ requestHeaders });
   });
   // A request ends in one of these, whether it was answered, failed or was given up.
-  const ended = ({ id }) => {
-    const request = requests.get(id);
-    if (!requests.delete(id)) return;
-    settle();
-    savesAnswered(id, countsAsSave(request));
-  };
+  const ended = ({ id }) => requests.delete(id);
   webRequest.onCompleted(ended);
   webRequest.onErrorOccurred(ended);
-  contents.on("render-process-gone", () => {
-    requests.clear();
-    settle();
-  });
+  contents.on("render-process-gone", () => requests.clear());
 
+  // Before any question, so that the page can answer it.
+  const pickerPaths = () => [...requests.values()].filter((request) => request.picking).map((request) => request.path);
   contents.on("dom-ready", () => contents.mainFrame.executeJavaScript(watchPage).catch(() => {}));
-  // preventDefault here lets the page go.
-  contents.on("will-prevent-unload", (event) => {
-    if (saving()) wait();
-    else event.preventDefault();
-  });
 
-  // Whether the page has a save unanswered, or undefined if it does not say in time.
-  const askPage = () => {
-    const pickers = [...requests.values()].filter((request) => request.picking).map((request) => request.path);
-    return Promise.race([
-      contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${JSON.stringify(pickers)}))`)
-        .catch(() => undefined),
-      delay(pageTimeout),
-    ]);
-  };
-  // Whether a save was unanswered at any moment of asking.
-  async function unansweredSave() {
-    // Ends when Electron sees the save, or when nothing at all is unanswered.
-    for (let seen = false; ;) {
-      seen ||= saving();
-      const page = await askPage();
-      if (window.isDestroyed()) return false;
-      seen ||= page === true;
-      if (saving()) return true;
-      if (page === undefined || (!page && requests.values().every((request) => request.picking))) return seen;
+  const countsAsSave = (request) => !request.picking && Date.now() >= request.from;
+  const seen = () => requests.values().some(countsAsSave);
+  // If the next page takes this one's place it is asked instead.
+  async function askPage(closing) {
+    let ask;
+    const answer = new Promise((resolve) => {
+      ask = async () => {
+        try {
+          resolve(await contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${closing}, ${JSON.stringify(pickerPaths())}))`));
+        } catch { /* An error is no answer. If the page has crashed, Electron will hear of it. */ }
+      };
+    });
+    contents.on("dom-ready", ask);
+    ask();
+    try {
+      return await Promise.race([answer, delay(checkTimeout)]);
+    } finally {
+      contents.off("dom-ready", ask);
+    }
+  }
+  // A page that has not answered in time counts as having no save that Electron has not seen.
+  async function unansweredSave(closing) {
+    const start = Date.now();
+    for (;;) {
+      if (closing && seen()) return true;
+      const last = Date.now() - start >= slowRead; // before asking, so that a read that old has counted
+      const answer = await askPage(closing);
+      if (answer) return true;
+      // Before a close, a read that has just begun has a second to end, or to count as a save.
+      // After one was held, Electron can hear a little later than the page that a request ended.
+      const unsure = closing ? requests.values().some((request) => !request.picking) : seen();
+      if (answer === undefined || !unsure || last) return seen();
       await delay(20);
     }
   }
+
+  // Says "Saving…" in the title until nothing is unanswered, however that comes about.
+  async function wait() {
+    if (waiting) return;
+    waiting = true;
+    agreed = false;
+    answered = new AbortController();
+    window.setTitle("Saving… - Rolecall");
+    do await delay(100);
+    while (!window.isDestroyed() && await unansweredSave(false));
+    waiting = held = false;
+    answered.abort();
+    if (!window.isDestroyed()) window.setTitle(contents.getTitle());
+  }
+  window.on("page-title-updated", (event) => {
+    if (waiting) event.preventDefault();
+  });
+  contents.on("will-prevent-unload", (event) => {
+    // A refused navigation also cancels an agreed close and releases held-back saves.
+    wait();
+    if (confirmedReload && !seen()) event.preventDefault();
+  });
 
   async function ask() {
     const { signal } = answered;
@@ -149,32 +203,65 @@ function guardSaves(window, origin, savesAnswered) {
   }
 
   async function holdForSave() {
-    if (busy) return true;
-    busy = true;
-    try {
-      if (!(await unansweredSave())) return false;
-      if (held) await ask();
-      else {
+    again = true;
+    if (checking) return;
+    checking = true;
+    while (again && !failed && !window.isDestroyed()) {
+      again = false;
+      // While the title says "Saving…" the Owner has not seen the answer, so no close goes through.
+      agreed = !waiting;
+      const saving = await unansweredSave(agreed);
+      if (failed || window.isDestroyed()) break;
+      if (agreed && !saving) {
+        window.destroy();
+        break;
+      }
+      askPage(false); // the window stays, so the page sends what it held back
+      if (!saving) continue;
+      if (held) {
+        question = ask().catch(() => {});
+        await question;
+        again = false; // the question answered every close until now
+      } else {
         held = true;
         wait();
-        settle(); // it may have been answered by now
       }
-      return true;
-    } finally {
-      busy = false;
     }
+    checking = false;
+  }
+
+  // Something else went wrong: its message takes the place of the question.
+  function giveUp() {
+    failed = true;
+    answered?.abort();
+    return question;
   }
   return {
-    saving,
+    saving: () => waiting || seen(),
     holdForSave,
-    overlapped(id) {
-      return requests.get(id)?.overlapped ||
-        requests.entries().some(([other, request]) => other !== id && countsAsSave(request));
+    giveUp,
+    writeSequence: () => writeSequence,
+    overlapped: (id) => requests.get(id)?.overlapped ||
+      requests.entries().some(([other, request]) => other !== id && countsAsSave(request)),
+    async readyToReload() {
+      if (failed || checking || waiting || seen()) return false;
+      // The window is staying. Send any save the page was holding back before navigating.
+      return await askPage(false) === false && !failed && !checking && !waiting && !seen();
+    },
+    async reload(address, confirmed) {
+      confirmedReload = confirmed;
+      try {
+        await window.loadURL(address);
+      } finally {
+        confirmedReload = false;
+      }
     },
     setPicking(id, picking) {
       const request = requests.get(id);
-      if (request) request.picking = picking;
-      settle();
+      if (!request) return;
+      request.picking = picking;
+      void contents.mainFrame.executeJavaScript(
+        `window.rolecallSetPickers?.(${JSON.stringify(pickerPaths())})`).catch(() => {});
     },
   };
 }
@@ -338,7 +425,7 @@ function startDesktop() {
     if (expected === "hello") child.kill("SIGKILL");
     // Before ready, the Go program's own words say why it could not start.
     const detail = !signIn && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
-    failure = Promise.resolve()
+    failure = Promise.all(BrowserWindow.getAllWindows().map((window) => window.giveUp()))
       .then(() => dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] }))
       .catch(() => {});
   }
@@ -349,17 +436,12 @@ function startDesktop() {
   const stopped = () => fail("Rolecall stopped working.", checkSaved);
 
   app.on("window-all-closed", () => app.quit());
-  // Holds up a close, a quit or the end of the session until it is known that no save is
-  // unanswered, then closes the window. A Go program that was told to stop can no longer be
-  // waited for.
+  // Every close, quit and held end of the session comes here. A Go program that was told to stop
+  // can no longer be waited for.
   function hold(event) {
     if (stopping) return;
     event.preventDefault();
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.holdForSave().catch(() => false).then((held) => {
-        if (!held && !window.isDestroyed()) window.destroy();
-      });
-    }
+    for (const window of BrowserWindow.getAllWindows()) window.holdForSave();
   }
   // Ends Go, which finishes what it is writing and exits.
   function finish() {
@@ -432,39 +514,51 @@ function startDesktop() {
       if (queuedReload !== reload) return;
       if (response === 1) {
         reload.confirmed = true;
-        flushReload();
       } else queuedReload = undefined;
     } catch {
       if (queuedReload === reload) queuedReload = undefined;
     }
   }
 
-  function flushReload() {
-    const reload = queuedReload;
-    if (!reload?.address || stopping || window.isDestroyed() || saves.saving()) return;
-    if (reload.overlapped && !reload.confirmed) {
-      if (!reload.asking) {
-        reload.asking = true;
-        void confirmReload(reload);
+  async function flushReload(reload) {
+    const current = () => queuedReload === reload && !stopping && !window.isDestroyed();
+    while (current()) {
+      reload.overlapped ||= saves.overlapped(reload.id) || saves.writeSequence() !== reload.sequence;
+      if (saves.saving() || !(await saves.readyToReload())) {
+        await delay(50);
+        continue;
       }
-      return;
+      if (!current()) return;
+      if (reload.overlapped && !reload.confirmed) {
+        await confirmReload(reload);
+        continue;
+      }
+      try {
+        await saves.reload(reload.address, reload.confirmed);
+        if (current()) queuedReload = undefined;
+        return;
+      } catch (error) {
+        if (error.code !== "ERR_ABORTED") {
+          if (current()) stopped();
+          return;
+        }
+        await delay(50);
+      }
     }
-    queuedReload = undefined;
-    load(reload.address);
   }
 
   async function queueReload({ url: raw, request_id }) {
     const url = signInURL(raw);
     if (!url || url.origin !== signIn.origin) return { error: "Invalid desktop sign-in link." };
     const id = Number(request_id);
-    const reload = { id, overlapped: saves.overlapped(id) };
+    const reload = { id, overlapped: saves.overlapped(id), sequence: saves.writeSequence() };
     queuedReload = reload;
     try {
       const address = await redeemSignIn(url);
       if (queuedReload === reload) {
         reload.address = address;
         // The switch is waiting for this reply before it can finish its POST.
-        setImmediate(flushReload);
+        void flushReload(reload);
       }
       return {};
     } catch {
@@ -552,12 +646,7 @@ function startDesktop() {
         }
         expected = "request";
         window = openWindow(signIn.origin, hold, finish);
-        saves = guardSaves(window, signIn.origin, (id, wasSaving) => {
-          if (queuedReload) {
-            queuedReload.overlapped ||= wasSaving && queuedReload.id !== id;
-            setImmediate(flushReload);
-          }
-        });
+        saves = guardSaves(window, signIn.origin);
         Object.assign(window, saves);
         window.webContents.on("render-process-gone", () => {
           queuedReload = undefined;

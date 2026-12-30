@@ -356,7 +356,7 @@ global.document.createElement = () => ({ set textContent(text) { told.push(text)
 const change = (verb, isConnected, end, status, responseText) => {
   const ends = {}, xhr = { status, responseText, addEventListener: (name, f) => { ends[name] = f; } };
   told = [];
-  listeners["htmx:beforeSend"]({ detail: { xhr, elt: { isConnected }, requestConfig: { verb } } });
+  listeners["htmx:beforeSend"]({ detail: { xhr, elt: { isConnected }, target: { isConnected: true }, requestConfig: { verb } } });
   if (ends[end]) ends[end]();
   return told.join() || "nothing";
 };
