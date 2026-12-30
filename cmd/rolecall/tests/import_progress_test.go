@@ -6,12 +6,15 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // AUD-012: `rolecall mcp` reports a slow one-time import on stderr (see
 // import_progress_test.go in package main). A small Workspace imports within the quiet
 // time, so stderr stays clean and stdout stays the protocol's.
 func TestMCPQuickImportWritesNoProgress(t *testing.T) {
+	testenv.SkipOnWindows(t, "a slow Windows runner outlasts the quiet time, so the import reports its progress")
 	binary := buildRolecall(t)
 	workspace := legacyWorkspace(t)
 	var stdout, stderr bytes.Buffer
