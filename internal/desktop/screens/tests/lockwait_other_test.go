@@ -2,10 +2,13 @@
 
 package screens_test
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-// awaitLockWaiters cannot see open files here, so a test that needs it is skipped.
+// awaitLockWaiters cannot see open files here, so it gives the writers time to queue.
 func awaitLockWaiters(t *testing.T, _ string, _ int) {
 	t.Helper()
-	t.Skip("cannot see which files are open on this system")
+	time.Sleep(2 * time.Second)
 }

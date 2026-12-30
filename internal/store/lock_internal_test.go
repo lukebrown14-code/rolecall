@@ -557,8 +557,12 @@ func TestTheLockFileIsPrivateAndEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(s.lock.path)
-	if err != nil || info.Mode() != privateFileMode || info.Size() != 0 {
-		t.Errorf("lock = %v, %v", info, err)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatalf("lock = %v, %v", info, err)
+	}
+	// Windows ignores Unix permissions; private Workspace files are #533.
+	if runtime.GOOS != "windows" && info.Mode() != privateFileMode {
+		t.Errorf("lock mode = %v", info.Mode())
 	}
 }
 
@@ -739,7 +743,9 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, folder := lockBench(t)
-			if err := plant(s.lock.path); err != nil {
+			if err := plant(s.lock.path); errors.Is(err, errors.ErrUnsupported) {
+				t.Skip("this system puts no pipe in a folder")
+			} else if err != nil {
 				t.Fatal(err)
 			}
 			before := workspaceTree(t, s.root)
@@ -829,6 +835,12 @@ func TestALockFileThatWasDeletedIsNotTheLock(t *testing.T) {
 	s, _ := lockBench(t)
 	release := hold(t, s.root)
 	defer release()
+	if runtime.GOOS == "windows" {
+		// Windows may refuse to delete a file that is open, so then it cannot happen.
+		if err := os.Remove(s.lock.path); err != nil {
+			return
+		}
+	}
 	asked := 0
 	s.lock.try = func(f *os.File) error {
 		if asked++; asked == 1 {

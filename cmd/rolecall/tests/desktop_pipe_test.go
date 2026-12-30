@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // pipeWait bounds every wait for the child, so a broken contract fails and does not hang.
@@ -396,9 +397,7 @@ func (p *parent) sendChange(path, token string, form url.Values) {
 // writer for longer than a page is given to finish. The change is still made, and only then
 // does the child exit.
 func TestDesktopPipeClosingFinishesAWrite(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a change up")
-	}
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a change up (#503)")
 	workspace := legacyWorkspace(t)
 	p := startParent(t, t.TempDir(), "--dir", workspace)
 	p.open()
@@ -609,9 +608,7 @@ func openBrowser(t *testing.T, workspace string) *parent {
 // Opening a Document's history records an edit made outside Rolecall, so a GET writes too.
 // Stopping while it waits for the lock still records the edit, however the app is run.
 func TestStoppingFinishesAWriteAPageMakes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a write up")
-	}
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a write up (#503)")
 	const application = "SWE/fern"
 	for _, tc := range []struct {
 		mode string
@@ -622,6 +619,9 @@ func TestStoppingFinishesAWriteAPageMakes(t *testing.T) {
 		{"browser", openBrowser, func(p *parent) { _ = p.cmd.Process.Signal(os.Interrupt) }},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
+			if tc.mode == "browser" {
+				testenv.SkipOnWindows(t, "Windows cannot send another program Ctrl+C")
+			}
 			workspace := legacyWorkspace(t)
 			folder := filepath.Join(workspace, "jobs", filepath.FromSlash(application))
 			ws, err := store.OpenWorkspace(workspace)
@@ -786,12 +786,9 @@ func TestDesktopPipeClosingEndsAStuckStart(t *testing.T) {
 // While starting waits for another program's lock, it has changed nothing, so the parent going
 // ends it at once. It must not import the Workspace later, with no one there.
 func TestDesktopPipeClosingEndsAStartThatWaitsForTheLock(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a start up")
-	}
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a start up (#503)")
 	workspace := legacyWorkspace(t)
-	_, release := holdLock(t, workspace)
-	forgetImport(t, workspace)
+	release := holdUnopened(t, workspace)
 	p := startParent(t, t.TempDir(), "--dir", workspace)
 	p.next()
 	p.send(`{"type":"start"}`)
@@ -840,9 +837,7 @@ func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
 // The same with no config.toml, where starting finds a Workspace in the default folder, or the
 // one that was the default before.
 func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a start up")
-	}
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet, so this test cannot hold a start up (#503)")
 	for _, folder := range []string{"rolecall", filepath.Join(".rolecall", "workspace")} {
 		t.Run(folder, func(t *testing.T) {
 			home := t.TempDir()
@@ -850,8 +845,7 @@ func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
 			if err := os.CopyFS(workspace, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
 				t.Fatal(err)
 			}
-			_, release := holdLock(t, workspace)
-			forgetImport(t, workspace)
+			release := holdUnopened(t, workspace)
 			p := startParent(t, home)
 			p.next()
 			p.send(`{"type":"start"}`)
@@ -864,15 +858,31 @@ func TestDesktopPipeClosingEndsAFirstStartThatWaitsForTheLock(t *testing.T) {
 	}
 }
 
-// forgetImport makes a Workspace that holdLock imported one that never was.
-func forgetImport(t *testing.T, workspace string) {
+// holdUnopened takes the lock of a Workspace that was never imported, as a program does that is
+// about to import it, until release is called. That program then ends without the import.
+func holdUnopened(t *testing.T, workspace string) (release func()) {
 	t.Helper()
-	database := filepath.Join(workspace, "rolecall.sqlite")
-	for _, name := range []string{database, database + "-wal", database + "-shm", filepath.Join(workspace, ".rolecall-original")} {
-		if err := os.RemoveAll(name); err != nil {
-			t.Fatal(err)
-		}
+	held, let, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, err := store.OpenWorkspaceReporting(workspace, nil, func() {
+			close(held)
+			<-let
+			runtime.Goexit() // gives the lock back, and goes no further
+		})
+		t.Errorf("the Workspace was opened, or its lock not taken: %v", err)
+	}()
+	select {
+	case <-held:
+	case <-ended:
+		t.FailNow()
 	}
+	release = sync.OnceFunc(func() {
+		close(let)
+		<-ended
+	})
+	t.Cleanup(release)
+	return release
 }
 
 // endsWhileLocked closes the pipe while the child waits for the lock to import workspace. The
