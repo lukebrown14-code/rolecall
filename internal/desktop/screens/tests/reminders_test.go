@@ -1,12 +1,14 @@
 package screens_test
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,9 +40,10 @@ func TestReminderChanges(t *testing.T) {
 	ws := migratedStore(t, root)
 	now := time.Date(2026, 12, 22, 9, 40, 0, 0, time.FixedZone("local", 11*3600))
 	cfg := config.Config{InterviewAlert: "15", AssessmentAlert: "0", FollowUpDays: 14}
+	var readErr error
 	path := filepath.Join(t.TempDir(), "config.toml")
 	start := func() *run {
-		return startWithStore(t, ws, screens.WithClock(func() time.Time { return now }), screens.WithMachine(screens.Machine{Path: path, Read: func() (config.Config, error) { return cfg, nil }}))
+		return startWithStore(t, ws, screens.WithClock(func() time.Time { return now }), screens.WithMachine(screens.Machine{Path: path, Read: func() (config.Config, error) { return cfg, readErr }}))
 	}
 	r := start()
 	var calls []string
@@ -48,7 +51,7 @@ func TestReminderChanges(t *testing.T) {
 	check := func(minutes, want int) {
 		t.Helper()
 		now = now.Add(time.Duration(minutes) * time.Minute)
-		r.server.CheckReminders(notify)
+		r.server.CheckReminders(context.Background(), notify)
 		if len(calls) != want {
 			t.Fatalf("%v: got %v, want %d alerts", now, calls, want)
 		}
@@ -68,6 +71,9 @@ func TestReminderChanges(t *testing.T) {
 	check(4, 0)
 	check(5, 1)
 	check(0, 1)
+	if calls[0] != "Interview reminder. Open Rolecall for details." {
+		t.Fatalf("notification wording = %q, want today's exact reminder wording", calls[0])
+	}
 	says(t, signedInMover(t, r, root).get("/reminders"), "Desktop notification unavailable", "Interview", "Fern Systems")
 	says(t, signedInMover(t, r, root).get("/leads?app=SWE%2Ffern&tab=interviews"), "Private round", "10:05")
 	cfg.InterviewAlert = "0"
@@ -85,8 +91,135 @@ func TestReminderChanges(t *testing.T) {
 	r = start()
 	check(5, 3)
 	says(t, signedInMover(t, r, root).get("/reminders"), "Assessment", "Fern Systems", "10:15", "10:17", "tab=interviews")
+	// A config.toml that names no Workspace, as when --dir does, still has its alerts.
+	at := now.Add(time.Hour)
+	save(store.ApplicationEvent{}, store.EventDetails{Kind: "interview", Title: "Private round", At: at.Format(store.NextStepDateTimeLayout)})
+	readErr = config.ErrNoWorkspace
+	check(60, 4)
+	// Switching every alert off empties the list as well.
+	cfg = config.Config{}
+	check(0, 4)
+	if out := signedInMover(t, r, root).get("/reminders"); strings.Contains(out, "Fern Systems") {
+		t.Errorf("reminders are off, and the app still lists them: %s", out)
+	}
 	if strings.Contains(strings.Join(calls, " "), "Private") {
 		t.Fatal("private title in alert")
+	}
+}
+
+func TestWorkspaceSwitchDoesNotWaitForReminderCommand(t *testing.T) {
+	firstRoot := restartWorkspace(t)
+	importWorkspace(t, firstRoot)
+	first := openProduction(t, firstRoot)
+	at := "2026-12-22T10:00"
+	if _, err := first.SaveApplicationEvent(restartID, 0, 0, store.EventDetails{Kind: "interview", Title: "Synthetic interview", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	secondRoot := restartWorkspace(t)
+	second := openProduction(t, secondRoot)
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	r := startWithStore(t, first, screens.WithClock(func() time.Time { return now }), screens.WithMachine(screens.Machine{
+		Path: filepath.Join(t.TempDir(), "config.toml"),
+		Read: func() (config.Config, error) { return config.Config{InterviewAlert: "0"}, nil },
+	}))
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo) // before the server closes, which would wait for it
+	checked := make(chan struct{})
+	go func() {
+		r.server.CheckReminders(context.Background(), func(string) error {
+			close(entered)
+			<-release
+			return nil
+		})
+		close(checked)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("reminder check did not reach the system command")
+	}
+
+	switched := make(chan error, 1)
+	switching := make(chan struct{})
+	go func() {
+		close(switching)
+		switched <- r.server.SwitchWorkspace(second)
+	}()
+	<-switching
+	select {
+	case err := <-switched:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Workspace switch waited for the notification command")
+	}
+	if got := r.server.WorkspaceRoot(); got != secondRoot {
+		t.Fatalf("active Workspace = %q, want %q", got, secondRoot)
+	}
+	letGo()
+	select {
+	case <-checked:
+	case <-time.After(time.Second):
+		t.Fatal("reminder command did not finish after release")
+	}
+}
+
+func TestCancelledReminderCheckLeavesUnsentRemindersUnclaimed(t *testing.T) {
+	root := restartWorkspace(t)
+	importWorkspace(t, root)
+	workspace := openProduction(t, root)
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	for _, title := range []string{"Synthetic round one", "Synthetic round two", "Synthetic round three"} {
+		if _, err := workspace.SaveApplicationEvent(restartID, 0, 0, store.EventDetails{
+			Kind: "interview", Title: title, At: now.Format(store.NextStepDateTimeLayout),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	configPath := filepath.Join(t.TempDir(), "config.toml")
+	options := []screens.Option{
+		screens.WithClock(func() time.Time { return now }),
+		screens.WithMachine(screens.Machine{Path: configPath, Read: func() (config.Config, error) {
+			return config.Config{InterviewAlert: "0"}, nil
+		}}),
+	}
+	r := startWithStore(t, workspace, options...)
+	ctx, cancel := context.WithCancel(context.Background())
+	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		r.server.CheckReminders(ctx, func(string) error {
+			close(started)
+			<-release
+			return context.Canceled
+		})
+		close(finished)
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("the first notification command did not start")
+	}
+	cancel()
+	close(release)
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("cancelled reminder check did not finish")
+	}
+	r.server.Close()
+
+	reopened := startWithStore(t, openProduction(t, root), options...)
+	var sent []string
+	reopened.server.CheckReminders(context.Background(), func(body string) error {
+		sent = append(sent, body)
+		return nil
+	})
+	if len(sent) != 3 {
+		t.Fatalf("notifications after reopening = %v, want all 3 reminders", sent)
 	}
 }
 
@@ -109,13 +242,13 @@ func TestReminderDates(t *testing.T) {
 			r := startWithStore(t, ws, screens.WithClock(func() time.Time { return now }), screens.WithMachine(screens.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
 			var calls []string
 			notify := func(body string) error { calls = append(calls, body); return nil }
-			r.server.CheckReminders(notify)
+			r.server.CheckReminders(context.Background(), notify)
 			if len(calls) != 0 {
 				t.Fatal(calls)
 			}
 			now = now.Add(time.Minute)
-			r.server.CheckReminders(notify)
-			r.server.CheckReminders(notify)
+			r.server.CheckReminders(context.Background(), notify)
+			r.server.CheckReminders(context.Background(), notify)
 			if len(calls) != 1 || !strings.Contains(calls[0], tc.label) {
 				t.Fatal(calls)
 			}
@@ -139,7 +272,7 @@ func TestReminderTimingChoices(t *testing.T) {
 			cfg := config.Config{InterviewAlert: minutes}
 			run := startIn(t, root, screens.WithClock(func() time.Time { return now }), screens.WithMachine(screens.Machine{Path: filepath.Join(t.TempDir(), "config.toml"), Read: func() (config.Config, error) { return cfg, nil }}))
 			called := false
-			run.server.CheckReminders(func(string) error { called = true; return nil })
+			run.server.CheckReminders(context.Background(), func(string) error { called = true; return nil })
 			if called != (minutes != "off" && minutes != "30") {
 				t.Fatal("unexpected reminder delivery", called)
 			}
