@@ -221,12 +221,12 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 		return path, sumDocument(data), s.atomicWrite(path, data, privateFileMode)
 	}
 	var resume, letter []byte
-	out.Resume, resume, err = stage("Resume.pdf", AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, in.AttachedResume, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate)
+	out.Resume, resume, err = stage("Resume.pdf", AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, in.AttachedResume, a.resumeAttachmentCurrent())
 	if err != nil {
 		return out, err
 	}
 	if !a.ResumeOnly {
-		out.Letter, letter, err = stage("Cover Letter.pdf", AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, in.AttachedLetter, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate)
+		out.Letter, letter, err = stage("Cover Letter.pdf", AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, in.AttachedLetter, a.coverLetterAttachmentCurrent())
 		if err != nil {
 			return out, err
 		}
@@ -350,8 +350,8 @@ func (s *Store) checkSubmissionSources(a Application, resume, letter []byte) err
 		return built != "" && !stale && same(filepath.Join(a.Folder, outDir, built)) ||
 			valid && attached != nil && same(filepath.Join(a.Folder, attachedDir, doc, attached.Name))
 	}
-	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate, a.AttachedResume) ||
-		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate, a.AttachedCoverLetter) {
+	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.resumeAttachmentCurrent(), a.AttachedResume) ||
+		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.coverLetterAttachmentCurrent(), a.AttachedCoverLetter) {
 		return ErrSubmission
 	}
 	return nil
