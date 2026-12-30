@@ -107,6 +107,7 @@ func TestTheFirstOpenBackupIsSavedOnceForEveryProgram(t *testing.T) {
 // for the full disk: the system refuses the write that would copy the large CV, after smaller
 // files were copied, while everything else opening writes still fits.
 func TestAFullDiskDuringTheFirstOpenBackupStopsTheOpen(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no limit on the size of the files a program writes, which stands in for a full disk")
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("sh sets the limit on file size, and is not installed")
