@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
 // Setup describes the local dependencies checked by rolecall doctor.
@@ -34,6 +35,7 @@ const (
 
 // The tools doctor checks, by the command it looks for on PATH.
 const (
+	windowsOS  = "windows"
 	toolTypst  = "typst"
 	toolPandoc = "pandoc"
 )
@@ -46,6 +48,11 @@ func installHints(goos string) map[string]string {
 		return map[string]string{
 			toolTypst:  "brew install typst",
 			toolPandoc: "brew install pandoc",
+		}
+	case windowsOS:
+		return map[string]string{
+			toolTypst:  "Run winget install --id Typst.Typst -e, then reopen Rolecall. If PATH is still missing the tool, sign out of Windows and back in",
+			toolPandoc: "Run winget install --id JohnMacFarlane.Pandoc -e, then reopen Rolecall. If PATH is still missing the tool, sign out of Windows and back in",
 		}
 	case "linux":
 		return map[string]string{
@@ -152,7 +159,7 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 
 	editor := config.CommandName(config.ResolveEditor(setup.Editor))
 	if path, err := lookup(editor); err != nil || path == "" {
-		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Detail: editor, Hint: "Install the Editor or set editor in " + configPath})
+		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Detail: editor, Hint: editorHint(goos, configPath)})
 	} else if setup.EditorIsFallback {
 		// vi is on the machine but is the editor a first-time user cannot leave: not an OK.
 		report.Checks = append(report.Checks, CheckResult{Name: editorCheckLabel, Found: true, Detail: path,
@@ -174,18 +181,14 @@ func CheckSetup(setup Setup, lookup LookupPath) SetupReport {
 // lookPathOnPath resolves an executable without starting it, preserving
 // ADR-0003's restriction on process launches.
 func lookPathOnPath(name string) (string, error) {
+	if runtime.GOOS == windowsOS {
+		return process.LookPath(name)
+	}
 	if filepath.IsAbs(name) || strings.ContainsRune(name, filepath.Separator) {
 		return executable(name)
 	}
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		candidate := filepath.Join(dir, name)
-		if runtime.GOOS == "windows" && filepath.Ext(candidate) == "" {
-			for _, ext := range filepath.SplitList(os.Getenv("PATHEXT")) {
-				if path, err := executable(candidate + ext); err == nil {
-					return path, nil
-				}
-			}
-		}
 		if path, err := executable(candidate); err == nil {
 			return path, nil
 		}
@@ -198,8 +201,15 @@ func executable(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0) {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 		return "", fmt.Errorf("%s is not executable", path)
 	}
 	return path, nil
+}
+
+func editorHint(goos, configPath string) string {
+	if goos == windowsOS {
+		return "Set editor in " + configPath + " to a graphical .exe. Quote a path with spaces before adding flags"
+	}
+	return "Install the Editor or set editor in " + configPath
 }

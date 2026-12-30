@@ -105,10 +105,19 @@ type workspace struct {
 	builder      documents.Builder
 }
 
+func TestMain(m *testing.M) { testenv.Main(m) }
+
 func newWorkspace(t *testing.T) *workspace {
 	t.Helper()
-	w := &workspace{t: t, root: t.TempDir(), tools: testenv.FakeBuildTools(t)}
-	w.folder = filepath.Join(w.root, "jobs", "SWE", "acme-developer")
+	w := buildWorkspace(t, t.TempDir(), "acme-developer")
+	w.tools = testenv.FakeBuildTools(t)
+	return w
+}
+
+func buildWorkspace(t *testing.T, root, application string) *workspace {
+	t.Helper()
+	w := &workspace{t: t, root: root}
+	w.folder = filepath.Join(w.root, "jobs", "SWE", application)
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +174,11 @@ func (w *workspace) write(rel, text string) {
 
 func (w *workspace) doc(name, text string) {
 	w.t.Helper()
-	w.write("jobs/SWE/acme-developer/"+name, text)
+	rel, err := filepath.Rel(w.root, filepath.Join(w.folder, name))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.write(rel, text)
 }
 
 // profileLinks puts links in the Profile, which is what lets a Build fetch them.

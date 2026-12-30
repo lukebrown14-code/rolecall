@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,6 +98,7 @@ const (
 	pdffonts  = "pdffonts"
 
 	toolTimeout = 2 * time.Minute
+	isWindows   = runtime.GOOS == "windows"
 
 	// The scratch copies hold the Owner's details.
 	scratchDirMode  os.FileMode = 0o700
@@ -241,7 +243,11 @@ func (r *run) note(lines ...string) { r.result.Notes = append(r.result.Notes, li
 func (b Builder) start(opts Options) (*run, error) {
 	for _, tool := range []string{pandoc, typst} {
 		if !process.OnPath(tool) {
-			return nil, &Failure{Kind: ExternalFailed, Message: tool + " not found. Run: brew install pandoc typst poppler"}
+			message := tool + " not found. Run: brew install pandoc typst poppler"
+			if isWindows {
+				message = tool + " not found. Run rolecall doctor for Windows setup instructions."
+			}
+			return nil, &Failure{Kind: ExternalFailed, Message: message}
 		}
 	}
 	if b.Plugin == "" {
@@ -541,7 +547,7 @@ func (r *run) publishApplication(ctx context.Context, in applicationInputs, docu
 		for i, d := range documents {
 			path, err := s.PublishPDF(folder, d.pdfName, pdfs[i])
 			if err != nil {
-				return unusable(err)
+				return pdfPublishError(err)
 			}
 			r.result.PDFs = append(r.result.PDFs, path)
 		}
@@ -598,9 +604,11 @@ func (r *run) cv(ctx context.Context, name string, override *string) error {
 	}
 	var published string
 	err = r.publish(ctx, func(s *store.Store) (err error) {
-		if published, err = s.PublishCVPDF(stem, d.pdfName, pdf); err == nil {
-			published, err = store.Absolute(published)
+		published, err = s.PublishCVPDF(stem, d.pdfName, pdf)
+		if err != nil {
+			return pdfPublishError(err)
 		}
+		published, err = store.Absolute(published)
 		return err
 	})
 	if err != nil {
@@ -693,7 +701,8 @@ func (r *run) overrides() ([]string, error) {
 // text and returns it.
 func (r *run) compile(ctx context.Context, d document, values []substitution) ([]byte, error) {
 	// A title or company from an ad must not steer where the PDF is written.
-	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsRune(d.pdfName, 0) {
+	if d.pdfName != filepath.Base(d.pdfName) || strings.ContainsRune(d.pdfName, 0) ||
+		(isWindows && !filepath.IsLocal(d.pdfName)) {
 		return nil, &Failure{Kind: GateFailed, Message: "\n  " + d.name + " cannot be built: the PDF name " + repr(d.pdfName) +
 			" is not a file name. Take the \"/\" out of the title or company in meta.yml, or the Profile name."}
 	}
@@ -799,10 +808,18 @@ func (r *run) typeset(ctx context.Context, scratch string, d document, source st
 			return "", unusable(err)
 		}
 	}
+	rootArg, packagesArg, srcArg, pdfArg := root, packages, src, pdf
+	if isWindows {
+		// The scratch paths are inside Dir. Keep the arguments short and avoid putting
+		// the drive or any Windows verbatim path prefix in Typst's project root.
+		rootArg, packagesArg = "root", "packages"
+		srcArg = filepath.Join(rootArg, filepath.Base(src))
+		pdfArg = filepath.Join("pdf", filepath.Base(pdf))
+	}
 	out := process.Capture(ctx, toolTimeout, process.Job{
 		Name: typst,
-		Args: []string{"compile", "--root", root, "--font-path", filepath.Join(shipped, fontsDir),
-			"--package-path", packages, "--package-cache-path", packages, src, pdf},
+		Args: []string{"compile", "--root", rootArg, "--font-path", filepath.Join(shipped, fontsDir),
+			"--package-path", packagesArg, "--package-cache-path", packagesArg, srcArg, pdfArg},
 		Dir: scratch,
 		Env: noNetwork,
 	})

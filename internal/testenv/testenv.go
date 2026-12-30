@@ -50,6 +50,7 @@ func Hermetic() {
 
 // Main is a TestMain body: Hermetic, the package's tests, then any package cleanups.
 func Main(m *testing.M) {
+	fakeWindowsTool()
 	Hermetic()
 	code := m.Run()
 	runCleanups()
