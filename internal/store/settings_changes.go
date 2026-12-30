@@ -519,6 +519,32 @@ func findEntry(entries []sourceEntry, name string) (sourceEntry, bool) {
 	return entries[i], true
 }
 
+// keepStoredKeys is each entry as it will be stored: one the Owner already has keeps the keys
+// this build does not know, and is the stored bytes themselves when nothing else differs.
+// It updates entries to match and returns their raw forms in order.
+func keepStoredKeys(entries, old []sourceEntry) ([]json.RawMessage, error) {
+	list := []json.RawMessage{}
+	for i, entry := range entries {
+		if was, ok := findEntry(old, entry.name); ok {
+			for _, key := range slices.Sorted(maps.Keys(was.fields)) {
+				if _, given := entry.fields[key]; !given && !slices.Contains(registryFields, key) {
+					next, err := setObjectKey(entry.raw, key, was.fields[key])
+					if err != nil {
+						return nil, err
+					}
+					entry.raw, entry.fields[key] = next, was.fields[key]
+				}
+			}
+			if sameSetting(was.raw, entry.raw) {
+				entry.raw = was.raw
+			}
+			entries[i] = entry
+		}
+		list = append(list, entry.raw)
+	}
+	return list, nil
+}
+
 // sources checks a new value of `sources` and works out, from the value stored, whether it
 // adds, changes or enables a Source. Removing the key brings back the default Sources, so
 // that needs confirming too. A write is stored as the list, keeping the keys this build
@@ -542,35 +568,18 @@ func (c SettingsChange) sources(value, before, rules json.RawMessage) (json.RawM
 	}
 	old, entries := sourceEntries(before), sourceEntries(value)
 	if !c.Restoring {
-		list = []json.RawMessage{}
-		for i, entry := range entries {
-			if was, ok := findEntry(old, entry.name); ok {
-				for _, key := range slices.Sorted(maps.Keys(was.fields)) {
-					if _, given := entry.fields[key]; !given && !slices.Contains(registryFields, key) {
-						next, err := setObjectKey(entry.raw, key, was.fields[key])
-						if err != nil {
-							return nil, err
-						}
-						entry.raw, entry.fields[key] = next, was.fields[key]
-					}
-				}
-				if sameSetting(was.raw, entry.raw) {
-					entry.raw = was.raw
-				}
-				entries[i] = entry
-			}
-			list = append(list, entry.raw)
-		}
-		// An entry that is not an object is left out above, so it is refused here.
-		var given []json.RawMessage
-		if json.Unmarshal(value, &given) == nil && len(given) != len(list) {
-			return refuse("each Source wants a name")
-		}
-		out, err := json.Marshal(list)
+		stored, err := keepStoredKeys(entries, old)
 		if err != nil {
 			return nil, err
 		}
-		value = out
+		// An entry that is not an object is left out of entries, so it is refused here.
+		var given []json.RawMessage
+		if json.Unmarshal(value, &given) == nil && len(given) != len(stored) {
+			return refuse("each Source wants a name")
+		}
+		if value, err = json.Marshal(stored); err != nil {
+			return nil, err
+		}
 	}
 	if json.Unmarshal(value, &list) == nil {
 		if _, _, err := readRegistry(list); err != nil {
