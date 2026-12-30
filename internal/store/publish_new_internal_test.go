@@ -98,3 +98,24 @@ func TestADatabaseWithTwoNamesLosesTheFirst(t *testing.T) {
 		t.Errorf("the database = %q, %v", b, err)
 	}
 }
+
+// One entry reached by two paths is not two names: taking one away would lose the file.
+func TestAFileKeepsItsOnlyName(t *testing.T) {
+	root := t.TempDir()
+	file, other, alias := filepath.Join(root, "file"), filepath.Join(root, "other"), filepath.Join(root, "alias")
+	if err := errors.Join(os.WriteFile(file, []byte("one"), 0o600), os.WriteFile(other, []byte("one"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	pairs := [][2]string{{file, file}, {file, other}, {file, filepath.Join(root, "gone")}}
+	if err := os.Symlink(".", alias); err == nil {
+		pairs = append(pairs, [2]string{filepath.Join(alias, "file"), file}, [2]string{file, filepath.Join(alias, "file")})
+	}
+	for _, pair := range pairs {
+		if err := dropName(pair[0], pair[1]); err == nil {
+			t.Errorf("%s was taken away, with %s to keep", pair[0], pair[1])
+		}
+		if b, err := os.ReadFile(file); err != nil || string(b) != "one" {
+			t.Fatalf("the file = %q, %v", b, err)
+		}
+	}
+}

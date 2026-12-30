@@ -936,12 +936,18 @@ made itself, and nothing is replaced that this open did not make.** Just before 
 - Rolecall's files, and what links among them lead to, are compared with the backup. New files in
   `.versions` and `.rolecall-original` count as changes unless they are a copy the import made or a
   Document version the database records.
-- The backup is still where it was saved, as it was checked. The database is the same file, and no
-  other program has written in it.
+- The backup is still where it was saved, and every file in it matches its SHA-256. That is read
+  before the database is locked, and again under the lock if a file's change time has moved. Windows
+  gives no change time, so there it is always read twice.
+- The database is the same file, and no other program has written in it.
 
 If any of these changed, opening starts again. After three tries it stops, unmarked. An import never
 replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
-It also stops at a `rolecall.sqlite-wal` or `-journal` without its database.
+It also stops at a `rolecall.sqlite-wal` or `-journal` without its database. One that appears as the
+database is published stops it too: the database goes back to `.rolecall-original`, and both stay.
+
+A crash can leave the database with a second name in `.rolecall-original`, which the next open takes
+away. It refuses to when `.rolecall-original` is a link or is the Workspace folder itself.
 
 Two short gaps remain for a program that ignores the Workspace lock. Its change stays in the
 Workspace, but the backup does not have it:
@@ -977,4 +983,5 @@ The Owner's other files never stop it: the list says what the backup lacks. Nor 
 that is missing or was edited, which the backup keeps as it was found.
 
 A later try uses an earlier backup again when it holds exactly what is there, restore would accept
-it, and only the Owner can read it. Otherwise it saves another. It never changes the earlier one.
+it, only the Owner can read it, and it can be opened to make it durable. Otherwise, as with a
+read-only one, it saves another. It never changes the earlier one.

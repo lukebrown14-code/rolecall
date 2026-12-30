@@ -41,7 +41,7 @@ func publishWithoutRenameNew(from, to string) error {
 		} else if err != nil {
 			return fmt.Errorf("this disk cannot save a file without the chance of replacing another. Copy the folder to another disk and open it there: %w", err)
 		}
-		return os.Remove(from)
+		return dropName(from, to)
 	}
 	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
 		return errors.Join(err, renameError(from, to, fs.ErrExist))

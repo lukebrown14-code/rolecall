@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -385,6 +386,9 @@ type savedBackup struct {
 	list backupList
 	// stamps are what a stat said of the backup's files before they were read and checked.
 	stamps map[string]fileStamp
+	// changeTimes are those of the backup's files before readAgain read them, or nil when the
+	// system does not say.
+	changeTimes map[string]int64
 }
 
 // stillThere is errChanged when the backup is not where it was saved, as it was checked.
@@ -393,6 +397,29 @@ func (b *savedBackup) stillThere() error {
 		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
 	}
 	return nil
+}
+
+// readAgain is errChanged unless what the backup holds is as it was saved, which the size and
+// modification time of a file do not prove.
+func (b *savedBackup) readAgain() error {
+	b.changeTimes = b.list.changeTimes(b.path)
+	list, err := readWhole(b.path)
+	if err != nil || !bytes.Equal(list.bytes(), b.list.bytes()) {
+		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
+	}
+	return nil
+}
+
+// stillRead is errChanged when the backup is not as readAgain read it. It reads the backup once
+// more only when a change time differs or is not known.
+func (b *savedBackup) stillRead() error {
+	if err := b.stillThere(); err != nil {
+		return err
+	}
+	if b.changeTimes != nil && maps.Equal(b.list.changeTimes(b.path), b.changeTimes) {
+		return nil
+	}
+	return b.readAgain()
 }
 
 // errChanged reports that another program changed the Workspace while it was being opened, so
@@ -438,6 +465,7 @@ const (
 	stepRecovery  = "recovery folder made"
 	stepUpgraded  = "database upgraded"
 	stepSynced    = "folders synced"
+	stepReadAgain = "backup checked again"
 	// stepCompared is under the database's write lock, just before the mark is committed.
 	stepCompared = "compared with the backup"
 )
@@ -445,7 +473,7 @@ const (
 // openingSteps are the steps, in order.
 var openingSteps = []string{stepStart, stepLooked, stepDatabase, stepMatched, stepVerified, stepCopied, stepListed, stepReadBack,
 	stepPublishing, stepSaved, stepTaken, stepStaged, stepVersions, stepAppearing, stepImported, stepOpened, stepRecovery,
-	stepUpgraded, stepSynced, stepCompared}
+	stepUpgraded, stepSynced, stepReadAgain, stepCompared}
 
 // backupWhole saves a whole backup of the Workspace, at version, beside it, or finds one an
 // earlier try saved that holds the same. A Workspace from before the database has version 0,
@@ -826,7 +854,9 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		if list, err = readWhole(path); err != nil || !list.private(path) {
 			continue
 		}
-		if err := list.sync(path); err != nil {
+		if err := list.sync(path); couldNotOpen(err) {
+			continue // such as one the Owner has made read-only
+		} else if err != nil {
 			return nil, err
 		}
 		if err := atStep(w.root, stepVerified); err != nil {
@@ -836,7 +866,7 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		if ok, err := same(list); err != nil {
 			return nil, err
 		} else if ok {
-			return &savedBackup{path, list, stamps}, nil
+			return &savedBackup{path: path, list: list, stamps: stamps}, nil
 		}
 	}
 	return nil, nil

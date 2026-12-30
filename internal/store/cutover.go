@@ -88,6 +88,8 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 	return s, nil
 }
 
+const migrationStopped = "Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w"
+
 // open opens the Workspace for OpenWorkspace, under its lock. A first open saves a whole backup
 // before it changes anything. It returns what to tell of that backup only when the database
 // cannot hold it. imported is set once an import has made the database.
@@ -117,7 +119,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 		imported256, err = s.cutover(report, first, made)
 		report(ImportProgress{Step: ImportDone})
 		if err != nil {
-			return nil, fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
+			return nil, fmt.Errorf(migrationStopped, err)
 		}
 		*imported = true
 		if err := atStep(s.root, stepImported); err != nil {
@@ -132,6 +134,12 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	file, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
+	}
+	if imported256 != "" {
+		// Last, as SQLite takes in a log that it finds.
+		if err := s.withdrawFromLog(); err != nil {
+			return nil, fmt.Errorf(migrationStopped, err)
+		}
 	}
 	if err := s.openDatabase(true); err != nil {
 		return nil, err
@@ -202,6 +210,13 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if err := atStep(s.root, stepSynced); err != nil {
 		return nil, err
 	}
+	// Read before the database is locked, as it can take long.
+	if err := first.readAgain(); err != nil {
+		return nil, err
+	}
+	if err := atStep(s.root, stepReadAgain); err != nil {
+		return nil, err
+	}
 	root, err := resolve(s.root)
 	if err != nil {
 		return nil, err
@@ -214,7 +229,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 		if made.versions, err = recordedVersions(db); err != nil {
 			return err
 		}
-		if err := errors.Join(first.stillHolds(root, made), first.stillThere()); err != nil {
+		if err := errors.Join(first.stillHolds(root, made), first.stillRead()); err != nil {
 			return err
 		}
 		return errors.Join(atStep(s.root, stepCompared), watch.unchangedIn(db))
@@ -229,7 +244,8 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 }
 
 // finishLink takes the database's other name away. A crash can leave it, in the recovery folder,
-// on a disk where publishNew links the database to its new name first.
+// on a disk where publishNew links the database to its new name first. A recovery folder that is
+// a link may lead to the Workspace itself, where the other name is the database's only one.
 func (s *Store) finishLink() error {
 	staged := filepath.Join(s.root, originalDir, databaseName)
 	other, err := os.Lstat(staged)
@@ -243,7 +259,33 @@ func (s *Store) finishLink() error {
 	if err != nil || !os.SameFile(file, other) {
 		return err
 	}
-	return os.Remove(staged)
+	if err := s.unlinked(staged); err != nil {
+		return fmt.Errorf("%w. Move the link out of the Workspace folder, then open the Workspace again", err)
+	}
+	return dropName(staged, filepath.Join(s.root, databaseName))
+}
+
+// dropName takes away name, one of a file's two names. It is an error, and nothing is taken
+// away, unless keep is there as another entry for the same file: one entry can be reached by two
+// paths.
+func dropName(name, keep string) error {
+	var files, folders [2]os.FileInfo
+	for i, path := range []string{name, keep} {
+		var err error
+		if files[i], err = os.Lstat(path); err != nil {
+			return err
+		}
+		if folders[i], err = os.Stat(filepath.Dir(path)); err != nil {
+			return err
+		}
+	}
+	if !os.SameFile(files[0], files[1]) {
+		return fmt.Errorf("%s %w", filepath.Base(keep), errChanged)
+	}
+	if os.SameFile(folders[0], folders[1]) && strings.EqualFold(filepath.Base(name), filepath.Base(keep)) {
+		return fmt.Errorf("%s and %s are the same folder. Move one out of the Workspace folder, then open the Workspace again", filepath.Dir(name), filepath.Dir(keep))
+	}
+	return os.Remove(name)
 }
 
 // upgradeWrites reports whether upgradeWorkspace has anything to write in the database.
@@ -462,13 +504,8 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); err == nil {
 		return "", appeared(databaseName, fs.ErrExist)
 	}
-	// SQLite would take these for the new database's own, and write what is in them to it.
-	for _, name := range []string{databaseName + "-wal", databaseName + "-journal"} {
-		if info, err := os.Lstat(filepath.Join(s.root, name)); err == nil && info.Size() > 0 {
-			return "", fmt.Errorf("%s is there without its database. Put %s back beside it, or move it out of the Workspace folder", name, databaseName)
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
+	if err = s.strayLog(); err != nil {
+		return "", err
 	}
 	if err = atStep(s.root, stepAppearing); err != nil {
 		return "", err
@@ -478,6 +515,31 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	}
 	made.published = true
 	return digest, s.fs().SyncDir(s.root)
+}
+
+// strayLog is an error when there is a log that is not the imported database's. SQLite would take
+// it for that database's own, and write what is in it to it.
+func (s *Store) strayLog() error {
+	for _, name := range []string{databaseName + "-wal", databaseName + "-journal"} {
+		if info, err := os.Lstat(filepath.Join(s.root, name)); err == nil && info.Size() > 0 {
+			return fmt.Errorf("%s is there without its database. Put %s back beside it, or move it out of the Workspace folder", name, databaseName)
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// withdrawFromLog is strayLog once the imported database is published, and before it is opened.
+// With such a log there, it puts the database back in the recovery folder. The next open then
+// stops at the log too, and does not take it in.
+func (s *Store) withdrawFromLog() error {
+	err := s.strayLog()
+	if err == nil {
+		return nil
+	}
+	back := publishNew(filepath.Join(s.root, databaseName), filepath.Join(s.root, originalDir, databaseName))
+	return errors.Join(err, back, s.syncFolders())
 }
 
 // appeared is errChanged for a publishNew that found name taken: another program made it.

@@ -24,7 +24,7 @@ import (
 // holds, but for what this open made itself, and nothing is replaced that it did not make.
 
 // afterDatabase are the steps from a backup to the mark for a Workspace with a database.
-var afterDatabase = []string{"recovery folder made", "database upgraded", "folders synced", "compared with the backup"}
+var afterDatabase = []string{"recovery folder made", "database upgraded", "folders synced", "backup checked again", "compared with the backup"}
 
 // openingShapes are Workspaces that take different ways through a first open: with no upgrade
 // step, with one, and with an import.

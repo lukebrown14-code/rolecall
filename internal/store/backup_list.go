@@ -280,6 +280,20 @@ func (l backupList) stamps(backup string) (map[string]fileStamp, error) {
 	return stamps, nil
 }
 
+// changeTimes are the change times of the files the backup holds, or nil when one is not known.
+func (l backupList) changeTimes(backup string) map[string]int64 {
+	files, _ := l.paths(backup)
+	times := map[string]int64{}
+	for _, path := range files {
+		at, known := changeTime(path)
+		if !known {
+			return nil
+		}
+		times[path] = at
+	}
+	return times
+}
+
 // private reports whether only the Owner can read the backup, as one just saved is. Windows
 // has no such permissions to look at: a folder there takes those of the one it is in.
 func (l backupList) private(backup string) bool {
