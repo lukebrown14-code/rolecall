@@ -53,6 +53,7 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	added, err := s.IgnoreLockAndKept()
 
@@ -88,6 +89,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if added, err := s.IgnoreLockAndKept(); err != nil || len(added) != 0 {
 		t.Errorf("added = %q, %v; want nothing", added, err)
 	}
@@ -100,6 +102,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = bs.Close() })
 	if added, err := bs.IgnoreLockAndKept(); err != nil || len(added) != 2 {
 		t.Fatalf("added = %q, %v", added, err)
 	}
@@ -119,6 +122,7 @@ func TestIgnoreLockAndKeptWantsKeptCopiesIgnoredAtEveryDepth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	added, err := s.IgnoreLockAndKept()
 	if err != nil || !slices.Contains(added, ".previous/") {
 		t.Errorf("added = %q, %v; want .previous/", added, err)
@@ -139,6 +143,7 @@ func TestIgnoreLockAndKeptRefusesALinkedGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	_, err = s.IgnoreLockAndKept()
 

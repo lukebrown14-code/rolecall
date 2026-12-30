@@ -383,6 +383,7 @@ func stamp(temp string, u Upload, old *Attached) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	pinned(info) // before the rename takes the temporary name away
 	at := u.at
 	if at.IsZero() && old != nil && !info.ModTime().After(old.At) {
 		at = old.At.Add(time.Millisecond)
@@ -537,7 +538,7 @@ func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached
 				return nil, err
 			}
 			if info.Mode().IsRegular() && checkAttachedSize(info.Size()) == nil {
-				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: info})
+				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: pinned(info)})
 			}
 		}
 		// A listing spanning a rename can miss both names. Confirm an empty

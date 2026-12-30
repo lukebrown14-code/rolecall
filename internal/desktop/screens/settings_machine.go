@@ -84,6 +84,7 @@ func (a *app) readMachine() (configfile.Config, error) {
 				return cfg, cerr
 			}
 			a.machineCache.mu.RUnlock()
+			os.SameFile(info, info) // Windows reads a file's identity late, by path, unless asked now
 			cfg, readErr := a.machine.Read()
 			a.machineCache.mu.Lock()
 			a.machineCache.info = info

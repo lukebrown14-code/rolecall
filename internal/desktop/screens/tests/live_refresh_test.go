@@ -45,6 +45,7 @@ func startLive(t *testing.T) *live {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = workspace.Close() })
 	return startLiveWithStore(t, workspace)
 }
 

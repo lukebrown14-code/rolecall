@@ -49,6 +49,7 @@ func TestWriteCVStaysInCV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	for _, name := range []string{"", "../x", "a/b", ".x", "x.md"} {
 		if _, err := s.WriteCV(name, []byte("x"), true); err == nil {
 			t.Errorf("WriteCV(%q) = nil", name)

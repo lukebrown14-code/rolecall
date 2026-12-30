@@ -60,6 +60,7 @@ func openRefused(t *testing.T, text string) (root string, err error) {
 		_ = s.Close()
 		t.Fatalf("imported %s", text)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return root, err
 }
 
@@ -143,6 +144,7 @@ func TestDocumentText(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = s.Close() })
 				a, err := s.Rescan(dir)
 				if err != nil {
 					t.Fatal(err)

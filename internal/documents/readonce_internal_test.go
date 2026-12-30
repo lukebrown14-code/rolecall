@@ -24,6 +24,7 @@ func TestRunReadsEachInputOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	r := &run{Builder: Builder{Store: s}, inputs: map[string]input{}}
 
 	first, err := r.file(path)

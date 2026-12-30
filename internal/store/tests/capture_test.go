@@ -55,7 +55,11 @@ func openWorkspace(t *testing.T, root string) *store.Store {
 func openFS(t *testing.T, root string, fs store.FileSystem) (*store.Store, error) {
 	t.Helper()
 	importWorkspace(t, root)
-	return store.OpenWithFileSystem(root, fs)
+	s, err := store.OpenWithFileSystem(root, fs)
+	if err == nil {
+		t.Cleanup(func() { _ = s.Close() })
+	}
+	return s, err
 }
 
 // failRecordWrites makes the database refuse every write of an Application record of the
@@ -196,6 +200,7 @@ func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					t.Cleanup(func() { _ = s.Close() })
 					defer func() { _ = s.Close() }()
 					err = s.ReplaceJD(folder, newAd, "full")
 					failed := false
@@ -255,6 +260,7 @@ func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = s.Close() })
 				defer func() { _ = s.Close() }()
 				err = s.ReplaceFit(folder, []byte(newReasoning), "Strong")
 				failed := false
@@ -307,6 +313,7 @@ func TestAFailedCaptureLeavesNoFolder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = s.Close() })
 			defer func() { _ = s.Close() }()
 			keys := map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE"}
 			if folder, err := s.Capture(keys, "The ad.", time.Now()); err == nil || folder != "" {

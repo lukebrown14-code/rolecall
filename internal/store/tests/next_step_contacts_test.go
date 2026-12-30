@@ -27,6 +27,7 @@ func metaWithErr(t *testing.T, extra string) (*store.Store, string, error) {
 	if err == nil {
 		t.Cleanup(func() { _ = s.Close() })
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s, folder, err
 }
 

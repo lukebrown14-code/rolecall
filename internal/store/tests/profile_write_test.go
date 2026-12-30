@@ -221,6 +221,7 @@ func TestStartMasterProfileWritesTheSkeletonOnceAndNeverOverwrites(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err := s.StartMasterProfile(map[string]string{"Name": " Sam ", "Email": "sam@example.test"}); err != nil {
 		t.Fatal(err)
 	}

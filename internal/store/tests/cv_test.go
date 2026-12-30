@@ -38,6 +38,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	cvs, err := s.CVs()
 
@@ -79,6 +80,7 @@ func TestCVsWithoutACVFolderIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if cvs, err := s.CVs(); err != nil || len(cvs) != 0 {
 		t.Fatalf("CVs = %v, %v", cvs, err)
 	}

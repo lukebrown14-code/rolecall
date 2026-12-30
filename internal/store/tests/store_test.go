@@ -34,6 +34,7 @@ func TestScanFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	got, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)

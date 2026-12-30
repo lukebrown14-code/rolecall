@@ -17,6 +17,7 @@ func TestOpenCVPDFServesOnlyABuiltRegularFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	cvs, err := s.CVs()
 	if err != nil || len(cvs) != 1 {
 		t.Fatalf("CVs = %+v, %v", cvs, err)

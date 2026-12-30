@@ -221,6 +221,7 @@ func openRegular(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	pinned(seen)
 	if !seen.Mode().IsRegular() {
 		return nil, &os.PathError{Op: opRead, Path: path, Err: errors.New("not a regular file")}
 	}

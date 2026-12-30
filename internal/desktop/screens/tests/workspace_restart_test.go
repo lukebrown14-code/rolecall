@@ -56,6 +56,7 @@ func TestImportedHistoryProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = yaml.Close() })
 	sqlite := openProduction(t, imported)
 	firstApplied := store.StatusEntry{Status: store.StatusApplied, At: "2026-09-25", Approx: true}
 	lastChange := store.StatusEntry{Status: store.StatusLead, At: "2026-09-27T10:00:00Z"}
@@ -412,6 +413,7 @@ func TestApplicationsRelocated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ws.Close() })
 	if err = ws.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"track": "Platform"}); err != nil {
 		t.Fatal(err)
 	}

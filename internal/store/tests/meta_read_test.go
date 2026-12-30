@@ -23,6 +23,7 @@ func readMeta(t *testing.T, text string) store.Application {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +94,7 @@ func TestMalformedMetaErrorNamesPathWithoutValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil || len(apps) != 1 {
 		t.Fatalf("scan: %v, %v", apps, err)
@@ -181,6 +183,7 @@ func TestMalformedErrorTextHasNoControlCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil || len(apps) != 1 || apps[0].Malformed == nil {
 		t.Fatalf("scan: %v, %v", apps, err)

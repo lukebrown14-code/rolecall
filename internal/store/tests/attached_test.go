@@ -568,6 +568,7 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = s.Close() })
 		writers.Go(func() {
 			for i := range 20 {
 				u, err := store.ReadUpload(fmt.Sprintf("File %d.pdf", i%2), strings.NewReader(strings.Repeat(fmt.Sprint(p), 3000)))

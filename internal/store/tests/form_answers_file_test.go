@@ -15,6 +15,7 @@ func TestAFormAnswersFileThatIsNotUTF8IsRefusedNamingThePath(t *testing.T) {
 	if err == nil {
 		_ = s.Close()
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml: ") {
 		t.Errorf("err = %v, want one naming the path", err)
@@ -57,6 +58,7 @@ func TestFormAnswersRefusesALinkOutsideTheWorkspace(t *testing.T) {
 	if err == nil {
 		_ = s.Close()
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err == nil || !strings.Contains(err.Error(), "profile/form-answers.yml") {
 		t.Errorf("err = %v, want the import to refuse the link, naming the file", err)
 	}

@@ -87,6 +87,7 @@ func rulesSession(t *testing.T, root string) *sdk.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, "")
 }

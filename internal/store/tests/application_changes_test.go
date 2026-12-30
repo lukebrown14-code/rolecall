@@ -15,6 +15,7 @@ func TestApplicationChangesSurviveABackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)

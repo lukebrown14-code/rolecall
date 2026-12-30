@@ -48,6 +48,7 @@ func workspaceCopyWith(t *testing.T, settings string) (*sdk.ClientSession, strin
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, ""), root
 }
@@ -69,6 +70,7 @@ func blankWorkspace(t *testing.T, settings string) (*sdk.ClientSession, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, ""), root
 }

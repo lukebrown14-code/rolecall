@@ -43,6 +43,7 @@ func TestBrokenFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	got, err := s.BrokenFolders()
 
@@ -94,6 +95,7 @@ func TestBrokenFoldersNamesSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	got, err := s.BrokenFolders()
 
@@ -130,6 +132,7 @@ func TestBrokenFoldersNamesASymlinkedJobsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	got, err := s.BrokenFolders()
 

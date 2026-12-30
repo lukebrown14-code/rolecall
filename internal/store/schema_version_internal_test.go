@@ -253,6 +253,7 @@ func TestInspectionRefusesAnOlderDatabase(t *testing.T) {
 		}
 		t.Fatalf("inspection: %v", err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if !strings.Contains(err.Error(), "Open the Workspace once in Rolecall") {
 		t.Errorf("message = %v", err)
 	}

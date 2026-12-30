@@ -124,6 +124,7 @@ func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	for i, v := range c.FollowUp {
 		if !imported(v.FollowedUp) {
 			continue

@@ -151,8 +151,9 @@ func (s *Store) upgradeWorkspace() error {
 	return s.recoverDocuments()
 }
 
+// Close releases rolecall.sqlite. A Store that failed to open is nil, and has nothing to release.
 func (s *Store) Close() error {
-	if s.Imported() {
+	if s != nil && s.Imported() {
 		return s.db.Close()
 	}
 	return nil

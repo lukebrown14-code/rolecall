@@ -56,6 +56,7 @@ func workspaceTools(t *testing.T) []mcp.Tool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return mcp.Tools(s, defaultDays)
 }
 
@@ -202,6 +203,7 @@ func malformedMeta(t *testing.T) (meta string, parse error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	apps, err := s.Scan()
 	if err != nil || len(apps) != 1 || apps[0].Malformed == nil {
@@ -415,6 +417,7 @@ func TestOpenWorldHintIsTrueOnlyWhereARequestIsMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	tools := append(mcp.Tools(s, defaultDays), mcp.BuildTools(s, "")...)
 	tools = append(tools, mcp.SweepTools(s, "")...)
 	listed, err := connect(t, tools).ListTools(t.Context(), nil)

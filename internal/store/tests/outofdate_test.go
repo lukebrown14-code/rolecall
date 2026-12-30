@@ -96,6 +96,7 @@ func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = s.Close() })
 			a, err := s.Rescan(folder)
 			if err != nil || a == nil {
 				t.Fatal(a, err)

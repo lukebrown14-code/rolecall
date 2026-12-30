@@ -59,6 +59,7 @@ func editBench(t *testing.T) (*store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s, folder
 }
 
@@ -256,6 +257,7 @@ func TestPutEditBackBesideASecondStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = other.Close() })
 		before, after := edited(t, s, folder, true, func() error { return s.ReplaceJD(folder, "New ad.", "full") })
 		var wg sync.WaitGroup
 		var undoErr, otherErr error

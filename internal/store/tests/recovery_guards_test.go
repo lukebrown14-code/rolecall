@@ -77,6 +77,7 @@ func TestBackupFolderIsNotALiveWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	backup := filepath.Join(t.TempDir(), "backup")
 	if err = s.Backup(backup); err != nil {
 		t.Fatal(err)

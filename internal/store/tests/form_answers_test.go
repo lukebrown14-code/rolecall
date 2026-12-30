@@ -173,6 +173,7 @@ func TestABrokenLineFailsNamingItButNotTheAnswer(t *testing.T) {
 			if err == nil {
 				_ = s.Close()
 			}
+			t.Cleanup(func() { _ = s.Close() })
 
 			// The import stops with the line named, as the reader names it.
 			if err == nil {

@@ -58,6 +58,7 @@ func facts(t *testing.T, root string) ([]store.Application, tracker.Env, []strin
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = workspace.Close() })
 	apps, err := workspace.Scan()
 	if err != nil {
 		t.Fatal(err)

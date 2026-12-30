@@ -61,6 +61,7 @@ func TestImportRejectsBlankDuplicateAndUntrimmedTrackNames(t *testing.T) {
 		if err == nil {
 			_ = s.Close()
 		}
+		t.Cleanup(func() { _ = s.Close() })
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v, want %q", list, err, want)
 		}

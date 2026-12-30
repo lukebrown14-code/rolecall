@@ -46,6 +46,7 @@ func TestBuildProducesReadyApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	plugin, err := filepath.Abs("../../../plugin")
 	if err != nil {
 		t.Fatal(err)

@@ -83,6 +83,7 @@ func buildSessionWith(t *testing.T, files store.FileSystem, extra map[string]str
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	clientSide, serverSide := sdk.NewInMemoryTransports()
 	server := mcp.NewServer("1.2.3", mcp.Tools(s, defaultDays))

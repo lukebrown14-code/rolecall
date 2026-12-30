@@ -90,6 +90,7 @@ func TestWhatAToolReplacesIsKeptOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = s.Close() })
 			testenv.AllowGuardrails(t, s)
 			call(newSession(t, s, ""), "Draft six.\n", "Draft five.\n", true)
 			entries, err := os.ReadDir(filepath.Dir(kept))

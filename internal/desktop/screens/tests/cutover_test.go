@@ -144,6 +144,7 @@ func TestCutoverInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = legacy.Close() })
 	// A crash during the private import leaves an untrusted partial copy.
 	writeFile(t, filepath.Join(root, ".rolecall-import-123/rolecall.sqlite"), "partial")
 	db := openProduction(t, root)

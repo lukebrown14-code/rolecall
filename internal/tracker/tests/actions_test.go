@@ -76,6 +76,7 @@ func actionWorkspace(t *testing.T, files ...string) (*store.Store, store.Applica
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)

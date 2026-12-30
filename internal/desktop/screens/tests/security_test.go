@@ -80,6 +80,7 @@ func startIn(t *testing.T, root string, options ...screens.Option) *run {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = workspace.Close() })
 	return startWithStore(t, workspace, options...)
 }
 

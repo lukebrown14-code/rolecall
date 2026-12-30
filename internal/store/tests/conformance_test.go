@@ -77,6 +77,7 @@ func TestMetaLinesMatchTheSharedConformanceFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	for i, l := range c.Lines {
 		folder := legacyLead(t, root, fmt.Sprintf("conformance-%d", i), c.Base+l.Line+"\n")
 		a, err := s.Rescan(folder)
@@ -98,6 +99,7 @@ func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	for i, m := range c.Malformed {
 		checkVector(t, m.Name, func() []string {
 			folder := legacyLead(t, root, fmt.Sprintf("malformed-%d", i), m.Text)

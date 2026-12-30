@@ -115,6 +115,7 @@ func TestFetchAdRecordsItsHostInTheActivityLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	session := connect(t, mcp.SweepTools(s, "", web))
 	callTool(t, session, "fetch_ad", map[string]any{"url": "https://jobs.example.test/1?ref=hidden"})

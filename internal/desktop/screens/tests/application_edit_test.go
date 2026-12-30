@@ -578,6 +578,7 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = other.Close() })
 	held, waiting, saved := make(chan struct{}), make(chan struct{}), make(chan string, 1)
 	done := make(chan error, 1)
 	go func() {

@@ -19,6 +19,7 @@ func TestApplicationGateRefusesFolderWithoutMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	// A folder made after the import has no record, so it is not an Application.
 	folder := filepath.Join(root, "jobs/SWE/not-an-application")
 	mkdir(t, folder)
@@ -54,6 +55,7 @@ func TestApplicationGateRefusesMalformedFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err := setColumn(t, s, folder, "fit", "nonsense"); err != nil {
 		t.Fatal(err)
 	}

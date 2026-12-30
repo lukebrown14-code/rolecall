@@ -87,6 +87,7 @@ func (b *moveBench) open() {
 		b.t.Fatal(err)
 	}
 	b.t.Cleanup(func() { _ = s.Close() })
+	b.t.Cleanup(func() { _ = s.Close() })
 	b.store, b.Session = s, tracker.NewSession(s, func() time.Time { return b.now })
 }
 

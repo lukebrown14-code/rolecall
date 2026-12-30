@@ -25,6 +25,7 @@ func TestSetContactFillsAnEmptyStarterProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err := s.SetContact(map[string]string{"Name": "Alex Quinn", "Email": "alex@example.test", "Phone": " "}); err != nil {
 		t.Fatal(err)
 	}

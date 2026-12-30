@@ -221,6 +221,7 @@ func TestTrackCountsSurviveTheImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = legacy.Close() })
 	tracks, err := legacy.Tracks()
 	if err != nil || len(tracks) < 2 {
 		t.Fatalf("tracks = %v, %v; want several", tracks, err)

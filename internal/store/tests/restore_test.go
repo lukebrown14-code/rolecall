@@ -22,6 +22,7 @@ func migratedRestore(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if err := s.Patch(filepath.Join(root, restartFolder), map[string]string{"title": "Edited after import"}); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +70,7 @@ func TestRestoredWorkspaceRefusesToReimportAfterLosingItsDatabase(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil || len(apps) != 1 || apps[0].Title != "Edited after import" {
 		t.Fatalf("restored the wrong records: %+v %v", apps, err)
