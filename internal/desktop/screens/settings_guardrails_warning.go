@@ -175,7 +175,7 @@ var guardrailLimits = []setting{
 		"Links in your Profile. Only you can trust a link, so Rolecall never opens one your AI client added until you have checked it.",
 		"Your Status history. It only ever grows, so you can always see what happened and when.",
 		"Your Applications. An AI client can never delete one.",
-		"Backups and Workspaces. An AI client cannot back up, restore or switch them, so you can always go back.",
+		"Backups and Workspaces. An AI client cannot make, restore or switch them, so it can never swap out everything you have.",
 		"Your newer changes. An AI client that read an older copy of your settings or a Profile file cannot save over them, and Rolecall still keeps the copies it makes of what is replaced.",
 		"The changes that matter most, such as deleting a Track. Your AI client has to confirm that you asked for one, which guards against a slip. Rolecall cannot check that you did.",
 		"Submitting an application. Your AI client needs your approval before it sends one to an employer.",
