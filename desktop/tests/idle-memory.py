@@ -92,12 +92,13 @@ def workspace_env(home):
     return env
 
 
-def measure(home, disable_gpu):
+def measure(home, compare_acceleration_on):
     ready = home / "ready.json"
     env = workspace_env(home) | {
         "ROLECALL_TEST_IDLE": str(ready),
-        "ROLECALL_TEST_DISABLE_GPU": str(int(disable_gpu)),
     }
+    if compare_acceleration_on:
+        env["ROLECALL_TEST_ENABLE_GPU"] = "1"
     started = time.monotonic()
     with subprocess.Popen([ELECTRON], env=env, stdin=subprocess.PIPE, start_new_session=True) as app:
         try:
@@ -120,19 +121,19 @@ def measure(home, disable_gpu):
 def main(scratch):
     smoke_env = workspace_env(scratch / "smoke")
     subprocess.run([ELECTRON], env=smoke_env, timeout=90, check=True)
-    results = {"on": [], "off": []}
+    results = {"off": [], "on": []}
     for run in range(1, 6):
         for mode, samples in results.items():
             print(f"Run {run}, acceleration {mode}", flush=True)
-            pss, swap = measure(scratch / f"{mode}-{run}", mode == "off")
+            pss, swap = measure(scratch / f"{mode}-{run}", mode == "on")
             samples.append(pss + swap)
             print(f"Total PSS {pss:.2f} + SwapPss {swap:.2f} = {pss + swap:.2f} MiB", flush=True)
 
     for mode, samples in results.items():
         print(f"Acceleration {mode}: median {statistics.median(samples):.2f} MiB, "
               f"range {min(samples):.2f}–{max(samples):.2f} MiB", flush=True)
-    if any(sample > LIMIT_MIB for samples in results.values() for sample in samples):
-        sys.exit(f"At least one run exceeded the {LIMIT_MIB} MiB limit")
+    if max(results["off"]) > LIMIT_MIB:
+        sys.exit(f"The shipped default exceeded the {LIMIT_MIB} MiB limit")
 
 
 if __name__ == "__main__":

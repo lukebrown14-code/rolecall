@@ -8,6 +8,14 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { app } = require("electron");
 
 const lead = "Observatory Systems Engineer";
+const compareAccelerationOn = !!process.env.ROLECALL_TEST_IDLE && process.env.ROLECALL_TEST_ENABLE_GPU === "1";
+const disableHardwareAcceleration = app.disableHardwareAcceleration.bind(app);
+let accelerationDisabled = false;
+app.disableHardwareAcceleration = () => {
+  if (compareAccelerationOn) return;
+  disableHardwareAcceleration();
+  accelerationDisabled = true;
+};
 
 async function captureLead() {
   const client = spawn(path.join(path.dirname(process.execPath), "rolecall"), ["mcp"]);
@@ -67,6 +75,7 @@ async function waitFor(contents, expression, message) {
 }
 
 async function test(window) {
+  assert.equal(accelerationDisabled, !compareAccelerationOn, "Hardware acceleration must default to off");
   const contents = window.webContents;
   const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
   await waitFor(contents, screen("Today"), "Today did not load");
@@ -113,5 +122,4 @@ app.once("browser-window-created", (_event, window) => {
     app.exit(1);
   });
 });
-if (process.env.ROLECALL_TEST_DISABLE_GPU === "1") app.disableHardwareAcceleration();
 require("../main.js");
