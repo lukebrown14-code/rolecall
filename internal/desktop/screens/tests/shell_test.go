@@ -349,19 +349,21 @@ escape();
 escape();
 console.log("escape", resets, save.hidden, input.focused);
 
-// A change fails after its form has gone, as when its dialog was closed: the page says so. A
-// form that is still there is answered as usual, and a read says nothing.
+// A failed change is said once, whether its form has gone, as when its dialog was closed, or
+// is still there. A read whose form has gone says nothing.
 let told = [];
 global.document.createElement = () => ({ set textContent(text) { told.push(text); } });
 const change = (verb, isConnected, end, status, responseText) => {
   const ends = {}, xhr = { status, responseText, addEventListener: (name, f) => { ends[name] = f; } };
   told = [];
-  listeners["htmx:beforeSend"]({ detail: { xhr, elt: { isConnected, closest: () => null, contains: () => false }, target: { isConnected: true, contains: () => false }, requestConfig: { verb } } });
+  const elt = { isConnected, matches: () => false, closest: () => null, contains: () => false };
+  listeners["htmx:beforeSend"]({ detail: { xhr, elt, target: { isConnected: true, contains: () => false }, requestConfig: { verb } } });
   if (ends[end]) ends[end]();
   return told.join() || "nothing";
 };
 console.log("gone", change("post", false, "load", 409, "Try again."), change("post", false, "load", 200, "Saved."),
-  change("post", false, "error").slice(0, 25), change("post", true, "load", 409, "Try again."), change("get", false, "load", 404, "No."));
+  change("post", false, "error").slice(0, 25), change("post", true, "load", 409, "Try again."), change("get", false, "load", 404, "No."),
+  change("get", true, "load", 404, "No."));
 `
 
 // CI runs no browser (ADR-0012), so this runs the script itself, where Node happens to be
@@ -392,7 +394,7 @@ func TestShellScript(t *testing.T) {
 		"homeless false",
 		"waits goes waits goes",
 		"escape 1 true 1",
-		"gone Try again. nothing Rolecall is not answering nothing nothing",
+		"gone Try again. nothing Rolecall is not answering Try again. nothing No.",
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("shell.js did:\n%s\nwant:\n%s", got, want)
