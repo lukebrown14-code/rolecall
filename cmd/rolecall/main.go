@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
-	"github.com/lukebrown14-code/rolecall/internal/private"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -157,8 +156,7 @@ func openWorkspaceConfig(home, dir string) (*store.Store, config.Config, error) 
 // keepSettingsPrivate makes the settings folder private on Windows. What it could not do it notes
 // with s, which shows it to the Owner.
 func keepSettingsPrivate(home string, s *store.Store) {
-	err := config.KeepPrivate(config.Path(home))
-	s.NotePrivacy(private.Note("Rolecall's settings folder", err), private.CannotLimit(err))
+	s.NoteSettingsPrivacy(config.KeepPrivate(config.Path(home)))
 }
 
 func loadWorkspace(home, dir string, open func(string) (*store.Store, error)) (*store.Store, config.Config, error) {

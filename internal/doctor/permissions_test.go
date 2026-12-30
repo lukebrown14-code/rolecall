@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -230,6 +231,10 @@ func TestDoctorOnWindowsAsksTheAccessLists(t *testing.T) {
 	}
 	if fixed, err := Fix(root); err != nil || fixed != 2 || len(k.Folders) != 1 || len(k.Insides) != 1 {
 		t.Errorf("fixed %d, %v: folders %q, files %q", fixed, err, k.Folders, k.Insides)
+	}
+	k.InsideErr = private.ErrLinked // one that is left as it is does not stop the rest
+	if fixed, err := Fix(root); !errors.Is(err, private.ErrLinked) || fixed != 1 {
+		t.Errorf("fixed %d, %v", fixed, err)
 	}
 	k.Err = private.ErrNoPermissions
 	if warnings, err = Check(root, nil); err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "FAT") {

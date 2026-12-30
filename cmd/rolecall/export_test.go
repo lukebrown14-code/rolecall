@@ -258,7 +258,7 @@ func TestStartingSaysWhenOthersCanReadTheSettings(t *testing.T) {
 	}
 	testenv.SetHome(t, home)
 	t.Setenv("XDG_CONFIG_HOME", "")
-	if err := config.Patch(config.Path(home), "compact_rows", true); err != nil {
+	if _, err := config.Patch(config.Path(home), "compact_rows", true); err != nil {
 		t.Fatal(err)
 	}
 	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrNetwork})

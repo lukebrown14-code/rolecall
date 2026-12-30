@@ -35,7 +35,7 @@ func oneNote(t *testing.T, notes []string, want string) {
 
 func TestOpeningMakesOnlyRolecallsFilesPrivate(t *testing.T) {
 	root := restartDatabase(t)
-	for _, name := range []string{"holiday.jpg", "Rolecall talk.pptx", ".git/config", ".previous/old.md"} {
+	for _, name := range []string{"holiday.jpg", "Rolecall talk.pptx", ".meta-family", ".rolecall-talk/slides.md", ".git/config", ".previous/old.md"} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestOpeningMakesOnlyRolecallsFilesPrivate(t *testing.T) {
 		}
 	}
 	for _, path := range k.Insides {
-		if strings.Contains(path, "holiday") || strings.Contains(path, "talk") || strings.Contains(path, ".git"+string(filepath.Separator)) {
+		if strings.Contains(path, "holiday") || strings.Contains(path, "talk") || strings.Contains(path, "family") || strings.Contains(path, ".git"+string(filepath.Separator)) {
 			t.Errorf("%s is the Owner's own", path)
 		}
 	}
@@ -124,7 +124,44 @@ func TestAFailureToMakeItPrivateIsNotedUntilItIsPutRight(t *testing.T) {
 func TestTheOwnerIsToldWhoWasShutOut(t *testing.T) {
 	root := restartDatabase(t)
 	testenv.UseKeeper(t, &testenv.Keeper{Closed: []string{`HOME-PC\Sam`}})
-	oneNote(t, openNoted(t, root).NewPrivacyNotes(), `HOME-PC\Sam`)
+	notes := openNoted(t, root).NewPrivacyNotes()
+	oneNote(t, notes, `HOME-PC\Sam`)
+	oneNote(t, notes, "each time it opens the Workspace")
+	oneNote(t, notes, "an exported copy")
+	if strings.Count(notes[0], "Sam") != 1 {
+		t.Errorf("each file names them again: %q", notes)
+	}
+}
+
+func TestAnAccountThatCannotBeLookedUpIsSaidOnce(t *testing.T) {
+	root := restartDatabase(t)
+	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrUnknownAccount, InsideErr: private.ErrUnknownAccount})
+	oneNote(t, openNoted(t, root).NewPrivacyNotes(), "This Workspace could not be confirmed as private")
+}
+
+// An import copies the records to temporary folders, which a crash can leave.
+func TestImportStagesArePrivateBeforeTheyAreFilled(t *testing.T) {
+	k := testenv.UseKeeper(t, &testenv.Keeper{})
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	previous := filepath.Join(root, restartFolder, ".previous", "resume.md") // becomes a Document version
+	if err := os.MkdirAll(filepath.Dir(previous), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previous, []byte("fictional"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openNoted(t, root)
+	for _, stage := range []string{".rolecall-import-", ".rolecall-versions-", ".rolecall-check-", ".rolecall-copy-"} {
+		if !slices.ContainsFunc(k.Folders, func(path string) bool { return strings.HasPrefix(filepath.Base(path), stage) }) {
+			t.Errorf("%s… is not among %q", stage, k.Folders)
+		}
+	}
+	if len(k.Filled) != 0 {
+		t.Errorf("filled before they were private: %q", k.Filled)
+	}
 }
 
 // A copy is private before anything is in it, and one that cannot be is kept and said to be open.

@@ -24,3 +24,13 @@ func TestTheOwnerIsToldWhenOthersCanReadTheWorkspace(t *testing.T) {
 	rec := owner.post("/settings/backup", url.Values{"destination": {filepath.Join(t.TempDir(), "backup")}})
 	says(t, rec, "Backup saved. This backup is on a disk that cannot limit who reads it")
 }
+
+func TestASavedSettingSaysWhenOthersCanReadIt(t *testing.T) {
+	r := startMachineSettings(t)
+	testenv.UseKeeper(t, &testenv.Keeper{Err: private.ErrLinked})
+	r.post("/settings/config", url.Values{"key": {"text_size"}, "value": {"120"}})
+	if !strings.Contains(r.configText(), "text_size = 120") {
+		t.Errorf("not saved:\n%s", r.configText())
+	}
+	says(t, r.page("/today"), "privacy-notice", "settings folder could not be made private")
+}

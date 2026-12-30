@@ -23,8 +23,9 @@ var patchMu sync.Mutex
 
 // Patch sets one top-level key in the config file at path. Comments, other lines and the
 // key's trailing comment are kept; a missing key is added before the first table, and a
-// missing file is created. value is a string, int or bool.
-func Patch(path, key string, value any) error {
+// missing file is created. value is a string, int or bool. exposed is why others may read the
+// settings, or nil: they are saved all the same.
+func Patch(path, key string, value any) (exposed, err error) {
 	patchMu.Lock()
 	defer patchMu.Unlock()
 	var lit string
@@ -39,11 +40,11 @@ func Patch(path, key string, value any) error {
 	case bool:
 		lit = strconv.FormatBool(v)
 	default:
-		return fmt.Errorf("config: cannot write %T", value)
+		return nil, fmt.Errorf("config: cannot write %T", value)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	lines := strings.SplitAfter(string(b), "\n")
 	if lines[len(lines)-1] == "" {
@@ -92,45 +93,43 @@ func valueTail(rest string) string {
 
 // write saves the file whole: the text goes to a temporary file beside it, which then takes
 // its place, so a crash leaves either the old file or the new one. A link is followed and
-// kept, and so is the file's mode.
-func write(path string, lines []string) error {
+// kept, and so is the file's mode. exposed is Patch's.
+func write(path string, lines []string) (exposed, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
-		return err
+		return nil, err
 	}
-	// Before the file has anything in it. Rolecall looks again as it starts, and tells the Owner of a
-	// failure: that is no reason not to save.
-	_ = KeepPrivate(path)
-	settings := filepath.Dir(path)
+	_ = KeepPrivate(path) // so that the new file is private from the start; the last line says if it is
+	settings := path
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	mode, err := writableMode(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
-	if private.Windows != nil && filepath.Dir(path) != settings {
-		_ = private.Windows.File(f.Name()) // the file linked to is in a folder that may be open to others
+	if private.Windows != nil && path != settings {
+		_ = private.Windows.File(f.Name()) // it may be a link, to a folder open to others
 	}
 	_, err = f.WriteString(strings.Join(lines, ""))
 	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.Rename(f.Name(), path); err != nil {
-		return err
+		return nil, err
 	}
 	// Best effort: the file is whole already; this makes the rename itself survive a power cut.
 	if d, err := os.Open(filepath.Dir(path)); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
 	}
-	return nil
+	return KeepPrivate(settings), nil
 }
 
 // writableMode is the mode to save path with: its own, or fileMode for a new file. A file

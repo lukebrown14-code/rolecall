@@ -57,23 +57,31 @@ Linux and macOS are not affected.
   names the Owner's Windows account and the system. Administrators are not on it, though Windows lets
   one take any file over. What is made in the folder inherits the list.
 - **Rolecall's own files in it** are checked each time the Workspace opens, because a file moved in
-  keeps the list it had. The Owner's other files in the folder, and `.git`, are left as they are.
-  `rolecall doctor` lists any that others can read, but for what is in hidden folders, and
-  `rolecall doctor --fix` makes those private too.
-- **Backups, restored copies and new Workspaces** get the list while they are still empty. So does the
-  settings folder. The file `rolecall export --out` writes gets one too.
-- **Access is never taken before the new list is known to work.** Each file changes in one step. If
-  the Owner could then not open it, the old list goes back.
-- **Entries that deny access stay**, and so do those of an account on another computer, so that a
-  disk still opens there.
-- **Some folders are left as they are:** one on a disk without access lists (FAT, exFAT), one on a
-  network drive, whose server may know the Owner by another account, and one that belongs to another
-  Windows account. The Workspace still opens.
+  keeps the list it had. They are the files and folders this page names, by their exact names. The
+  Owner's other files in the folder, and `.git`, are left as they are. `rolecall doctor` lists any
+  that others can read, but for what is in hidden folders, and `rolecall doctor --fix` makes those
+  private too.
+- **Backups, restored copies, new Workspaces and temporary copies** get the list while they are still
+  empty. So does the settings folder, in which only `config.toml` is looked at. The file
+  `rolecall export --out` writes gets one too.
+- **A new list is written only once Windows has worked out that it gives the Owner full control.**
+  Each file changes in one step.
 
-Rolecall tells the Owner of anything it could not make private, and of any account it shut out: in a
+These are left as they are, and the Workspace still opens:
+
+- a disk without access lists (FAT, exFAT), and a network drive, whose server may know the Owner by
+  another account;
+- a file or folder that another account owns, or may own;
+- a file with more than one name on the disk (a hard link), as another name may be elsewhere;
+- a list with an entry that denies access, as the outcome of a new list would not be certain.
+
+An account that Windows cannot look up keeps its access while everyone else is shut out. It may be the
+Owner's on another computer.
+
+Rolecall tells the Owner of anything it could not make private, and of everyone it shut out: in a
 notice in the app, under **Settings → Backup and export**, and to an AI client as it connects and in
 `check_workspace`. A dismissed note about the disk does not come back. A failure does, at the next
-start, until it is put right.
+start, until it is put right. Who was shut out is said only by the program that did it, until it closes.
 
 ## Legacy import and field names
 

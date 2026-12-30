@@ -42,9 +42,7 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 	}
 
 	s := openNoted(t, upgraded)
-	if notes := s.PrivacyNotes(); len(notes) != 0 {
-		t.Errorf("notes = %q", notes)
-	}
+	oneNote(t, s.NewPrivacyNotes(), "no longer can") // the folder let everyone in
 	backup, restored, fresh := filepath.Join(base, "backup"), filepath.Join(base, "restored"), filepath.Join(base, "fresh")
 	if note, err := s.BackupReport(backup); err != nil || note != "" {
 		t.Fatalf("backup: %q, %v", note, err)
@@ -56,7 +54,7 @@ func TestWindowsAnotherAccountCanReadNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := filepath.Join(base, "home", ".config", "rolecall", "config.toml")
-	if err := config.Patch(settings, "workspace", upgraded); err != nil {
+	if _, err := config.Patch(settings, "workspace", upgraded); err != nil {
 		t.Fatal(err)
 	}
 

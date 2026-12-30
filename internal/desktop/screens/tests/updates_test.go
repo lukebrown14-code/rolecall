@@ -183,7 +183,7 @@ func TestAutomaticUpdateRefreshesAnOpenPage(t *testing.T) {
 	machine := screens.Machine{Path: config.Path(home), Read: func() (config.Config, error) {
 		return config.Load(home, "")
 	}}
-	if err := config.Patch(machine.Path, "automatic_update_checks", true); err != nil {
+	if _, err := config.Patch(machine.Path, "automatic_update_checks", true); err != nil {
 		t.Fatal(err)
 	}
 	workspace, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixture))

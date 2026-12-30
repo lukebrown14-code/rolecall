@@ -770,12 +770,13 @@ func (w *databaseWatch) unchangedIn(db queryRower) error {
 
 // databaseDigest is the SHA-256 of a copy of what is in the database, which is the same for the
 // same records wherever their file is. The copy is made under dir and removed.
-func databaseDigest(db *sql.DB, dir string) (string, error) {
+func (s *Store) databaseDigest(db *sql.DB, dir string) (string, error) {
 	stage, err := os.MkdirTemp(dir, ".rolecall-check-")
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
+	s.keepStagePrivate(stage)
 	digest, err := copyDatabase(db, stage)
 	if err == nil && digest == "" {
 		err = errors.New("the imported database cannot be read")

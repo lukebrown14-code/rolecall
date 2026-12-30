@@ -231,9 +231,11 @@ func configDisplay(set configSetting, value any) string {
 // writeConfig sets one key through config.toml's own writer, which keeps comments and every
 // key rolecall does not know.
 func (a *app) writeConfig(key string, value any) error {
-	if err := configfile.Patch(a.configFile(), key, value); err != nil {
+	exposed, err := configfile.Patch(a.configFile(), key, value)
+	if err != nil {
 		return err
 	}
+	a.workspace.NoteSettingsPrivacy(exposed)
 	// The native window follows the Appearance setting at once. The setting is already
 	// saved, so a host that cannot restyle the window must not fail the write; the page
 	// still draws the new theme.

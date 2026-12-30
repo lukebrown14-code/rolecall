@@ -158,7 +158,9 @@ func (s *Server) reserveUpdateCheck() bool {
 		return false
 	}
 	// Save the attempt before the request, so failures are subject to the same limit.
-	return configfile.Patch(m.Path, lastCheckKey, now.UTC().Format(time.RFC3339Nano)) == nil
+	// Who can read the settings was looked at, and noted, as Rolecall started.
+	_, err = configfile.Patch(m.Path, lastCheckKey, now.UTC().Format(time.RFC3339Nano))
+	return err == nil
 }
 
 func (s *Server) checkOnOpen(ctx context.Context) {
@@ -229,12 +231,13 @@ func (a *app) updateRoutes(r router, t *template.Template) {
 			return
 		}
 		autoCheckMu.Lock()
-		err := configfile.Patch(a.machine.Path, autoCheckKey, choice == "on")
+		exposed, err := configfile.Patch(a.machine.Path, autoCheckKey, choice == "on")
 		autoCheckMu.Unlock()
 		if err != nil {
 			draw(w, t, "feedback", feedback{Message: "Could not save your update choice."})
 			return
 		}
+		a.workspace.NoteSettingsPrivacy(exposed)
 		view := a.updateView()
 		view.OOB = true
 		if req.FormValue("from") == "settings" {

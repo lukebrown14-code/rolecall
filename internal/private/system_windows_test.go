@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -56,7 +58,6 @@ func listAt(t *testing.T, path string) accessList {
 // requireOnly fails unless exactly these accounts, each with full control, are let in at path.
 func requireOnly(t *testing.T, path string, want ...string) {
 	t.Helper()
-	const fullControl = 0x1f01ff
 	var got []string
 	for _, g := range listAt(t, path).grants {
 		if g.deny {
@@ -98,7 +99,7 @@ func TestWindowsFolderIsPrivateAndWhatIsMadeInItToo(t *testing.T) {
 	if !listAt(t, dir).protected {
 		t.Error("the folder still takes entries from the one it is in")
 	}
-	if !listAt(t, owners).names(everyoneSID) {
+	if !listAt(t, owners).letsIn(everyoneSID) {
 		t.Error("a file already in the folder was changed")
 	}
 	sub := filepath.Join(dir, "jobs", "SWE")
@@ -128,12 +129,12 @@ func TestWindowsFileMovedInIsMadePrivate(t *testing.T) {
 	if loose, err := Windows.Loose(moved); err != nil || !loose {
 		t.Fatalf("loose %v, %v: the test needs a file that kept its old list", loose, err)
 	}
-	if err := Windows.Inside(moved); err != nil {
-		t.Fatal(err)
+	if closed, err := Windows.Inside(moved); err != nil || len(closed) != 1 {
+		t.Fatalf("closed %q, %v; want Everyone", closed, err)
 	}
 	requireOnly(t, moved, me, systemSID)
 	for _, g := range listAt(t, moved).grants {
-		if !g.inherited {
+		if g.flags&windows.INHERITED_ACE == 0 {
 			t.Error("an entry is not marked as the folder's, so a repair of the folder would not reach it")
 		}
 	}
@@ -149,21 +150,197 @@ func TestWindowsFileAloneIsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireOnly(t, path, myself(t), systemSID)
-	if !listAt(t, dir).names(everyoneSID) {
+	if !listAt(t, dir).letsIn(everyoneSID) {
 		t.Error("the folder was changed")
 	}
 }
 
-func TestWindowsKeepsWhatDeniesAndAccountsOfAnotherPC(t *testing.T) {
+// An account of another computer keeps what it had, and the Owner is told that it is there.
+func TestWindowsKeepsAnAccountItCannotLookUp(t *testing.T) {
 	me, dir := myself(t), t.TempDir()
-	// Deny Guests the right to delete, let in an account from another PC, and Everyone.
-	setAccess(t, dir, "D:P(D;OICI;SD;;;BG)(A;OICI;FA;;;"+me+")(A;OICI;FA;;;"+anotherPC+")(A;OICI;FR;;;WD)")
-	if _, err := Windows.Folder(dir, false); err != nil {
+	// An administrator's files are their group's, which would leave whose this is in doubt.
+	if err := setOwner(dir, me); err != nil {
 		t.Fatal(err)
 	}
-	requireOnly(t, dir, me, systemSID, anotherPC)
-	if l := listAt(t, dir); !l.grants[0].deny || l.grants[0].sid != "S-1-5-32-546" {
-		t.Errorf("first entry = %+v, want the one that denies", l.grants[0])
+	setAccess(t, dir, "D:P(A;OICI;FA;;;"+me+")(A;OICI;FR;;;"+anotherPC+")(A;OICI;FR;;;WD)")
+	for range 2 { // said each time, as it stays true
+		if _, err := Windows.Folder(dir, false); !errors.Is(err, ErrUnknownAccount) {
+			t.Errorf("err = %v", err)
+		}
+	}
+	l := listAt(t, dir)
+	if l.letsIn(everyoneSID) || !l.letsIn(anotherPC) || !l.letsIn(me) {
+		t.Errorf("list = %s", l.sd)
+	}
+	for _, g := range l.grants {
+		if g.sid == anotherPC && (g.mask == fullControl || g.flags != windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE) {
+			t.Errorf("its entry changed: %+v", g)
+		}
+	}
+	if loose, err := Windows.Loose(dir); err != nil || !loose {
+		t.Errorf("loose %v, %v: doctor has to list it", loose, err)
+	}
+	accounts.Store(anotherPC, account{at: time.Now().Add(-time.Hour), name: "old"})
+	if lookUp(anotherPC).name == "old" {
+		t.Error("an old failure to look it up was not tried again")
+	}
+}
+
+// unchanged fails unless do leaves the list at path as it is and answers want.
+func unchanged(t *testing.T, path string, want error, do func() error) {
+	t.Helper()
+	before := listAt(t, path).sd.String()
+	if err := do(); !errors.Is(err, want) {
+		t.Errorf("err = %v, want %v", err, want)
+	}
+	if after := listAt(t, path).sd.String(); after != before {
+		t.Errorf("list = %s, want %s", after, before)
+	}
+}
+
+func insideErr(path string) func() error {
+	return func() error { _, err := Windows.Inside(path); return err }
+}
+
+// A denial inherited from the folder comes after the Owner's own grant, which wins. A new list that
+// put it first would lock the Owner out.
+func TestWindowsLeavesAListWithADenial(t *testing.T) {
+	me, dir := myself(t), t.TempDir()
+	path := makeFile(t, filepath.Join(dir, "resume.md"))
+	setAccess(t, path, "D:AI(A;;FA;;;"+me+")(D;ID;FA;;;"+me+")(A;ID;FR;;;WD)")
+	unchanged(t, path, ErrRules, insideErr(path))
+	if _, err := os.ReadFile(path); err != nil {
+		t.Error(err)
+	}
+	setAccess(t, dir, "D:P(D;OICI;SD;;;BG)(A;OICI;FA;;;"+me+")(A;OICI;FR;;;WD)")
+	unchanged(t, dir, ErrRules, func() error { _, err := Windows.Folder(dir, false); return err })
+}
+
+func TestWindowsWorksOutTheAccessBeforeItWrites(t *testing.T) {
+	me := myself(t)
+	for list, works := range map[string]bool{
+		"(A;;FA;;;" + me + ")":                     true,
+		"(A;;FA;;;" + me + ")(D;;FA;;;" + me + ")": true,
+		"(D;;FR;;;" + me + ")(A;;FA;;;" + me + ")": false,
+		"(D;;SD;;;WD)(A;;FA;;;" + me + ")":         false,
+		"(A;;FR;;;" + me + ")":                     false,
+		"(A;OICIIO;FA;;;" + me + ")":               false,
+	} {
+		sd, err := windows.SecurityDescriptorFromString("O:" + me + "G:" + me + "D:P" + list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := givesFullControl(sd); (err == nil) != works {
+			t.Errorf("%s: %v, want it to work: %v", list, err, works)
+		}
+	}
+}
+
+func TestWindowsLeavesAFileWithTwoNames(t *testing.T) {
+	outside, dir := openFolder(t), t.TempDir()
+	theirs := makeFile(t, filepath.Join(outside, "shared.pdf"))
+	path := filepath.Join(dir, "shared.pdf")
+	if err := os.Link(theirs, path); err != nil {
+		t.Fatal(err)
+	}
+	unchanged(t, theirs, ErrLinked, insideErr(path))
+}
+
+// A folder that is private now may still hand on nothing that the Owner can use.
+func TestWindowsWhatIsMadeLaterIsTheOwnersToUse(t *testing.T) {
+	me := myself(t)
+	for name, list := range map[string]string{
+		"handed on to nothing":   "(A;;FA;;;" + me + ")",
+		"handed on to one level": "(A;OICINP;FA;;;" + me + ")",
+		"only to read":           "(A;;FA;;;" + me + ")(A;OICIIO;FR;;;" + me + ")",
+	} {
+		dir := t.TempDir()
+		setAccess(t, dir, "D:P"+list+"(A;OICI;FA;;;SY)")
+		if _, err := Windows.Folder(dir, false); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		sub := filepath.Join(dir, "jobs")
+		if err := os.Mkdir(sub, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		requireOnly(t, makeFile(t, filepath.Join(dir, "rolecall.sqlite-wal")), me, systemSID)
+		requireOnly(t, makeFile(t, filepath.Join(sub, "resume.md")), me, systemSID)
+	}
+}
+
+// Another program can hold a file so that nothing else may open it. That says nothing of who has
+// access, and does not stop the change.
+func TestWindowsFileThatIsOpenIsMadePrivate(t *testing.T) {
+	path := makeFile(t, filepath.Join(openFolder(t), "rolecall.sqlite"))
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Windows.Inside(path)
+	if err := errors.Join(err, windows.CloseHandle(held)); err != nil {
+		t.Fatal(err)
+	}
+	requireOnly(t, path, myself(t), systemSID)
+	requireUsable(t, path)
+}
+
+func requireUsable(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Errorf("the Owner is locked out: %v", err)
+		return
+	}
+	_ = f.Close()
+}
+
+// Each change is one call to Windows, so what is on disk when Rolecall stops there is what a kill
+// leaves. The Owner can use everything, and the next open finishes.
+func TestWindowsStoppingAtAnyStepLeavesTheOwnerIn(t *testing.T) {
+	t.Cleanup(func() { changing = func() {} })
+	const files, steps = 2, 6 // before and after each change, of the folder and the files
+	for stop := range steps {
+		dir := openFolder(t)
+		var paths []string
+		for i := range files {
+			paths = append(paths, makeFile(t, filepath.Join(dir, "resume"+strconv.Itoa(i))))
+		}
+		all := func() (err error) {
+			_, err = Windows.Folder(dir, false)
+			for _, path := range paths {
+				err = errors.Join(err, insideErr(path)())
+			}
+			return err
+		}
+		at := 0
+		changing = func() {
+			if at++; at > stop {
+				panic("stopped")
+			}
+		}
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("step %d was never reached", stop)
+				}
+			}()
+			_ = all()
+		}()
+		for _, path := range paths {
+			requireUsable(t, path)
+		}
+		requireUsable(t, makeFile(t, filepath.Join(dir, "made after")))
+		changing = func() {}
+		if err := all(); err != nil {
+			t.Error(err)
+		}
+		for _, path := range append(paths, dir) {
+			requireOnly(t, path, myself(t), systemSID)
+		}
 	}
 }
 
@@ -173,73 +350,82 @@ func TestWindowsFileWithNoListIsMadePrivate(t *testing.T) {
 	if loose, err := Windows.Loose(dir); err != nil || !loose {
 		t.Fatalf("loose %v, %v", loose, err)
 	}
-	if _, err := Windows.Folder(dir, false); err != nil {
+	if _, err := Windows.Folder(dir, true); err != nil {
 		t.Fatal(err)
 	}
 	requireOnly(t, dir, myself(t), systemSID)
 }
 
-// A program run as an administrator must not lock out the account whose folder it is given.
-func TestWindowsLeavesAnotherAccountsFolder(t *testing.T) {
-	guest := guestSID(t)
-	for name, l := range map[string]accessList{
-		"theirs":                  {owner: guest},
-		"an administrator's copy": {owner: "S-1-5-32-544", grants: []grant{{sid: guest}, {sid: "S-1-5-32-544"}}},
-	} {
-		if !l.anothers(myself(t), false) {
-			t.Errorf("%s: taken for mine", name)
-		}
-	}
-	for name, l := range map[string]accessList{
-		"mine":                   {owner: myself(t), grants: []grant{{sid: guest}}},
-		"from another PC":        {owner: anotherPC, grants: []grant{{sid: everyoneSID}}},
-		"made as administrator":  {owner: "S-1-5-32-544", grants: []grant{{sid: myself(t)}, {sid: guest}}},
-		"nobody's in particular": {owner: "S-1-5-32-544", grants: []grant{{sid: everyoneSID}}},
-	} {
-		if l.anothers(myself(t), false) {
-			t.Errorf("%s: taken for someone else's", name)
-		}
-	}
-	dir := t.TempDir()
-	const list = "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;WD)"
-	setAccess(t, dir, list+"(A;OICI;FA;;;"+guest+")")
-	if _, err := Windows.Folder(dir, true); !errors.Is(err, ErrOtherAccount) {
-		t.Errorf("err = %v", err)
-	}
-	if !listAt(t, dir).names(guest) {
-		t.Error("the other account was locked out")
-	}
-}
-
-func guestSID(t *testing.T) string {
-	t.Helper()
+// A program run as an administrator must not lock out the account whose file it is given.
+func TestWindowsLeavesWhatMayBeAnotherAccounts(t *testing.T) {
 	me := myself(t)
-	const guestNumber = "-501"
-	sid := domain(me) + guestNumber
-	if lookUp(sid).kind != windows.SidTypeUser {
-		t.Skip("this account is not one of the computer's own")
+	list := func(sids ...string) (grants []grant) {
+		for _, sid := range sids {
+			grants = append(grants, grant{sid: sid})
+		}
+		return grants
 	}
-	return sid
+	for name, c := range map[string]struct {
+		accessList
+		made, mine bool
+	}{
+		"mine":                       {accessList{owner: me, grants: list(anotherPC)}, false, true},
+		"another's":                  {accessList{owner: anotherPC, grants: list(me)}, false, false},
+		"the system's":               {accessList{owner: systemSID, grants: list(me)}, false, false},
+		"an administrator's, for me": {accessList{owner: administratorsSID, grants: list(me, everyoneSID)}, false, true},
+		"for another":                {accessList{owner: administratorsSID, grants: list(anotherPC, administratorsSID)}, false, false},
+		"for both":                   {accessList{owner: administratorsSID, grants: list(me, anotherPC)}, false, false},
+		"for nobody in particular":   {accessList{owner: administratorsSID, grants: list(everyoneSID)}, false, false},
+		"just made":                  {accessList{owner: administratorsSID, grants: list(everyoneSID)}, true, true},
+		"just made in another's":     {accessList{owner: administratorsSID, grants: list(anotherPC)}, true, false},
+	} {
+		if got := c.accessList.mine(me, c.made); got != c.mine {
+			t.Errorf("%s: mine = %v", name, got)
+		}
+	}
+	// Given to the system, which only an administrator can do.
+	path := makeFile(t, filepath.Join(openFolder(t), "theirs.md"))
+	if err := giveToSystem(path); err != nil {
+		if os.Getenv("CI") == "" {
+			t.Skip("only an administrator can give a file away:", err)
+		}
+		t.Fatal(err)
+	}
+	unchanged(t, path, ErrOtherAccount, insideErr(path))
 }
 
-func TestWindowsPutsTheListBackWhenItLocksTheOwnerOut(t *testing.T) {
-	dir := openFolder(t)
-	before := listAt(t, dir).sd.String()
-	changed := false
-	refusedNow = func(path string, _ uint32, _ bool) bool {
-		changed = !listAt(t, path).names(everyoneSID)
-		return changed
+func setOwner(path, sid string) error {
+	owner, err := windows.StringToSid(sid)
+	if err != nil {
+		return err
 	}
-	t.Cleanup(func() { refusedNow = refused })
-	if _, err := Windows.Folder(dir, false); err == nil || !strings.Contains(err.Error(), "put its permissions back") {
-		t.Errorf("err = %v", err)
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, owner, nil, nil, nil)
+}
+
+// giveToSystem makes the system the owner of path, which takes a privilege.
+func giveToSystem(path string) error {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
+		return err
 	}
-	if !changed {
-		t.Fatal("the list was never changed")
+	defer func() { _ = token.Close() }()
+	name, err := windows.UTF16PtrFromString("SeRestorePrivilege")
+	if err != nil {
+		return err
 	}
-	if after := listAt(t, dir).sd.String(); after != before {
-		t.Errorf("list = %s, want %s", after, before)
+	on := windows.Tokenprivileges{PrivilegeCount: 1}
+	on.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+	if err := windows.LookupPrivilegeValue(nil, name, &on.Privileges[0].Luid); err != nil {
+		return err
 	}
+	if err := windows.AdjustTokenPrivileges(token, false, &on, 0, nil, nil); err != nil {
+		return err
+	}
+	defer func() {
+		on.Privileges[0].Attributes = 0
+		_ = windows.AdjustTokenPrivileges(token, false, &on, 0, nil, nil)
+	}()
+	return setOwner(path, systemSID)
 }
 
 func TestWindowsReportsWhatItCannotChange(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 type Keeper struct {
 	// Err answers every Folder and File, and InsideErr every Inside.
 	Err, InsideErr error
-	// Closed are the accounts that Folder says it shut out.
+	// Closed are the accounts that Folder and Inside say they shut out.
 	Closed []string
 
 	mu sync.Mutex
@@ -42,11 +42,11 @@ func (k *Keeper) Folder(path string, made bool) ([]string, error) {
 }
 
 // Inside is private.Keeper's.
-func (k *Keeper) Inside(path string) error {
+func (k *Keeper) Inside(path string) ([]string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.Insides = append(k.Insides, path)
-	return k.InsideErr
+	return k.Closed, k.InsideErr
 }
 
 // File is private.Keeper's.

@@ -122,7 +122,8 @@ func keepPrivate(t *testing.T, backup string) {
 		if err != nil || path == backup {
 			return err
 		}
-		return private.Windows.Inside(path)
+		_, err = private.Windows.Inside(path)
+		return err
 	}))
 	if err != nil {
 		t.Fatal(err)

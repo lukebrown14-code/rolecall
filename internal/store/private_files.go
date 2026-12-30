@@ -40,12 +40,20 @@ type privacyNotes struct {
 
 // NotePrivacy adds a note for the Owner, unless it is "" or there already.
 func (s *Store) NotePrivacy(text string, once bool) {
+	if text == "" {
+		return
+	}
 	s.privacy.mu.Lock()
 	defer s.privacy.mu.Unlock()
-	if text == "" || slices.ContainsFunc(s.privacy.notes, func(n privacyNote) bool { return n.text == text }) {
+	if slices.ContainsFunc(s.privacy.notes, func(n privacyNote) bool { return n.text == text }) {
 		return
 	}
 	s.privacy.notes = append(s.privacy.notes, privacyNote{text: text, once: once, dismissed: once && slices.Contains(s.privacySeen(), text)})
+}
+
+// NoteSettingsPrivacy notes for the Owner why others may read Rolecall's settings, unless err is nil.
+func (s *Store) NoteSettingsPrivacy(err error) {
+	s.NotePrivacy(private.Note("Rolecall's settings folder", err), private.CannotLimit(err))
 }
 
 // PrivacyNotes are the notes, dismissed or not. They name no file, so an AI client may read them.
@@ -119,18 +127,15 @@ func (s *Store) keepPrivate() {
 		s.NotePrivacy(private.Note(thisWorkspace, err), false)
 		return
 	}
-	closed, err := private.Windows.Folder(root, false)
-	if private.CannotLimit(err) || errors.Is(err, private.ErrOtherAccount) {
-		s.NotePrivacy(private.Note(thisWorkspace, err), private.CannotLimit(err))
+	closed, rootErr := private.Windows.Folder(root, false)
+	s.NotePrivacy(private.Note(thisWorkspace, rootErr), private.CannotLimit(rootErr))
+	if private.CannotLimit(rootErr) || errors.Is(rootErr, private.ErrOtherAccount) {
 		return
-	}
-	s.NotePrivacy(private.Note(thisWorkspace, err), false)
-	if len(closed) > 0 {
-		s.NotePrivacy("Rolecall made this Workspace private to your Windows account. These accounts had been given access to it, and no longer have it: "+noteNames(closed)+".", false)
 	}
 	missed, first := 0, error(nil)
 	miss := func(err error) {
-		if err == nil || errors.Is(err, fs.ErrNotExist) { // gone since, as SQLite's own files go
+		if err == nil || errors.Is(err, fs.ErrNotExist) || // gone since, as SQLite's own files go
+			errors.Is(err, private.ErrUnknownAccount) && errors.Is(rootErr, private.ErrUnknownAccount) { // said already
 			return
 		}
 		if missed++; first == nil {
@@ -150,22 +155,29 @@ func (s *Store) keepPrivate() {
 				return nil
 			}
 			if entry.Type()&fs.ModeSymlink == 0 {
-				miss(private.Windows.Inside(path))
+				more, err := private.Windows.Inside(path)
+				miss(err)
+				closed = append(closed, more...)
 			}
 			return nil
 		})
 	}
+	if len(closed) > 0 {
+		slices.Sort(closed)
+		s.NotePrivacy("Rolecall made this Workspace private to your Windows account. These accounts and groups could use some or all of it before, and no longer can: "+noteNames(slices.Compact(closed))+
+			". Sharing the folder again will not last, as Rolecall ends it each time it opens the Workspace. To share your Applications, give people an exported copy.", false)
+	}
 	if missed > 0 {
-		s.NotePrivacy(fmt.Sprintf("Rolecall could not make everything in this Workspace private, so other Windows accounts on this computer may be able to read some of it. Files and folders left as they were: %d. The first reason: %s. Run rolecall doctor to see which.", missed, private.Reason(first)), false)
+		s.NotePrivacy(fmt.Sprintf("Rolecall could not make everything in this Workspace private, so other Windows accounts on this computer may be able to read some of it. Files and folders affected: %d. The first reason: %s. Run rolecall doctor to see which.", missed, private.Reason(first)), false)
 	}
 }
 
-// rolecallKeeps reports a name at the Workspace's root that is Rolecall's. Unlike managed, it does
-// not take in names that are only like one.
+// rolecallKeeps reports a file or folder at the Workspace's root that is Rolecall's, by its exact
+// name. A temporary one that a crash left is not among them: it was made in a private folder.
 func rolecallKeeps(name string) bool {
 	name = strings.ToLower(name)
-	return workspacePart(name) || slices.Contains(databaseFiles, name) || name == previousDir ||
-		strings.HasPrefix(name, ".rolecall-") || strings.HasPrefix(name, ".meta-")
+	return workspacePart(name) || slices.Contains(databaseFiles, name) ||
+		slices.Contains([]string{previousDir, lockFile, lastClientFile, privacySeenFile}, name)
 }
 
 // keepNewPrivate makes the empty folder that Rolecall has just made at path private, so that what
@@ -177,4 +189,12 @@ func keepNewPrivate(path string) error {
 	}
 	_, err := private.Windows.Folder(path, true)
 	return err
+}
+
+// keepStagePrivate is keepNewPrivate for a temporary folder in the Workspace. Of a disk that cannot
+// limit who reads it, keepPrivate tells the Owner.
+func (s *Store) keepStagePrivate(stage string) {
+	if err := keepNewPrivate(stage); !private.CannotLimit(err) {
+		s.NotePrivacy(private.Note("A temporary copy that Rolecall made in this Workspace", err), false)
+	}
 }

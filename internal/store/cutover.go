@@ -162,7 +162,7 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	defer func() { _ = watch.conn.Close() }()
 	if imported256 != "" {
 		// Another program may have found the database before this one did.
-		if now, err := databaseDigest(s.db, s.root); err != nil {
+		if now, err := s.databaseDigest(s.db, s.root); err != nil {
 			return nil, err
 		} else if now != imported256 {
 			return nil, fmt.Errorf("%s %w", databaseName, errChanged)
@@ -498,7 +498,7 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	}
 	digest := ""
 	if err = checkDatabase(db, true); err == nil {
-		digest, err = databaseDigest(db, s.root)
+		digest, err = s.databaseDigest(db, s.root)
 	}
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
@@ -649,6 +649,7 @@ func (s *Store) publishImportedVersions(original string) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
+	s.keepStagePrivate(stage)
 	copied, err := selectedWorkspaceFiles(original, stage, versionsDir)
 	if err != nil {
 		return err
@@ -674,6 +675,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		}
 		_ = os.RemoveAll(stage)
 	}()
+	s.keepStagePrivate(stage)
 	report(ImportProgress{Step: ImportCopying})
 	files, err := workspaceFiles(s.root, stage)
 	if err != nil {
@@ -710,7 +712,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	if err != nil {
 		return "", err
 	}
-	digest, err = databaseDigest(db, stage)
+	digest, err = s.databaseDigest(db, stage)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
 	}

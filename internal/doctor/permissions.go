@@ -4,6 +4,7 @@ package doctor
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -71,14 +72,19 @@ func Check(root string, lookup VisibilityLookup) ([]string, error) {
 // leaves them.
 func Fix(root string) (int, error) {
 	fixed := 0
+	var left error
 	err := walkLoose(root, func(path string, mode os.FileMode, _ bool) error {
-		if err := tighten(root, path, mode); err != nil {
-			return err
+		err := tighten(root, path, mode)
+		if err != nil && private.Windows != nil {
+			left = errors.Join(left, err) // one that must be left as it is does not stop the rest
+			return nil
 		}
-		fixed++
-		return nil
+		if err == nil {
+			fixed++
+		}
+		return err
 	})
-	return fixed, err
+	return fixed, errors.Join(left, err)
 }
 
 // tighten makes one path that walkLoose found private. The root comes first, so on Windows
@@ -91,7 +97,8 @@ func tighten(root, path string, mode os.FileMode) error {
 		_, err := private.Windows.Folder(path, false)
 		return err
 	}
-	return private.Windows.Inside(path)
+	_, err := private.Windows.Inside(path)
+	return err
 }
 
 // cannotLimit is what to say of a Workspace on a disk that cannot keep it private, or "".
