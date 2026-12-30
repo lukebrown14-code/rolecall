@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/thirdparty/fsnotify"
@@ -23,6 +24,10 @@ func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refre
 	if err != nil {
 		return err
 	}
+	stopped, started := s.watches.start(done)
+	if !started {
+		return conn.Close()
+	}
 	version := func() (int64, error) {
 		var v int64
 		err := conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&v)
@@ -31,6 +36,7 @@ func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refre
 	last, err := version()
 	if err != nil {
 		_ = conn.Close()
+		s.watches.running.Done()
 		return err
 	}
 	var fsw *fsnotify.Watcher
@@ -42,15 +48,58 @@ func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refre
 		}
 	}
 	go func() {
+		defer s.watches.running.Done()
 		defer func() { _ = conn.Close() }()
 		if fsw != nil {
 			defer func() { _ = fsw.Close() }()
-			s.watchCommitsFS(done, fsw, interval, last, version, refresh)
+			s.watchCommitsFS(stopped, fsw, interval, last, version, refresh)
 			return
 		}
-		s.pollCommits(done, interval, last, version, refresh)
+		s.pollCommits(stopped, interval, last, version, refresh)
 	}()
 	return nil
+}
+
+// commitWatches are a Store's commit watchers. Each holds a connection to the database,
+// which Close must see released: Windows renames and deletes no file that is held open.
+type commitWatches struct {
+	mu      sync.Mutex
+	closing chan struct{}
+	closed  bool
+	running sync.WaitGroup
+}
+
+func newCommitWatches() *commitWatches { return &commitWatches{closing: make(chan struct{})} }
+
+// start counts one watcher in, and returns what ends when done or the Store's Close does.
+// It is false once the Store is closing.
+func (w *commitWatches) start(done <-chan struct{}) (<-chan struct{}, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil, false
+	}
+	w.running.Add(1)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-done:
+		case <-w.closing:
+		}
+	}()
+	return stopped, true
+}
+
+// stop ends every watcher and waits until each has let go of the database.
+func (w *commitWatches) stop() {
+	w.mu.Lock()
+	if !w.closed {
+		w.closed = true
+		close(w.closing)
+	}
+	w.mu.Unlock()
+	w.running.Wait()
 }
 
 func isDatabaseFile(name string) bool {

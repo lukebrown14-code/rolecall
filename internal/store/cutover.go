@@ -163,6 +163,7 @@ func (s *Store) Close() error {
 	}
 	s.lock.close()
 	if s.Imported() {
+		s.watches.stop()
 		return s.db.Close()
 	}
 	return nil
