@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
 const (
@@ -23,8 +24,6 @@ const (
 	fileManagerObjectPath = "/org/freedesktop/FileManager1"
 	fileManagerShowItems  = "org.freedesktop.FileManager1.ShowItems"
 	gdbusProgram          = "gdbus"
-	xdgOpenProgram        = "xdg-open"
-	wslViewProgram        = "wslview"
 )
 
 // FileURI converts a local filesystem path into a file:// URI suitable for
@@ -94,7 +93,7 @@ func formatGVariantStringArray(items []string) string {
 // RevealPaths highlights one or more local files in the system file manager on Linux.
 // It first attempts the freedesktop D-Bus org.freedesktop.FileManager1.ShowItems call
 // via gdbus (launched through internal/process) and falls back to opening the containing
-// folder with xdg-open (or wslview on WSL) when D-Bus or gdbus is unavailable.
+// folder (openWithDesktop) when D-Bus or gdbus is unavailable.
 func RevealPaths(paths ...string) error {
 	var uris []string
 	var first string
@@ -129,16 +128,16 @@ func RevealPaths(paths ...string) error {
 	if err != nil {
 		return err
 	}
-	return openFolderLinux(folder)
+	return openWithDesktop(folder)
 }
 
-func openFolderLinux(folder string) error {
-	opener := xdgOpenProgram
-	if process.IsWSL() && process.OnPath(wslViewProgram) {
-		opener = wslViewProgram
+// openWithDesktop opens a folder, web address or mailto link in the Owner's own program for
+// it, with the opener tracker.Open picks: on WSL that is Windows' own when no other is
+// installed.
+func openWithDesktop(target string) error {
+	open := tracker.Open(target, false)
+	if !process.OnPath(open.Name) {
+		return fmt.Errorf("cannot open %s: %s is not installed", target, open.Name)
 	}
-	if !process.OnPath(opener) {
-		return fmt.Errorf("cannot reveal %s: %s is not installed", folder, opener)
-	}
-	return process.Start(process.Command(opener, folder))
+	return process.Start(open.Cmd())
 }
