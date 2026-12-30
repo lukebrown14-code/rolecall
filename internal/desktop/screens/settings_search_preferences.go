@@ -2,7 +2,6 @@ package screens
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"html/template"
 	"net/http"
@@ -215,6 +214,23 @@ func cloneValues(v store.SearchPreferenceValues) store.SearchPreferenceValues {
 	return store.SearchPreferenceValues{Thresholds: &thresholds, Salary: &salary, Location: &location, Arrangement: &arrangement, Sources: &sources, Search: &search}
 }
 
+// preferenceValue is one category of v.
+func preferenceValue(v store.SearchPreferenceValues, category string) any {
+	switch category {
+	case store.PreferenceThresholds:
+		return v.Thresholds
+	case store.PreferenceSalary:
+		return v.Salary
+	case store.PreferenceLocation:
+		return v.Location
+	case store.PreferenceArrangement:
+		return v.Arrangement
+	case store.PreferenceSources:
+		return v.Sources
+	}
+	return v.Search
+}
+
 // onlyCategory is the patch that saves one category of v.
 func onlyCategory(v store.SearchPreferenceValues, category string) store.SearchPreferenceValues {
 	switch category {
@@ -285,28 +301,34 @@ func (a *app) writePreference(w http.ResponseWriter, r *http.Request, t *templat
 	var err error
 	if was.Track == "" && category == store.PreferenceLocation {
 		// The shared Places live in the Search area, with the preferred place among them.
-		var ws store.WorkspaceSettings
-		if ws, err = a.workspace.Settings(); err == nil {
-			done.Back, err = a.undoable(a.workspace, searchAreaRead, save, restoreSearchArea(ws))
-		}
+		done.Back, err = a.undoable(a.workspace, searchAreaRead, save, restoreSearchArea, staleSetting)
 	} else {
-		var left store.SearchPreferences
-		err = a.workspace.Exclusively(context.Background(), func(s *store.Store) (err error) {
-			if err = save(s); err == nil {
-				left, err = s.SearchPreferences(was.Track)
-			}
-			return err
-		})
-		done.Back = nil
-		if !store.SamePreference(was, left, category) {
-			done.Back = func() error { return a.workspace.UndoSearchPreference(was, left, category) }
-		}
+		done.Back, err = a.undoable(a.workspace, preferenceRead(was.Track, category), save,
+			func(s *store.Store, _ map[string]any) error { return s.RestoreSearchPreference(was, category) },
+			forTrack(was.Track, "That search preference")+" has changed since, or its Track was renamed or removed, so it was left as it is. Change it again if you want the old value.")
 	}
 	if err != nil {
 		refuse(w, t, done.ID, preferenceProblem(err))
 		return
 	}
 	a.answerSaved(w, r, t, home, done)
+}
+
+// preferenceRead is one category as saved for a Track, or for all of them.
+func preferenceRead(track, category string) func(*store.Store) (store.Held, error) {
+	return func(s *store.Store) (held store.Held, err error) {
+		if track != "" {
+			if held.ID, err = s.TrackID(track); err != nil || held.ID == "" {
+				return held, err
+			}
+		}
+		now, err := s.SearchPreferences(track)
+		held.Fields = map[string]any{"saved": now.Saved[category], "value": nil}
+		if now.Saved[category] {
+			held.Fields["value"] = preferenceValue(now.Effective, category)
+		}
+		return held, err
+	}
 }
 
 // preferenceProblem drops the store's own prefix from a refusal the Owner reads.

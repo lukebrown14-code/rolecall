@@ -2,8 +2,6 @@ package screens
 
 import (
 	"cmp"
-	"context"
-	"encoding/json"
 	"errors"
 	"html/template"
 	"net/http"
@@ -445,47 +443,21 @@ func (a *app) currentSettings() (store.WorkspaceSettings, *store.Store, error) {
 	return ws, a.workspace.Expect(rev), err
 }
 
-// undoable makes a change to one value through expected, and returns its Undo: restore, run
-// only while the value is still what the change left. The Undo is nil when nothing changed.
-// read and write run under one hold of the Workspace lock.
-func (a *app) undoable(expected *store.Store, read func(*store.Store) (string, error), write, restore func(*store.Store) error) (func() error, error) {
-	var was, left string
-	err := expected.Exclusively(context.Background(), func(s *store.Store) (err error) {
-		if was, err = read(s); err != nil {
-			return err
-		}
-		if err = write(s); err != nil {
-			return err
-		}
-		left, err = read(s)
-		return err
-	})
-	if err != nil || was == left {
-		return nil, err
-	}
-	return func() error {
-		return a.workspace.Exclusively(context.Background(), func(s *store.Store) error {
-			now, err := read(s)
-			if err != nil {
-				return err
-			}
-			if now != left {
-				return lostUndo("That setting has changed since, so it was left as it is. Change it again if you want the old value.")
-			}
-			return restore(s)
-		})
-	}, nil
+// undoable is store.Undoable for the Workspace's settings: the change is made through
+// expected, and read, under the same hold of the lock as the old value.
+func (a *app) undoable(expected *store.Store, read func(*store.Store) (store.Held, error), write func(*store.Store) error,
+	restore func(*store.Store, map[string]any) error, stale string) (func() error, error) {
+	return store.Undoable(expected.Hold, a.workspace.Hold, read, write, restore, stale)
 }
 
-// settingValue reads one value of the settings, to compare before and after a change.
-func settingValue(of func(store.WorkspaceSettings) any) func(*store.Store) (string, error) {
-	return func(s *store.Store) (string, error) {
+// staleSetting is why a setting's Undo is refused.
+const staleSetting = "That setting has changed since, so it was left as it is. Change it again if you want the old value."
+
+// settingValue reads some values of the settings, to compare before and after a change.
+func settingValue(of func(store.WorkspaceSettings) map[string]any) func(*store.Store) (store.Held, error) {
+	return func(s *store.Store) (store.Held, error) {
 		ws, err := s.Settings()
-		if err := cmp.Or(err, ws.Err); err != nil {
-			return "", err
-		}
-		value, err := json.Marshal(of(ws))
-		return string(value), err
+		return store.Held{Fields: of(ws)}, cmp.Or(err, ws.Err)
 	}
 }
 

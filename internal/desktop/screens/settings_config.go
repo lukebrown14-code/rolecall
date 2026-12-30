@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // configSetting is one config.toml setting: its key, its label, the page it is on, and how it
@@ -228,19 +229,13 @@ func configDisplay(set configSetting, value any) string {
 	return value.(string)
 }
 
-// writeConfig sets one key through config.toml's own writer, which keeps comments and every
-// key rolecall does not know.
-func (a *app) writeConfig(key string, value any) error {
-	if err := configfile.Patch(a.configFile(), key, value); err != nil {
-		return err
-	}
-	// The native window follows the Appearance setting at once. The setting is already
-	// saved, so a host that cannot restyle the window must not fail the write; the page
-	// still draws the new theme.
+// followTheme has the native window follow a saved Appearance at once. The setting is
+// already saved, so a host that cannot restyle the window must not fail the write; the page
+// still draws the new theme.
+func (a *app) followTheme(key string, value any) {
 	if theme, ok := value.(string); ok && key == cfgKeyTheme && a.host != nil {
 		_ = a.host.SetAppearance(theme)
 	}
-	return nil
 }
 
 // saveConfig is POST /settings/config: one config.toml setting, from Settings or from the
@@ -265,8 +260,9 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		}
 		text := strings.TrimSpace(r.FormValue(fieldValue))
 		value, err := configValue(set, text)
+		var back func() error
 		if err == nil {
-			err = a.writeConfig(set.Key, value)
+			back, err = a.changeConfig(set.Key, value, func(cfg configfile.Config) any { return configRaw(set, cfg) })
 		}
 		if err != nil {
 			refuse(w, t, id, err)
@@ -274,15 +270,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		}
 		prior := configRaw(set, was)
 		done := saved{ID: id, Message: "Saved · " + set.Label + ": " + configDisplay(set, value),
-			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default")}
-		written, err := a.machineConfig()
-		if err != nil {
-			refuse(w, t, id, err)
-			return
-		}
-		if left := configRaw(set, written); left != prior {
-			done.Back = a.undoConfig(set.Key, prior, func(cfg configfile.Config) bool { return configRaw(set, cfg) == left })
-		}
+			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default"), Back: back}
 		if text == "" {
 			done.Message = "Cleared " + set.Label + ": the default applies"
 		}
@@ -297,19 +285,39 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// undoConfig puts a config.toml setting back as it was, only while stillLeft says it still
-// holds what the change wrote.
-func (a *app) undoConfig(key string, value any, stillLeft func(configfile.Config) bool) func() error {
-	return func() error {
+// changeConfig sets one config.toml key and returns its Undo, nil when of reads the same
+// after it. The old value is read, and Undo compares and writes, while config.toml's writer
+// is held. A hand editor writing in that instant is an accepted limit.
+func (a *app) changeConfig(key string, value any, of func(configfile.Config) any) (func() error, error) {
+	hold := func(fn func(func(string, any) error) error) error { return configfile.Locked(a.configFile(), fn) }
+	var old any
+	read := func(func(string, any) error) (store.Held, error) {
 		cfg, err := a.machineConfig()
 		if err != nil {
+			return store.Held{}, err
+		}
+		return store.Held{Fields: map[string]any{key: of(cfg)}}, nil
+	}
+	back, err := store.Undoable(hold, hold, read,
+		func(set func(string, any) error) error { return set(key, value) },
+		func(set func(string, any) error, was map[string]any) error {
+			old = was[key]
+			return set(key, old)
+		}, staleSetting)
+	if err != nil {
+		return nil, err
+	}
+	a.followTheme(key, value)
+	if back == nil {
+		return nil, nil
+	}
+	return func() error {
+		if err := back(); err != nil {
 			return err
 		}
-		if !stillLeft(cfg) {
-			return lostUndo("That setting has changed since, so it was left as it is. Change it again if you want the old value.")
-		}
-		return a.writeConfig(key, value)
-	}
+		a.followTheme(key, old)
+		return nil
+	}, nil
 }
 
 // sendAppearance has the page that sent a request restyle itself where it is, so a new theme

@@ -213,37 +213,6 @@ func (s *Store) RestoreSearchPreference(was SearchPreferences, category string) 
 	})
 }
 
-// SamePreference reports whether one category is saved alike in both.
-func SamePreference(a, b SearchPreferences, category string) bool {
-	if a.Saved[category] != b.Saved[category] {
-		return false
-	}
-	if !a.Saved[category] {
-		return true // only its default, which other settings decide
-	}
-	x, errX := json.Marshal(searchPreferenceCategories(&a.Effective)[category])
-	y, errY := json.Marshal(searchPreferenceCategories(&b.Effective)[category])
-	return errX == nil && errY == nil && sameSettingsJSON(x, y)
-}
-
-// UndoSearchPreference puts one category back as was held it, only while it is still as
-// left, which is how the change being undone saved it.
-func (s *Store) UndoSearchPreference(was, left SearchPreferences, category string) error {
-	return s.exclusively(func(s *Store) error {
-		now, err := s.SearchPreferences(was.Track)
-		if errors.Is(err, sql.ErrNoRows) {
-			return UndoRefused(was.Track + " is no longer a Track, so nothing was changed.")
-		}
-		if err != nil {
-			return err
-		}
-		if !SamePreference(now, left, category) {
-			return UndoRefused("That search preference has changed since, so it was left as it is. Change it again if you want the old value.")
-		}
-		return s.RestoreSearchPreference(was, category)
-	})
-}
-
 func (s *Store) saveSearchPreferences(track string, revision Revision, patch SearchPreferenceValues, reset []string) error {
 	if !s.Imported() {
 		return searchPreferenceError("requires migrated settings")

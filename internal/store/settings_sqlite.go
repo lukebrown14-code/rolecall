@@ -207,7 +207,7 @@ func syncSettingsTracks(tx *sql.Tx, names []string) error {
 		return err
 	}
 	for i, name := range names {
-		if _, err = tx.Exec(`INSERT INTO tracks(name,position) VALUES(?,?)
+		if _, err = tx.Exec(`INSERT INTO tracks(id,name,position) VALUES(`+newTrackID+`,?,?)
  ON CONFLICT(name) DO UPDATE SET position=excluded.position, revision=revision+1`, name, i); err != nil {
 			return err
 		}

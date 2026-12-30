@@ -349,7 +349,13 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			return
 		}
 		chosen = filepath.Clean(chosen)
-		if err := a.writeConfig(cfgKeyDownloads, chosen); err != nil {
+		back, err := a.changeConfig(cfgKeyDownloads, chosen, func(cfg configfile.Config) any {
+			if cfg.DownloadsSource == configfile.SourceConfig {
+				return cfg.Downloads
+			}
+			return ""
+		})
+		if err != nil {
 			msg := "Could not save Downloads folder: " + store.DisplayText(err.Error())
 			if fromDialog {
 				draw(w, downloadsT, tmplDownloadDirError, a.downloadDirErrorView(chosen, msg, true))
@@ -358,17 +364,11 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			refuse(w, settingsT, configID(cfgKeyDownloads), errors.New(msg))
 			return
 		}
-		prev := ""
 		prevLabel := configfile.SourceDefault
 		if was.DownloadsSource == configfile.SourceConfig && was.Downloads != "" {
-			prev = was.Downloads
 			prevLabel = was.Downloads
 		}
 		undone := "Downloads folder back to " + prevLabel
-		var back func() error
-		if chosen != prev {
-			back = a.undoConfig(cfgKeyDownloads, prev, func(cfg configfile.Config) bool { return cfg.Downloads == chosen })
-		}
 		if fromDialog {
 			fb := feedback{Message: "Saved Downloads: " + chosen}
 			if back != nil {

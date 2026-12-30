@@ -104,7 +104,8 @@ func (a *app) savePreferred(t *template.Template) http.HandlerFunc {
 		}
 		place := r.FormValue(preferredField)
 		back, err := a.undoable(expected, searchAreaRead,
-			func(s *store.Store) error { return s.SetPreferredPlace(place) }, restoreSearchArea(ws))
+			func(s *store.Store) error { return s.SetPreferredPlace(place) },
+			func(s *store.Store, was map[string]any) error { return s.SetPreferredPlace(was["preferred"].(string)) }, staleSetting)
 		if err != nil {
 			refuse(w, t, idPreferred, err)
 			return
@@ -117,15 +118,13 @@ func (a *app) savePreferred(t *template.Template) http.HandlerFunc {
 }
 
 // searchAreaRead reads the Search area, to compare before and after a change.
-var searchAreaRead = settingValue(func(ws store.WorkspaceSettings) any {
-	return []any{ws.Places, ws.Remote, ws.PreferredPlace}
+var searchAreaRead = settingValue(func(ws store.WorkspaceSettings) map[string]any {
+	return map[string]any{"places": ws.Places, "remote": ws.Remote, "preferred": ws.PreferredPlace}
 })
 
-// restoreSearchArea puts the Search area back as it was.
-func restoreSearchArea(was store.WorkspaceSettings) func(*store.Store) error {
-	return func(s *store.Store) error {
-		return s.RestoreSearchArea(was.Places, remoteOrDefault(was.Remote), was.PreferredPlace)
-	}
+// restoreSearchArea writes a Search area as searchAreaRead read it.
+func restoreSearchArea(s *store.Store, was map[string]any) error {
+	return s.RestoreSearchArea(was["places"].([]string), remoteOrDefault(was["remote"].(string)), was["preferred"].(string))
 }
 
 // remoteOrDefault is a written Remote rule, or the default when the key is unset.
@@ -226,9 +225,9 @@ func (a *app) saveRule(t *template.Template) http.HandlerFunc {
 			return
 		}
 		value, was := strings.TrimSpace(r.FormValue(fieldValue)), ruleText(ws, rl)
-		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return ruleText(ws, rl) }),
+		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) map[string]any { return map[string]any{"rule": ruleText(ws, rl)} }),
 			func(s *store.Store) error { return writeRule(s, rl, value) },
-			func(s *store.Store) error { return writeRule(s, rl, was) })
+			func(s *store.Store, _ map[string]any) error { return writeRule(s, rl, was) }, staleSetting)
 		if err != nil {
 			refuse(w, t, rl.ID(), err)
 			return
@@ -350,9 +349,11 @@ func (a *app) saveAge(t *template.Template) http.HandlerFunc {
 		if action == "" && r.FormValue(fieldRemove) == "" {
 			err = errors.New("choose Keep or Skip")
 		} else {
-			back, err = a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return ws.Rules.AmbiguousAgeLabels[label] }),
+			back, err = a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) map[string]any {
+				return map[string]any{"action": ws.Rules.AmbiguousAgeLabels[label]}
+			}),
 				func(s *store.Store) error { return s.SetAgeLabel(label, action) },
-				func(s *store.Store) error { return s.SetAgeLabel(label, was) })
+				func(s *store.Store, _ map[string]any) error { return s.SetAgeLabel(label, was) }, staleSetting)
 		}
 		if err != nil {
 			refuse(w, t, id, err)

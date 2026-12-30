@@ -22,8 +22,19 @@ var patchMu sync.Mutex
 // key's trailing comment are kept; a missing key is added before the first table, and a
 // missing file is created. value is a string, int or bool.
 func Patch(path, key string, value any) error {
+	return Locked(path, func(set func(string, any) error) error { return set(key, value) })
+}
+
+// Locked runs fn while no other write through this package can run in this process, so fn
+// can compare what path holds and then set keys in it. Another process, or a hand editor,
+// writing in the last instant is an accepted limit.
+func Locked(path string, fn func(set func(key string, value any) error) error) error {
 	patchMu.Lock()
 	defer patchMu.Unlock()
+	return fn(func(key string, value any) error { return patch(path, key, value) })
+}
+
+func patch(path, key string, value any) error {
 	var lit string
 	switch v := value.(type) {
 	case string:

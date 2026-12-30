@@ -465,71 +465,39 @@ func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) erro
 	if err != nil {
 		return nil, err
 	}
-	var before, after json.RawMessage
-	err = s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
-		before = item
-		for _, key := range sourceFormKeys {
-			if key == keySourceKind && src.Kind == "" && old.Kind == "" {
-				continue
+	var before json.RawMessage
+	return s.sourceChange(src.Name, func(s *Store) error {
+		return s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
+			before = item
+			for _, key := range sourceFormKeys {
+				if key == keySourceKind && src.Kind == "" && old.Kind == "" {
+					continue
+				}
+				if item, err = setObjectKey(item, key, fields[key]); err != nil {
+					return nil, err
+				}
 			}
-			if item, err = setObjectKey(item, key, fields[key]); err != nil {
-				return nil, err
-			}
-		}
-		after = item
-		return item, nil
-	})
-	if err != nil || sameSetting(before, after) {
-		return nil, err
-	}
-	return func(current *Store) error {
-		return current.undoSource(src.Name, name, after, func(list []json.RawMessage, i int) []json.RawMessage {
-			list[i] = before
-			return list
+			return item, nil
 		})
-	}, nil
-}
-
-// undoSource changes the entry named name, only while it is still as the change being
-// undone left it. replacement is the name it will have.
-func (s *Store) undoSource(name, replacement string, left json.RawMessage, edit func([]json.RawMessage, int) []json.RawMessage) error {
-	return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
-		i := slices.IndexFunc(list, func(item json.RawMessage) bool { return entryName(item) == name })
-		if i < 0 || !sameSetting(list[i], left) {
-			return nil, UndoRefused(name + " has changed since, so it was left as it is. Change it on the Job boards page.")
+	}, func(s *Store) error {
+		err := s.replaceSource(src.Name, name, func(json.RawMessage, Source) (json.RawMessage, error) { return before, nil })
+		if err != nil {
+			return UndoRefused(err.Error() + ", so nothing was changed. Rename it first, then edit " + src.Name + ".")
 		}
-		if err := nameFree(list, replacement, name); err != nil {
-			return nil, UndoRefused(err.Error() + ", so nothing was changed. Rename it first, then edit " + name + ".")
-		}
-		return edit(list, i), nil
+		return nil
 	})
-}
-
-func entryName(item json.RawMessage) string {
-	var src Source
-	_ = json.Unmarshal(item, &src)
-	return src.Name
 }
 
 // AddSourceWithUndo is AddSource with an Undo that removes that entry, unless it has been
-// changed since.
+// changed, or removed and added again, since.
 func (s *Store) AddSourceWithUndo(src Source) (func(*Store) error, error) {
 	src, err := checkSource(src)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(src)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.AddSource(src); err != nil {
-		return nil, err
-	}
-	return func(current *Store) error {
-		return current.undoSource(src.Name, src.Name, raw, func(list []json.RawMessage, i int) []json.RawMessage {
-			return slices.Delete(list, i, i+1)
-		})
-	}, nil
+	return s.sourceChange(src.Name,
+		func(s *Store) error { return s.AddSource(src) },
+		func(s *Store) error { return s.RemoveSource(src.Name) })
 }
 
 // RemoveSourceWithUndo is RemoveSource with an Undo that puts that entry back, every key it
@@ -538,32 +506,37 @@ func (s *Store) RemoveSourceWithUndo(name string) (func(*Store) error, error) {
 	var removed json.RawMessage
 	var prev, next string
 	var at int
-	err := s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
-		names := make([]string, len(list))
-		for i, item := range list {
-			names[i] = entryName(item)
-		}
-		if at = slices.Index(names, name); at < 0 {
-			return nil, fmt.Errorf("no Source named %q", name)
-		}
-		removed, prev, next = list[at], neighbour(names, at-1), neighbour(names, at+1)
-		return slices.Delete(list, at, at+1), nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return func(current *Store) error {
-		return current.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
+	return s.sourceChange(name, func(s *Store) error {
+		return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
+			names := entryNames(list)
+			if at = slices.Index(names, name); at < 0 {
+				return nil, fmt.Errorf("no Source named %q", name)
+			}
+			removed, prev, next = list[at], neighbour(names, at-1), neighbour(names, at+1)
+			return slices.Delete(list, at, at+1), nil
+		})
+	}, func(s *Store) error {
+		return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
 			if err := nameFree(list, name, ""); err != nil {
 				return nil, UndoRefused(err.Error() + " again, so nothing was changed. Check it on the Job boards page.")
 			}
-			names := make([]string, len(list))
-			for i, item := range list {
-				names[i] = entryName(item)
-			}
-			return slices.Insert(list, placeAgain(names, at, prev, next), removed), nil
+			return slices.Insert(list, placeAgain(entryNames(list), at, prev, next), removed), nil
 		})
-	}, nil
+	})
+}
+
+func entryNames(list []json.RawMessage) []string {
+	names := make([]string, len(list))
+	for i, item := range list {
+		names[i] = entryName(item)
+	}
+	return names
+}
+
+func entryName(item json.RawMessage) string {
+	var src Source
+	_ = json.Unmarshal(item, &src)
+	return src.Name
 }
 
 func (s *Store) replaceSource(name, replacement string, edit func(json.RawMessage, Source) (json.RawMessage, error)) error {
@@ -691,19 +664,9 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		if w.ParseErr != nil {
 			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
 		}
-		raw := w.Values[settingSources]
-		var list []json.RawMessage
-		if raw != nil && json.Unmarshal(raw, &list) != nil {
-			if _, _, err := orderedObject(raw); err != nil {
-				return fmt.Errorf("%s: sources is neither a list nor an object", w.Path)
-			}
-			for _, src := range decodeSources(raw) {
-				item, err := json.Marshal(src)
-				if err != nil {
-					return err
-				}
-				list = append(list, item)
-			}
+		list, err := sourceList(w.Values[settingSources])
+		if err != nil {
+			return fmt.Errorf("%s: %w", w.Path, err)
 		}
 		list, err = change(list)
 		if err != nil {
@@ -718,6 +681,25 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		}
 		return s.setWorkspaceKey(settingSources, value)
 	})
+}
+
+// sourceList is the `sources` value as a list, the legacy object included.
+func sourceList(raw json.RawMessage) ([]json.RawMessage, error) {
+	var list []json.RawMessage
+	if raw == nil || json.Unmarshal(raw, &list) == nil {
+		return list, nil
+	}
+	if _, _, err := orderedObject(raw); err != nil {
+		return nil, errors.New("sources is neither a list nor an object")
+	}
+	for _, src := range decodeSources(raw) {
+		item, err := json.Marshal(src)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, item)
+	}
+	return list, nil
 }
 
 // setObjectKey sets key in a JSON object, keeping the other keys and their order; a nil

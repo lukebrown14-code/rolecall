@@ -108,7 +108,7 @@ func (s *Store) RestoreTrack(removed *RemovedTrack) error {
 }
 
 // UndoAddTrack takes off the list a Track that was just added. One that has since been
-// given anything of its own stays.
+// given anything of its own stays. Run it through Undoable, which knows the Track by its id.
 func (s *Store) UndoAddTrack(name string) error {
 	return s.changeTracks(func(tx *sql.Tx, id func(string) (int64, error), tracks []string) ([]string, func() error, error) {
 		i := slices.Index(tracks, name)
@@ -133,17 +133,6 @@ func (s *Store) UndoAddTrack(name string) error {
 			return nil, nil, UndoRefused(name + " has been used or changed since you added it, so it was left. Remove it on its own page.")
 		}
 		return slices.Delete(tracks, i, i+1), nil, nil
-	})
-}
-
-// UndoTrackOrder puts the Tracks back in the order was, only while they are still in the
-// order the move left.
-func (s *Store) UndoTrackOrder(left, was []string) error {
-	return s.changeTracks(func(_ *sql.Tx, _ func(string) (int64, error), tracks []string) ([]string, func() error, error) {
-		if !slices.Equal(tracks, left) {
-			return nil, nil, UndoRefused("Your Tracks have changed since the move, so they were left as they are. Use Move up to reorder them.")
-		}
-		return was, nil, nil
 	})
 }
 

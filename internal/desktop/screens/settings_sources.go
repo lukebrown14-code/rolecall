@@ -355,12 +355,14 @@ func (a *app) toggleSource(t *template.Template) http.HandlerFunc {
 			return
 		}
 		on := r.FormValue(fieldValue) == switchValue(true)
-		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any {
-			now, ok := findSource(ws, src.Name)
-			return ok && now.On()
-		}),
+		back, err := a.undoable(expected, func(s *store.Store) (store.Held, error) {
+			ws, err := s.Settings()
+			now, listed := findSource(ws, src.Name)
+			return store.Held{ID: strconv.FormatBool(listed), Fields: map[string]any{"on": listed && now.On()}}, cmp.Or(err, ws.Err)
+		},
 			func(s *store.Store) error { return s.SetSourceEnabled(src.Name, on) },
-			func(s *store.Store) error { return s.SetSourceEnabled(src.Name, !on) })
+			func(s *store.Store, was map[string]any) error { return s.SetSourceEnabled(src.Name, was["on"].(bool)) },
+			src.Name+" has changed since, or was renamed or removed, so nothing was undone. Turn it on or off on the Job boards page.")
 		if err != nil {
 			refuse(w, t, sourceID(src.Name), err)
 			return
@@ -393,9 +395,9 @@ func (a *app) saveSourceCap(t *template.Template) http.HandlerFunc {
 			return
 		}
 		before, _ := strconv.Atoi(was)
-		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) any { return capText(ws, name) }),
+		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) map[string]any { return map[string]any{"cap": capText(ws, name)} }),
 			func(s *store.Store) error { return s.SetApplicantCap(name, most) },
-			func(s *store.Store) error { return s.SetApplicantCap(name, before) })
+			func(s *store.Store, _ map[string]any) error { return s.SetApplicantCap(name, before) }, staleSetting)
 		if err != nil {
 			refuse(w, t, id, err)
 			return
