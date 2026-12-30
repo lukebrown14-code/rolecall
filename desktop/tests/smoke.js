@@ -83,6 +83,15 @@ async function test(window) {
   }
   console.log("Today loaded.");
 
+  if (process.env.ROLECALL_TEST_IDLE) {
+    await writeFile(process.env.ROLECALL_TEST_IDLE, JSON.stringify({
+      renderer: contents.getOSProcessId(),
+      compositing: app.getGPUFeatureStatus().gpu_compositing,
+    }));
+    process.stdin.once("data", () => window.close());
+    return;
+  }
+
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/leads"]\').click()');
   await waitFor(contents, screen("Leads"), "Navigation to Leads did not work");
   console.log("Navigated to Leads.");
@@ -104,4 +113,5 @@ app.once("browser-window-created", (_event, window) => {
     app.exit(1);
   });
 });
-require("..");
+if (process.env.ROLECALL_TEST_DISABLE_GPU === "1") app.disableHardwareAcceleration();
+require("../main.js");
