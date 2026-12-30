@@ -171,6 +171,21 @@ func RecordBefore(t testing.TB, root string) Before {
 	return before
 }
 
+// DataProblem is how the Workspace at root differs from the one before recorded, or nil when
+// its records and files are the same. The Workspace may be open. A file that was added is not
+// a difference. Before must have come from a Workspace with a database.
+func DataProblem(t testing.TB, root string, before Before) error {
+	t.Helper()
+	now, err := records(root)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(now, before.rows) {
+		err = fmt.Errorf("the records changed: %d rows, was %d", len(now), len(before.rows))
+	}
+	return errors.Join(err, holdsFiles(t, root, before.State))
+}
+
 // records is every row of every table in root's database, and its version.
 func records(root string) ([]string, error) {
 	return readRecords(root, func(db *sql.DB) ([]string, error) {
@@ -366,7 +381,7 @@ func FirstOpen(t *testing.T, fixtures string, open func(t *testing.T, root strin
 			t.Run("does not open when it cannot save one", func(t *testing.T) {
 				root := workspaces[name](t)
 				before := RecordBefore(t, root)
-				allow := refuseNewFiles(t, filepath.Dir(root))
+				allow := RefuseNewFiles(t, filepath.Dir(root))
 
 				opened, told := open(t, root)
 				if opened {
@@ -429,6 +444,13 @@ func BackupProblem(t testing.TB, root, backup string, before Before) error {
 		return fmt.Errorf("after the live Workspace was edited: %w", err)
 	}
 	return nil
+}
+
+// RestoreProblem is the part of BackupProblem that leaves the live Workspace alone, so it may
+// be open: why backup does not restore to the Workspace that before recorded, or nil.
+func RestoreProblem(t testing.TB, backup string, before Before) error {
+	t.Helper()
+	return restores(t, backup, before)
 }
 
 func restores(t testing.TB, backup string, before Before) error {
@@ -532,9 +554,9 @@ func overwriteFiles(t testing.TB, root string) (putBack func()) {
 	return putBack
 }
 
-// refuseNewFiles makes dir a folder nothing can be added to, until allow is called or the
+// RefuseNewFiles makes dir a folder nothing can be added to, until allow is called or the
 // test ends. It skips the test where permissions do not stop this user, such as for root.
-func refuseNewFiles(t testing.TB, dir string) (allow func()) {
+func RefuseNewFiles(t testing.TB, dir string) (allow func()) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows ignores a folder's permissions, which this uses to refuse the backup (#533)")

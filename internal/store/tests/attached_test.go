@@ -627,8 +627,8 @@ func TestAttachFromTwoProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
 	b, _ := io.ReadAll(f)
+	f.Close() // before it is replaced: Windows removes no open file
 	if text := string(b); text != strings.Repeat("0", 3000) && text != strings.Repeat("1", 3000) {
 		t.Errorf("a file of %d bytes mixes two", len(b))
 	}
