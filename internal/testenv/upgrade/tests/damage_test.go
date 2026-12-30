@@ -1,7 +1,7 @@
 package upgrade_test
 
 import (
-	"database/sql"
+	dbsql "database/sql"
 	"maps"
 	"os"
 	"path/filepath"
@@ -35,7 +35,7 @@ func requireNamed(t *testing.T, differences []string, want ...string) {
 // write runs statements on the Workspace's database as no release would: with its guards off.
 func write(t *testing.T, root string, statements ...string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", store.DatabaseURL(filepath.ToSlash(filepath.Join(root, "rolecall.sqlite")), "mode=rw"))
+	db, err := dbsql.Open("sqlite", store.DatabaseURL(filepath.ToSlash(filepath.Join(root, "rolecall.sqlite")), "mode=rw"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +228,9 @@ var fileKinds = map[string]string{
 	"form answers for a job": "jobs/*/fernleaf*/answers.md",
 	"built PDF":              "jobs/*/fernleaf*/out/*Resume*.pdf",
 	"attached file":          "jobs/*/fernleaf*/attached/cover-letter/*",
+	"attached resume":        "jobs/*/fernleaf*/attached/resume/*",
+	"Resume Template":        "templates/resume.typ",
+	"Cover letter Template":  "templates/cover-letter.typ",
 	"sent text":              "jobs/*/fernleaf*/sent/resume.md",
 	"sent PDF":               "jobs/*/fernleaf*/sent/out/*Resume*.pdf",
 	"sent attachment":        "jobs/*/fernleaf*/sent/attached/cover-letter/*",

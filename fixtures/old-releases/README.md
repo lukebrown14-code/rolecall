@@ -16,12 +16,16 @@ All data is fictional: Owner Alex Quinn at `example.test`, invented employers, a
 
 ## Made to hold everything
 
-Two more Workspaces hold something in every place an Owner can put it, for the upgrade comparison (#524, `internal/testenv/upgrade`). Its damage tests use them.
+Two more Workspaces serve the upgrade comparison (#524, `internal/testenv/upgrade`). Its damage tests use them.
 
 | Folder | What it is | How it was made |
 | --- | --- | --- |
 | `v0.11.2-full/` | A schema 3 Workspace with rows in every table | [`generate-v0.11.2-full.go.txt`](generate-v0.11.2-full.go.txt), run inside a checkout of the `v0.11.2` tag as `cmd/genfull/main.go`: `CGO_ENABLED=0 go run -tags nogui ./cmd/genfull <new folder>`. It calls that release's own `store` functions. |
-| `v0.7.4-full/` | A Workspace from before the database, with every file and `meta.yml` key | Written by hand to the file layout in `docs/reference/SCHEMA.md`. No release made it. |
+| `v0.7.4-full/` | A Workspace from before the database that **mixes several periods** | **Written by hand** to the file layout in `docs/reference/SCHEMA.md`. No release made it. v0.7.4 itself wrote no `sent/manifest.yml`, attached files, `form-answers.yml` or `.previous/`. |
+
+Both hold phone form answers, an attached Resume and cover letter, Resume and Cover letter Template overrides, a note of over 400 lines, passages that are not in English, and a file whose name starts like the database's.
+
+Only `v0.11.2-full/` holds what a database alone keeps: a deleted attached CV (`cv_file`), an interview, an assessment and another Application event, a submission waiting for verification, and replaced notes.
 
 The `.gitignore` in `v0.11.2-full/` ignores everything, so add files under it with `git add -f`.
 

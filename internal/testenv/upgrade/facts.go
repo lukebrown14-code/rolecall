@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // facts are what an Owner typed or kept, one value a name, such as
@@ -102,58 +103,72 @@ func factDifferences(original Original, root string) []string {
 	if err != nil {
 		return []string{"V1 cannot read the Workspace: " + err.Error()}
 	}
-	// What a Workspace from before the database never held, the import may note of its own.
-	kinds := map[string]bool{}
-	if original.HasDatabase() {
-		for name := range now {
-			kinds[kind(name)] = true
-		}
-	} else {
-		for _, k := range fileKinds {
-			kinds[k] = true
-		}
-	}
 	var found []string
 	for _, name := range slices.Sorted(maps.Keys(merged(original.facts, now))) {
 		was, got := original.facts[name], now[name]
-		if !original.HasDatabase() && kind(name) == "history" {
-			got = contentsOnly(got)
+		if !original.HasDatabase() && (kind(name) == "history" || kind(name) == "profilehistory") {
+			got = timeless(got, kind(name))
 		}
 		switch {
-		case was == got || !kinds[kind(name)] && was == "":
+		case was == got:
 		case got == "":
-			found = append(found, "V1 does not show "+name+", which was "+short(strconv.Quote(was)))
+			found = append(found, "V1 does not show "+name+", which was "+shortened(was, ""))
 		case was == "":
-			found = append(found, "V1 shows "+name+" as "+short(strconv.Quote(got))+", which was not there")
+			found = append(found, "V1 shows "+name+" as "+shortened(got, "")+", which was not there")
 		default:
-			found = append(found, "V1 shows "+name+" as "+short(strconv.Quote(got))+", was "+short(strconv.Quote(was)))
+			found = append(found, "V1 shows "+name+" as "+shortened(got, was)+", was "+shortened(was, got))
 		}
 	}
 	return found
 }
 
-// contentsOnly is a history without who recorded each version, why and when, which an import
-// decides for itself.
-func contentsOnly(history string) string {
-	var contents string
+// timeless writes atImport for the time of each version an import recorded, which it takes
+// from the clock. A version with no time, or one that is not of today, stays as it is, and so
+// differs.
+func timeless(history, kind string) string {
+	at := map[string]int{"history": 2, "profilehistory": 9}[kind]
+	var found string
 	for line := range strings.Lines(history) {
 		var values []any
-		if json.Unmarshal([]byte(line), &values) != nil || len(values) == 0 {
+		if json.Unmarshal([]byte(line), &values) != nil || len(values) <= at || !justNow(values[at]) {
 			return history
 		}
-		contents += entry(values[len(values)-1]) + "\n"
+		values[at] = atImport
+		found += entry(values...) + "\n"
 	}
-	return contents
+	return found
 }
+
+// justNow is whether value is a time within a day of now.
+func justNow(value any) bool {
+	text, _ := value.(string)
+	at, err := time.Parse(time.RFC3339, text)
+	return err == nil && time.Since(at).Abs() < 24*time.Hour
+}
+
+// shortened is value for a message, cut short. A long one gives its length and, when it
+// differs from other, where: the two may look the same up to there.
+func shortened(value, other string) string {
+	if len(value) <= most {
+		return strconv.Quote(value)
+	}
+	at := 0
+	for other != "" && at < len(value) && at < len(other) && value[at] == other[at] {
+		at++
+	}
+	if other == "" || at < most/2 {
+		return fmt.Sprintf("%q… (%d bytes)", value[:most], len(value))
+	}
+	return fmt.Sprintf("%q… (%d bytes, first differing at byte %d: …%q…)", value[:most/2], len(value), at,
+		value[at-most/4:min(len(value), at+most/4)])
+}
+
+const most = 80
 
 func kind(name string) string {
 	k, _, _ := strings.Cut(name, "/")
 	return k
 }
-
-// fileKinds are the kinds of fact a Workspace from before the database holds. Within one,
-// this build may neither lose a fact nor show one the files did not say.
-var fileKinds = []string{"tracks", "application", "notes", "document", "history", "sent", "cv", "attachedcv", "profile", "profileversion", "contact", "setting", "roles"}
 
 // shownText is a Markdown file as a screen reads it: without a byte order mark, and with LF
 // line endings.

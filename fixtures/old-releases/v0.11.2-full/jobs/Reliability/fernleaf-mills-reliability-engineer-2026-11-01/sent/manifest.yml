@@ -12,4 +12,5 @@ files:
   - {path: "answers.md", bytes: 28}
   - {path: "out/Alex Quinn Reliability Engineer Cover Letter.pdf", bytes: 51}
   - {path: "out/Alex Quinn Resume Reliability Engineer.pdf", bytes: 43}
+  - {path: "attached/resume/My own resume.pdf", bytes: 43}
   - {path: "attached/cover-letter/My own letter v2.pdf", bytes: 51}

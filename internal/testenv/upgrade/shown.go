@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -94,6 +96,13 @@ func shownApplications(s *store.Store, f facts) error {
 			return err
 		}
 		f.set(notes.Text(), "notes", rel)
+		submission, err := s.BrowserSubmission(a.Folder, store.SubmissionRequest{Action: "status"})
+		if err != nil {
+			return fmt.Errorf("%s submission: %w", rel, err)
+		}
+		if submission.Attempt != "" {
+			f.set(entry(submission.State, submission.Attempt), "submission", rel)
+		}
 		if err := shownSent(s, f, a.Folder, rel); err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
@@ -222,6 +231,12 @@ func shownSent(s *store.Store, f facts, folder, rel string) error {
 	if err != nil || sent == nil {
 		return err
 	}
+	if !sent.At.IsZero() {
+		f.set(sent.At.UTC().Format(time.RFC3339), "sentat", rel)
+	}
+	if err := shownManifest(s, f, folder, rel); err != nil {
+		return err
+	}
 	for _, file := range sent.Files {
 		open, _, err := s.OpenKept(folder, file.Path)
 		if err != nil {
@@ -233,6 +248,41 @@ func shownSent(s *store.Store, f facts, folder, rel string) error {
 		}
 		f.set(sum(data), "sent", rel, file.Path)
 	}
+	return nil
+}
+
+// shownManifest is what this build reads of the record of one submission: what
+// sent/manifest.yml says, and the size of each file it lists, as this build opens it. What it
+// cannot read is left out, so that it is named as not shown.
+func shownManifest(s *store.Store, f facts, folder, rel string) error {
+	data, err := s.ReadText(folder, "sent/manifest.yml")
+	if err != nil {
+		return nil //nolint:nilerr // Each thing the manifest said is then missing.
+	}
+	read := facts{}
+	if err := manifest(read, rel, data); err != nil {
+		return fmt.Errorf("sent/manifest.yml: %w", err)
+	}
+	// sentat is what SentCopy says.
+	delete(read, "sentat/"+rel)
+	listed := "manifest/" + rel + "/files/"
+	for name := range read {
+		file, ok := strings.CutPrefix(name, listed)
+		if !ok {
+			continue
+		}
+		delete(read, name)
+		open, _, err := s.OpenKept(folder, "sent/"+file)
+		if err != nil {
+			continue
+		}
+		n, err := io.Copy(io.Discard, open)
+		if err := errors.Join(err, open.Close()); err != nil {
+			return err
+		}
+		read[name] = strconv.FormatInt(n, 10)
+	}
+	maps.Copy(f, read)
 	return nil
 }
 
@@ -250,6 +300,14 @@ func shownProfile(s *store.Store, f facts) error {
 			return fmt.Errorf("profile/%s: %w", name, err)
 		}
 		f.set(string(doc.Bytes()), "profile", name)
+	}
+	answers, err := s.FormAnswers()
+	if err := absent(err); err != nil {
+		return fmt.Errorf("profile/form-answers.yml: %w", err)
+	}
+	shownAnswers(f, "answer", answers.Answers)
+	for _, w := range answers.Warnings {
+		f.set(w.Message, "answerwarning", strconv.Itoa(w.Line))
 	}
 	profile, err := s.Profile()
 	if err != nil {
@@ -297,4 +355,15 @@ func shownCVs(s *store.Store, f facts) error {
 		}
 	}
 	return nil
+}
+
+// shownAnswers is each parsed answer, by its section and key.
+func shownAnswers(f facts, name string, answers map[string]any) {
+	for key, value := range answers {
+		if section, ok := value.(map[string]any); ok {
+			shownAnswers(f, name+"/"+key, section)
+			continue
+		}
+		f.set(fmt.Sprint(value), name, key)
+	}
 }

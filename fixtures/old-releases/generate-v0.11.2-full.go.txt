@@ -29,6 +29,18 @@ func at(day, hour int) time.Time { return time.Date(2026, 11, day, hour, 30, 0, 
 
 func ptr[T any](v T) *T { return &v }
 
+// foreign is text that is not English, which an upgrade has to keep byte for byte.
+const foreign = "Tiếng Việt: bảo trì máy bơm. 日本語：ポンプの保守点検。 العربية: صيانة المضخات. Ελληνικά: συντήρηση. 🔧"
+
+// long is a note far longer than any screen shows.
+func long() string {
+	var b strings.Builder
+	for i := 1; i <= 400; i++ {
+		fmt.Fprintf(&b, "%03d. Walked the fictional mill line and logged the bearing temperatures.\n", i)
+	}
+	return b.String() + "The last line of the long note.\n"
+}
+
 func main() {
 	root := os.Args[1]
 	check(store.InitializeStarterWorkspace(root))
@@ -51,7 +63,7 @@ func main() {
 		{"Experience", "### Fernleaf Mills — Toowoomba\n\n**Dates:** 2019 – 2024\n**Canonical title:** Maintenance Engineer\n**Approved variants:** Reliability Engineer\n\n- Cut bearing failures on the fictional mill line.\n"},
 		{"Education", "### Bachelor of Mechanical Engineering — Example Institute\n\n**Dates:** 2015 – 2018\n"},
 		{"Projects", "- **Oil sampling rig** — A home-built sampling rig.\n"},
-		{"Notes to self", "Prefer site-based roles. Café shifts before 2015 — leave out.\n"},
+		{"Notes to self", "Prefer site-based roles. Café shifts before 2015 — leave out.\n" + foreign + "\n"},
 	} {
 		profile := must(s.ReadMasterProfile())
 		_, _, err := s.AddProfileSection(sec[0], sec[1], profile.Revision())
@@ -75,7 +87,7 @@ func main() {
 		"address.street": "Unit 1 Example Quay", "address.city": "Brisbane", "address.state": "QLD", "address.postcode": "4000", "address.country": "Australia",
 		"links.website": "https://alex.example.test", "work_rights.visa": "Citizen of Exampleland", "work_rights.needs_sponsorship": "false", "work_rights.notice": "Four weeks",
 		"declarations.default": "No", "consents.privacy_statement": "accept", "consents.marketing_opt_ins": "decline",
-		"diversity.disability": "Prefer not to say", "questions.drivers_licence": "Yes", "flexible_work": "Happy with hybrid",
+		"diversity.disability": "Prefer not to say", "phone.display": "+61 400 000 000", "phone.compact": "+61400000000", "questions.drivers_licence": "Yes", "flexible_work": "Happy with hybrid",
 	} {
 		var was string
 		if d, err := s.FormAnswersDocument(); err == nil {
@@ -140,6 +152,13 @@ func main() {
 	n := must(s.ReadNotes(first))
 	_, _, err = s.AddNote(first, "Phone call", "Spoke with Sam; they want a pump story. “Quote” — café.", n.Revision())
 	check(err)
+	n = must(s.ReadNotes(first))
+	_, _, err = s.AddNote(first, "Site walk", long()+foreign, n.Revision())
+	check(err)
+	// Notes replaced by hand, which keeps what they replaced.
+	n = must(s.ReadNotes(first))
+	_, _, err = s.EditNotes(first, []byte(n.Text()+"\nRewritten after the second call. "+foreign+"\n"), n.Revision(), "Owner tidied them")
+	check(err)
 	check(s.SetRoleAssessment(first, store.RoleAssessment{Fit: "High", PredictedInterest: "Medium", FitEvidence: "Pump work", TransferableSkills: "Root cause analysis", Gaps: "SAP", Uncertainty: "Roster unknown", InterestReasoning: "Close to home"}))
 	check(s.SetOwnerInterest(first, "High", ""))
 	check(s.SetContacts(first, []store.Contact{{Name: "Sam Lee", Role: "Recruiter", Email: "sam.lee@example.test", URL: "https://people.example.test/sam"}, {Name: "Priya Nair", Role: "Hiring manager", Email: "priya@example.test", URL: "https://people.example.test/priya"}}))
@@ -161,6 +180,10 @@ func main() {
 	_, _, err = s.Attach(slot, up, was.Version())
 	check(err)
 	must(s.PublishPDF(first, "Alex Quinn Reliability Engineer Cover Letter.pdf", pdf("letter fernleaf rebuilt")))
+	resume := must(store.ApplicationSlot(first, "resume"))
+	up = must(store.ReadUpload("My own resume.pdf", bytes.NewReader(pdf("attached resume"))))
+	_, _, err = s.Attach(resume, up, "")
+	check(err)
 	must(s.AppendStatus(first, "Draft", at(2, 3)))
 	_, err = s.MoveWithID(first, "Applied", at(3, 4), "FERN-4821")
 	check(err)
@@ -175,6 +198,9 @@ func main() {
 	event := must(s.SaveApplicationEvent(id, 0, 0, store.EventDetails{Kind: "interview", Title: "Panel interview", At: "2027-03-05T09:00", Place: "Gate 2, Fernleaf Mills", Contacts: "Priya Nair\nSam Lee", Notes: "Bring certificates", Deadline: "2027-03-04", Outcome: "Waiting", NextStep: "Send references"}))
 	event = must(s.SaveApplicationEvent(id, event.ID, event.Revision, store.EventDetails{Kind: "interview", Title: "Panel interview (moved)", At: "2027-03-08T09:00", Place: "Gate 3", Contacts: "Priya Nair", Notes: "Bring certificates and PPE", Deadline: "2027-03-07", Outcome: "Booked", NextStep: "Confirm"}))
 	must(s.SaveInterviewPreparation(id, event.ID, event.Revision, store.InterviewPreparation{Practice: []store.InterviewPractice{{Question: "Tell us about a failure you found.", Example: "Seal on pump 3", Evidence: "Fictional mill line", Gap: "No SAP", Rationale: "Asked last round"}}, QuestionsForEmployer: []string{"What is the roster?"}}))
+
+	must(s.SaveApplicationEvent(id, 0, 0, store.EventDetails{Kind: "assessment", Title: "Take-home failure analysis", Deadline: "2027-03-12", Notes: foreign}))
+	must(s.SaveApplicationEvent(id, 0, 0, store.EventDetails{Kind: "other", Title: "Site induction", At: "2027-03-20T07:30", Place: "Gate 2"}))
 
 	lead := must(s.Create(store.CreateFields{Title: "Maintenance Planner", Company: "Grevillea Foods", Track: "Reliability", URL: "https://jobs.example.test/grevillea/2", Closes: "2026-12-30", Location: "Remote", WorkArrangement: "remote"}, at(4, 1)))
 	n = must(s.ReadNotes(lead))
@@ -208,12 +234,25 @@ func main() {
 	_, err = s.BrowserSubmission(ready, store.SubmissionRequest{Action: "prepare"})
 	check(err)
 
+	// A browser submission approved for its one click, and waiting for verification.
+	waiting := must(s.Create(store.CreateFields{Title: "Condition Monitoring Engineer", Company: "Boronia Sugar", Track: "Reliability", CoverLetterRequirement: "omitted"}, at(9, 3)))
+	check(s.WriteDocument(waiting, "resume.md", []byte("# Alex Quinn\n\nSugar mill resume. "+foreign+"\n")))
+	must(s.PublishPDF(waiting, "Alex Quinn Resume Condition Monitoring Engineer.pdf", pdf("resume boronia")))
+	must(s.AppendStatus(waiting, "Draft", at(9, 4)))
+	prepared := must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "prepare"}))
+	must(s.BrowserSubmission(waiting, store.SubmissionRequest{Action: "approve", Attempt: prepared.Attempt, Approved: true}))
+
 	// CVs, and the Owner's own CV file.
 	for _, name := range []string{"general", "master"} {
 		_, err := s.WriteCV(name, []byte("# Alex Quinn\n\nThe "+name+" CV.\n"), false)
 		check(err)
 		must(s.PublishCVPDF(name, "Alex Quinn Resume "+name+".pdf", pdf("cv "+name)))
 	}
+	// A CV file attached and removed, which stays in deleted_items, then the current one.
+	up = must(store.ReadUpload("Alex Quinn CV 2019.docx", bytes.NewReader([]byte("PK fictional old docx"))))
+	old, _, err := s.AttachCVFile(up, "")
+	check(err)
+	must(s.RemoveCVFile(old.Version()))
 	up = must(store.ReadUpload("Alex Quinn CV 2024.docx", bytes.NewReader([]byte("PK fictional docx"))))
 	_, _, err = s.AttachCVFile(up, "")
 	check(err)
@@ -237,9 +276,13 @@ func main() {
 	check(err)
 	// Files an Owner puts in the Workspace by hand.
 	for name, text := range map[string]string{
-		"templates/brand.typ":            "// the Owner's own brand colours\n",
+		"templates/brand.typ":              "// the Owner's own brand colours\n",
+		"templates/resume.typ":             "// the Owner's own resume Template\n",
+		"templates/cover-letter.typ":       "// the Owner's own cover letter Template\n",
 		filepath.Base(first) + " scan.txt": "A loose file of the Owner's.\n",
-		"certificates/vibration.pdf":     string(pdf("certificate")),
+		"certificates/vibration.pdf":       string(pdf("certificate")),
+		// A name that starts like the database's.
+		"certificates/rolecall.sqlite-award.pdf": "%PDF-1.4\n% fictional award\n%%EOF\n",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		check(os.MkdirAll(filepath.Dir(path), 0o700))

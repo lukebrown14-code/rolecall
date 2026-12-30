@@ -2,28 +2,85 @@ package upgrade
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // fileFacts is what an Owner kept in the files of a Workspace from before the database, read
-// by a reader of its own that follows docs/reference/SCHEMA.md and uses none of store's.
-func fileFacts(root string) (facts, error) {
-	r := &reader{root: root, facts: facts{}}
+// by a reader of its own that follows docs/reference/SCHEMA.md and uses none of store's. It
+// refuses a record file, a key or text that it does not know, so that a Workspace holding one
+// cannot pass without the comparison being taught it.
+func fileFacts(root string) (facts, map[string][]string, error) {
+	r := &reader{root: root, facts: facts{}, written: map[string][]string{}}
+	r.unknownFiles()
 	r.workspaceFile()
 	r.legacyApplications()
 	r.legacyProfile()
 	r.cvs()
 	if data, ok := r.file("jobs/roles.json"); ok {
+		if !json.Valid(data) {
+			r.err = errorsFirst(r.err, errors.New("jobs/roles.json: not one JSON value"))
+		}
 		r.facts.set(canonical(data), "roles")
 	}
-	return r.facts, r.err
+	r.importCreates()
+	return r.facts, r.written, r.err
 }
+
+// guardrails are the AI guardrails, each of which asks until the Owner chooses.
+var guardrails = []string{"profile", "form_answers", "applications", "documents", "tracks", "settings"}
+
+// importCreates is everything an import shows that no file says, with its value. With the
+// rows importedRows allows, it is all that an import may make of its own.
+func (r *reader) importCreates() {
+	for _, name := range guardrails {
+		if _, ok := r.facts["guardrail/"+name]; !ok {
+			r.facts.set("ask", "guardrail", name)
+		}
+	}
+	// No resume was brought in, so the Profile interview is at its first question.
+	r.facts.set("What was your role, employer and date range?", "onboarding", "question")
+}
+
+// recordFiles are the files SCHEMA.md gives profile/, jobs/ and cv/.
+var recordFiles = func() *regexp.Regexp {
+	documents := `(jd|fit|gaps|resume|cover-letter|follow-up|prep|answers)\.md`
+	application := `jobs/[^/]+/[^/]+/(meta\.yml|notes\.md|` + documents + `|out/[^/]+\.pdf|\.previous/(` + documents + `|out/[^/]+\.pdf)` +
+		`|attached/(resume|cover-letter)/[^/]+|sent/(manifest\.yml|` + documents + `|out/[^/]+|attached/(resume|cover-letter)/[^/]+)` +
+		`|(sent\.undone-|\.submission-)[^/]+/.+)`
+	return regexp.MustCompile(`^(profile/(master-profile\.md|projects\.md|writing-preferences\.md|phrasing-bank\.md|form-answers\.yml)` +
+		`|jobs/(roles\.json|sweep-candidates\.md|manual-sweeps/[^/]+\.json|_archive/.+)|` + application +
+		`|cv/([^/]+\.md|imported-resume\.txt|\.previous/[^/]+\.md|attached/[^/]+|out/[^/]+/[^/]+\.pdf))$`)
+}()
+
+func (r *reader) unknownFiles() {
+	for _, folder := range []string{"profile", "jobs", "cv"} {
+		err := filepath.WalkDir(filepath.Join(r.root, folder), func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			rel, err := filepathRel(r.root, name)
+			if err == nil && !recordFiles.MatchString(rel) {
+				err = fmt.Errorf("%s: a record file the reader does not know", rel)
+			}
+			return err
+		})
+		r.err = errorsFirst(r.err, absent(err))
+	}
+}
+
+// settingKeys are the keys workspace.json may have (SCHEMA.md).
+const settingKeys = "schema tracks search_area search_rules sources blockers drop_default_blockers letterWordCap letterWordMin " +
+	"keySkillsMin keySkillsMax resumePageTarget visa pay_fx contactOmit templatePreset ai_guardrails trusted_links"
 
 func (r *reader) workspaceFile() {
 	data, ok := r.file("workspace.json")
@@ -35,13 +92,29 @@ func (r *reader) workspaceFile() {
 		r.err = errorsFirst(r.err, fmt.Errorf("workspace.json: %w", err))
 		return
 	}
-	for key, value := range values {
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		value := values[key]
+		if !slices.Contains(strings.Fields(settingKeys), key) {
+			r.err = errorsFirst(r.err, fmt.Errorf("workspace.json: unknown key %q", key))
+		}
 		switch key {
 		case "schema":
 		case "tracks":
 			var tracks []string
 			r.err = errorsFirst(r.err, json.Unmarshal(value, &tracks))
 			r.facts.set(strings.Join(tracks, "\n"), "tracks")
+		case "ai_guardrails":
+			var modes map[string]string
+			r.err = errorsFirst(r.err, json.Unmarshal(value, &modes))
+			for name, mode := range modes {
+				r.facts.set(mode, "guardrail", name)
+			}
+		case "trusted_links":
+			var links []string
+			r.err = errorsFirst(r.err, json.Unmarshal(value, &links))
+			for _, link := range links {
+				r.facts.add(link, "trustedlinks")
+			}
 		default:
 			r.facts.set(canonical(value), "setting", key)
 		}
@@ -49,16 +122,23 @@ func (r *reader) workspaceFile() {
 }
 
 func (r *reader) legacyProfile() {
-	for _, name := range profileNames {
+	// The order the import takes them in, which numbers their records.
+	record := 0
+	for _, name := range []string{"projects.md", "writing-preferences.md", "phrasing-bank.md", "master-profile.md", "form-answers.yml"} {
 		data, ok := r.file("profile/" + name)
 		if !ok {
 			continue
 		}
 		r.facts.set(string(data), "profile", name)
 		// An import records no version of the form answers: they have none until changed.
-		if name != "form-answers.yml" {
-			r.facts.add(entry(sum(data)), "profileversion", name)
+		if name == "form-answers.yml" {
+			r.err = errorsFirst(r.err, formAnswers(r.facts, data))
+			continue
 		}
+		record++
+		r.facts.add(entry(sum(data)), "profileversion", name)
+		r.facts.add(entry(record, "document", name, string(data), false, "profile/"+name, "Import", "", "", atImport),
+			"profilehistory", strconv.Itoa(record))
 		if name == "master-profile.md" {
 			for field, value := range contactTable(string(data)) {
 				r.facts.set(value, "contact", field)
@@ -66,6 +146,9 @@ func (r *reader) legacyProfile() {
 		}
 	}
 }
+
+// atImport stands for the time of the import, which no file says.
+const atImport = "at import"
 
 func (r *reader) legacyApplications() {
 	found, err := filepath.Glob(filepath.Join(r.root, "jobs", "*", "*", "meta.yml"))
@@ -77,7 +160,7 @@ func (r *reader) legacyApplications() {
 		if !ok {
 			continue
 		}
-		if err := r.meta(rel, string(data)); err != nil {
+		if err := r.meta(rel, data); err != nil {
 			r.err = errorsFirst(r.err, fmt.Errorf("%s/meta.yml: %w", rel, err))
 		}
 		versioned := append([]string(nil), documentNames...)
@@ -87,19 +170,22 @@ func (r *reader) legacyApplications() {
 				r.facts.set(sum(data), "document", rel, document)
 			}
 		}
+		version := func(name, reason, attached string, data []byte) {
+			r.facts.add(entry("Unknown", reason, atImport, attached, sum(data)), "history", rel, name)
+		}
 		for _, document := range versioned {
 			// The copy an MCP client's last replacement left becomes the version before.
 			if data, ok := r.file(rel + "/.previous/" + document); ok {
-				r.facts.add(entry(sum(data)), "history", rel, document)
+				version(document, "Imported previous copy", "", data)
 			}
 			if data, ok := r.file(rel + "/" + document); ok {
-				r.facts.add(entry(sum(data)), "history", rel, document)
+				version(document, "Imported", "", data)
 			}
 		}
 		for _, slot := range []string{"resume", "cover-letter"} {
 			for _, file := range r.matches(rel, "attached/"+slot+"/*") {
 				if data, ok := r.file(rel + "/" + file); ok {
-					r.facts.add(entry(sum(data)), "history", rel, "attached/"+slot+".pdf")
+					version("attached/"+slot+".pdf", "Imported", path.Base(file), data)
 				}
 			}
 		}
@@ -126,59 +212,73 @@ func (r *reader) matches(rel, pattern string) []string {
 	return names
 }
 
-var listEntry = regexp.MustCompile(`^  - \{(.*)\}`)
+// metaKeys are the scalar keys SCHEMA.md gives meta.yml.
+const metaKeys = "schema title company track url aggregator_url closes fit cover_letter_requirement resume_only posted " +
+	"posted_label applicants source filter_reason filter_note filter_overruled location work_arrangement recruiter " +
+	"employment_type term_months extension sponsorship pay_min pay_max pay_unit currency closes_unclear jd_completeness " +
+	"added_by search_query listing listing_checked followed_up close_reason salary_expected salary_basis salary_stated_as contact"
 
-// meta reads one meta.yml: `key: value` lines, and the status_log and contacts lists.
-func (r *reader) meta(rel, text string) error {
+// meta reads one meta.yml: `key: value` lines, next_step, and the status_log and contacts
+// lists.
+func (r *reader) meta(rel string, data []byte) error {
+	lines, err := yamlLines(data)
+	if err != nil {
+		return err
+	}
 	keys := map[string]string{}
-	var list string
-	for _, line := range strings.Split(shownText([]byte(text)), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if m := listEntry.FindStringSubmatch(line); m != nil {
-			fields, err := flow(m[1])
-			if err != nil {
-				return err
+	seen := map[string]bool{}
+	list := ""
+	for _, line := range lines {
+		if line.nested {
+			if line.key != "" {
+				return fmt.Errorf("an indented key: %q", line.key)
 			}
 			switch list {
 			case "status_log":
-				r.facts.add(entry(fields["status"], fields["at"], fields["approx"] == "true"), "application", rel, "statuses")
+				if err := only(line.fields, "status at approx"); err != nil {
+					return err
+				}
+				r.facts.add(entry(line.fields["status"], line.fields["at"], line.fields["approx"] == "true"), "application", rel, "statuses")
 			case "contacts":
-				r.facts.add(entry(fields["name"], fields["role"], fields["email"], fields["url"]), "application", rel, "contacts")
+				if err := only(line.fields, "name role email url"); err != nil {
+					return err
+				}
+				r.facts.add(entry(line.fields["name"], line.fields["role"], line.fields["email"], line.fields["url"]), "application", rel, "contacts")
 			default:
-				return fmt.Errorf("an entry outside a list: %q", line)
+				return errors.New("an entry outside a list")
 			}
 			continue
 		}
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
-			return fmt.Errorf("not a key: %q", line)
+		if seen[line.key] {
+			return fmt.Errorf("%s is given twice", line.key)
 		}
-		value = strings.TrimSpace(value)
-		if value == "" || value == "[]" {
-			list = key
-			continue
-		}
-		if strings.HasPrefix(value, "{") {
-			fields, err := flow(value[1:strings.LastIndex(value, "}")])
-			if err != nil {
-				return err
+		seen[line.key], list = true, ""
+		switch {
+		case line.key == "status_log" || line.key == "contacts":
+			if line.fields != nil || line.value != "" && line.value != "[]" {
+				return fmt.Errorf("%s is not a list", line.key)
 			}
-			switch key {
-			case "next_step":
-				r.facts.set(entry(fields["at"], fields["what"]), "application", rel, key)
-			default:
-				return fmt.Errorf("an unknown map: %q", line)
+			list = line.key
+		case line.key == "next_step":
+			if line.value != "" {
+				return errors.New("next_step is not a map")
 			}
-			continue
+			if line.fields != nil {
+				if err := only(line.fields, "at what"); err != nil {
+					return err
+				}
+				r.facts.set(entry(line.fields["at"], line.fields["what"]), "application", rel, line.key)
+				for field, column := range map[string]string{"at": "next_at", "what": "next_what"} {
+					if line.fields[field] != "" {
+						r.written[rel] = append(r.written[rel], column)
+					}
+				}
+			}
+		case line.fields != nil || !slices.Contains(strings.Fields(metaKeys), line.key):
+			return fmt.Errorf("unknown key %q", line.key)
+		default:
+			keys[line.key] = line.value
 		}
-		scalar, _, err := scalar(value, "#")
-		if err != nil {
-			return err
-		}
-		keys[key] = scalar
 	}
 	// The dashboard era's single contact: one text, which is a name, an address or a URL.
 	if who := keys["contact"]; who != "" {
@@ -192,6 +292,11 @@ func (r *reader) meta(rel, text string) error {
 		r.facts.add(entry(c[0], c[1], c[2], c[3]), "application", rel, "contacts")
 	}
 	delete(keys, "contact")
+	for key, value := range keys {
+		if value != "" && key != "schema" && key != "track" && key != "contact" {
+			r.written[rel] = append(r.written[rel], key)
+		}
+	}
 	requirement, legacy := keys["cover_letter_requirement"], keys["resume_only"]
 	if requirement == "" && legacy != "" {
 		requirement = map[string]string{"true": "omitted", "false": "requested"}[legacy]
@@ -211,46 +316,4 @@ func (r *reader) meta(rel, text string) error {
 		r.facts.set(value, "application", rel, key)
 	}
 	return nil
-}
-
-// flow reads the inside of a one-line map: `key: value, key: "value"`.
-func flow(text string) (map[string]string, error) {
-	fields := map[string]string{}
-	for text = strings.TrimSpace(text); text != ""; text = strings.TrimSpace(strings.TrimPrefix(text, ",")) {
-		key, rest, ok := strings.Cut(text, ":")
-		if !ok {
-			return nil, fmt.Errorf("not a key: %q", text)
-		}
-		value, rest, err := scalar(strings.TrimSpace(rest), ",")
-		if err != nil {
-			return nil, err
-		}
-		fields[strings.TrimSpace(key)], text = value, rest
-	}
-	return fields, nil
-}
-
-// scalar takes one plain or double-quoted value off the front of text. A plain one ends at
-// stop, and, when stop is "#", at a comment.
-func scalar(text, stop string) (value, rest string, err error) {
-	if strings.HasPrefix(text, `"`) {
-		quoted, err := strconv.QuotedPrefix(text)
-		if err != nil {
-			return "", "", fmt.Errorf("%q: %w", text, err)
-		}
-		value, err = strconv.Unquote(quoted)
-		rest = strings.TrimSpace(text[len(quoted):])
-		if strings.HasPrefix(rest, "#") {
-			rest = ""
-		}
-		return value, rest, err
-	}
-	end := strings.Index(text, stop)
-	if stop == "#" {
-		end = strings.Index(text, " #")
-	}
-	if end < 0 {
-		end = len(text)
-	}
-	return strings.TrimSpace(text[:end]), text[end:], nil
 }

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -72,19 +73,10 @@ var Intended = []struct{ Change, Why string }{
 	{"schema version 2 becomes 3", "the upgrade ladder (ADR-0018); v0.11 already has 3"},
 	{"the empty table deleted_items is added to a version 2 database", "version 3 keeps what an MCP client deletes (ADR-0023)"},
 	{"the database's application_id is set", "it records that this version has opened the Workspace (ADR-0025)"},
-	{"one first_open_backup preference is added", "it tells the Owner where the backup before the upgrade is"},
+	{"one first_open_backup preference is added, numbered by the application_id", "it tells the Owner where the backup before the upgrade is"},
 	{"rolecall.sqlite, .rolecall-original/ and .versions/ are added to a Workspace from before the database", "the import makes the database and keeps a copy of the records it read; no file of the Owner's is changed"},
 	{".rolecall-original/ is added to a Workspace with a database, legacy records and no such folder", "it marks the records as imported, so that losing the database does not import stale ones"},
 	{"restoring a backup sets an AI guardrail stored as allow to ask", "an old choice cannot return quietly (SCHEMA.md, ai_guardrails)"},
-}
-
-// addedOnPurpose allows the files Intended names. Into a folder the old release already had,
-// nothing may be added.
-func addedOnPurpose(original Original, name string) bool {
-	if _, had := original.files[".rolecall-original/"]; !had && strings.HasPrefix(name, ".rolecall-original/") {
-		return true
-	}
-	return !original.HasDatabase() && strings.HasPrefix(name, ".versions/")
 }
 
 // row is a row's values by column, each written with its type, so that NULL, an empty text
@@ -208,6 +200,10 @@ func rowDifferences(original Original, root string) []string {
 	if err != nil {
 		return []string{"records: " + err.Error()}
 	}
+	notice, _, err := noticeKey(root)
+	if err != nil {
+		return []string{"records: " + err.Error()}
+	}
 	var found []string
 	upgraded := original.version < version
 	if ladder := original.version == 2 && version == 3; version != original.version && !ladder {
@@ -231,18 +227,16 @@ func rowDifferences(original Original, root string) []string {
 			}
 			for _, column := range slices.Sorted(maps.Keys(merged(was[id], got))) {
 				if got[column] != was[id][column] {
-					found = append(found, fmt.Sprintf("table %s [%s] %s: %s, was %s", name, id, column, short(got[column]), short(was[id][column])))
+					found = append(found, fmt.Sprintf("table %s [%s] %s: %s, was %s", name, id, column, shortened(got[column], was[id][column]), shortened(was[id][column], got[column])))
 				}
 			}
 		}
-		firstOpen := 0
 		for _, id := range slices.Sorted(maps.Keys(now[name])) {
 			if _, ok := was[id]; ok {
 				continue
 			}
-			// Only the first of these is the upgrade's own.
-			if name == "preferences" && strings.HasPrefix(now[name][id]["name"], `"first_open_backup`) && firstOpen == 0 {
-				firstOpen++
+			// noticeProblems checks what this one says.
+			if name == "preferences" && now[name][id]["name"] == strconv.Quote(notice) {
 				continue
 			}
 			found = append(found, fmt.Sprintf("table %s [%s]: row added", name, id))
@@ -255,14 +249,6 @@ func merged[M ~map[string]string](a, b M) M {
 	all := maps.Clone(a)
 	maps.Copy(all, b)
 	return all
-}
-
-func short(value string) string {
-	const most = 80
-	if len(value) > most {
-		return value[:most] + "…"
-	}
-	return value
 }
 
 // SchemaProblems is what the lists above miss or name wrongly for the database at root: each

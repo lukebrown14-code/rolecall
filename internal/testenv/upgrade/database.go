@@ -28,6 +28,7 @@ func databaseFacts(root string) (facts, error) {
 	r.search()
 	r.kept()
 	r.cvs()
+	r.submissions()
 	return r.facts, r.err
 }
 
@@ -36,7 +37,9 @@ type reader struct {
 	root  string
 	db    *sql.DB
 	facts facts
-	err   error
+	// written is what Original.written holds.
+	written map[string][]string
+	err     error
 }
 
 // each calls read with every row of statement, each value as text. NULL is "".
@@ -139,8 +142,13 @@ func (r *reader) applications() {
 	})
 }
 
-// sent is every file of the Application's sent/ folder.
+// sent is every file of the Application's sent/ folder, and what its manifest.yml says.
 func (r *reader) sent(rel string) {
+	if data, ok := r.file(rel + "/sent/manifest.yml"); ok {
+		if err := manifest(r.facts, rel, data); err != nil {
+			r.err = errorsFirst(r.err, fmt.Errorf("%s/sent/manifest.yml: %w", rel, err))
+		}
+	}
 	_ = filepath.WalkDir(filepath.Join(r.root, filepath.FromSlash(rel), "sent"), func(name string, entry os.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() || entry.Name() == "manifest.yml" {
 			return nil //nolint:nilerr // A folder with no sent/ has nothing sent.
@@ -181,6 +189,9 @@ func (r *reader) profile() {
 	})
 	for _, name := range order {
 		r.facts.set(sections[name], "profile", name)
+		if name == "form-answers.yml" {
+			r.err = errorsFirst(r.err, formAnswers(r.facts, []byte(sections[name])))
+		}
 		if name == "master-profile.md" {
 			for field, value := range contactTable(sections[name]) {
 				r.facts.set(value, "contact", field)
@@ -255,7 +266,7 @@ func (r *reader) settings() {
 		}
 	})
 	// A guardrail with no choice of the Owner's asks.
-	for _, guardrail := range []string{"profile", "form_answers", "applications", "documents", "tracks", "settings"} {
+	for _, guardrail := range guardrails {
 		if _, ok := r.facts["guardrail/"+guardrail]; !ok {
 			r.facts.set("ask", "guardrail", guardrail)
 		}
@@ -377,4 +388,11 @@ func (r *reader) cvs() {
 			r.facts.set(entry(e.Name(), sum(data)), "attachedcv", "general")
 		}
 	}
+}
+
+// submissions is each browser submission that is prepared, or waiting to be verified.
+func (r *reader) submissions() {
+	r.each("SELECT a.folder,b.state,b.attempt FROM browser_submissions b JOIN applications a ON a.id=b.application_id", func(v []string) {
+		r.facts.set(entry(v[1], v[2]), "submission", v[0])
+	})
 }

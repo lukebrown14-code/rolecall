@@ -19,7 +19,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +30,9 @@ const (
 	lockName     = ".rolecall-lock"
 )
 
+// sideFiles are SQLite's own, beside the database at the top of the Workspace.
+var sideFiles = []string{databaseName + "-wal", databaseName + "-shm", databaseName + "-journal"}
+
 // Original is a Workspace as an old release left it, read before anything opened it.
 type Original struct {
 	// files are the contents of every file by slash path, and folders end with a slash.
@@ -39,6 +41,9 @@ type Original struct {
 	version int
 	rows    map[string]map[string]row
 	facts   facts
+	// written are the columns each meta.yml gives a value for, by Application folder, for a
+	// Workspace without a database.
+	written map[string][]string
 }
 
 // HasDatabase reports whether the old release kept a database.
@@ -48,24 +53,36 @@ func (o Original) HasDatabase() bool { return o.rows != nil }
 // reads.
 func Read(t testing.TB, root string) Original {
 	t.Helper()
-	files, err := readFiles(root)
+	original, err := read(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return original
+}
+
+// Unreadable is why the Workspace at root cannot be compared, or nil: it holds something the
+// reader does not know.
+func Unreadable(root string) error {
+	_, err := read(root)
+	return err
+}
+
+func read(root string) (Original, error) {
+	files, err := readFiles(root)
+	if err != nil {
+		return Original{}, err
 	}
 	original := Original{files: files}
 	if _, ok := files[databaseName]; ok {
 		delete(original.files, databaseName)
 		if original.version, original.rows, err = readRows(root); err != nil {
-			t.Fatal(err)
+			return Original{}, err
 		}
 		original.facts, err = databaseFacts(root)
 	} else {
-		original.facts, err = fileFacts(root)
+		original.facts, original.written, err = fileFacts(root)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return original
+	return original, err
 }
 
 // Differences is everything of original that the Workspace at root, which this build has
@@ -75,7 +92,10 @@ func Differences(original Original, root string) []string {
 	found = append(found, fileDifferences(original, root)...)
 	if original.HasDatabase() {
 		found = append(found, rowDifferences(original, root)...)
+	} else {
+		found = append(found, importedRows(original, root)...)
 	}
+	found = append(found, noticeProblems(original, root)...)
 	return append(found, factDifferences(original, root)...)
 }
 
@@ -92,7 +112,7 @@ func readFiles(root string) (map[string]string, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if rel == lockName || strings.HasPrefix(path.Base(rel), databaseName+"-") {
+		if rel == lockName || slices.Contains(sideFiles, rel) {
 			return nil
 		}
 		switch {
@@ -125,14 +145,7 @@ func fileDifferences(original Original, root string) []string {
 			found = append(found, "file "+name+": changed")
 		}
 	}
-	// A file added beside the Owner's can change what is shown, so only what Intended names
-	// may appear.
-	for _, name := range slices.Sorted(maps.Keys(now)) {
-		if _, ok := original.files[name]; !ok && name != databaseName && !addedOnPurpose(original, name) {
-			found = append(found, "file "+name+": added")
-		}
-	}
-	return found
+	return append(found, addedFiles(original, now)...)
 }
 
 // AfterRestore is original as a backup's restore gives it back: the same, but that a

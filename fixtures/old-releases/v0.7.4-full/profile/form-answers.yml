@@ -6,6 +6,9 @@ address:
   state: QLD
   postcode: "4000"
   country: Australia
+phone:
+  display: "+61 400 000 000"
+  compact: "+61400000000"
 links: {website: "https://alex.example.test"}
 work_rights: {visa: "Citizen of Exampleland", needs_sponsorship: false, notice: "Four weeks"}
 declarations: {default: "No"}
