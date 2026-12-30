@@ -100,6 +100,32 @@ func TestBackupProblemAcceptsAFullBackupAndRejectsADamagedOne(t *testing.T) {
 	})
 }
 
+func TestDataProblemFindsAChangedRecordAndAChangedFile(t *testing.T) {
+	root := testenv.BeforeV1Workspace(t, "../../../fixtures")
+	s, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	before := testenv.RecordBefore(t, root)
+	if err := testenv.DataProblem(t, root, before); err != nil {
+		t.Fatalf("an unchanged Workspace: %v", err)
+	}
+	if err := s.SetSearchRule(store.RuleMaxPostingAge, "41"); err != nil {
+		t.Fatal(err)
+	}
+	if err := testenv.DataProblem(t, root, before); err == nil || !strings.Contains(err.Error(), "records changed") {
+		t.Errorf("after a changed record: %v", err)
+	}
+	before = testenv.RecordBefore(t, root)
+	if err := os.WriteFile(filepath.Join(root, "cv", "general.md"), []byte("edited"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := testenv.DataProblem(t, root, before); err == nil || !strings.Contains(err.Error(), "general.md is different") {
+		t.Errorf("after a changed file: %v", err)
+	}
+}
+
 // Any wording that mentions the backup will do, but not the path of the test's own folder.
 func TestSaysBackupFailed(t *testing.T) {
 	root := filepath.FromSlash("/tmp/TestTheBackup/workspace")
