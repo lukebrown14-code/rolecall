@@ -140,6 +140,7 @@ func TestUndoOfAnAttachedFileThatMovedOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = other.Close() })
 	u, err := store.ReadUpload("Newer.pdf", strings.NewReader("newer"))
 	if err != nil {
 		t.Fatal(err)

@@ -68,6 +68,7 @@ func tryWorkspace(t *testing.T, settings string, files map[string]string) (*stor
 		write(t, filepath.Join(root, filepath.FromSlash(rel)), text)
 	}
 	s, err := store.OpenWorkspace(root)
+	t.Cleanup(func() { _ = s.Close() })
 	return s, root, err
 }
 

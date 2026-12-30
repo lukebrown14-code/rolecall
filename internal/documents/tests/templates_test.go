@@ -121,6 +121,7 @@ func templateWorkspace(t *testing.T) (*store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s, folder
 }
 

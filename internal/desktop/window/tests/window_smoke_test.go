@@ -87,6 +87,7 @@ func TestNativeWindowLoadsTheSignedInPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	server, err := screens.Listen(s)
 	if err != nil {
 		t.Fatal(err)

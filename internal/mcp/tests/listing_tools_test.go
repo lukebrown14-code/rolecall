@@ -449,6 +449,7 @@ func listingSession(t *testing.T, root string, web mcp.Option) *sdk.ClientSessio
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.Tools(s, defaultDays, web))
 }

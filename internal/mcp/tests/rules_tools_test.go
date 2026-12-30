@@ -11,11 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type ruleRow struct {
@@ -87,6 +86,7 @@ func rulesSession(t *testing.T, root string) *sdk.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return newSession(t, s, "")
 }

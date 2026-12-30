@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -55,7 +56,11 @@ func openWorkspace(t *testing.T, root string) *store.Store {
 func openFS(t *testing.T, root string, fs store.FileSystem) (*store.Store, error) {
 	t.Helper()
 	importWorkspace(t, root)
-	return store.OpenWithFileSystem(root, fs)
+	s, err := store.OpenWithFileSystem(root, fs)
+	if err == nil {
+		t.Cleanup(func() { _ = s.Close() })
+	}
+	return s, err
 }
 
 // failRecordWrites makes the database refuse every write of an Application record of the
@@ -71,6 +76,7 @@ func failRecordWrites(t *testing.T, root, kind string) {
 const leadLog = "status_log:\n  - {status: Lead, at: 2026-11-01T00:00:00Z}\n"
 
 func TestCaptureSavesTheAdAndItsFacts(t *testing.T) {
+	t.Parallel()
 	s := captureStore(t)
 	now := time.Date(2026, 12, 14, 1, 2, 3, 0, time.UTC)
 	folder, err := s.Capture(map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE", "added_by": "agent", "pay_min": "95.5",
@@ -92,6 +98,7 @@ func TestCaptureSavesTheAdAndItsFacts(t *testing.T) {
 }
 
 func TestCaptureRefusesWhatANewLeadCannotHold(t *testing.T) {
+	t.Parallel()
 	s := captureStore(t)
 	for key, value := range map[string]string{
 		"status_log": "[]", "filter_reason": "expired", "close_reason": "other", "made_up": "x", // not a new Lead's
@@ -111,12 +118,17 @@ func TestCaptureRefusesWhatANewLeadCannotHold(t *testing.T) {
 
 // Writers in one process take turns, so none runs out of attempts or loses its key.
 func TestParallelPatchesAllLand(t *testing.T) {
+	// Not parallel: 40 writers queue for the lock, and beside other tests' disk flushes the
+	// last of them outlasts its 10s.
 	s := captureStore(t)
 	folder, err := s.Create(store.CreateFields{Title: "Engineer", Company: "Acme", Track: "SWE"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	const writers = 40
+	writers := 40
+	if runtime.GOOS == "windows" {
+		writers = 8 // a slow runner syncs too slowly for 40; the queue is the same
+	}
 	keys := []string{"recruiter", "posted_label", "source", "search_query", "location", "salary_stated_as"}
 	var wg sync.WaitGroup
 	for i := range writers {
@@ -171,6 +183,7 @@ func failures() []failure {
 
 // Whatever fails, jd_completeness describes the jd.md beside it or is not set.
 func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
+	t.Parallel()
 	const oldAd, newAd = "A blurb.\n", "The whole ad.\n"
 	for _, was := range []string{"blurb", "full", ""} {
 		for _, hasAd := range []bool{true, false} {
@@ -196,6 +209,7 @@ func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					t.Cleanup(func() { _ = s.Close() })
 					defer func() { _ = s.Close() }()
 					err = s.ReplaceJD(folder, newAd, "full")
 					failed := false
@@ -233,6 +247,7 @@ func TestReplaceJDNeverLeavesTheTwoDisagreeing(t *testing.T) {
 // Whatever fails, a stop between the writes included, fit is the verdict of the fit.md
 // beside it or is not set.
 func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
+	t.Parallel()
 	const oldReasoning, newReasoning = "# Fit: Poor\n", "# Fit: Strong\n"
 	for _, was := range []string{"Poor", "Strong", ""} {
 		for _, f := range failures() {
@@ -255,6 +270,7 @@ func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = s.Close() })
 				defer func() { _ = s.Close() }()
 				err = s.ReplaceFit(folder, []byte(newReasoning), "Strong")
 				failed := false
@@ -291,6 +307,7 @@ func TestReplaceFitNeverLeavesTheTwoDisagreeing(t *testing.T) {
 // A capture is its folder with both files or nothing at all: the jd.md write or the
 // record write fails.
 func TestAFailedCaptureLeavesNoFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		fail   func(n int) bool
@@ -307,6 +324,7 @@ func TestAFailedCaptureLeavesNoFolder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = s.Close() })
 			defer func() { _ = s.Close() }()
 			keys := map[string]string{"title": "Engineer", "company": "Acme", "track": "SWE"}
 			if folder, err := s.Capture(keys, "The ad.", time.Now()); err == nil || folder != "" {

@@ -56,7 +56,7 @@ func TestCLIRestore(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(binary, append([]string{"restore"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		return string(out), exitCode(t, err)
 	}
@@ -97,7 +97,7 @@ func TestCLIUsageErrors(t *testing.T) {
 	binary := buildRolecall(t)
 	for _, args := range [][]string{{"stray"}, {"--no-open"}, {"doctor", "--bogus"}} {
 		cmd := exec.Command(binary, args...)
-		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if code := exitCode(t, err); code != 2 {
 			t.Errorf("rolecall %q exit %d, want 2:\n%s", args, code, out)
@@ -128,7 +128,7 @@ func TestCLIRestoreSetsAllowToAsk(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(binary, "restore", name, name+"-restored")
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if code := exitCode(t, err); code != 0 {
 			t.Fatalf("restore exit %d:\n%s", code, out)

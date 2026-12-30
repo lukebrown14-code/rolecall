@@ -24,7 +24,8 @@ const maxUndoBytes = 5 * store.MaxAttachedSize
 // Attach copies the file the Owner picked into slot, replacing the one there, and can be
 // undone. was is the Version of the file the caller showed, "" for none: if the Slot holds
 // another by now, that one is kept and the error is store.ErrAttachedChanged. A file that
-// cannot be attached is refused with one of the store's ErrAttached errors.
+// cannot be attached is refused with one of the store's ErrAttached errors. One that is
+// attached with a store.UnfinishedError can be undone too.
 //
 // r is read before the Session is locked, so a slow upload holds nothing else up.
 func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) (*store.Attached, error) {
@@ -35,11 +36,11 @@ func (s *Session) Attach(slot store.Slot, name string, r io.Reader, was string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before, now, err := s.store.Attach(slot, u, was)
-	if err != nil {
+	if _, unfinished := errors.AsType[*store.UnfinishedError](err); err != nil && !unfinished {
 		return nil, err
 	}
 	s.pushAttach(attachUndo{slot: slot, before: before, left: now.Version()})
-	return now, nil
+	return now, err
 }
 
 // RemoveAttached deletes the Workspace's copy of the file in slot, and can be undone. was is

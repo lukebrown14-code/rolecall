@@ -115,6 +115,7 @@ func TestApplicationEventsOnPreviouslyMigratedWorkspace(t *testing.T) {
 	says(t, response, "Event saved.", "Phone screen", "Prepare examples")
 
 	// Reopen an events-only workspace and verify the assessment upgrade preserves events.
+	// The served app reads beside it, so wait for its turn.
 	db, err = sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
