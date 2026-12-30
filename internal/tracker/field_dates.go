@@ -26,7 +26,7 @@ const DateHint = "tomorrow · fri · +7d · 30 Nov · 2026-12-01"
 const nextStepHelp = DateHint + " · with a time: fri 9:00"
 
 const (
-	fieldDateTimeLayout = "2006-01-02T15:04"
+	fieldDateTimeLayout = store.NextStepDateTimeLayout
 	fieldDateEchoLayout = "Mon 2 Jan 2006"
 	fieldDaysPerWeek    = 7
 )

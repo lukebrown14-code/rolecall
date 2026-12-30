@@ -193,7 +193,7 @@ const argumentJD = "jd_markdown"
 
 // maxMarkdown is the most text one file takes, in bytes: far past any ad or Resume, and
 // short of what would slow the front ends that read it.
-const maxMarkdown = 1 << 20
+const maxMarkdown = store.MaxTextSize
 
 // markdownLimit is maxMarkdown as a client is told it.
 const markdownLimit = "1 MiB"
@@ -477,7 +477,7 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 			c.URL = url
 		}
 		switch {
-		case c.Name == "" && c.Email == "" && c.URL == "":
+		case c.Empty():
 			return invalid("each of contacts needs a name, an email or a url")
 		case tracker.ValidEmail(c.Email) != nil:
 			return invalid("a contact's email must be an address like you@example.com")

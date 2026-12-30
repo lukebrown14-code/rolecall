@@ -128,7 +128,7 @@ func (c *reminderCheck) alert(app store.Application, event int64, label, date, s
 	if len(date) == len(time.DateOnly) {
 		date += "T09:00"
 	}
-	at, err := time.ParseInLocation("2006-01-02T15:04", date, now.Location())
+	at, err := time.ParseInLocation(store.NextStepDateTimeLayout, date, now.Location())
 	minutes, _ := strconv.Atoi(setting)
 	if err != nil || now.Before(at.Add(-time.Duration(minutes)*time.Minute)) {
 		return

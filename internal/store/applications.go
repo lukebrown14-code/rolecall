@@ -446,7 +446,7 @@ func (r *applicationColumnsRow) typed(folder string) (Application, error) {
 	for _, c := range r.contacts {
 		c = Contact{Name: DisplayText(projectedText(c.Name)), Role: DisplayText(projectedText(c.Role)),
 			Email: DisplayText(projectedText(c.Email)), URL: DisplayText(projectedText(c.URL))}
-		if c.empty() {
+		if c.Empty() {
 			return a, errEmptyContact
 		}
 		a.Contacts = append(a.Contacts, c)
