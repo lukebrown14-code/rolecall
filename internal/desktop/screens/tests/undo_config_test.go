@@ -113,6 +113,7 @@ func TestDownloadsFolderSaysHowToRepairABrokenConfig(t *testing.T) {
 // theirs, and once they have chosen again it leaves that.
 func TestUndoDownloadsFolder(t *testing.T) {
 	theirs, mine := t.TempDir(), t.TempDir()
+	inFile := func(path string) string { return strings.ReplaceAll(path, `\`, `\\`) } // as TOML holds a Windows path
 	host := &mutatingHost{fakeHost: &fakeHost{picks: []folderPick{{path: mine, ok: true}, {path: mine, ok: true}, {path: mine, ok: true}}}}
 	e := startDownloadsWith(t, workspaceWith(t), host)
 	pick := func() string {
@@ -124,7 +125,7 @@ func TestUndoDownloadsFolder(t *testing.T) {
 		return body
 	}
 	host.onPick = func() {
-		must(t, os.WriteFile(e.configPath, []byte(e.configText()+"downloads = \""+theirs+"\"\n"), 0o600))
+		must(t, os.WriteFile(e.configPath, []byte(e.configText()+"downloads = \""+inFile(theirs)+"\"\n"), 0o600))
 	}
 	out := pick()
 	host.onPick = nil
@@ -132,11 +133,11 @@ func TestUndoDownloadsFolder(t *testing.T) {
 		t.Errorf("choosing the same folder offers a new Undo:\n%s", again)
 	}
 	says(t, undo(out), "Undone · Downloads folder back to "+theirs)
-	says(t, e.configText(), theirs)
+	says(t, e.configText(), inFile(theirs))
 	out = pick()
-	must(t, os.WriteFile(e.configPath, []byte(strings.Replace(e.configText(), mine, theirs, 1)), 0o600))
+	must(t, os.WriteFile(e.configPath, []byte(strings.Replace(e.configText(), inFile(mine), inFile(theirs), 1)), 0o600))
 	says(t, undo(out), "has changed since")
-	says(t, e.configText(), theirs)
+	says(t, e.configText(), inFile(theirs))
 }
 
 func TestUnchangedProfileSectionKeepsTheEarlierUndo(t *testing.T) {
