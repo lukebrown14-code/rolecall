@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,6 +120,34 @@ func (s *Store) markOpened(record FirstOpen) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := writeOpened(tx, record); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// markFirstOpen is markOpened for the first open, on the watch's connection, so that no other
+// program writes in the database between the check and the mark. check runs once the mark is
+// written and before it is committed, and its error undoes the mark. unwritten is why a
+// database that is still unchanged could not be marked.
+func markFirstOpen(watch *databaseWatch, record FirstOpen, check func(queryRower) error) (unwritten, err error) {
+	tx, err := watch.conn.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err, check(connRower{watch.conn})
+	}
+	defer func() { _ = tx.Rollback() }()
+	if unwritten = writeOpened(tx, record); unwritten != nil {
+		_ = tx.Rollback()
+		return unwritten, check(connRower{watch.conn})
+	}
+	if err := check(tx); err != nil {
+		return nil, err
+	}
+	return tx.Commit(), nil
+}
+
+// writeOpened writes in tx what markOpened records.
+func writeOpened(tx *sql.Tx, record FirstOpen) error {
 	_, number, err := openedIn(tx)
 	if err != nil {
 		return err
@@ -139,10 +169,8 @@ func (s *Store) markOpened(record FirstOpen) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(fmt.Sprintf("PRAGMA application_id=%d", openedByV1+number)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = tx.Exec(fmt.Sprintf("PRAGMA application_id=%d", openedByV1+number))
+	return err
 }
 
 // readFirstOpen is what the database says was saved, or an empty record.
@@ -233,7 +261,7 @@ func (s *Store) backupBeforeOpening(watch *databaseWatch) (*savedBackup, error) 
 // is ever copied.
 func (s *Store) copyBeforeImport() (*savedBackup, error) {
 	records, err := s.hasLegacyRecords()
-	if err != nil || !records {
+	if err := errors.Join(err, atStep(s.root, stepLooked)); err != nil || !records {
 		return nil, err
 	}
 	// A recovery folder without its database is refused by the import, not resumed.

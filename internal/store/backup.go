@@ -111,7 +111,7 @@ func copyActivity(root, stage string) error {
 		if err != nil {
 			return err
 		}
-		if err = atomicWrite(nil, filepath.Join(stage, name), data, privateFileMode); err != nil {
+		if err = writeNew(filepath.Join(stage, name), data); err != nil {
 			return err
 		}
 	}
@@ -280,17 +280,24 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 	if err = copyFiles(stage); err != nil {
 		return tooLong(err)
 	}
-	// The files written last were renamed into place, which this makes durable.
+	// For what was written after the rest was synced.
 	if err = (osFiles{}).SyncDir(stage); err != nil {
 		return err
 	}
-	if err = os.Rename(stage, dest); err != nil {
+	if err = atStep(dest, stepPublishing); err != nil {
+		return err
+	}
+	if err = publishNew(stage, dest); err != nil {
 		return tooLong(err)
 	}
-	if err = reachable(dest); err != nil {
-		return errors.Join(tooLong(err), os.Rename(dest, stage))
+	if err = reachable(dest); err == nil {
+		err = osFiles{}.SyncDir(parent)
 	}
-	return osFiles{}.SyncDir(parent)
+	if err != nil {
+		// Taken back, so that no later try takes it for one that is on disk.
+		return errors.Join(tooLong(err), publishNew(dest, stage))
+	}
+	return nil
 }
 
 // reachable is an error for a copy with a path that cannot be used: its name may be longer
@@ -333,7 +340,7 @@ func verifyCopy(stage string, seal []byte) error {
 	if seal != nil {
 		return nil
 	}
-	return atomicWrite(nil, filepath.Join(stage, backupSeal), []byte(digest), privateFileMode)
+	return writeNew(filepath.Join(stage, backupSeal), []byte(digest))
 }
 
 func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {

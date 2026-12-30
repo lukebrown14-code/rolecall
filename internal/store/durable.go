@@ -54,7 +54,7 @@ func syncFile(path string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(f.Sync(), f.Close())
+	return errors.Join(flushFile(f), f.Close())
 }
 
 func syncEach(paths []string, flush func(string) error) error {

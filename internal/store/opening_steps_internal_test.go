@@ -1,16 +1,67 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"sync"
+)
 
-// OpeningSteps are the steps of a first open, in order, for the tests beside this file that
-// need testenv, which this package's own tests cannot import.
+// These let the tests beside this file, which need testenv, reach into a first open. This
+// package's own tests cannot import testenv.
+
+// OpeningSteps are the steps of a first open, in order.
 func OpeningSteps() []string { return openingSteps }
 
-// AtOpeningStep runs at as each step of a first open is reached. An error fails that step.
-func AtOpeningStep(at func(step string) error) { openingStep = at }
+// OpeningHooks run as a Workspace is opened, or a copy published. An error fails what they run in.
+type OpeningHooks struct {
+	// Step runs at each step. at is the Workspace, or the name that a copy is about to get.
+	Step func(at, step string) error
+	// Sync runs in place of making each folder durable.
+	Sync func(path string) error
+}
 
-// SyncingDir runs at before each folder is made durable. An error stands in for a failure.
-func SyncingDir(at func(path string) error) { syncingDir = at }
+// openingHooks are the OpeningHooks of each folder, so that tests can run side by side.
+var openingHooks sync.Map
+
+func init() {
+	hooksFor := func(path string) (hooks OpeningHooks, hooked bool) {
+		for ; ; path = filepath.Dir(path) {
+			if hooks, ok := openingHooks.Load(path); ok {
+				return hooks.(OpeningHooks), true
+			}
+			if path == filepath.Dir(path) {
+				return OpeningHooks{}, false
+			}
+		}
+	}
+	openingStep = func(at, step string) error {
+		if hooks, _ := hooksFor(at); hooks.Step != nil {
+			return hooks.Step(at, step)
+		}
+		return nil
+	}
+	// These tests open hundreds of Workspaces, so they do not wait for the disk each time.
+	flushFolder = func(path string) error {
+		hooks, hooked := hooksFor(path)
+		if !hooked {
+			return flushDir(path)
+		}
+		if hooks.Sync != nil {
+			return hooks.Sync(path)
+		}
+		return nil
+	}
+	flushFile = func(f *os.File) error {
+		if _, hooked := hooksFor(f.Name()); hooked {
+			return nil
+		}
+		return f.Sync()
+	}
+}
+
+// HookOpening runs hooks for everything in the folder beside, until the next call for it.
+func HookOpening(beside string, hooks OpeningHooks) { openingHooks.Store(beside, hooks) }
 
 // Opened reports whether this Rolecall has marked root's database as opened.
 func Opened(root string) (bool, error) {
@@ -21,4 +72,24 @@ func Opened(root string) (bool, error) {
 	defer func(db *sql.DB) { _ = db.Close() }(db)
 	opened, _, err := openedIn(db)
 	return opened, err
+}
+
+// Unopen makes root's database as one that this Rolecall has never opened, at version.
+func Unopen(root string, version int) error {
+	statements := []string{"DELETE FROM preferences WHERE name LIKE 'first_open_backup%'", "PRAGMA application_id=0"}
+	if version == 2 {
+		// What the step from 2 to 3 adds.
+		statements = append(statements, "DROP TABLE deleted_items", "PRAGMA user_version=2")
+	}
+	db, err := workspaceDB(root)
+	if err != nil {
+		return err
+	}
+	defer func(db *sql.DB) { _ = db.Close() }(db)
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			return err
+		}
+	}
+	return nil
 }

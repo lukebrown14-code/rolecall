@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ const copyTries = 3
 
 const (
 	keptChanging = "it kept changing, so the backup holds one reading of it"
-	appeared     = "it appeared while the backup was being saved"
+	appearedLate = "it appeared while the backup was being saved"
 	noFile       = "it is not a file, folder or link"
 	notRolecalls = "it is not one of Rolecall's files"
 )
@@ -137,8 +138,8 @@ type wholeCopy struct {
 	skips func(name string, entry fs.DirEntry) bool
 	// partsOnly leaves out all but the Workspace's parts.
 	partsOnly bool
-	// managedOnly lists nothing that is not managed.
-	managedOnly bool
+	// only, unless nil, reports an entry of the folder's root to list. No other is.
+	only func(name string) bool
 	// aliases are names in the backup for what at the folder's root has the name of a file
 	// of the backup's own.
 	aliases map[string]string
@@ -206,7 +207,7 @@ func (w *wholeCopy) copyListed(stage string) (map[string]backupEntry, error) {
 			return nil
 		}
 		if !strings.Contains(name, "/") {
-			if w.skips(name, entry) || w.managedOnly && !managed(name) {
+			if w.skips(name, entry) || w.only != nil && !w.only(name) {
 				if entry.IsDir() {
 					return fs.SkipDir
 				}
@@ -301,7 +302,7 @@ func (w *wholeCopy) copyTo(stage string, keep []string) (map[string]backupEntry,
 				was, ok := held[name]
 				switch {
 				case !ok:
-					held[name] = backupEntry{kind: notHeld, stored: e.stored, why: appeared}
+					held[name] = backupEntry{kind: notHeld, stored: e.stored, why: appearedLate}
 				case was != e && was.why == "":
 					was.why = keptChanging
 					held[name] = was
@@ -370,7 +371,7 @@ func (e backupEntry) fix() string {
 	switch {
 	case e.kind == heldLink:
 		return "Put the file or folder it leads to in its place."
-	case e.why == keptChanging || e.why == appeared:
+	case e.why == keptChanging || e.why == appearedLate:
 		return "Close the program that is changing it."
 	case e.why == noFile:
 		return "Move it out of the Workspace folder."
@@ -378,30 +379,20 @@ func (e backupEntry) fix() string {
 	return "Give your account permission to read it, or move it out of the Workspace folder if it is not needed."
 }
 
-// reaches reports whether list holds in full what the link name leads to. One that leads
-// nowhere has nothing to hold.
-func (w *wholeCopy) reaches(list backupList, name string) bool {
-	real, err := filepath.EvalSymlinks(filepath.Join(w.root, filepath.FromSlash(name)))
-	if err != nil {
-		return errors.Is(err, os.ErrNotExist)
-	}
-	rel, err := filepath.Rel(w.root, real)
-	if err != nil {
-		return false
-	}
-	target := filepath.ToSlash(rel)
-	for other, e := range list.entries {
-		if e.why != "" && (target == "." || strings.HasPrefix(other, target+"/")) {
-			return false
-		}
-	}
-	return target == "." || !list.lacks(target)
-}
-
 // savedBackup is a whole backup that is on disk and checked.
 type savedBackup struct {
 	path string
 	list backupList
+	// stamps are what a stat said of the backup's files before they were read and checked.
+	stamps map[string]fileStamp
+}
+
+// stillThere is errChanged when the backup is not where it was saved, as it was checked.
+func (b *savedBackup) stillThere() error {
+	if now, err := b.list.stamps(b.path); err != nil || !maps.Equal(now, b.stamps) {
+		return fmt.Errorf("the backup at %s %w", DisplayText(b.path), errChanged)
+	}
+	return nil
 }
 
 // errChanged reports that another program changed the Workspace while it was being opened, so
@@ -411,13 +402,13 @@ var errChanged = errors.New("changed while Rolecall was opening the Workspace. C
 // errKept stops a backup that an earlier one already is.
 var errKept = errors.New("an earlier backup holds the same")
 
-// openingStep, when a test sets it, runs at each step of the first open. An error from it
-// fails that step.
-var openingStep func(step string) error
+// openingStep, when a test sets it, runs at each step of the first open. at is the Workspace
+// folder, or a path beside it. An error from it fails that step.
+var openingStep func(at, step string) error
 
-func atStep(step string) error {
+func atStep(at, step string) error {
 	if openingStep != nil {
-		return openingStep(step)
+		return openingStep(at, step)
 	}
 	return nil
 }
@@ -426,26 +417,35 @@ func atStep(step string) error {
 // of the two ways to a backup takes those between stepDatabase and stepSaved.
 const (
 	stepStart    = "start"
+	stepLooked   = "looked for records to import"
 	stepDatabase = "database copied"
 	stepMatched  = "earlier backup matches"
 	stepVerified = "earlier backup verified"
 	stepCopied   = "files copied"
 	stepListed   = "list and seal written"
 	stepReadBack = "backup read back"
-	stepSaved    = "backup saved"
-	stepTaken    = "files taken for the import"
-	stepStaged   = "recovery folder published"
-	stepVersions = "Document versions published"
-	stepImported = "database published"
-	stepOpened   = "database opened"
-	stepRecovery = "recovery folder made"
-	stepUpgraded = "database upgraded"
-	stepSynced   = "folders synced"
+	// stepPublishing is just before the backup, or any other copy, gets its name.
+	stepPublishing = "backup about to be saved"
+	stepSaved      = "backup saved"
+	stepTaken      = "files taken for the import"
+	stepStaged     = "recovery folder published"
+	stepVersions   = "Document versions published"
+	// stepAppearing is after the last look for another database, just before the import's
+	// gets its name.
+	stepAppearing = "database about to be published"
+	stepImported  = "database published"
+	stepOpened    = "database opened"
+	stepRecovery  = "recovery folder made"
+	stepUpgraded  = "database upgraded"
+	stepSynced    = "folders synced"
+	// stepCompared is under the database's write lock, just before the mark is committed.
+	stepCompared = "compared with the backup"
 )
 
 // openingSteps are the steps, in order.
-var openingSteps = []string{stepStart, stepDatabase, stepMatched, stepVerified, stepCopied, stepListed, stepReadBack,
-	stepSaved, stepTaken, stepStaged, stepVersions, stepImported, stepOpened, stepRecovery, stepUpgraded, stepSynced}
+var openingSteps = []string{stepStart, stepLooked, stepDatabase, stepMatched, stepVerified, stepCopied, stepListed, stepReadBack,
+	stepPublishing, stepSaved, stepTaken, stepStaged, stepVersions, stepAppearing, stepImported, stepOpened, stepRecovery,
+	stepUpgraded, stepSynced, stepCompared}
 
 // backupWhole saves a whole backup of the Workspace, at version, beside it, or finds one an
 // earlier try saved that holds the same. A Workspace from before the database has version 0,
@@ -489,7 +489,7 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		if backupCopying != nil {
 			backupCopying()
 		}
-		if err := atStep(stepDatabase); err != nil {
+		if err := atStep(w.root, stepDatabase); err != nil {
 			return err
 		}
 		earlier, err := w.earlier(dest, version, database)
@@ -504,7 +504,7 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 			return err
 		}
 		maps.Copy(saved.list.entries, database)
-		if err := errors.Join(w.gaps(saved.list), atStep(stepCopied)); err != nil {
+		if err := errors.Join(w.gaps(saved.list), atStep(w.root, stepCopied)); err != nil {
 			return err
 		}
 		if s.db != nil {
@@ -515,27 +515,27 @@ func (s *Store) backupWhole(version int, upgrading bool, watch *databaseWatch) (
 		if err := sealWhole(stage, saved.list); err != nil {
 			return err
 		}
-		if err := atomicWrite(nil, filepath.Join(stage, backupListName), saved.list.bytes(), privateFileMode); err != nil {
+		if err := writeNew(filepath.Join(stage, backupListName), saved.list.bytes()); err != nil {
 			return err
 		}
-		if err := atStep(stepListed); err != nil {
+		if err := atStep(w.root, stepListed); err != nil {
+			return err
+		}
+		if saved.stamps, err = saved.list.stamps(stage); err != nil {
 			return err
 		}
 		if _, err := readWhole(stage); err != nil {
 			return fmt.Errorf("the backup did not read back: %w", err)
 		}
-		return atStep(stepReadBack)
+		return atStep(w.root, stepReadBack)
 	})
 	if err != nil && !errors.Is(err, errKept) {
+		return nil, appeared(filepath.Base(dest), err)
+	}
+	if err := atStep(root, stepSaved); err != nil {
 		return nil, err
 	}
-	if err := atStep(stepSaved); err != nil {
-		return nil, err
-	}
-	if err := watch.unchanged(); err != nil {
-		return nil, err
-	}
-	return saved, saved.stillHolds(root, false)
+	return saved, errors.Join(saved.stillHolds(root, nil), saved.stillThere(), watch.unchanged())
 }
 
 // databaseFiles are rolecall.sqlite and the files SQLite keeps beside it.
@@ -552,33 +552,96 @@ func skipping(files []string) func(string, fs.DirEntry) bool {
 	}
 }
 
-// stillHolds is errChanged when something managed under root is not as the backup holds it.
-// The database is a databaseWatch's to check. With opened, what opening itself changes may
-// differ: Document versions and the recovery folder may have more in them, and the import has
-// moved its database out of the latter.
-func (b *savedBackup) stillHolds(root string, opened bool) error {
-	w := &wholeCopy{root: root, managedOnly: true, skips: skipping(databaseFiles), aliases: map[string]string{}}
+// madeByOpening is what opening itself put in the Workspace, and so the backup does not have.
+// Anything else that is new is another program's.
+type madeByOpening struct {
+	// published is true once an import has moved its database out of the recovery folder.
+	published bool
+	// original is true when this open made the recovery folder, empty or, with copied, with a
+	// copy of what it imported.
+	original, copied bool
+	// versions are the Document versions that the database records, by path, with their SHA-256.
+	versions map[string]string
+}
+
+// recordedVersions are the paths and SHA-256 of the Document versions that the database records.
+func recordedVersions(db queryRower) (map[string]string, error) {
+	var all string
+	err := db.QueryRow(`SELECT coalesce(group_concat(application_id || '/' || lower(hex(digest)),' '),'')
+ FROM document_versions WHERE digest IS NOT NULL`).Scan(&all)
+	versions := map[string]string{}
+	for name := range strings.FieldsSeq(all) {
+		versions[versionsDir+"/"+name] = path.Base(name)
+	}
+	return versions, err
+}
+
+// made reports an entry that is not in the backup because opening made it.
+func (b *savedBackup) made(by *madeByOpening, name string, e backupEntry) bool {
+	version := func(name string) bool {
+		if e.kind == heldFolder {
+			for recorded := range by.versions {
+				if strings.HasPrefix(recorded, name+"/") {
+					return true
+				}
+			}
+			return false
+		}
+		// One recorded before, which was missing then, is not what opening made.
+		return e.kind == heldFile && e.is != "" && by.versions[name] == e.is && !slices.Contains(b.list.differs, name)
+	}
+	if by == nil {
+		return false
+	}
+	if name == originalDir {
+		return by.original && e.kind == heldFolder
+	}
+	if rest, ok := strings.CutPrefix(name, originalDir+"/"); ok {
+		part, _, _ := strings.Cut(rest, "/")
+		if !by.copied {
+			return false
+		}
+		if rest == lockFile {
+			empty := sha256.Sum256(nil)
+			return e.kind == heldFile && e.is == hex.EncodeToString(empty[:])
+		}
+		if part == versionsDir {
+			return version(rest)
+		}
+		held := b.list.entries[rest]
+		return slices.Contains(workspaceNames(), part) && held.kind == e.kind && held.is == e.is && e.why == ""
+	}
+	return version(name)
+}
+
+// stillHolds is errChanged when something managed under root, or something that a managed link
+// leads to, is not as the backup holds it. The database is a databaseWatch's to check. by is
+// what opening has made since, or nil.
+func (b *savedBackup) stillHolds(root string, by *madeByOpening) error {
+	linked := b.list.managedReach()
+	w := &wholeCopy{root: root, skips: skipping(databaseFiles), aliases: map[string]string{},
+		only: func(name string) bool { return managed(name) || linked.folder(name) }}
 	now, err := w.copyListed("")
 	if err != nil {
 		return err
 	}
-	grows := func(name string) bool {
-		part, _, _ := strings.Cut(name, "/")
-		return opened && (part == versionsDir || part == originalDir)
+	compared := func(name string) bool {
+		return !slices.Contains(databaseFiles, name) && (managed(name) || linked.has(name))
 	}
+	changed := func(name string) error { return fmt.Errorf("%s %w", DisplayText(name), errChanged) }
 	for _, name := range slices.Sorted(maps.Keys(b.list.entries)) {
-		if !managed(name) || slices.Contains(databaseFiles, name) || opened && name == originalDir+"/"+databaseName {
-			continue
-		}
 		was, is := b.list.entries[name], now[name]
+		if by != nil && by.published && name == originalDir+"/"+databaseName {
+			was = backupEntry{}
+		}
 		was.stored, is.stored = "", ""
-		if was != is {
-			return fmt.Errorf("%s %w", DisplayText(name), errChanged)
+		if compared(name) && was != is {
+			return changed(name)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(now)) {
-		if _, held := b.list.entries[name]; !held && !grows(name) {
-			return fmt.Errorf("%s %w", DisplayText(name), errChanged)
+		if _, held := b.list.entries[name]; !held && compared(name) && !b.made(by, name, now[name]) {
+			return changed(name)
 		}
 	}
 	return nil
@@ -601,19 +664,27 @@ func (b *savedBackup) importsSame(files map[string][sha256.Size]byte) error {
 	return nil
 }
 
-// databaseWatch sees whether any other connection has changed the database.
+// databaseWatch sees whether any other program has changed the database, or put another in its
+// place.
 type databaseWatch struct {
 	conn    *sql.Conn
+	path    string
+	file    os.FileInfo
 	version int64
 }
 
-func watchDatabase(db *sql.DB) (*databaseWatch, error) {
+// watchDatabase watches the open database db at path. file is what was at path before db was
+// opened.
+func watchDatabase(db *sql.DB, path string, file os.FileInfo) (*databaseWatch, error) {
 	conn, err := db.Conn(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	w := &databaseWatch{conn: conn}
-	if err := w.restart(); err != nil {
+	w := &databaseWatch{conn: conn, path: path, file: file}
+	if err = w.restart(); err == nil {
+		err = w.unchanged()
+	}
+	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
 	return w, nil
@@ -621,12 +692,20 @@ func watchDatabase(db *sql.DB) (*databaseWatch, error) {
 
 // restart takes the database as it is now as the one to compare with.
 func (w *databaseWatch) restart() (err error) {
-	w.version, err = w.read()
+	w.version, err = dataVersion(connRower{w.conn})
 	return err
 }
 
-func (w *databaseWatch) read() (version int64, err error) {
-	err = w.conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&version)
+// connRower is a connection as a queryRower.
+type connRower struct{ *sql.Conn }
+
+func (c connRower) QueryRow(query string, args ...any) *sql.Row {
+	return c.QueryRowContext(context.Background(), query, args...)
+}
+
+// dataVersion changes when a connection other than the one db is on changes the database.
+func dataVersion(db queryRower) (version int64, err error) {
+	err = db.QueryRow("PRAGMA data_version").Scan(&version)
 	return version, err
 }
 
@@ -635,11 +714,35 @@ func (w *databaseWatch) unchanged() error {
 	if w == nil {
 		return nil
 	}
-	now, err := w.read()
-	if err == nil && now != w.version {
-		err = fmt.Errorf("%s %w", databaseName, errChanged)
+	return w.unchangedIn(connRower{w.conn})
+}
+
+// unchangedIn is unchanged as seen from db, which is the watch's connection or a transaction
+// on it.
+func (w *databaseWatch) unchangedIn(db queryRower) error {
+	now, err := dataVersion(db)
+	if err != nil {
+		return err
 	}
-	return err
+	if file, err := os.Lstat(w.path); err != nil || now != w.version || !os.SameFile(file, w.file) {
+		return fmt.Errorf("%s %w", databaseName, errChanged)
+	}
+	return nil
+}
+
+// databaseDigest is the SHA-256 of a copy of what is in the database, which is the same for the
+// same records wherever their file is. The copy is made under dir and removed.
+func databaseDigest(db *sql.DB, dir string) (string, error) {
+	stage, err := os.MkdirTemp(dir, ".rolecall-check-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+	digest, err := copyDatabase(db, stage)
+	if err == nil && digest == "" {
+		err = errors.New("the imported database cannot be read")
+	}
+	return digest, err
 }
 
 // nameBackup names a new backup of a Workspace at version, beside it.
@@ -713,8 +816,12 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		} else if !ok {
 			continue
 		}
-		if err := atStep(stepMatched); err != nil {
+		if err := atStep(w.root, stepMatched); err != nil {
 			return nil, err
+		}
+		stamps, err := list.stamps(path)
+		if err != nil {
+			continue
 		}
 		if list, err = readWhole(path); err != nil || !list.private(path) {
 			continue
@@ -722,14 +829,14 @@ func (w *wholeCopy) earlier(dest string, version int, database map[string]backup
 		if err := list.sync(path); err != nil {
 			return nil, err
 		}
-		if err := atStep(stepVerified); err != nil {
+		if err := atStep(w.root, stepVerified); err != nil {
 			return nil, err
 		}
 		// The folder may have changed while the backup was read.
 		if ok, err := same(list); err != nil {
 			return nil, err
 		} else if ok {
-			return &savedBackup{path, list}, nil
+			return &savedBackup{path, list, stamps}, nil
 		}
 	}
 	return nil, nil
@@ -779,7 +886,7 @@ func sealWhole(stage string, list backupList) error {
 	if plain && verifyCopy(stage, nil) == nil {
 		return nil
 	}
-	return atomicWrite(nil, filepath.Join(stage, backupSeal), []byte(wholeSeal), privateFileMode)
+	return writeNew(filepath.Join(stage, backupSeal), []byte(wholeSeal))
 }
 
 // readWhole reads the whole backup at path as a restore does, without restoring it.

@@ -74,7 +74,7 @@ func InitializeStarterWorkspace(root string) error {
 	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {
 		return err
 	}
-	if err = os.Rename(filepath.Join(stage, databaseName), filepath.Join(root, databaseName)); err != nil {
+	if err = publishNew(filepath.Join(stage, databaseName), filepath.Join(root, databaseName)); err != nil {
 		return err
 	}
 	return osFiles{}.SyncDir(root)

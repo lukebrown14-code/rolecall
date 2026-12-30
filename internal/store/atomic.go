@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -36,25 +37,40 @@ func (osFiles) Remove(path string) error                     { return os.Remove(
 func (osFiles) MkdirAll(path string, mode os.FileMode) error { return os.MkdirAll(path, mode) }
 func (osFiles) Mkdir(path string, mode os.FileMode) error    { return os.Mkdir(path, mode) }
 func (osFiles) RemoveAll(path string) error                  { return os.RemoveAll(path) }
-func (osFiles) SyncDir(path string) error {
-	if syncingDir != nil {
-		if err := syncingDir(path); err != nil {
-			return err
-		}
+func (osFiles) SyncDir(path string) error                    { return flushFolder(path) }
+
+// checkedSync remembers the first folder that could not be made durable, for a caller that
+// must not go on after one. A plain atomicWrite goes on.
+type checkedSync struct {
+	FileSystem
+	failed error
+}
+
+func (c *checkedSync) SyncDir(path string) error {
+	err := c.FileSystem.SyncDir(path)
+	if c.failed == nil {
+		c.failed = err
 	}
-	d, err := os.Open(path)
+	return err
+}
+
+// writeNew writes a file that must not exist, in a folder nothing reads yet. It is durable
+// once the folder is synced, which is left to the caller.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = d.Close() }()
-	if err := d.Sync(); err != nil && !dirSyncUnsupported(err) {
-		return err
-	}
-	return nil
+	_, err = f.Write(data)
+	return errors.Join(err, flushFile(f), f.Close())
 }
 
-// syncingDir, when a test sets it, stands in for a failure to flush a folder.
-var syncingDir func(path string) error
+// flushFolder and flushFile wait for the disk. A test sets them to see what is flushed, to make
+// one fail, or not to wait.
+var (
+	flushFolder = flushDir
+	flushFile   = (*os.File).Sync
+)
 
 // fsOrOS returns the injected filesystem, or the OS when none is injected.
 func fsOrOS(files FileSystem) FileSystem {

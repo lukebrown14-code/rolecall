@@ -296,6 +296,7 @@ func TestOddContentsOpenAsInTheLastReleaseWithABackupOfEverything(t *testing.T) 
 		for _, name := range slices.Sorted(maps.Keys(oddContents)) {
 			odd := oddContents[name]
 			t.Run(release+"/"+name, func(t *testing.T) {
+				t.Parallel()
 				root := copyOf(t, release)
 				named := odd.put(t, root)
 				before := contents(t, root)

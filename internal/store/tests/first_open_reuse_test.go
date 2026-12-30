@@ -1,12 +1,14 @@
 package store_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -144,54 +146,59 @@ func TestALongPathGivesABackupThatRestoresOrARefusal(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("lengths here are those of Linux")
 	}
-	refused, saved := 0, 0
-	for _, name := range []string{v011, beforeV08} {
-		// How far each length is from that at which the longest path in the copy no longer fits.
-		for spare := 0; spare <= 70; spare += 10 {
-			root := copyOf(t, name)
-			// Folders made one inside another, for the path of a file in them to be as long as
-			// it can be. They are the Owner's own.
-			base := filepath.Join(root, "deep")
-			if err := os.Mkdir(base, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			for left := deepest - 1 - spare - len(base); left > 1; left = deepest - 1 - spare - len(base) {
-				part := strings.Repeat("d", min(200, left-1))
-				if left-1-len(part) == 1 {
-					part = part[1:]
-				}
-				base = filepath.Join(base, part)
-				if err := os.Mkdir(base, 0o700); err != nil {
-					t.Fatal(spare, len(base), err)
-				}
-			}
-			s, err := store.OpenWorkspace(root)
-			if err != nil {
-				refused++
-				for _, want := range []string{"too long", "shorter", "Nothing was changed"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("%s, %d to spare: %v does not say %q", name, spare, err, want)
+	var refused, saved atomic.Int32
+	t.Run("each", func(t *testing.T) {
+		for _, name := range []string{v011, beforeV08} {
+			// How far each length is from that at which the longest path in the copy no longer fits.
+			for spare := 0; spare <= 70; spare += 10 {
+				t.Run(fmt.Sprintf("%s/%d to spare", name, spare), func(t *testing.T) {
+					t.Parallel()
+					root := copyOf(t, name)
+					// Folders made one inside another, for the path of a file in them to be as long as
+					// it can be. They are the Owner's own.
+					base := filepath.Join(root, "deep")
+					if err := os.Mkdir(base, 0o700); err != nil {
+						t.Fatal(err)
 					}
-				}
-				if left := testenv.BackupsBeside(t, root); len(left) != 0 {
-					t.Errorf("%s, %d to spare: refused, and left %q", name, spare, left)
-				}
-				if entries, err := os.ReadDir(filepath.Dir(root)); err != nil || len(entries) != 1 {
-					t.Errorf("%s, %d to spare: refused, and left %v, %v", name, spare, entries, err)
-				}
-				continue
-			}
-			saved++
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if err := store.RestoreBackup(onlyBackup(t, root), filepath.Join(filepath.Dir(root), "r")); err != nil {
-				t.Errorf("%s, %d to spare: %.300v", name, spare, err)
+					for left := deepest - 1 - spare - len(base); left > 1; left = deepest - 1 - spare - len(base) {
+						part := strings.Repeat("d", min(200, left-1))
+						if left-1-len(part) == 1 {
+							part = part[1:]
+						}
+						base = filepath.Join(base, part)
+						if err := os.Mkdir(base, 0o700); err != nil {
+							t.Fatal(spare, len(base), err)
+						}
+					}
+					s, err := store.OpenWorkspace(root)
+					if err != nil {
+						refused.Add(1)
+						for _, want := range []string{"too long", "shorter", "Nothing was changed"} {
+							if !strings.Contains(err.Error(), want) {
+								t.Errorf("%s, %d to spare: %v does not say %q", name, spare, err, want)
+							}
+						}
+						if left := testenv.BackupsBeside(t, root); len(left) != 0 {
+							t.Errorf("%s, %d to spare: refused, and left %q", name, spare, left)
+						}
+						if entries, err := os.ReadDir(filepath.Dir(root)); err != nil || len(entries) != 1 {
+							t.Errorf("%s, %d to spare: refused, and left %v, %v", name, spare, entries, err)
+						}
+						return
+					}
+					saved.Add(1)
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if err := store.RestoreBackup(onlyBackup(t, root), filepath.Join(filepath.Dir(root), "r")); err != nil {
+						t.Errorf("%s, %d to spare: %.300v", name, spare, err)
+					}
+				})
 			}
 		}
-	}
-	if refused == 0 || saved == 0 {
-		t.Errorf("refused %d and saved %d, want some of each", refused, saved)
+	})
+	if refused.Load() == 0 || saved.Load() == 0 {
+		t.Errorf("refused %d and saved %d, want some of each", refused.Load(), saved.Load())
 	}
 }
 
@@ -199,30 +206,33 @@ func TestALongPathGivesABackupThatRestoresOrARefusal(t *testing.T) {
 func TestALongWayToTheWorkspaceGivesABackupThatRestores(t *testing.T) {
 	for _, name := range []string{v011, beforeV08} {
 		for length := 400; length <= 520; length += 15 {
-			parent := t.TempDir()
-			for left := length - len(parent); left > 1; left = length - len(parent) {
-				parent = filepath.Join(parent, strings.Repeat("p", min(200, left-1)))
-			}
-			root := filepath.Join(parent, "workspace")
-			if err := os.CopyFS(root, os.DirFS(filepath.Join(firstOpenFixtures, name))); err != nil {
-				t.Fatal(err)
-			}
-			for range 2 {
-				s, err := store.OpenWorkspace(root)
-				if err != nil {
-					t.Logf("%s, %d: %.200v", name, length, err)
-					break
+			t.Run(fmt.Sprintf("%s/%d", name, length), func(t *testing.T) {
+				t.Parallel()
+				parent := t.TempDir()
+				for left := length - len(parent); left > 1; left = length - len(parent) {
+					parent = filepath.Join(parent, strings.Repeat("p", min(200, left-1)))
 				}
-				if err := s.Close(); err != nil {
+				root := filepath.Join(parent, "workspace")
+				if err := os.CopyFS(root, os.DirFS(filepath.Join(firstOpenFixtures, name))); err != nil {
 					t.Fatal(err)
 				}
-				if err := store.RestoreBackup(onlyBackup(t, root), filepath.Join(t.TempDir(), "r")); err != nil {
-					t.Errorf("%s, %d: %.300v", name, length, err)
+				for range 2 {
+					s, err := store.OpenWorkspace(root)
+					if err != nil {
+						t.Logf("%s, %d: %.200v", name, length, err)
+						break
+					}
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+					if err := store.RestoreBackup(onlyBackup(t, root), filepath.Join(t.TempDir(), "r")); err != nil {
+						t.Errorf("%s, %d: %.300v", name, length, err)
+					}
 				}
-			}
-			if n := len(testenv.BackupsBeside(t, root)); n > 1 {
-				t.Errorf("%s, %d: %d backups", name, length, n)
-			}
+				if n := len(testenv.BackupsBeside(t, root)); n > 1 {
+					t.Errorf("%s, %d: %d backups", name, length, n)
+				}
+			})
 		}
 	}
 }

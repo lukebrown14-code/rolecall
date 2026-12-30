@@ -105,35 +105,51 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 		}
 		return fmt.Errorf(backupFailed, nothing, err)
 	}
-	if err := atStep(stepStart); err != nil {
+	if err := atStep(s.root, stepStart); err != nil {
 		return nil, err
 	}
 	var first *savedBackup
+	made, imported256 := &madeByOpening{}, ""
 	if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
 		if first, err = s.copyBeforeImport(); err != nil {
 			return nil, backupError(err)
 		}
-		err = s.cutover(report, first)
+		imported256, err = s.cutover(report, first, made)
 		report(ImportProgress{Step: ImportDone})
 		if err != nil {
 			return nil, fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
 		}
 		*imported = true
-		if err := atStep(stepImported); err != nil {
+		if err := atStep(s.root, stepImported); err != nil {
 			return nil, err
 		}
 	} else if err != nil {
+		return nil, err
+	} else if err := s.finishLink(); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(s.root, databaseName)
+	file, err := os.Lstat(path)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.openDatabase(true); err != nil {
 		return nil, err
 	}
-	watch, err := watchDatabase(s.db)
+	watch, err := watchDatabase(s.db, path, file)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = watch.conn.Close() }()
-	if err := atStep(stepOpened); err != nil {
+	if imported256 != "" {
+		// Another program may have found the database before this one did.
+		if now, err := databaseDigest(s.db, s.root); err != nil {
+			return nil, err
+		} else if now != imported256 {
+			return nil, fmt.Errorf("%s %w", databaseName, errChanged)
+		}
+	}
+	if err := atStep(s.root, stepOpened); err != nil {
 		return nil, err
 	}
 	// Before anything below changes the Workspace. An import from an older release's
@@ -143,10 +159,15 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 			return nil, backupError(err)
 		}
 	}
-	if err := s.markImported(); err != nil {
+	files := &checkedSync{FileSystem: s.fs()}
+	defer func(was FileSystem) { s.files = was }(s.files)
+	s.files = files
+	if marked, err := s.markImported(); err != nil {
 		return nil, err
+	} else if marked {
+		made.original = true
 	}
-	if err := atStep(stepRecovery); err != nil {
+	if err := atStep(s.root, stepRecovery); err != nil {
 		return nil, err
 	}
 	if first != nil {
@@ -169,36 +190,60 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 	if err := s.tightenModes(); err != nil {
 		return nil, err
 	}
-	if err := atStep(stepUpgraded); err != nil {
+	if err := atStep(s.root, stepUpgraded); err != nil {
 		return nil, err
 	}
 	if first == nil {
 		return nil, nil
 	}
-	if err := s.syncFolders(); err != nil {
+	if err := errors.Join(files.failed, s.syncFolders()); err != nil {
 		return nil, fmt.Errorf("make the Workspace durable: %w", err)
 	}
-	if err := atStep(stepSynced); err != nil {
-		return nil, err
-	}
-	if err := watch.unchanged(); err != nil {
+	if err := atStep(s.root, stepSynced); err != nil {
 		return nil, err
 	}
 	root, err := resolve(s.root)
 	if err != nil {
 		return nil, err
 	}
-	if err := first.stillHolds(root, true); err != nil {
-		return nil, err
-	}
 	// Last, so that an open that stops part way is still not the first. The backup is saved, so
 	// a database that cannot be written, which opens all the same, is no reason to stop: the
 	// next open finds that backup again.
 	record := recordOf(first.path, first.list)
-	if s.markOpened(record) != nil {
+	unwritten, err := markFirstOpen(watch, record, func(db queryRower) error {
+		if made.versions, err = recordedVersions(db); err != nil {
+			return err
+		}
+		if err := errors.Join(first.stillHolds(root, made), first.stillThere()); err != nil {
+			return err
+		}
+		return errors.Join(atStep(s.root, stepCompared), watch.unchangedIn(db))
+	})
+	if err != nil {
+		return nil, err
+	}
+	if unwritten != nil {
 		return &record, nil
 	}
 	return nil, nil
+}
+
+// finishLink takes the database's other name away. A crash can leave it, in the recovery folder,
+// on a disk where publishNew links the database to its new name first.
+func (s *Store) finishLink() error {
+	staged := filepath.Join(s.root, originalDir, databaseName)
+	other, err := os.Lstat(staged)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	file, err := os.Lstat(filepath.Join(s.root, databaseName))
+	if err != nil || !os.SameFile(file, other) {
+		return err
+	}
+	return os.Remove(staged)
 }
 
 // upgradeWrites reports whether upgradeWorkspace has anything to write in the database.
@@ -348,66 +393,99 @@ func checkIntegrity(db *sql.DB) error {
 	return nil
 }
 
-func (s *Store) cutover(report func(ImportProgress), saved *savedBackup) error {
+// cutover imports the records, and publishes the database it makes. It returns that database's
+// databaseDigest, and says in made what it put in the Workspace.
+func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *madeByOpening) (string, error) {
 	original := filepath.Join(s.root, originalDir)
 	if err := s.unlinked(original); err != nil {
-		return err
+		return "", err
 	}
+	staged := filepath.Join(original, databaseName)
+	imported := ""
 	if _, err := os.Lstat(original); errors.Is(err, os.ErrNotExist) {
-		if err = s.prepareOriginal(original, report, saved); err != nil {
-			return err
+		if imported, err = s.prepareOriginal(original, report, saved); err != nil {
+			return "", err
 		}
+		made.original, made.copied = true, true
 	} else if err != nil {
-		return err
+		return "", err
+	} else if _, err := os.Lstat(staged); err == nil {
+		// A crash after publishing the recovery directory but before moving the database
+		// leaves this same step to finish on the next startup.
+		if sum, err := copyHashed(staged, "", nil); err != nil {
+			return "", err
+		} else if saved == nil || saved.list.entries[originalDir+"/"+databaseName].is != sum {
+			return "", fmt.Errorf("%s/%s %w", originalDir, databaseName, errChanged)
+		}
 	}
 
-	// A crash after publishing the recovery directory but before moving
-	// the database leaves this same step to finish on the next startup.
-	staged := filepath.Join(original, databaseName)
 	if _, err := os.Lstat(staged); err != nil {
-		return fmt.Errorf("missing rolecall.sqlite beside an existing recovery copy. Restore the database before reopening: %w", err)
+		return "", fmt.Errorf("missing rolecall.sqlite beside an existing recovery copy. Restore the database before reopening: %w", err)
+	}
+	report(ImportProgress{Step: ImportChecking})
+	if err := atStep(s.root, stepStaged); err != nil {
+		return "", err
 	}
 	db, err := workspaceDB(original)
 	if err != nil {
-		return err
+		return "", err
 	}
-	err = checkDatabase(db, true)
+	digest := ""
+	if err = checkDatabase(db, true); err == nil {
+		digest, err = databaseDigest(db, s.root)
+	}
 	if err = errors.Join(err, db.Close()); err != nil {
-		return err
+		return "", err
 	}
-	report(ImportProgress{Step: ImportChecking})
-	if err = atStep(stepStaged); err != nil {
-		return err
+	if imported != "" && imported != digest {
+		return "", fmt.Errorf("%s/%s %w", originalDir, databaseName, errChanged)
 	}
 	// An import that an earlier try left ready is of the files as they were then.
 	files, err := workspaceFiles(original, "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if changed, err := importChanged(s.root, files); err != nil {
-		return err
+		return "", err
 	} else if changed != "" {
-		return fmt.Errorf("Workspace files changed during migration: %s is not as it was imported. Put it back as it is in %s, then open the Workspace again", DisplayText(changed), originalDir)
+		return "", fmt.Errorf("Workspace files changed during migration: %s is not as it was imported. Put it back as it is in %s, then open the Workspace again", DisplayText(changed), originalDir)
 	}
 	if err = saved.importsSame(files); err != nil {
-		return err
+		return "", err
 	}
 	if err = s.publishImportedVersions(original); err != nil {
-		return err
+		return "", err
 	}
-	if err = atStep(stepVersions); err != nil {
-		return err
+	if err = atStep(s.root, stepVersions); err != nil {
+		return "", err
 	}
-	// Another program may have put a database there since the import began.
 	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); err == nil {
-		return fmt.Errorf("%s %w", databaseName, errChanged)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return "", appeared(databaseName, fs.ErrExist)
 	}
-	if err = os.Rename(staged, filepath.Join(s.root, databaseName)); err != nil {
-		return err
+	// SQLite would take these for the new database's own, and write what is in them to it.
+	for _, name := range []string{databaseName + "-wal", databaseName + "-journal"} {
+		if info, err := os.Lstat(filepath.Join(s.root, name)); err == nil && info.Size() > 0 {
+			return "", fmt.Errorf("%s is there without its database. Put %s back beside it, or move it out of the Workspace folder", name, databaseName)
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
 	}
-	return s.fs().SyncDir(s.root)
+	if err = atStep(s.root, stepAppearing); err != nil {
+		return "", err
+	}
+	if err = publishNew(staged, filepath.Join(s.root, databaseName)); err != nil {
+		return "", appeared(databaseName, err)
+	}
+	made.published = true
+	return digest, s.fs().SyncDir(s.root)
+}
+
+// appeared is errChanged for a publishNew that found name taken: another program made it.
+func appeared(name string, err error) error {
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s %w", name, errChanged)
+	}
+	return err
 }
 
 // Publish version files before the database that references them. Keep the
@@ -442,16 +520,16 @@ func (s *Store) publishImportedVersions(original string) error {
 	if !maps.Equal(imported, copied) {
 		return errors.New("imported Document versions changed during publication")
 	}
-	if err := os.Rename(filepath.Join(stage, versionsDir), dest); err != nil {
-		return err
+	if err := publishNew(filepath.Join(stage, versionsDir), dest); err != nil {
+		return appeared(versionsDir, err)
 	}
 	return s.fs().SyncDir(s.root)
 }
 
-func (s *Store) prepareOriginal(original string, report func(ImportProgress), saved *savedBackup) (err error) {
+func (s *Store) prepareOriginal(original string, report func(ImportProgress), saved *savedBackup) (digest string, err error) {
 	stage, err := os.MkdirTemp(s.root, ".rolecall-import-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() {
 		// Report the repairable source, not a temporary path that no longer exists.
@@ -463,7 +541,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	report(ImportProgress{Step: ImportCopying})
 	files, err := workspaceFiles(s.root, stage)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// A new Workspace has no legacy records. Losing its database must
 	// never look like an invitation to publish an empty replacement.
@@ -475,27 +553,35 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 		}
 	}
 	if !legacy {
-		return errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
+		return "", errors.New("no rolecall.sqlite or legacy Workspace records found. Restore a complete Workspace or create a new Workspace in the Desktop app")
 	}
 	if err = saved.importsSame(files); err != nil {
-		return err
+		return "", err
 	}
-	if err = atStep(stepTaken); err != nil {
-		return err
+	if err = atStep(s.root, stepTaken); err != nil {
+		return "", err
 	}
 	if err = importDatabase(stage, report); err != nil {
-		return err
+		return "", err
 	}
 	report(ImportProgress{Step: ImportChecking})
 	if changed, err := importChanged(s.root, files); err != nil {
-		return err
+		return "", err
 	} else if changed != "" {
-		return fmt.Errorf("%s %w", DisplayText(changed), errChanged)
+		return "", fmt.Errorf("%s %w", DisplayText(changed), errChanged)
 	}
-	if err = os.Rename(stage, original); err != nil {
-		return err
+	db, err := workspaceDB(stage)
+	if err != nil {
+		return "", err
 	}
-	return s.fs().SyncDir(s.root)
+	digest, err = databaseDigest(db, stage)
+	if err = errors.Join(err, db.Close()); err != nil {
+		return "", err
+	}
+	if err = publishNew(stage, original); err != nil {
+		return "", appeared(originalDir, err)
+	}
+	return digest, s.fs().SyncDir(s.root)
 }
 
 func legacyRecord(rel string) bool {
@@ -506,19 +592,19 @@ func legacyRecord(rel string) bool {
 // beside legacy records but no recovery directory, so losing the database
 // would re-import stale records. Mark it as imported. The original records are
 // not recoverable from it; the marker only makes a later loss require a restore.
-func (s *Store) markImported() error {
+func (s *Store) markImported() (marked bool, err error) {
 	original := filepath.Join(s.root, originalDir)
 	if _, err := os.Lstat(original); !errors.Is(err, os.ErrNotExist) {
-		return err
+		return false, err
 	}
 	legacy, err := s.hasLegacyRecords()
 	if err != nil || !legacy {
-		return err
+		return false, err
 	}
 	if err := os.Mkdir(original, privateDirMode); err != nil {
-		return err
+		return false, appeared(originalDir, err)
 	}
-	return s.fs().SyncDir(s.root)
+	return true, s.fs().SyncDir(s.root)
 }
 
 // hasLegacyRecords reports whether the folder holds records an import reads.

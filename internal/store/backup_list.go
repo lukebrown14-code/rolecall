@@ -258,6 +258,28 @@ func (l backupList) paths(backup string) (files, folders []string) {
 	return files, folders
 }
 
+// stamps are what a stat says of each file the backup holds, and that each folder is there.
+func (l backupList) stamps(backup string) (map[string]fileStamp, error) {
+	files, folders := l.paths(backup)
+	stamps := map[string]fileStamp{}
+	for i, path := range slices.Concat(files, folders) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(backup, path)
+		if err != nil {
+			return nil, err
+		}
+		stamp := fileStamp{mode: info.Mode()}
+		if i < len(files) {
+			stamp.size, stamp.modTime = info.Size(), info.ModTime().UnixNano()
+		}
+		stamps[rel] = stamp
+	}
+	return stamps, nil
+}
+
 // private reports whether only the Owner can read the backup, as one just saved is. Windows
 // has no such permissions to look at: a folder there takes those of the one it is in.
 func (l backupList) private(backup string) bool {

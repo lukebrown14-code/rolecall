@@ -928,10 +928,27 @@ preference of the Owner's with such a name keeps its value. It has `backup` (whe
 (the notice was dismissed). It means nothing in a database without the mark, and no settings read
 holds it.
 
-The database is marked last. Before that, the backup and every folder that changed are on disk, and
-the files and database are as the backup holds them. When another program changes one meanwhile,
-opening starts again. After three tries it stops, unmarked. A folder sync may fail only where the
-file system or Windows has no such operation. Any other failure stops the open.
+The database is marked last. **What is marked equals what the backup holds, but for what this open
+made itself, and nothing is replaced that this open did not make.** Just before the mark:
+
+- The backup and every folder that changed are on disk. One failed folder sync stops the open, even
+  if a later one succeeds. Only a file system that has no such operation is let off.
+- Rolecall's files, and what links among them lead to, are compared with the backup. New files in
+  `.versions` and `.rolecall-original` count as changes unless they are a copy the import made or a
+  Document version the database records.
+- The backup is still where it was saved, as it was checked. The database is the same file, and no
+  other program has written in it.
+
+If any of these changed, opening starts again. After three tries it stops, unmarked. An import never
+replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
+It also stops at a `rolecall.sqlite-wal` or `-journal` without its database.
+
+Two short gaps remain for a program that ignores the Workspace lock. Its change stays in the
+Workspace, but the backup does not have it:
+
+- a file changed while it is compared, after it was read, or before the mark is committed. The
+  database cannot change then: the comparison holds its write lock.
+- a database changed while an upgrade step runs
 
 ### The first backup
 
