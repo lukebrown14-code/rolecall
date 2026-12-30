@@ -17,6 +17,9 @@ import (
 func TestACallCancelledWhileItWaitsWritesNothing(t *testing.T) {
 	for _, behind := range []string{"another call", "another program"} {
 		t.Run(behind, func(t *testing.T) {
+			if behind == "another program" {
+				testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
+			}
 			root := t.TempDir()
 			if err := os.WriteFile(filepath.Join(root, "workspace.json"), []byte(`{"tracks":["SWE"]}`), 0o644); err != nil {
 				t.Fatal(err)
@@ -25,11 +28,13 @@ func TestACallCancelledWhileItWaitsWritesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = s.Close() })
 			testenv.AllowGuardrails(t, s)
 			other, err := store.OpenWorkspace(root)
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = other.Close() })
 			testenv.AllowGuardrails(t, other)
 			w := writerFor(s)
 			ctx, cancel := context.WithCancel(t.Context())

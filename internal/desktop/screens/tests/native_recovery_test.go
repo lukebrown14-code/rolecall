@@ -468,6 +468,7 @@ func TestRecoveryRetryBindsAfterFixingConfig(t *testing.T) {
 				}, nil
 			}
 			ws, err := store.OpenWorkspace(validWS)
+			t.Cleanup(func() { _ = ws.Close() })
 			return ws, nil, err
 		},
 	}, screens.WithHost(h))
@@ -638,6 +639,7 @@ func TestServerSwitchWorkspaceSwapsLiveBetweenWorkspaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = storeB.Close() })
 	if err := r.server.SwitchWorkspace(storeB); err != nil {
 		t.Fatalf("SwitchWorkspace: %v", err)
 	}

@@ -8,6 +8,7 @@ import (
 )
 
 func TestSetSearchAreaKeepsOtherSettings(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"tracks":["SWE"],"search_area":{"places":["Old"],"remote":"no"},"sources":[{"name":"a","type":"manual"}]}`)
 	if err := s.SetSearchArea([]string{"Australia", "APAC"}, "anywhere"); err != nil {
 		t.Fatal(err)
@@ -22,6 +23,7 @@ func TestSetSearchAreaKeepsOtherSettings(t *testing.T) {
 }
 
 func TestSetSearchAreaRefusesABadRemote(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"search_area":{"places":["Old"],"remote":"no"}}`)
 	if err := s.SetSearchArea([]string{"A"}, "maybe"); err == nil {
 		t.Fatal("accepted bad remote")
@@ -34,6 +36,7 @@ func TestSetSearchAreaRefusesABadRemote(t *testing.T) {
 const preferredArea = `{"tracks":["SWE"],"search_area":{"places":["Sydney","Melbourne"],"remote":"no","preferred_place":"Sydney"}}`
 
 func TestSetPreferredPlace(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"search_area":{"places":["Sydney","Melbourne"],"remote":"no"}}`)
 	for _, place := range []string{"Melbourne", ""} {
 		if err := s.SetPreferredPlace(place); err != nil {
@@ -50,6 +53,7 @@ func TestSetPreferredPlace(t *testing.T) {
 }
 
 func TestSearchAreaWritesKeepThePreferredPlaceUntilItIsRemoved(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, preferredArea)
 	want := func(step, preferred string) {
 		t.Helper()
@@ -92,6 +96,7 @@ func TestSearchAreaWritesKeepThePreferredPlaceUntilItIsRemoved(t *testing.T) {
 }
 
 func TestPlaceMatcherWholeWords(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		place, location string
 		want            bool
@@ -113,6 +118,7 @@ func TestPlaceMatcherWholeWords(t *testing.T) {
 }
 
 func TestSearchAreaAcceptsInCountry(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"search_area":{"places":["Old"],"remote":"no"}}`)
 	if err := s.SetSearchArea([]string{"Melbourne"}, store.RemoteInCountry); err != nil {
 		t.Fatal(err)

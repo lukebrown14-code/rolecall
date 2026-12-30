@@ -63,7 +63,7 @@ func (s *Store) docInfo(path string, info os.FileInfo) (hasText bool, digest [sh
 	if s.cache != nil {
 		s.cache.mu.Lock()
 		prev := s.cache.files[path]
-		prev.info = info
+		prev.info = pinned(info)
 		prev.hasText = hasText
 		prev.digest = digest
 		prev.gaps = nil
@@ -100,7 +100,7 @@ func (s *Store) cachedFitGaps(path string) ([]string, error) {
 	if s.cache != nil {
 		s.cache.mu.Lock()
 		entry := s.cache.files[path]
-		entry.info = info
+		entry.info = pinned(info)
 		entry.gaps = gaps
 		entry.gapsKnown = true
 		s.cache.files[path] = entry

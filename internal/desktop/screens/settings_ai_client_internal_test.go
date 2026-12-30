@@ -1,9 +1,13 @@
 package screens
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestWindowsMCPCommandQuotesTheArgumentSeparator(t *testing.T) {
@@ -31,11 +35,33 @@ func TestPowerShellPathQuotesAllSingleQuoteCharacters(t *testing.T) {
 	}
 }
 
+// PowerShell reads the argument a Windows Owner is shown back as the path it names.
+func TestPowerShellReadsThePathBack(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("PowerShell's quoting is read back by PowerShell on Windows")
+	}
+	const path = `C:\Fictional $HOME \Workspace's ‘own’ files`
+	script := "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write(" + shellPath(path, true) + ")"
+	// Base64 of UTF-16 keeps the command line from touching the quotes.
+	var encoded []byte
+	for _, unit := range utf16.Encode([]rune(script)) {
+		encoded = binary.LittleEndian.AppendUint16(encoded, unit)
+	}
+	out, err := exec.CommandContext(t.Context(), "powershell", "-NoProfile", "-NonInteractive",
+		"-EncodedCommand", base64.StdEncoding.EncodeToString(encoded)).Output()
+	if err != nil || string(out) != path {
+		t.Errorf("PowerShell returned %q, %v, want %q", out, err, path)
+	}
+}
+
 func TestTerminalPathWithBackslashesAndQuotes(t *testing.T) {
 	const path = `/fictional/My \Workspace's \'files`
 	quoted := shellPath(path, false)
 	for _, shell := range []string{"sh", "bash", "zsh", "fish"} {
 		t.Run(shell, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("this quoting is for macOS and Linux; a Windows Owner is shown the PowerShell command")
+			}
 			executable, err := exec.LookPath(shell)
 			if err != nil {
 				t.Skip(shell + " is unavailable")

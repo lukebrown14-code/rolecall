@@ -26,8 +26,8 @@ func TestApplicationIDs(t *testing.T) {
 		want   []string
 		full   bool
 	}{
-		{"an Application", filepath.Join(jobs, "SWE", "fern"), []string{filepath.Join("SWE", "fern")}, false},
-		{"below an Application", filepath.Join(jobs, "SWE", "fern", "out"), []string{filepath.Join("SWE", "fern")}, false},
+		{"an Application", filepath.Join(jobs, "SWE", "fern"), []string{"SWE/fern"}, false},
+		{"below an Application", filepath.Join(jobs, "SWE", "fern", "out"), []string{"SWE/fern"}, false},
 		{"a Track folder", filepath.Join(jobs, "SWE"), nil, true},
 		{"a loose file in jobs", filepath.Join(jobs, "TRACKER.md"), nil, true},
 		{"the archive", filepath.Join(jobs, "_archive", "old"), nil, false},
@@ -211,6 +211,7 @@ func pageCount(h *hub) int {
 // Closing the Workspace waits for a change that is still being recorded, so nothing writes
 // to the folder afterwards.
 func TestStopWaitsForAChangeBeingRecorded(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)

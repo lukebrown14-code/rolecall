@@ -87,7 +87,8 @@ func (w *readDirChangesW) sendError(err error) bool {
 		return true
 	}
 	select {
-	case <-w.done:
+	case ch := <-w.done:
+		w.done <- ch // the reader answers it, as in sendEvent
 		return false
 	case w.Errors <- err:
 		return true

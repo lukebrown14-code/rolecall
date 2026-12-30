@@ -176,7 +176,7 @@ func TestWorkspaceBackupRecoveryCommand(t *testing.T) {
 	command := func(args ...string) (string, error) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), binary, args...)
-		cmd.Env = append(os.Environ(), "HOME="+xdg, "XDG_CONFIG_HOME="+xdg)
+		cmd.Env = append(os.Environ(), "HOME="+xdg, "USERPROFILE="+xdg, "XDG_CONFIG_HOME="+xdg)
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
@@ -284,6 +284,7 @@ func TestBackupPickerOnlySuggestsPaths(t *testing.T) {
 func TestCopyToDefaultWorkspace(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := restartWorkspace(t)
 	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
 	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}

@@ -157,6 +157,7 @@ func TestSearchResourcesRefuseLinkedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	if err := os.Mkdir(inJobs(root), 0o700); err != nil {
 		t.Fatal(err)
@@ -186,6 +187,7 @@ func TestSweepRefusesALinkedJobsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	if err := os.Symlink(t.TempDir(), inJobs(root)); err != nil {
 		t.Fatal(err)

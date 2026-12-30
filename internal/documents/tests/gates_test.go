@@ -127,6 +127,7 @@ func TestChangedWordCapIsUsedByTheLetterGate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() { _ = s.Close() })
 			settings, err := s.Settings()
 			if err != nil {
 				t.Fatal(err)

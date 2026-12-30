@@ -59,6 +59,7 @@ func (f failingFile) Sync() error {
 
 // A failed file write while creating an Application leaves no folder, record or temp file.
 func TestAtomicFailuresLeaveNothingBehindOnCreate(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"write", "sync", "rename"} {
 		t.Run(stage, func(t *testing.T) {
 			root := workspaceRoot(t)

@@ -12,6 +12,7 @@ import (
 )
 
 func TestCreateRefusesReservedTrackNames(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	for _, track := range []string{"", ".", "..", "_archive", "a/b", `a\b`} {
 		if _, err := s.Create(store.CreateFields{Title: "T", Company: "C", Track: track}, time.Now()); err == nil {
@@ -21,6 +22,7 @@ func TestCreateRefusesReservedTrackNames(t *testing.T) {
 }
 
 func TestCreateApplication(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s := openWorkspace(t, root)
 	if err := s.AddTrack("New"); err != nil {
@@ -60,6 +62,7 @@ func TestCreateApplication(t *testing.T) {
 }
 
 func TestCreateSlugAndCollisions(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ company, title, want string }{
 		{"Acme, Inc.", "Senior Engineer!", "acme-inc-senior-engineer-2026-11-11"},
 		{"  Acme  ", "-- Engineer --", "acme-engineer-2026-11-11"},

@@ -54,7 +54,7 @@ func Tracks(apps []store.Application, listed []string) []string {
 func SearchText(root string, a store.Application) string {
 	if a.Malformed != nil {
 		rel := strings.ReplaceAll(a.Folder, root+string(filepath.Separator), "")
-		return strings.TrimPrefix(rel, "jobs"+string(filepath.Separator))
+		return strings.TrimPrefix(filepath.ToSlash(rel), "jobs/")
 	}
 	return a.Title + " " + a.CompanyLabel()
 }

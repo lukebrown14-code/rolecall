@@ -76,6 +76,7 @@ func fetchSession(t *testing.T, options ...mcp.Option) (*sdk.ClientSession, stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return connect(t, mcp.SweepTools(s, "", options...)), root
 }

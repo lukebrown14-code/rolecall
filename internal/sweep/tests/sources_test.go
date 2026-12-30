@@ -128,6 +128,7 @@ func TestShippedWorkspacesHaveNoUnknownSourceFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = s.Close() })
 		listing, err := sweep.ListSources(s)
 		if err != nil {
 			t.Errorf("%s: %v", dir, err)

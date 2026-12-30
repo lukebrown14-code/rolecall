@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type cvOut struct {
@@ -45,9 +46,11 @@ func TestWriteCVCreatesAPrivateCV(t *testing.T) {
 	if text := read(t, inCV(root, "general.md")); text != "# Alex Quinn\n" {
 		t.Errorf("cv/general.md = %q", text)
 	}
-	if file, dir := mode(t, inCV(root, "general.md")), mode(t, inCV(root)); file != 0o600 || dir != 0o700 {
-		t.Errorf("modes = %o in %o, want 600 in 700", file, dir)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if file, dir := mode(t, inCV(root, "general.md")), mode(t, inCV(root)); file != 0o600 || dir != 0o700 {
+			t.Errorf("modes = %o in %o, want 600 in 700", file, dir)
+		}
+	})
 	// The names build_cv takes (store.CVName), each the same file's.
 	for name, stem := range map[string]string{"long-1": "long-1", "cv/long_2.md": "long_2", " long3.md ": "long3"} {
 		got := decode[cvOut](t, callTool(t, session, "write_cv", map[string]any{"name": name, "markdown": "x"}))
@@ -92,9 +95,11 @@ func TestWriteCVReplacesOnlyWhenTold(t *testing.T) {
 	if !out.Replaced || !maps.Equal(tree(t, inCV(root)), want) {
 		t.Errorf("replace = %+v, cv/ = %v", out, tree(t, inCV(root)))
 	}
-	if got := mode(t, inCV(root, "general.md")); got != 0o600 {
-		t.Errorf("mode = %o, want 600", got)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if got := mode(t, inCV(root, "general.md")); got != 0o600 {
+			t.Errorf("mode = %o, want 600", got)
+		}
+	})
 }
 
 func TestWriteCVChecksNameAndText(t *testing.T) {

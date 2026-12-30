@@ -204,6 +204,7 @@ func simulateHandoff() error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = workspace.Close() }()
 	if err := testenv.AllowEveryChange(workspace); err != nil {
 		return err
 	}

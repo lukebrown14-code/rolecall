@@ -224,6 +224,11 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 	if !ok {
 		return
 	}
+	// Windows also reports a folder as written when something in it changes. That change
+	// has its own event, and the folder is still there to watch.
+	if ev.Op == fsnotify.Write && w.known(ev.Name) {
+		return
+	}
 	created := ev.Has(fsnotify.Create)
 	isDir := false
 	if created {
