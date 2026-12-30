@@ -418,6 +418,13 @@ func TestEditJobDescription(t *testing.T) {
 	if got := read(); got != "Newest ad.\n" {
 		t.Errorf("jd.md is %q", got)
 	}
+
+	// A Fit set in the same save is judged on the new ad, so there is no warning.
+	out = m.edit("acme").set("jd", "Third ad.", "fit", "Strong").save()
+	says(t, out, "Saved")
+	if strings.Contains(out, "judged on the earlier ad") {
+		t.Errorf("a save that sets the Fit warns about the earlier ad")
+	}
 }
 
 // Undo of a new ad puts jd.md and the record back as they were, and leaves sent/, out/ and

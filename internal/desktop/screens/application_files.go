@@ -112,7 +112,7 @@ func (a *app) sentLink(id string, f store.SentFile) fileLink {
 
 // submitted is each Document as it was sent: the file the Owner had attached, else the
 // built PDF, else the Markdown.
-func (a *app) submitted(r store.Application, id string, sent *store.Sent, env tracker.Env) *submittedView {
+func (a *app) submitted(id string, sent *store.Sent, env tracker.Env) *submittedView {
 	if sent == nil {
 		return nil
 	}
@@ -592,7 +592,7 @@ func (a *app) allFiles(t *template.Template) http.HandlerFunc {
 		id := a.id(r.Folder)
 		v := allFilesView{Title: "Files · " + r.CompanyLabel()}
 		history := func(name string) string {
-			if !a.workspace.HasDocumentHistory() {
+			if !a.workspace.Imported() {
 				return ""
 			}
 			return a.dialogHref("/files/history", id, "name", name)

@@ -191,7 +191,7 @@ func (w workspace) checkSettings(compile BlockerCompiler) (SearchRules, BlockerM
 	refuse := func(reason string) (SearchRules, BlockerMatcher, error) {
 		return SearchRules{}, nil, &RulesError{Path: w.Path, Reason: reason}
 	}
-	rules, err := strictSearchRules(w.Values["search_rules"], w.Values["sources"])
+	rules, err := strictSearchRules(w.Values[settingSearchRules], w.Values[settingSources])
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -232,9 +232,9 @@ func compileBlockers(w workspace, compile BlockerCompiler) (BlockerMatcher, erro
 	}
 	var configured []any
 	// A blockers value that is not a list reads as none.
-	_ = json.Unmarshal(w.Values["blockers"], &configured)
+	_ = json.Unmarshal(w.Values[settingBlockers], &configured)
 	var dropped []string
-	if raw := w.Values["drop_default_blockers"]; raw != nil && json.Unmarshal(raw, &dropped) != nil {
+	if raw := w.Values[settingDropBlockers]; raw != nil && json.Unmarshal(raw, &dropped) != nil {
 		return refuse("drop_default_blockers wants a list of default blocker names")
 	}
 	blockers, err := compile(configured, dropped)

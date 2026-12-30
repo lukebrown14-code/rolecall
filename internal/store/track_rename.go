@@ -75,23 +75,42 @@ func (s *Store) renameTrack(old, name string) (RenameImpact, error) {
 	return s.renameStoredTrack(old, name)
 }
 
-// ValidTrackName applies the Track name rules to an already trimmed name: non-empty,
-// unique ignoring case among existing, and a safe folder name (no slash or backslash,
-// and not one of the reserved names `.`, `..`, `_archive`). The Add form, RenameTrack and
-// Create all use it, so they cannot disagree about what a Track may be called.
+// ValidTrackName applies the rules for a new Track's name, already trimmed: a usable name
+// (usableTrackName), unique ignoring case among existing, and not a folder jobs/ uses for
+// something else, which doctor and the folder check skip. Every way to add or rename a Track
+// uses it, so they cannot disagree about what a Track may be called.
 func ValidTrackName(name string, existing []string) error {
-	switch {
-	case name == "":
-		return errors.New("Track name is empty")
-	case strings.ContainsAny(name, `/\`):
-		return errors.New("Track name cannot contain /")
-	case name == "." || name == ".." || name == "_archive":
-		return fmt.Errorf("Track name cannot be %s", name)
+	if err := usableTrackName(name); err != nil {
+		return err
+	}
+	if strings.HasPrefix(name, ".") {
+		return errors.New("Track name cannot start with .")
+	}
+	// Ignoring case, as a disk that does so has one folder for both spellings.
+	for _, reserved := range nonTrackJobsEntries {
+		if strings.EqualFold(name, reserved) {
+			return fmt.Errorf("Track name cannot be %s", name)
+		}
 	}
 	for _, t := range existing {
 		if strings.EqualFold(t, name) {
 			return fmt.Errorf("Track %s already exists", t)
 		}
+	}
+	return nil
+}
+
+// usableTrackName is what every listed Track's name must be: non-empty and a safe folder
+// name. It is looser than ValidTrackName, so a Workspace that already lists a Track named
+// after a reserved folder still opens, and the Owner can rename it.
+func usableTrackName(name string) error {
+	switch {
+	case name == "":
+		return errors.New("Track name is empty")
+	case strings.ContainsAny(name, `/\`):
+		return errors.New("Track name cannot contain /")
+	case name == "." || name == ".." || name == ArchiveDir:
+		return fmt.Errorf("Track name cannot be %s", name)
 	}
 	return nil
 }

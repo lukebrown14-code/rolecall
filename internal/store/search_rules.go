@@ -195,7 +195,7 @@ func (s *Store) SetSearchRule(key, text string) error {
 		if value, err = ruleValue(key, text); err != nil {
 			return err
 		}
-	} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
+	} else if !slices.Contains(searchRuleKeys, key) {
 		return fmt.Errorf("unknown Search rule %q", key)
 	}
 	return s.setSearchRule(key, value)
@@ -268,14 +268,14 @@ func (s *Store) setSearchRule(key string, value json.RawMessage) error {
 			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
 		}
 		obj := []byte("{}")
-		if raw, ok := w.Values["search_rules"]; ok {
+		if raw, ok := w.Values[settingSearchRules]; ok {
 			obj = raw
 		}
 		next, err := setObjectKey(obj, key, value)
 		if err != nil {
 			return fmt.Errorf("search_rules: %w", err)
 		}
-		return s.setWorkspaceKey("search_rules", next)
+		return s.setWorkspaceKey(settingSearchRules, next)
 	})
 }
 
@@ -515,7 +515,7 @@ func (s *Store) SourcesRaw() (json.RawMessage, error) {
 	if w.ParseErr != nil {
 		return nil, fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
 	}
-	return w.Values["sources"], nil
+	return w.Values[settingSources], nil
 }
 
 // SetSourcesRaw replaces the `sources` key with raw, as SourcesRaw read it. An absent raw
@@ -524,7 +524,7 @@ func (s *Store) SetSourcesRaw(raw json.RawMessage) error {
 	if raw == nil {
 		raw = json.RawMessage("[]")
 	}
-	return s.setWorkspaceKey("sources", raw)
+	return s.setWorkspaceKey(settingSources, raw)
 }
 
 // changeSources rewrites sources as a list through change. The list form keeps every
@@ -538,7 +538,7 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		if w.ParseErr != nil {
 			return fmt.Errorf("%s is not valid JSON, not writing: %w", w.Path, w.ParseErr)
 		}
-		raw := w.Values["sources"]
+		raw := w.Values[settingSources]
 		var list []json.RawMessage
 		if raw != nil && json.Unmarshal(raw, &list) != nil {
 			if _, _, err := orderedObject(raw); err != nil {
@@ -563,7 +563,7 @@ func (s *Store) changeSources(change func([]json.RawMessage) ([]json.RawMessage,
 		if err != nil {
 			return err
 		}
-		return s.setWorkspaceKey("sources", value)
+		return s.setWorkspaceKey(settingSources, value)
 	})
 }
 

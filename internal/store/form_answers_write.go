@@ -39,11 +39,11 @@ func (s *Store) ChangeFormAnswer(key string, value *string, was string) (revisio
 	if value != nil && (strings.TrimSpace(*value) == "" || !utf8.ValidString(*value) || strings.ContainsFunc(*value, unicode.IsControl)) {
 		return "", ErrFormAnswerValue
 	}
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return "", errInvalidFact
 	}
 	err = s.exclusively(func(s *Store) error {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}

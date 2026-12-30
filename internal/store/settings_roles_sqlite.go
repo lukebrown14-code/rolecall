@@ -120,7 +120,7 @@ func readStoredCatalogue(tx *sql.Tx, activeOnly bool) ([]byte, error) {
 
 func (s *Store) renameStoredTrack(old, name string) (RenameImpact, error) {
 	var res RenameImpact
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return res, err
 	}

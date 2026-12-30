@@ -33,8 +33,6 @@ type DocumentVersion struct {
 	Digest         string `json:"digest"`
 }
 
-func (s *Store) HasDocumentHistory() bool { return s.applications != nil }
-
 func managedName(name string) bool {
 	switch name {
 	case jdFile, fitFile, gapsFile, resumeFile, coverLetterFile, "follow-up.md", "prep.md", "answers.md":
@@ -103,7 +101,7 @@ func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocum
 		var last []byte
 		var filename string
 		var pending bool
-		err = s.applications.QueryRow("SELECT id,digest,pending,coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? ORDER BY id DESC LIMIT 1", appID, name).Scan(&d.latest, &last, &pending, &filename)
+		err = s.db.QueryRow("SELECT id,digest,pending,coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? ORDER BY id DESC LIMIT 1", appID, name).Scan(&d.latest, &last, &pending, &filename)
 		if errors.Is(err, sql.ErrNoRows) {
 			d.latest = 0
 			err = nil
@@ -127,7 +125,7 @@ func (s *Store) observeDocument(folder, name string, appID int64) (*managedDocum
 		break
 	}
 	if d.before != nil {
-		d.latest, err = d.record(s.applications, d.before, "Unknown", "Existing file or external edit", false)
+		d.latest, err = d.record(s.db, d.before, "Unknown", "Existing file or external edit", false)
 	}
 	return d, err
 }
@@ -137,14 +135,14 @@ func (d *managedDocument) finish(id int64, published bool) error {
 	if !published {
 		query = "DELETE FROM document_versions WHERE id=? AND pending=1"
 	}
-	_, err := d.s.applications.Exec(query, id)
+	_, err := d.s.db.Exec(query, id)
 	return err
 }
 
 // snapshot is the file that holds the version with digest. With files it makes the
 // folder; with a nil files it only looks.
 func (d *managedDocument) snapshot(digest []byte, files FileSystem) (string, error) {
-	dir, err := realDir(d.s.root, files, ".versions", fmt.Sprint(d.appID))
+	dir, err := realDir(d.s.root, files, versionsDir, fmt.Sprint(d.appID))
 	return filepath.Join(dir, fmt.Sprintf("%x", digest)), err
 }
 
@@ -173,7 +171,7 @@ func (d *managedDocument) record(db interface {
 }
 
 func (d *managedDocument) publish(data []byte, actor, reason string, mode os.FileMode) error {
-	id, err := d.record(d.s.applications, data, actor, reason, true)
+	id, err := d.record(d.s.db, data, actor, reason, true)
 	if err != nil {
 		return err
 	}
@@ -200,7 +198,7 @@ func (s *Store) DocumentHistory(folder, name string) ([]DocumentVersion, error) 
 		if err != nil {
 			return nil, err
 		}
-		rows, err := s.applications.Query("SELECT id,actor,reason,recorded,hex(digest),coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? AND pending=0 ORDER BY id DESC", d.appID, name)
+		rows, err := s.db.Query("SELECT id,actor,reason,recorded,hex(digest),coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? AND pending=0 ORDER BY id DESC", d.appID, name)
 		if err != nil {
 			return nil, err
 		}
@@ -220,7 +218,7 @@ func (s *Store) DocumentHistory(folder, name string) ([]DocumentVersion, error) 
 
 func (d *managedDocument) read(id int64) ([]byte, error) {
 	var digest []byte
-	err := d.s.applications.QueryRow("SELECT digest,source,coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? AND id=? AND pending=0", d.appID, d.name, id).Scan(&digest, &d.source, &d.attachmentName)
+	err := d.s.db.QueryRow("SELECT digest,source,coalesce(attachment_name,'') FROM document_versions WHERE application_id=? AND name=? AND id=? AND pending=0", d.appID, d.name, id).Scan(&digest, &d.source, &d.attachmentName)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +409,7 @@ func (s *Store) staleSource(sources documentSources, folder, name, draft string,
 			return false, nil
 		}
 	} else {
-		err := s.applications.QueryRow(`SELECT source,pending FROM document_versions
+		err := s.db.QueryRow(`SELECT source,pending FROM document_versions
  WHERE application_id=(SELECT id FROM applications WHERE folder=?) AND name=? ORDER BY id DESC LIMIT 1`, s.relativePath(folder), name).Scan(&d.source, &d.pending)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -476,7 +474,7 @@ func (s *Store) importDocuments(tx *sql.Tx, folder string, id int64) error {
 }
 
 func (s *Store) recoverDocuments() error {
-	rows, err := s.applications.Query(`SELECT a.folder,v.name FROM document_versions v JOIN applications a ON v.application_id=a.id WHERE v.pending=1`)
+	rows, err := s.db.Query(`SELECT a.folder,v.name FROM document_versions v JOIN applications a ON v.application_id=a.id WHERE v.pending=1`)
 	if err != nil {
 		return err
 	}
@@ -512,7 +510,7 @@ func (s *Store) VersionCopy(folder, name string, id int64) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		base, err := realDir(s.root, s.fs(), ".versions")
+		base, err := realDir(s.root, s.fs(), versionsDir)
 		if err != nil {
 			return "", err
 		}
@@ -552,14 +550,14 @@ func (s *Store) CaptureDocuments(folder string) error {
 
 // VersionedFiles includes files moved or deleted outside Rolecall.
 func (s *Store) VersionedFiles(folder string) ([]string, error) {
-	if !s.HasDocumentHistory() {
+	if !s.Imported() {
 		return nil, nil
 	}
 	row, err := s.applicationRow(folder)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.applications.Query("SELECT DISTINCT name FROM document_versions WHERE application_id=? AND pending=0 ORDER BY name", row.id)
+	rows, err := s.db.Query("SELECT DISTINCT name FROM document_versions WHERE application_id=? AND pending=0 ORDER BY name", row.id)
 	if err != nil {
 		return nil, err
 	}

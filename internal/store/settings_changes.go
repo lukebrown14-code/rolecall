@@ -20,8 +20,12 @@ import (
 // a setting: sqliteWorkspace leaves it out, so no settings read, revision or write sees it.
 const settingsHistoryKey = "settings_history"
 
-// The settings ChangeSettings writes, apart from the Build gates and templatePreset.
+// The keys of workspace.json that the settings hold, as every reader and writer of them
+// names them. ChangeSettings writes all but settingTracks, which has its own tools, and
+// leaves out the Build gates and templatePreset, which are named where they are checked.
 const (
+	settingTracks       = "tracks"
+	settingSources      = "sources"
 	settingSearchArea   = "search_area"
 	settingSearchRules  = "search_rules"
 	settingBlockers     = "blockers"
@@ -55,10 +59,10 @@ type SettingVersion struct {
 
 // SettingHistory is every version of the settings, oldest first.
 func (s *Store) SettingHistory() ([]SettingVersion, error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return nil, ErrNotImported
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +95,7 @@ var ownerOnly = []string{trustedLinksKey, guardrailsKey}
 // after. A before the history does not end with is added first, so it can be put back.
 // Tracks have their own tools, and ownerOnly preferences are never copied anywhere.
 func recordSetting(tx *sql.Tx, key string, before, after json.RawMessage, actor string) error {
-	if key == "tracks" || slices.Contains(ownerOnly, key) || sameSetting(before, after) {
+	if key == settingTracks || slices.Contains(ownerOnly, key) || sameSetting(before, after) {
 		return nil
 	}
 	history, err := settingHistory(tx)
@@ -159,11 +163,11 @@ type SettingsChange struct {
 // ChangeSettings checks and writes every value in one transaction under the Workspace
 // lock, and returns the keys that changed. One refused value writes nothing.
 func (s *Store) ChangeSettings(change SettingsChange) ([]string, error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return nil, ErrNotImported
 	}
 	return writing(s, func(s *Store) ([]string, error) {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return nil, err
 		}
@@ -228,10 +232,10 @@ func (s *Store) checkedSettings(tx *sql.Tx, change SettingsChange) (before, afte
 // is not in after. Sources are listed by the fields that say something, so one written out
 // with its defaults is the same as one without. It writes nothing.
 func (s *Store) PreviewSettings(change SettingsChange) (before, after map[string]json.RawMessage, err error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return nil, nil, ErrNotImported
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -250,7 +254,7 @@ func previewed(values map[string]json.RawMessage, keys []string) map[string]json
 		if !set {
 			continue
 		}
-		if key == settingsSources {
+		if key == settingSources {
 			value = plainSources(value)
 		}
 		out[key] = value
@@ -293,7 +297,7 @@ func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) 
 	}
 	var err error
 	switch key {
-	case settingsSources:
+	case settingSources:
 		return c.sources(value, before, w.Values[settingSearchRules])
 	case settingSearchArea:
 		if value != nil {
@@ -301,7 +305,7 @@ func (c SettingsChange) value(key string, w workspace) (json.RawMessage, error) 
 		}
 	case settingSearchRules:
 		if value != nil {
-			err = checkSearchRules(value, before, w.Values[settingsSources], c.Restoring)
+			err = checkSearchRules(value, before, w.Values[settingSources], c.Restoring)
 		}
 	case settingBlockers, settingDropBlockers:
 		if value != nil {
@@ -519,12 +523,38 @@ func findEntry(entries []sourceEntry, name string) (sourceEntry, bool) {
 	return entries[i], true
 }
 
+// keepStoredKeys is each entry as it will be stored: one the Owner already has keeps the keys
+// this build does not know, and is the stored bytes themselves when nothing else differs.
+// It updates entries to match and returns their raw forms in order.
+func keepStoredKeys(entries, old []sourceEntry) ([]json.RawMessage, error) {
+	list := []json.RawMessage{}
+	for i, entry := range entries {
+		if was, ok := findEntry(old, entry.name); ok {
+			for _, key := range slices.Sorted(maps.Keys(was.fields)) {
+				if _, given := entry.fields[key]; !given && !slices.Contains(registryFields, key) {
+					next, err := setObjectKey(entry.raw, key, was.fields[key])
+					if err != nil {
+						return nil, err
+					}
+					entry.raw, entry.fields[key] = next, was.fields[key]
+				}
+			}
+			if sameSetting(was.raw, entry.raw) {
+				entry.raw = was.raw
+			}
+			entries[i] = entry
+		}
+		list = append(list, entry.raw)
+	}
+	return list, nil
+}
+
 // sources checks a new value of `sources` and works out, from the value stored, whether it
 // adds, changes or enables a Source. Removing the key brings back the default Sources, so
 // that needs confirming too. A write is stored as the list, keeping the keys this build
 // does not know on the entries it names again.
 func (c SettingsChange) sources(value, before, rules json.RawMessage) (json.RawMessage, error) {
-	refuse := func(reason string) (json.RawMessage, error) { return nil, &SettingError{settingsSources, reason} }
+	refuse := func(reason string) (json.RawMessage, error) { return nil, &SettingError{settingSources, reason} }
 	confirmed := func(out json.RawMessage) (json.RawMessage, error) {
 		if c.Confirmed || sameSetting(before, out) {
 			return out, nil
@@ -542,35 +572,18 @@ func (c SettingsChange) sources(value, before, rules json.RawMessage) (json.RawM
 	}
 	old, entries := sourceEntries(before), sourceEntries(value)
 	if !c.Restoring {
-		list = []json.RawMessage{}
-		for i, entry := range entries {
-			if was, ok := findEntry(old, entry.name); ok {
-				for _, key := range slices.Sorted(maps.Keys(was.fields)) {
-					if _, given := entry.fields[key]; !given && !slices.Contains(registryFields, key) {
-						next, err := setObjectKey(entry.raw, key, was.fields[key])
-						if err != nil {
-							return nil, err
-						}
-						entry.raw, entry.fields[key] = next, was.fields[key]
-					}
-				}
-				if sameSetting(was.raw, entry.raw) {
-					entry.raw = was.raw
-				}
-				entries[i] = entry
-			}
-			list = append(list, entry.raw)
-		}
-		// An entry that is not an object is left out above, so it is refused here.
-		var given []json.RawMessage
-		if json.Unmarshal(value, &given) == nil && len(given) != len(list) {
-			return refuse("each Source wants a name")
-		}
-		out, err := json.Marshal(list)
+		stored, err := keepStoredKeys(entries, old)
 		if err != nil {
 			return nil, err
 		}
-		value = out
+		// An entry that is not an object is left out of entries, so it is refused here.
+		var given []json.RawMessage
+		if json.Unmarshal(value, &given) == nil && len(given) != len(stored) {
+			return refuse("each Source wants a name")
+		}
+		if value, err = json.Marshal(stored); err != nil {
+			return nil, err
+		}
 	}
 	if json.Unmarshal(value, &list) == nil {
 		if _, _, err := readRegistry(list); err != nil {

@@ -32,11 +32,22 @@ func (a Application) LetterRequirement() string {
 // ResumePDFReady and CoverLetterPDFReady account for a current built PDF or a
 // current manual PDF. A manual file can be the only source of a Document.
 func (a Application) ResumePDFReady() bool {
-	return a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate || a.ResumeBuilt && !a.ResumeOutOfDate
+	return a.resumeAttachmentCurrent() || a.ResumeBuilt && !a.ResumeOutOfDate
 }
 
 func (a Application) CoverLetterPDFReady() bool {
-	return a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate || a.CoverLetterBuilt && !a.CoverLetterOutOfDate
+	return a.coverLetterAttachmentCurrent() || a.CoverLetterBuilt && !a.CoverLetterOutOfDate
+}
+
+// resumeAttachmentCurrent and coverLetterAttachmentCurrent report an attached PDF that is
+// a PDF and that no newer draft text outdates: the one a Document counts as ready, and the
+// one a submission may upload.
+func (a Application) resumeAttachmentCurrent() bool {
+	return a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate
+}
+
+func (a Application) coverLetterAttachmentCurrent() bool {
+	return a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate
 }
 
 // ReadySteps counts two steps per needed Document. A current PDF completes

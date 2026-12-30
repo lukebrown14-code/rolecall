@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -107,5 +108,34 @@ func TestOpenWorkspaceReportsTheOneTimeImport(t *testing.T) {
 	_ = s.Close()
 	if len(steps) != 0 {
 		t.Fatalf("an imported Workspace reported %+v", steps)
+	}
+}
+
+// An import makes rolecall.sqlite itself, private, and picks up the one a stopped import left
+// without touching what it holds.
+func TestCreateDatabaseFileIsPrivateAndKeepsWhatIsThere(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, databaseName)
+	if err := createDatabaseFile(root); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != privateFileMode {
+		t.Errorf("mode = %v, want %v", info.Mode().Perm(), privateFileMode)
+	}
+	if err := os.WriteFile(path, []byte("kept"), privateFileMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := createDatabaseFile(root); err != nil {
+		t.Fatalf("a database file already there: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "kept" {
+		t.Errorf("contents = %q, want them kept", got)
+	}
+	if err := createDatabaseFile(filepath.Join(root, "missing")); err == nil {
+		t.Error("a folder that is not there: no error")
 	}
 }

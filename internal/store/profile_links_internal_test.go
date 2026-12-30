@@ -45,7 +45,7 @@ func TestProfileLinkSeed(t *testing.T) {
 		t.Fatalf("seed = %q, want %q", got, want)
 	}
 
-	if _, err := s.settingsDB.Exec("DELETE FROM profile_versions WHERE record=(SELECT id FROM profile_records WHERE document=?)", masterProfileName); err != nil {
+	if _, err := s.db.Exec("DELETE FROM profile_versions WHERE record=(SELECT id FROM profile_records WHERE document=?)", masterProfileName); err != nil {
 		t.Fatal(err)
 	}
 	if got := master(); !slices.Equal(got, []string{"owner after\n"}) {

@@ -19,8 +19,6 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
-
-	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
 // Window is a live native GTK4 + WebKitGTK 6.0 window implementing screens.Host. Create one
@@ -303,10 +301,4 @@ func (w *Window) Reload() error {
 	return nil
 }
 
-func openExternalURL(target string) error {
-	opener := "xdg-open"
-	if process.IsWSL() && process.OnPath("wslview") {
-		opener = "wslview"
-	}
-	return process.Start(process.Command(opener, target))
-}
+func openExternalURL(target string) error { return openWithDesktop(target) }

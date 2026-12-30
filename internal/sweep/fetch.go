@@ -46,14 +46,14 @@ const (
 	// httpfetch's FetchError.kind.
 	schemeHTTP      = "http"
 	schemeHTTPS     = "https"
-	kindBadURL      = "bad_url"
-	kindTimeout     = "timeout"
-	kindNotFound    = "not_found"
-	kindBlocked     = "blocked"
-	kindNonHTML     = "non_html"
-	kindUnreachable = "unreachable"
-	// kindLocal is a refused address: this machine or a local network.
-	kindLocal = "local_address"
+	KindBadURL      = "bad_url"
+	KindTimeout     = "timeout"
+	KindNotFound    = "not_found"
+	KindBlocked     = "blocked"
+	KindNonHTML     = "non_html"
+	KindUnreachable = "unreachable"
+	// KindLocal is a refused address: this machine or a local network.
+	KindLocal = "local_address"
 
 	// defaultCharset is what an absent or unusable charset falls back to.
 	defaultCharset = "utf-8"
@@ -83,11 +83,11 @@ var errRedirects = errors.New("stopped after too many redirects")
 func KindFor(status int) string {
 	switch status {
 	case http.StatusNotFound, http.StatusGone:
-		return kindNotFound
+		return KindNotFound
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, statusRateLimited:
-		return kindBlocked
+		return KindBlocked
 	default:
-		return kindUnreachable
+		return KindUnreachable
 	}
 }
 
@@ -101,7 +101,7 @@ func CheckURL(raw string) error {
 		}
 		return &FetchError{
 			Message: fmt.Sprintf("%s -- not a web address; it must start with http:// or https://", shown),
-			Kind:    kindBadURL,
+			Kind:    KindBadURL,
 		}
 	}
 	return nil
@@ -164,7 +164,7 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 		return none, err
 	}
 	if u, err := url.Parse(raw); err == nil && u.User != nil {
-		return none, &FetchError{Kind: kindCredentials,
+		return none, &FetchError{Kind: KindCredentials,
 			Message: fmt.Sprintf("%s -- not fetched: the address holds a user name or password", shownURL(raw))}
 	}
 	client := &http.Client{
@@ -182,7 +182,7 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
-		return none, &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindBadURL}
+		return none, &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: KindBadURL}
 	}
 	req.Header.Set("User-Agent", opts.UserAgent)
 	resp, err := client.Do(req)
@@ -208,7 +208,7 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 		if ctype := mediaType(resp.Header.Get("Content-Type")); ctype != "" && !IsWebPage(ctype) {
 			return none, &FetchError{
 				Message: fmt.Sprintf("%s -- is %s, not a web page", raw, ctype),
-				Kind:    kindNonHTML,
+				Kind:    KindNonHTML,
 			}
 		}
 		// Compression was not asked for, so nothing is ever inflated: a compressed body
@@ -216,7 +216,7 @@ func (f Fetcher) fetchPage(ctx context.Context, raw string, opts FetchOptions) (
 		if coding := resp.Header.Get("Content-Encoding"); coding != "" && !strings.EqualFold(coding, "identity") {
 			return none, &FetchError{
 				Message: fmt.Sprintf("%s -- is compressed, not a web page", raw),
-				Kind:    kindNonHTML,
+				Kind:    KindNonHTML,
 			}
 		}
 	}
@@ -249,17 +249,17 @@ func transportError(raw string, opts FetchOptions, err error) error {
 	if errors.Is(err, documents.ErrNotPublic) {
 		return &FetchError{
 			Message: fmt.Sprintf("%s -- not fetched: a local network address", raw),
-			Kind:    kindLocal,
+			Kind:    KindLocal,
 		}
 	}
 	var netErr net.Error
 	if (errors.As(err, &netErr) && netErr.Timeout()) || errors.Is(err, context.DeadlineExceeded) {
 		return &FetchError{
 			Message: fmt.Sprintf("%s -- timed out after %s", raw, opts.Timeout),
-			Kind:    kindTimeout,
+			Kind:    KindTimeout,
 		}
 	}
-	return &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: kindUnreachable, cause: err}
+	return &FetchError{Message: fmt.Sprintf("%s -- %v", raw, err), Kind: KindUnreachable, cause: err}
 }
 
 // mediaType is a Content-Type's type and subtype, lowercased, without its parameters.

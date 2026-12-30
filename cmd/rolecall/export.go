@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/reporting"
+	"github.com/lukebrown14-code/rolecall/internal/schedule"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -200,7 +201,7 @@ func exportRows(root string, apps []store.Application, loc *time.Location) []exp
 		for _, c := range a.Contacts {
 			r.Contacts = append(r.Contacts, exportContact{Name: c.Name, Role: c.Role, Email: c.Email, URL: c.URL})
 		}
-		if a.Status == store.StatusRejected || a.Status == store.StatusWithdrawn {
+		if store.ClosedStatus(a.Status) {
 			r.CloseReason = a.CloseReason
 		}
 		rows = append(rows, r)
@@ -304,14 +305,14 @@ func icsCalendar(apps []store.Application, now time.Time) []byte {
 		return a.Title + " (" + a.Company + ")"
 	}
 	for _, a := range apps {
-		if ns := a.NextStep; ns != nil && a.Status != store.StatusRejected && a.Status != store.StatusWithdrawn && a.Status != store.StatusDismissed {
+		if ns := a.NextStep; ns != nil && schedule.OpenStatus(a.Status) {
 			summary := "Next step: " + name(a)
 			if ns.What != "" {
 				summary = ns.What + ": " + name(a)
 			}
 			add("BEGIN:VEVENT", "UID:"+icsUID(a.Folder, "next"), "DTSTAMP:"+stamp)
 			if clock := ns.Time(); clock != "" {
-				start, _ := time.Parse("2006-01-02T15:04", ns.At)
+				start, _ := time.Parse(store.NextStepDateTimeLayout, ns.At)
 				add("DTSTART:"+start.Format("20060102T150405"), "DTEND:"+start.Add(time.Hour).Format("20060102T150405"))
 			} else {
 				start, _ := time.Parse(time.DateOnly, ns.At)

@@ -1,12 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -17,13 +17,13 @@ type BrokenFolder struct {
 	Problem string
 }
 
-// archiveDir is the migration archive under jobs/: read-only, and no reader opens it
+// ArchiveDir is the migration archive under jobs/: read-only, and no reader opens it
 // (SCHEMA.md).
-const archiveDir = "_archive"
+const ArchiveDir = "_archive"
 
 // nonTrackJobsEntries are the folders directly under jobs/ that hold no Applications
 // (SCHEMA.md): the migration archive and the manual Sweep records.
-var nonTrackJobsEntries = []string{archiveDir, manualSweepsDir}
+var nonTrackJobsEntries = []string{ArchiveDir, ManualSweepsDir}
 
 // symlinkProblem is the finding for jobs/, a track or an Application folder that is a
 // symlink. The check never follows one, so what is behind it is not read.
@@ -107,11 +107,8 @@ func (s *Store) BrokenFolders() ([]BrokenFolder, error) {
 			found = append(found, BrokenFolder{name, "same ad URL as " + names[0]})
 		}
 	}
-	sort.SliceStable(found, func(i, j int) bool {
-		if found[i].Folder != found[j].Folder {
-			return found[i].Folder < found[j].Folder
-		}
-		return found[i].Problem < found[j].Problem
+	slices.SortStableFunc(found, func(a, b BrokenFolder) int {
+		return cmp.Or(cmp.Compare(a.Folder, b.Folder), cmp.Compare(a.Problem, b.Problem))
 	})
 	return found, nil
 }

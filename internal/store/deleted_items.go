@@ -76,10 +76,10 @@ func RevisionOf(b []byte) Revision { return revisionOf(b) }
 
 // DeletedItems lists what RestoreDeleted can put back, newest first.
 func (s *Store) DeletedItems() ([]DeletedItem, error) {
-	if s.applications == nil {
+	if !s.Imported() {
 		return nil, ErrNotImported
 	}
-	rows, err := s.applications.Query("SELECT id,kind,name,actor,deleted_at FROM deleted_items ORDER BY id DESC")
+	rows, err := s.db.Query("SELECT id,kind,name,actor,deleted_at FROM deleted_items ORDER BY id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *Store) RestoreDeleted(id int64, was string) (DeletedItem, error) {
 func (s *Store) restoreDeleted(id int64, was string) (DeletedItem, error) {
 	item := DeletedItem{ID: id}
 	var data []byte
-	err := s.applications.QueryRow("SELECT kind,name,actor,deleted_at,snapshot FROM deleted_items WHERE id=?", id).
+	err := s.db.QueryRow("SELECT kind,name,actor,deleted_at,snapshot FROM deleted_items WHERE id=?", id).
 		Scan(&item.Kind, &item.Name, &item.Actor, &item.DeletedAt, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, ErrNoDeletedItem
@@ -159,7 +159,7 @@ func restoreRows[T any](s *Store, data []byte, restore func(*sql.Tx, T) error) e
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return err
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -303,10 +303,10 @@ func (t trackSnapshot) revision() (Revision, error) {
 // TrackRevision names all that DeleteTrack would remove, for it to check. A Track that is
 // not there is sql.ErrNoRows.
 func (s *Store) TrackRevision(name string) (Revision, error) {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return "", ErrNotImported
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return "", err
 	}
@@ -323,7 +323,7 @@ func (s *Store) TrackRevision(name string) (Revision, error) {
 // is refused.
 func (s *Store) DeleteTrack(name string, was Revision) (int64, error) {
 	return writing(s, func(s *Store) (int64, error) {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return 0, err
 		}
@@ -444,7 +444,7 @@ func restoreTrack(tx *sql.Tx, t trackSnapshot) error {
 // DeleteTargetRole removes the role family with this ID, keeping it. was is its Revision.
 func (s *Store) DeleteTargetRole(roleID string, was Revision) (int64, error) {
 	return writing(s, func(s *Store) (int64, error) {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return 0, err
 		}
@@ -582,7 +582,7 @@ func (s *Store) keepReplacedCV(name, path string, data []byte) ([]byte, error) {
 	if bytes.Equal(text.Data, data) {
 		return nil, nil
 	}
-	_, err = s.keepDeleted(s.applications, DeletedCV, name, cvSnapshot{Text: text})
+	_, err = s.keepDeleted(s.db, DeletedCV, name, cvSnapshot{Text: text})
 	return text.Data, err
 }
 
@@ -638,7 +638,7 @@ func (s *Store) DeleteCV(name string, was Revision) (int64, error) {
 				kept.Built = append(kept.Built, built)
 			}
 		}
-		item, err := s.keepDeleted(s.applications, DeletedCV, name, kept)
+		item, err := s.keepDeleted(s.db, DeletedCV, name, kept)
 		if err != nil {
 			return 0, err
 		}
@@ -746,7 +746,7 @@ func (s *Store) keepCVFiles(was string) (held []*Attached, dir string, item int6
 		if err != nil {
 			return nil, "", 0, err
 		}
-		if item, err = s.keepDeleted(s.applications, DeletedCVFile, u.name, keptFile{Name: u.name, At: u.at.UnixNano(), Data: u.data}); err != nil {
+		if item, err = s.keepDeleted(s.db, DeletedCVFile, u.name, keptFile{Name: u.name, At: u.at.UnixNano(), Data: u.data}); err != nil {
 			return nil, "", 0, err
 		}
 	}

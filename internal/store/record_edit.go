@@ -170,7 +170,7 @@ func (s *Store) editRecord(folder, attempt string, edit recordEdit) (bool, error
 	}
 	at, what := a.NextStep.columns()
 	args := append(slices.Clone(row.values), at, what, a.Track, was.id, was.revision)
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
 	}

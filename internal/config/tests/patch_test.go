@@ -1,8 +1,10 @@
 package config_test
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
@@ -95,5 +97,79 @@ func TestPatchFixtureConfigKeepsEveryComment(t *testing.T) {
 	want := string(orig) + "compact_rows = true\n"
 	if got := read(t, p); got != want {
 		t.Fatalf("got:\n%s", got)
+	}
+}
+
+// A crash part way through a save must leave the old file whole, so the new text goes to a
+// file of its own that then takes config.toml's place: whoever has the old one open still
+// reads all of it.
+func TestPatchNeverWritesIntoTheFileInPlace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not replace a file that is open")
+	}
+	const old = "workspace = \"/w\" # mine\n"
+	p := patchFile(t, old)
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := config.Patch(p, "compact_rows", true); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(f); err != nil || string(b) != old {
+		t.Errorf("the old file now reads %q, %v; want it untouched", b, err)
+	}
+	if got, want := read(t, p), old+"compact_rows = true\n"; got != want {
+		t.Errorf("config.toml = %q, want %q", got, want)
+	}
+	entries, err := os.ReadDir(filepath.Dir(p))
+	if err != nil || len(entries) != 1 {
+		t.Errorf("the folder holds %v, %v; want config.toml alone", entries, err)
+	}
+}
+
+// A config.toml kept elsewhere, as dotfiles are, stays a link to the file that is saved.
+func TestPatchSavesThroughALink(t *testing.T) {
+	p := patchFile(t, "")
+	target := filepath.Join(t.TempDir(), "dotfiles.toml")
+	if err := os.WriteFile(target, []byte("editor = \"vim\"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, p); err != nil {
+		t.Skip(err)
+	}
+	if err := config.Patch(p, "editor", "nano"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, target); got != "editor = \"nano\"\n" {
+		t.Errorf("the linked file = %q", got)
+	}
+	if info, err := os.Lstat(p); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("config.toml is no longer a link: %v, %v", info, err)
+	}
+	if info, err := os.Stat(target); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o640 {
+		t.Errorf("the linked file's mode = %v, %v; want it kept", info, err)
+	}
+}
+
+// A file the Owner made read-only is not replaced.
+func TestPatchRefusesAReadOnlyFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anything")
+	}
+	const old = "editor = \"vim\"\n"
+	p := patchFile(t, old)
+	if err := os.Chmod(p, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Patch(p, "editor", "nano"); err == nil {
+		t.Error("a read-only config.toml was written")
+	}
+	if got := read(t, p); got != old {
+		t.Errorf("config.toml = %q, want it untouched", got)
 	}
 }

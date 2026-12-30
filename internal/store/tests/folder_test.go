@@ -76,10 +76,7 @@ func TestImportOfAMalformedWorkspaceFileQuotesNoValues(t *testing.T) {
 }
 
 func TestWorkspaceReads(t *testing.T) {
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s := openWorkspace(t, root)
 	tracks, err := s.Tracks()
 	if err != nil || len(tracks) != 2 || tracks[0] != "SWE" || tracks[1] != "Platform" {

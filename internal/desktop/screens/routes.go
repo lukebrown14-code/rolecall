@@ -225,6 +225,7 @@ func (a *app) routes() http.Handler {
 	r.post(trackRemovePath, a.removeTrack(settingsT))
 	r.post(configPath, a.saveConfig(settingsT))
 	r.post("/settings/backup", a.saveBackup)
+	r.post("/settings/backup/migrate", a.copyToDefault)
 	r.post("/settings/restore", a.restoreBackup)
 	r.post(backupPickPath, a.pickBackupFolder(settingsT))
 	r.post(settingsWorkspaceSwitchPath, a.switchWorkspace(settingsT))

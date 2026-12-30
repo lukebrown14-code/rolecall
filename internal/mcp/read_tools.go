@@ -77,8 +77,8 @@ func listApplications(s *store.Store, followUpDays func() int) Tool {
 			if in.Status != "" && !slices.Contains(store.Statuses, in.Status) {
 				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("status %q is not a Status: %s", in.Status, strings.Join(store.Statuses, ", "))}
 			}
-			if in.Fit != "" && !slices.Contains([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor}, in.Fit) {
-				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("fit %q is not a Fit: %s, %s, %s, %s", in.Fit, store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor)}
+			if in.Fit != "" && !slices.Contains(store.Fits, in.Fit) {
+				return out, &Error{Code: Invalid, Reason: fmt.Sprintf("fit %q is not a Fit: %s", in.Fit, strings.Join(store.Fits, ", "))}
 			}
 			apps, err := s.Scan()
 			if err != nil {
@@ -449,7 +449,7 @@ func checkWorkspace(s *store.Store) Tool {
 }
 
 func readableApplicationID(s *store.Store, id string) (string, *Error) {
-	if strings.HasPrefix(id, archiveTrack+"/") {
+	if strings.HasPrefix(id, store.ArchiveDir+"/") {
 		folder, err := s.ResolveApplicationID(id)
 		if err != nil {
 			return "", pathFailure(err)

@@ -80,7 +80,7 @@ func (s *Store) readCV(name string) (CV, error) {
 	if err != nil {
 		return CV{}, err
 	}
-	cv := CV{Name: name, Path: rel, Body: DocumentText(string(b)), OutDir: filepath.Join(s.root, cvDir, "out", name)}
+	cv := CV{Name: name, Path: rel, Body: DocumentText(string(b)), OutDir: filepath.Join(s.root, cvDir, outDir, name)}
 	pdfs, err := os.ReadDir(cv.OutDir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return CV{}, err

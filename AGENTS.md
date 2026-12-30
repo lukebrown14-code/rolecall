@@ -20,7 +20,7 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Workflow and approvals
 
-- Branch from `main` and open a pull request to `main`. Never push to `main` directly, and never bypass the hook or CI with `--no-verify`.
+- Branch from `main` for 0.x work and from `v1` for issues labelled `v1`. Open the pull request to the same branch. Never push to `main` directly, and never bypass the hook or CI with `--no-verify`.
 - Pushing a `v*` tag publishes a release to users. Create or push a tag, edit a GitHub Release, or change repository settings only when the user asks for that exact action. The release steps are in `CONTRIBUTING.md`.
 - GitHub blocks direct pushes, force-pushes and deletion on `main`, and moving or deleting a `v*` tag. It does not yet block a merge with failing checks, so wait for CI to pass.
 

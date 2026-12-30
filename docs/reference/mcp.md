@@ -722,7 +722,7 @@ changes its `track` field.
 | Tool | Input | Result |
 | --- | --- | --- |
 | `list_tracks` | — | Ordered Tracks, pause state and editable roles, with a revision for each Track and role |
-| `create_track` | `name` | Appends a Track |
+| `create_track` | `name` | Appends a Track. The folders `jobs/` uses for something else (`_archive`, `manual-sweeps`, names starting with `.`) are `invalid` |
 | `rename_track` | `name`, `new_name` | Renames the same Track |
 | `reorder_tracks` | `names` with each Track once | Sets display and discovery order |
 | `set_track_paused` | `name`, `paused` | Changes discovery eligibility |

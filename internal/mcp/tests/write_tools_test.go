@@ -37,11 +37,11 @@ func workspaceCopy(t *testing.T) (*sdk.ClientSession, string) {
 // import, since the imported Workspace keeps its settings in SQLite. Empty keeps the fixture's.
 func workspaceCopyWith(t *testing.T, settings string) (*sdk.ClientSession, string) {
 	t.Helper()
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
-		t.Fatal(err)
-	}
-	if settings != "" {
+	var root string
+	if settings == "" {
+		root = testenv.ImportedFixture(t, fixtures)
+	} else {
+		root = testenv.SQLiteFixture(t, fixtures)
 		write(t, filepath.Join(root, "workspace.json"), settings)
 	}
 	s, err := store.OpenWorkspace(root)
@@ -246,6 +246,23 @@ func refuses(t *testing.T, session *sdk.ClientSession, root, tool string, args m
 	return got
 }
 
+// refusesEach is refuses for several calls of one tool, each of which must fail with code and
+// none of which may change anything under root. The Workspace is read once before the first
+// and once after the last, since reading every record is what a refusal costs.
+func refusesEach(t *testing.T, session *sdk.ClientSession, root, tool string, code mcp.Code, calls []map[string]any) {
+	t.Helper()
+	before := tree(t, root)
+	for _, args := range calls {
+		got := failureOf(t, callTool(t, session, tool, args))
+		if got.Code != code || got.Message == "" {
+			t.Errorf("%s %v = %s %q, want %s", tool, args, got.Code, got.Message, code)
+		}
+	}
+	if !maps.Equal(before, tree(t, root)) {
+		t.Errorf("%s %v were refused but changed the Workspace", tool, calls)
+	}
+}
+
 // newLead is a capture_lead call that works, with changes over it.
 func newLead(changes map[string]any) map[string]any {
 	args := map[string]any{
@@ -395,11 +412,13 @@ func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
 			}
 			continue
 		}
+		var calls []map[string]any
 		for _, value := range []any{"x", nil, true, 1} {
-			refuses(t, session, root, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{key: value}}, mcp.Refused)
+			calls = append(calls, map[string]any{"id": "SWE/fern", "fields": map[string]any{key: value}})
 		}
 		// One forbidden key refuses the good ones beside it too.
-		refuses(t, session, root, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{"title": "Changed", key: "x"}}, mcp.Refused)
+		calls = append(calls, map[string]any{"id": "SWE/fern", "fields": map[string]any{"title": "Changed", key: "x"}})
+		refusesEach(t, session, root, "update_application", mcp.Refused, calls)
 	}
 }
 
@@ -1108,5 +1127,22 @@ func TestApplyRulesNeverWritesThroughASymlink(t *testing.T) {
 	out := decode[applyRulesOut](t, callTool(t, session, "apply_rules", map[string]any{"ids": []string{"SWE/old"}}))
 	if len(out.Dismissed) != 0 || out.Results[0].Code != mcp.Refused || !strings.Contains(out.Results[0].Message, "symlink") || !maps.Equal(before, tree(t, root)) {
 		t.Errorf("apply_rules = %+v", out)
+	}
+}
+
+// Every tool that names a new Track refuses the folders jobs/ uses for something else, which
+// check_workspace skips.
+func TestANewTrackMayNotTakeAReservedFolderName(t *testing.T) {
+	t.Parallel()
+	session, root := workspaceCopy(t)
+	for _, name := range []string{"_archive", "_Archive", "manual-sweeps", "Manual-Sweeps", ".git"} {
+		refuses(t, session, root, "create_track", map[string]any{"name": name}, mcp.Invalid)
+		if result := callTool(t, session, "rename_track", map[string]any{"name": "SWE", "new_name": name}); !result.IsError {
+			t.Errorf("rename_track to %q accepted", name)
+		}
+		if result := callTool(t, session, "apply_track_suggestion", map[string]any{"approved": true, "create_track": true, "role": role("sweeper", name),
+			"positioning": map[string]any{"emphasis": "Craft", "tone": "", "restrictions": "", "revision": 0}}); !result.IsError {
+			t.Errorf("apply_track_suggestion for %q accepted", name)
+		}
 	}
 }

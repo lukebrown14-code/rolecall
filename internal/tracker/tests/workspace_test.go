@@ -3,7 +3,6 @@ package tracker_test
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +12,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
-func TestCreateWorkspaceCreatesStarterFilesGitRepoAndConfig(t *testing.T) {
+func TestCreateWorkspaceCreatesStarterFilesAndConfig(t *testing.T) {
 	home := t.TempDir()
 	target := filepath.Join(home, "rolecall")
 
@@ -34,7 +33,6 @@ func TestCreateWorkspaceCreatesStarterFilesGitRepoAndConfig(t *testing.T) {
 		".gitignore",
 		"cv",
 		"jobs",
-		".git",
 	} {
 		if _, err := os.Stat(filepath.Join(target, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
@@ -51,8 +49,8 @@ func TestCreateWorkspaceCreatesStarterFilesGitRepoAndConfig(t *testing.T) {
 		}
 	}
 
-	if out, err := exec.Command("git", "-C", target, "remote").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "" {
-		t.Errorf("git remotes = %q, %v; want none", out, err)
+	if _, err := os.Stat(filepath.Join(target, ".git")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Git repository")
 	}
 
 	s, err := store.OpenWorkspace(target)
@@ -204,8 +202,8 @@ func TestCreateWorkspaceAcceptsEmptyDirectory(t *testing.T) {
 	if !tracker.IsWorkspace(target) {
 		t.Fatal("target is not a Workspace after initialization")
 	}
-	if _, err := os.Stat(filepath.Join(target, ".git")); err != nil {
-		t.Fatalf("missing .git in initialized empty dir: %v", err)
+	if _, err := os.Stat(filepath.Join(target, ".git")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Git repository")
 	}
 }
 
@@ -337,21 +335,11 @@ func TestCreateWorkspaceHonoursXDGConfigHomeAndPreservesTables(t *testing.T) {
 	}
 }
 
-func TestCreateWorkspaceGitFailureWritesNoConfig(t *testing.T) {
+func TestCreateWorkspaceWithoutGit(t *testing.T) {
 	home := t.TempDir()
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho git broken >&2\nexit 1\n"), 0o700); err != nil {
+	t.Setenv("PATH", t.TempDir())
+	if _, err := tracker.CreateWorkspace(home, filepath.Join(home, "ws"), tracker.CreateWorkspaceOptions{}); err != nil {
 		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-
-	target := filepath.Join(home, "ws")
-	_, err := tracker.CreateWorkspace(home, target, tracker.CreateWorkspaceOptions{})
-	if err == nil || !strings.Contains(err.Error(), "git init failed: git broken") {
-		t.Fatalf("err = %v, want git failure", err)
-	}
-	if _, err := os.Stat(config.Path(home)); !os.IsNotExist(err) {
-		t.Fatalf("config.toml was written despite git failure: %v", err)
 	}
 }
 

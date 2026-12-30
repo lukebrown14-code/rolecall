@@ -189,12 +189,12 @@ func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
 	}
 }
 
-// Launching default `rolecall` with no config.toml creates ~/rolecall (with its git repo)
+// Launching default `rolecall` with no config.toml creates ~/.rolecall/workspace
 // and config.toml before attempting to open the native window.
 func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 	binary := buildRolecall(t)
 	home := t.TempDir()
-	starter := filepath.Join(home, "rolecall")
+	starter := filepath.Join(home, ".rolecall", "workspace")
 	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
 
 	cmd := exec.Command(binary)
@@ -206,8 +206,8 @@ func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(starter, "rolecall.sqlite")); statErr != nil {
 		t.Fatalf("starter rolecall.sqlite not created: %v (output: %s)", statErr, out)
 	}
-	if _, statErr := os.Stat(filepath.Join(starter, ".git")); statErr != nil {
-		t.Fatalf("starter .git not created: %v", statErr)
+	if _, err := os.Stat(filepath.Join(starter, ".git")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Git repository")
 	}
 	cfgBytes, readErr := os.ReadFile(configPath)
 	if readErr != nil || !strings.Contains(string(cfgBytes), starter) {
@@ -215,12 +215,12 @@ func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 	}
 }
 
-// Launching default `rolecall` when ~/rolecall already holds non-Workspace files leaves
-// ~/rolecall untouched and does not write config.toml.
+// Launching default `rolecall` when ~/.rolecall/workspace already holds non-Workspace files leaves
+// ~/.rolecall/workspace untouched and does not write config.toml.
 func TestCLIFirstRunConflictLeavesDefaultFolderUntouched(t *testing.T) {
 	binary := buildRolecall(t)
 	home := t.TempDir()
-	conflict := filepath.Join(home, "rolecall")
+	conflict := filepath.Join(home, ".rolecall", "workspace")
 	if err := os.MkdirAll(conflict, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestCLIFirstRunConflictLeavesDefaultFolderUntouched(t *testing.T) {
 		t.Fatalf("sentinel file modified: %q %v", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(conflict, "rolecall.sqlite")); !os.IsNotExist(err) {
-		t.Fatalf("rolecall.sqlite created inside non-Workspace ~/rolecall: %v", err)
+		t.Fatalf("rolecall.sqlite created inside non-Workspace ~/.rolecall/workspace: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".config", "rolecall", "config.toml")); !os.IsNotExist(err) {
 		t.Fatalf("config.toml written despite conflict: %v", err)

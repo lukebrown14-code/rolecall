@@ -36,26 +36,10 @@ func main() {
 		case "mcp":
 			exitOn(mcpCommand(os.Args[2:], os.Stderr))
 			return
-		}
-	}
-	if len(os.Args) > 1 && os.Args[1] == "doctor" {
-		flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
-		dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
-		fix := flags.Bool("fix", false, "Make every Workspace file and folder private (chmod go-rwx) before checking")
-		flags.Usage = func() {
-			_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall doctor [--fix] [--dir PATH]\n\nChecks the Workspace, its privacy, and the tools rolecall uses.")
-			flags.PrintDefaults()
-		}
-		if err := flags.Parse(os.Args[2:]); errors.Is(err, flag.ErrHelp) {
+		case "doctor":
+			exitOn(doctorCommand(os.Args[2:]))
 			return
-		} else if err != nil {
-			os.Exit(usageErrorExitCode)
 		}
-		if err := runDoctor(*dir, *fix); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
 	}
 	flag.Usage = usage
 	showVersion := flag.Bool("version", false, "Print the version and exit")
@@ -82,13 +66,35 @@ func main() {
 	exitOn(desktopCommand(*dir))
 }
 
+// doctorCommand is `rolecall doctor`. A bad flag exits 2; --help and a clean check return nil.
+func doctorCommand(args []string) error {
+	flags := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	dir := flags.String("dir", "", "Workspace path (default: workspace in config.toml)")
+	fix := flags.Bool("fix", false, "Make every Workspace file and folder private (chmod go-rwx) before checking")
+	flags.Usage = func() {
+		_, _ = fmt.Fprintln(flags.Output(), "usage: rolecall doctor [--fix] [--dir PATH]\n\nChecks the Workspace, its privacy, and the tools rolecall uses.")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return nil
+	} else if err != nil {
+		os.Exit(usageErrorExitCode)
+	}
+	if flags.NArg() > 0 {
+		flags.Usage()
+		fmt.Fprintln(os.Stderr, "doctor takes no arguments; name a Workspace with --dir PATH")
+		os.Exit(usageErrorExitCode)
+	}
+	return runDoctor(*dir, *fix)
+}
+
 // removedCommandError explains what replaced a removed CLI subcommand.
 func removedCommandError(name string) (error, bool) {
 	switch name {
 	case "serve":
 		return errors.New("`rolecall serve` was removed. Run `rolecall` for the Desktop app, or `rolecall --browser` for browser mode."), true
 	case "init":
-		return errors.New("`rolecall init` was removed. Launch `rolecall` to create ~/rolecall automatically on first run, or use Settings › Folders and editor › Switch Workspace…"), true
+		return errors.New("`rolecall init` was removed. Launch `rolecall` to create ~/.rolecall/workspace automatically on first run, or use Settings › Folders and editor › Switch Workspace…"), true
 	case "move":
 		return errors.New("`rolecall move` was removed. Move Applications in the Desktop app, or via `rolecall mcp`."), true
 	case "now":

@@ -40,13 +40,11 @@ type ProfileVersion struct {
 	Removed                                                           bool
 }
 
-func (s *Store) HasProfileHistory() bool { return s.settingsDB != nil }
-
 func (s *Store) addRecord(v ProfileVersion) (int64, error) {
 	if err := s.validateFact(v); err != nil {
 		return 0, err
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
 	}
@@ -82,7 +80,7 @@ const versionSelect = `SELECT v.id,r.id,r.kind,coalesce(r.document,''),coalesce(
  FROM profile_records r JOIN profile_versions v ON r.id=v.record `
 
 func (s *Store) ProfileHistory(kind string) ([]ProfileVersion, error) {
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return nil, errInvalidFact
 	}
 	filter := "r.kind=?"
@@ -97,14 +95,14 @@ func (s *Store) ProfileHistory(kind string) ([]ProfileVersion, error) {
 }
 
 func (s *Store) CurrentEvidence() ([]ProfileVersion, error) {
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return nil, errInvalidFact
 	}
 	return s.profileVersions("r.kind=? AND v.content IS NOT NULL AND v.id=(SELECT max(id) FROM profile_versions WHERE record=r.id)", "evidence")
 }
 
 func (s *Store) profileVersions(filter, kind string) ([]ProfileVersion, error) {
-	rows, err := s.settingsDB.Query(versionSelect+"WHERE "+filter+" ORDER BY r.id DESC,v.id DESC", kind)
+	rows, err := s.db.Query(versionSelect+"WHERE "+filter+" ORDER BY r.id DESC,v.id DESC", kind)
 	if err != nil {
 		return nil, err
 	}
@@ -122,11 +120,11 @@ func (s *Store) profileVersions(filter, kind string) ([]ProfileVersion, error) {
 
 // Only the current fact text enters the locked Profile used by Documents.
 func (s *Store) DocumentEvidence() (string, error) {
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return "", nil
 	}
 	var facts string
-	err := s.settingsDB.QueryRow(`SELECT coalesce(group_concat(content,char(10) ORDER BY record),'') FROM profile_versions
+	err := s.db.QueryRow(`SELECT coalesce(group_concat(content,char(10) ORDER BY record),'') FROM profile_versions
  WHERE id IN (SELECT max(v.id) FROM profile_versions v JOIN profile_records r ON r.id=v.record WHERE r.kind='evidence' GROUP BY record)`).Scan(&facts)
 	return facts, err
 }
@@ -134,7 +132,7 @@ func (s *Store) DocumentEvidence() (string, error) {
 var errInvalidFact = errors.New("invalid Profile record")
 
 func (s *Store) validateFact(v ProfileVersion) error {
-	if !s.HasProfileHistory() || (v.Kind != evidenceKind && v.Kind != "private") || strings.TrimSpace(v.Text) == "" || strings.TrimSpace(v.Source) == "" || len(v.Text) > maxEvidenceBytes || len(v.Source) > maxProvenanceBytes || len(v.Reason) > maxProvenanceBytes || strings.ContainsRune(v.Text+v.Source+v.Reason, 0) {
+	if !s.Imported() || (v.Kind != evidenceKind && v.Kind != "private") || strings.TrimSpace(v.Text) == "" || strings.TrimSpace(v.Source) == "" || len(v.Text) > maxEvidenceBytes || len(v.Source) > maxProvenanceBytes || len(v.Reason) > maxProvenanceBytes || strings.ContainsRune(v.Text+v.Source+v.Reason, 0) {
 		return errInvalidFact
 	}
 	if v.Application != "" {
@@ -159,7 +157,7 @@ func (s *Store) ChangeProfileRecord(c ProfileChange) error {
 }
 
 func (s *Store) changeRecord(c ProfileChange) error {
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return errInvalidFact
 	}
 	v := ProfileVersion{Kind: c.Kind, Actor: s.versionActor(), Text: c.Text, Source: c.Source, Application: c.Application, Reason: c.Reason}
@@ -167,7 +165,7 @@ func (s *Store) changeRecord(c ProfileChange) error {
 		_, err := s.addRecord(v)
 		return err
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}

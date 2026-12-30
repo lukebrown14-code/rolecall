@@ -53,19 +53,12 @@ func TestAFullQueueLosesNothingAndKeepsWatching(t *testing.T) {
 	}
 	want = append(want, again)
 
-	// A folder made now is watched, so the document written in it is seen.
+	// A folder made now is reported once its watch is armed.
 	fresh := filepath.Join(track, "fresh")
 	if err := os.Mkdir(fresh, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the new folder to be watched", func() bool { return w.known(fresh) })
-	documents := []string{"resume.md", "cover-letter.md"}
-	for _, name := range documents {
-		if err := os.WriteFile(filepath.Join(fresh, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		<-time.After(10 * window) // so each document is merged in from a window of its own
-	}
 	want = append(want, fresh)
 	waitFor(t, "the delivered batches to be taken up", func() bool { return len(w.ready) == 0 })
 
@@ -89,6 +82,18 @@ func TestAFullQueueLosesNothingAndKeepsWatching(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("after %d batches: folders %v", batches, got)
 		}
+	}
+	// The loop kept watching: a Document written in the new folder is reported by a batch of its own.
+	if err := os.WriteFile(filepath.Join(fresh, "resume.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case b := <-w.Batches():
+		if !slices.Contains(b.Folders, fresh) {
+			t.Fatalf("a Document written in %s was reported as %v", fresh, b.Folders)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a Document written in the new folder was never reported")
 	}
 	// The queued ones, the merged one, and at most the new folder's own if its window
 	// closed after reading began.

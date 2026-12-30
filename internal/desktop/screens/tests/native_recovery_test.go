@@ -67,7 +67,7 @@ func (r *run) signedRecovery(t *testing.T) (*http.Cookie, string, string) {
 func TestFirstRunCreatesStarterWorkspaceAndShowsMCPHint(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", "")
-	starter := filepath.Join(home, "rolecall")
+	starter := filepath.Join(home, ".rolecall", "workspace")
 	res, err := tracker.CreateWorkspace(home, starter, tracker.CreateWorkspaceOptions{})
 	if err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)
@@ -78,8 +78,8 @@ func TestFirstRunCreatesStarterWorkspaceAndShowsMCPHint(t *testing.T) {
 	if !tracker.IsWorkspace(starter) {
 		t.Fatal("starter folder is not a Workspace")
 	}
-	if _, err := os.Stat(filepath.Join(starter, ".git")); err != nil {
-		t.Fatalf("starter Workspace missing .git: %v", err)
+	if _, err := os.Stat(filepath.Join(starter, ".git")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Git repository")
 	}
 	if _, err := os.Stat(configfile.Path(home)); err != nil {
 		t.Fatalf("config.toml not created: %v", err)
@@ -108,7 +108,7 @@ func TestFirstRunCreatesStarterWorkspaceAndShowsMCPHint(t *testing.T) {
 func TestRecoveryDefaultConflictLeavesFolderUntouched(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", "")
-	conflict := filepath.Join(home, "rolecall")
+	conflict := filepath.Join(home, ".rolecall", "workspace")
 	if err := os.MkdirAll(conflict, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -138,10 +138,10 @@ func TestRecoveryDefaultConflictLeavesFolderUntouched(t *testing.T) {
 
 	got, err := os.ReadFile(sentinel)
 	if err != nil || string(got) != "keep me" {
-		t.Fatalf("existing file in ~/rolecall was modified: %q %v", got, err)
+		t.Fatalf("existing file in ~/.rolecall/workspace was modified: %q %v", got, err)
 	}
 	if tracker.IsWorkspace(conflict) {
-		t.Fatal("a Workspace was unexpectedly created in ~/rolecall")
+		t.Fatal("a Workspace was unexpectedly created in ~/.rolecall/workspace")
 	}
 }
 
@@ -238,7 +238,7 @@ func TestRecoveryChooseFolderRefusesNonWorkspaceAndHandlesCancel(t *testing.T) {
 	r := startRecovery(t, screens.Recovery{
 		Kind: screens.RecoveryDefaultConflict,
 		Home: home,
-		Path: filepath.Join(home, "rolecall"),
+		Path: filepath.Join(home, ".rolecall", "workspace"),
 	}, screens.WithHost(h))
 
 	cookie, token, _ := r.signedRecovery(t)
@@ -288,7 +288,7 @@ func TestRecoveryCreateNewWorkspaceRebindsLive(t *testing.T) {
 	r := startRecovery(t, screens.Recovery{
 		Kind: screens.RecoveryDefaultConflict,
 		Home: home,
-		Path: filepath.Join(home, "rolecall"),
+		Path: filepath.Join(home, ".rolecall", "workspace"),
 	}, screens.WithHost(h), screens.WithMachine(screens.Machine{
 		Path: configfile.Path(home),
 		Read: func() (configfile.Config, error) { return configfile.Load(home, "") },
@@ -316,8 +316,8 @@ func TestRecoveryCreateNewWorkspaceRebindsLive(t *testing.T) {
 	if !tracker.IsWorkspace(target) {
 		t.Fatal("target is not a valid Workspace after create")
 	}
-	if _, err := os.Stat(filepath.Join(target, ".git")); err != nil {
-		t.Fatalf("created Workspace missing .git: %v", err)
+	if _, err := os.Stat(filepath.Join(target, ".git")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Git repository")
 	}
 	cfg, err := configfile.Load(home, "")
 	if err != nil || cfg.Workspace != target {
@@ -661,7 +661,7 @@ func TestOpenWorkspaceFolderMigratesLegacyFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ws.Close() }()
-	if !ws.HasDocumentHistory() {
+	if !ws.Imported() {
 		t.Fatal("opening a legacy Workspace did not migrate it")
 	}
 }

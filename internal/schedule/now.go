@@ -1,7 +1,8 @@
 package schedule
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
@@ -43,7 +44,7 @@ func NowFor(apps []store.Application, now time.Time, followUpDays, within int) N
 			}
 		}
 	}
-	sort.SliceStable(n.NextSteps, func(i, j int) bool { return n.NextSteps[i].NextStep.At < n.NextSteps[j].NextStep.At })
-	sort.SliceStable(n.Closing, func(i, j int) bool { return n.Closing[i].Closes < n.Closing[j].Closes })
+	slices.SortStableFunc(n.NextSteps, func(a, b store.Application) int { return cmp.Compare(a.NextStep.At, b.NextStep.At) })
+	slices.SortStableFunc(n.Closing, func(a, b store.Application) int { return cmp.Compare(a.Closes, b.Closes) })
 	return n
 }

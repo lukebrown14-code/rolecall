@@ -189,32 +189,22 @@ jobs:
           python3 scripts/test-report.py --fail-on-skip test.json || status=1
           exit "$status"
 
-  # The AppKit + WKWebView shell (ADR-0014). Apple Silicon builds both architectures and runs
-  # the full Go suite; the slower Intel runner verifies native x86_64 CGo/AppKit and CLI packages.
-  # Pull requests skip Apple Silicon, since GitHub often has no such runner free. main and
-  # releases still run it.
+  # The AppKit + WKWebView shell (ADR-0014). The Intel runner builds both architectures and runs
+  # the full Go suite. It cannot run the arm64 build: GitHub often has no Apple Silicon runner
+  # free, which stopped releases, so that runner is left out until V1 (#562).
   macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel"]' || '["macos-15", "macos-15-intel"]') }}
-    runs-on: ${{ matrix.runner }}
-    # Not matrix.include, which would add a runner left out above back in.
-    env:
-      ARCHS: ${{ matrix.runner == 'macos-15' && 'arm64 amd64' || 'amd64' }}
-      PACKAGES: ${{ matrix.runner == 'macos-15' && './...' || './internal/desktop/window/... ./cmd/rolecall/...' }}
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - if: matrix.runner == 'macos-15'
-        run: scripts/check-go.sh
-      - name: Build the native window (${{ env.ARCHS }})
+      - run: scripts/check-go.sh
+      - name: Build the native window (arm64 and amd64)
         run: |
           out=$(mktemp -d)
           trap 'rm -rf "$out"' EXIT
-          for arch in $ARCHS; do
+          for arch in arm64 amd64; do
             CGO_ENABLED=1 GOARCH="$arch" go build -o "$out/rolecall-$arch" ./cmd/rolecall
             want=$arch
             [ "$arch" = amd64 ] && want=x86_64
@@ -231,7 +221,7 @@ jobs:
               fi
             done
           done
-      - run: go test $PACKAGES
+      - run: go test ./...
       - name: Smoke test the native reminder command
         run: go test ./cmd/rolecall -run '^TestNativeReminderSmoke$' -count=1
         env:
@@ -260,4 +250,4 @@ jobs:
       # Pin these so a newer release cannot change the rules mid-branch.
       - run: python3 -m pip install pytest==9.2.0 ruff==0.15.0
       - run: ruff check plugin
-      - run: python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py
+      - run: python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py scripts/tests/test_check_release_blockers.py

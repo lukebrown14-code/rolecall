@@ -231,8 +231,8 @@ var writers = map[string]func(s *Store, folder string) error{
 	"DeleteDocument": func(s *Store, f string) error {
 		// Queried, not listed: DocumentHistory would take the lock itself.
 		var version int64
-		if s.applications != nil {
-			if err := s.applications.QueryRow(`SELECT max(v.id) FROM document_versions v JOIN applications a ON a.id=v.application_id
+		if s.db != nil {
+			if err := s.db.QueryRow(`SELECT max(v.id) FROM document_versions v JOIN applications a ON a.id=v.application_id
  WHERE a.folder=? AND v.name=?`, s.relativePath(f), resumeFile).Scan(&version); err != nil {
 				return err
 			}
@@ -310,7 +310,7 @@ func prepare(t *testing.T, s *Store, name, folder string) {
 	t.Helper()
 	switch name {
 	case "StartMasterProfile": // It starts a Profile, so there must be none.
-		if _, err := s.settingsDB.Exec("DELETE FROM profile_sections WHERE document=?", masterProfileName); err != nil {
+		if _, err := s.db.Exec("DELETE FROM profile_sections WHERE document=?", masterProfileName); err != nil {
 			t.Fatal(err)
 		}
 	case "PutProfileFileBack": // It puts back what a write left, so there must be one.

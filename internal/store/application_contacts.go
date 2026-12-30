@@ -36,7 +36,8 @@ func (c Contact) Label() string {
 	return s
 }
 
-func (c Contact) empty() bool { return c.Name == "" && c.Email == "" && c.URL == "" }
+// Empty reports a Contact with no name, email or URL: nobody to write to.
+func (c Contact) Empty() bool { return c.Name == "" && c.Email == "" && c.URL == "" }
 
 // readContactEntry reads one "  - {name: …}" line of contacts.
 func readContactEntry(line string) (Contact, error) {
@@ -49,7 +50,7 @@ func readContactEntry(line string) (Contact, error) {
 		return Contact{}, err
 	}
 	c := Contact{Name: DisplayText(m["name"]), Role: DisplayText(m["role"]), Email: DisplayText(m["email"]), URL: DisplayText(m["url"])}
-	if c.empty() {
+	if c.Empty() {
 		return Contact{}, errEmptyContact
 	}
 	return c, nil
@@ -73,7 +74,7 @@ func legacyContact(v string) (Contact, bool) {
 // SetContacts replaces the contacts list; an empty list removes it.
 func (s *Store) SetContacts(folder string, contacts []Contact) error {
 	for _, c := range contacts {
-		if c.empty() {
+		if c.Empty() {
 			return fmt.Errorf("a contact needs a name, an email or a URL")
 		}
 	}

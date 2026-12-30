@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// manualSweepsDir is the folder under jobs/ that records manual searches (SCHEMA.md).
-const manualSweepsDir = "manual-sweeps"
+// ManualSweepsDir is the folder under jobs/ that records manual searches (SCHEMA.md).
+const ManualSweepsDir = "manual-sweeps"
 
 // maxManualSweep is the most bytes one recorded run of manual searches takes.
 const maxManualSweep = 1 << 20
@@ -32,11 +32,11 @@ func (s *Store) WriteManualSweep(name string, data []byte) (string, error) {
 }
 
 func (s *Store) addManualSweep(name string, data []byte) (string, error) {
-	dir := filepath.Join(s.root, "jobs", manualSweepsDir)
+	dir := filepath.Join(s.root, "jobs", ManualSweepsDir)
 	if err := s.unlinked(dir); err != nil {
 		return "", err
 	}
-	if _, err := realDir(s.root, s.fs(), "jobs", manualSweepsDir); err != nil {
+	if _, err := realDir(s.root, s.fs(), "jobs", ManualSweepsDir); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, name)

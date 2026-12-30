@@ -44,7 +44,7 @@ func (s *Store) Rehearse(ctx context.Context, change func(*Store) error) (wrote 
 	}
 	files := &refusingFiles{}
 	rehearsed := *s
-	rehearsed.files, rehearsed.applications, rehearsed.settingsDB = files, db, db
+	rehearsed.files, rehearsed.db = files, db
 	err = change(&rehearsed)
 	return files.tried, err
 }
@@ -131,11 +131,11 @@ func (s *Store) ApplicationState(folder string) (Revision, error) {
 }
 
 func (s *Store) applicationEventState(to io.Writer, id int64) error {
-	if !s.SupportsApplicationEvents() {
+	if !s.Imported() {
 		return nil
 	}
 	var events, revisions sql.NullInt64
-	err := s.applications.QueryRow(`SELECT max(e.id), count(*) FROM application_events e
+	err := s.db.QueryRow(`SELECT max(e.id), count(*) FROM application_events e
  JOIN application_event_revisions r ON r.event_id=e.id WHERE e.application_id=?`, id).Scan(&events, &revisions)
 	if err != nil {
 		return err

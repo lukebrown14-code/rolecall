@@ -304,7 +304,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 </section>
 <section id="choose-workspace">
 <h3>How it chooses a Workspace</h3>
-<p><code>--dir</code> wins for one run. Otherwise the path comes from <code>config.toml</code>. On a first run with no path, Rolecall creates <code>~/rolecall</code> and records it.</p>
+<p><code>--dir</code> wins for one run. Otherwise the path comes from <code>config.toml</code>. On a first run with no path, Rolecall creates <code>~/.rolecall/workspace</code> and records it.</p>
 <figure>
 <svg viewBox="0 0 640 400" role="img" aria-label="How Rolecall picks a Workspace at launch" font-family="system-ui,sans-serif" font-size="15">
 <defs><marker id="m-launch" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
@@ -322,7 +322,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 <rect x="200" y="100" width="240" height="46" rx="6" fill="var(--node)" stroke="var(--border)"/>
 <text x="320" y="128" text-anchor="middle" fill="var(--ink)" font-weight="600">Is a Workspace named?</text>
 <rect x="10" y="205" width="180" height="62" rx="6" fill="var(--node)" stroke="var(--border)"/>
-<text x="100" y="231.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Create ~/rolecall</text>
+<text x="100" y="231.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Create Workspace</text>
 <text x="100" y="250.5" text-anchor="middle" fill="var(--ink)" font-size="14">and record its path</text>
 <rect x="215" y="205" width="175" height="62" rx="6" fill="var(--highlight)" stroke="var(--border)"/>
 <text x="302.5" y="231.5" text-anchor="middle" fill="var(--ink)" font-weight="600">Open it</text>
@@ -340,7 +340,7 @@ go run ./cmd/rolecall --dir "$demo"</code></pre>
 <text x="400" y="293" fill="var(--ink)" font-size="14" text-anchor="start">folder in use</text>
 <text x="590" y="312" fill="var(--ink)" font-size="14" text-anchor="end">Retry</text>
 </svg>
-<ol class="flow"><li>Rolecall reads <code>--dir</code>, then <code>config.toml</code>.</li><li>If no Workspace is named, it creates <code>~/rolecall</code> and records the path. If that folder is already in use, the recovery page opens.</li><li>If one is named, it opens it, importing or upgrading if needed. If the folder is missing, the recovery page opens.</li><li>If the config file is broken, the recovery page opens.</li><li>When a Workspace opens, the window appears.</li><li>Retry on the recovery page starts the decision again.</li></ol>
+<ol class="flow"><li>Rolecall reads <code>--dir</code>, then <code>config.toml</code>.</li><li>If no Workspace is named, it creates <code>~/.rolecall/workspace</code> and records the path. If that folder is already in use, the recovery page opens.</li><li>If one is named, it opens it, importing or upgrading if needed. If the folder is missing, the recovery page opens.</li><li>If the config file is broken, the recovery page opens.</li><li>When a Workspace opens, the window appears.</li><li>Retry on the recovery page starts the decision again.</li></ol>
 <figcaption>Every failure at launch leads to a page that names the cause, never to an empty Workspace.</figcaption>
 </figure>
 <p>The recovery page is a small separate server (<code>internal/desktop/screens/server.go</code>, <code>ListenRecovery</code>). It never repairs a file silently: the Owner fixes the cause and chooses Retry. The decision itself is in <code>cmd/rolecall/desktop.go</code> (<code>resolveDesktopLaunch</code>).</p>
@@ -1268,7 +1268,7 @@ go test ./internal/store/... -run TestName</code></pre>
 <li>All Go tests again with coverage and a hostile environment: odd time zone, odd Editor, missing Plugin</li>
 <li>The <code>nogui</code> build, checked for unwanted window libraries, for Linux and macOS</li>
 <li>PDF tests with pinned Pandoc and Typst, where a skipped test fails the job</li>
-<li>Native builds and tests on Apple Silicon and Intel Macs</li>
+<li>Mac builds for Apple Silicon and Intel, with tests on Intel only</li>
 <li>Python tests of the Plugin’s guides and packaging</li>
 </ul>
 <p>The jobs are in <code>.github/workflows/go.yml</code>. GitHub does not yet block a merge when they fail, so wait for them.</p>
@@ -1315,10 +1315,10 @@ go test ./internal/store/... -run TestName</code></pre>
 <text x="475" y="109" fill="var(--ink)" font-size="14" text-anchor="middle">no</text>
 <text x="328" y="177" fill="var(--ink)" font-size="14" text-anchor="start">yes</text>
 </svg>
-<ol class="flow"><li>Someone pushes a version tag.</li><li>The workflow checks its format and that the commit is on <code>main</code>. If not, it stops.</li><li>CI, the Linux builds and the macOS build run at the same time.</li><li>When all succeed, the workflow makes a list of contents (SBOM), SHA-256 checksums, a signature and build provenance.</li><li>It publishes a GitHub Release. A tag with a suffix is marked as a prerelease.</li></ol>
+<ol class="flow"><li>Someone pushes a version tag.</li><li>The workflow checks its format and that the commit is on <code>main</code>. It also checks that no open issue has the <code>release-blocker</code> label. If either check fails, it stops.</li><li>CI, the Linux builds and the macOS build run at the same time.</li><li>When all succeed, the workflow makes a list of contents (SBOM), SHA-256 checksums, a signature and build provenance.</li><li>It publishes a GitHub Release. A tag with a suffix is marked as a prerelease.</li></ol>
 <figcaption>If CI or any build fails, nothing is published.</figcaption>
 </figure>
-<p><code>scripts/check-release-tag.sh</code> accepts only <code>vMAJOR.MINOR.PATCH</code>, with an optional prerelease suffix, on a commit already in <code>main</code>. The rest is in <code>.github/workflows/release.yml</code>.</p>
+<p><code>scripts/check-release-tag.sh</code> accepts only <code>vMAJOR.MINOR.PATCH</code>, with an optional prerelease suffix, on a commit already in <code>main</code>. The rest is in <code>.github/workflows/release.yml</code>. Run that workflow by hand first: it does everything except publish.</p>
 </section>
 <section id="artifacts">
 <h3>What users can download</h3>

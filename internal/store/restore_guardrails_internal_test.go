@@ -134,7 +134,7 @@ func TestRestoreChangesOnlyTheNewFolder(t *testing.T) {
 func TestRestoreThatCannotChangeGuardrailsPublishesNothing(t *testing.T) {
 	s, _ := sqliteFern(t)
 	storeGuardrails(t, s, `{"profile":"allow"}`)
-	if _, err := s.settingsDB.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT,'refused'); END"); err != nil {
+	if _, err := s.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT,'refused'); END"); err != nil {
 		t.Fatal(err)
 	}
 	parent := t.TempDir()

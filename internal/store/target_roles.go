@@ -63,14 +63,14 @@ var ErrTargetRoleInvalid = errors.New("invalid role")
 // SaveTargetRole adds a role when Revision is empty and updates the same role
 // when Revision matches. Unknown catalogue attributes survive edits.
 func (s *Store) SaveTargetRole(role TargetRole) error {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return errors.New("editing roles requires migrated settings")
 	}
 	if err := cleanTargetRole(&role); err != nil {
 		return fmt.Errorf("%w: %s", ErrTargetRoleInvalid, err)
 	}
 	return s.exclusively(func(s *Store) error {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}

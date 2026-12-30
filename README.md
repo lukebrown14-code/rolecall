@@ -29,7 +29,7 @@ flowchart LR
     App["rolecall<br/>desktop app"]
     Client["Your AI client"]
     MCP["rolecall mcp"]
-    WS[("Workspace<br/>~/rolecall")]
+    WS[("Workspace<br/>~/.rolecall/workspace")]
 
     You -->|clicks| App
     You -->|chat| Client
@@ -70,10 +70,12 @@ Other options are in [docs/install.md](docs/install.md): the `.dmg`, release tar
 
 ## Quick start
 
-1. Run `rolecall`, or open Rolecall from your app launcher. It creates your Workspace at `~/rolecall`.
+1. Run `rolecall`, or open Rolecall from your app launcher. It creates your Workspace at `~/.rolecall/workspace`.
 2. Open **Profile** and fill in your name and email.
 3. Open **Leads** and choose **Add a Lead**. Type the job title and company, or paste the ad's URL and choose **Fetch the ad**.
 4. As the application moves on, use **Move** to change its Status.
+
+Existing Workspaces stay where they are. You can [copy yours to the default folder](docs/backup-and-upgrade.md#move-to-the-default-folder).
 
 Run `rolecall doctor` at any time to check your setup.
 

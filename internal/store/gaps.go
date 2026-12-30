@@ -1,9 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -78,11 +78,8 @@ func (s *Store) CommonGaps(apps []Application) []GapCount {
 	for _, c := range counts {
 		out = append(out, *c)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Count != out[j].Count {
-			return out[i].Count > out[j].Count
-		}
-		return out[i].Name < out[j].Name
+	slices.SortFunc(out, func(a, b GapCount) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Name, b.Name))
 	})
 	return out
 }

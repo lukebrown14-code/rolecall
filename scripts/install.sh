@@ -217,7 +217,7 @@ finish_install() {
       echo "  rolecall mcp        # start the MCP server from your AI client"
       echo "  rolecall --browser  # open the desktop app in your browser"
     else
-      echo "  rolecall            # opens the desktop app and creates ~/rolecall on first run (also in your application launcher)"
+      echo "  rolecall            # opens the desktop app and creates ~/.rolecall/workspace on first run (also in your application launcher)"
     fi
   fi
 }

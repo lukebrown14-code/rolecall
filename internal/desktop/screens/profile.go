@@ -401,7 +401,7 @@ func (a *app) profilePageFor(v url.Values) (*profilePage, error) {
 	if err != nil {
 		return &profilePage{Title: profileScreen.Name, Error: &errorState{Heading: "Profile could not be read", Problem: a.problem(err), File: profilePath, Rescan: true}}, nil
 	}
-	groups := read.groups(a.workspace.HasProfileHistory())
+	groups := read.groups(a.workspace.Imported())
 	part := profilePartOf(groups, v)
 	page := &profilePage{ID: part.id(), Title: part.Name, View: part.View, Nav: deskNav{Label: "Profile pages", Current: part.Name}}
 	for _, g := range groups {

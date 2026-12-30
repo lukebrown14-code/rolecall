@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -21,8 +20,6 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
-
-const defaultStarterDir = "rolecall"
 
 var _ screens.Host = (*window.Window)(nil)
 
@@ -61,7 +58,7 @@ func configOptions(home, dir, root string, cfg config.Config) []screens.Option {
 }
 
 // resolveDesktopLaunch decides whether the native Desktop app opens a Workspace directly
-// (auto-creating ~/rolecall on first run when config.toml has no workspace) or opens the
+// (auto-creating ~/.rolecall/workspace on first run when config.toml has no workspace) or opens the
 // in-window recovery view instead of failing to start.
 func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *screens.Recovery) {
 	cfg, err := config.Load(home, dir)
@@ -91,7 +88,12 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 			ConfigBroken: true,
 		}
 	case errors.Is(err, config.ErrNoWorkspace):
-		starter := filepath.Join(home, defaultStarterDir)
+		starter := config.DefaultWorkspace(home)
+		// Recover the old default if the Owner lost their settings.
+		legacy := filepath.Join(home, "rolecall")
+		if _, statErr := os.Lstat(starter); os.IsNotExist(statErr) && tracker.IsWorkspace(legacy) {
+			starter = legacy
+		}
 		opts := tracker.CreateWorkspaceOptions{Switch: tracker.IsWorkspace(starter)}
 		res, createErr := tracker.CreateWorkspace(home, starter, opts)
 		if createErr != nil {
@@ -282,19 +284,13 @@ func cannotOpen(stderr io.Writer, err error) {
 // openBrowser opens a page on disk in the default browser. It takes a file and not a
 // link, because every user of the machine can read a program's arguments.
 func openBrowser(page string) error {
-	opener := "xdg-open"
-	switch {
-	case runtime.GOOS == "darwin":
-		opener = "open"
-	case process.IsWSL() && process.OnPath("wslview"):
-		opener = "wslview"
-	}
-	status, err := process.Run(opener, page)
+	open := tracker.Open(page, false)
+	status, err := process.Run(open.Name, open.Args...)
 	if err != nil {
 		return err
 	}
 	if status != 0 {
-		return fmt.Errorf("%s exited with status %d", opener, status)
+		return fmt.Errorf("%s exited with status %d", open.Name, status)
 	}
 	return nil
 }

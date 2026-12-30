@@ -75,7 +75,7 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 
 func (s *Store) verifySent(f *os.File) error {
 	var want []byte
-	err := s.applications.QueryRow("SELECT digest FROM application_sent_files WHERE path=?", s.relativePath(f.Name())).Scan(&want)
+	err := s.db.QueryRow("SELECT digest FROM application_sent_files WHERE path=?", s.relativePath(f.Name())).Scan(&want)
 	if err != nil {
 		return fmt.Errorf("sent reference: %w", err)
 	}
@@ -91,7 +91,7 @@ func (s *Store) verifySent(f *os.File) error {
 }
 
 func (s *Store) registerSent(folder string) error {
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
