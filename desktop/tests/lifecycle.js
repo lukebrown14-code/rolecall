@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync,
-  realpathSync, renameSync, writeFileSync } = require("node:fs");
+  realpathSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -50,10 +50,16 @@ function newWorkspace() {
   return workspace;
 }
 
-function start(env = {}) {
-  const sandbox = process.env.ROLECALL_TEST_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
-  const electron = spawn(path.join(dist, "electron"), [...sandbox, path.join(__dirname, "lifecycle-app.js")],
-    { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
+const sandbox = process.env.ROLECALL_TEST_NO_SANDBOX === "1" ? ["--no-sandbox"] : [];
+const appScript = path.join(__dirname, "lifecycle-app.js");
+
+function start(env = {}, program = path.join(dist, "electron"), args = [...sandbox, appScript]) {
+  const electron = spawn(program, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  let errors = "";
+  electron.stderr.on("data", (text) => {
+    errors += text;
+    process.stderr.write(text);
+  });
   const lines = [];
   createInterface({ input: electron.stdout }).on("line", (line) => lines.push(line));
   let exit;
@@ -61,6 +67,7 @@ function start(env = {}) {
   return {
     pid: electron.pid,
     exit: () => exit,
+    errors: () => errors,
     exited: () => until(() => exit, "Electron did not exit"),
     line: (start) => until(() => lines.find((line) => line.startsWith(start)), `No ${start} from Electron`),
     all: (start) => lines.filter((line) => line.startsWith(start)),
@@ -894,12 +901,201 @@ async function aFinishedLateWriteStillGetsReloadReview() {
   await assertEnded(run);
 }
 
+const goPrograms = () => running().filter((p) => p.command.startsWith(`${goProgram}\0desktop-pipe`));
+
+// Opens Rolecall while another copy runs. It must end at once, having started no Go program.
+async function openAgain(env = {}, args = []) {
+  const before = goPrograms().map((p) => p.pid);
+  const second = start(env, path.join(dist, "electron"), [...sandbox, appScript, ...args]);
+  const { code } = await second.exited();
+  assert.ok(!second.has("STARTED"), "The second copy started a Go program");
+  assert.deepEqual(goPrograms().map((p) => p.pid), before, "The second copy started a Go program");
+  return { code, errors: second.errors() };
+}
+
+async function openingTwiceShowsTheFirstWindow() {
+  newWorkspace();
+  const run = await startWorking();
+  assert.equal((await openAgain()).code, 0);
+  await run.line("RAISED focus Rolecall");
+  assert.ok(!run.has("RAISED restore"), "A window that was not minimised was restored");
+
+  await run.do("minimise");
+  await openAgain();
+  await run.line("RAISED restore Rolecall");
+
+  const other = await openAgain({}, [`--rolecall-dir=${path.join(root, "untouched")}`]);
+  assert.equal(other.code, 1, "Exit status when --dir was not used");
+  assert.match(other.errors, /already open, so --dir was not used/);
+  assert.ok(!existsSync(path.join(root, "untouched/rolecall.sqlite")), "The second copy opened the Workspace");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function openingAgainWhileStartingSaysSo() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(workspace, ".rolecall-lock"), "", { mode: 0o600 });
+  const release = await holdLock(workspace);
+  try {
+    const run = start();
+    await run.line("STARTED");
+    await openAgain();
+    await run.line("NOTICE Starting Rolecall");
+    await run.line("RAISED focus Starting Rolecall");
+    release();
+    await run.line("LOADED");
+    assert.equal(run.all("NOTICE").length, 1);
+    process.kill(run.pid, "SIGTERM");
+    await assertEnded(run);
+  } finally {
+    release();
+  }
+}
+
+async function closingTheStartingNoticeEndsRolecall() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(workspace, ".rolecall-lock"), "", { mode: 0o600 });
+  const release = await holdLock(workspace);
+  try {
+    const run = start({ ROLECALL_TEST_CLOSE_NOTICE: "1" });
+    await run.line("NOTICE Starting Rolecall");
+    await assertEnded(run);
+    assert.ok(!existsSync(path.join(workspace, "rolecall.sqlite")), "The Workspace was opened");
+  } finally {
+    release();
+  }
+}
+
+async function openingAgainAsksNothingOfASaveQuestion() {
+  const { workspace, run, go, release } = await unansweredSave({ ROLECALL_TEST_READING: "1" });
+  try {
+    await run.do("close");
+    await run.do("close"); // asks whether to wait
+    await openAgain();
+    await run.line("RAISED focus Rolecall");
+    await assertHeld(run, go);
+  } finally {
+    release();
+  }
+  await assertSavedThenCloses(workspace, run);
+}
+
+async function openingAgainBehindAMessageStartsNothing() {
+  newWorkspace();
+  const run = await startWorking({ ROLECALL_TEST_READING: "1" });
+  process.kill(goProcess(), "SIGKILL");
+  await run.dialog();
+  assert.equal((await openAgain()).code, 0);
+  assert.equal(run.exit(), undefined, "The message was lost");
+  process.kill(run.pid, "SIGKILL"); // the Owner is still reading
+  await nothingRunning();
+}
+
+// The window has gone and the Go program is still writing. The new copy waits for it to end.
+async function openingAgainWhileClosingOpensAfterwards() {
+  const { workspace, run, go, release } = await unansweredSave({ ROLECALL_TEST_ANSWER: "1" });
+  try {
+    await run.do("forgetSteps");
+    await run.do("close");
+    await run.do("close"); // asks, and is answered "Close anyway"
+    await run.line("DIALOG-CLOSED");
+    await openAgain();
+    await run.line("NOTICE Closing Rolecall");
+    assert.deepEqual(goPrograms().map((p) => p.pid), [go], "Two Go programs ran");
+  } finally {
+    release();
+  }
+  await until(() => goProcess() && goProcess() !== go, "Rolecall did not open again");
+  assert.ok(hasTrack(workspace), "The change was not saved");
+  const opened = running().find((p) => p.command.includes("lifecycle-app.js") && !p.command.includes("--type="));
+  await delay(2_000);
+  process.kill(opened.pid, "SIGTERM");
+  await nothingRunning();
+}
+
+async function startingAgainAfterGoStoppedKeepsTheWorkspace() {
+  const { workspace, run, go, release } = await unansweredSave();
+  try {
+    process.kill(go, "SIGKILL");
+    await expectFailure(run, /stopped working/, /check that your last change was saved/);
+  } finally {
+    release();
+  }
+  assert.ok(!hasTrack(workspace), "The change was saved after all");
+  const again = await startWorking();
+  assert.equal(await again.do("heading"), "Today");
+  await again.do("close");
+  await assertEnded(again);
+}
+
+// A home that Rolecall has never seen.
+function newHome() {
+  const home = mkdtempSync(path.join(root, "home-"));
+  return { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_CACHE_HOME: path.join(home, ".cache") };
+}
+
+async function theFirstRunCreatesAWorkspace() {
+  const env = newHome();
+  for (const opening of ["first", "second"]) {
+    const run = await startWorking(env);
+    assert.equal(await run.do("heading"), "Today", `The ${opening} opening`);
+    assert.match(await run.do("text"), /Add your first role/);
+    await run.do("close");
+    await assertEnded(run);
+  }
+  const workspace = path.join(env.HOME, ".rolecall/workspace");
+  assert.ok(existsSync(path.join(workspace, "rolecall.sqlite")), "No Workspace was made");
+  assert.ok(readFileSync(path.join(env.XDG_CONFIG_HOME, "rolecall/config.toml"), "utf8").includes(workspace));
+}
+
+async function aMissingWorkspaceIsReplaced() {
+  newWorkspace();
+  const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
+  writeFileSync(config, `workspace = ${JSON.stringify(path.join(root, "gone"))}\n`);
+  const folder = mkdtempSync(path.join(root, "chosen-"));
+  const run = await startWorking({ ROLECALL_TEST_RECOVERY: "1", ROLECALL_TEST_CHOSEN_FOLDER: folder });
+  assert.match(await run.do("heading"), /Couldn’t open Workspace/);
+  await run.do("recoveryCreate");
+  await until(async () => (await run.do("heading")) === "Today", "Today did not load after creating a Workspace");
+  await run.do("close");
+  await assertEnded(run);
+  assert.ok(readFileSync(config, "utf8").includes(folder), "The new Workspace was not remembered");
+  const again = await startWorking();
+  assert.equal(await again.do("heading"), "Today");
+  await again.do("close");
+  await assertEnded(again);
+}
+
+// As a package installs them: `rolecall` beside the Desktop app, each starting the other's part.
+async function theRolecallCommandOpensTheApp() {
+  newWorkspace();
+  const other = mkdtempSync(path.join(root, "named-"));
+  cpSync(path.join(root, "untouched"), other, { recursive: true });
+  const app = path.join(dist, "rolecall-desktop");
+  writeFileSync(app, `#!/bin/sh\nexec "$(dirname "$0")/electron" ${sandbox.join(" ")} '${appScript}' "$@"\n`);
+  chmodSync(app, 0o755);
+  try {
+    const run = start({}, goProgram, ["--dir", other]);
+    await run.line("LOADED");
+    assert.ok(goPrograms()[0].command.includes(`--dir\0${other}\0`), "--dir did not reach the Go program");
+    process.kill(run.pid, "SIGTERM");
+    await assertEnded(run);
+    assert.ok(existsSync(path.join(other, "rolecall.sqlite")), "The named Workspace was not opened");
+  } finally {
+    rmSync(app);
+  }
+}
+
 async function main() {
   checkProfile(); // Immediately after the smoke test closed normally.
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
     closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
-    theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
+    theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, theRolecallCommandOpensTheApp,
+    theFirstRunCreatesAWorkspace, aMissingWorkspaceIsReplaced, openingTwiceShowsTheFirstWindow,
+    openingAgainWhileStartingSaysSo, closingTheStartingNoticeEndsRolecall,
+    openingAgainAsksNothingOfASaveQuestion, openingAgainBehindAMessageStartsNothing,
+    openingAgainWhileClosingOpensAfterwards, startingAgainAfterGoStoppedKeepsTheWorkspace, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
     closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves, theQuestionClosesOnceAnswered,
     endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
     closingAsASaveIsSentIsHeld, closingAsAFileIsSentIsHeld, leavingThePageWaitsForASave,
