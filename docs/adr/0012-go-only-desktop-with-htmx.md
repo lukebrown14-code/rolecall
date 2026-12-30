@@ -1,6 +1,6 @@
 ---
 status: accepted
-superseded-in-part-by: 0014
+superseded-in-part-by: 0014, 0025 (no Node toolchain, from the V1 cutover)
 ---
 > **Superseded in part by ADR-0014.** Wails, the separate `desktop/` build target that kept the
 > binary free of cgo, and "`rolecall serve` in the browser first" are replaced by a thin,

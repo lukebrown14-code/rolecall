@@ -1,5 +1,6 @@
 ---
 status: accepted
+superseded-in-part-by: 0025 (the web view shell, one binary with one process, from the V1 cutover)
 supersedes: 0012 (Wails, the separate `desktop/` build target without cgo, `rolecall serve` in the browser first), 0013 ("Settings hides Downloads", `rolecall serve` references)
 ---
 # The Desktop app runs in a thin native CGo shell, not Wails
