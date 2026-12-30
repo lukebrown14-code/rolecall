@@ -188,6 +188,9 @@ func newUpdating(t *testing.T) *updating {
 	t.Cleanup(func() {
 		close(u.ended)
 		u.github.Close()
+		// Cleanup callbacks and HTTP state can outlive the test. Drop the
+		// fixture's release bytes before the next heap measurement.
+		u.set(func() { u.genuine, u.release = nil, nil })
 	})
 	return u
 }
