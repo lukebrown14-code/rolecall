@@ -21,7 +21,7 @@ rm "$install/chrome-sandbox"
 
 app="$install/resources/app"
 mkdir -p "$app/tests"
-cp desktop/main.js "$app/"
+cp desktop/main.js desktop/menu.js "$app/"
 cp desktop/tests/smoke.js "$app/tests/"
 printf '{"name":"rolecall-desktop","version":"%s","main":"tests/smoke.js"}\n' "$version" > "$app/package.json"
 CGO_ENABLED=0 go build -tags nogui -ldflags "-X main.version=v$version" -o "$install/rolecall" ./cmd/rolecall

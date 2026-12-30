@@ -3,7 +3,8 @@ const { mkdirSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app, BrowserWindow, clipboard, dialog, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, Menu, shell } = require("electron");
+const { installMenu } = require("./menu");
 
 app.disableHardwareAcceleration(); // Keep idle memory under 350 MiB (docs/research/electron-ubuntu-24-04.md).
 
@@ -436,6 +437,7 @@ function openNotice(title, text) {
 }
 
 function startDesktop() {
+  installMenu(app, Menu);
   const executable = process.platform === "win32" ? "rolecall.exe" : "rolecall";
   const binary = path.join(path.dirname(process.execPath), executable);
   const args = workspaceDir ? ["desktop-pipe", "--dir", workspaceDir] : ["desktop-pipe"];
@@ -479,7 +481,7 @@ function startDesktop() {
 
   // Rolecall was opened again, with these arguments. A second copy has already gone, without
   // starting a Go program.
-  function openedAgain(args) {
+  function openedAgain(args, activation = false) {
     if (failure) return app.focus({ steal: true }); // the message is what there is to see
     let target = open(window) ? window : undefined;
     if (!target && (stopping || window)) { // closing, so not starting
@@ -490,7 +492,10 @@ function startDesktop() {
       if (!open(notice)) {
         notice = openNotice("Closing Rolecall", "Rolecall is finishing its work, then it will open again.");
       }
-    } else if (!target) sayStarting();
+    } else if (!target) {
+      if (activation && !open(notice)) return; // the first macOS activate leaves the timer in charge
+      sayStarting();
+    }
     target ??= notice;
     if (target.isMinimized()) target.restore();
     target.show();
@@ -498,7 +503,9 @@ function startDesktop() {
   }
   app.on("second-instance", (_event, _argv, _cwd, { args }) => openedAgain(args));
   // macOS sends this, and starts no second copy. It names no folder.
-  app.on("activate", () => openedAgain(process.argv.slice(1).filter((arg) => !arg.startsWith(dirFlag))));
+  app.on("activate", () => openedAgain(
+    process.argv.slice(1).filter((arg) => !arg.startsWith(dirFlag)), true,
+  ));
 
   function fail(message, advice) {
     if (failure) return;
@@ -520,7 +527,8 @@ function startDesktop() {
   const incomplete = () => fail("Rolecall is not installed completely.", reinstall);
   const checkSaved = "Open Rolecall again, and check that your last change was saved. " +
     "If this keeps happening, install Rolecall again.";
-  const stopped = () => fail("Rolecall stopped working.", checkSaved);
+  const startingAdvice = `Open Rolecall again. If this keeps happening: ${reinstall}`;
+  const stopped = () => fail("Rolecall stopped working.", signIn ? checkSaved : startingAdvice);
 
   app.on("window-all-closed", () => app.quit());
   // Every close, quit and held end of the session comes here. A Go program that was told to stop
