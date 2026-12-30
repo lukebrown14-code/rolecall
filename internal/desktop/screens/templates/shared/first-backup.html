@@ -1,0 +1,8 @@
+{{define "first-backup-notice"}}
+<div id="first-backup-notice" class="update-notice first-backup">
+<p>Before first opening this Workspace, this version of Rolecall saved a full backup of it to <code>{{.}}</code>. Rolecall never removes it. It is private: keep it as safe as the Workspace.</p>
+<form class="cluster cluster-wrap" hx-post="{{path "/backup-notice/dismiss"}}" hx-target="#first-backup-notice" hx-swap="outerHTML">
+<button type="submit" class="button-outline">Got it</button>
+</form>
+</div>
+{{end}}

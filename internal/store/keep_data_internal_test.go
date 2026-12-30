@@ -178,3 +178,22 @@ func TestABuildFromSourceHasNoProgramFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The first open of a database that also needs upgrading saves one backup, not one for each
+// reason, and a failed backup is not recorded as a first open.
+func TestAFirstOpenThatUpgradesSavesOneBackup(t *testing.T) {
+	root := currentDatabase(t)
+	execAll(t, root, shapeF10a597...)
+	execAll(t, root, "DELETE FROM preferences WHERE name='"+firstOpenKey+"'")
+	s, err := OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := s.FirstOpenBackup()
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if backups := backupsOf(t, root); len(backups) != 1 || filepath.Base(backups[0]) != filepath.Base(path) {
+		t.Errorf("backups = %v, recorded %q", backups, path)
+	}
+}

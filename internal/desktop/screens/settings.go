@@ -124,8 +124,10 @@ type settingsPage struct {
 	Saved savedIn
 	// These fields are set on Backup and export.
 	OfferMigration bool
-	BackupPaths    map[string]backupPathField
-	ExportURL      string
+	// FirstOpenBackup is where the backup taken before the first open was saved, or "".
+	FirstOpenBackup string
+	BackupPaths     map[string]backupPathField
+	ExportURL       string
 	// Error is settings this build cannot use, with every write blocked.
 	Error *errorState
 	// OOB marks the page for the out-of-band swap a POST answers with.

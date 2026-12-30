@@ -66,10 +66,23 @@ func InitializeStarterWorkspace(root string) error {
 	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {
 		return err
 	}
+	if err = recordNewWorkspace(stage); err != nil {
+		return err
+	}
 	if err = os.Rename(filepath.Join(stage, databaseName), filepath.Join(root, databaseName)); err != nil {
 		return err
 	}
 	return osFiles{}.SyncDir(root)
+}
+
+// recordNewWorkspace records that the Workspace staged in root has nothing from before
+// this Rolecall to keep.
+func recordNewWorkspace(root string) error {
+	db, err := workspaceDB(root)
+	if err != nil {
+		return err
+	}
+	return errors.Join(writeFirstOpen(db, firstOpen{}), db.Close())
 }
 
 func makeWorkspaceDirs(root string, files FileSystem) error {

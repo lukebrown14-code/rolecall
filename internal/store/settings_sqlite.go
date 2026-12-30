@@ -224,8 +224,8 @@ func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
  WHEN p.value='[]' THEN json_group_array(json(i.value) ORDER BY i.position)
  ELSE json_group_object(i.name,json(i.value) ORDER BY i.position)
  END FROM preferences p LEFT JOIN setting_items i ON p.name=i.preference
- WHERE p.name<>?
- GROUP BY p.name ORDER BY p.name`, settingsHistoryKey)
+ WHERE p.name NOT IN (?,?)
+ GROUP BY p.name ORDER BY p.name`, settingsHistoryKey, firstOpenKey)
 	if err != nil {
 		return w, err
 	}

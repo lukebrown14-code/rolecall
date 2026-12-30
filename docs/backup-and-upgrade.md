@@ -50,11 +50,20 @@ that an older release can read. Installing the older binary does not do that.
 
 ### What an update does with your data
 
-An update replaces the program, not your Workspace. When a release changes the database format,
-Rolecall first saves a backup beside the Workspace, such as
-`~/rolecall-backup-v1-20261229-101500.000`. If it cannot save one, it does not upgrade or open the
-Workspace. Rolecall never removes these backups. Delete old ones yourself; keep them as private as
-the Workspace.
+An update replaces the program, not your Workspace. Rolecall saves a full backup beside the
+Workspace, such as `~/rolecall-backup-v3-20261229-101500.000`:
+
+- before this version first opens an existing Workspace, even when the format has not changed
+- before it changes the database format
+
+If it cannot save one, it does not open the Workspace. Free some space or make the folder that holds
+the Workspace writable, then open it again. Rolecall tells you where the first backup is, in a
+notice and under **Settings → Backup and export**. It never removes these backups. Delete old ones
+yourself; keep them as private as the Workspace. A new Workspace needs none.
+
+The number after `-backup-v` is the Workspace version. Restore one with `rolecall restore`. A `-v0-`
+backup is from before the database (v0.7.4 and earlier): it is a plain copy of the whole folder, so
+do not use `restore`. Copy the folder and open the copy.
 
 Never keep a Workspace inside the program folder (`Rolecall.app` or `~/.local/share/rolecall`).
 Rolecall refuses to open one there, and `install.sh` stops without changing anything.
@@ -66,7 +75,7 @@ Rolecall refuses to open one there, and `install.sh` stops without changing anyt
 2. Save a backup (see [Back up a Workspace](#back-up-or-restore-a-workspace)) and keep that folder. It is your rollback point.
 3. If you still have a Workspace from before v1 (it has `workspace.json` and no `rolecall.sqlite`),
    also copy the whole folder, hidden files included (`cp -a ~/rolecall ~/rolecall-before-v1`). The
-   first v1 start imports it once. Backups saved by v1 hold `rolecall.sqlite`, which releases up to
+   first v1 start saves a copy and imports it once. Backups saved by v1 hold `rolecall.sqlite`, which releases up to
    v0.7.4 cannot read.
 
 ### What an older release does with a newer Workspace

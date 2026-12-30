@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const (
@@ -65,8 +64,12 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		report = func(ImportProgress) {}
 	}
 	err = s.exclusively(func(locked *Store) error {
+		var copied string
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
-			err := locked.cutover(report)
+			if copied, err = locked.copyBeforeImport(); err != nil {
+				return fmt.Errorf(backupFailed, err)
+			}
+			err = locked.cutover(report)
 			report(ImportProgress{Step: ImportDone})
 			if err != nil {
 				return fmt.Errorf("Workspace migration stopped. Original files retained. Fix the problem and retry opening: %w", err)
@@ -77,13 +80,14 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		if err := locked.openDatabase(true); err != nil {
 			return err
 		}
+		// Before anything below changes the Workspace.
+		if err := locked.backupBeforeOpening(copied); err != nil {
+			_ = locked.Close()
+			return fmt.Errorf(backupFailed, err)
+		}
 		if err := locked.markImported(); err != nil {
 			_ = locked.Close()
 			return err
-		}
-		if err := locked.backupBeforeUpgrade(); err != nil {
-			_ = locked.Close()
-			return fmt.Errorf("Rolecall could not back up the Workspace, so it was not upgraded. Fix the problem and retry opening: %w", err)
 		}
 		if err := locked.upgradeWorkspace(); err != nil {
 			_ = locked.Close()
@@ -125,21 +129,6 @@ func (s *Store) tightenModes() error {
 		}
 	}
 	return nil
-}
-
-// backupBeforeUpgrade saves a restorable copy beside the Workspace before the first upgrade
-// step changes the database (ADR-0021). A current database needs none. Rolecall never
-// removes these copies.
-func (s *Store) backupBeforeUpgrade() error {
-	version, err := databaseVersion(s.db)
-	if err != nil || version >= schemaVersion {
-		return err
-	}
-	root, err := resolve(s.root)
-	if err != nil {
-		return err
-	}
-	return s.Backup(fmt.Sprintf("%s-backup-v%d-%s", root, version, time.Now().Format("20060102-150405.000")))
 }
 
 // Upgrade only on writer startup, which holds the Workspace lock. Inspection must leave
@@ -358,6 +347,18 @@ func (s *Store) markImported() error {
 	if _, err := os.Lstat(original); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	legacy, err := s.hasLegacyRecords()
+	if err != nil || !legacy {
+		return err
+	}
+	if err := os.Mkdir(original, privateDirMode); err != nil {
+		return err
+	}
+	return s.fs().SyncDir(s.root)
+}
+
+// hasLegacyRecords reports whether the folder holds records an import reads.
+func (s *Store) hasLegacyRecords() (bool, error) {
 	legacy := false
 	for _, name := range []string{legacyWorkspaceFile, profileDir, jobsSegment} {
 		err := filepath.WalkDir(filepath.Join(s.root, name), func(path string, _ fs.DirEntry, err error) error {
@@ -378,19 +379,13 @@ func (s *Store) markImported() error {
 			return nil
 		})
 		if err != nil {
-			return err
+			return false, err
 		}
 		if legacy {
 			break
 		}
 	}
-	if !legacy {
-		return nil
-	}
-	if err := os.Mkdir(original, privateDirMode); err != nil {
-		return err
-	}
-	return s.fs().SyncDir(s.root)
+	return legacy, nil
 }
 
 func verifyOriginal(root, original string) error {

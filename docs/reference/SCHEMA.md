@@ -611,6 +611,13 @@ writer adds to it in the transaction that changes a setting. It is not a setting
 read, revision or write includes it. Tracks, `trusted_links` and `ai_guardrails` are never in it. Backups
 carry it; the portable export leaves it out. An older Rolecall keeps it but adds nothing.
 
+`first_open` is the preference recording that this version of Rolecall has opened the
+Workspace, so the full backup before the first open (ADR-0025) is saved once. It is an object:
+`backup` is where that backup was saved (absent for a new Workspace, which needs none) and
+`seen` is true once the Owner has dismissed the notice. It is not a setting: no settings read,
+revision or write includes it. Backups saved after it carry it; the backup it names does not,
+so a Workspace restored from that one is backed up again.
+
 `trusted_links` is the preference listing the Profile links the Owner trusts, each as a build
 keys it: the address with its host in lower case, without the scheme's usual port, and with
 every character outside ASCII percent-encoded (ADR-0022). Until the Owner first chooses

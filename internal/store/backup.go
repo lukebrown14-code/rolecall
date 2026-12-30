@@ -69,6 +69,10 @@ func (s *Store) Backup(dest string) error {
 		if err != nil {
 			return err
 		}
+		// SQLite does not flush what VACUUM INTO writes.
+		if err = syncFile(filepath.Join(stage, databaseName)); err != nil {
+			return err
+		}
 		if backupCopying != nil {
 			backupCopying()
 		}

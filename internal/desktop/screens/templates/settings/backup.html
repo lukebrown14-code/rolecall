@@ -24,6 +24,13 @@
 </section>
 {{end}}
 
+{{define "settings-first-backup"}}
+<section class="setting">
+<h3 class="setting-label">Backup from before this version</h3>
+<p class="setting-why first-backup">Before first opening this Workspace, this version of Rolecall saved a full backup to <code>{{.}}</code>. Rolecall never removes it.</p>
+</section>
+{{end}}
+
 {{define "backup-path-field"}}
 <div class="field">
 <label for="{{.ID}}">{{.Label}}</label>
