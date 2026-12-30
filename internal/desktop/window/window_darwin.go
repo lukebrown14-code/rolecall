@@ -23,6 +23,8 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/process"
 )
 
+const openProgram = "open"
+
 // AppKit runs only on the process's main thread. Locking here, during package init, keeps
 // the main goroutine on that thread, so Run (called from main) can enter [NSApp run].
 // Locking starts no AppKit code: `rolecall mcp` still never touches it.

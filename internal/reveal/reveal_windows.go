@@ -51,15 +51,15 @@ func RevealPaths(paths ...string) error {
 	return nil
 }
 
-func parsePIDL(path string) (uintptr, error) {
+func parsePIDL(path string) (unsafe.Pointer, error) {
 	w, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var pidl uintptr
+	var pidl unsafe.Pointer
 	hr, _, _ := procParseDisplayName.Call(0, 0, uintptr(unsafe.Pointer(w)), 0, uintptr(unsafe.Pointer(&pidl)), 0)
 	if int32(hr) < 0 {
-		return 0, syscall.Errno(uint32(hr))
+		return nil, syscall.Errno(uint32(hr))
 	}
 	return pidl, nil
 }
@@ -69,11 +69,11 @@ func selectGroup(folder string, paths []string) error {
 	if err != nil {
 		return err
 	}
-	defer windows.CoTaskMemFree(unsafe.Pointer(folderID))
-	files := make([]uintptr, 0, len(paths))
+	defer windows.CoTaskMemFree(folderID)
+	files := make([]unsafe.Pointer, 0, len(paths))
 	defer func() {
 		for _, id := range files {
-			windows.CoTaskMemFree(unsafe.Pointer(id))
+			windows.CoTaskMemFree(id)
 		}
 	}()
 	children := make([]uintptr, 0, len(paths))
@@ -83,7 +83,7 @@ func selectGroup(folder string, paths []string) error {
 			return parseErr
 		}
 		files = append(files, id)
-		child, _, _ := procFindChild.Call(folderID, id)
+		child, _, _ := procFindChild.Call(uintptr(folderID), uintptr(id))
 		if child == 0 {
 			return fmt.Errorf("cannot make folder-relative item for %q", path)
 		}
@@ -93,7 +93,7 @@ func selectGroup(folder string, paths []string) error {
 	if len(children) > 0 {
 		childPtr = uintptr(unsafe.Pointer(&children[0]))
 	}
-	hr, _, _ := procSelectItems.Call(folderID, uintptr(len(children)), childPtr, 0)
+	hr, _, _ := procSelectItems.Call(uintptr(folderID), uintptr(len(children)), childPtr, 0)
 	runtime.KeepAlive(children)
 	runtime.KeepAlive(files)
 	if int32(hr) < 0 {
