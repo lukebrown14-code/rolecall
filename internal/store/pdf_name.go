@@ -1,29 +1,54 @@
 package store
 
 import (
-	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 )
 
-// WindowsPDFName escapes characters that cannot appear in a Windows PDF filename.
-// Escaping the percent sign keeps an escape distinct from the same text typed literally.
+const windowsPDFSeparators = `<>:/\|?*`
+
+var pdfSeparatorRun = regexp.MustCompile(`[ \p{Cc}<>:/\\|?*-]+`)
+
+// WindowsPDFName makes a generated PDF filename readable and valid on Windows.
 func WindowsPDFName(name string) string {
-	stem := strings.TrimSuffix(name, pdfExt)
-	last := len(strings.TrimRight(stem, ". "))
-	first, _, _ := strings.Cut(name, ".")
-	first = strings.TrimRight(first, " ")
-	device := deviceName.MatchString(name) || strings.EqualFold(first, "CONIN$") || strings.EqualFold(first, "CONOUT$")
-	var encoded strings.Builder
-	for i, r := range stem {
-		if (device && i == 0) || i >= last || strings.ContainsRune(`%<>:"/\|?*`, r) || unicode.IsControl(r) {
-			fmt.Fprintf(&encoded, "%%%02X", r)
-		} else {
-			encoded.WriteRune(r)
+	name = strings.TrimRight(name, ". ")
+	stem := strings.TrimRight(strings.TrimSuffix(name, pdfExt), ". ")
+	stem = strings.ReplaceAll(stem, `"`, "'")
+	var clean strings.Builder
+	end := 0
+scan:
+	for _, span := range pdfSeparatorRun.FindAllStringIndex(stem, -1) {
+		start, next := span[0], span[1]
+		clean.WriteString(stem[end:start])
+		run := stem[start:next]
+		switch {
+		case strings.ContainsAny(run, windowsPDFSeparators):
+			if strings.Trim(stem[next:], ". -") == "" {
+				end = len(stem)
+				break scan
+			}
+			if start > 0 {
+				clean.WriteString(" - ")
+			}
+		case strings.ContainsFunc(run, unicode.IsControl):
+			if start > 0 && next < len(stem) {
+				clean.WriteByte(' ')
+			}
+		default:
+			clean.WriteString(run)
 		}
+		end = next
 	}
-	if encoded.Len() == 0 {
-		return "%empty" + pdfExt
+	clean.WriteString(stem[end:])
+	stem = strings.TrimRight(clean.String(), ". ")
+	if stem == "" {
+		stem = "Document"
 	}
-	return encoded.String() + pdfExt
+	first, _, _ := strings.Cut(stem, ".")
+	first = strings.TrimRight(first, " ")
+	if deviceName.MatchString(stem) || strings.EqualFold(first, "CONIN$") || strings.EqualFold(first, "CONOUT$") {
+		stem = first + "_" + stem[len(first):]
+	}
+	return stem + pdfExt
 }

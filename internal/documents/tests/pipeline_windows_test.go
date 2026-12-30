@@ -96,8 +96,8 @@ func TestWindowsBuildRealPDFs(t *testing.T) {
 		t.Fatalf("title changed during the build: %v, %v", app, err)
 	}
 	for i, path := range result.PDFs {
-		want := []string{"Alex Quinn Resume Acme Product Manager%3A Growth %7C Platform.pdf",
-			"Alex Quinn Acme Product Manager%3A Growth %7C Platform Cover Letter.pdf"}[i]
+		want := []string{"Alex Quinn Resume Acme Product Manager - Growth - Platform.pdf",
+			"Alex Quinn Acme Product Manager - Growth - Platform Cover Letter.pdf"}[i]
 		if filepath.Base(path) != want {
 			t.Errorf("PDF name = %q, want %q", filepath.Base(path), want)
 		}
