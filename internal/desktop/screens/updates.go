@@ -3,6 +3,7 @@ package screens
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -31,6 +32,25 @@ func WithUpdates(version, endpoint string) Option {
 	return func(c *config) {
 		c.updates = &updateChecks{version: version, endpoint: cmp.Or(endpoint, latestRelease)}
 	}
+}
+
+// UpdateInstaller is how this kind of install takes an update (ADR-0026).
+type UpdateInstaller struct {
+	// Key is the public half of the key this project signs a release with.
+	Key ed25519.PublicKey
+	// File is the name of the release file this install takes.
+	File string
+	// Install gives the installer the checked update, and returns nil once the installer has
+	// taken over. Reading update gives the bytes that were checked, or fails: a file changed
+	// since the check is never read to its end without an error. An Install that has not read
+	// all of update without an error installs nothing.
+	Install func(ctx context.Context, update io.Reader) error
+}
+
+// WithUpdateInstaller lets the Owner install an update from inside the app. Nothing uses it
+// yet: #554 adds the update, and #555 and #556 the installer for each system.
+func WithUpdateInstaller(i UpdateInstaller) Option {
+	return func(c *config) { c.updateInstaller = &i }
 }
 
 type updateChecks struct {
