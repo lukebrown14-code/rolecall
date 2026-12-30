@@ -200,6 +200,7 @@ Contributions are released under the MIT licence ([LICENSE](LICENSE)).
 | `cmd/rolecall/` | the command-line entry point |
 | [`internal/desktop/screens/`](internal/desktop/screens/) | desktop pages, templates, styles and interactions |
 | [`internal/desktop/window/`](internal/desktop/window/) | native window and operating system integration |
+| [`internal/desktop/pipe/`](internal/desktop/pipe/) | the link to a parent program that shows the window ([contract](docs/reference/desktop-pipe.md)) |
 | [`internal/tracker/`](internal/tracker/) | shared list, form, move and undo rules |
 | [`internal/store/`](internal/store/) | Workspace database and files |
 | [`internal/documents/`](internal/documents/) | PDF generation and checks |
