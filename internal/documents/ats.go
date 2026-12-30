@@ -99,13 +99,11 @@ func atsProblems(markdown, raw, layout, fonts string, letter bool) []string {
 			}
 		}
 		problems = append(problems, roleLineProblems(markdown, lines)...)
-		headingLines := lines
+		var layoutLines []string
 		if isWindows {
-			// Poppler can join a heading and the following paragraph in reading
-			// order even though the heading occupies its own line on the page.
-			headingLines = append(headingLines, splitLines(layout)...)
+			layoutLines = splitLines(layout)
 		}
-		problems = append(problems, headingProblems(markdown, headingLines)...)
+		problems = append(problems, headingProblems(markdown, lines, layoutLines)...)
 		problems = append(problems, skillsOrderProblems(markdown, raw)...)
 	}
 	problems = append(problems, charProblems(raw)...)
@@ -187,19 +185,32 @@ var standardHeadings = []string{
 
 // headingProblems is each level-2 heading that is not standard, or that the PDF does not
 // yield as words.
-func headingProblems(markdown string, lines []string) []string {
+func headingProblems(markdown string, lines, layoutLines []string) []string {
 	printed := map[string]bool{}
+	readingOrder := make([]string, 0, len(lines))
 	for _, line := range lines {
-		printed[flat(line)] = true
+		line = flat(line)
+		printed[line] = true
+		readingOrder = append(readingOrder, line)
+	}
+	laidOut := map[string]bool{}
+	for _, line := range layoutLines {
+		laidOut[flat(line)] = true
 	}
 	var problems []string
 	for _, m := range section2.FindAllStringSubmatch(markdown, -1) {
 		plain := markdownPlain(m[1])
+		heading := flat(plain)
+		// Windows Poppler can join a heading to the paragraph. Accept that
+		// only if the words stay intact and the heading has its own layout line.
+		joined := laidOut[heading] && slices.ContainsFunc(readingOrder, func(line string) bool {
+			return strings.HasPrefix(line, heading+" ")
+		})
 		switch {
-		case !slices.Contains(standardHeadings, flat(plain)):
+		case !slices.Contains(standardHeadings, heading):
 			problems = append(problems, "section heading "+repr(plain)+" is not one an ATS recognises; use a standard one"+
 				" such as Professional Summary, Key Skills, Professional Experience, Skills or Education")
-		case !printed[flat(plain)]:
+		case !printed[heading] && !joined:
 			problems = append(problems, "section heading "+repr(plain)+" does not come out of the PDF as one line")
 		}
 	}

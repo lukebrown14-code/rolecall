@@ -113,8 +113,14 @@ func TestWindowsATSChecksStandaloneHeadingsInTheLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pdf.Layout = pdf.Raw
+	merged := pdf.Raw
+	pdf.Raw = header + "P R O F E S S I O N A L SUMMARY Backend developer.\n"
 	if _, err := documents.CheckPDF(source, pdf, profile.Contact(), ""); err == nil {
-		t.Fatal("a heading run into its paragraph in both modes passed the check")
+		t.Error("a heading with split letters in reading order passed the check")
+	}
+
+	pdf.Raw, pdf.Layout = merged, merged
+	if _, err := documents.CheckPDF(source, pdf, profile.Contact(), ""); err == nil {
+		t.Error("a heading run into its paragraph in both modes passed the check")
 	}
 }

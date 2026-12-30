@@ -191,7 +191,7 @@ jobs:
           $pandocBin = (Get-ChildItem -Path $pandoc -Recurse -Filter pandoc.exe -File | Select-Object -First 1).DirectoryName
           if (-not $typstBin -or -not $pandocBin) { throw "Missing a pinned PDF tool" }
           $env:PATH = "$typstBin;$pandocBin;$env:PATH"
-          go test -tags nogui -count=1 -v ./internal/documents/tests -run '^TestWindowsBuildRealPDFs$'
+          go test -tags nogui -count=1 -v ./internal/documents/tests -run '^(TestWindowsBuildRealPDFs|TestWindowsATSChecksStandaloneHeadingsInTheLayout|TestPDFCheck)$'
       # Every write syncs to disk, which is slow on this runner: the largest packages come
       # close to Go's 10-minute default.
       - run: go test -timeout 20m -tags nogui ./...
