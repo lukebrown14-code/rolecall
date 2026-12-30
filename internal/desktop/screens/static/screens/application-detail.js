@@ -113,9 +113,23 @@
       return;
     }
     navigator.clipboard.writeText(copy.getAttribute("data-copy")).then(function () {
-      copy.textContent = "Link copied";
+      if (copy.classList.contains("record-copy-prompt")) {
+        copy.textContent = "Prompt copied";
+        say("Prompt copied.");
+      } else {
+        copy.textContent = "Link copied";
+      }
     }, function () {
-      copy.textContent = "Select the address above to copy it";
+      if (copy.classList.contains("record-copy-prompt")) {
+        var fallback = copy.nextElementSibling;
+        if (fallback && fallback.hasAttribute("data-copy-fallback")) {
+          fallback.hidden = false;
+        }
+        copy.textContent = "Copy failed";
+        say("Copy failed. Select and copy the prompt shown below.");
+      } else {
+        copy.textContent = "Select the address above to copy it";
+      }
     });
   });
 })();

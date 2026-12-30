@@ -86,6 +86,13 @@
 {{- end}}
 <div class="rail-block record-utilities">
 {{template "record-people" $}}
+<div class="copy-prompts">
+<span class="copy-prompts-label">Copy a prompt for your AI client</span>
+{{range .Prompts}}<span class="copy-prompt">
+<button type="button" class="link record-copy-prompt" data-copy="{{.Text}}">Copy {{.Label}} prompt</button>
+<span class="copy-prompt-fallback" data-copy-fallback hidden>{{.Text}}</span>
+</span>{{end}}
+</div>
 <a class="link record-handoff" href="{{.Handoff}}">Harness handoff</a>
 </div>
 {{- end}}

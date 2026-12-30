@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
@@ -26,6 +27,19 @@ var handoffTasks = [...]struct{ ID, Label string }{
 	{"draft-documents", "Draft Documents"},
 	{"prepare-interview", "Prepare for an interview"},
 	{"draft-follow-up", "Draft a follow-up"},
+}
+
+type copyPrompt struct{ Label, Text string }
+
+func promptsForApplication(id string) []copyPrompt {
+	prompts := make([]copyPrompt, 0, len(handoffTasks))
+	for _, task := range handoffTasks {
+		prompts = append(prompts, copyPrompt{
+			Label: task.Label,
+			Text:  "Use the Rolecall skill to " + strings.ToLower(task.Label) + " for Application `" + id + "`.",
+		})
+	}
+	return prompts
 }
 
 type handoffRequest struct {
