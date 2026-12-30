@@ -486,12 +486,9 @@ type editSave struct {
 // message is what a saved Edit answers with.
 func (s editSave) message(form tracker.EditForm) string {
 	message := s.company + " · Saved"
-	fit := s.now.Fit
-	if f, ok := s.plan.Patch.Scalars[string(tracker.KeyFit)]; ok {
-		fit = f
-	}
-	if _, changedFit := s.plan.Patch.Scalars[string(tracker.KeyFit)]; s.plan.Ad != nil && !changedFit && fit != "" {
-		message += " · " + fit + " fit was judged on the earlier ad: ask your AI client to assess it again"
+	// A saved ad leaves a Fit judged on the earlier one, unless this save changed the Fit too.
+	if _, changedFit := s.plan.Patch.Scalars[string(tracker.KeyFit)]; s.plan.Ad != nil && !changedFit && s.now.Fit != "" {
+		message += " · " + s.now.Fit + " fit was judged on the earlier ad: ask your AI client to assess it again"
 	}
 	if reason := form.Typed[tracker.KeyCloseReason]; reason != form.Opened[tracker.KeyCloseReason] && !store.ClosedStatus(s.now.Status) {
 		message += " · close reason not saved: the Status is " + s.now.Status
