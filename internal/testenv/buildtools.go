@@ -47,7 +47,7 @@ const (
 func FakeBuildTools(t testing.TB) *BuildTools {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("the pandoc, typst and pdftotext stand-ins are shell scripts; PDFs on Windows are #534")
+		t.Skip("these build stand-ins are Unix shell scripts; Windows has separate PDF build tests")
 	}
 	tools := &BuildTools{t: t, dir: t.TempDir()}
 	for name, body := range buildStubs {

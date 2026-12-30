@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 
@@ -189,6 +190,10 @@ func (a *app) startEditor(say func(string), configured, file string, compose fun
 		return
 	}
 	if !a.editorOnPath(editor) {
+		if runtime.GOOS == "windows" {
+			say("Could not find the editor " + editor + ". Set Editor to an .exe, with quotes around a path with spaces if you add flags. Open " + file + " in your editor.")
+			return
+		}
 		say("The editor " + editor + " is not installed. Open " + file + " in your editor.")
 		return
 	}
@@ -285,12 +290,12 @@ func (a *app) externalLookup(name string) bool {
 	if a.external != nil && a.external.Lookup != nil {
 		return a.external.Lookup(name)
 	}
-	return process.OnPath(name)
+	_, err := process.LookPath(name)
+	return err == nil
 }
 
-// editorOnPath reports whether the Editor's executable can be found. The first shell word is
-// the program; its flags and later words are not checked.
+// editorOnPath reports whether the Editor's executable can be found. The Editor preference can include flags, which are ignored for lookup.
 func (a *app) editorOnPath(editor string) bool {
-	exe := tracker.FirstShellWord(editor)
+	exe := tracker.EditorExecutable(editor)
 	return exe != "" && a.externalLookup(exe)
 }
