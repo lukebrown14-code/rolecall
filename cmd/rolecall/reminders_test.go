@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,45 +61,25 @@ func TestNativeReminder(t *testing.T) {
 	}
 }
 
-func TestNativeReminderStopsWhenTheRunCloses(t *testing.T) {
-	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
-	command, name := "notify-send", runtime.GOOS
-	if name == "darwin" {
-		command = "osascript"
-	}
-	dir := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "started")
-	t.Setenv("PATH", dir)
-	t.Setenv("ROLECALL_NOTIFY_STARTED", marker)
-	if err := os.WriteFile(filepath.Join(dir, command), []byte("#!/bin/sh\n/usr/bin/touch \"$ROLECALL_NOTIFY_STARTED\"\n/bin/sleep 60\n"), 0700); err != nil {
+// reminderServer is a run on the Workspace at root. It ends with the test.
+func reminderServer(t *testing.T, root string, options ...screens.Option) *screens.Server {
+	t.Helper()
+	workspace, err := store.OpenWorkspace(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- nativeReminder(ctx, name, "Synthetic reminder") }()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("stand-in command did not start")
-		}
-		time.Sleep(5 * time.Millisecond)
+	server, err := screens.Listen(workspace, options...)
+	if err != nil {
+		_ = workspace.Close()
+		t.Fatal(err)
 	}
-	cancel()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("cancelled notification command returned nil")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("closing Rolecall waited for a hung notification command")
-	}
+	t.Cleanup(server.Close)
+	return server
 }
 
-func TestRunRemindersChecksOnAShortIntervalAndClaimsOnce(t *testing.T) {
+// workspaceWithInterview is a new Workspace with one interview, at the given time.
+func workspaceWithInterview(t *testing.T, at time.Time) string {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
 		t.Fatal(err)
@@ -105,93 +88,127 @@ func TestRunRemindersChecksOnAShortIntervalAndClaimsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
-	if _, err := workspace.SaveApplicationEvent("SWE/fern", 0, 0, store.EventDetails{
-		Kind: "interview", Title: "Synthetic interview", At: now.Format(store.NextStepDateTimeLayout),
-	}); err != nil {
-		_ = workspace.Close()
+	_, err = workspace.SaveApplicationEvent("SWE/fern", 0, 0, store.EventDetails{
+		Kind: "interview", Title: "Synthetic interview", At: at.Format(store.NextStepDateTimeLayout),
+	})
+	if err := errors.Join(err, workspace.Close()); err != nil {
 		t.Fatal(err)
 	}
-	machinePath := filepath.Join(t.TempDir(), "config.toml")
-	options := []screens.Option{
-		screens.WithClock(func() time.Time { return now }),
-		screens.WithMachine(screens.Machine{
-			Path: machinePath,
-			Read: func() (config.Config, error) { return config.Config{InterviewAlert: "0"}, nil },
-		}),
-	}
-	first, err := screens.Listen(workspace, options...)
-	if err != nil {
-		_ = workspace.Close()
-		t.Fatal(err)
-	}
-	second, err := screens.Listen(workspace, options...)
-	if err != nil {
-		first.Close()
-		t.Fatal(err)
-	}
+	return root
+}
 
+func TestAHungReminderDoesNotHoldUpClosing(t *testing.T) {
+	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
+	command := "notify-send"
+	if runtime.GOOS == "darwin" {
+		command = "osascript"
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	marker := filepath.Join(home, "started")
+	t.Setenv("PATH", dir)
+	t.Setenv("ROLECALL_NOTIFY_STARTED", marker)
+	script := "#!/bin/sh\n: > \"$ROLECALL_NOTIFY_STARTED\"\nexec /bin/sleep 60\n"
+	if err := os.WriteFile(filepath.Join(dir, command), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	server := reminderServer(t, workspaceWithInterview(t, at),
+		screens.WithClock(func() time.Time { return at }),
+		screens.WithMachine(screens.Machine{
+			Path: filepath.Join(home, "config.toml"),
+			Read: func() (config.Config, error) { return config.Config{InterviewAlert: "0"}, nil },
+		}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	delivered := make(chan string, 4)
-	done := make(chan struct{}, 2)
-	for _, server := range []*screens.Server{first, second} {
-		go func(server *screens.Server) {
+	done := make(chan struct{})
+	go func() {
+		runReminders(ctx, server)
+		close(done)
+	}()
+	for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stand-in command did not start")
+		}
+	}
+	closing := time.Now()
+	cancel()
+	<-done
+	// Without the cancel the command ends at its own limit.
+	if took := time.Since(closing); took > reminderCommandTimeout/2 {
+		t.Errorf("closing took %v with a hung notification command", took)
+	}
+}
+
+// Two copies of Rolecall share a Workspace. The interview falls due only once both have looked, and
+// is told once, also after Rolecall opens again.
+func TestRunRemindersChecksOnAShortIntervalAndClaimsOnce(t *testing.T) {
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	root, path := workspaceWithInterview(t, at), filepath.Join(t.TempDir(), "config.toml")
+	var due atomic.Bool
+	delivered := make(chan string, 8)
+	run := func() (checks func(int64), stop func()) {
+		var reads atomic.Int64
+		server := reminderServer(t, root,
+			screens.WithClock(func() time.Time {
+				if due.Load() {
+					return at
+				}
+				return at.Add(-time.Minute)
+			}),
+			screens.WithMachine(screens.Machine{Path: path, Read: func() (config.Config, error) {
+				reads.Add(1)
+				return config.Config{InterviewAlert: "0"}, nil
+			}}))
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
 			runRemindersEvery(ctx, server, 5*time.Millisecond, func(body string) error {
 				delivered <- body
 				return nil
 			})
-			done <- struct{}{}
-		}(server)
-	}
-	select {
-	case got := <-delivered:
-		if got != "Interview reminder. Open Rolecall for details." {
-			t.Fatalf("reminder wording = %q", got)
+			close(done)
+		}()
+		// checks waits for n more checks to have ended: each reads config.toml once.
+		checks = func(n int64) {
+			t.Helper()
+			until := reads.Load() + n + 1
+			for deadline := time.Now().Add(20 * time.Second); reads.Load() < until; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("Rolecall stopped looking for reminders")
+				}
+			}
 		}
-	case <-time.After(time.Second):
-		t.Fatal("the due reminder was not checked without a 30-second wait")
-	}
-	time.Sleep(60 * time.Millisecond)
-	if len(delivered) != 0 {
-		t.Fatalf("repeated reminder checks delivered %d more notifications", len(delivered))
-	}
-	cancel()
-	for range 2 {
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-			t.Fatal("reminder loop did not stop when the run closed")
+		return checks, func() {
+			cancel()
+			<-done
+			server.Close()
 		}
 	}
-	first.Close()
-	second.Close()
-
-	workspace, err = store.OpenWorkspace(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := screens.Listen(workspace, options...)
-	if err != nil {
-		_ = workspace.Close()
-		t.Fatal(err)
-	}
-	defer reopened.Close()
-
-	reopenCtx, reopenCancel := context.WithCancel(context.Background())
-	reopenDone := make(chan struct{})
-	go func() {
-		runRemindersEvery(reopenCtx, reopened, 5*time.Millisecond, func(body string) error {
-			delivered <- body
-			return nil
-		})
-		close(reopenDone)
-	}()
-	time.Sleep(60 * time.Millisecond)
-	reopenCancel()
-	<-reopenDone
+	first, stopFirst := run()
+	second, stopSecond := run()
+	first(1)
+	second(1)
 	if len(delivered) != 0 {
-		t.Fatalf("reopening delivered another notification; queued bodies: %d", len(delivered))
+		t.Fatalf("%q was sent before it was due", <-delivered)
+	}
+	due.Store(true)
+	first(3)
+	second(3)
+	stopFirst()
+	stopSecond()
+	third, stopThird := run()
+	third(3)
+	stopThird()
+	close(delivered)
+	var got []string
+	for body := range delivered {
+		got = append(got, body)
+	}
+	if want := []string{"Interview reminder. Open Rolecall for details."}; !slices.Equal(got, want) {
+		t.Errorf("notifications = %q, want %q", got, want)
 	}
 }
 

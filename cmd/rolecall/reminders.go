@@ -25,7 +25,7 @@ func runRemindersEvery(ctx context.Context, server *screens.Server, interval tim
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		server.CheckReminders(notify)
+		server.CheckReminders(ctx, notify)
 		select {
 		case <-ctx.Done():
 			return
