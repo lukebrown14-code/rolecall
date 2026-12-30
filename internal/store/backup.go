@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const backupSeal = "rolecall-backup.sha256"
@@ -69,6 +70,10 @@ func (s *Store) Backup(dest string) error {
 		if err != nil {
 			return err
 		}
+		// SQLite does not flush what VACUUM INTO writes.
+		if err = syncFile(filepath.Join(stage, databaseName)); err != nil {
+			return err
+		}
 		if backupCopying != nil {
 			backupCopying()
 		}
@@ -106,7 +111,7 @@ func copyActivity(root, stage string) error {
 		if err != nil {
 			return err
 		}
-		if err = atomicWrite(nil, filepath.Join(stage, name), data, privateFileMode); err != nil {
+		if err = writeNew(filepath.Join(stage, name), data); err != nil {
 			return err
 		}
 	}
@@ -167,19 +172,36 @@ type RestoreReport struct {
 	// GuardrailsSetToAsk are the Guardrails the backup held at Allow, which the restored
 	// Workspace holds at Ask (ADR-0024).
 	GuardrailsSetToAsk []Guardrail
+	// NotHeld are files that were in the backed-up folder and did not come back in full,
+	// because the backup does not hold them.
+	NotHeld []NotHeld
+	// Unlisted are files in the backup folder that its list does not name, so were left there.
+	Unlisted []string
 }
 
-// Note is a sentence, with a space after it, saying which Guardrails the restore set from
-// Allow to Ask each time. It is empty when it set none.
+// Note is what the Owner must know of the restore, as sentences each with a space after it:
+// what did not come back, and which Guardrails were set from Allow to Ask each time. It is
+// empty when there is nothing to say.
 func (r RestoreReport) Note() string {
-	if len(r.GuardrailsSetToAsk) == 0 {
-		return ""
+	var note strings.Builder
+	if len(r.NotHeld) > 0 {
+		names := make([]string, len(r.NotHeld))
+		for i, n := range r.NotHeld {
+			names[i] = n.Path + " (" + n.Why + ")"
+		}
+		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
 	}
-	names := make([]string, len(r.GuardrailsSetToAsk))
-	for i, g := range r.GuardrailsSetToAsk {
-		names[i] = g.Name()
+	if len(r.Unlisted) > 0 {
+		note.WriteString("Not restored, because the backup's list does not name them: " + noteNames(r.Unlisted) + ". They are still in the backup folder. ")
 	}
-	return "Guardrails at Allow were set to Ask each time: " + strings.Join(names, ", ") + ". "
+	if len(r.GuardrailsSetToAsk) > 0 {
+		names := make([]string, len(r.GuardrailsSetToAsk))
+		for i, g := range r.GuardrailsSetToAsk {
+			names[i] = g.Name()
+		}
+		note.WriteString("Guardrails at Allow were set to Ask each time: " + strings.Join(names, ", ") + ". ")
+	}
+	return note.String()
 }
 
 // RestoreBackupReport is RestoreBackup, and reports what it changed. Before the Workspace is
@@ -195,12 +217,24 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
-		_, err = workspaceFiles(source, stage, sealedNames...)
+		list, err := readRegular(filepath.Join(source, backupListName))
+		switch {
+		case err == nil:
+			err = restoreWhole(source, stage, seal, list, &report)
+		case !errors.Is(err, os.ErrNotExist):
+		case string(seal) == wholeSeal:
+			err = fmt.Errorf("backup is damaged or incomplete: %s is missing, so Rolecall cannot tell what else is. To use the backup as it is, copy its folder, delete %s from the copy and open the copy", backupListName, backupSeal)
+		default:
+			// The seal covers everything such a backup holds.
+			if _, err = workspaceFiles(source, stage, sealedNames...); err == nil {
+				err = verifyCopy(stage, seal)
+			}
+		}
 		if err != nil {
 			return err
 		}
-		if err = verifyCopy(stage, seal); err != nil {
-			return err
+		if _, err := os.Lstat(filepath.Join(stage, databaseName)); errors.Is(err, os.ErrNotExist) {
+			return nil // from before the database, and so before Guardrails
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
 		return err
@@ -244,12 +278,45 @@ func publishCopy(protected []string, dest string, copyFiles func(string) error) 
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 	if err = copyFiles(stage); err != nil {
+		return tooLong(err)
+	}
+	// For what was written after the rest was synced.
+	if err = (osFiles{}).SyncDir(stage); err != nil {
 		return err
 	}
-	if err = os.Rename(stage, dest); err != nil {
+	if err = atStep(dest, stepPublishing); err != nil {
 		return err
 	}
-	return osFiles{}.SyncDir(parent)
+	if err = publishNew(stage, dest); err != nil {
+		return tooLong(err)
+	}
+	if err = reachable(dest); err == nil {
+		err = osFiles{}.SyncDir(parent)
+	}
+	if err != nil {
+		// Taken back, so that no later try takes it for one that is on disk.
+		return errors.Join(tooLong(err), publishNew(dest, stage))
+	}
+	return nil
+}
+
+// reachable is an error for a copy with a path that cannot be used: its name may be longer
+// than that of the folder it was made in, and every system limits the length of a path.
+func reachable(dir string) error {
+	return filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
+		if err == nil {
+			_, err = entry.Info()
+		}
+		return err
+	})
+}
+
+// tooLong says what to do about err when a path was too long.
+func tooLong(err error) error {
+	if errors.Is(err, syscall.ENAMETOOLONG) {
+		return fmt.Errorf("a path in the copy would be too long. Move the folder to a place with a shorter path, or give what is in it shorter names: %w", err)
+	}
+	return err
 }
 
 // A nil seal creates a backup. Restore verifies the staged bytes against the
@@ -273,7 +340,7 @@ func verifyCopy(stage string, seal []byte) error {
 	if seal != nil {
 		return nil
 	}
-	return atomicWrite(nil, filepath.Join(stage, backupSeal), []byte(digest), privateFileMode)
+	return writeNew(filepath.Join(stage, backupSeal), []byte(digest))
 }
 
 func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
@@ -283,8 +350,27 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	if err := checkIntegrity(db); err != nil {
 		return err
 	}
-	if err := validateSubmissionFiles(db, files); err != nil {
+	wrong, err := mismatches(db, files)
+	if err != nil || len(wrong) == 0 {
 		return err
+	}
+	if wrong[0].browser {
+		return fmt.Errorf("missing or damaged browser submission file: %s", wrong[0].path)
+	}
+	return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", wrong[0].path)
+}
+
+// mismatch is one file that is not as the database records it.
+type mismatch struct {
+	path    string
+	browser bool
+}
+
+// mismatches are every file the database records that files lacks or holds differently.
+func mismatches(db *sql.DB, files map[string][sha256.Size]byte) ([]mismatch, error) {
+	wrong, err := submissionMismatches(db, files)
+	if err != nil {
+		return nil, err
 	}
 	query := "SELECT path,digest FROM application_sent_files"
 	// A database that is not upgraded yet may lack either of these tables.
@@ -295,7 +381,7 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	} {
 		var exists bool
 		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?)", table).Scan(&exists); err != nil {
-			return err
+			return nil, err
 		}
 		if exists {
 			query += " UNION ALL " + files
@@ -303,41 +389,41 @@ func validateSnapshot(db *sql.DB, files map[string][sha256.Size]byte) error {
 	}
 	rows, err := db.Query(query)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var path string
 		var want []byte
 		if err := rows.Scan(&path, &want); err != nil {
-			return err
+			return nil, err
 		}
 		got, ok := files[filepath.FromSlash(path)]
 		if !ok || (want != nil && !bytes.Equal(got[:], want)) {
-			return fmt.Errorf("missing or damaged submitted file, Document version or imported Resume: %s", path)
+			wrong = append(wrong, mismatch{path: path})
 		}
 	}
-	return rows.Err()
+	return wrong, rows.Err()
 }
 
 // A confirmation can stop after publishing sent/ but before recording Applied.
 // In either location the exact approved uploads must still be recoverable.
-func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) error {
+func submissionMismatches(db *sql.DB, files map[string][sha256.Size]byte) (wrong []mismatch, _ error) {
 	var exists bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='browser_submissions')").Scan(&exists); err != nil || !exists {
-		return err
+		return nil, err
 	}
 	rows, err := db.Query(`SELECT a.folder,b.attempt,b.resume,b.letter,b.manifest
  FROM browser_submissions b JOIN applications a ON a.id=b.application_id`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var folder, attempt string
 		var resume, letter, manifest []byte
 		if err := rows.Scan(&folder, &attempt, &resume, &letter, &manifest); err != nil {
-			return err
+			return nil, err
 		}
 		dir := filepath.Join(folder, submissionPrefix+attempt)
 		sent := filepath.Join(folder, sentDir)
@@ -350,9 +436,9 @@ func validateSubmissionFiles(db *sql.DB, files map[string][sha256.Size]byte) err
 			}
 			path := filepath.Join(dir, name)
 			if got, ok := files[path]; !ok || !bytes.Equal(got[:], want) {
-				return fmt.Errorf("missing or damaged browser submission file: %s", path)
+				wrong = append(wrong, mismatch{path: path, browser: true})
 			}
 		}
 	}
-	return rows.Err()
+	return wrong, rows.Err()
 }

@@ -24,6 +24,15 @@
 </section>
 {{end}}
 
+{{define "settings-first-backup"}}
+<section class="setting">
+<h3 class="setting-label">Backup from before this version</h3>
+<div class="first-backup">
+{{template "first-backup-says" .}}
+</div>
+</section>
+{{end}}
+
 {{define "backup-path-field"}}
 <div class="field">
 <label for="{{.ID}}">{{.Label}}</label>

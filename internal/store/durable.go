@@ -54,7 +54,17 @@ func syncFile(path string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(f.Sync(), f.Close())
+	return errors.Join(flushFile(f), f.Close())
+}
+
+// couldNotOpen reports that err, from a batch's sync, has a file or folder that could not be
+// opened, as opposed to one that did not reach the disk.
+func couldNotOpen(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return slices.ContainsFunc(joined.Unwrap(), couldNotOpen)
+	}
+	var at *os.PathError
+	return errors.As(err, &at) && at.Op == "open"
 }
 
 func syncEach(paths []string, flush func(string) error) error {
