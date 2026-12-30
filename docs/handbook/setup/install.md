@@ -41,7 +41,7 @@ Install GTK4 and WebKitGTK 6.0 before running the desktop binary, or pass `ROLEC
 | Ubuntu 24.04+ / Debian 13+ | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
 | Fedora | `sudo dnf install gtk4 webkitgtk6.0` |
 
-On Linux machines with 8 GiB of RAM or less, Rolecall defaults to software rendering to cut graphics memory; run `GSK_RENDERER=gl rolecall` to try hardware rendering.
+On Linux, Rolecall uses software rendering to save memory when the machine has 8 GiB of RAM or less, or no graphics card it can open (`/dev/dri/renderD*`). Run `GSK_RENDERER=gl rolecall` to try hardware rendering.
 
 - **Headless install:** `curl -fsSL https://raw.githubusercontent.com/lukebrown14-code/rolecall/main/scripts/install.sh | ROLECALL_VARIANT=nogui sh`
 - **Release tarballs:** [GitHub Releases][releases] provides `rolecall_linux_<arch>.tar.gz` (desktop + MCP + `.desktop` entry + SVG icon) and `rolecall_nogui_linux_<arch>.tar.gz` (headless MCP + [browser mode](browser-mode.md)). Keep `rolecall` beside `plugin/` when extracting manually.
