@@ -176,7 +176,7 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 	}
 }
 
-// Tracks added at the same moment are each listed, or refused with a reason. None says it
+// Tracks added at the same moment are each listed, or refused with what to do. None says it
 // was added and then is not there.
 func TestSettingsTracksAddedTogetherAreNotLost(t *testing.T) {
 	s := startMachineSettings(t)
@@ -199,8 +199,9 @@ func TestSettingsTracksAddedTogetherAreNotLost(t *testing.T) {
 		said := strings.Contains(answer, "Added Track "+name)
 		if said {
 			added++
-		} else if !strings.Contains(answer, "changed") {
-			t.Errorf("%s was refused without the reason: %s", name, answer)
+		} else {
+			// The form stays, holding the name, so pressing Add Track again is enough.
+			says(t, answer, "Your settings changed while this was saving. Try again.", `value="`+name+`"`)
 		}
 		if said != strings.Contains(listed, `"`+name+`"`) {
 			t.Errorf("%s: said added = %v, but the list is %s", name, said, listed)

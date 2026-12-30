@@ -293,7 +293,7 @@ func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 		}
 		tracks := append(slices.Clone(ws.Tracks), name)
 		if err := expected.SetTracks(tracks); err != nil {
-			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
+			draw(w, t, "settings-form", a.trackNameForm(name, settingsError(err)))
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageTracks}, saved{ID: trackID(name), Message: "Added Track " + name,
