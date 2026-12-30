@@ -246,6 +246,23 @@ func refuses(t *testing.T, session *sdk.ClientSession, root, tool string, args m
 	return got
 }
 
+// refusesEach is refuses for several calls of one tool, each of which must fail with code and
+// none of which may change anything under root. The Workspace is read once before the first
+// and once after the last, since reading every record is what a refusal costs.
+func refusesEach(t *testing.T, session *sdk.ClientSession, root, tool string, code mcp.Code, calls []map[string]any) {
+	t.Helper()
+	before := tree(t, root)
+	for _, args := range calls {
+		got := failureOf(t, callTool(t, session, tool, args))
+		if got.Code != code || got.Message == "" {
+			t.Errorf("%s %v = %s %q, want %s", tool, args, got.Code, got.Message, code)
+		}
+	}
+	if !maps.Equal(before, tree(t, root)) {
+		t.Errorf("%s %v were refused but changed the Workspace", tool, calls)
+	}
+}
+
 // newLead is a capture_lead call that works, with changes over it.
 func newLead(changes map[string]any) map[string]any {
 	args := map[string]any{
@@ -395,11 +412,13 @@ func TestUpdateWritesOnlyTheAgentRowsKeys(t *testing.T) {
 			}
 			continue
 		}
+		var calls []map[string]any
 		for _, value := range []any{"x", nil, true, 1} {
-			refuses(t, session, root, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{key: value}}, mcp.Refused)
+			calls = append(calls, map[string]any{"id": "SWE/fern", "fields": map[string]any{key: value}})
 		}
 		// One forbidden key refuses the good ones beside it too.
-		refuses(t, session, root, "update_application", map[string]any{"id": "SWE/fern", "fields": map[string]any{"title": "Changed", key: "x"}}, mcp.Refused)
+		calls = append(calls, map[string]any{"id": "SWE/fern", "fields": map[string]any{"title": "Changed", key: "x"}})
+		refusesEach(t, session, root, "update_application", mcp.Refused, calls)
 	}
 }
 
