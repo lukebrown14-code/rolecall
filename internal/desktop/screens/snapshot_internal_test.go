@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,8 +41,8 @@ func TestRemindersAndStatsReuseTheSnapshot(t *testing.T) {
 	}
 	reads := func() uint64 { return a.snapshot.reads.Load() }
 	notify := func(string) error { return nil }
-	srv.CheckReminders(notify)
-	srv.CheckReminders(notify)
+	srv.CheckReminders(context.Background(), notify)
+	srv.CheckReminders(context.Background(), notify)
 	if n := reads(); n != 1 {
 		t.Fatalf("two polls with nothing changed scanned %d times, want 1", n)
 	}
@@ -58,7 +59,7 @@ func TestRemindersAndStatsReuseTheSnapshot(t *testing.T) {
 		t.Fatalf("a Stats page load scanned %d times in all, want 2", n)
 	}
 	a.snapshot.drop()
-	srv.CheckReminders(notify)
+	srv.CheckReminders(context.Background(), notify)
 	if n := reads(); n != 3 {
 		t.Fatalf("a poll after a change scanned %d times in all, want 3", n)
 	}
