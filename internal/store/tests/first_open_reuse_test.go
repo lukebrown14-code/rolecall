@@ -236,3 +236,37 @@ func TestALongWayToTheWorkspaceGivesABackupThatRestores(t *testing.T) {
 		}
 	}
 }
+
+// An import checks its database with a copy whose path is no longer than the import's own, so a
+// Workspace deep in other folders opens, backs up and restores as it did in the last release.
+func TestAnImportWorksAsDeepAsInTheLastRelease(t *testing.T) {
+	testenv.SkipOnWindows(t, "the length here is the longest path that SQLite takes on Linux and macOS")
+	const length = 455                                // with the import's folder and file names, just under SQLite's 512
+	parent, err := filepath.EvalSymlinks(t.TempDir()) // SQLite counts what a link leads to
+	if err != nil {
+		t.Fatal(err)
+	}
+	for left := length - len("/workspace") - len(parent); left > 1; left = length - len("/workspace") - len(parent) {
+		parent = filepath.Join(parent, strings.Repeat("p", min(200, left-1)))
+	}
+	root := filepath.Join(parent, "workspace")
+	if err := os.CopyFS(root, os.DirFS(filepath.Join(firstOpenFixtures, beforeV08))); err != nil {
+		t.Fatal(err)
+	}
+	s := openWorkspace(t, root)
+	beside := filepath.Join(parent, "mybackup1")
+	if err := s.Backup(beside); err != nil {
+		t.Fatal(err)
+	}
+	for i, backup := range []string{onlyBackup(t, root), beside} {
+		for _, dest := range []string{
+			filepath.Join(t.TempDir(), "r"),
+			filepath.Join(parent, fmt.Sprintf("restored%d", i)),
+		} {
+			if err := store.RestoreBackup(backup, dest); err != nil {
+				t.Fatal(err)
+			}
+			openAndClose(t, dest)
+		}
+	}
+}

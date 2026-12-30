@@ -712,7 +712,7 @@ func (s *Store) prepareOriginal(original string, report func(ImportProgress), sa
 	if err != nil {
 		return "", err
 	}
-	digest, err = s.databaseDigest(db, stage)
+	digest, err = s.databaseDigest(db, s.root)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return "", err
 	}

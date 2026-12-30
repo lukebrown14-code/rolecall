@@ -154,7 +154,7 @@ func TestImportStagesArePrivateBeforeTheyAreFilled(t *testing.T) {
 		t.Fatal(err)
 	}
 	openNoted(t, root)
-	for _, stage := range []string{".rolecall-import-", ".rolecall-versions-", ".rolecall-check-", ".rolecall-copy-"} {
+	for _, stage := range []string{".rolecall-import-", ".rolecall-versions-", ".rolecall-db-", ".rolecall-copy-"} {
 		if !slices.ContainsFunc(k.Folders, func(path string) bool { return strings.HasPrefix(filepath.Base(path), stage) }) {
 			t.Errorf("%s… is not among %q", stage, k.Folders)
 		}
