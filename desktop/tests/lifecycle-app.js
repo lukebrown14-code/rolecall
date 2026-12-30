@@ -96,6 +96,13 @@ if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
   global.setTimeout = (run, ms, ...args) => realSetTimeout(run, ms === 30_000 ? wait : ms, ...args);
 }
 
+if (process.env.ROLECALL_TEST_ACTIVATE_ON_START) {
+  setTimeout(() => {
+    app.emit("activate", {}, true);
+    console.log("ACTIVATE-SENT");
+  }, 100);
+}
+
 // The Go program has accepted start: from here a slow start is not a failure.
 const { spawn } = childProcess;
 childProcess.spawn = (...args) => {
@@ -505,6 +512,16 @@ app.on("browser-window-created", (_event, window) => {
   }
   if (title !== "Rolecall") {
     noticeWindow = window;
+    if (process.env.ROLECALL_TEST_ACTIVATE_LATER) {
+      window.once("ready-to-show", () => {
+        window.minimize();
+        window.isMinimized = () => true;
+        setTimeout(() => {
+          app.emit("activate", {}, true);
+          console.log("ACTIVATE-LATER-SENT");
+        }, 100);
+      });
+    }
     if (process.env.ROLECALL_TEST_CLOSE_NOTICE) window.once("ready-to-show", () => window.close());
     return console.log(`NOTICE ${title}`);
   }
