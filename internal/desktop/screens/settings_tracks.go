@@ -282,22 +282,17 @@ func (a *app) trackNewHandler(t *template.Template) http.HandlerFunc {
 func (a *app) addTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
 			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
 			return
 		}
-		rev, err := a.settingsRevision(r)
-		if err != nil {
-			a.formError(w, t, err, nil)
-			return
-		}
 		tracks := append(slices.Clone(ws.Tracks), name)
-		if err := a.workspace.Expect(rev).SetTracks(tracks); err != nil {
+		if err := expected.SetTracks(tracks); err != nil {
 			draw(w, t, "settings-form", a.trackNameForm(name, err.Error()))
 			return
 		}
@@ -423,16 +418,16 @@ func renameSaved(old, name string, res store.RenameImpact) string {
 func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		if err := addTrackRefusal(name, ws.Tracks); err != nil {
 			refuse(w, t, trackID(name), errors.New("can’t list "+name+": "+err.Error()))
 			return
 		}
-		a.saveTracks(w, r, t, name, append(slices.Clone(ws.Tracks), name),
+		a.saveTracks(w, r, t, expected, name, append(slices.Clone(ws.Tracks), name),
 			saved{Message: "Added Track " + name, Undo: "Track " + name + " off the list again", Back: a.undoTracks(ws.Tracks)})
 	}
 }
@@ -442,9 +437,9 @@ func (a *app) adoptTrack(t *template.Template) http.HandlerFunc {
 func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		i := slices.Index(ws.Tracks, name)
@@ -459,7 +454,7 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 		}
 		tracks := slices.Clone(ws.Tracks)
 		tracks[i], tracks[to] = tracks[to], tracks[i]
-		a.saveTracks(w, r, t, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order", Back: a.undoTracks(ws.Tracks)})
+		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Moved Track " + name, Undo: "Tracks back in their old order", Back: a.undoTracks(ws.Tracks)})
 	}
 }
 
@@ -468,9 +463,9 @@ func (a *app) moveTrack(t *template.Template) http.HandlerFunc {
 func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.FormValue(fieldName))
-		ws, err := a.workspace.Settings()
-		if err != nil || ws.Err != nil {
-			a.formError(w, t, err, ws.Err)
+		ws, expected, err := a.currentSettings()
+		if err != nil {
+			a.formError(w, t, err, nil)
 			return
 		}
 		i := slices.Index(ws.Tracks, name)
@@ -494,7 +489,7 @@ func (a *app) removeTrack(t *template.Template) http.HandlerFunc {
 			return
 		}
 		tracks := slices.Delete(slices.Clone(ws.Tracks), i, i+1)
-		a.saveTracks(w, r, t, name, tracks, saved{Message: "Removed Track " + name, Undo: "Track " + name + " restored", Back: func() error {
+		a.saveTracks(w, r, t, expected, name, tracks, saved{Message: "Removed Track " + name, Undo: "Track " + name + " restored", Back: func() error {
 			if err := a.undoTracks(ws.Tracks)(); err != nil {
 				return err
 			}
@@ -556,13 +551,9 @@ func (a *app) restoreTrack(held trackHeld) error {
 }
 
 // saveTracks writes the Track list and answers beside the Track that changed, or says why it
-// was refused.
-func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, name string, tracks []string, done saved) {
-	rev, err := a.settingsRevision(r)
-	if err == nil {
-		err = a.workspace.Expect(rev).SetTracks(tracks)
-	}
-	if err != nil {
+// was refused. expected holds the settings tracks was made from, so a change since is not lost.
+func (a *app) saveTracks(w http.ResponseWriter, r *http.Request, t *template.Template, expected *store.Store, name string, tracks []string, done saved) {
+	if err := expected.SetTracks(tracks); err != nil {
 		refuse(w, t, trackID(name), err)
 		return
 	}

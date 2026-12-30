@@ -1,9 +1,11 @@
 package screens_test
 
 import (
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -171,5 +173,40 @@ func TestSettingsEmptyTracksAndSourcesSayWhatGoesThere(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("%s says nothing about being empty: %s", group, page)
 		}
+	}
+}
+
+// Tracks added at the same moment are each listed, or refused with a reason. None says it
+// was added and then is not there.
+func TestSettingsTracksAddedTogetherAreNotLost(t *testing.T) {
+	s := startMachineSettings(t)
+	const adds = 24
+	answers := make([]string, adds)
+	begin := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range adds {
+		req := s.request("/settings/track/add", url.Values{"name": {fmt.Sprintf("Together%02d", i)}})
+		wg.Go(func() {
+			<-begin
+			answers[i] = s.do(req)
+		})
+	}
+	close(begin)
+	wg.Wait()
+	added, listed := 0, s.file()
+	for i, answer := range answers {
+		name := fmt.Sprintf("Together%02d", i)
+		said := strings.Contains(answer, "Added Track "+name)
+		if said {
+			added++
+		} else if !strings.Contains(answer, "changed") {
+			t.Errorf("%s was refused without the reason: %s", name, answer)
+		}
+		if said != strings.Contains(listed, `"`+name+`"`) {
+			t.Errorf("%s: said added = %v, but the list is %s", name, said, listed)
+		}
+	}
+	if added == 0 {
+		t.Error("no Track was added")
 	}
 }
