@@ -405,10 +405,12 @@ func TestApplicationsRelocated(t *testing.T) {
 	root := restartWorkspace(t)
 	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["Platform","SWE"]}`)
 	importWorkspace(t, root)
-	info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
-	if err != nil || info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("database must be private: %v %v", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(filepath.Join(root, "rolecall.sqlite"))
+		if err != nil || info.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("database must be private: %v %v", info, err)
+		}
+	})
 	ws, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)

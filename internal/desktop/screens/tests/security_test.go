@@ -120,7 +120,8 @@ func listTracks(t *testing.T, root string) {
 // another program would.
 func sqlExec(t *testing.T, root, query string, args ...any) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	// The served app reads beside it, so wait for its turn.
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,6 +417,7 @@ func gone(path string) bool {
 // Other users of the machine can read a program's arguments, so the program that opens the
 // browser is given a file only the Owner can read. Its link is worthless once used.
 func TestBrowserFileIsPrivateAndItsLinkWorksOnce(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	r := start(t)
 	file, link := r.browserFile()
 	for path, want := range map[string]os.FileMode{file: 0o600, filepath.Dir(file): os.ModeDir | 0o700} {
@@ -473,7 +475,9 @@ func TestBrowserFileIsReplacedAndRemovedOnClose(t *testing.T) {
 // Without its private file there is no link to leak, and the error says nothing secret.
 func TestBrowserFileFailure(t *testing.T) {
 	r := start(t)
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("TMPDIR", missing)
+	t.Setenv("TMP", missing) // Windows
 	file, err := r.server.BrowserFile()
 	if err == nil || file != "" || strings.Contains(err.Error(), "http") || strings.Contains(err.Error(), strings.TrimPrefix(r.base, "/")) {
 		t.Errorf("BrowserFile = %q, %v; want an error with no address", file, err)
@@ -725,6 +729,7 @@ func TestHtmxSettings(t *testing.T) {
 
 // Text from the Workspace is text on the page, whatever it holds.
 func TestWorkspaceTextIsEscaped(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows allows no file name holding a quote or angle bracket")
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), `<img src=x onerror=alert(1)>"'&`)
 	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
@@ -832,7 +837,7 @@ var cachedBuild = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	binary := filepath.Join(dir, "rolecall")
+	binary := filepath.Join(dir, testenv.Exe("rolecall"))
 	if out, err := exec.Command("go", "build", "-o", binary, "../../../../cmd/rolecall").CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %s %w", out, err)
 	}

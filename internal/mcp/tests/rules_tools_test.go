@@ -11,11 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type ruleRow struct {
@@ -234,7 +233,7 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 		{"SWE/kept", mcp.Refused, "the Owner restored it"},
 		{"SWE/sent", mcp.Refused, "Applied"},
 		{"SWE/fresh", mcp.Refused, "no Search rule"},
-		{"SWE/broken", mcp.Malformed, "SWE/broken: cannot be read"},
+		{"SWE/broken", mcp.Malformed, filepath.FromSlash("SWE/broken") + ": cannot be read"},
 		{"SWE/nobody", mcp.NotFound, "does not exist"},
 		{"../outside", mcp.Invalid, ".."},
 	}

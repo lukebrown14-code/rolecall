@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // sentFS fails the failAt-th CreateTemp (1-based), or every Rename onto failRename's base
@@ -80,6 +81,7 @@ func sentTree(t *testing.T, folder string) map[string]string {
 			return err
 		}
 		rel, _ := filepath.Rel(sent, path)
+		rel = filepath.ToSlash(rel)
 		if rel == "manifest.yml" {
 			return nil // asserted by the manifest tests
 		}
@@ -205,12 +207,14 @@ func TestRecordSentIsPrivate(t *testing.T) {
 	if err := s.RecordSent(folder); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{"sent", "sent/out"} {
-		info, err := os.Stat(filepath.Join(folder, dir))
-		if err != nil || info.Mode().Perm() != 0o700 {
-			t.Fatalf("%s mode = %v, %v; want 0700", dir, info, err)
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		for _, dir := range []string{"sent", "sent/out"} {
+			info, err := os.Stat(filepath.Join(folder, dir))
+			if err != nil || info.Mode().Perm() != 0o700 {
+				t.Fatalf("%s mode = %v, %v; want 0700", dir, info, err)
+			}
 		}
-	}
+	})
 	warnings, err := doctor.Check(root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -223,6 +227,7 @@ func TestRecordSentIsPrivate(t *testing.T) {
 // A draft the Harness wrote under a loose umask (0644) is still frozen private: sent/ is
 // the Owner's record of what an employer saw, not a mirror of the draft's permissions.
 func TestRecordSentTightensLooseDrafts(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root, folder := sentWorkspace(t, copyMap(readyFiles))
 	for name := range readyFiles {
 		if err := os.Chmod(filepath.Join(folder, name), 0o644); err != nil {

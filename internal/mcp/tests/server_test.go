@@ -16,11 +16,10 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestMain(m *testing.M) { testenv.Main(m) }
@@ -279,7 +278,7 @@ var cachedBinary = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	path := filepath.Join(dir, "rolecall")
+	path := filepath.Join(dir, testenv.Exe("rolecall"))
 	if out, err := exec.Command("go", "build", "-o", path, "../../../cmd/rolecall").CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build: %w\n%s", err, out)
 	}

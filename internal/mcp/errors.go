@@ -10,10 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Code is one of the stable error codes of docs/reference/mcp.md.
@@ -49,7 +48,7 @@ type Error struct {
 func (e *Error) shownFrom(root string) *Error {
 	home, _ := os.UserHomeDir()
 	shown := *e
-	shown.Path = hidePrivatePaths(e.Path, root, home)
+	shown.Path = filepath.ToSlash(hidePrivatePaths(e.Path, root, home)) // slashed, as results name files
 	shown.Reason = hidePrivatePaths(e.Reason, root, home)
 	return &shown
 }

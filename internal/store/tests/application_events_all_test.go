@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -25,7 +26,7 @@ func TestAllApplicationEventsMatchesEachApplication(t *testing.T) {
 		t.Fatalf("Scan: %d, %v", len(apps), err)
 	}
 	id := func(a store.Application) string {
-		return strings.TrimPrefix(strings.TrimPrefix(a.Folder, root), "/jobs/")
+		return strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(a.Folder, root)), "/jobs/")
 	}
 	interview := store.EventDetails{Kind: "interview", Title: "First round", At: "2026-12-22T10:00"}
 	first, err := s.SaveApplicationEvent(id(apps[0]), 0, 0, interview)

@@ -19,12 +19,11 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	_ "modernc.org/sqlite"
-
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	_ "modernc.org/sqlite"
 )
 
 // workspaceCopy is a writable copy of the fixture Workspace, served to a client.
@@ -570,11 +569,13 @@ $`)
 	if jd := read(t, inJobs(root, out.ID, "jd.md")); jd != "# Backend Engineer\n\nBuild services.\n" {
 		t.Errorf("jd.md = %q", jd)
 	}
-	for _, path := range []string{"", "jd.md"} {
-		if info, err := os.Stat(inJobs(root, out.ID, path)); err != nil || info.Mode().Perm()&0o077 != 0 {
-			t.Errorf("%q is not private: %v, %v", path, info, err)
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		for _, path := range []string{"", "jd.md"} {
+			if info, err := os.Stat(inJobs(root, out.ID, path)); err != nil || info.Mode().Perm()&0o077 != 0 {
+				t.Errorf("%q is not private: %v, %v", path, info, err)
+			}
 		}
-	}
+	})
 }
 
 func TestCaptureLeadRefusesALikelyDuplicate(t *testing.T) {

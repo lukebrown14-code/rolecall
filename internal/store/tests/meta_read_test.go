@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func readMeta(t *testing.T, text string) store.Application {
@@ -171,6 +172,7 @@ func TestDisplayTextLeavesPlainTextAlone(t *testing.T) {
 }
 
 func TestMalformedErrorTextHasNoControlCharacters(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows allows no file name holding a control character")
 	root := t.TempDir()
 	folder := filepath.Join(root, "jobs", "SWE", "bad\x1b]0;x\x07")
 	if err := os.MkdirAll(folder, 0o755); err != nil {

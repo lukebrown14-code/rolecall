@@ -31,6 +31,8 @@ func TestOpenCVPDFServesOnlyABuiltRegularFile(t *testing.T) {
 		t.Fatalf("name = %q", name)
 	}
 
+	_ = f.Close() // Windows removes no open file
+
 	// A CV whose out/ folder is a link is not served.
 	elsewhere := t.TempDir()
 	writeProfileFile(t, filepath.Join(elsewhere, "Linked.pdf"), "%PDF")

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func gitignoreLines(t *testing.T, root string) []string {
@@ -34,10 +35,12 @@ func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
 			t.Errorf(".gitignore = %q, want a %q line", lines, want)
 		}
 	}
-	info, err := os.Stat(filepath.Join(root, ".gitignore"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf(".gitignore: %v, %v, want a private file", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(filepath.Join(root, ".gitignore"))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf(".gitignore: %v, %v, want a private file", info, err)
+		}
+	})
 }
 
 // For a Workspace made before that, the lines are appended: nothing the Owner wrote goes,
@@ -64,9 +67,11 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 	if want := mine + "\n.rolecall-lock\n.previous/\n"; string(got) != want {
 		t.Errorf(".gitignore = %q, want %q", got, want)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
-		t.Errorf("mode = %04o, want the Owner's 0644 kept", info.Mode().Perm())
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+			t.Errorf("mode = %04o, want the Owner's 0644 kept", info.Mode().Perm())
+		}
+	})
 	again, err := s.IgnoreLockAndKept()
 	if err != nil || len(again) != 0 {
 		t.Errorf("second call added %q, %v; want nothing", again, err)

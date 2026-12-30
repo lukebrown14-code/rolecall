@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/mcp"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const owners = "The Owner's own words.\n"
@@ -72,9 +71,11 @@ func TestWhatAToolReplacesIsKeptOnce(t *testing.T) {
 				}
 			}
 			call(session, "Draft one.\n", owners, true)
-			if got, dir := mode(t, kept), mode(t, filepath.Dir(kept)); got != 0o600 || dir != 0o700 {
-				t.Errorf("modes = %o in %o, want 600 in 700", got, dir)
-			}
+			testenv.PrivateFiles(t, func(t *testing.T) {
+				if got, dir := mode(t, kept), mode(t, filepath.Dir(kept)); got != 0o600 || dir != 0o700 {
+					t.Errorf("modes = %o in %o, want 600 in 700", got, dir)
+				}
+			})
 			// The server's own drafts do not push the Owner's version out.
 			call(session, "Draft two.\n", owners, true)
 			call(session, "Draft two.\n", owners, false)

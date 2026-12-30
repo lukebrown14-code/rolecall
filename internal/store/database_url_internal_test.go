@@ -8,8 +8,8 @@ func TestDatabaseURLNeverNamesADriveAsAServer(t *testing.T) {
 		"C:/Users/owner/rolecall.sqlite":  "file:///C:/Users/owner/rolecall.sqlite?mode=rw",
 		"C:/a #1? 100%/rolecall.sqlite":   "file:///C:/a%20%231%3F%20100%25/rolecall.sqlite?mode=rw",
 	} {
-		if got := databaseURL(path, "mode=rw"); got != want {
-			t.Errorf("databaseURL(%q) = %q, want %q", path, got, want)
+		if got := DatabaseURL(path, "mode=rw"); got != want {
+			t.Errorf("DatabaseURL(%q) = %q, want %q", path, got, want)
 		}
 	}
 }

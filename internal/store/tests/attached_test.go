@@ -17,6 +17,7 @@ import (
 
 	"github.com/lukebrown14-code/rolecall/internal/doctor"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func slotOf(t *testing.T, folder, document string) store.Slot {
@@ -126,11 +127,13 @@ func TestAttachReplaceAndRemove(t *testing.T) {
 		if a := attached(t, s, tc.slot); a.Version() != first.Version() {
 			t.Errorf("%s: Attach gave version %s, a look gives %s", tc.dir, first.Version(), a.Version())
 		}
-		for path, mode := range map[string]os.FileMode{filepath.Join(tc.dir, "First.pdf"): 0o600, tc.dir: 0o700, filepath.Dir(tc.dir): 0o700} {
-			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
-				t.Errorf("%s: mode %v, %v; want %v", path, info.Mode().Perm(), err, mode)
+		testenv.PrivateFiles(t, func(t *testing.T) {
+			for path, mode := range map[string]os.FileMode{filepath.Join(tc.dir, "First.pdf"): 0o600, tc.dir: 0o700, filepath.Dir(tc.dir): 0o700} {
+				if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+					t.Errorf("%s: mode %v, %v; want %v", path, info.Mode().Perm(), err, mode)
+				}
 			}
-		}
+		})
 		second := attach(t, s, tc.slot, "Second.docx", "two!")
 		if got := names(t, tc.dir); !slices.Equal(got, []string{"Second.docx"}) {
 			t.Errorf("%s after a replacement: %v", tc.dir, got)
@@ -559,6 +562,7 @@ func TestTwoAttachesFromOneReadAttachOnce(t *testing.T) {
 // Two processes replacing one file over and over: a scan always finds a file, each file read
 // is whole, and one is left.
 func TestAttachFromTwoProcesses(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	root, folder := sentWorkspace(t, map[string]string{"attached/resume/Start.pdf": "start"})
 	slot := slotOf(t, folder, store.AttachedResume)
 	done := make(chan struct{})
@@ -648,9 +652,11 @@ func TestMoveToAppliedFreezesAttachedFiles(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(folder, "sent", "attached", "cover-letter", "Letter.txt")); string(b) != "attached letter" {
 		t.Errorf("sent/ changed to %q", b)
 	}
-	if warnings, err := doctor.Check(filepath.Join(folder, "sent"), nil); err != nil || len(warnings) > 0 {
-		t.Errorf("doctor on sent/: %v, %v", warnings, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if warnings, err := doctor.Check(filepath.Join(folder, "sent"), nil); err != nil || len(warnings) > 0 {
+			t.Errorf("doctor on sent/: %v, %v", warnings, err)
+		}
+	})
 }
 
 // An attached file that cannot be copied stops the move, as any other does.
@@ -707,17 +713,19 @@ func TestAttachedFilesConfuseNoOtherReader(t *testing.T) {
 	if found, err := s.BrokenFolders(); err != nil || len(found) != 0 {
 		t.Errorf("BrokenFolders = %v, %v", found, err)
 	}
-	if warnings, err := doctor.Check(root, nil); err != nil || len(warnings) != 0 {
-		t.Errorf("doctor = %v, %v", warnings, err)
-	}
-	loose := filepath.Join(folder, "attached", "cover-letter", "resume.md")
-	if err := os.Chmod(loose, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if warnings, _ := doctor.Check(root, nil); len(warnings) != 1 {
-		t.Errorf("doctor on a loose file = %v", warnings)
-	}
-	if n, err := doctor.Fix(root); n != 1 || err != nil {
-		t.Errorf("doctor --fix = %d, %v", n, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if warnings, err := doctor.Check(root, nil); err != nil || len(warnings) != 0 {
+			t.Errorf("doctor = %v, %v", warnings, err)
+		}
+		loose := filepath.Join(folder, "attached", "cover-letter", "resume.md")
+		if err := os.Chmod(loose, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if warnings, _ := doctor.Check(root, nil); len(warnings) != 1 {
+			t.Errorf("doctor on a loose file = %v", warnings)
+		}
+		if n, err := doctor.Fix(root); n != 1 || err != nil {
+			t.Errorf("doctor --fix = %d, %v", n, err)
+		}
+	})
 }

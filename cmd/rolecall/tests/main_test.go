@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -191,7 +192,7 @@ func TestCLIMissingWorkspaceNamesConfigPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(home, "nowhere")
-	if err := os.WriteFile(config, []byte("workspace = \""+missing+"\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("workspace = "+strconv.Quote(missing)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(binary, "--browser")
@@ -287,7 +288,7 @@ func TestCLIDoctorReportsMalformedWorkspaceWithoutValues(t *testing.T) {
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, []byte("workspace = \""+workspace+"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(config, []byte("workspace = "+strconv.Quote(workspace)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	workspaceConfig := filepath.Join(workspace, "workspace.json")
@@ -324,7 +325,7 @@ func TestCLIDoctorUsesConfiguredWorkspaceAndIgnoresDownloads(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(configPath, []byte("workspace = \""+workspace+"\"\ndownloads = \""+outside+"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(configPath, []byte("workspace = "+strconv.Quote(workspace)+"\ndownloads = "+strconv.Quote(outside)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -337,6 +338,7 @@ func TestCLIDoctorUsesConfiguredWorkspaceAndIgnoresDownloads(t *testing.T) {
 }
 
 func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	workspace := filepath.Join(home, "selected")
@@ -433,6 +435,7 @@ func TestCLIVersionFlagDefaultsWithoutInjectingLdflags(t *testing.T) {
 // A Workspace copied with loose permissions is one summary line, not one per file; the
 // Editor fallback and the documentation pointers are plain URLs; the exit status is 0.
 func TestCLIDoctorCollapsesPermissionsAndWarnsOnViFallback(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	workspace := filepath.Join(home, "ws")
@@ -497,6 +500,7 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 }
 
 func TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	binary := buildRolecall(t)
 	home := t.TempDir()
 	workspace := filepath.Join(home, ".rolecall", "workspace")
@@ -517,6 +521,7 @@ func TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask(t *testing.T) {
 // doctor --fix applies the fix doctor suggests, says how much it changed, and the
 // next doctor finds nothing to warn about.
 func TestCLIDoctorFixMakesTheWorkspacePrivate(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	binary := buildRolecall(t)
 	workspace := filepath.Join(t.TempDir(), "ws")
 	home := t.TempDir()

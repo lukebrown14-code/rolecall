@@ -100,9 +100,11 @@ func TestWriteToolsLeaveAnActivityRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("activity log mode = %v, want 0600", info.Mode().Perm())
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("activity log mode = %v, want 0600", info.Mode().Perm())
+		}
+	})
 }
 
 // fetch_ad's record goes to the activity log unless a test takes it: the host the model

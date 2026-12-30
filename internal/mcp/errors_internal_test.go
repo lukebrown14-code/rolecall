@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -30,6 +31,7 @@ func TestAConflictDoesNotNameMetaYML(t *testing.T) {
 // A path under the Workspace is named relative to it, one elsewhere under home from ~, and
 // a folder that only starts with the same name is left as it is.
 func TestShownFromHidesPrivatePaths(t *testing.T) {
+	testenv.SkipOnWindows(t, "the cases are Unix paths; error_paths_test covers this system's own")
 	t.Setenv("HOME", "/home/owner")
 	t.Setenv("USERPROFILE", "/home/owner")
 	for _, c := range []struct{ path, reason, wantPath, wantReason string }{

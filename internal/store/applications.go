@@ -99,13 +99,13 @@ func openWorkspaceDB(root, options string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected regular rolecall.sqlite")
 	}
-	return sql.Open("sqlite", databaseURL(filepath.ToSlash(path), "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"+options))
+	return sql.Open("sqlite", DatabaseURL(filepath.ToSlash(path), "mode=rw&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=busy_timeout(5000)"+options))
 }
 
-// databaseURL is the SQLite address of the file at an absolute, slash-separated path. A
+// DatabaseURL is the SQLite address of the file at an absolute, slash-separated path. A
 // Windows path starts with its drive letter, which without a slash before it would be read
 // as the name of a server.
-func databaseURL(path, query string) string {
+func DatabaseURL(path, query string) string {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}

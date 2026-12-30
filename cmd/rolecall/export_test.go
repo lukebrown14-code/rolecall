@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 var testToday = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -210,10 +212,12 @@ func TestExportWritesOnlyWhereOutNames(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("stdout got %q with --out", out.String())
 	}
-	info, err := os.Stat(dest)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("out file: %v %v", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(dest)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("out file: %v %v", info, err)
+		}
+	})
 	if !sameTree(before, snapshotTree(t, root)) {
 		t.Fatal("export changed the Workspace")
 	}

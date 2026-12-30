@@ -2,7 +2,7 @@ package store_test
 
 import (
 	"os"
-	"path"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -90,7 +90,7 @@ func TestOldReleaseFixturesOpenWithTheirRecords(t *testing.T) {
 				if err != nil {
 					t.Fatalf("sent %s: %v", a.Folder, err)
 				}
-				name := path.Base(a.Folder)
+				name := filepath.Base(a.Folder)
 				wantSent, hasSent := oldReleaseSent[name]
 				if sent != nil {
 					got.sent++

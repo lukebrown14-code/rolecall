@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 var appliedAt = time.Date(2026, 2, 1, 14, 30, 0, 0, time.FixedZone("AEDT", 11*60*60))
@@ -58,10 +59,12 @@ files:
 	if got := readManifest(t, folder); got != want {
 		t.Fatalf("manifest.yml =\n%s\nwant\n%s", got, want)
 	}
-	info, err := os.Stat(filepath.Join(folder, "sent", "manifest.yml"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("manifest mode = %v, %v; want 0600", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(filepath.Join(folder, "sent", "manifest.yml"))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("manifest mode = %v, %v; want 0600", info, err)
+		}
+	})
 }
 
 // Nothing unknown gets a line, and a copy of no files still says so.

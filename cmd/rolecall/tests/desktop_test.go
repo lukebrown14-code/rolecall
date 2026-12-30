@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -210,7 +211,7 @@ func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 		t.Fatal("unexpected Git repository")
 	}
 	cfgBytes, readErr := os.ReadFile(configPath)
-	if readErr != nil || !strings.Contains(string(cfgBytes), starter) {
+	if readErr != nil || !strings.Contains(string(cfgBytes), strings.Trim(strconv.Quote(starter), `"`)) {
 		t.Fatalf("config.toml = %q (%v), want path %q", string(cfgBytes), readErr, starter)
 	}
 }

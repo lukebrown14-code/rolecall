@@ -260,7 +260,7 @@ func TestEventsCountADocumentWriteAsItsApplication(t *testing.T) {
 	}
 
 	got := stream.next("changed")
-	if ids := applications(t, got); !slices.Contains(ids, filepath.Join("SWE", "fern")) {
+	if ids := applications(t, got); !slices.Contains(ids, "SWE/fern") {
 		t.Fatalf("changed event names %v, want SWE/fern", ids)
 	}
 	if strings.Contains(got.data, "Fictional resume body") {
@@ -281,7 +281,7 @@ func TestEventsReportARemovedApplication(t *testing.T) {
 	}
 
 	got := stream.next("changed")
-	if ids := applications(t, got); !slices.Contains(ids, filepath.Join("SWE", "orbit")) {
+	if ids := applications(t, got); !slices.Contains(ids, "SWE/orbit") {
 		t.Fatalf("changed event names %v, want SWE/orbit", ids)
 	}
 }
