@@ -239,7 +239,7 @@ func TestSharedTracksAcrossMigrations(t *testing.T) {
 			if err := tc.first(root); err != nil {
 				t.Fatal(err)
 			}
-			db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+			db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -375,7 +375,7 @@ func TestCombinedWorkspaceUpgradesHistory(t *testing.T) {
 	put(t, master, "## Experience\nBuilt bridges\n")
 	importWorkspace(t, root)
 	put(t, master, "retired file")
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
