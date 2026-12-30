@@ -68,7 +68,8 @@ jobs:
   # steps are skipped and the build still succeeds.
   build-macos:
     needs: tag
-    runs-on: macos-15
+    # Intel builds both architectures; Apple Silicon runners are often not free (#562).
+    runs-on: macos-15-intel
     env:
       # Secrets cannot be tested in a step `if:`, so expose only whether each is set.
       HAVE_SIGNING_CERT: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
