@@ -123,7 +123,7 @@
   min-height: 2.2rem;
   padding: .25em .7em;
   border: 1px solid var(--line);
-  border-radius: .56rem;
+  border-radius: var(--radius-control);
   color: var(--action);
   background: transparent;
 }
@@ -186,7 +186,7 @@
   width: 100%;
   flex: 1;
   border: 0;
-  border-radius: var(--radius-sheet, 1.06rem);
+  border-radius: var(--radius-sheet);
   background: var(--paper);
   box-shadow: var(--sheet-shadow);
 }
@@ -302,7 +302,7 @@
 }
 
 .pipeline-layout input:focus-visible + span {
-  outline: 3px solid var(--focus);
+  outline: var(--ring) solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -856,7 +856,7 @@
   --status-wash: var(--neutral-wash);
   gap: .45rem;
   padding: .2rem .62rem;
-  border-radius: .44rem;
+  border-radius: var(--radius-small);
   background: var(--status-wash);
   font-weight: 600;
 }

@@ -9,7 +9,7 @@
 {{- range .Fields}}{{template "field" .}}{{end}}
 {{- range .Selects}}{{template "select" .}}{{end}}
 </div>
-{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{- template "post-hidden" .}}
 {{template "dialog-actions" .Actions}}
 </form>
 {{end}}

@@ -83,7 +83,7 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 		Preferred any   `json:"preferred_place"`
 	}
 	// A search_area of the wrong shape names no Place, so it filters nothing.
-	_ = json.Unmarshal(w.Values["search_area"], &area)
+	_ = json.Unmarshal(w.Values[settingSearchArea], &area)
 	for _, p := range area.Places {
 		if text, ok := p.(string); ok && strings.TrimSpace(text) != "" {
 			out.Places = append(out.Places, text)
@@ -92,7 +92,7 @@ func (s *Store) SweepSettings(compile BlockerCompiler) (SweepSettings, error) {
 	out.Remote, _ = area.Remote.(string)
 	preferred, _ := area.Preferred.(string)
 	out.PreferredPlace = placeAmong(preferred, out.Places)
-	raw := w.Values["sources"]
+	raw := w.Values[settingSources]
 	if !set(raw) {
 		return out, nil
 	}
@@ -308,8 +308,8 @@ func (s *Store) ActiveRoleCatalogue() ([]byte, string, error) {
 
 func (s *Store) roleCatalogue(activeOnly bool) (data []byte, path string, err error) {
 	path = filepath.Join(s.root, "jobs", "roles.json")
-	if s.settingsDB != nil {
-		tx, e := s.settingsDB.Begin()
+	if s.Imported() {
+		tx, e := s.db.Begin()
 		if e != nil {
 			return nil, path, e
 		}
@@ -327,7 +327,7 @@ func (s *Store) roleCatalogue(activeOnly bool) (data []byte, path string, err er
 // ManualSweeps is each recorded manual-search run under jobs/manual-sweeps/. One that
 // cannot be read is left out, so a damaged log never stops a Sweep.
 func (s *Store) ManualSweeps() [][]byte {
-	dir := filepath.Join(s.root, "jobs", manualSweepsDir)
+	dir := filepath.Join(s.root, "jobs", ManualSweepsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil

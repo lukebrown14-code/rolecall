@@ -86,7 +86,7 @@ func makeWorkspaceDirs(root string, files FileSystem) error {
 	if err := os.Chmod(root, privateDirMode); err != nil {
 		return err
 	}
-	for _, dir := range []string{profileDir, "c" + "v", jobsSegment} {
+	for _, dir := range []string{profileDir, cvDir, jobsSegment} {
 		if err := fs.Mkdir(filepath.Join(root, dir), privateDirMode); err != nil {
 			return err
 		}

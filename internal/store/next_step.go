@@ -19,6 +19,9 @@ const (
 	keyCloseReason   = "close_reason"
 )
 
+// NextStepDateTimeLayout is the time.Parse layout of a next_step at that names a time.
+const NextStepDateTimeLayout = "2006-01-02T15:04"
+
 var nextStepAt = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$`)
 
 // ValidNextStepAt reports whether s is YYYY-MM-DD or YYYY-MM-DDTHH:MM and a real date.
@@ -28,7 +31,7 @@ func ValidNextStepAt(s string) bool {
 	}
 	layout := time.DateOnly
 	if len(s) > len(time.DateOnly) {
-		layout = "2006-01-02T15:04"
+		layout = NextStepDateTimeLayout
 	}
 	_, err := time.Parse(layout, s)
 	return err == nil

@@ -418,3 +418,65 @@ func TestTheListTitleShrinksInANarrowWindow(t *testing.T) {
 		t.Error("the list title's own size comes after the narrow window's and overrides it")
 	}
 }
+
+// A property set twice for the same selector in the same context is dead the first time:
+// the later rule always wins. Say it once, in one place. (@font-face blocks and a repeated
+// property inside one block, which is a fallback, are left out.)
+func TestNoDeclarationIsOverriddenByAnIdenticalSelector(t *testing.T) {
+	t.Parallel()
+	sheets, err := filepath.Glob("../static/*.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	screenSheets, err := filepath.Glob("../static/screens/*.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(sheets, screenSheets...) {
+		css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(read(t, name), "")
+		seen := map[string]bool{}
+		var walk func(context, text string)
+		walk = func(context, text string) {
+			for {
+				open := strings.IndexByte(text, '{')
+				if open < 0 {
+					return
+				}
+				depth, end := 1, open+1
+				for ; end < len(text) && depth > 0; end++ {
+					switch text[end] {
+					case '{':
+						depth++
+					case '}':
+						depth--
+					}
+				}
+				head := strings.Join(strings.Fields(text[:open]), " ")
+				inner := text[open+1 : end-1]
+				text = text[end:]
+				if strings.HasPrefix(head, "@font-face") {
+					continue
+				}
+				if strings.HasPrefix(head, "@media") || strings.HasPrefix(head, "@supports") {
+					walk(context+head+" ", inner)
+					continue
+				}
+				props := map[string]bool{}
+				for _, decl := range strings.Split(inner, ";") {
+					prop, _, ok := strings.Cut(decl, ":")
+					prop = strings.TrimSpace(prop)
+					if !ok || prop == "" || props[prop] {
+						continue
+					}
+					props[prop] = true
+					key := context + head + " { " + prop
+					if seen[key] {
+						t.Errorf("%s: %s sets %s again; the earlier declaration never applies", name, context+head, prop)
+					}
+					seen[key] = true
+				}
+			}
+		}
+		walk("", css)
+	}
+}

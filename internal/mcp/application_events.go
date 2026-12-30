@@ -23,7 +23,7 @@ type saveApplicationEventInput struct {
 }
 
 func applicationEventTools(s *store.Store, w *writer) []Tool {
-	if !s.SupportsApplicationEvents() {
+	if !s.Imported() {
 		return nil
 	}
 	return []Tool{

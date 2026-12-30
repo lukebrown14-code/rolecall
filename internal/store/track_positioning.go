@@ -29,24 +29,24 @@ var ErrPositioningInvalid = errors.New("invalid Track positioning")
 
 func (s *Store) TrackPositioning(name string) (TrackPositioning, error) {
 	var p TrackPositioning
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return p, ErrPositioningInvalid
 	}
-	err := s.settingsDB.QueryRow(`SELECT coalesce(emphasis,''),coalesce(tone,''),coalesce(restrictions,''),coalesce(p.revision,0)
+	err := s.db.QueryRow(`SELECT coalesce(emphasis,''),coalesce(tone,''),coalesce(restrictions,''),coalesce(p.revision,0)
  FROM tracks t LEFT JOIN track_positioning p ON p.track_id=t.id WHERE t.name=?`, name).
 		Scan(&p.Emphasis, &p.Tone, &p.Restrictions, &p.Revision)
 	return p, err
 }
 
 func (s *Store) SaveTrackPositioning(name string, p TrackPositioning) error {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return ErrPositioningInvalid
 	}
 	if err := cleanPositioning(&p); err != nil {
 		return err
 	}
 	return s.exclusively(func(s *Store) error {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}
@@ -92,7 +92,7 @@ func saveTrackPositioning(tx *sql.Tx, id int64, p TrackPositioning) error {
 // ApplyTrackSuggestion saves one approved role and its positioning together.
 // Creating a Track is explicit so a renamed or mistyped Track is never recreated.
 func (s *Store) ApplyTrackSuggestion(role TargetRole, p TrackPositioning, createTrack bool) error {
-	if !s.ManagesTrackDiscovery() || role.Revision != "" {
+	if !s.Imported() || role.Revision != "" {
 		return ErrPositioningInvalid
 	}
 	if err := cleanTargetRole(&role); err != nil {
@@ -102,7 +102,7 @@ func (s *Store) ApplyTrackSuggestion(role TargetRole, p TrackPositioning, create
 		return err
 	}
 	return s.exclusively(func(s *Store) error {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}

@@ -173,7 +173,7 @@ func withoutKey(meta []byte, key string) []byte {
 }
 
 func (s *Store) editMetadata(folder string) ([]byte, error) {
-	if s.applications == nil {
+	if !s.Imported() {
 		return readRegular(filepath.Join(folder, metaFile))
 	}
 	r, err := s.applicationRow(folder)

@@ -315,7 +315,7 @@ func (a *app) revealDownloads(t *template.Template) http.HandlerFunc {
 // downloadsSetting is the Downloads folder in Settings › Folders and editor when a native host
 // is active. Browser mode omits it.
 func (a *app) downloadsSetting(cfg configfile.Config) setting {
-	dir, _ := a.effectiveDownloads(cfg)
+	dir := a.effectiveDownloads(cfg)
 	return setting{ID: configID(cfgKeyDownloads), Label: labelDownloads, Warning: configWarning(cfg, cfgKeyDownloads),
 		Controls: []control{{Note: dir, Actions: []rowAction{{Label: labelChooseFolder, Href: a.path(settingsDownloadsPickPath), Post: true}}}}}
 }
@@ -337,7 +337,7 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			fail("", configProblemText(err), false)
 			return
 		}
-		initial, _ := a.effectiveDownloads(was)
+		initial := a.effectiveDownloads(was)
 		chosen, ok, pickErr := a.host.PickFolder(r.Context(), pickDownloadsTitle, initial)
 		if pickErr != nil {
 			fail(initial, "Could not choose folder: "+store.DisplayText(pickErr.Error()), true)

@@ -395,7 +395,7 @@ func (a *app) renameConfirmForm(old, name string, impact store.RenameImpact) set
 		note += " jobs/roles.json: its roles on " + old + " move to " + name + "."
 	}
 	note += " Folders stay where they are, under jobs/" + old + "/. This cannot be undone."
-	if a.workspace.ManagesTrackDiscovery() {
+	if a.workspace.Imported() {
 		note = fmt.Sprintf("%s will show the new Track name. Related roles, Documents and history stay linked.",
 			plural(impact.Applications, "Application", "Applications"))
 	}

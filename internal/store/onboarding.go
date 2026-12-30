@@ -66,10 +66,10 @@ type ResumeSource struct {
 
 func (s *Store) Onboarding() (Onboarding, error) {
 	var state Onboarding
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return state, errInvalidFact
 	}
-	err := s.settingsDB.QueryRow(`SELECT revision,coalesce(name,''),draft FROM onboarding o LEFT JOIN resume_sources r ON r.id=o.pending`).Scan(&state.Revision, &state.Name, &state.Draft)
+	err := s.db.QueryRow(`SELECT revision,coalesce(name,''),draft FROM onboarding o LEFT JOIN resume_sources r ON r.id=o.pending`).Scan(&state.Revision, &state.Name, &state.Draft)
 	if err != nil {
 		return state, err
 	}
@@ -79,7 +79,7 @@ func (s *Store) Onboarding() (Onboarding, error) {
 	if state.Name == "" {
 		for _, prompt := range interviewQuestions {
 			var answered bool
-			if err := s.settingsDB.QueryRow("SELECT EXISTS(SELECT 1 FROM interview_answers WHERE topic=?)", prompt.topic).Scan(&answered); err != nil {
+			if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM interview_answers WHERE topic=?)", prompt.topic).Scan(&answered); err != nil {
 				return state, err
 			}
 			if !answered {
@@ -89,7 +89,7 @@ func (s *Store) Onboarding() (Onboarding, error) {
 			state.Step++
 		}
 	}
-	rows, err := s.settingsDB.Query("SELECT id,name FROM resume_sources ORDER BY id DESC")
+	rows, err := s.db.Query("SELECT id,name FROM resume_sources ORDER BY id DESC")
 	if err != nil {
 		return state, err
 	}
@@ -119,11 +119,11 @@ func (s *Store) readHasProfile() (bool, error) {
 // ProfileBegun reports that master-profile.md has text (readHasProfile) or that a
 // professional fact was ever recorded, one since retired included.
 func (s *Store) ProfileBegun() (bool, error) {
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return false, errInvalidFact
 	}
 	var recorded bool
-	if err := s.settingsDB.QueryRow("SELECT EXISTS(SELECT 1 FROM profile_records WHERE kind=?)", evidenceKind).Scan(&recorded); err != nil || recorded {
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM profile_records WHERE kind=?)", evidenceKind).Scan(&recorded); err != nil || recorded {
 		return recorded, err
 	}
 	return s.readHasProfile()
@@ -131,10 +131,10 @@ func (s *Store) ProfileBegun() (bool, error) {
 
 func (s *Store) ResumeSource(id int64) (string, []byte, error) {
 	var name, path string
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return "", nil, errInvalidFact
 	}
-	if err := s.settingsDB.QueryRow("SELECT name,path FROM resume_sources WHERE id=?", id).Scan(&name, &path); err != nil {
+	if err := s.db.QueryRow("SELECT name,path FROM resume_sources WHERE id=?", id).Scan(&name, &path); err != nil {
 		return "", nil, err
 	}
 	root, err := os.OpenRoot(filepath.Join(s.root, resumeSourcesDir))
@@ -161,7 +161,7 @@ func (s *Store) UpdateOnboarding(c OnboardingChange, actor string) error {
 		if state.Revision != c.Revision {
 			return ErrProfileChanged
 		}
-		tx, err := locked.settingsDB.Begin()
+		tx, err := locked.db.Begin()
 		if err != nil {
 			return err
 		}

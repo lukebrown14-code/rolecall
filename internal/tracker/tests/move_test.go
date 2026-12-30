@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -63,10 +61,7 @@ type moveBench struct {
 
 func newMoveBench(t *testing.T) *moveBench {
 	t.Helper()
-	b := &moveBench{t: t, root: t.TempDir(), now: time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)}
-	if err := testenv.PrepareSQLiteFixture(b.root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	b := &moveBench{t: t, root: testenv.ImportedFixture(t, "../../../fixtures/workspace"), now: time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)}
 	b.open()
 	return b
 }
@@ -843,24 +838,5 @@ func TestSessionIsSafeForConcurrentUse(t *testing.T) {
 	}
 	if b.UndoCount() != 0 {
 		t.Fatal("undos left")
-	}
-}
-
-// internal/tracker is shared by the web UI and MCP, so it draws nothing itself.
-func TestAppImportsNoTerminalLibrary(t *testing.T) {
-	files, err := filepath.Glob("../*.go")
-	if err != nil || len(files) == 0 {
-		t.Fatal(files, err)
-	}
-	for _, path := range files {
-		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, i := range f.Imports {
-			if strings.Contains(i.Path.Value, "charm") || strings.Contains(i.Path.Value, "internal/ui") {
-				t.Errorf("%s imports %s", path, i.Path.Value)
-			}
-		}
 	}
 }

@@ -201,7 +201,7 @@ func (s *Store) EditNotes(folder string, data []byte, was, reason string) (versi
 // keepChange stores data, what a change to the Application appID replaced, as a version.
 func (s *Store) keepChange(appID int64, name string, data []byte, reason string) (int64, error) {
 	d := managedDocument{s: s, appID: appID, name: name}
-	return d.record(s.applications, data, s.versionActor(), reason, false)
+	return d.record(s.db, data, s.versionActor(), reason, false)
 }
 
 // ApplicationChanges lists what edits of the Application in folder replaced, newest first.
@@ -210,7 +210,7 @@ func (s *Store) ApplicationChanges(folder string) ([]ApplicationChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.applications.Query("SELECT id,name,actor,reason,recorded FROM document_versions WHERE application_id=? AND name IN (?,?) AND pending=0 ORDER BY id DESC",
+	rows, err := s.db.Query("SELECT id,name,actor,reason,recorded FROM document_versions WHERE application_id=? AND name IN (?,?) AND pending=0 ORDER BY id DESC",
 		record.id, recordChangesName, notesFile)
 	if err != nil {
 		return nil, err

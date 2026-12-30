@@ -98,7 +98,7 @@ func sqlProfile(tx *sql.Tx, name string) (ProfileDoc, error) {
 }
 
 func (s *Store) storedProfile(name string) (ProfileDoc, error) {
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return ProfileDoc{}, err
 	}
@@ -107,7 +107,7 @@ func (s *Store) storedProfile(name string) (ProfileDoc, error) {
 }
 
 func (s *Store) replaceProfile(name string, data []byte, was string) error {
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func writeDocumentSections(tx *sql.Tx, name string, data []byte) error {
 
 func (s *Store) profileBytes(name string) ([]byte, error) {
 	path := filepath.Join(s.root, "profile", name)
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return os.ReadFile(path)
 	}
 	doc, err := s.storedProfile(name)
@@ -192,10 +192,10 @@ type ProfileText struct{ File, Text string }
 // file. A file whose text predates its history, with no version at all, gives its text.
 // versioned is false for a Workspace with no Profile history, whose files no client can write.
 func (s *Store) ProfileLinkSeed() (texts []ProfileText, versioned bool, err error) {
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return nil, false, nil
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, true, err
 	}

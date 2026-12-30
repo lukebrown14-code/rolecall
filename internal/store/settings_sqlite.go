@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -15,8 +14,6 @@ import (
 
 	_ "modernc.org/sqlite"
 )
-
-const settingsSources = "sources"
 
 const trackSettingsSchema = trackDiscoverySchema + trackPositioningSchema + searchPreferencesSchema
 
@@ -46,7 +43,7 @@ func MigrateSettingsSQLite(root string) error {
 
 func (s *Store) importSettings() error {
 	root := s.root
-	path := filepath.Join(root, "workspace.json")
+	path := filepath.Join(root, legacyWorkspaceFile)
 	if err := s.unlinked(path); err != nil {
 		return err
 	}
@@ -58,18 +55,13 @@ func (s *Store) importSettings() error {
 	if ws.Err != nil {
 		return ws.Err
 	}
-	if _, err = strictSearchRules(w.Values["search_rules"], w.Values[settingsSources]); err != nil {
+	if _, err = strictSearchRules(w.Values[settingSearchRules], w.Values[settingSources]); err != nil {
 		return err
 	}
 	if err = ValidTrackList(ws.Tracks); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(root, "rolecall.sqlite"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
-	if err == nil {
-		if err = f.Close(); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrExist) {
+	if err = createDatabaseFile(root); err != nil {
 		return err
 	}
 	db, err := workspaceDB(root)
@@ -119,10 +111,10 @@ func (s *Store) importSettings() error {
 }
 
 func (s *Store) readWorkspace() (workspace, error) {
-	if s.settingsDB == nil {
+	if !s.Imported() {
 		return readWorkspace(s.root)
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return workspace{}, err
 	}
@@ -153,7 +145,7 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 	var items []json.RawMessage
 	var names []string
 	switch key {
-	case "tracks":
+	case settingTracks:
 		var names []string
 		if err := json.Unmarshal(value, &names); err != nil {
 			return err
@@ -162,8 +154,8 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 			return err
 		}
 		value = json.RawMessage("[]")
-	case settingsSources, "search_rules", "search_area":
-		if key == settingsSources && bytes.HasPrefix(bytes.TrimSpace(value), []byte("[")) {
+	case settingSources, settingSearchRules, settingSearchArea:
+		if key == settingSources && bytes.HasPrefix(bytes.TrimSpace(value), []byte("[")) {
 			if err := json.Unmarshal(value, &items); err != nil {
 				return err
 			}
@@ -175,7 +167,7 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 			}
 			value = json.RawMessage("[]")
 		} else {
-			if key == settingsSources {
+			if key == settingSources {
 				if _, err := readPlatformTargets(value); err != nil {
 					return err
 				}
@@ -225,7 +217,7 @@ func syncSettingsTracks(tx *sql.Tx, names []string) error {
 }
 
 func sqliteWorkspace(tx *sql.Tx, root string) (workspace, error) {
-	w := workspace{Path: filepath.Join(root, "rolecall.sqlite"), Values: map[string]json.RawMessage{}}
+	w := workspace{Path: filepath.Join(root, databaseName), Values: map[string]json.RawMessage{}}
 	rows, err := tx.Query(`SELECT p.name, CASE
  WHEN p.name='tracks' THEN (SELECT json_group_array(name ORDER BY position) FROM tracks)
  WHEN count(i.position)=0 THEN p.value
@@ -261,7 +253,7 @@ func (s *Store) changeSetting(key string, value json.RawMessage) error {
 // changeSettings writes several keys in one transaction, so a pair of values that only make
 // sense together never lands by halves.
 func (s *Store) changeSettings(values map[string]json.RawMessage) error {
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}

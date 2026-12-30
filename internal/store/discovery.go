@@ -58,7 +58,7 @@ func (s *Store) DiscoverySkip(track, address, company, title, jd, reason string)
 	}
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
 	var previous string
-	err := s.settingsDB.QueryRow(`SELECT reason FROM skipped_ads JOIN tracks ON tracks.id=track_id WHERE name=? AND ad_key=?`, track, key).Scan(&previous)
+	err := s.db.QueryRow(`SELECT reason FROM skipped_ads JOIN tracks ON tracks.id=track_id WHERE name=? AND ad_key=?`, track, key).Scan(&previous)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
@@ -66,7 +66,7 @@ func (s *Store) DiscoverySkip(track, address, company, title, jd, reason string)
 		return previous, nil
 	}
 	err = s.exclusively(func(s *Store) error {
-		_, err := s.settingsDB.Exec(`INSERT INTO skipped_ads(track_id,ad_key,reason)
+		_, err := s.db.Exec(`INSERT INTO skipped_ads(track_id,ad_key,reason)
  VALUES((SELECT id FROM tracks WHERE name=?),?,?) ON CONFLICT(track_id,ad_key) DO UPDATE SET reason=excluded.reason`, track, key, reason)
 		return err
 	})

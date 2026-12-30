@@ -95,7 +95,7 @@ type pendingSubmission struct {
 // currentSubmission reads the attempt of the Application with SQLite id.
 func (s *Store) currentSubmission(id int64) (pendingSubmission, error) {
 	var p pendingSubmission
-	err := s.applications.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", id).
+	err := s.db.QueryRow("SELECT attempt,state,revision,resume,letter,manifest FROM browser_submissions WHERE application_id=?", id).
 		Scan(&p.Attempt, &p.State, &p.revision, &p.resume, &p.letter, &p.manifest)
 	if errors.Is(err, sql.ErrNoRows) {
 		p.State = submissionIdle
@@ -160,7 +160,7 @@ func (s *Store) approveSubmission(dir string, r applicationRecordRow, cur pendin
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return cur.Submission, err
 	}
-	_, err := s.applications.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
+	_, err := s.db.Exec("UPDATE browser_submissions SET state='verify' WHERE application_id=?", r.id)
 	return Submission{State: "submit_once", Attempt: cur.Attempt}, err
 }
 
@@ -169,7 +169,7 @@ func (s *Store) discardSubmission(dir string, id int64, cur pendingSubmission) (
 	if _, err := submissionCopies(dir, cur.resume, cur.letter); err != nil {
 		return cur.Submission, err
 	}
-	if _, err := s.applications.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
+	if _, err := s.db.Exec("DELETE FROM browser_submissions WHERE application_id=?", id); err != nil {
 		return cur.Submission, err
 	}
 	return Submission{State: submissionIdle}, s.fs().RemoveAll(dir)
@@ -221,18 +221,18 @@ func (s *Store) prepareSubmission(r applicationRecordRow, in SubmissionRequest) 
 		return path, sumDocument(data), s.atomicWrite(path, data, privateFileMode)
 	}
 	var resume, letter []byte
-	out.Resume, resume, err = stage("Resume.pdf", AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, in.AttachedResume, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate)
+	out.Resume, resume, err = stage("Resume.pdf", AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, in.AttachedResume, a.resumeAttachmentCurrent())
 	if err != nil {
 		return out, err
 	}
 	if !a.ResumeOnly {
-		out.Letter, letter, err = stage("Cover Letter.pdf", AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, in.AttachedLetter, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate)
+		out.Letter, letter, err = stage("Cover Letter.pdf", AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, in.AttachedLetter, a.coverLetterAttachmentCurrent())
 		if err != nil {
 			return out, err
 		}
 	}
 	out.State = SubmissionPrepared
-	_, err = s.applications.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
+	_, err = s.db.Exec("INSERT INTO browser_submissions(application_id,attempt,revision,state,resume,letter) VALUES(?,?,?,?,?,?)", r.id, out.Attempt, r.revision, out.State, resume, letter)
 	done = err == nil
 	return out, err
 }
@@ -306,7 +306,7 @@ func (s *Store) confirmSubmission(folder, dir string, in SubmissionRequest, resu
 		return err
 	}
 	if manifest == nil {
-		if _, err = s.applications.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(data), id); err != nil {
+		if _, err = s.db.Exec("UPDATE browser_submissions SET manifest=? WHERE application_id=?", sumDocument(data), id); err != nil {
 			return err
 		}
 	} else if !bytes.Equal(manifest, sumDocument(data)) {
@@ -350,8 +350,8 @@ func (s *Store) checkSubmissionSources(a Application, resume, letter []byte) err
 		return built != "" && !stale && same(filepath.Join(a.Folder, outDir, built)) ||
 			valid && attached != nil && same(filepath.Join(a.Folder, attachedDir, doc, attached.Name))
 	}
-	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.ResumeAttachedPDF && !a.ResumeAttachmentOutOfDate, a.AttachedResume) ||
-		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.CoverLetterAttachedPDF && !a.CoverLetterAttachmentOutOfDate, a.AttachedCoverLetter) {
+	if !matches(resume, AttachedResume, a.currentResumePDF, a.ResumeOutOfDate, a.resumeAttachmentCurrent(), a.AttachedResume) ||
+		letter != nil && !matches(letter, AttachedCoverLetter, a.currentLetterPDF, a.CoverLetterOutOfDate, a.coverLetterAttachmentCurrent(), a.AttachedCoverLetter) {
 		return ErrSubmission
 	}
 	return nil

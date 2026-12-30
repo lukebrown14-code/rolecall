@@ -85,19 +85,14 @@ func defaultDownloadsDir() string {
 	return filepath.Join(home, "Downloads")
 }
 
-// effectiveDownloads returns the Downloads folder path and its origin ("config.toml" or
-// "default").
-func (a *app) effectiveDownloads(cfg configfile.Config) (dir, source string) {
-	dir = strings.TrimSpace(cfg.Downloads)
-	source = cfg.DownloadsSource
+// effectiveDownloads returns the Downloads folder path from config.toml, or the OS default
+// when it is unset.
+func (a *app) effectiveDownloads(cfg configfile.Config) string {
+	dir := strings.TrimSpace(cfg.Downloads)
 	if dir == "" {
 		dir = defaultDownloadsDir()
-		source = configfile.SourceDefault
 	}
-	if source == "" {
-		source = configfile.SourceDefault
-	}
-	return filepath.Clean(dir), source
+	return filepath.Clean(dir)
 }
 
 // downloadsFolder reads the current Downloads folder from config.toml (or the OS default
@@ -107,7 +102,7 @@ func (a *app) downloadsFolder() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, _ := a.effectiveDownloads(cfg)
+	dir := a.effectiveDownloads(cfg)
 	if dir == "" || dir == "." {
 		return "", &downloadDirError{Missing: true}
 	}

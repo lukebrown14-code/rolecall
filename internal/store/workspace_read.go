@@ -25,7 +25,7 @@ type workspace struct {
 // readWorkspace reads workspace.json. A missing file returns a zero Raw with no error; an
 // unreadable file returns the error. Every reader and writer goes through it.
 func readWorkspace(root string) (workspace, error) {
-	w := workspace{Path: filepath.Join(root, "workspace.json")}
+	w := workspace{Path: filepath.Join(root, legacyWorkspaceFile)}
 	b, err := os.ReadFile(w.Path)
 	if os.IsNotExist(err) {
 		return w, nil
@@ -74,7 +74,7 @@ func (w workspace) tracks() ([]string, error) {
 		return nil, err
 	}
 	var tracks []string
-	if raw, ok := w.Values["tracks"]; ok {
+	if raw, ok := w.Values[settingTracks]; ok {
 		if err := json.Unmarshal(raw, &tracks); err != nil {
 			return nil, fmt.Errorf("%s: invalid Workspace settings", w.Path)
 		}

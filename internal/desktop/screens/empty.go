@@ -140,7 +140,7 @@ func emptyViewHeading(spec *listSpec, v viewChoice) string {
 // Workspace the record is a row, so it names the folder and offers no file to edit.
 func (a *app) unreadable(r store.Application) *errorState {
 	file, line := a.unreadableAt(r)
-	if a.workspace.HasDocumentHistory() {
+	if a.workspace.Imported() {
 		return &errorState{
 			Heading: "Can’t read " + a.id(r.Folder),
 			Problem: "Rolecall can’t read this Application’s record, so it is left out of counts. Run rolecall doctor, or restore a complete backup if it persists.",

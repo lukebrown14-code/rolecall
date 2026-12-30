@@ -76,10 +76,10 @@ func searchPreferenceError(message string) error {
 }
 
 func (s *Store) SearchPreferences(track string) (SearchPreferences, error) {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return SearchPreferences{}, searchPreferenceError("requires migrated settings")
 	}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return SearchPreferences{}, err
 	}
@@ -214,11 +214,11 @@ func (s *Store) RestoreSearchPreference(was SearchPreferences, category string) 
 }
 
 func (s *Store) saveSearchPreferences(track string, revision Revision, patch SearchPreferenceValues, reset []string) error {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return searchPreferenceError("requires migrated settings")
 	}
 	return s.exclusively(func(s *Store) error {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}

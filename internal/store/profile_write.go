@@ -55,7 +55,7 @@ func (s *Store) ReadMasterProfile() (ProfileDoc, error) { return s.readProfileDo
 // readProfileDoc reads profile/<name>, never through a link. name is a fixed name the
 // caller has already chosen, never a path.
 func (s *Store) readProfileDoc(name string) (ProfileDoc, error) {
-	if s.settingsDB != nil {
+	if s.Imported() {
 		return s.storedProfile(name)
 	}
 	dir, err := realDir(s.root, nil, "profile")
