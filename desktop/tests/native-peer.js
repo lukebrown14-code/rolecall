@@ -5,6 +5,7 @@ const { createServer } = require("node:http");
 const { createInterface } = require("node:readline");
 
 const foreign = createServer((_request, response) => {
+  writeFileSync(process.env.ROLECALL_TEST_NATIVE_DONE + ".contacted", "");
   response.writeHead(200, { "Content-Disposition": 'attachment; filename="foreign.pdf"' });
   response.end("fictional foreign file");
 });
