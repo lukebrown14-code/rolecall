@@ -255,7 +255,7 @@ func TestProductionWorkspaceCapabilities(t *testing.T) {
 				if err := s.Close(); err != nil {
 					t.Fatal(err)
 				}
-				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+				db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -377,7 +377,7 @@ func downgradeWorkspace(t *testing.T, root string) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

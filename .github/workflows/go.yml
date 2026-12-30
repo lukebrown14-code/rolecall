@@ -94,6 +94,22 @@ jobs:
           ROLECALL_PLUGIN: /nonexistent
           TZ: Pacific/Kiritimati
 
+  electron:
+    # Ubuntu 22.04 allows the browser sandbox without the packaging work for 24.04.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Install hidden display and Electron libraries
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1
+      - name: Check the Desktop app over the parent pipe
+        run: desktop/tests/smoke.sh
+
   # Pure-Go MCP-only builds need no GTK or WebKit packages installed.
   nogui:
     runs-on: ubuntu-latest
