@@ -97,6 +97,11 @@ func TestComparisonNamesWhatOnceWentUnnoticed(t *testing.T) {
 			sql("UPDATE document_versions SET recorded='0001-01-01T00:00:00Z' WHERE name='resume.md'"),
 			[]string{"V1 shows history/" + fernleaf + "/resume.md"},
 		},
+		"two long values that differ late": {
+			"without its recovery folder",
+			sql("UPDATE profile_sections SET content=content||'.' WHERE document='master-profile.md' AND position=(SELECT max(position) FROM profile_sections WHERE document='master-profile.md')"),
+			[]string{"V1 shows profile/master-profile.md as ", " bytes, first differing at byte "},
+		},
 		"a submission no longer waiting": {
 			fullDatabase, sql("UPDATE browser_submissions SET state='prepared' WHERE state='verify'"), []string{"V1 shows submission/"},
 		},
