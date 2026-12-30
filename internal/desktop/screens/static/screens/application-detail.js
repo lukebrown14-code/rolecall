@@ -112,21 +112,23 @@
     if (!copy) {
       return;
     }
+    var promptCopy = copy.classList.contains("record-copy-prompt");
+    var fallback = promptCopy ? copy.nextElementSibling : null;
+    if (fallback && fallback.hasAttribute("data-copy-fallback")) {
+      fallback.hidden = true;
+    }
     navigator.clipboard.writeText(copy.getAttribute("data-copy")).then(function () {
-      if (copy.classList.contains("record-copy-prompt")) {
-        copy.textContent = "Prompt copied";
-        say("Prompt copied.");
+      if (promptCopy) {
+        say(copy.getAttribute("data-copy-task") + " prompt copied.");
       } else {
         copy.textContent = "Link copied";
       }
     }, function () {
-      if (copy.classList.contains("record-copy-prompt")) {
-        var fallback = copy.nextElementSibling;
+      if (promptCopy) {
         if (fallback && fallback.hasAttribute("data-copy-fallback")) {
           fallback.hidden = false;
         }
-        copy.textContent = "Copy failed";
-        say("Copy failed. Select and copy the prompt shown below.");
+        say(copy.getAttribute("data-copy-task") + " prompt copy failed. Select and copy the prompt shown below.");
       } else {
         copy.textContent = "Select the address above to copy it";
       }

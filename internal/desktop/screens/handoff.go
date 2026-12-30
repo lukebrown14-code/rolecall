@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/lukebrown14-code/rolecall/internal/process"
@@ -22,11 +21,11 @@ const (
 
 var handoffScreen = screen{Name: "Harness handoff", Path: handoffPath}
 
-var handoffTasks = [...]struct{ ID, Label string }{
-	{"assess-fit", "Assess Fit"},
-	{"draft-documents", "Draft Documents"},
-	{"prepare-interview", "Prepare for an interview"},
-	{"draft-follow-up", "Draft a follow-up"},
+var handoffTasks = [...]struct{ ID, Label, PromptPhrase string }{
+	{"assess-fit", "Assess Fit", "assess my Fit"},
+	{"draft-documents", "Draft Documents", "draft Documents"},
+	{"prepare-interview", "Prepare for an interview", "prepare for an interview"},
+	{"draft-follow-up", "Draft a follow-up", "draft a follow-up"},
 }
 
 type copyPrompt struct{ Label, Text string }
@@ -34,9 +33,10 @@ type copyPrompt struct{ Label, Text string }
 func promptsForApplication(id string) []copyPrompt {
 	prompts := make([]copyPrompt, 0, len(handoffTasks))
 	for _, task := range handoffTasks {
+		encodedID, _ := json.Marshal(id)
 		prompts = append(prompts, copyPrompt{
 			Label: task.Label,
-			Text:  "Use the Rolecall skill to " + strings.ToLower(task.Label) + " for Application `" + id + "`.",
+			Text:  "Use the Rolecall skill to " + task.PromptPhrase + " for Application " + string(encodedID) + ".",
 		})
 	}
 	return prompts
@@ -134,6 +134,10 @@ func (a *app) handoffPage(w http.ResponseWriter, q *http.Request, t *template.Te
 	}
 	id = a.id(application.Folder)
 	run := a.handoffs.current()
+	tasks := make([]struct{ ID, Label string }, 0, len(handoffTasks))
+	for _, task := range handoffTasks {
+		tasks = append(tasks, struct{ ID, Label string }{task.ID, task.Label})
+	}
 	a.render(w, t, handoffScreen, struct {
 		Title, ID, Back, Action, Version string
 		Available                        bool
@@ -141,7 +145,7 @@ func (a *app) handoffPage(w http.ResponseWriter, q *http.Request, t *template.Te
 	}{
 		Title: name(id, application), ID: id, Back: a.home(application).Href,
 		Action: a.dialogHref(handoffPath, id), Version: strconv.FormatUint(run.version, 10),
-		Available: a.handoffs.available(), Tasks: handoffTasks[:],
+		Available: a.handoffs.available(), Tasks: tasks,
 	})
 }
 

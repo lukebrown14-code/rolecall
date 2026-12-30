@@ -77,10 +77,10 @@ func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
 	fullPage := s.get("/drafts?app=SWE%2Ffern", "")
 	page := pane(t, fullPage)
 	for _, prompt := range []string{
-		"Use the Rolecall skill to assess fit for Application `SWE/fern`.",
-		"Use the Rolecall skill to draft documents for Application `SWE/fern`.",
-		"Use the Rolecall skill to prepare for an interview for Application `SWE/fern`.",
-		"Use the Rolecall skill to draft a follow-up for Application `SWE/fern`.",
+		`Use the Rolecall skill to assess my Fit for Application "SWE/fern".`,
+		`Use the Rolecall skill to draft Documents for Application "SWE/fern".`,
+		`Use the Rolecall skill to prepare for an interview for Application "SWE/fern".`,
+		`Use the Rolecall skill to draft a follow-up for Application "SWE/fern".`,
 	} {
 		if !strings.Contains(page, template.HTMLEscapeString(prompt)) {
 			t.Errorf("Application page did not offer prompt %q", prompt)
