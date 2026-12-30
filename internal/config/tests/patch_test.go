@@ -216,6 +216,19 @@ func TestEditLeavesALongerStringAlone(t *testing.T) {
 	}
 }
 
+// nan never equals itself, but a save beside it leaves it as it was.
+func TestPatchSavesBesideNaN(t *testing.T) {
+	for _, other := range []string{"score = nan\n", "limits = { low = 1, high = nan }\n"} {
+		p := patchFile(t, other+"editor = \"vim\"\n")
+		if err := config.Patch(p, "editor", "nano"); err != nil {
+			t.Errorf("beside %q: %v", other, err)
+		}
+		if got, want := read(t, p), other+"editor = \"nano\"\n"; got != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	}
+}
+
 func TestEditTakesAKeyOutAndKeepsItsComment(t *testing.T) {
 	p := patchFile(t, "theme = \"dark\" # evenings\neditor = \"vim\"\n")
 	if _, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) {

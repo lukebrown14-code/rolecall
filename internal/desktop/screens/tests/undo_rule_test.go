@@ -1,6 +1,7 @@
 package screens_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -529,6 +530,32 @@ func TestUndoTrackAddAfterAnMCPRename(t *testing.T) {
 	want := allSettings(t, other)
 	says(t, s.undo(out), "Check it on the Tracks page")
 	wantSettings(t, allSettings(t, other), want)
+}
+
+// The form cannot save criteria that are a JSON null, but a Track that holds them holds its own.
+func TestUndoOfTheSamePutsBackNullCriteria(t *testing.T) {
+	for name, beside := range map[string]func(*store.Store) error{
+		"alone": each(), "beside every Track's": words(func(v *store.SearchCriteria) { v.Avoid = "Travel" }), "beside its own": salary("SWE", "AUD 1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := settingsStart(t)
+			other := another(t, s.root)
+			must(t, noCriteria("SWE")(other))
+			db, err := sql.Open("sqlite", filepath.Join(s.root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
+			must(t, err)
+			defer func() { _ = db.Close() }()
+			_, err = db.Exec("UPDATE search_preferences SET value='null' WHERE category='search' AND track_id IS NOT NULL")
+			must(t, err)
+			out := s.post("/settings/track/override", url.Values{"track": {"SWE"}, "category": {"search"}, "mode": {"same"}})
+			must(t, beside(other))
+			says(t, s.undo(out), "Undone ·")
+			var value sql.NullString
+			must(t, db.QueryRow("SELECT value FROM search_preferences WHERE category='search' AND track_id IS NOT NULL").Scan(&value))
+			if value.String != "null" {
+				t.Errorf("SWE's criteria = %+v, want the null it held", value)
+			}
+		})
+	}
 }
 
 // A change to what already holds would have an Undo that only takes back another's change.

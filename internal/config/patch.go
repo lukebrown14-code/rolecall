@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -60,11 +59,13 @@ func Edit(path string, edit func(held map[string]any) (map[string]any, error)) (
 	// key. A string that is not UTF-8 has no TOML form.
 	err = toml.Unmarshal([]byte(text), &left)
 	others := func(values map[string]any) map[string]any {
-		out := maps.Clone(values)
+		out := map[string]any{}
+		maps.Copy(out, values)
 		maps.DeleteFunc(out, func(key string, _ any) bool { _, changed := changes[key]; return changed })
 		return out
 	}
-	kept := maps.EqualFunc(others(was), others(left), func(a, b any) bool { return reflect.DeepEqual(a, b) })
+	// Compared as text, since nan is a TOML value that never equals itself.
+	kept := fmt.Sprintf("%#v", others(was)) == fmt.Sprintf("%#v", others(left))
 	for key, value := range changes {
 		if err != nil || !kept || fmt.Sprint(left[key]) != fmt.Sprint(value) {
 			return nil, nil, fmt.Errorf("%s cannot be changed safely in %s, so nothing was saved; change it there by hand", key, filepath.Base(path))

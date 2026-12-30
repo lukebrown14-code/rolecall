@@ -27,6 +27,8 @@ func (u UndoRefused) Error() string { return string(u) }
 // refuses with stale if one is not, or if something since depends on what would go.
 //
 // whole names each Track the change adds or removes. Only their data is read in full.
+//
+// Undoable covers only what settingsState reads, so a new kind of write must be added there first.
 func (s *Store) Undoable(change func(*Store) error, stale string, whole ...string) (func() error, error) {
 	var was, left settingsState
 	err := s.atomically(func(s *Store) (err error) {
@@ -104,20 +106,28 @@ func revert(was, left, now, unset any) (any, bool) {
 	defaults, _ := unset.(map[string]any)
 	out := map[string]any{}
 	for _, key := range keysOf(before, after, current) {
-		value, ok := revert(before[key], after[key], current[key], defaults[key])
+		value, ok := revert(at(before, key), at(after, key), at(current, key), defaults[key])
 		if !ok {
 			return nil, false
 		}
-		// A null that was there is not the same as nothing.
-		from := current
-		if !reflect.DeepEqual(before[key], after[key]) {
-			from = before
-		}
-		if held, there := from[key]; value != nil || there && held == nil {
+		if value == (null{}) {
+			out[key] = nil
+		} else if value != nil {
 			out[key] = value
 		}
 	}
 	return out, true
+}
+
+// null is a JSON null that is there, as at returns it: nil is a value that is not.
+type null struct{}
+
+func at(object map[string]any, key string) any {
+	value, there := object[key]
+	if there && value == nil {
+		return null{}
+	}
+	return value
 }
 
 func keysOf(objects ...map[string]any) []string {
@@ -416,14 +426,14 @@ func writePreferences(tx *sql.Tx, track sql.NullInt64, now, next map[string]any)
 // nil when it is not there. An empty one is there: a Track may hold no criteria of its own.
 func differing(now, next map[string]any, write func(string, json.RawMessage) error) error {
 	for _, key := range keysOf(now, next) {
-		value, there := next[key]
-		if reflect.DeepEqual(now[key], value) {
+		value := at(next, key)
+		if reflect.DeepEqual(at(now, key), value) {
 			continue
 		}
 		var raw json.RawMessage
-		if there {
+		if value != nil {
 			var err error
-			if raw, err = json.Marshal(value); err != nil {
+			if raw, err = json.Marshal(next[key]); err != nil {
 				return err
 			}
 		}

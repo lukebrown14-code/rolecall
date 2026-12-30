@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -298,12 +299,19 @@ func (a *app) changeConfig(key string, value any) (back func() error, held any, 
 		return nil, nil, brokenConfig(err)
 	}
 	a.followTheme(key)
+	// Only this key counts: a nan elsewhere in the file never equals itself.
+	only := func(values map[string]any) map[string]any {
+		out := maps.Clone(values)
+		maps.DeleteFunc(out, func(other string, _ any) bool { return other != key })
+		return out
+	}
+	was, left = only(was), only(left)
 	if reflect.DeepEqual(was, left) {
 		return nil, was[key], nil
 	}
 	return func() error {
 		_, _, err := configfile.Edit(a.configFile(), func(now map[string]any) (map[string]any, error) {
-			next, ok := store.Revert(was, left, now)
+			next, ok := store.Revert(was, left, only(now))
 			if !ok {
 				return nil, store.UndoRefused(staleSetting)
 			}
