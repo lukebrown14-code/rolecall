@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -43,11 +44,13 @@ const (
 
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
 // normal write and recheck the destination after any competing startup finishes.
-func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(root, nil) }
+func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(root, nil, nil) }
 
 // OpenWorkspaceReporting is OpenWorkspace telling report, when it is not nil, how a
 // one-time import of a legacy Workspace is going. It is not called when nothing is imported.
-func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, error) {
+// writing, when it is not nil, is called once: after the checks and the wait for the lock,
+// before anything in the Workspace can change. A program that is ending may never return from it.
+func OpenWorkspaceReporting(root string, report func(ImportProgress), writing func()) (*Store, error) {
 	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return nil, err
@@ -67,6 +70,10 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 	held := false
 	err = s.exclusively(func(locked *Store) error {
 		held = true
+		// Once, before the first try: each one may save a backup or finish an import.
+		if writing != nil {
+			writing()
+		}
 		imported := false
 		for try := 1; ; try++ {
 			first, err := locked.open(report, &imported)
@@ -126,6 +133,8 @@ func (s *Store) open(report func(ImportProgress), imported *bool) (unrecorded *F
 			return nil, err
 		}
 	} else if err != nil {
+		return nil, err
+	} else if err := s.foreignLog(); err != nil {
 		return nil, err
 	} else if err := s.finishLink(); err != nil {
 		return nil, err
@@ -504,8 +513,10 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	if _, err = os.Lstat(filepath.Join(s.root, databaseName)); err == nil {
 		return "", appeared(databaseName, fs.ErrExist)
 	}
-	if err = s.strayLog(); err != nil {
+	if log, err := s.strayLog(); err != nil {
 		return "", err
+	} else if log != "" {
+		return "", fmt.Errorf(logAlone, log, databaseName)
 	}
 	if err = atStep(s.root, stepAppearing); err != nil {
 		return "", err
@@ -517,29 +528,66 @@ func (s *Store) cutover(report func(ImportProgress), saved *savedBackup, made *m
 	return digest, s.fs().SyncDir(s.root)
 }
 
-// strayLog is an error when there is a log that is not the imported database's. SQLite would take
+const (
+	logAlone  = "%s is there without its database. Put %s back beside it, or move it out of the Workspace folder"
+	notItsLog = "%[1]s is not the log of the %[2]s beside it. Move %[1]s out of the Workspace folder before you open the Workspace again, or its changes go into your records"
+)
+
+// strayLog is the name of a log that is not the imported database's, or "". SQLite would take
 // it for that database's own, and write what is in it to it.
-func (s *Store) strayLog() error {
+func (s *Store) strayLog() (string, error) {
 	for _, name := range []string{databaseName + "-wal", databaseName + "-journal"} {
 		if info, err := os.Lstat(filepath.Join(s.root, name)); err == nil && info.Size() > 0 {
-			return fmt.Errorf("%s is there without its database. Put %s back beside it, or move it out of the Workspace folder", name, databaseName)
+			return name, nil
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return "", nil
 }
 
-// withdrawFromLog is strayLog once the imported database is published, and before it is opened.
-// With such a log there, it puts the database back in the recovery folder. The next open then
-// stops at the log too, and does not take it in.
+// withdrawFromLog is an error for a strayLog once the imported database is published, and before
+// it is opened. It puts the database back in the recovery folder, so that the next open stops at
+// the log too. foreignLog stops that open when the database could not be put back.
 func (s *Store) withdrawFromLog() error {
-	err := s.strayLog()
-	if err == nil {
+	log, err := s.strayLog()
+	if err != nil || log == "" {
+		return err
+	}
+	if err := publishNew(filepath.Join(s.root, databaseName), filepath.Join(s.root, originalDir, databaseName)); err != nil {
+		return fmt.Errorf(notItsLog+": %[3]w", log, databaseName, err)
+	}
+	return errors.Join(fmt.Errorf(logAlone, log, databaseName), s.syncFolders())
+}
+
+// foreignLog is an error for an imported database that Rolecall has not marked as opened, with a
+// write-ahead log that is not its own. No release of Rolecall keeps such a log, and a program
+// that does has SQLite say so in the database's header first. A rollback journal cannot be told
+// apart: a release that stopped part way through a write leaves one, which SQLite needs.
+func (s *Store) foreignLog() error {
+	log := databaseName + "-wal"
+	if info, err := os.Lstat(filepath.Join(s.root, log)); err != nil || info.Size() == 0 {
 		return nil
 	}
-	back := publishNew(filepath.Join(s.root, databaseName), filepath.Join(s.root, originalDir, databaseName))
-	return errors.Join(err, back, s.syncFolders())
+	if imported, err := os.ReadDir(filepath.Join(s.root, originalDir)); err != nil || len(imported) == 0 {
+		return nil // no import made this database
+	}
+	// Read apart from SQLite, which would take the log in. What cannot be read is for it to report.
+	file, err := os.Open(filepath.Join(s.root, databaseName))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = file.Close() }()
+	var header [100]byte // https://www.sqlite.org/fileformat.html#the_database_header
+	if _, err := io.ReadFull(file, header[:]); err != nil {
+		return nil
+	}
+	const writeVersion, applicationID, rollback = 18, 68, 1
+	mark := int64(binary.BigEndian.Uint32(header[applicationID:])) - openedByV1
+	if header[writeVersion] != rollback || mark >= 0 && mark <= mostFirstOpenKeys {
+		return nil
+	}
+	return fmt.Errorf(notItsLog, log, databaseName)
 }
 
 // appeared is errChanged for a publishNew that found name taken: another program made it.

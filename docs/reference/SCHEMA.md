@@ -945,11 +945,14 @@ If any of these changed, opening starts again. After three tries it stops, unmar
 replaces a database, folder or backup that another program made meanwhile: it starts again or stops.
 It also stops at a `rolecall.sqlite-wal` or `-journal` without its database. One that appears as the
 database is published stops it too: the database goes back to `.rolecall-original`, and both stay.
+If it cannot go back, later tries stop at the `-wal`: the database is not marked, it is beside an
+import's copy, and its header says that it keeps no such log. No release of Rolecall keeps one.
+A `-journal` cannot be told apart from Rolecall's own, so a later try would take that in.
 
 A crash can leave the database with a second name in `.rolecall-original`, which the next open takes
 away. It refuses to when `.rolecall-original` is a link or is the Workspace folder itself.
 
-Two short gaps remain for a program that ignores the Workspace lock. Its change stays in the
+Two more short gaps remain for a program that ignores the Workspace lock. Its change stays in the
 Workspace, but the backup does not have it:
 
 - a file changed while it is compared, after it was read, or before the mark is committed. The

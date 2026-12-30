@@ -1,8 +1,10 @@
 package store_test
 
 import (
+	"database/sql"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -168,5 +171,170 @@ func TestAReadOnlyEarlierBackupIsPassedOver(t *testing.T) {
 				t.Errorf("the earlier backup was changed: %v, %v", info, err)
 			}
 		})
+	}
+}
+
+// When the database cannot be put back in the recovery folder either, the next open still does
+// not take in a log that SQLite would accept.
+func TestALogBesideADatabaseThatCannotBePutBackIsNotTakenIn(t *testing.T) {
+	t.Cleanup(removeSmallWorkspaces)
+	root := opening(t, "import", "fresh")
+	path, original := filepath.Join(root, "rolecall.sqlite"), filepath.Join(root, ".rolecall-original")
+	var log []byte
+	changeAt(t, root, "database published", func(string) {
+		log = logThatRenames(t, path)
+		write(t, path+"-wal", string(log))
+		if err := os.Chmod(original, 0o500); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(func() { _ = os.Chmod(original, 0o700) })
+	for try := range 3 {
+		if try == 0 && os.Geteuid() <= 0 {
+			t.Skip("this user can write to a folder without write permission")
+		}
+		_, err := openOnce(root)
+		if err == nil || !strings.Contains(err.Error(), "Move rolecall.sqlite-wal out") || strings.Contains(err.Error(), "without its database") {
+			t.Errorf("err = %v, want one that says to move the log", err)
+		}
+		if b, err := os.ReadFile(path + "-wal"); err != nil || !slices.Equal(b, log) {
+			t.Errorf("the log has changed: %d bytes, was %d, %v", len(b), len(log), err)
+		}
+		if _, err := os.Lstat(path); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := errors.Join(os.Remove(path+"-wal"), os.Chmod(original, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	told, err := openOnce(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireOpened(t, root, true)
+	requireHeld(t, root, told)
+	if got := titles(t, path); slices.Contains(got, "theirs") {
+		t.Errorf("titles = %q", got)
+	}
+}
+
+// A log of a program that keeps one is the database's own, and is not refused.
+func TestALogOfTheDatabasesOwnIsTakenIn(t *testing.T) {
+	t.Cleanup(removeSmallWorkspaces)
+	root := opening(t, "current", "fresh")
+	path := filepath.Join(root, "rolecall.sqlite")
+	write(t, filepath.Join(root, ".rolecall-original", "workspace.json"), "{}")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE applications SET title='theirs'"); err != nil {
+		t.Fatal(err)
+	}
+	b, readErr := os.ReadFile(path)
+	log, logErr := os.ReadFile(path + "-wal")
+	if err := errors.Join(readErr, logErr, db.Close()); err != nil || len(log) == 0 {
+		t.Fatal(len(log), err)
+	}
+	// As a program that stopped without closing it leaves them.
+	write(t, path, string(b))
+	write(t, path+"-wal", string(log))
+	if _, err := openOnce(root); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(t, path); !slices.Contains(got, "theirs") {
+		t.Errorf("titles = %q", got)
+	}
+}
+
+// logThatRenames is a write-ahead log that SQLite accepts for the database at path, and that
+// renames each Application.
+func logThatRenames(t *testing.T, path string) []byte {
+	t.Helper()
+	copied := filepath.Join(t.TempDir(), "copy.sqlite")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Error(err)
+	}
+	write(t, copied, string(b))
+	db, err := sql.Open("sqlite", copied)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE applications SET title='theirs'")
+	log, readErr := os.ReadFile(copied + "-wal")
+	if err := errors.Join(err, readErr, db.Close()); err != nil || len(log) == 0 {
+		t.Error(len(log), err)
+	}
+	return log
+}
+
+func titles(t *testing.T, path string) (all []string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.Query("SELECT title FROM applications")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var title string
+		if err := rows.Scan(&title); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, title)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// writing is told once, before the backup or anything else is written, however many tries the
+// open takes: a program that never returns from it has changed nothing.
+func TestAnOpenSaysOnceThatItIsAboutToWrite(t *testing.T) {
+	t.Cleanup(removeSmallWorkspaces)
+	for shape := range openingShapes {
+		for _, backup := range []string{"fresh", "reuse"} {
+			t.Run(shape+"/"+backup, func(t *testing.T) {
+				t.Parallel()
+				root := opening(t, shape, backup)
+				beside := filepath.Dir(root)
+				before, told, tries := testenv.WorkspaceState(t, beside), 0, 0
+				hook(beside, store.OpeningHooks{Step: func(_, step string) error {
+					if step == "start" {
+						if tries++; told != 1 {
+							t.Errorf("try %d started with writing told %d times", tries, told)
+						}
+					}
+					if step == "backup saved" && tries == 1 {
+						write(t, filepath.Join(root, "profile", "projects.md"), "late")
+					}
+					return nil
+				}})
+				s, err := store.OpenWorkspaceReporting(root, nil, func() {
+					told++
+					if now := testenv.WorkspaceState(t, beside); !maps.Equal(now, before) {
+						t.Error("something had changed already")
+					}
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+				if told != 1 || tries != 2 {
+					t.Errorf("told %d times in %d tries, want 1 in 2", told, tries)
+				}
+			})
+		}
 	}
 }
