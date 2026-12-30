@@ -1,0 +1,73 @@
+//go:build linux || darwin
+
+package screens_test
+
+import (
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
+)
+
+// A disk that fills partway through the backup stops the update. A limit on file size stands in
+// for the full disk: the system refuses the write that would copy the large CV, after smaller
+// files were copied. The three update backups there already must stay, since none replaced them.
+// No parallel test runs while this one does.
+func TestAnUpdateStopsWhenTheDiskFillsDuringTheBackup(t *testing.T) {
+	t.Skip("#554 backs up, downloads and checks an update")
+	const (
+		largest = 4 << 20
+		largeCV = 12 << 20
+	)
+	u := newUpdating(t)
+	for range 3 {
+		app := u.open()
+		app.checkFinds()
+		app.updates()
+	}
+	if err := os.WriteFile(filepath.Join(u.root, "cv", "large.pdf"), make([]byte, largeCV), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := u.open()
+	app.checkFinds()
+	existing, fetches := testenv.BackupsBeside(t, u.root), u.fetches()
+
+	lift := limitFileSize(t, largest)
+	for range 2 {
+		app.refuses(u.saysBackupFailed)
+	}
+	if now := testenv.BackupsBeside(t, u.root); !slices.Equal(now, existing) {
+		t.Errorf("backups = %v, want %v: an incomplete one was left, or a whole one removed", now, existing)
+	}
+	if u.fetches() != fetches {
+		t.Error("the update was downloaded without a backup")
+	}
+	lift()
+	app.updates()
+}
+
+// limitFileSize stops this process writing any file past size, until lift is called or the
+// test ends.
+func limitFileSize(t *testing.T, size uint64) (lift func()) {
+	t.Helper()
+	var was syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	signal.Ignore(syscall.SIGXFSZ) // so that the write fails, and the process does not end
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: size, Max: was.Max}); err != nil {
+		t.Fatal(err)
+	}
+	lift = func() {
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+			t.Error(err)
+		}
+		signal.Reset(syscall.SIGXFSZ)
+	}
+	t.Cleanup(lift)
+	return lift
+}
