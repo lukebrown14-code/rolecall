@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -255,7 +256,7 @@ func TestPutEditBackFinishesAnUndoStoppedPartWay(t *testing.T) {
 // Another program writing the record while the undo runs either goes after it, and is kept,
 // or before it, and the undo is refused: its write is never lost.
 func TestPutEditBackBesideASecondStore(t *testing.T) {
-	t.Parallel()
+	// Not parallel: two writers take turns by the lock many times over.
 	for range 20 {
 		s, folder := editBench(t)
 		orig := metaText(t, s, folder)
@@ -267,12 +268,18 @@ func TestPutEditBackBesideASecondStore(t *testing.T) {
 		before, after := edited(t, s, folder, true, func() error { return s.ReplaceJD(folder, "New ad.", "full") })
 		var wg sync.WaitGroup
 		var undoErr, otherErr error
+		var undoTook, otherTook time.Duration
 		wg.Add(2)
-		go func() { defer wg.Done(); undoErr = s.PutEditBack(folder, before, after) }()
-		go func() { defer wg.Done(); otherErr = other.Patch(folder, map[string]string{"recruiter": "Hays"}) }()
+		begun := time.Now()
+		go func() { defer wg.Done(); undoErr = s.PutEditBack(folder, before, after); undoTook = time.Since(begun) }()
+		go func() {
+			defer wg.Done()
+			otherErr = other.Patch(folder, map[string]string{"recruiter": "Hays"})
+			otherTook = time.Since(begun)
+		}()
 		wg.Wait()
 		if otherErr != nil {
-			t.Fatal(otherErr)
+			t.Fatalf("the other write failed after %v, the undo ended after %v (%v): %v", otherTook, undoTook, undoErr, otherErr)
 		}
 		meta := metaText(t, s, folder)
 		if !strings.Contains(meta, `recruiter: "Hays"`) {
