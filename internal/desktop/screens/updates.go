@@ -1,0 +1,245 @@
+package screens
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+)
+
+const (
+	latestRelease  = "https://api.github.com/repos/lukebrown14-code/rolecall/releases/latest"
+	autoCheckKey   = "automatic_update_checks"
+	lastCheckKey   = "last_automatic_update_check"
+	checkInterval  = 24 * time.Hour
+	updateTimeout  = 8 * time.Second
+	maxReleaseSize = 1 << 20
+)
+
+// WithUpdates supplies the running version and enables the update controls. An empty
+// endpoint uses GitHub. Screen tests pass a local fake release endpoint.
+func WithUpdates(version, endpoint string) Option {
+	return func(c *config) {
+		c.updates = &updateChecks{version: version, endpoint: cmp.Or(endpoint, latestRelease)}
+	}
+}
+
+type updateChecks struct {
+	version, endpoint string
+	mu                sync.RWMutex
+	available         releaseInfo
+}
+
+type releaseInfo struct {
+	Tag      string
+	Security bool
+}
+
+var releaseVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
+
+// newerRelease compares the numeric parts of a finished release to the current build.
+// A finished release also supersedes a preview of that same version.
+func newerRelease(tag, current string) (bool, error) {
+	next := releaseVersion.FindStringSubmatch(tag)
+	now := releaseVersion.FindStringSubmatch(current)
+	if next == nil || next[4] != "" || now == nil {
+		return false, errors.New("cannot compare release versions")
+	}
+	for i := 1; i <= 3; i++ {
+		if n := cmp.Compare(len(next[i]), len(now[i])); n != 0 {
+			return n > 0, nil
+		}
+		if n := strings.Compare(next[i], now[i]); n != 0 {
+			return n > 0, nil
+		}
+	}
+	return now[4] != "", nil
+}
+
+// The release notes mark security updates with a standalone **Security update** line.
+func securityRelease(body string) bool {
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.TrimSpace(line) == "**Security update**" {
+			return true
+		}
+	}
+	return false
+}
+
+// Use a direct connection with no cookie jar, proxy credentials or redirects.
+var releaseClient = &http.Client{
+	Transport:     &http.Transport{},
+	Timeout:       updateTimeout,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func (u *updateChecks) fetch(ctx context.Context) (releaseInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.endpoint, nil)
+	if err != nil {
+		return releaseInfo{}, err
+	}
+	req.Header.Set("User-Agent", "Rolecall")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := releaseClient.Do(req)
+	if err != nil {
+		return releaseInfo{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return releaseInfo{}, errors.New("release check did not succeed")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReleaseSize+1))
+	if err != nil {
+		return releaseInfo{}, err
+	}
+	if len(data) > maxReleaseSize {
+		return releaseInfo{}, errors.New("release response too large")
+	}
+	var latest struct {
+		Tag        string `json:"tag_name"`
+		Body       string `json:"body"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+	}
+	if err := json.Unmarshal(data, &latest); err != nil {
+		return releaseInfo{}, err
+	}
+	// GitHub's latest endpoint promises a published, non-prerelease release.
+	if latest.Draft || latest.Prerelease {
+		return releaseInfo{}, errors.New("release is unfinished")
+	}
+	newer, err := newerRelease(latest.Tag, u.version)
+	if err != nil || !newer {
+		return releaseInfo{}, err
+	}
+	return releaseInfo{Tag: latest.Tag, Security: securityRelease(latest.Body)}, nil
+}
+
+func (u *updateChecks) check(ctx context.Context) (releaseInfo, error) {
+	found, err := u.fetch(ctx)
+	if err == nil {
+		u.mu.Lock()
+		u.available = found
+		u.mu.Unlock()
+	}
+	return found, err
+}
+
+// Keep the consent read and daily reservation together across servers in this process.
+var autoCheckMu sync.Mutex
+
+func (s *Server) reserveUpdateCheck() bool {
+	m := s.cfg.machine
+	if m == nil || m.Read == nil || m.Path == "" {
+		return false
+	}
+	autoCheckMu.Lock()
+	defer autoCheckMu.Unlock()
+	cfg, err := m.Read()
+	if (err != nil && !errors.Is(err, configfile.ErrNoWorkspace)) || cfg.AutomaticUpdates == nil || !*cfg.AutomaticUpdates {
+		return false
+	}
+	now := time.Now()
+	if s.cfg.now != nil {
+		now = s.cfg.now()
+	}
+	last, err := time.Parse(time.RFC3339Nano, cfg.LastUpdateCheck)
+	if err == nil && now.Sub(last) < checkInterval {
+		return false
+	}
+	// Save the attempt before the request, so failures are subject to the same limit.
+	return configfile.Patch(m.Path, lastCheckKey, now.UTC().Format(time.RFC3339Nano)) == nil
+}
+
+func (s *Server) checkOnOpen(ctx context.Context) {
+	found, err := s.updates.check(ctx)
+	if err == nil && found.Tag != "" {
+		s.refreshUpdateNotice()
+	}
+}
+
+func (s *Server) refreshUpdateNotice() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.app != nil {
+		s.app.hub.broadcast(fullRefresh)
+	}
+}
+
+type updateView struct {
+	Version                 string
+	Ask, Automatic, CanSave bool
+	Available               releaseInfo
+	Result                  string
+	OOB                     bool
+}
+
+func (a *app) updateView() *updateView {
+	if a.server == nil || a.server.updates == nil {
+		return nil
+	}
+	u := a.server.updates
+	u.mu.RLock()
+	view := &updateView{Version: u.version, Available: u.available}
+	u.mu.RUnlock()
+	if a.machine != nil && a.machine.Path != "" && a.machine.Read != nil {
+		cfg, err := a.machineConfig()
+		if err == nil {
+			view.CanSave = true
+			view.Ask = cfg.AutomaticUpdates == nil
+			view.Automatic = !view.Ask && *cfg.AutomaticUpdates
+		}
+	}
+	return view
+}
+
+func (a *app) updateRoutes(r router, t *template.Template) {
+	if a.server == nil || a.server.updates == nil {
+		return
+	}
+	r.get("/updates/notice", func(w http.ResponseWriter, _ *http.Request) {
+		draw(w, t, "update-notice", a.updateView())
+	})
+	r.post("/settings/updates/check", func(w http.ResponseWriter, req *http.Request) {
+		found, err := a.server.updates.check(req.Context())
+		view := a.updateView()
+		switch {
+		case err != nil:
+			view.Result = "Could not check for updates. Try again."
+		case found.Tag == "":
+			view.Result = "Rolecall is up to date."
+		}
+		view.OOB = true
+		draw(w, t, "update-answer", view)
+	})
+	r.post("/settings/updates/choice", func(w http.ResponseWriter, req *http.Request) {
+		choice := req.FormValue("automatic")
+		if !a.updateView().CanSave || (choice != "on" && choice != "off") {
+			http.Error(w, "Could not save your update choice.", http.StatusBadRequest)
+			return
+		}
+		autoCheckMu.Lock()
+		err := configfile.Patch(a.machine.Path, autoCheckKey, choice == "on")
+		autoCheckMu.Unlock()
+		if err != nil {
+			draw(w, t, "feedback", feedback{Message: "Could not save your update choice."})
+			return
+		}
+		view := a.updateView()
+		view.OOB = true
+		if req.FormValue("from") == "settings" {
+			draw(w, t, "update-answer", view)
+			return
+		}
+		draw(w, t, "update-notice", view)
+	})
+}
