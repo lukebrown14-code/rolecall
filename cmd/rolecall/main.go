@@ -88,7 +88,7 @@ func removedCommandError(name string) (error, bool) {
 	case "serve":
 		return errors.New("`rolecall serve` was removed. Run `rolecall` for the Desktop app, or `rolecall --browser` for browser mode."), true
 	case "init":
-		return errors.New("`rolecall init` was removed. Launch `rolecall` to create ~/rolecall automatically on first run, or use Settings › Folders and editor › Switch Workspace…"), true
+		return errors.New("`rolecall init` was removed. Launch `rolecall` to create ~/.rolecall/workspace automatically on first run, or use Settings › Folders and editor › Switch Workspace…"), true
 	case "move":
 		return errors.New("`rolecall move` was removed. Move Applications in the Desktop app, or via `rolecall mcp`."), true
 	case "now":

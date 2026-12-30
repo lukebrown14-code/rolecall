@@ -280,3 +280,21 @@ func TestBackupPickerOnlySuggestsPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyToDefaultWorkspace(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := restartWorkspace(t)
+	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	desktop := settings{run: m.run, root: root, cookie: m.cookie, token: m.token}
+	dest := filepath.Join(home, ".rolecall", "workspace")
+	says(t, desktop.get("/settings?page=backup-and-export"), "Copy to default folder")
+	says(t, desktop.post("/settings/backup/migrate", nil), "Verified", dest)
+	if apps, err := openProduction(t, dest).Scan(); err != nil || len(apps) != 1 {
+		t.Fatal(apps, err)
+	}
+	says(t, desktop.post("/settings/backup/migrate", nil), "already exists")
+	if desktop.server.WorkspaceRoot() != root {
+		t.Fatal("changed open workspace")
+	}
+}

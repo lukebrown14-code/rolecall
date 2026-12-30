@@ -27,7 +27,7 @@ var ignoreSpellings = map[string][]string{
 
 // newGitignore is the .gitignore for a new Workspace.
 func newGitignore() string {
-	return "# Rolecall: the Workspace lock and the copies of replaced text are not source.\n" +
+	return "# Rolecall: keep private Workspace data out of Git.\n*\n" +
 		strings.Join(ignoredLines, "\n") + "\n"
 }
 

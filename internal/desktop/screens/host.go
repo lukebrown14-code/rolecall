@@ -1,6 +1,10 @@
 package screens
 
-import "context"
+import (
+	"context"
+	"os"
+	"path/filepath"
+)
 
 // Host is the native Desktop shell behind the loopback server: the actions only the
 // operating system can perform. The native shell supplies the real implementation via
@@ -29,3 +33,27 @@ func WithHost(h Host) Option { return func(c *config) { c.host = h } }
 // templates (through the hasHost template function) use it to show or hide host-only
 // actions.
 func (a *app) hasHost() bool { return a.host != nil }
+
+// pickWorkspace asks the Owner to select the same folder again before using a
+// Git checkout. A linked worktree has a .git file instead of a directory.
+func pickWorkspace(ctx context.Context, host Host, title, initial string) (string, bool, error) {
+	path, ok, err := host.PickFolder(ctx, title, initial)
+	if err != nil || !ok {
+		return path, ok, err
+	}
+	root, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		// The caller reports missing or inaccessible folders.
+		return path, ok, nil
+	}
+	for dir := root; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			again, confirmed, err := host.PickFolder(ctx, "Git may publish private files. Select the same folder again to continue.", path)
+			return path, confirmed && filepath.Clean(again) == filepath.Clean(path), err
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	return path, true, nil
+}

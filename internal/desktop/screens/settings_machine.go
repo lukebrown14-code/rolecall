@@ -261,7 +261,7 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			say(configProblemText(err))
 			return
 		}
-		picked, ok, err := a.host.PickFolder(r.Context(), pickSwitchWorkspaceTitle, a.workspace.Root())
+		picked, ok, err := pickWorkspace(r.Context(), a.host, pickSwitchWorkspaceTitle, a.workspace.Root())
 		if err != nil {
 			say(errOpenFolderPicker + store.DisplayText(err.Error()))
 			return

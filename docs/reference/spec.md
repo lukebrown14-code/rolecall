@@ -83,7 +83,7 @@ rolecall/                                      <workspace>/  (private data)
   palette and no Build button (ADR-0013). An opt-in Harness handoff opens supported tasks through
   a configured adapter (ADR-0017). Visual layout and interaction rules live in [`DESIGN.md`](../../DESIGN.md).
 - **CLI surface (`cmd/rolecall`):** `rolecall [--dir PATH]` launches the native Desktop app
-  (auto-creating `~/rolecall` on first run). The headless commands `rolecall mcp [--dir PATH]`,
+  (auto-creating `~/.rolecall/workspace` on first run). The headless commands `rolecall mcp [--dir PATH]`,
   `rolecall export [--dir PATH] [--format csv|json | --ics] [--out FILE]`, `rolecall doctor [--fix] [--dir PATH]`
   and `rolecall restore BACKUP NEW-DIR` return before any GUI toolkit is initialised, as does
   `rolecall --version`. The legacy `serve`,
