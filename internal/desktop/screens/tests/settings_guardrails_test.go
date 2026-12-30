@@ -265,7 +265,7 @@ func TestReplacingADamagedModeWithAllowIsLoosening(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
 	s.setGuardrail("tracks", "block") // the preference now exists
-	db, err := sql.Open("sqlite", filepath.Join(s.root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(s.root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
