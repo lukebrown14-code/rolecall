@@ -30,7 +30,9 @@ jobs:
       - if: matrix.load == 'alone'
         env:
           ROLECALL_LOCKTRACE: "0"
-        run: go test -tags nogui -count=12 -v -timeout 40m -run "TestTwoServersPatching|TestAMoveBeside" ./internal/mcp/tests
+        run: |
+          go test -tags nogui -count=20 -v -run "BeforeOneThatComesBack|InLine|PlaceInLine" ./internal/store
+          go test -tags nogui -count=12 -v -timeout 40m -run "TestTwoServersPatching|TestAMoveBeside" ./internal/mcp/tests
       - if: matrix.load != 'alone'
         shell: bash
         run: |
