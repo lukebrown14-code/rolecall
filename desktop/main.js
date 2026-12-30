@@ -99,7 +99,6 @@ function guardSaves(window, origin) {
   // counts as a save.
   const requests = new Map();
   let writeSequence = 0;
-  let confirmedReload = false;
   let checking = false; // finding out whether to close, or asking the Owner
   let again = false; // another close came meanwhile
   let waiting = false; // the title says "Saving…", for a close or a page that was not left
@@ -204,11 +203,8 @@ function guardSaves(window, origin) {
   window.on("page-title-updated", (event) => {
     if (waiting) event.preventDefault();
   });
-  contents.on("will-prevent-unload", (event) => {
-    // A refused navigation also cancels an agreed close and releases held-back saves.
-    wait();
-    if (confirmedReload && !seen()) event.preventDefault();
-  });
+  // A refused navigation also cancels an agreed close and releases held-back saves.
+  contents.on("will-prevent-unload", wait);
 
   async function ask() {
     const { signal } = answered;
@@ -271,14 +267,6 @@ function guardSaves(window, origin) {
       if (failed || checking || waiting || seen()) return false;
       // The window is staying. Send any save the page was holding back before navigating.
       return await askPage(false) === false && !failed && !checking && !waiting && !seen();
-    },
-    async reload(address, confirmed) {
-      confirmedReload = confirmed;
-      try {
-        await window.loadURL(address);
-      } finally {
-        confirmedReload = false;
-      }
     },
     setPicking(id, picking) {
       const request = requests.get(id);
@@ -560,12 +548,14 @@ function startDesktop() {
         continue;
       }
       if (!current()) return;
+      // A write can start and finish while the page is answering the reload check.
+      reload.overlapped ||= saves.writeSequence() !== reload.sequence;
       if (reload.overlapped && !reload.confirmed) {
         await confirmReload(reload);
         continue;
       }
       try {
-        await saves.reload(reload.address, reload.confirmed);
+        await window.loadURL(reload.address);
         if (current()) queuedReload = undefined;
         return;
       } catch (error) {

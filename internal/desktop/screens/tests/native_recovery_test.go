@@ -711,10 +711,11 @@ func TestPickerResponseOutlivesServerWriteDeadline(t *testing.T) {
 
 func TestOpenWorkspaceFolderFallsBackToTrimmedPath(t *testing.T) {
 	root := restartWorkspace(t)
-	if _, err := screens.OpenWorkspaceFolder(root + " "); err == nil {
+	// A non-breaking space avoids Windows aliasing a path with a trailing ASCII space.
+	if _, err := screens.OpenWorkspaceFolder(root + "\u00a0"); err == nil {
 		t.Fatal("a missing picker path opened a different Workspace")
 	}
-	ws, err := screens.OpenWorkspaceFolderReporting(root+" ", nil, nil)
+	ws, err := screens.OpenWorkspaceFolderReporting(root+"\u00a0", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

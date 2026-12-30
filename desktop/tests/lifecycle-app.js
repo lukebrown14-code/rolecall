@@ -71,6 +71,21 @@ if (process.env.ROLECALL_TEST_PENDING_PICK) {
   };
 }
 
+if (process.env.ROLECALL_TEST_CHOSEN_FOLDER) {
+  dialog.showOpenDialog = async () => ({
+    canceled: false,
+    filePaths: [process.env.ROLECALL_TEST_CHOSEN_FOLDER],
+  });
+}
+
+if (process.env.ROLECALL_TEST_LATE_WRITE) {
+  dialog.showMessageBox = async (_window, { buttons }) => {
+    const response = buttons.indexOf("Reload Workspace");
+    if (response >= 0) console.log("LATE-WRITE-REVIEW");
+    return { response: Math.max(response, 0) };
+  };
+}
+
 const realSetTimeout = global.setTimeout;
 if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
   const wait = Number(process.env.ROLECALL_TEST_HELLO_TIMEOUT);
@@ -248,6 +263,31 @@ const commands = {
     said: document.getElementById("feedback").innerText,
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`) }),
+  async holdChosenFolder(window) {
+    const contents = window.webContents;
+    await new Promise((resolve) => {
+      contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/recovery/choose"] }, (_details, release) => {
+        commands.releaseChosenFolder = () => release({});
+        resolve();
+      });
+      void commands.recoveryChoose(window);
+    });
+  },
+  async retryWithLateWrite(window) {
+    const { mainFrame } = window.webContents;
+    const execute = mainFrame.executeJavaScript;
+    mainFrame.executeJavaScript = async function (script, ...args) {
+      const answer = await execute.call(this, script, ...args);
+      if (answer !== false || !script.includes("rolecallSaving?.(false")) return answer;
+      mainFrame.executeJavaScript = execute;
+      // The recovery POST has already completed. Finish another POST before the
+      // reload check can sample the request map a second time.
+      await execute.call(this, 'fetch("late-save", { method: "POST" }).then((response) => response.text())');
+      await delay(100);
+      return answer;
+    };
+    await commands.recoveryRetry(window);
+  },
   recoveryRetry: (window) => window.webContents.executeJavaScript(
     'void document.querySelector(\'[hx-post$="/recovery/retry"]\').click()'),
   duplicateRecoveryChoose: (window) => window.webContents.executeJavaScript(
@@ -333,15 +373,20 @@ const commands = {
     const ask = mainFrame.executeJavaScript;
     mainFrame.executeJavaScript = () => new Promise(() => {});
     let ready = Infinity;
+    let replacementAnswer = "not asked";
     contents.prependOnceListener("dom-ready", () => {
-      mainFrame.executeJavaScript = ask;
+      mainFrame.executeJavaScript = async function (script, ...args) {
+        const answer = await ask.call(this, script, ...args);
+        if (script.includes("rolecallSaving?.(true")) replacementAnswer = answer;
+        return answer;
+      };
       ready = Date.now();
     });
     const closed = new Promise((resolve) => window.once("closed", resolve));
     window.close();
     contents.reload();
     await closed;
-    return { held: Date.now() - ready };
+    return { held: Date.now() - ready, replacementAnswer };
   },
   // A read that will be slow, on a page with a form to save.
   async slowRead(window) {
