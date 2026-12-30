@@ -234,25 +234,45 @@ function startDesktop() {
     if (!stopping) child.stdin.write(JSON.stringify(message) + "\n");
   };
 
-  function load(url) {
-    window.loadURL(url.href).catch((error) => {
+  async function redeemSignIn(url) {
+    // A failed Chromium navigation can log its full URL. Use the window's
+    // in-memory session to sign in, then navigate to the address without the token.
+    const response = await window.webContents.session.fetch(url.href, {
+      credentials: "include",
+      redirect: "error",
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error("The desktop sign-in failed.");
+    return url.origin + url.pathname;
+  }
+
+  function load(address) {
+    if (stopping || window.isDestroyed()) return;
+    window.loadURL(address).catch((error) => {
       if (!stopping && !window.isDestroyed() && error.code !== "ERR_ABORTED") stopped();
     });
   }
 
   function flushReload() {
-    if (!queuedReload || stopping || window.isDestroyed() || saves.unanswered()) return;
-    const url = queuedReload;
+    if (!queuedReload?.address || stopping || window.isDestroyed() || saves.unanswered()) return;
+    const { address } = queuedReload;
     queuedReload = undefined;
-    load(url);
+    load(address);
   }
 
   function queueReload(raw) {
     const url = signInURL(raw);
     if (!url || url.origin !== signIn.origin) return { error: "Invalid desktop sign-in link." };
     // The switch itself is waiting for this reply so it can finish its POST.
-    queuedReload = url;
-    setImmediate(flushReload);
+    const reload = {};
+    queuedReload = reload;
+    redeemSignIn(url).then((address) => {
+      if (queuedReload !== reload) return;
+      reload.address = address;
+      flushReload();
+    }, () => {
+      if (queuedReload === reload && !stopping && !window.isDestroyed()) stopped();
+    });
     return {};
   }
 
@@ -332,7 +352,9 @@ function startDesktop() {
           cancelPick?.();
         });
         window.on("closed", () => cancelPick?.());
-        load(signIn);
+        redeemSignIn(signIn).then(load, () => {
+          if (!stopping && !window.isDestroyed()) stopped();
+        });
         break;
       }
       case "request":

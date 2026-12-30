@@ -119,6 +119,10 @@ async function switchWorkspace(window) {
   });
   await contents.executeJavaScript('void fetch("held-save", { method: "POST" })');
   const release = await held;
+  let signedIn = false;
+  contents.session.webRequest.onSendHeaders(({ url }) => {
+    if (new URL(url).searchParams.has("t")) signedIn = true;
+  });
   const opening = [];
   const record = ({ url, isMainFrame }) => { if (isMainFrame) opening.push(url); };
   contents.on("did-start-navigation", record);
@@ -136,7 +140,9 @@ async function switchWorkspace(window) {
   await waitFor(contents, 'document.querySelector("h1")?.textContent.trim() === "Today"',
     "Today did not load after switching Workspace");
   contents.off("did-start-navigation", record);
-  assert.ok(opening.some((raw) => new URL(raw).searchParams.has("t")), "Reload did not use a sign-in link");
+  assert.ok(signedIn, "Reload did not use a sign-in link");
+  assert.ok(opening.length, "The window did not navigate upon reload");
+  assert.ok(opening.every((raw) => !new URL(raw).searchParams.has("t")), "A sign-in token reached a navigation");
   assert.ok(!await contents.executeJavaScript('new URL(location.href).searchParams.has("t")'));
   console.log("Folder cancel and selection worked. Reload waited for the unanswered POST.");
 }
@@ -193,6 +199,12 @@ async function test(window) {
 }
 
 app.once("browser-window-created", (_event, window) => {
+  window.webContents.on("did-start-navigation", ({ url }) => {
+    if (new URL(url).searchParams.has("t")) {
+      console.error("A sign-in token reached a navigation.");
+      app.exit(1);
+    }
+  });
   test(window).catch((error) => {
     // Electron load errors can contain the single-use sign-in link.
     console.error(error instanceof assert.AssertionError ? error.message : "The desktop smoke test failed.");

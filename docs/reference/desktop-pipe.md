@@ -41,10 +41,10 @@ sequenceDiagram
     P->>C: start
     Note over C: Opens the Workspace, binds 127.0.0.1
     C->>P: ready, with the sign-in link
-    P->>C: loads the link over HTTP
+    P->>C: redeems the link over HTTP
     C->>P: request 1, reload with a fresh sign-in link
     P->>C: reply 1, accepted
-    Note over P: Wait for every save to be answered, then load the link
+    Note over P: Redeem the link and wait for every save to be answered, then load the page
     P->>C: close stdin
     Note over C: Finishes any write, exits 0
 ```
@@ -113,8 +113,8 @@ Until a reserved action is built, the child sends no request for it and the scre
   go to the usual browser. Electron applies the same rule to new windows, top-level navigation and
   redirects from the page. A job ad can contain untrusted text.
 - **Acknowledge a queued reload at once.** The POST that requested it cannot be answered until Go
-  gets this reply. Electron loads the latest queued link once the window has no unanswered saves.
-  The sign-in link stays in the pipe and window. Go sends no page redirect on a successful Electron
+  gets this reply. Electron redeems the latest link in its in-memory session and navigates once the window has no
+  unanswered saves. The token never enters a window address. Go sends no page redirect on a successful Electron
   switch or recovery.
 - **Bound unattended waits.** Go gives up on `reload`, `open_external` and other actions that
   need no answer from the Owner after 10 seconds.
