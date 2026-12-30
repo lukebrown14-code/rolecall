@@ -550,11 +550,23 @@ type memoryWatch struct {
 	start, top uint64
 }
 
-// watchMemory measures while run runs.
-func watchMemory(run func(m *memoryWatch)) (most uint64) {
+// watchMemory measures while run runs. held is what the test itself keeps in memory
+// throughout. A test that ran before may still be letting go of its own, which would hide as
+// much of what run uses, so it first waits until little more than held is in use.
+func watchMemory(t *testing.T, held int, run func(m *memoryWatch)) (most uint64) {
+	t.Helper()
+	const besides = 32 << 20 // the rest of the test program
 	m := &memoryWatch{}
-	m.sample()
-	m.start = m.top
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		m.top = 0
+		m.sample()
+		if m.start = m.top; m.start < uint64(held)+besides {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d MiB is in use before the test begins, want about %d", m.start>>20, held>>20)
+		}
+	}
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)

@@ -224,7 +224,7 @@ func TestALargeUpdateIsNotHeldInMemory(t *testing.T) {
 	u.set(func() { u.release = u.genuine })
 	app := u.open()
 	app.checkFinds()
-	most := watchMemory(func(m *memoryWatch) {
+	most := watchMemory(t, largeUpdate, func(m *memoryWatch) {
 		u.set(func() {
 			u.serve = m.serve
 			u.installer = func(to io.Writer, update io.Reader) error {
@@ -245,7 +245,7 @@ func TestALargeUpdateIsNotHeldInMemory(t *testing.T) {
 func TestTheMemoryCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
 	data := contents("large", largeUpdate)
 	download := func(read func(get func() io.Reader)) uint64 {
-		return watchMemory(func(m *memoryWatch) {
+		return watchMemory(t, len(data), func(m *memoryWatch) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { m.serve(w, r, data) }))
 			defer server.Close()
 			read(func() io.Reader {
