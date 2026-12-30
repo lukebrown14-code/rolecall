@@ -113,7 +113,7 @@ func showcase(t *testing.T) map[string]string {
 		},
 		Meters: []meter{two, four},
 		Report: []reportRow{{Label: "Lead", Count: 18, Total: 18}, {Label: "Applied", Count: 5, Total: 18}, {Label: "Offer", Count: 1, Total: 180}},
-		Empty:  emptyState{Heading: "No matching applications", Text: "Try another company, title or Track.", Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")}, Actions: []link{{"Clear filters", a.path("/leads")}}, Setup: &setupSummary{Missing: []string{"Plugin — set plugin in config.toml"}, Connect: mcpConnect, Docs: "https://example.test/mcp"}},
+		Empty:  emptyState{Heading: "No matching applications", Text: "Try another company, title or Track.", Primary: &emptyAction{Label: "Add a lead", Get: a.path("/leads/add")}, Actions: []link{{"Clear filters", a.path("/leads")}}, Setup: &setupSummary{Missing: []string{"Plugin — set plugin in config.toml"}, Connect: a.settingsHref(settingsView{Page: pageConnectAI})}},
 		Error:  errorState{Heading: "Can’t read SWE / Cedar Lake", Problem: "An indented field belongs inside the status log.", File: "jobs/SWE/cedar-lake/meta.yml", Line: 4, Rescan: true, Actions: []link{{"Try again", a.path("/leads")}}},
 		Undo:   undo,
 	}
@@ -162,7 +162,7 @@ func TestShowcaseDrawsEveryPart(t *testing.T) {
 			`<select id="fit" name="fit" aria-invalid="true" aria-describedby="fit-error" autofocus>`,
 			`<div class="report-row">`, `<div class="state">`, `jobs/SWE/cedar-lake/meta.yml · line 4`,
 			`<button type="button" class="button-primary" hx-get="/leads/add" hx-target="#dialog-body"`,
-			`<details class="setup-summary">`, `<summary>Set up Rolecall for document tools and AI</summary>`, `<code>claude mcp add rolecall -- rolecall mcp</code>`,
+			`<details class="setup-summary">`, `<summary>Set up Rolecall for document tools and AI</summary>`, `/settings?page=connect-ai-client">Connect your AI client</a>`,
 			`<button type="button" class="button-outline" hx-post="/rescan" hx-swap="none">Rescan</button>`,
 			`Undo last change<small>Fern &amp; Fig · Follow-up recorded</small>`,
 		},

@@ -95,9 +95,7 @@ func TestFirstRunCreatesStarterWorkspaceAndShowsMCPHint(t *testing.T) {
 		"No applications yet",
 		"Set up Rolecall",
 		"Use the Rolecall skill to build your Profile.",
-		"<code>claude mcp add rolecall -- rolecall mcp</code>",
-		"rolecall mcp",
-		"Harness",
+		`/settings?page=connect-ai-client">Connect your AI client</a>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("first-run Today page missing %q", want)
@@ -324,11 +322,11 @@ func TestRecoveryCreateNewWorkspaceRebindsLive(t *testing.T) {
 		t.Fatalf("config.Load after create = (%+v, %v), want %q", cfg, err, target)
 	}
 
-	// Server now serves Today with the first-run summary mentioning rolecall mcp.
+	// Server now serves Today with the first-run summary linking to the AI client setup.
 	todayRes := r.send(http.MethodGet, "/today", func(req *http.Request) { req.AddCookie(cookie) })
 	todayBody := body(t, todayRes)
-	if todayRes.StatusCode != http.StatusOK || !strings.Contains(todayBody, "rolecall mcp") {
-		t.Fatalf("GET /today after create = %d, missing rolecall mcp hint", todayRes.StatusCode)
+	if todayRes.StatusCode != http.StatusOK || !strings.Contains(todayBody, "/settings?page=connect-ai-client") {
+		t.Fatalf("GET /today after create = %d, missing AI client setup link", todayRes.StatusCode)
 	}
 }
 

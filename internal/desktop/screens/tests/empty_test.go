@@ -59,7 +59,7 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 		"MCP server",
 		// The one action for documents or a Sweep is to ask the AI client, with how to
 		// connect it (docs/reference/mcp.md and the doctor's MCP check).
-		"<code>claude mcp add rolecall -- rolecall mcp</code>",
+		`/settings?page=connect-ai-client">Connect your AI client</a>`,
 		doctor.MCPDocsURL,
 		"ask your AI client",
 	} {
@@ -68,7 +68,7 @@ func TestEmptyWorkspaceShowsTheFirstActionAndSetupSummary(t *testing.T) {
 		}
 	}
 	// Never a Build or Open Harness button: the AI client does that work.
-	for _, banned := range []string{"Open Harness", "Build PDFs", ">Build<", "Harness command"} {
+	for _, banned := range []string{"Open Harness", "Build PDFs", ">Build<", "Harness command", "claude mcp add"} {
 		if strings.Contains(page, banned) {
 			t.Errorf("the empty Workspace page offers %q", banned)
 		}

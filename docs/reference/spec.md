@@ -91,6 +91,12 @@ rolecall/                                      <workspace>/  (private data)
   before exiting non-zero.
 - **MCP server (`internal/mcp`):** `rolecall mcp`, a stdio server over the same core. The only
   way an AI client reads or writes a Workspace (ADR-0011, ADR-0013); contract in [`docs/reference/mcp.md`](mcp.md).
+- **Connect your AI client** is always available in Settings and linked from the first-run
+  summary. It offers copyable, user-wide MCP and skill setup commands for Claude Code,
+  Codex, Gemini CLI and opencode on macOS, Linux and Windows. The MCP command points to
+  the open Workspace. The skill command uses the installed Plugin path. The page shows the
+  last client name and time for that Workspace, when available. See
+  [Connect a Harness](../harnesses.md).
 - **Storage and locking (`internal/store`):** Desktop and MCP share `rolecall.sqlite` for structured
   records. SQLite transactions protect structured changes, and the Workspace lock coordinates
   managed file writes. Legacy Workspaces import once and keep `.rolecall-original/` for migration

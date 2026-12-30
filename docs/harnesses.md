@@ -1,134 +1,72 @@
 # Connect a Harness
 
-The Harness is your AI client: Claude Code, Codex, Gemini CLI or opencode. It works on your
-Workspace through MCP and the Rolecall skill.
+Your Harness is the AI client you already use. Choose Claude Code, Codex, Gemini CLI or
+opencode in **Settings → Connect your AI client**. The first-run summary links to the same
+page.
 
-- the **MCP server**, `rolecall mcp`, which the client starts itself. Its tools capture a Lead,
-  read your Profile, set a Fit, write and build documents, sweep your Sources and record manual
-  searches. [MCP contract](reference/mcp.md)
-- the **Rolecall skill**, which routes your request to the tools and opens focused guidance
-  when it needs it.
+1. Copy and run **Add the MCP server** in a terminal on macOS or Linux, or in PowerShell on Windows.
+2. Copy and run **Install the Rolecall skill** if you haven't installed it before.
+3. Start a new session in your AI client and ask it to list your saved Leads.
+4. Return to Settings and choose **Refresh connection status**. The page shows the most
+   recent client name and time for the open Workspace, or “No client has connected yet”.
 
-You read and edit the results in the Desktop app, `rolecall`. The client and app can run independently.
+The MCP server is available from any folder. The command includes the absolute path of
+the Workspace you have open, including when you started the app with `--dir`. If you
+switch Workspaces, update the `rolecall` entry in your client with the new command.
+The client starts the server itself. It needs `rolecall` on its PATH.
 
-**Install v0.8.0 or later.** Every install option in [install.md](install.md) gives a current
-release with `rolecall mcp`. Check with `rolecall --version`.
-
-## Find the Plugin
-
-| Installed with | Plugin folder |
-|---|---|
-| Install script (Linux, or the `nogui` variant on any OS) | `~/.local/share/rolecall/plugin` (or `$ROLECALL_PREFIX/share/rolecall/plugin`) |
-| Install script or `.dmg` (macOS) | `Rolecall.app/Contents/Resources/plugin` |
-| Build from source | the `plugin` folder of your clone |
-| `go install` | none bundled: use the `plugin` folder of a clone of this repository |
-
-`rolecall doctor` prints the path it found on the `Plugin path` line.
+The Rolecall skill sends requests to the MCP tools and opens more guidance when it needs
+it. Its install command links to the Plugin on this computer, so keep that folder in
+place. If you already use the Rolecall Plugin through Claude Code's marketplace, keep
+that installation and use `/rolecall:rolecall` to invoke it explicitly. You can refresh
+that Plugin with `claude plugin marketplace update rolecall` after updating Rolecall.
 
 ## Connect the MCP server
 
-`rolecall mcp` is an MCP server over stdio that your Harness starts itself and does its work
-through. The skill reads and writes Workspace records through these tools. `rolecall` must be on your
-`PATH`, because the client starts it by name.
-
-Each client adds the server with one command:
+In a headless install, use the command for your client below. Replace `/path/to/Workspace`
+with your Workspace's absolute path and keep the quotes around it. In PowerShell, use
+the Windows path, for example `'C:\Rolecall Files\Workspace'`.
 
 | Harness | Add | Check |
 |---|---|---|
-| Claude Code | `claude mcp add rolecall -- rolecall mcp` | `claude mcp list` |
-| Codex | `codex mcp add rolecall -- rolecall mcp` | `codex mcp list` |
-| Gemini CLI | `gemini mcp add rolecall rolecall mcp` | `gemini mcp list` |
-| opencode | `opencode mcp add rolecall -- rolecall mcp` | `opencode mcp list` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `claude mcp add --scope user rolecall -- rolecall mcp --dir '/path/to/Workspace'` | `claude mcp list` |
+| [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) | `codex mcp add rolecall -- rolecall mcp --dir '/path/to/Workspace'` | `codex mcp list` |
+| [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | `gemini mcp add --scope user rolecall rolecall mcp -- --dir '/path/to/Workspace'` | `gemini mcp list` |
+| [opencode](https://opencode.ai/docs/mcp-servers/) | `opencode mcp add rolecall --global -- rolecall mcp --dir '/path/to/Workspace'` | `opencode mcp list` |
 
-Claude Code and Gemini CLI add a server to the folder you run the command in by default:
-Claude Code's local scope, Gemini CLI's project scope. opencode writes `opencode.json` into the
-folder you run it in. Run the command in your Workspace, or add `-s user` to Claude Code or
-Gemini CLI, or `--global` to opencode, to serve every folder.
+If the client requires a trusted folder before starting local servers, open the client in
+a folder you trust. The client and Desktop app can serve one Workspace at the same time.
+Both take the Workspace lock while they write and refuse stale writes.
 
-### Point it at a Workspace
+## Install the Rolecall skill
 
-Without `--dir`, the server serves the Workspace in `config.toml`. Add the flag after
-`rolecall mcp` in the command to serve another one:
+Run `rolecall doctor` to find the **Plugin path**. If it's missing, reinstall the Plugin
+or set `ROLECALL_PLUGIN` or the `plugin` field in Rolecall's `config.toml` to its folder.
+The [install guide](install.md) explains where the Plugin comes from.
 
-```sh
-claude mcp add rolecall -- rolecall mcp --dir /path/to/workspace
-```
+Link the Plugin's `skills/rolecall` folder into your client's personal skill directory.
+[Claude Code](https://code.claude.com/docs/en/skills) uses `~/.claude/skills`.
+[Codex](https://learn.chatgpt.com/docs/build-skills),
+[Gemini CLI](https://geminicli.com/docs/cli/skills/) and
+[opencode](https://opencode.ai/docs/skills/) all read `~/.agents/skills`.
+Use your client's configured skill directory if it differs.
 
-Use an absolute path: the client starts the server in a folder of its own choosing. Gemini
-CLI takes the server's own flags after another `--`:
-
-```sh
-gemini mcp add rolecall rolecall mcp -- --dir /path/to/workspace
-```
-
-To check the connection, run the client's `list` command above: it names `rolecall` and, in
-Claude Code, Gemini CLI and opencode, whether it is connected. `rolecall doctor` prints an
-`MCP server` line too: it checks that the `rolecall` command is on your `PATH` and that the
-Workspace resolves. It does not start the server.
-
-The server and the Desktop app can run on one Workspace at once. Both take the Workspace lock
-while they write, and a stale write is refused, never merged silently.
-
-## Claude Code
-
-### Install the Plugin
-
-Add the Plugin folder as a local marketplace and install the Plugin. For a source build, the
-folder is `plugin` in your clone:
+On macOS or Linux, for a client that reads `~/.agents/skills`:
 
 ```sh
-claude plugin marketplace add /path/to/rolecall/plugin
-claude plugin install rolecall@rolecall
+mkdir -p "$HOME/.agents/skills" && ln -s '/path/to/Plugin/skills/rolecall' "$HOME/.agents/skills"
 ```
 
-For the install script, the folder is `~/.local/share/rolecall/plugin`. Restart Claude Code if it
-was open.
+On Windows, run this in PowerShell:
 
-If `install` says the Plugin is not found in marketplace `rolecall`, an older marketplace of
-that name points elsewhere. Run `claude plugin marketplace remove rolecall` and add the folder
-again.
-
-### Update the Plugin
-
-After updating Rolecall, refresh the marketplace:
-
-```sh
-claude plugin marketplace update rolecall
+```powershell
+$skills = "$HOME/.agents/skills"
+New-Item -ItemType Directory -Force -Path $skills | Out-Null
+New-Item -ItemType Junction -Path "$skills/rolecall" -Target 'C:\path\to\Plugin\skills\rolecall'
 ```
 
-### Ask Rolecall
+If the directory already contains a `rolecall` entry, check it before replacing it.
+Start a new session after installing. If the skill doesn't activate, open your client's
+skill picker or use `$rolecall` where supported.
 
-Ask “save this ad”, “find platform engineering jobs near me”, or “tailor my Resume for Acme”.
-Use `/rolecall:rolecall` to invoke it explicitly. The MCP server selects the Workspace, so you
-can start the Harness from another directory.
-
-## Other Harnesses
-
-For a Harness that discovers skills in `~/.agents/skills`, link the one Rolecall folder:
-
-```sh
-plugin="/path/to/rolecall/plugin"
-mkdir -p "$HOME/.agents/skills"
-ln -s "$plugin/skills/rolecall" "$HOME/.agents/skills/rolecall"
-```
-
-Use your Harness's configured skill directory if it differs. Inspect an existing link before
-replacing it. If you previously linked individual Rolecall skills, remove those old links from
-your Harness configuration. Keep the whole Plugin installed so the bundled references and
-writing style guide remain available.
-
-If natural activation does not trigger, use the skill picker or `$rolecall` where supported.
-Without skill discovery, ask the Harness to read `<plugin>/skills/rolecall/SKILL.md` in the
-installed Plugin and give it your request.
-
-## Check it works
-
-1. Run the client's `list` command for MCP servers: `rolecall` should show as connected.
-2. In the client, ask “list my saved Leads” or “where do I see overdue follow-ups?”.
-3. Run `rolecall doctor` for the Workspace, Plugin and tool paths.
-
-- Server not connected: check `rolecall` is on the `PATH` the client starts with, and that
-  `rolecall mcp --help` runs. A v0.7.x binary has no `mcp` command.
-- Skill not listed: check the `rolecall` link points to the Plugin’s `skills/rolecall` folder,
-  then start a new session.
-- A skill stops and says the tools are not connected: add the server as above.
+See the [MCP contract](reference/mcp.md) for the server's tools and resources.

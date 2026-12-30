@@ -5,8 +5,12 @@ package mcp
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // serverName is how the server names itself to a client.
@@ -37,6 +41,37 @@ func NewServer(version string, tools []Tool) *sdk.Server {
 		t.serve(server)
 	}
 	return server
+}
+
+const connectionRecordTimeout = 250 * time.Millisecond
+
+// RecordConnection saves client information once for this stdio server.
+func RecordConnection(server *sdk.Server, workspace *store.Store) {
+	var recorded sync.Once
+	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			result, err := next(ctx, method, req)
+			session, ok := req.GetSession().(*sdk.ServerSession)
+			if err != nil || !ok {
+				return result, err
+			}
+			// The SDK fills in the connection metadata during initialize or from
+			// the first request in an MCP version without a handshake.
+			if params := session.InitializeParams(); params != nil {
+				recorded.Do(func() {
+					name := ""
+					if params.ClientInfo != nil {
+						name = params.ClientInfo.Name
+					}
+					// Connection history must not hold up a busy Workspace.
+					recordCtx, cancel := context.WithTimeout(ctx, connectionRecordTimeout)
+					defer cancel()
+					_ = workspace.RecordClientConnection(recordCtx, name)
+				})
+			}
+			return result, err
+		}
+	})
 }
 
 // Serve runs server over transport until the client hangs up or ctx ends, which is how a

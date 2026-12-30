@@ -20,7 +20,7 @@ rolecall mcp --dir PATH      # or an explicit Workspace
 Transport is stdio only; the MCP client starts the server as a child process. Claude Code:
 
 ```sh
-claude mcp add rolecall -- rolecall mcp
+claude mcp add --scope user rolecall -- rolecall mcp --dir '/path/to/Workspace'
 ```
 
 The server serves one Workspace per process. Every call re-reads the files it needs, so the
@@ -37,8 +37,14 @@ the Workspace is lost: calls under way end as cancelled ones do.
 ## Connecting a client
 
 The server is the only way an AI client works with a Workspace (ADR-0013). The Owner adds
-the server to the client they use, as above, and the client starts `rolecall mcp` itself.
-Desktop's first-run summary shows the `claude mcp add` line.
+the server under **Settings → Connect your AI client**, which the first-run summary links to.
+It provides commands to add the MCP server from any folder and install the skill from the
+local Plugin. The server command names the open Workspace with `--dir`. See
+[Connect a Harness](../harnesses.md) for headless setup.
+
+When an MCP client connects, the server tries to replace `.rolecall-last-client.json`
+in the Workspace with the client name and UTC timestamp. Settings displays this name as text.
+An unavailable record does not interfere with MCP requests.
 
 ### Opt-in Desktop handoff
 

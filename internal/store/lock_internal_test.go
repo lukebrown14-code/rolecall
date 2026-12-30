@@ -107,6 +107,9 @@ func only[T any](_ T, err error) error { return err }
 
 // writers call each exported method that writes in the Workspace, with a change to make.
 var writers = map[string]func(s *Store, folder string) error{
+	"RecordClientConnection": func(s *Store, _ string) error {
+		return s.RecordClientConnection(context.Background(), "test")
+	},
 	"Create": func(s *Store, _ string) error {
 		return only(s.Create(CreateFields{Title: "Tester", Company: "Birch", Track: "SWE"}, lockDay))
 	},

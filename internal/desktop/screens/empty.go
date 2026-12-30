@@ -162,18 +162,14 @@ func (a *app) unreadable(r store.Application) *errorState {
 // a slow PATH or a network-mounted Plugin folder must not hold a page load.
 const setupTimeout = 2 * time.Second
 
-// mcpConnect is how an MCP client starts the server (docs/reference/mcp.md). The desktop builds no
-// document and runs no Sweep itself: the Owner asks their AI client.
-const mcpConnect = "claude mcp add rolecall -- rolecall mcp"
-
 // setupSummary is the short, read-only internal/doctor summary shown on first run: what
 // the local setup still needs, and how to connect the AI client that prepares documents
 // and runs a Sweep. It never reads the Workspace and starts no program.
 type setupSummary struct {
 	// Missing is one line per dependency doctor did not find, in doctor's own words.
 	Missing []string
-	// Connect is how the client is added; Docs is where the guide is.
-	Connect, Docs string
+	// Connect is the Settings page with instructions for each client.
+	Connect string
 	// Timeout is set when the checks did not finish in time: Missing is then empty and
 	// only the connection hint is shown.
 	Timeout bool
@@ -190,7 +186,7 @@ func (a *app) firstRunSummary() *setupSummary {
 		case summary := <-result:
 			a.firstRun = summary
 		case <-time.After(setupTimeout):
-			a.firstRun = &setupSummary{Connect: mcpConnect, Docs: doctor.MCPDocsURL, Timeout: true}
+			a.firstRun = &setupSummary{Connect: a.settingsHref(settingsView{Page: pageConnectAI}), Timeout: true}
 		}
 	})
 	return a.firstRun
@@ -202,7 +198,7 @@ func (a *app) firstRunSummary() *setupSummary {
 func (a *app) checkSetup() *setupSummary {
 	report := doctor.CheckSetup(a.setup, a.lookup)
 	checks := append(report.Checks, doctor.CheckMCP(a.setup.Workspace))
-	summary := &setupSummary{Connect: mcpConnect, Docs: doctor.MCPDocsURL}
+	summary := &setupSummary{Connect: a.settingsHref(settingsView{Page: pageConnectAI})}
 	for _, check := range checks {
 		if check.Found {
 			continue

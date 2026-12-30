@@ -45,6 +45,7 @@ func mcpCommand(args []string, stderr io.Writer) error {
 	// The writing rules come from the Plugin, located as config.Load does; the store
 	// serves every read of the Workspace.
 	server := mcp.NewServer(version, mcp.Tools(s, followUpDays(home, s.Root(), cfg.FollowUpDays), mcp.WithVersion(version)))
+	mcp.RecordConnection(server, s)
 	mcp.AddResources(server, mcp.Resources(s, cfg.Plugin))
 	// The build tools also need the Plugin's Templates.
 	mcp.AddTools(server, mcp.BuildTools(s, cfg.Plugin))
