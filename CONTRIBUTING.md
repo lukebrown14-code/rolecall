@@ -26,7 +26,7 @@ go tool cover -func=cover.out | tail -1
 ```
 
 CI (`.github/workflows/go.yml`) runs these on every push to `main` and pull request (cancelling
-superseded pull request runs), with golangci-lint v2.15.0 in a parallel `lint` job. In parallel, it runs `go test ./...` with hostile Editor, Plugin, locale and timezone settings (reporting coverage and skipped tests), builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), runs the real `typst`/`pandoc` PDF build tests, and runs a macOS job on Intel
+superseded pull request runs), with golangci-lint v2.15.0 in a parallel `lint` job. In parallel, it runs `go test ./...` with hostile Editor, Plugin, locale and timezone settings (reporting coverage and skipped tests), builds and tests the `nogui` MCP-only variant (checking that it has no dynamic link to GTK or WebKit), runs the real `typst`/`pandoc` PDF build tests, runs `go vet` and `go test` for the `nogui` build on Windows (a test of something Windows cannot do yet skips and says why), and runs a macOS job on Intel
 (`scripts/check-go.sh`, the window build for Intel and Apple Silicon, `go test ./...`, and the `nogui` build and tests). Nothing in CI runs the Apple Silicon build, because GitHub
 often has no such runner free (#562). Go tests pin their own environment through
 `internal/testenv`: a test package that renders, resolves an Editor or launches Rolecall calls
@@ -117,7 +117,9 @@ shape (for example, a Status with no Application documents) and never paste the 
 The V1 window is in `desktop/`. Electron starts the Go program beside it and talks to it over a pipe
 ([desktop-pipe.md](docs/reference/desktop-pipe.md)). This installs the pinned Electron in a temporary
 folder, opens the app on a hidden display with a copy of the example Workspace, and checks Today,
-moving between screens and live refresh. It needs Node 24 and `xvfb`:
+moving between screens and live refresh. It then checks each way a run can end: closing during a
+write, a crash of either program, a missing, silent or other-version Go program. It needs Node 24,
+`xvfb` and `flock`:
 
 ```sh
 desktop/tests/smoke.sh

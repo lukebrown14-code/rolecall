@@ -41,9 +41,10 @@ sequenceDiagram
     P->>C: start
     Note over C: Opens the Workspace, binds 127.0.0.1
     C->>P: ready, with the sign-in link
-    P->>C: loads the link over HTTP
-    C->>P: request 1, reload
-    P->>C: reply 1
+    P->>C: redeems the link over HTTP
+    C->>P: request 1, reload with a fresh sign-in link
+    P->>C: reply 1, accepted
+    Note over P: Redeem the link and wait for every save to be answered, then load the page
     P->>C: close stdin
     Note over C: Finishes any write, exits 0
 ```
@@ -60,22 +61,30 @@ sequenceDiagram
 {"type":"hello","version":"v1.0.0"}
 {"type":"start"}
 {"type":"ready","url":"http://127.0.0.1:49152/RANDOM/?t=TOKEN"}
-{"type":"request","id":1,"action":"reload"}
+{"type":"request","id":1,"action":"reload","url":"http://127.0.0.1:49152/RANDOM/?t=NEW_TOKEN"}
 {"type":"reply","id":1}
 ```
 
 ### Version
 
 The two programs ship together, so their versions must be equal. The parent compares them. If they
-differ, it closes stdin without sending `start` and tells the Owner that the install is incomplete.
+differ, it closes stdin without sending `start` and tells the Owner that the install is incomplete,
+and to install Rolecall again.
 The child opens no Workspace and writes no file before `start`, so a mismatched pair changes nothing.
 
 There is no second version number for the messages. Change both programs in the same commit.
 
+### No `hello`
+
+The child sends `hello` before it opens any file. If none comes within 30 seconds, the parent tells
+the Owner that Rolecall did not start and kills the child. This is the only time it may.
+
 ### Between `start` and `ready`
 
 The first opening of an old Workspace imports it, which can take minutes. Show that Rolecall is
-starting, and do not set a short time limit. If the Workspace cannot be opened, `ready` still
+starting, and do not set a short time limit. If the pipe closes before the child has changed any
+Workspace, the child exits 0 at once, whatever it is waiting for, another program's lock included.
+From its first change it finishes starting, then ends as below. If the Workspace cannot be opened, `ready` still
 comes, and the link shows the recovery screen. If the child exits before `ready`, show its stderr.
 
 ## Native actions
@@ -84,24 +93,39 @@ Each action is one method of [`screens.Host`](../../internal/desktop/screens/hos
 
 | Action | Request fields | Reply fields | Status |
 | --- | --- | --- | --- |
-| `reload` | none | none | Works |
-| `pick_folder` | `title`, `initial` (a folder, or absent) | `path`, absent if the Owner cancelled | Reserved for #507 |
-| `open_external` | `url`, only `https://` | none | Reserved for #507 |
+| `reload` | `url`, a fresh sign-in link at the current loopback origin, optional `request_id` | none | Works |
+| `pick_folder` | `title`, optional absolute `initial` path and `request_id` | Absolute `path`, absent if the Owner cancelled | Works |
+| `open_external` | `url`, an absolute HTTPS address without credentials | none | Works |
 | `reveal` | `paths`, one or more absolute paths | none | Reserved for #529 |
 | `set_appearance` | `mode`: `system`, `light` or `dark` | none | Reserved for #529 |
 
 Until a reserved action is built, the child sends no request for it and the screen gets an error.
 
-- **Match replies by `id`.** Requests can overlap, and replies can come in any order.
-- **Always reply.** For a failure, or an action the parent does not know, set `error` to a short
-  sentence. The Owner may read it.
-- **Reply to `reload` once it has begun**, not once the page has loaded. The change that asked for it
-  is waiting for the reply. The child gives up after 10 seconds, and ignores a later reply.
-- **Check the fields again in the parent.** `open_external` can carry a link from a job ad.
+- **Match replies by `id`.** Use a positive integer. Requests can overlap, and replies can come in
+  any order. Go ignores a late reply after a request ends.
+- **Always reply to a request with a valid ID.** Use a short `error` string for unknown actions,
+  bad fields or a failed action. A reply has either an error or the action’s result.
+- **Wait for the Owner.** A folder picker is parented to the window and has no reply deadline. A
+  cancelled picker returns only `type` and `id`. A path is a JSON string and may contain whitespace,
+  quotes and non-ASCII characters. Go stops waiting when the HTTP request or pipe ends. Electron
+  ends a pending picker request when the window or its renderer goes away.
+- **Identify the request.** Electron sets `X-Rolecall-Request` on local POSTs. Go echoes its numeric
+  string as `request_id` on picker and reload actions. Only the matching POST is exempt from the
+  save guard while its picker is open. The guard counts the POST again before Go receives a path.
+- **Check links on both ends.** Only parsed HTTPS links with a hostname and no username or password
+  go to the usual browser. Electron applies the same rule to new windows, top-level navigation and
+  redirects from the page. A job ad can contain untrusted text.
+- **Acknowledge a queued reload at once.** The POST that requested it cannot be answered until Go
+  gets this reply. Electron redeems the latest link in its in-memory session and navigates once the window has no
+  unanswered saves. The page also sends any save it held back during a close check. If another write overlapped, the
+  Owner can review its result before reloading.
+  The token never enters a window address. Go sends no page redirect on a successful Electron
+  switch or recovery.
+- **Bound unattended waits.** Go gives up on `reload`, `open_external` and other actions that
+  need no answer from the Owner after 10 seconds.
 
-To add an action, add its fields to the message types in `pipe.go`, implement the `Host` method, and
-add tests and a row here. An action a person answers, such as `pick_folder`, has no time limit. It
-ends when its page goes or the pipe closes.
+To add an action, add its fields to the message types in `pipe.go`, implement the `Host` method,
+and add a short handler, tests and a row here.
 
 ## Ending the run
 
@@ -109,7 +133,9 @@ The parent closes the child's stdin, then waits for it to exit. If the parent cr
 closes the pipe, and the same thing happens. No signal is needed, because Windows has none to send.
 The child then:
 
-1. takes no new requests and ends live refresh;
+1. answers as usual for a quarter of a second, to read requests that have already arrived, then
+   takes no new requests and ends live refresh. On a computer that stalls for longer, a request
+   that is still unread can be dropped;
 2. fails native actions still waiting for a reply;
 3. gives requests in progress 3 seconds to finish, and longer while one is writing to the
    Workspace, so a save is still answered. Opening a page can write too;
@@ -119,6 +145,73 @@ The child then:
 A write can wait 10 seconds for another writer's lock, and a backup can take longer.
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.
+
+If the child ends first, or the parent cannot start it or understand it, the parent closes stdin
+(and before `start` kills the child), **then** says so in a message box, waits for the Owner to
+close it, and exits. On macOS an open message box holds up the whole parent.
+
+### While a save is unanswered
+
+A failed save shows its message in the window, so the parent keeps the window, and the page in it,
+until the child has answered. The parent waits for the answer. It cannot tell whether the answer
+says the change was saved.
+
+- **What counts as a save:** any request but `GET` and `HEAD`, and any `GET` that takes longer than a
+  second, because opening a Document's history writes too. The live refresh stream never counts. There
+  is no list of routes, so a new one that writes is covered. A request that fails or is given up
+  counts as answered.
+- **The page says** whether a save is unanswered, from the moment it starts one. That is before the
+  parent sees a request. The page does not let itself be left or loaded again until the answer, and
+  the parent asks it before each close. Links in an application list swap the record in place, so they
+  do not go through `beforeunload`, and a save already sent carries on. One that was held back is sent
+  before the swap takes its form away.
+- **Agreeing to close is one step.** When the page says that nothing is unanswered, it also stops
+  starting saves. Its answer is then still true when the window goes. If the window stays after all,
+  the page sends what it held back at once. Until then it counts as unanswered, so the page cannot be
+  left.
+- **The parent can hear later than the page** that a request has ended. Once a close or a move was
+  blocked, it goes by the page, and waits up to a second for the two to agree before it asks the Owner.
+- **A page that does not answer within three seconds** is stuck, and the parent goes by the requests it
+  saw itself. An error is not an answer, because the page may have crashed. If the next page takes its
+  place, that one is asked instead. A `GET` that has just begun first gets a second to end, or to
+  count as a save.
+- **The title says "Saving…"** once a close or a move to another page is held up, until nothing is
+  unanswered.
+
+`guardSaves` in `desktop/main.js` follows this table. Each cell is what the window does or becomes.
+Closed means that the window goes and stdin closes.
+
+| What happens | Open | Checking: the page has been asked | Agreed: the page said yes, the parent is still deciding | Move blocked: "Saving…" | Close blocked: "Saving…" | Question open | Failed: error message open |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Close or Quit | Checking, or straight to Close blocked if the parent already sees an unanswered request | Remembered, then checked again | Remembered, then checked again if the window stays | Close blocked, no question. If just answered, stays until the title goes back | The page is asked again. Question if still unanswered, otherwise stays until the title goes back | Nothing, the question is already there | Not checked. The app ends once the message is closed |
+| Page: nothing unanswered | – | Agreed | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Page: a save is unanswered | – | Close blocked | – | Move blocked | Close blocked | Question | – |
+| Page does not answer in 3 seconds | – | Closed, unless the parent has seen an unanswered request: then Close blocked | – | The same rule: Open or Move blocked | The same rule: Open or Close blocked | The same rule: Open or Question | – |
+| The parent decides | – | – | **Closed**, or Close blocked if a `GET` has now taken over a second. The page is asked again while a `GET` is younger than that | – | – | – | – |
+| Save started | Sent | Counts, so Close blocked | Held back. Sent as soon as the page is asked again or the window stays. Not made if the window closes in the same moment | Sent | Sent | Sent | – |
+| Save answered | Shown | Counts as nothing unanswered | – | Open, title put back | Open, title put back | Question goes, Open | – |
+| Link to another page, reload or Back. Links in an application list are not among these: they swap in place | Leaves, or Move blocked if a save is unanswered. A save started before the next page comes stops the leaving | The same | Leaves, or Move blocked if a save is held back. The close is then off | Page stays | Page stays | Page stays | – |
+| Wait / Close anyway | – | – | – | – | – | Close blocked / Closed | – |
+| Page crashes, or the child ends | Failed | Failed | Failed | Failed | Failed | Question goes first, then Failed | Ignored, one message is enough |
+| Windows session end | Close blocked if the parent has seen an unanswered request, otherwise the session ends | The same | The same | Held off, and counts as a close | Held off, and counts as a close | Held off | Session ends |
+
+**Close anyway** closes the window and stdin. The child still makes a save it had read, but the save
+may be refused, be dropped unread, or not have left the window, so the parent does not promise it.
+An ordinary close keeps stdin open until the save is answered, so nothing is dropped there. If the answer comes
+first, the question closes by itself.
+
+The same holds for Quit, `SIGTERM` sent to the parent alone, and the end of the session at shutdown, restart or logout.
+macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to the window,
+which holds the session only while a save is unanswered, then `session-end`, which closes stdin.
+Windows wants the answer to the first at once, so there the parent goes by what it has seen, without
+asking the page.
+
+**Ctrl+C in a terminal is different.** It reaches the child as well as the parent, so the child can
+stop while the page still has a save to send. This affects only someone who starts the app from a
+terminal.
+
+If the page itself crashes, the parent closes stdin at once, takes away the question if it is
+open, and tells the Owner to check that the last change was saved.
 
 | Exit status | Meaning |
 | --- | --- |

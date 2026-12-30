@@ -43,6 +43,7 @@ const twoJobs = `<!-- How to fill this in. -->
 * Two`
 
 func TestProfileEntriesReadAJob(t *testing.T) {
+	t.Parallel()
 	entries := entriesOf(t, "Experience", twoJobs)
 	if entries.Lead != "" || len(entries.List) != 2 {
 		t.Fatalf("lead %q, %d jobs", entries.Lead, len(entries.List))
@@ -64,6 +65,7 @@ func TestProfileEntriesReadAJob(t *testing.T) {
 
 // One value changed is one line changed: the wording, joins and spacing around it stay.
 func TestProfileEntryEditsChangeOnlyTheirOwnLines(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		at       int
 		edit     func(*store.ProfileEntry)
@@ -99,6 +101,7 @@ func TestProfileEntryEditsChangeOnlyTheirOwnLines(t *testing.T) {
 
 // Anything the boxes have no place for makes the entry Plain, so it is never hidden or lost.
 func TestProfileEntriesOutsideTheLayoutArePlain(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"a paragraph":       "Team of five.\n\n- Built it",
 		"another label":     "**Reports to:** The CTO",
@@ -130,6 +133,7 @@ func TestProfileEntriesOutsideTheLayoutArePlain(t *testing.T) {
 }
 
 func TestProfileEntriesAddMoveAndRemove(t *testing.T) {
+	t.Parallel()
 	entries := entriesOf(t, "Experience", twoJobs)
 	entries.MoveUp(1)
 	if got := entries.Text(); strings.Index(got, "Fernleaf") > strings.Index(got, "Harbour") || !strings.Contains(got, "* Two\n\n\n### Harbour") {
@@ -157,6 +161,7 @@ func TestProfileEntriesAddMoveAndRemove(t *testing.T) {
 }
 
 func TestProfileEntriesReadProjects(t *testing.T) {
+	t.Parallel()
 	text := "- **queue-lens** — a tool\n  in Go.\n- **tram-times:** a service\n- **bare**"
 	entries := entriesOf(t, "Projects", text)
 	if len(entries.List) != 3 || entries.List[0].Name != "queue-lens" || entries.List[0].Text != "a tool\nin Go." || entries.List[1].Text != "a service" || entries.List[2].Text != "" {
@@ -174,6 +179,7 @@ func TestProfileEntriesReadProjects(t *testing.T) {
 }
 
 func TestProfileEntrySourceKeepsItsHeading(t *testing.T) {
+	t.Parallel()
 	entries := entriesOf(t, "Experience", "### One\n\n### Two")
 	if err := entries.SetSource(1, "Two"); !errors.Is(err, store.ErrProfileEntryHeading) {
 		t.Errorf("a job with no heading: %v", err)
@@ -189,6 +195,7 @@ func TestProfileEntrySourceKeepsItsHeading(t *testing.T) {
 }
 
 func TestAddProfileSectionKeepsEveryOtherByte(t *testing.T) {
+	t.Parallel()
 	const master = "# Me\r\n\r\n## Contact\r\n\r\n| Name | Sam |\r\n"
 	s := profileWriteStore(t, master)
 	doc, err := s.ReadMasterProfile()

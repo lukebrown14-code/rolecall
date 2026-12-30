@@ -1,5 +1,5 @@
 #!/bin/sh
-# Linux smoke test. Run from any directory with Node, Go, Xvfb and Electron's system libraries.
+# Linux smoke test of the Desktop app in Electron: its screens, then every way a run can end. Run from any directory with Node, Go, Xvfb and Electron's system libraries.
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -9,13 +9,18 @@ trap 'exit 1' HUP INT TERM
 ulimit -c 0
 mkdir -p "$scratch/app" "$scratch/home" "$scratch/config/rolecall" "$scratch/tmp"
 export TMPDIR="$scratch/tmp"
-cp desktop/package.json desktop/package-lock.json desktop/main.js "$scratch/app/"
+cp desktop/package.json desktop/package-lock.json desktop/main.js desktop/fuses.mjs "$scratch/app/"
 cp -R desktop/tests examples/workspace "$scratch/app/"
+cp -R examples/workspace "$scratch/app/untouched" # never opened, for lifecycle.js
 
 npm ci --prefix "$scratch/app" --cache "$scratch/npm-cache"
 electron="$scratch/app/node_modules/electron"
 electron_config_cache="$scratch/electron-cache" node "$electron/install.js"
+node "$scratch/app/fuses.mjs" "$electron/dist/electron"
+node "$scratch/app/tests/fuses.mjs" "$electron/dist/electron"
 CGO_ENABLED=0 go build -tags nogui -o "$electron/dist/rolecall" ./cmd/rolecall
+CGO_ENABLED=0 go build -tags nogui -ldflags '-X main.version=v9.9.9' \
+  -o "$scratch/app/rolecall-other-version" ./cmd/rolecall
 
 export HOME="$scratch/home"
 export XDG_CONFIG_HOME="$scratch/config"
@@ -29,5 +34,12 @@ set --
 if [ "${ROLECALL_TEST_NO_SANDBOX:-}" = 1 ]; then
   set -- --no-sandbox
 fi
+export ROLECALL_TEST_ORIGINS="$scratch/origins"
+mkfifo "$scratch/network"
+node "$scratch/app/tests/network.mjs" "$ROLECALL_TEST_ORIGINS" < "$scratch/network" &
+reader=$!
 timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
-  "$electron/dist/electron" "$@" "$scratch/app/tests/smoke.js"
+  "$electron/dist/electron" "$@" --log-net-log="$scratch/network" "$scratch/app/tests/smoke.js"
+wait "$reader"
+timeout 420s xvfb-run -a -s '-screen 0 1440x1000x24' \
+  node "$scratch/app/tests/lifecycle.js"

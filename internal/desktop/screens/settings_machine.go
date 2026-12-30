@@ -84,6 +84,7 @@ func (a *app) readMachine() (configfile.Config, error) {
 				return cfg, cerr
 			}
 			a.machineCache.mu.RUnlock()
+			os.SameFile(info, info) // Windows reads a file's identity late, by path, unless asked now
 			cfg, readErr := a.machine.Read()
 			a.machineCache.mu.Lock()
 			a.machineCache.info = info
@@ -261,7 +262,7 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			say(configProblemText(err))
 			return
 		}
-		picked, ok, err := pickWorkspace(r.Context(), a.host, pickSwitchWorkspaceTitle, a.workspace.Root())
+		picked, ok, err := a.server.pickWorkspace(w, r, pickSwitchWorkspaceTitle, a.workspace.Root())
 		if err != nil {
 			say(errOpenFolderPicker + store.DisplayText(err.Error()))
 			return
@@ -293,8 +294,10 @@ func (a *app) switchWorkspace(t *template.Template) http.HandlerFunc {
 			say(errOpenWorkspace + store.DisplayText(err.Error()))
 			return
 		}
-		_ = a.host.Reload()
-		w.Header().Set(hxRedirectHeader, a.path("/"))
+		if err := a.server.reloadWorkspace(w, r); err != nil {
+			say(reloadFailed)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

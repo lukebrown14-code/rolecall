@@ -27,6 +27,7 @@ func (appearsFS) MkdirAll(p string, mode os.FileMode) error { return os.MkdirAll
 func (appearsFS) SyncDir(string) error                      { return nil }
 
 func TestWriteCVKeepsAFileThatAppearedMeanwhile(t *testing.T) {
+	t.Parallel()
 	root := workspaceRoot(t)
 	path := filepath.Join(root, "cv", "general.md")
 	s, err := openFS(t, root, appearsFS{path: path})
@@ -44,11 +45,13 @@ func TestWriteCVKeepsAFileThatAppearedMeanwhile(t *testing.T) {
 
 // The store refuses these whatever its caller checked.
 func TestWriteCVStaysInCV(t *testing.T) {
+	t.Parallel()
 	root, outside := workspaceRoot(t), t.TempDir()
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	for _, name := range []string{"", "../x", "a/b", ".x", "x.md"} {
 		if _, err := s.WriteCV(name, []byte("x"), true); err == nil {
 			t.Errorf("WriteCV(%q) = nil", name)

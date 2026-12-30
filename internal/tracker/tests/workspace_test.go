@@ -4,11 +4,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
 )
 
@@ -39,15 +42,17 @@ func TestCreateWorkspaceCreatesStarterFilesAndConfig(t *testing.T) {
 		}
 	}
 
-	for _, dir := range []string{"", "profile", "cv", "jobs"} {
-		info, err := os.Stat(filepath.Join(target, dir))
-		if err != nil {
-			t.Fatal(err)
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		for _, dir := range []string{"", "profile", "cv", "jobs"} {
+			info, err := os.Stat(filepath.Join(target, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != 0o700 {
+				t.Errorf("%s mode = %04o, want 0700", dir, got)
+			}
 		}
-		if got := info.Mode().Perm(); got != 0o700 {
-			t.Errorf("%s mode = %04o, want 0700", dir, got)
-		}
-	}
+	})
 
 	if _, err := os.Stat(filepath.Join(target, ".git")); !os.IsNotExist(err) {
 		t.Fatal("unexpected Git repository")
@@ -187,7 +192,11 @@ func TestCreateWorkspaceNeverOverwritesBrokenConfig(t *testing.T) {
 
 func TestCreateWorkspaceAcceptsEmptyDirectory(t *testing.T) {
 	home := t.TempDir()
-	target := filepath.Join(home, "empty-ws")
+	name := "empty-ws"
+	if runtime.GOOS != "windows" {
+		name += " café \"quoted\"\n"
+	}
+	target := filepath.Join(home, name)
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +295,7 @@ func TestCreateWorkspaceReplacesMissingConfiguredWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(home, "deleted-workspace")
-	if err := os.WriteFile(cfgPath, []byte("workspace = \""+missing+"\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("workspace = "+strconv.Quote(missing)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

@@ -35,6 +35,7 @@ func emptyStore(t *testing.T, workspaceJSON string) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 

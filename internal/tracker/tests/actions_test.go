@@ -51,6 +51,7 @@ func TestActionEditFileCommand(t *testing.T) {
 }
 
 func TestActionEditorGetsTheHostilePathAsOneArgument(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows allows no file name holding a quote or angle bracket")
 	path := filepath.Join(actionHostileDirs(t)[0], "jd.md")
 	out, err := tracker.EditFile(`printf '%s\0'`, path, 0).Cmd().Output()
 	if err != nil {
@@ -76,6 +77,7 @@ func actionWorkspace(t *testing.T, files ...string) (*store.Store, store.Applica
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)

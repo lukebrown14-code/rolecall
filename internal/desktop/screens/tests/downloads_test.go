@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type downloadEnv struct {
@@ -95,7 +97,11 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 	}
 
 	// With a host and unset downloads: shows OS default (~/Downloads) with default origin.
-	chosenDir := filepath.Join(t.TempDir(), "My Downloads")
+	name := "My Downloads café"
+	if runtime.GOOS != "windows" {
+		name += "\n"
+	}
+	chosenDir := filepath.Join(t.TempDir(), name)
 	if err := os.MkdirAll(chosenDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +154,9 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 	res, errBody := native.postStatus(pickURL, nil)
 	if res.StatusCode != http.StatusOK || !strings.Contains(errBody, "Could not choose folder") {
 		t.Errorf("picker error answer: status %d body %s", res.StatusCode, errBody)
+	}
+	if len(h.pickCalls) != 3 || h.pickCalls[2].initial != chosenDir {
+		t.Errorf("pickCalls = %#v, want the next picker to start at %q", h.pickCalls, chosenDir)
 	}
 	if native.configText() != beforeErr {
 		t.Error("failed folder pick modified config.toml")
@@ -395,7 +404,7 @@ func TestDownloadMissingAndUnwritableFolder(t *testing.T) {
 	}
 
 	// Unwritable Downloads folder reports an error with Choose folder… and leaves zero partial files.
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		roDir := t.TempDir()
 		if err := os.Chmod(roDir, 0o555); err != nil {
 			t.Fatal(err)
@@ -411,6 +420,9 @@ func TestDownloadMissingAndUnwritableFolder(t *testing.T) {
 			t.Errorf("unwritable folder left files: %v", names)
 		}
 	}
+	t.Run("unwritable folder", func(t *testing.T) {
+		testenv.SkipOnWindows(t, "Windows ignores a folder's permissions, which this uses to refuse the file (#533)")
+	})
 }
 
 func TestDownloadAndRevealRejectForgedInputsAndPreserveBrowserMode(t *testing.T) {
@@ -812,7 +824,7 @@ func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
 	}
 
 	// Unwritable Downloads folder reports error dialog and leaves zero partial files.
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		roDir := t.TempDir()
 		if err := os.Chmod(roDir, 0o555); err != nil {
 			t.Fatal(err)
@@ -828,6 +840,9 @@ func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
 			t.Errorf("unwritable folder left files: %v", names)
 		}
 	}
+	t.Run("unwritable folder", func(t *testing.T) {
+		testenv.SkipOnWindows(t, "Windows ignores a folder's permissions, which this uses to refuse the file (#533)")
+	})
 
 	// Mid-batch copy failure (source PDF replaced with a symlink after clash pause) leaves no partial file,
 	// reports the error cleanly, keeps earlier copies with Reveal, and clears batch state.

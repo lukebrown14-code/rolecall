@@ -13,6 +13,7 @@ import (
 )
 
 func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
+	t.Parallel()
 	root := workspaceRoot(t)
 	write := func(rel, body string, at time.Time) {
 		t.Helper()
@@ -38,6 +39,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	cvs, err := s.CVs()
 
@@ -51,7 +53,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 	if !slices.Equal(names, []string{"general", "master", "zeta"}) {
 		t.Fatalf("names = %v", names)
 	}
-	if g := cvs[0]; g.Path != filepath.Join("cv", "general.md") || g.Body != "g" || g.PDF != "Alex Quinn Resume.pdf" || g.Stale {
+	if g := cvs[0]; g.Path != "cv/general.md" || g.Body != "g" || g.PDF != "Alex Quinn Resume.pdf" || g.Stale {
 		t.Errorf("general = %+v", g)
 	}
 	if m := cvs[1]; m.PDF != "Old.pdf" || !m.Stale {
@@ -75,10 +77,12 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 }
 
 func TestCVsWithoutACVFolderIsEmpty(t *testing.T) {
+	t.Parallel()
 	s, err := store.OpenWorkspace(workspaceRoot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if cvs, err := s.CVs(); err != nil || len(cvs) != 0 {
 		t.Fatalf("CVs = %v, %v", cvs, err)
 	}

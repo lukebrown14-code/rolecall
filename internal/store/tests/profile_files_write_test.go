@@ -62,6 +62,7 @@ func profileFileRevision(t *testing.T, s *store.Store, name string) string {
 }
 
 func TestEditableProfileFilesAreTheThreeAndNotTheMasterProfile(t *testing.T) {
+	t.Parallel()
 	got := store.EditableProfileFiles()
 	want := []string{"projects.md", "writing-preferences.md", "phrasing-bank.md"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -74,6 +75,7 @@ func TestEditableProfileFilesAreTheThreeAndNotTheMasterProfile(t *testing.T) {
 }
 
 func TestWriteProfileFileRefusesAnyNameButTheThree(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, nil)
 	outside := filepath.Join(filepath.Dir(s.Root()), "escaped.md")
 	for _, name := range []string{
@@ -101,6 +103,7 @@ func TestWriteProfileFileRefusesAnyNameButTheThree(t *testing.T) {
 }
 
 func TestWriteProfileFileKeepsTheTextExactly(t *testing.T) {
+	t.Parallel()
 	// Every byte a text box can hold comes back as typed: no trimming, no added newline,
 	// blank lines, trailing spaces, tabs, Unicode, and Markdown that looks like markup.
 	for name, text := range map[string]string{
@@ -130,6 +133,7 @@ func TestWriteProfileFileKeepsTheTextExactly(t *testing.T) {
 }
 
 func TestWriteProfileFileKeepsTheFilesLineEnding(t *testing.T) {
+	t.Parallel()
 	// A browser hands every line break back as CRLF; the file keeps its own.
 	for _, tc := range []struct{ name, was, typed, want string }{
 		{"LF file", "a\nb\n", "a\r\nb\r\nc\r\n", "a\nb\nc\n"},
@@ -150,6 +154,7 @@ func TestWriteProfileFileKeepsTheFilesLineEnding(t *testing.T) {
 }
 
 func TestWriteProfileFileWritesNothingWhenTheTextIsTheFiles(t *testing.T) {
+	t.Parallel()
 	// The browser's CRLF version of an LF or CRLF file is the same text: saving it must
 	// not touch the file or offer an Undo.
 	for _, was := range []string{"a\nb\n", "a\r\nb\r\n"} {
@@ -165,6 +170,7 @@ func TestWriteProfileFileWritesNothingWhenTheTextIsTheFiles(t *testing.T) {
 }
 
 func TestWriteProfileFileRefusesALineEndingItCannotKeep(t *testing.T) {
+	t.Parallel()
 	for name, was := range map[string]string{"mixed": "a\r\nb\nc\n", "bare CR": "a\rb\r"} {
 		s := profileFileStore(t, map[string]string{"projects.md": was})
 		d, err := s.ReadProfileFile("projects.md")
@@ -184,6 +190,7 @@ func TestWriteProfileFileRefusesALineEndingItCannotKeep(t *testing.T) {
 }
 
 func TestWriteProfileFileRefusesTextItCannotKeepExactly(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, map[string]string{"projects.md": "old\n"})
 	rev := profileFileRevision(t, s, "projects.md")
 	for name, text := range map[string]string{
@@ -204,6 +211,7 @@ func TestWriteProfileFileRefusesTextItCannotKeepExactly(t *testing.T) {
 }
 
 func TestWriteProfileFileRefusesAChangedFileAndKeepsIt(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, map[string]string{"projects.md": "one\n"})
 	rev := profileFileRevision(t, s, "projects.md")
 	// Another writer (the MCP server, another window) saves the file first.
@@ -233,6 +241,7 @@ func TestWriteProfileFileRefusesAChangedFileAndKeepsIt(t *testing.T) {
 // The import refuses a Profile file that is a link, a folder, or in a profile/ that is a
 // link, and never writes through one.
 func TestImportRefusesAProfileFileThatIsNotARegularFile(t *testing.T) {
+	t.Parallel()
 	outside := filepath.Join(t.TempDir(), "elsewhere.md")
 	if err := os.WriteFile(outside, []byte("not yours\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -269,6 +278,7 @@ func TestImportRefusesAProfileFileThatIsNotARegularFile(t *testing.T) {
 }
 
 func TestWriteProfileFileMakesAMissingFile(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, nil)
 	edit, err := s.WriteProfileFile("phrasing-bank.md", "# Phrases\n", "")
 	if err != nil {
@@ -280,6 +290,7 @@ func TestWriteProfileFileMakesAMissingFile(t *testing.T) {
 }
 
 func TestPutProfileFileBackRestoresTheExactBytes(t *testing.T) {
+	t.Parallel()
 	for _, was := range []string{"one\n", "crlf\r\nfile\r\n", "no newline", "", "  spaced \n\n\n"} {
 		s := profileFileStore(t, map[string]string{"projects.md": was})
 		edit, err := s.WriteProfileFile("projects.md", "changed entirely\n", profileFileRevision(t, s, "projects.md"))
@@ -296,6 +307,7 @@ func TestPutProfileFileBackRestoresTheExactBytes(t *testing.T) {
 }
 
 func TestPutProfileFileBackRemovesAFileTheWriteMade(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, nil)
 	edit, err := s.WriteProfileFile("projects.md", "made\n", "")
 	if err != nil {
@@ -310,6 +322,7 @@ func TestPutProfileFileBackRemovesAFileTheWriteMade(t *testing.T) {
 }
 
 func TestPutProfileFileBackRefusesAFileThatChangedSince(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, map[string]string{"projects.md": "one\n"})
 	edit, err := s.WriteProfileFile("projects.md", "two\n", profileFileRevision(t, s, "projects.md"))
 	if err != nil {
@@ -338,6 +351,7 @@ func TestPutProfileFileBackRefusesAFileThatChangedSince(t *testing.T) {
 }
 
 func TestWriteProfileFileLeavesTheOtherProfileFilesAlone(t *testing.T) {
+	t.Parallel()
 	s := profileFileStore(t, map[string]string{"projects.md": "p\n", "writing-preferences.md": "w\n"})
 	master := readMasterProfile(t, s)
 	if _, err := s.WriteProfileFile("projects.md", "changed\n", profileFileRevision(t, s, "projects.md")); err != nil {

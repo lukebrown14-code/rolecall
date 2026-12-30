@@ -289,6 +289,7 @@ func exportOriginal(ctx context.Context, z *zip.Writer, root *os.Root, name stri
 	if err != nil {
 		return err
 	}
+	pinned(seen)
 	f, err := root.Open(name)
 	if err != nil {
 		return err

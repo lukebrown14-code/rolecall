@@ -98,6 +98,6 @@ func (r *importReporter) write(p store.ImportProgress) {
 // openWorkspaceReporting is store.OpenWorkspace with a slow import's progress on w.
 func openWorkspaceReporting(w io.Writer) func(string) (*store.Store, error) {
 	return func(root string) (*store.Store, error) {
-		return store.OpenWorkspaceReporting(root, importProgress(w, importQuiet, time.Now))
+		return store.OpenWorkspaceReporting(root, importProgress(w, importQuiet, time.Now), nil)
 	}
 }

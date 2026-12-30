@@ -95,6 +95,7 @@ func oneBoard(t *testing.T, fetch func(*http.Request) (*http.Response, error)) (
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	return root, s, web
 }
@@ -214,6 +215,7 @@ func TestACallCancelledWhileItWaitsItsTurnWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	session, arrived, ended := watched(t, mcp.Tools(s, defaultDays))
 	start(t, session, files.release, "write_document", map[string]any{"id": "SWE/fern", "kind": "resume", "markdown": "x"})

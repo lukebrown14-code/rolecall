@@ -1,10 +1,361 @@
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { app, BrowserWindow } = require("electron");
+const { setTimeout: delay } = require("node:timers/promises");
+const { app, BrowserWindow, clipboard, dialog, shell } = require("electron");
+
 app.disableHardwareAcceleration(); // Keep idle memory under 350 MiB (docs/research/electron-ubuntu-24-04.md).
 
-function openWindow(signIn) {
+// The server has a numeric address. Avoid proxy discovery and speculative DNS
+// for links in job ads. Never start crashReporter, even for local dumps.
+app.commandLine.appendSwitch("no-proxy-server");
+app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
+app.commandLine.appendSwitch("disable-background-networking");
+app.on("session-created", (session) => {
+  // A fresh profile can start a dictionary request even with spellcheck off.
+  session.setSpellCheckerDictionaryDownloadURL("data:,");
+  session.setSpellCheckerEnabled(false);
+});
+
+// hello is the first thing the Go program does, before it opens any file. Later steps have no
+// time limit, because importing an old Workspace can take minutes.
+const helloTimeout = 30_000;
+
+// Rolecall answers a page well within this. A GET that takes longer may be waiting to write, as
+// opening a Document's history can, so it then counts as a save. No list of routes to keep.
+const slowRead = 1_000;
+// How long the page has to answer before a close. A page that is stuck cannot hold the window. A
+// page that has crashed is as silent, and on a busy computer it can take a second to hear of that.
+const checkTimeout = 3_000;
+
+// Runs in every page, and is what says that a save is unanswered: the page knows from the moment
+// it starts, before Electron sees a request. Until it is answered the page does not let
+// itself be left, by a link, a key, Back or a reload.
+//
+// rolecallSaving(true) is Electron asking to close. If the page says that nothing is unanswered,
+// it starts no save after that, so its answer stays true until the window has gone. Any other
+// question says that the window stayed, and starts what was held back.
+const watchPage = `(() => {
+  const unanswered = new Map(); // to when each counts as a save
+  let heldBack;
+  let leaving = false; // the next page has been asked for
+  let pickerPaths = [];
+  const saving = () => {
+    const ignored = new Set(pickerPaths);
+    return heldBack?.length > 0 || unanswered.values().some(({ from, path }) =>
+      !ignored.delete(path) && Date.now() >= from);
+  };
+  const stay = () => { // the next page must not come and take a save or its answer away
+    if (leaving) window.stop();
+    leaving = false;
+  };
+  window.rolecallSetPickers = (pickers) => { pickerPaths = pickers; };
+  window.rolecallSaving = (closing, pickers = pickerPaths) => {
+    pickerPaths = pickers;
+    const late = heldBack ?? [];
+    heldBack = undefined;
+    for (const start of late) start();
+    if (closing && !saving()) heldBack = [];
+    return saving();
+  };
+  document.addEventListener("htmx:confirm", (event) => {
+    if (!heldBack || event.detail.verb === "get") return;
+    event.preventDefault();
+    heldBack.push(() => event.detail.issueRequest());
+    stay();
+  });
+  // What is drawn next may remove the form of a save that is held back.
+  document.addEventListener("htmx:beforeSwap", () => heldBack?.splice(0).forEach((start) => start()));
+  document.addEventListener("htmx:beforeSend", ({ detail: { xhr, requestConfig } }) => {
+    unanswered.set(xhr, {
+      from: requestConfig.verb === "get" ? Date.now() + ${slowRead} : 0,
+      path: new URL(requestConfig.path, location.href).pathname,
+    });
+    xhr.addEventListener("loadend", () => unanswered.delete(xhr));
+    if (requestConfig.verb !== "get") stay();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    leaving = !saving();
+    if (!leaving) event.preventDefault();
+  });
+})()`;
+
+function localAddress(raw, origin) {
+  const url = URL.parse(raw);
+  return url?.protocol === "http:" && url.origin === origin && !url.username && !url.password;
+}
+
+// Closes a window, but not while a save is unanswered, so a failed one is never lost unseen.
+// The states and what can happen in each are a table in docs/reference/desktop-pipe.md.
+function guardSaves(window, origin) {
+  const contents = window.webContents;
+  // What Electron sees, for when the page cannot be asked: unanswered requests, each to when it
+  // counts as a save.
+  const requests = new Map();
+  let writeSequence = 0;
+  let checking = false; // finding out whether to close, or asking the Owner
+  let again = false; // another close came meanwhile
+  let waiting = false; // the title says "Saving…", for a close or a page that was not left
+  let agreed = false; // the page's answer may close the window: nothing was held up since it was asked
+  let held = false; // a close was held up, so the next one asks the Owner
+  let failed = false;
+  let answered; // closes the question
+  let question;
+
+  // A second window would need these registered once and routed by webContentsId: a session keeps one of each.
+  const { webRequest } = contents.session;
+  webRequest.onBeforeRequest(({ id, method, url, resourceType }, callback) => {
+    // Electron keeps only the last listener. Check before counting saves, including on redirects.
+    if (resourceType === "subFrame" || !localAddress(url, origin)) return callback({ cancel: true });
+    const read = method === "GET" || method === "HEAD";
+    // The live refresh stream stays open as long as its page.
+    const stream = read && /^\/[^/]+\/events$/.test(URL.parse(url)?.pathname);
+    if (!stream) {
+      const writes = [...requests.values()].filter((request) => request.write);
+      if (!read) {
+        writeSequence++;
+        for (const request of writes) request.overlapped = true;
+      }
+      requests.set(id, {
+        from: read ? Date.now() + slowRead : 0,
+        path: URL.parse(url)?.pathname,
+        write: !read,
+        overlapped: !read && writes.length > 0,
+        picking: false,
+      });
+    }
+    callback({});
+  });
+  webRequest.onBeforeSendHeaders(({ id, url, requestHeaders }, callback) => {
+    if (requests.get(id)?.write && URL.parse(url)?.origin === origin) {
+      for (const name of Object.keys(requestHeaders)) {
+        if (name.toLowerCase() === "x-rolecall-request") delete requestHeaders[name];
+      }
+      requestHeaders["X-Rolecall-Request"] = String(id);
+    }
+    callback({ requestHeaders });
+  });
+  // A request ends in one of these, whether it was answered, failed or was given up.
+  const ended = ({ id }) => requests.delete(id);
+  webRequest.onCompleted(ended);
+  webRequest.onErrorOccurred(ended);
+  contents.on("render-process-gone", () => requests.clear());
+
+  // Before any question, so that the page can answer it.
+  const pickerPaths = () => [...requests.values()].filter((request) => request.picking).map((request) => request.path);
+  contents.on("dom-ready", () => contents.mainFrame.executeJavaScript(watchPage).catch(() => {}));
+
+  const countsAsSave = (request) => !request.picking && Date.now() >= request.from;
+  const seen = () => requests.values().some(countsAsSave);
+  // If the next page takes this one's place it is asked instead.
+  async function askPage(closing) {
+    let ask;
+    const answer = new Promise((resolve) => {
+      ask = async () => {
+        try {
+          resolve(await contents.mainFrame.executeJavaScript(`Boolean(window.rolecallSaving?.(${closing}, ${JSON.stringify(pickerPaths())}))`));
+        } catch { /* An error is no answer. If the page has crashed, Electron will hear of it. */ }
+      };
+    });
+    contents.on("dom-ready", ask);
+    ask();
+    try {
+      return await Promise.race([answer, delay(checkTimeout)]);
+    } finally {
+      contents.off("dom-ready", ask);
+    }
+  }
+  // A page that has not answered in time counts as having no save that Electron has not seen.
+  async function unansweredSave(closing) {
+    const start = Date.now();
+    for (;;) {
+      if (closing && seen()) return true;
+      const last = Date.now() - start >= slowRead; // before asking, so that a read that old has counted
+      const answer = await askPage(closing);
+      if (answer) return true;
+      // Before a close, a read that has just begun has a second to end, or to count as a save.
+      // After one was held, Electron can hear a little later than the page that a request ended.
+      const unsure = closing ? requests.values().some((request) => !request.picking) : seen();
+      if (answer === undefined || !unsure || last) return seen();
+      await delay(20);
+    }
+  }
+
+  // Says "Saving…" in the title until nothing is unanswered, however that comes about.
+  async function wait() {
+    if (waiting) return;
+    waiting = true;
+    agreed = false;
+    answered = new AbortController();
+    window.setTitle("Saving… - Rolecall");
+    do await delay(100);
+    while (!window.isDestroyed() && await unansweredSave(false));
+    waiting = held = false;
+    answered.abort();
+    if (!window.isDestroyed()) window.setTitle(contents.getTitle());
+  }
+  window.on("page-title-updated", (event) => {
+    if (waiting) event.preventDefault();
+  });
+  // A refused navigation also cancels an agreed close and releases held-back saves.
+  contents.on("will-prevent-unload", wait);
+
+  async function ask() {
+    const { signal } = answered;
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      title: "Rolecall",
+      message: "Rolecall is still saving your change.",
+      detail: "Wait to see whether it was saved. If you close now, it may not be saved, " +
+        "and Rolecall cannot tell you.",
+      buttons: ["Wait", "Close anyway"],
+      defaultId: 0,
+      cancelId: 0,
+      signal,
+    });
+    if (response === 1 && !signal.aborted && !window.isDestroyed()) window.destroy();
+  }
+
+  async function holdForSave() {
+    again = true;
+    if (checking) return;
+    checking = true;
+    while (again && !failed && !window.isDestroyed()) {
+      again = false;
+      // While the title says "Saving…" the Owner has not seen the answer, so no close goes through.
+      agreed = !waiting;
+      const saving = await unansweredSave(agreed);
+      if (failed || window.isDestroyed()) break;
+      if (agreed && !saving) {
+        window.destroy();
+        break;
+      }
+      askPage(false); // the window stays, so the page sends what it held back
+      if (!saving) continue;
+      if (held) {
+        question = ask().catch(() => {});
+        await question;
+        again = false; // the question answered every close until now
+      } else {
+        held = true;
+        wait();
+      }
+    }
+    checking = false;
+  }
+
+  // Something else went wrong: its message takes the place of the question.
+  function giveUp() {
+    failed = true;
+    answered?.abort();
+    return question;
+  }
+  return {
+    saving: () => waiting || seen(),
+    holdForSave,
+    giveUp,
+    writeSequence: () => writeSequence,
+    overlapped: (id) => requests.get(id)?.overlapped ||
+      requests.entries().some(([other, request]) => other !== id && countsAsSave(request)),
+    async readyToReload() {
+      if (failed || checking || waiting || seen()) return false;
+      // The window is staying. Send any save the page was holding back before navigating.
+      return await askPage(false) === false && !failed && !checking && !waiting && !seen();
+    },
+    setPicking(id, picking) {
+      const request = requests.get(id);
+      if (!request) return;
+      request.picking = picking;
+      void contents.mainFrame.executeJavaScript(
+        `window.rolecallSetPickers?.(${JSON.stringify(pickerPaths())})`).catch(() => {});
+    },
+  };
+}
+
+function textValue(value) {
+  return typeof value === "string" && value.length > 0 && value.isWellFormed() && !value.includes("\0");
+}
+
+function folderPath(value) {
+  return textValue(value) && path.isAbsolute(value) &&
+    // On Windows, "\\folder" is rooted at the current drive. It needs a drive or UNC share.
+    (process.platform !== "win32" || path.parse(value).root.length > 1);
+}
+
+function fields(message, required, optional = []) {
+  return required.every((key) => Object.hasOwn(message, key)) &&
+    Object.keys(message).every((key) => required.includes(key) || optional.includes(key));
+}
+
+function signInURL(raw) {
+  if (!textValue(raw) || !/^http:\/\/127\.0\.0\.1:\d+\//.test(raw) || /[\\\s]/u.test(raw)) return null;
+  const url = URL.parse(raw);
+  if (!url || !url.port || url.hash || url.username || url.password ||
+      [...url.searchParams].length !== 1 || !url.searchParams.get("t")) return null;
+  return url;
+}
+
+function externalURL(raw) {
+  if (!textValue(raw) || !/^https:\/\/[^/\\?#]/i.test(raw) || /[\\\u0000-\u0020\u007f]/u.test(raw)) return null;
+  const url = URL.parse(raw);
+  if (!url || url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+  return url;
+}
+
+async function openExternal(raw) {
+  const url = externalURL(raw);
+  if (!url) return { error: "Only HTTPS links without credentials can be opened." };
+  try {
+    await shell.openExternal(url.href);
+    return {};
+  } catch {
+    return { error: "Rolecall could not open the link in your browser." };
+  }
+}
+
+// One native message at a time, even if a page attempts several new windows.
+const linkMessages = new WeakSet();
+
+async function explainLink(window, raw) {
+  const result = await openExternal(raw);
+  if (!result.error || window.isDestroyed() || linkMessages.has(window)) return;
+  linkMessages.add(window);
+  try {
+    const url = URL.parse(raw);
+    if (url) url.username = url.password = "";
+    const address = (url?.href ?? raw).replace(/[\p{Cc}\p{Cf}]/gu, "");
+    const detail = address.length > 200 ? address.slice(0, 200) + "…" : address;
+    const { response } = await dialog.showMessageBox(window, {
+      type: "info",
+      title: "Rolecall",
+      message: externalURL(raw) ? result.error : "Rolecall opens only secure https links without sign-in details.",
+      detail,
+      buttons: ["Close", "Copy address"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response === 1) clipboard.writeText(address);
+  } catch {
+    // The window may close while the message is opening.
+  } finally {
+    linkMessages.delete(window);
+  }
+}
+
+async function pickFolder(window, { title, initial }) {
+  const options = { title, properties: ["openDirectory"] };
+  if (initial !== undefined) options.defaultPath = initial;
+  try {
+    const chosen = await dialog.showOpenDialog(window, options);
+    if (chosen.canceled) return {};
+    if (chosen.filePaths.length === 1 && folderPath(chosen.filePaths[0])) return { path: chosen.filePaths[0] };
+  } catch {
+    // The platform dialog could not open.
+  }
+  return { error: "Rolecall could not choose a local folder." };
+}
+
+function openWindow(origin, hold, sessionEnded) {
   const window = new BrowserWindow({
     title: "Rolecall",
     width: 1280,
@@ -17,19 +368,40 @@ function openWindow(signIn) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      navigateOnDragDrop: false,
+      webviewTag: false,
       partition: "rolecall",
       spellcheck: false,
     },
   });
-  const origin = signIn.origin;
-  const allowLocal = (event) => {
-    if (URL.parse(event.url)?.origin !== origin) event.preventDefault();
+  const { session } = window.webContents;
+  // Copy buttons write plain text. Pages need no other device or system access.
+  session.setPermissionCheckHandler((_contents, permission) => permission === "clipboard-sanitized-write");
+  session.setPermissionRequestHandler((_contents, permission, reply) => reply(permission === "clipboard-sanitized-write"));
+  session.setDevicePermissionHandler(() => false);
+  const navigate = (event) => {
+    if (event.isMainFrame && localAddress(event.url, origin)) return;
+    event.preventDefault();
+    if (event.isMainFrame) void explainLink(window, event.url);
   };
-  window.webContents.on("will-frame-navigate", allowLocal);
-  window.webContents.on("will-redirect", allowLocal);
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-frame-navigate", navigate);
+  window.webContents.on("will-redirect", navigate);
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void explainLink(window, url);
+    return { action: "deny" };
+  });
+  session.on("will-download", (event, item) => {
+    const chain = item.getURLChain();
+    if (!chain.length || !chain.every((address) => localAddress(address, origin))) event.preventDefault();
+  });
+  window.on("close", hold);
+  // Windows sends these, and no before-quit, at shutdown, restart and logout.
+  window.on("query-session-end", (event) => {
+    if (window.saving()) hold(event);
+  });
+  window.on("session-end", sessionEnded);
   window.once("ready-to-show", () => window.show());
-  return window.loadURL(signIn.href);
+  return window;
 }
 
 function startDesktop() {
@@ -39,37 +411,219 @@ function startDesktop() {
   child.stderr.pipe(process.stderr, { end: false });
 
   let stopping = false;
-  let failed = false;
+  let failure; // settles when the Owner closes the message about what went wrong
+  let signIn;
+  let window;
+  let saves;
+  let queuedReload;
+  let cancelPick;
+  let pickerOpen = false;
+  let childErrors = "";
+  child.stderr.on("data", (text) => {
+    childErrors = (childErrors + text).slice(-2000);
+  });
   function stop() {
     stopping = true;
     child.stdin.end();
   }
 
-  function fail(message) {
-    if (failed) return;
-    failed = true;
+  function fail(message, advice) {
+    if (failure) return;
     console.error(message);
-    if (!stopping) stop();
+    // End Go first: macOS holds up this whole program while the message is open. destroy
+    // closes the pipe at once, where end waits for the next turn of the event loop.
+    stopping = true;
+    child.stdin.destroy();
+    // Before start the Go program has opened nothing, so it is safe to kill.
+    if (expected === "hello") child.kill("SIGKILL");
+    // Before ready, the Go program's own words say why it could not start.
+    const detail = !signIn && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
+    failure = Promise.all(BrowserWindow.getAllWindows().map((window) => window.giveUp()))
+      .then(() => dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] }))
+      .catch(() => {});
   }
+  const reinstall = "Install Rolecall again. This does not change your Workspace.";
+  const incomplete = () => fail("Rolecall is not installed completely.", reinstall);
+  const checkSaved = "Open Rolecall again, and check that your last change was saved. " +
+    "If this keeps happening, install Rolecall again.";
+  const stopped = () => fail("Rolecall stopped working.", checkSaved);
 
   app.on("window-all-closed", () => app.quit());
+  // Every close, quit and held end of the session comes here. A Go program that was told to stop
+  // can no longer be waited for.
+  function hold(event) {
+    if (stopping) return;
+    event.preventDefault();
+    for (const window of BrowserWindow.getAllWindows()) window.holdForSave();
+  }
+  // Ends Go, which finishes what it is writing and exits.
+  function finish() {
+    if (!stopping) stop();
+  }
   app.on("before-quit", (event) => {
     event.preventDefault();
-    if (!stopping) stop();
+    if (BrowserWindow.getAllWindows().length) hold(event); // closing the last one quits again
+    else finish();
   });
-  child.on("error", () => fail("Could not start the Rolecall program beside the Desktop app."));
+  app.on("render-process-gone", (_event, _contents, { reason }) => {
+    if (!stopping && reason !== "clean-exit") fail("The Rolecall window stopped working.", checkSaved);
+  });
+  child.on("error", incomplete);
   child.stdin.on("error", () => {
-    if (!stopping) fail("Could not send a message to Rolecall.");
-  });
-  child.once("close", (code) => {
-    if (!stopping) console.error("The Rolecall program stopped.");
-    app.exit(stopping && !failed && code === 0 ? 0 : 1);
+    if (!stopping) stopped();
   });
 
   const version = app.isPackaged ? `v${app.getVersion()}` : "dev";
   let expected = "hello";
+  const helloTimer = setTimeout(() => {
+    fail("Rolecall did not start.", `Open Rolecall again. If this keeps happening: ${reinstall}`);
+  }, helloTimeout);
+  child.once("close", async (code) => {
+    clearTimeout(helloTimer);
+    if (!stopping) {
+      if (expected === "hello") incomplete();
+      else stopped();
+    }
+    await failure;
+    app.exit(!failure && code === 0 ? 0 : 1);
+  });
   const messages = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const send = (message) => child.stdin.write(JSON.stringify(message) + "\n");
+  const send = (message) => {
+    if (!stopping) child.stdin.write(JSON.stringify(message) + "\n");
+  };
+
+  async function redeemSignIn(url) {
+    // A failed Chromium navigation can log its full URL. Use the window's
+    // in-memory session to sign in, then navigate to the address without the token.
+    const response = await window.webContents.session.fetch(url.href, {
+      credentials: "include",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error("The desktop sign-in failed.");
+    return url.origin + url.pathname;
+  }
+
+  function load(address) {
+    if (stopping || window.isDestroyed()) return;
+    window.loadURL(address).catch((error) => {
+      if (!stopping && !window.isDestroyed() && error.code !== "ERR_ABORTED") stopped();
+    });
+  }
+
+  async function confirmReload(reload) {
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        title: "Rolecall",
+        message: "Your Workspace has changed.",
+        detail: "Check the result of your other save before reloading. " +
+          "If you keep this page to review it, reopen Rolecall before making another change.",
+        buttons: ["Keep this page", "Reload Workspace"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (queuedReload !== reload) return;
+      if (response === 1) {
+        reload.confirmed = true;
+      } else queuedReload = undefined;
+    } catch {
+      if (queuedReload === reload) queuedReload = undefined;
+    }
+  }
+
+  async function flushReload(reload) {
+    const current = () => queuedReload === reload && !stopping && !window.isDestroyed();
+    while (current()) {
+      reload.overlapped ||= saves.overlapped(reload.id) || saves.writeSequence() !== reload.sequence;
+      if (saves.saving() || !(await saves.readyToReload())) {
+        await delay(50);
+        continue;
+      }
+      if (!current()) return;
+      // A write can start and finish while the page is answering the reload check.
+      reload.overlapped ||= saves.writeSequence() !== reload.sequence;
+      if (reload.overlapped && !reload.confirmed) {
+        await confirmReload(reload);
+        continue;
+      }
+      try {
+        await window.loadURL(reload.address);
+        if (current()) queuedReload = undefined;
+        return;
+      } catch (error) {
+        if (error.code !== "ERR_ABORTED") {
+          if (current()) stopped();
+          return;
+        }
+        await delay(50);
+      }
+    }
+  }
+
+  async function queueReload({ url: raw, request_id }) {
+    const url = signInURL(raw);
+    if (!url || url.origin !== signIn.origin) return { error: "Invalid desktop sign-in link." };
+    const id = Number(request_id);
+    const reload = { id, overlapped: saves.overlapped(id), sequence: saves.writeSequence() };
+    queuedReload = reload;
+    try {
+      const address = await redeemSignIn(url);
+      if (queuedReload === reload) {
+        reload.address = address;
+        // The switch is waiting for this reply before it can finish its POST.
+        void flushReload(reload);
+      }
+      return {};
+    } catch {
+      if (queuedReload === reload) queuedReload = undefined;
+      return { error: "Rolecall could not sign in again." };
+    }
+  }
+
+  async function chooseFolder(message) {
+    if (!textValue(message.title) || (Object.hasOwn(message, "initial") && !folderPath(message.initial))) {
+      return { error: "Invalid folder picker options." };
+    }
+    if (pickerOpen) return { error: "Rolecall already has a folder picker open." };
+    pickerOpen = true;
+    const id = Number(message.request_id);
+    saves.setPicking(id, true);
+    const dialogResult = pickFolder(window, message).finally(() => { pickerOpen = false; });
+    const lostWindow = new Promise((resolve) => {
+      cancelPick = () => resolve({ error: "The Rolecall window closed while choosing a folder." });
+    });
+    try {
+      const result = await Promise.race([dialogResult, lostWindow]);
+      if (result.path) saves.setPicking(id, false);
+      return result;
+    } finally {
+      cancelPick = undefined;
+    }
+  }
+
+  async function nativeAction(message) {
+    const request = ["type", "id", "action"];
+    if (window.isDestroyed()) return { error: "The Rolecall window is closed." };
+    if (Object.hasOwn(message, "request_id") &&
+        (typeof message.request_id !== "string" || !/^[1-9][0-9]*$/.test(message.request_id) ||
+         !Number.isSafeInteger(Number(message.request_id)))) return { error: "Invalid browser request ID." };
+    switch (message.action) {
+      case "pick_folder":
+        if (fields(message, [...request, "title"], ["initial", "request_id"])) return chooseFolder(message);
+        break;
+      case "open_external":
+        if (fields(message, [...request, "url"])) return openExternal(message.url);
+        break;
+      case "reload":
+        if (fields(message, [...request, "url"], ["request_id"])) return queueReload(message);
+        break;
+      default:
+        return { error: "This desktop action is not available yet." };
+    }
+    return { error: "Invalid desktop action fields." };
+  }
 
   messages.on("line", (line) => {
     if (stopping) return;
@@ -77,37 +631,57 @@ function startDesktop() {
     try {
       message = JSON.parse(line);
     } catch {
-      fail("Rolecall sent an unreadable message.");
+      stopped();
       return;
     }
-    if (message?.type !== expected) {
-      fail("Rolecall sent an unexpected message.");
+    if (Buffer.byteLength(line) >= 1 << 20 || message?.type !== expected) {
+      stopped();
       return;
     }
     switch (message.type) {
       case "hello":
-        if (message.version !== version) {
-          fail("The Rolecall installation is incomplete. Reinstall Rolecall.");
+        if (!fields(message, ["type", "version"]) || !textValue(message.version)) {
+          stopped();
           return;
         }
+        if (message.version !== version) {
+          fail("Rolecall is not installed completely: its two parts are different versions.",
+            `${reinstall} Rolecall has not opened your Workspace.`);
+          return;
+        }
+        clearTimeout(helloTimer);
         expected = "ready";
         send({ type: "start" });
         break;
       case "ready": {
-        const signIn = typeof message.url === "string" ? URL.parse(message.url) : null;
-        if (!signIn || signIn.protocol !== "http:" || signIn.hostname !== "127.0.0.1" ||
-            !signIn.port || signIn.username || signIn.password) {
-          fail("Rolecall sent an invalid sign-in link.");
+        signIn = fields(message, ["type", "url"]) && signInURL(message.url);
+        if (!signIn) {
+          stopped();
           return;
         }
         expected = "request";
-        openWindow(signIn).catch(() => {
-          if (!stopping) fail("Could not load the Rolecall window.");
+        window = openWindow(signIn.origin, hold, finish);
+        saves = guardSaves(window, signIn.origin);
+        Object.assign(window, saves);
+        window.webContents.on("render-process-gone", () => {
+          queuedReload = undefined;
+          cancelPick?.();
+        });
+        window.on("closed", () => cancelPick?.());
+        redeemSignIn(signIn).then(load, () => {
+          if (!stopping && !window.isDestroyed()) stopped();
         });
         break;
       }
       case "request":
-        send({ type: "reply", id: message.id, error: "This desktop action is not available yet." });
+        if (!Number.isSafeInteger(message.id) || message.id <= 0) {
+          stopped();
+          return;
+        }
+        nativeAction(message).then(
+          (result) => send({ type: "reply", id: message.id, ...result }),
+          () => send({ type: "reply", id: message.id, error: "The desktop action failed." }),
+        );
         break;
     }
   });

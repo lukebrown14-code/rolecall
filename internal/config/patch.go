@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -27,7 +28,10 @@ func Patch(path, key string, value any) error {
 	var lit string
 	switch v := value.(type) {
 	case string:
-		lit = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(v) + `"`
+		// JSON strings use the same escapes as TOML basic strings. TOML
+		// also requires DEL to be escaped.
+		quoted, _ := json.Marshal(v)
+		lit = strings.ReplaceAll(string(quoted), "\x7f", `\u007f`)
 	case int:
 		lit = strconv.Itoa(v)
 	case bool:

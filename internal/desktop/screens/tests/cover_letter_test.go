@@ -32,6 +32,7 @@ func TestCoverLetterReadinessAcrossDesktopAndMCP(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = ws.Close() })
 			}
 			m := signedInMover(t, startWithStore(t, ws), root)
 			browser := signed{m.run, m.cookie}

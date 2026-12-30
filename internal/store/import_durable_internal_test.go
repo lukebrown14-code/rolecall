@@ -78,7 +78,7 @@ func TestOpenWorkspaceReportsTheOneTimeImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	var steps []ImportProgress
-	s, err := OpenWorkspaceReporting(root, func(p ImportProgress) { steps = append(steps, p) })
+	s, err := OpenWorkspaceReporting(root, func(p ImportProgress) { steps = append(steps, p) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestOpenWorkspaceReportsTheOneTimeImport(t *testing.T) {
 		t.Fatalf("last count %+v", last)
 	}
 	steps = nil
-	s, err = OpenWorkspaceReporting(root, func(p ImportProgress) { steps = append(steps, p) })
+	s, err = OpenWorkspaceReporting(root, func(p ImportProgress) { steps = append(steps, p) }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

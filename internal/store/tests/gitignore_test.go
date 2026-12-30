@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func gitignoreLines(t *testing.T, root string) []string {
@@ -22,6 +23,7 @@ func gitignoreLines(t *testing.T, root string) []string {
 
 // A new Workspace keeps its lock file and the kept copies out of its git repository.
 func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
@@ -34,15 +36,18 @@ func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
 			t.Errorf(".gitignore = %q, want a %q line", lines, want)
 		}
 	}
-	info, err := os.Stat(filepath.Join(root, ".gitignore"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf(".gitignore: %v, %v, want a private file", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(filepath.Join(root, ".gitignore"))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf(".gitignore: %v, %v, want a private file", info, err)
+		}
+	})
 }
 
 // For a Workspace made before that, the lines are appended: nothing the Owner wrote goes,
 // a missing final newline is not run into, and a second call adds nothing.
 func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, ".gitignore")
 	mine := "# mine\nout/\n*.swp"
@@ -53,6 +58,7 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	added, err := s.IgnoreLockAndKept()
 
@@ -63,9 +69,11 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 	if want := mine + "\n.rolecall-lock\n.previous/\n"; string(got) != want {
 		t.Errorf(".gitignore = %q, want %q", got, want)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
-		t.Errorf("mode = %04o, want the Owner's 0644 kept", info.Mode().Perm())
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+			t.Errorf("mode = %04o, want the Owner's 0644 kept", info.Mode().Perm())
+		}
+	})
 	again, err := s.IgnoreLockAndKept()
 	if err != nil || len(again) != 0 {
 		t.Errorf("second call added %q, %v; want nothing", again, err)
@@ -78,6 +86,7 @@ func TestIgnoreLockAndKeptAppendsToAnExistingGitignore(t *testing.T) {
 // A line the Owner already wrote, in another spelling, is not added again; a Workspace
 // with no .gitignore gets one.
 func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, ".gitignore")
 	mine := "/.rolecall-lock\n**/.previous\n"
@@ -88,6 +97,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	if added, err := s.IgnoreLockAndKept(); err != nil || len(added) != 0 {
 		t.Errorf("added = %q, %v; want nothing", added, err)
 	}
@@ -100,6 +110,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = bs.Close() })
 	if added, err := bs.IgnoreLockAndKept(); err != nil || len(added) != 2 {
 		t.Fatalf("added = %q, %v", added, err)
 	}
@@ -111,6 +122,7 @@ func TestIgnoreLockAndKeptCountsTheOwnersSpelling(t *testing.T) {
 // An anchored .previous/ names only the top folder, so the copies under profile/ are
 // still not ignored and the line is added.
 func TestIgnoreLockAndKeptWantsKeptCopiesIgnoredAtEveryDepth(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/.previous/\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -119,6 +131,7 @@ func TestIgnoreLockAndKeptWantsKeptCopiesIgnoredAtEveryDepth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	added, err := s.IgnoreLockAndKept()
 	if err != nil || !slices.Contains(added, ".previous/") {
 		t.Errorf("added = %q, %v; want .previous/", added, err)
@@ -127,6 +140,7 @@ func TestIgnoreLockAndKeptWantsKeptCopiesIgnoredAtEveryDepth(t *testing.T) {
 
 // A .gitignore that is a link is not written through.
 func TestIgnoreLockAndKeptRefusesALinkedGitignore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	if err := os.WriteFile(outside, []byte("x\n"), 0o600); err != nil {
@@ -139,6 +153,7 @@ func TestIgnoreLockAndKeptRefusesALinkedGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 
 	_, err = s.IgnoreLockAndKept()
 

@@ -29,6 +29,7 @@ func showcaseGates(t *testing.T) (documents.Gates, *store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	master := readFile(t, filepath.Join(root, "profile", "master-profile.md"))
 	projects := readFile(t, filepath.Join(root, "profile", "projects.md"))
 	style := readFile(t, filepath.Join(plugin, "styles", "au.md"))

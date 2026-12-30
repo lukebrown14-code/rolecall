@@ -6,9 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestCheckReportsLooseWorkspaceFilesAndFolders(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	nested := filepath.Join(root, "Applications")
 	private := filepath.Join(nested, "Example")
@@ -42,6 +45,7 @@ func TestCheckReportsLooseWorkspaceFilesAndFolders(t *testing.T) {
 }
 
 func TestCheckReportsLooseFilesInsideWorkspace(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -67,6 +71,7 @@ func TestCheckReportsLooseFilesInsideWorkspace(t *testing.T) {
 // A Workspace that is a git repository reports no warnings about .git: git manages its
 // own file modes, and the walk must not descend into hidden directories.
 func TestCheckIgnoresGitDirectory(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -84,6 +89,7 @@ func TestCheckIgnoresGitDirectory(t *testing.T) {
 }
 
 func TestCheckReportsAllClearForPrivateWorkspace(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -122,6 +128,7 @@ func TestCollapsePermissionsFoldsPerPathWarnings(t *testing.T) {
 
 // .previous/ is hidden, and holds the Owner's own words, so a copied Workspace must not leave it open.
 func TestKeptCopiesAreCheckedAndFixed(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	kept := filepath.Join(root, "cv", ".previous")
 	if err := os.MkdirAll(kept, 0o700); err != nil {
@@ -148,6 +155,7 @@ func TestKeptCopiesAreCheckedAndFixed(t *testing.T) {
 // Fix tightens exactly what Check reports, so Check is quiet after it. A hidden folder
 // (git's) and a symlink's target are left as they were.
 func TestFixMakesTheWorkspacePrivate(t *testing.T) {
+	testenv.NeedsPrivateFiles(t)
 	root := t.TempDir()
 	folder := filepath.Join(root, "jobs", "role")
 	hidden := filepath.Join(root, ".git")

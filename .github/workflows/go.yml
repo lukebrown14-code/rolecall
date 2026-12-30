@@ -107,7 +107,10 @@ jobs:
           node-version: "24"
       - name: Install hidden display and Electron libraries
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1
+      - name: Audit Electron and its build tools
+        run: npm audit --prefix desktop --include=dev --audit-level=moderate
       - name: Check the Desktop app over the parent pipe
+        if: ${{ !cancelled() }}
         run: desktop/tests/smoke.sh
 
   # Pure-Go MCP-only builds need no GTK or WebKit packages installed.
@@ -147,6 +150,22 @@ jobs:
         run: |
           CGO_ENABLED=0 go test -tags nogui ./internal/desktop/window/... ./cmd/rolecall
           CGO_ENABLED=0 go test -tags nogui -run TestCLINoGUI ./cmd/rolecall/tests
+
+  # The build without a window (ADR-0025). Tests of behaviour Windows does not have yet skip,
+  # and say which ticket adds it.
+  windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: go vet -tags nogui ./...
+      # Every write syncs to disk, which is slow on this runner: the largest packages come
+      # close to Go's 10-minute default.
+      - run: go test -timeout 20m -tags nogui ./...
 
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
   # there. This job installs pinned copies and runs those tests; any skip fails it, so the

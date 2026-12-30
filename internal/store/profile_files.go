@@ -42,7 +42,7 @@ func (s *Store) profileFiles(names []string) ([]ProfileFile, error) {
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, ProfileFile{Name: name, Path: filepath.Join("profile", name), Body: text})
+		files = append(files, ProfileFile{Name: name, Path: "profile/" + name, Body: text})
 	}
 	return files, nil
 }

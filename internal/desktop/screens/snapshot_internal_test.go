@@ -22,6 +22,7 @@ func TestRemindersAndStatsReuseTheSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ws.Close() })
 	// A window this long keeps the watchers from dropping the snapshot during the test.
 	srv, err := Listen(ws, WithWatchWindow(time.Hour), WithMachine(Machine{
 		Path: filepath.Join(t.TempDir(), "config.toml"),
@@ -72,6 +73,7 @@ func TestSnapshotDropFoldersPatchesIncrementally(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ws.Close() })
 	srv, err := Listen(ws, WithWatchWindow(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +125,7 @@ func TestDueCountIsNotKeptWhenAChangeLandsMeanwhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ws.Close() })
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	between := func() {}
 	srv, err := Listen(ws, WithWatchWindow(time.Hour), WithClock(func() time.Time {

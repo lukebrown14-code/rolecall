@@ -474,11 +474,61 @@
     byId("feedback").replaceChildren(box);
   }
 
+  var NOT_ANSWERING = "Rolecall is not answering. Check that the Rolecall app is still running.";
+
+  function refusal(xhr) {
+    var answer = (xhr.responseText || "").trim();
+    return answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.";
+  }
+
   document.addEventListener("htmx:responseError", function (event) {
-    var answer = (event.detail.xhr.responseText || "").trim();
-    say(event, answer.slice(0, 300) || "Rolecall could not do that. Reload the page and try again.");
+    say(event, refusal(event.detail.xhr));
   });
   document.addEventListener("htmx:sendError", function (event) {
-    say(event, "Rolecall is not answering. Check that the Rolecall app is still running.");
+    say(event, NOT_ANSWERING);
+  });
+
+  // A refusal drawn for a place that is no longer on the page is said instead.
+  function sayRefusal(answer) {
+    var alert = all(answer, '[role="alert"], .error-text').find(function (note) {
+      return note.textContent.trim();
+    });
+    if (alert) {
+      tell(alert.textContent.trim().replace(/\s+/g, " "));
+    }
+  }
+
+  document.addEventListener("htmx:oobErrorNoTarget", function (event) {
+    sayRefusal(event.detail.content);
+  });
+
+  // htmx tells the form that sent a change, and so this page hears nothing once that form has
+  // gone, as when its dialog was closed or live refresh redrew it. A change that failed is
+  // still said.
+  document.addEventListener("htmx:beforeSend", function (event) {
+    var xhr = event.detail.xhr;
+    var form = event.detail.elt;
+    if (event.detail.requestConfig.verb === "get") {
+      return;
+    }
+    var place = event.detail.target;
+    var gone = false;
+    xhr.addEventListener("readystatechange", function () { // before htmx draws the answer
+      gone = !place.isConnected;
+    });
+    xhr.addEventListener("load", function () {
+      if (xhr.status >= 400) {
+        if (!form.isConnected) {
+          tell(refusal(xhr));
+        }
+      } else if (gone && xhr.responseText) {
+        sayRefusal(new DOMParser().parseFromString(xhr.responseText, "text/html"));
+      }
+    });
+    xhr.addEventListener("error", function () {
+      if (!form.isConnected) {
+        tell(NOT_ANSWERING);
+      }
+    });
   });
 })();

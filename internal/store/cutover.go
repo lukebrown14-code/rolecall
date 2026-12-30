@@ -43,11 +43,13 @@ const (
 
 // OpenWorkspace is the startup path for all writers. Take the same lock as a
 // normal write and recheck the destination after any competing startup finishes.
-func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(root, nil) }
+func OpenWorkspace(root string) (*Store, error) { return OpenWorkspaceReporting(root, nil, nil) }
 
 // OpenWorkspaceReporting is OpenWorkspace telling report, when it is not nil, how a
 // one-time import of a legacy Workspace is going. It is not called when nothing is imported.
-func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, error) {
+// writing, when it is not nil, is called once: after the checks and the wait for the lock,
+// before anything in the Workspace can change. A program that is ending may never return from it.
+func OpenWorkspaceReporting(root string, report func(ImportProgress), writing func()) (*Store, error) {
 	if _, err := os.Lstat(filepath.Join(root, backupSeal)); !errors.Is(err, os.ErrNotExist) {
 		if err != nil {
 			return nil, err
@@ -65,6 +67,9 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		report = func(ImportProgress) {}
 	}
 	err = s.exclusively(func(locked *Store) error {
+		if writing != nil {
+			writing()
+		}
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
 			err := locked.cutover(report)
 			report(ImportProgress{Step: ImportDone})
@@ -153,13 +158,19 @@ func (s *Store) upgradeWorkspace() error {
 
 // Close waits for every write in progress, whoever asked for it, then closes the database. A
 // write that begins later is refused. A change given to Exclusively must not call it: see there.
+// It also stops what WatchCommits started, without waiting for a refresh that is running.
+// A Store that failed to open is nil, and has nothing to release.
 func (s *Store) Close() error {
+	if s == nil {
+		return nil
+	}
 	if s.locked {
 		return errCloseInside
 	}
+	s.watches.begin() // no watcher starts from here on
 	s.lock.close()
 	if s.Imported() {
-		return s.db.Close()
+		return s.watches.close(s.db)
 	}
 	return nil
 }
