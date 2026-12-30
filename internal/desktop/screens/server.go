@@ -48,8 +48,12 @@ type Server struct {
 	app     *app
 	watcher *watch.Watcher
 	closed  bool
+	// changes counts the POSTs being answered. One is added only under mu while active is
+	// set, so none starts once stop has cleared it.
+	changes sync.WaitGroup
 
-	close sync.Once
+	stopping sync.Once
+	close    sync.Once
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -255,6 +259,10 @@ func (s *Server) WorkspaceRoot() string {
 func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	h := s.active
+	if h != nil && r.Method == http.MethodPost {
+		s.changes.Add(1)
+		defer s.changes.Done()
+	}
 	s.mu.RUnlock()
 	if h == nil {
 		http.Error(w, cannotDraw, http.StatusServiceUnavailable)
@@ -263,21 +271,37 @@ func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
-// Close ends live refresh, so the watcher stops and every open /events stream returns,
-// invalidates single-use sign-in tokens, and removes the page BrowserFile wrote. Serve
-// calls it when the run ends. It is safe to call more than once.
-func (s *Server) Close() {
-	s.close.Do(func() {
+// stop takes no more requests, and ends live refresh, so the watcher stops and every open
+// /events stream returns. It invalidates single-use sign-in tokens and removes the page
+// BrowserFile wrote. The Workspace stays open for the requests in progress.
+func (s *Server) stop() {
+	s.stopping.Do(func() {
 		s.gate.dropLinks()
 		s.mu.Lock()
 		s.closed = true
 		a, watcher := s.app, s.watcher
-		s.app, s.watcher, s.active = nil, nil, nil
+		s.active = nil
 		s.mu.Unlock()
 		if a != nil {
 			a.handoffs.cancel()
 			a.hub.stop()
 			watcher.Close()
+		}
+	})
+}
+
+// Close ends the run: it takes no more requests, waits for every change in progress to
+// finish, then closes the Workspace. Serve calls it when the run ends. It is safe to call
+// more than once.
+func (s *Server) Close() {
+	s.stop()
+	s.close.Do(func() {
+		s.changes.Wait()
+		s.mu.Lock()
+		a := s.app
+		s.app, s.watcher = nil, nil
+		s.mu.Unlock()
+		if a != nil {
 			_ = a.workspace.Close()
 		}
 	})
@@ -316,7 +340,8 @@ func (s *Server) httpServer() *http.Server {
 }
 
 // Serve answers requests until ctx ends, then lets requests in progress finish for a
-// short time and closes every connection.
+// short time and closes every connection. A change that is still waiting to be written
+// goes on without its page, and Serve returns when it is done.
 func (s *Server) Serve(ctx context.Context) error {
 	server := s.httpServer()
 	failed := make(chan error, 1)
@@ -329,7 +354,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// End the live-refresh streams before shutting down, so Shutdown does not wait on
 	// them; then ctx has already ended, so the grace period needs a context of its own.
-	s.Close()
+	s.stop()
+	defer s.Close()
 	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	err := server.Shutdown(grace)
