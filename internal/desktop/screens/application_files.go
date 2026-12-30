@@ -112,7 +112,7 @@ func (a *app) sentLink(id string, f store.SentFile) fileLink {
 
 // submitted is each Document as it was sent: the file the Owner had attached, else the
 // built PDF, else the Markdown.
-func (a *app) submitted(r store.Application, id string, sent *store.Sent, env tracker.Env) *submittedView {
+func (a *app) submitted(id string, sent *store.Sent, env tracker.Env) *submittedView {
 	if sent == nil {
 		return nil
 	}

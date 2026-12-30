@@ -256,7 +256,7 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 
 	d.Sent = !r.Unsent() && r.Status != store.StatusDismissed
 	sent := a.sentCopy(r)
-	d.Submitted = a.submitted(r, id, sent, env)
+	d.Submitted = a.submitted(id, sent, env)
 	d.Files = a.files(r, id, sent)
 	history := historyOf(r, env)
 	switch shown {
