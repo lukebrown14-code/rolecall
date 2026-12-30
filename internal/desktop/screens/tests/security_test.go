@@ -119,7 +119,7 @@ func listTracks(t *testing.T, root string) {
 // another program would.
 func sqlExec(t *testing.T, root, query string, args ...any) {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(root, "rolecall.sqlite")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
