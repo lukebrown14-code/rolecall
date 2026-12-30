@@ -1,0 +1,10 @@
+schema: 1
+title: "Plant Reliability Analyst"
+company: "Brinehollow Water"
+track: "Platform"
+added_by: "agent"
+status_log:
+  - {status: Lead, at: 2026-12-30, approx: true}
+  - {status: Draft, at: 2026-12-30T09:07:14Z}
+  - {status: Applied, at: 2026-12-30T09:07:15Z}
+  - {status: Rejected, at: 2026-12-30T09:07:15Z}
