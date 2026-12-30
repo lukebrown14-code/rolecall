@@ -195,6 +195,7 @@ func (a *app) routes() http.Handler {
 	// Settings: a directory of pages and one page of settings changed in place. Adding or
 	// editing something with several fields opens a dialog; everything else is one POST.
 	partsT := a.parse()
+	a.updateRoutes(r, partsT)
 	r.get(settingsScreen.Path, a.settingsPageHandler(settingsT))
 	r.post(preferencePath, a.savePreference(settingsT))
 	r.post(preferredPath, a.savePreferred(settingsT))
