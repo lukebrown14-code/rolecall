@@ -67,10 +67,16 @@ sequenceDiagram
 ### Version
 
 The two programs ship together, so their versions must be equal. The parent compares them. If they
-differ, it closes stdin without sending `start` and tells the Owner that the install is incomplete.
+differ, it closes stdin without sending `start` and tells the Owner that the install is incomplete,
+and to install Rolecall again.
 The child opens no Workspace and writes no file before `start`, so a mismatched pair changes nothing.
 
 There is no second version number for the messages. Change both programs in the same commit.
+
+### No `hello`
+
+The child sends `hello` before it opens any file. If none comes within 30 seconds, the parent tells
+the Owner that Rolecall did not start and kills the child. This is the only time it may.
 
 ### Between `start` and `ready`
 
@@ -119,6 +125,9 @@ The child then:
 A write can wait 10 seconds for another writer's lock, and a backup can take longer.
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.
+
+If the child ends first, or the parent cannot start it or understand it, the parent says so in a
+message box, waits for the Owner to close it, and exits.
 
 | Exit status | Meaning |
 | --- | --- |

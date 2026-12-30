@@ -117,7 +117,9 @@ shape (for example, a Status with no Application documents) and never paste the 
 The V1 window is in `desktop/`. Electron starts the Go program beside it and talks to it over a pipe
 ([desktop-pipe.md](docs/reference/desktop-pipe.md)). This installs the pinned Electron in a temporary
 folder, opens the app on a hidden display with a copy of the example Workspace, and checks Today,
-moving between screens and live refresh. It needs Node 24 and `xvfb`:
+moving between screens and live refresh. It then checks each way a run can end: closing during a
+write, a crash of either program, a missing, silent or other-version Go program. It needs Node 24,
+`xvfb` and `flock`:
 
 ```sh
 desktop/tests/smoke.sh

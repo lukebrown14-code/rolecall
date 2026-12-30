@@ -1,7 +1,11 @@
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, dialog } = require("electron");
+
+// hello is the first thing the Go program does, before it opens any file. Later steps have no
+// time limit, because importing an old Workspace can take minutes.
+const helloTimeout = 30_000;
 
 function openWindow(signIn) {
   const window = new BrowserWindow({
@@ -38,35 +42,57 @@ function startDesktop() {
   child.stderr.pipe(process.stderr, { end: false });
 
   let stopping = false;
-  let failed = false;
+  let failure; // settles when the Owner closes the message about what went wrong
+  let ready = false;
+  let childErrors = "";
+  child.stderr.on("data", (text) => {
+    childErrors = (childErrors + text).slice(-2000);
+  });
   function stop() {
     stopping = true;
     child.stdin.end();
   }
 
-  function fail(message) {
-    if (failed) return;
-    failed = true;
+  function fail(message, advice) {
+    if (failure) return;
     console.error(message);
-    if (!stopping) stop();
+    // Before ready, the Go program's own words say why it could not start.
+    const detail = !ready && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
+    failure = dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] })
+      .catch(() => {});
+    stop();
   }
+  const reinstall = "Install Rolecall again. This does not change your Workspace.";
+  const incomplete = () => fail("Rolecall is not installed completely.", reinstall);
+  const stopped = () => fail("Rolecall stopped working.",
+    "Open Rolecall again. If this keeps happening, install Rolecall again.");
 
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {
     event.preventDefault();
     if (!stopping) stop();
   });
-  child.on("error", () => fail("Could not start the Rolecall program beside the Desktop app."));
+  child.on("error", incomplete);
   child.stdin.on("error", () => {
-    if (!stopping) fail("Could not send a message to Rolecall.");
-  });
-  child.once("close", (code) => {
-    if (!stopping) console.error("The Rolecall program stopped.");
-    app.exit(stopping && !failed && code === 0 ? 0 : 1);
+    if (!stopping) stopped();
   });
 
   const version = app.isPackaged ? `v${app.getVersion()}` : "dev";
   let expected = "hello";
+  // Nothing is open before start, so a Go program that says nothing is safe to kill.
+  const helloTimer = setTimeout(() => {
+    fail("Rolecall did not start.", `Open Rolecall again. If this keeps happening: ${reinstall}`);
+    child.kill("SIGKILL");
+  }, helloTimeout);
+  child.once("close", async (code) => {
+    clearTimeout(helloTimer);
+    if (!stopping) {
+      if (expected === "hello") incomplete();
+      else stopped();
+    }
+    await failure;
+    app.exit(!failure && code === 0 ? 0 : 1);
+  });
   const messages = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const send = (message) => child.stdin.write(JSON.stringify(message) + "\n");
 
@@ -76,19 +102,21 @@ function startDesktop() {
     try {
       message = JSON.parse(line);
     } catch {
-      fail("Rolecall sent an unreadable message.");
+      stopped();
       return;
     }
     if (message?.type !== expected) {
-      fail("Rolecall sent an unexpected message.");
+      stopped();
       return;
     }
     switch (message.type) {
       case "hello":
         if (message.version !== version) {
-          fail("The Rolecall installation is incomplete. Reinstall Rolecall.");
+          fail("Rolecall is not installed completely: its two parts are different versions.",
+            `${reinstall} Rolecall has not opened your Workspace.`);
           return;
         }
+        clearTimeout(helloTimer);
         expected = "ready";
         send({ type: "start" });
         break;
@@ -96,12 +124,13 @@ function startDesktop() {
         const signIn = typeof message.url === "string" ? URL.parse(message.url) : null;
         if (!signIn || signIn.protocol !== "http:" || signIn.hostname !== "127.0.0.1" ||
             !signIn.port || signIn.username || signIn.password) {
-          fail("Rolecall sent an invalid sign-in link.");
+          stopped();
           return;
         }
         expected = "request";
+        ready = true;
         openWindow(signIn).catch(() => {
-          if (!stopping) fail("Could not load the Rolecall window.");
+          if (!stopping) stopped();
         });
         break;
       }
