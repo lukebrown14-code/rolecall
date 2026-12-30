@@ -1,0 +1,13 @@
+schema: 1
+at: 2026-11-03T04:30:00Z
+application_id: "FERN-4821"
+files:
+  - {path: "answers.md", bytes: 28}
+  - {path: "attached/cover-letter/My own letter.pdf", bytes: 43}
+  - {path: "cover-letter.md", bytes: 33}
+  - {path: "fit.md", bytes: 49}
+  - {path: "gaps.md", bytes: 23}
+  - {path: "jd.md", bytes: 57}
+  - {path: "out/Alex Quinn Fernleaf Mills Reliability Engineer Cover Letter.pdf", bytes: 43}
+  - {path: "out/Alex Quinn Resume Fernleaf Mills Reliability Engineer.pdf", bytes: 43}
+  - {path: "resume.md", bytes: 34}
