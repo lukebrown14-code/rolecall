@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 supersedes: 0004 (PDF sources and Cover letter requirement), 0013 (Desktop handoff prohibition)
 ---
 # Accept current attached PDFs and allow an opt-in Desktop handoff

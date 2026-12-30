@@ -12,7 +12,7 @@ Track your job applications, deadlines and follow-ups in a private desktop app. 
 
 ## What it does
 
-- **Tracks every job** from Lead to Draft to Applied, then Interview, Offer or Closed.
+- **Tracks every job** from Lead or Shortlisted to Draft and Applied, then Interviewing, Offer, Accepted or Closed.
 - **Shows what's next:** closing dates, booked interviews and follow-ups that are due.
 - **Measures your search:** funnel, response rate and applications per week.
 - **Works with your AI client (optional).** Claude Code, Codex, Gemini CLI or opencode can save a job ad as a Lead, write a tailored resume and cover letter, and build them to PDF.
@@ -66,7 +66,7 @@ Make sure `~/.local/bin` is on your `PATH`. Run the same command again to update
 
 **To build PDFs**, also install `pandoc` and `typst` (and optionally `poppler`). On macOS: `brew install pandoc typst poppler`.
 
-Other options are in [docs/install.md](docs/install.md): the `.dmg`, release tarballs, an Arch `PKGBUILD`, building from source, a headless (`nogui`) build, and checking a download's signature.
+Other options are in [docs/handbook/setup/install.md](docs/handbook/setup/install.md): the `.dmg`, release tarballs, an Arch `PKGBUILD`, building from source, a headless (`nogui`) build, and checking a download's signature.
 
 ## Quick start
 
@@ -75,7 +75,7 @@ Other options are in [docs/install.md](docs/install.md): the `.dmg`, release tar
 3. Open **Leads** and choose **Add a Lead**. Type the job title and company, or paste the ad's URL and choose **Fetch the ad**.
 4. As the application moves on, use **Move** to change its Status.
 
-Existing Workspaces stay where they are. You can [copy yours to the default folder](docs/backup-and-upgrade.md#move-to-the-default-folder).
+Existing Workspaces stay where they are. You can [copy yours to the default folder](docs/handbook/operations/backup-and-restore.md#move-to-the-default-folder).
 
 Run `rolecall doctor` at any time to check your setup.
 
@@ -118,14 +118,21 @@ The skill only reads and writes your Workspace through `rolecall mcp`. It asks b
 
 ## Documentation
 
+Start at the [Rolecall handbook](docs/handbook/README.md) for a question-based index, or open a guide directly:
+
 | Topic | Read |
 | --- | --- |
-| All install options and verifying downloads | [docs/install.md](docs/install.md) |
-| The desktop app, CLI, settings and reminders | [docs/guide.md](docs/guide.md) |
-| Backups, restore, upgrades and rollback | [docs/backup-and-upgrade.md](docs/backup-and-upgrade.md) |
+| Question-based handbook index | [docs/handbook/README.md](docs/handbook/README.md) |
+| All install options and verifying downloads | [docs/handbook/setup/install.md](docs/handbook/setup/install.md) |
+| Workspaces, `config.toml`, CLI and browser mode | [docs/handbook/setup/configuration.md](docs/handbook/setup/configuration.md) · [browser-mode.md](docs/handbook/setup/browser-mode.md) |
+| Screens, search, Profile, documents and AI guardrails | [tracking](docs/handbook/features/tracking-applications.md) · [search](docs/handbook/features/job-search-and-tracks.md) · [profile](docs/handbook/features/profile-and-trusted-links.md) · [documents](docs/handbook/features/documents-and-templates.md) · [guardrails](docs/handbook/features/ai-guardrails-and-handoff.md) |
+| Backups, upgrades, rollback and troubleshooting | [backup](docs/handbook/operations/backup-and-restore.md) · [upgrade](docs/handbook/operations/upgrade-and-rollback.md) · [troubleshooting](docs/handbook/operations/troubleshooting.md) |
 | Connecting an AI client | [docs/harnesses.md](docs/harnesses.md) |
-| MCP tools and permissions | [docs/reference/mcp.md](docs/reference/mcp.md) |
-| Workspace file format | [SCHEMA.md](docs/reference/SCHEMA.md) |
+| Architecture, MCP contract and Workspace schema | [system-overview.md](docs/handbook/architecture/system-overview.md) · [mcp.md](docs/reference/mcp.md) · [SCHEMA.md](docs/reference/SCHEMA.md) |
+
+### Make your documents yours
+
+To override the bundled PDF styling (`brand.typ`, `resume.typ`, or `cover-letter.typ`) in a Workspace, see [Make your documents yours](docs/handbook/features/documents-and-templates.md#make-your-documents-yours).
 
 ## Contributing
 
