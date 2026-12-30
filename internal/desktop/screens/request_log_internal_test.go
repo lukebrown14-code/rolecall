@@ -27,6 +27,7 @@ func restartWorkspace(t *testing.T) (*store.Store, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ws.Close() })
 	return ws, root
 }
 

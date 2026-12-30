@@ -12,6 +12,7 @@ import (
 // Two employers advertising one title through the same agency are not one ad; with no
 // company stated, the recruiter stands in for it.
 func TestLikelyDuplicatesNeedsMoreThanASharedRecruiter(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t) // lead-contract: Quokka Energy via Wattle Talent, Data Engineer
 	if got, _ := s.LikelyDuplicates("Other Co", "Wattle Talent", "Data Engineer", "", ""); len(got) != 0 {
 		t.Errorf("shared recruiter alone matched %d", len(got))
@@ -23,6 +24,7 @@ func TestLikelyDuplicatesNeedsMoreThanASharedRecruiter(t *testing.T) {
 
 // One record that does not read is one Malformed Application; the rest still scan.
 func TestScanMarksAnUnreadableRecordMalformed(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	before, err := s.Scan()
 	if err != nil {
@@ -55,6 +57,7 @@ func TestScanMarksAnUnreadableRecordMalformed(t *testing.T) {
 
 // A symlinked doc is not the harness's file: it does not count and is not read.
 func TestSymlinkedDocsAreNotRead(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	outside := filepath.Join(t.TempDir(), "secret.md")
 	text := strings.Repeat("Run our data platform end to end. ", 10)
@@ -82,6 +85,7 @@ func TestSymlinkedDocsAreNotRead(t *testing.T) {
 
 // A rename the database refuses changes nothing, and running it again finishes it.
 func TestRenameTrackFailingChangesNothingAndResumes(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	db := sqliteDB(t, s.Root())
 	onSWE := func() int { return onTrack(t, s, "SWE") }
@@ -116,6 +120,7 @@ func TestRenameTrackFailingChangesNothingAndResumes(t *testing.T) {
 // An ad with no company and no recruiter names no employer, so a shared title alone is no
 // duplicate.
 func TestLikelyDuplicatesNeedsAnEmployerToMatchATitle(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t) // lead-contract: Quokka Energy via Wattle Talent, Data Engineer
 	// A saved ad that names a company but no recruiter, as most do.
 	writeLead(t, s, "no-recruiter", savedMeta("Acme", ""))

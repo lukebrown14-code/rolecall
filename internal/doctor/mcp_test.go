@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // stubRolecall puts a `rolecall` command on PATH that leaves a marker if anything runs it,
@@ -14,7 +16,7 @@ func stubRolecall(t *testing.T) (binDir, marker string) {
 	binDir = t.TempDir()
 	marker = filepath.Join(binDir, "started")
 	script := "#!/bin/sh\necho started > '" + marker + "'\n"
-	if err := os.WriteFile(filepath.Join(binDir, mcpCommand), []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, testenv.Exe(mcpCommand)), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir)

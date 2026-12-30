@@ -6,9 +6,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func TestNativeReminder(t *testing.T) {
+	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
 	for _, tc := range []struct{ platform, command string }{{"linux", "notify-send"}, {"darwin", "osascript"}} {
 		t.Run(tc.platform, func(t *testing.T) {
 			dir := t.TempDir()

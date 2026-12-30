@@ -28,6 +28,7 @@ func idWorkspace(t *testing.T) (root, outside string) {
 }
 
 func TestResolveApplicationID(t *testing.T) {
+	t.Parallel()
 	root, _ := idWorkspace(t)
 	folder, err := store.ResolveApplicationID(root, "SWE/acme")
 	if err != nil || folder != filepath.Join(root, "jobs", "SWE", "acme") {
@@ -48,6 +49,7 @@ func TestResolveApplicationID(t *testing.T) {
 }
 
 func TestNoLinkLeadsAnIDOutsideJobs(t *testing.T) {
+	t.Parallel()
 	root, outside := idWorkspace(t)
 	link := func(target, name string) {
 		t.Helper()

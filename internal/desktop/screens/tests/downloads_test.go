@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 type downloadEnv struct {
@@ -409,7 +411,7 @@ func TestDownloadMissingAndUnwritableFolder(t *testing.T) {
 	}
 
 	// Unwritable Downloads folder reports an error with Choose folder… and leaves zero partial files.
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		roDir := t.TempDir()
 		if err := os.Chmod(roDir, 0o555); err != nil {
 			t.Fatal(err)
@@ -425,6 +427,9 @@ func TestDownloadMissingAndUnwritableFolder(t *testing.T) {
 			t.Errorf("unwritable folder left files: %v", names)
 		}
 	}
+	t.Run("unwritable folder", func(t *testing.T) {
+		testenv.SkipOnWindows(t, "Windows ignores a folder's permissions, which this uses to refuse the file (#533)")
+	})
 }
 
 func TestDownloadAndRevealRejectForgedInputsAndPreserveBrowserMode(t *testing.T) {
@@ -826,7 +831,7 @@ func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
 	}
 
 	// Unwritable Downloads folder reports error dialog and leaves zero partial files.
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		roDir := t.TempDir()
 		if err := os.Chmod(roDir, 0o555); err != nil {
 			t.Fatal(err)
@@ -842,6 +847,9 @@ func TestDownloadAllPDFsErrorsAndForgedTokens(t *testing.T) {
 			t.Errorf("unwritable folder left files: %v", names)
 		}
 	}
+	t.Run("unwritable folder", func(t *testing.T) {
+		testenv.SkipOnWindows(t, "Windows ignores a folder's permissions, which this uses to refuse the file (#533)")
+	})
 
 	// Mid-batch copy failure (source PDF replaced with a symlink after clash pause) leaves no partial file,
 	// reports the error cleanly, keeps earlier copies with Reveal, and clears batch state.

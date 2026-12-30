@@ -21,6 +21,7 @@ func fixtureProfileStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
 
@@ -78,6 +79,7 @@ func profileWithContactRows(t *testing.T, rows ...string) store.Profile {
 // TestProfileContactMatchesSharedExpectations keeps the Go reader and
 // contact.py parsing the fixture Profile the same way.
 func TestProfileContactMatchesSharedExpectations(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	got, err := s.Profile()
 	if err != nil {
@@ -100,6 +102,7 @@ func TestProfileContactMatchesSharedExpectations(t *testing.T) {
 }
 
 func TestProfileStripsContactMarkupAndNotes(t *testing.T) {
+	t.Parallel()
 	p := profileWithContactRows(t,
 		"| Name | **Sam Rivers** |",
 		"| Email | `sam.rivers@example.test` |",
@@ -118,6 +121,7 @@ func TestProfileStripsContactMarkupAndNotes(t *testing.T) {
 }
 
 func TestProfileReportsMissingRequiredFieldsInOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		rows []string
@@ -138,6 +142,7 @@ func TestProfileReportsMissingRequiredFieldsInOrder(t *testing.T) {
 }
 
 func TestProfileWithoutContactSectionHasNoFields(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "# Master Profile\n\n## Experience\n\n### Acme\n")
 	p, err := s.Profile()
@@ -150,6 +155,7 @@ func TestProfileWithoutContactSectionHasNoFields(t *testing.T) {
 }
 
 func TestProfileWithoutFileHasNoFields(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	removeMasterProfile(t, s)
 	p, err := s.Profile()
@@ -163,6 +169,7 @@ func TestProfileWithoutFileHasNoFields(t *testing.T) {
 
 // Sections are the `##` headings in file order; the `#` title is not one of them.
 func TestProfileSectionsFollowHeadingsInFileOrder(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	p, err := s.Profile()
 	if err != nil {
@@ -191,6 +198,7 @@ func TestProfileSectionsFollowHeadingsInFileOrder(t *testing.T) {
 // Section counts follow the rules in order: `###` entries, then table rows, then
 // bullets, then a one-paragraph comma list. Prose has no count.
 func TestProfileSectionCountsFollowTheRules(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "# Title\n\n"+
 		"## Entries\n\n### One\n\n### Two\n\n"+
@@ -231,6 +239,7 @@ func TestProfileSectionCountsFollowTheRules(t *testing.T) {
 // A single paragraph with commas is prose unless it reads as a bare list: sentence
 // punctuation or a colon marks a sentence, however many commas it holds.
 func TestProfileCommaListRejectsProse(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -259,6 +268,7 @@ func TestProfileCommaListRejectsProse(t *testing.T) {
 
 // The fixture's Key Skills is a bare comma list, so it still counts all eight.
 func TestProfileFixtureKeySkillsCountsEveryItem(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	p, err := s.Profile()
 	if err != nil {
@@ -277,6 +287,7 @@ func TestProfileFixtureKeySkillsCountsEveryItem(t *testing.T) {
 
 // A file with no `##` headings is one section holding the whole file.
 func TestProfileWithoutHeadingsIsOneSection(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "Just prose.\n\nMore prose.\n")
 	p, err := s.Profile()
@@ -291,6 +302,7 @@ func TestProfileWithoutHeadingsIsOneSection(t *testing.T) {
 
 // A missing Profile has no sections, and the Contact fields are still reported missing.
 func TestProfileMissingFileHasNoSections(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	removeMasterProfile(t, s)
 	p, err := s.Profile()
@@ -304,6 +316,7 @@ func TestProfileMissingFileHasNoSections(t *testing.T) {
 
 // `###` is a subheading inside a section, not a section of its own.
 func TestProfileSubheadingsAreNotSections(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "# Title\n\n## One\n\n### Nested\n\nbody\n\n## Two\n\nlast\n")
 	p, err := s.Profile()
@@ -317,6 +330,7 @@ func TestProfileSubheadingsAreNotSections(t *testing.T) {
 }
 
 func TestProfileToleratesCRLFAndPipesInValues(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeMasterProfile(t, s, "## Contact\r\n\r\n| Field | Value |\r\n| :-- | :-- |\r\n"+
 		"| Name | Sam Rivers |\r\n| Email | sam@example.test |\r\n| Note | one | two |\r\n")
@@ -333,6 +347,7 @@ func TestProfileToleratesCRLFAndPipesInValues(t *testing.T) {
 // section under its heading; the how-to comments are hints, not content, and filling the
 // Contact later leaves them in place.
 func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ws")
 	if err := store.InitializeStarterWorkspace(root); err != nil {
 		t.Fatal(err)
@@ -375,6 +390,7 @@ func TestStarterWorkspaceWritesAProfileSkeleton(t *testing.T) {
 }
 
 func TestProfileContactIgnoresHeadingsInsideExamples(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	example := "# Profile\n\n## Projects\n\n~~~\n## Contact\n| Name | Example |\n~~~\n\n"
 	text := example + "## Contact\n\n| Name | Alex |\n| Email | alex@example.test |\n"

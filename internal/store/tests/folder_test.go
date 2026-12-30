@@ -11,6 +11,7 @@ import (
 )
 
 func TestFolderDocuments(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, resume      string
 		only, pdf, letter bool
@@ -60,11 +61,13 @@ func openRefused(t *testing.T, text string) (root string, err error) {
 		_ = s.Close()
 		t.Fatalf("imported %s", text)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	return root, err
 }
 
 // TestLegacyTracksErrorNamesThePathWithoutValues covers the reader, which names the file too.
 func TestImportOfAMalformedWorkspaceFileQuotesNoValues(t *testing.T) {
+	t.Parallel()
 	const sentinel = "PRIVATE_WORKSPACE_SENTINEL"
 	root, err := openRefused(t, `{"tracks":["`+sentinel+`"],}`)
 	if strings.Contains(err.Error(), sentinel) {
@@ -76,6 +79,7 @@ func TestImportOfAMalformedWorkspaceFileQuotesNoValues(t *testing.T) {
 }
 
 func TestWorkspaceReads(t *testing.T) {
+	t.Parallel()
 	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s := openWorkspace(t, root)
 	tracks, err := s.Tracks()
@@ -114,18 +118,21 @@ func TestWorkspaceReads(t *testing.T) {
 
 // The import refuses a Workspace written by a newer Rolecall.
 func TestNewerWorkspaceSchemaIsRejectedWithUpgradeGuidance(t *testing.T) {
+	t.Parallel()
 	if _, err := openRefused(t, `{"schema":2,"tracks":[]}`); !strings.Contains(err.Error(), "upgrade rolecall") {
 		t.Fatalf("newer schema should be rejected with upgrade guidance: %v", err)
 	}
 }
 
 func TestNullWorkspaceSchemaIsRejected(t *testing.T) {
+	t.Parallel()
 	if _, err := openRefused(t, `{"schema":null}`); !strings.Contains(err.Error(), "invalid Workspace schema") {
 		t.Fatalf("null schema should be rejected: %v", err)
 	}
 }
 
 func TestDocumentText(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"resume.md", "cover-letter.md", "gaps.md"} {
 		for _, content := range []string{"absent", "", " \n\t", "Written text"} {
 			t.Run(name+"/"+content, func(t *testing.T) {
@@ -143,6 +150,7 @@ func TestDocumentText(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = s.Close() })
 				a, err := s.Rescan(dir)
 				if err != nil {
 					t.Fatal(err)

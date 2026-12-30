@@ -1,0 +1,2 @@
+# The same bytes on every system: tests compare files, and Windows would check them out with CRLF.
+* text=auto eol=lf

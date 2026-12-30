@@ -14,6 +14,7 @@ const areaSettings = `{"search_area":{"places":["Australia"],"remote":"in-places
 // A settings write through a Store from Expect is refused when the settings changed after
 // they were read, so an open form never overwrites another writer's change.
 func TestWorkspaceWriteRefusedWhenSettingsChanged(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, areaSettings)
 	_, rev, err := s.SettingsRevision()
 	if err != nil {
@@ -35,6 +36,7 @@ func TestWorkspaceWriteRefusedWhenSettingsChanged(t *testing.T) {
 
 // The same write lands when nothing changed in between.
 func TestWorkspaceWriteLandsWhenSettingsUnchanged(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, areaSettings)
 	_, rev, err := s.SettingsRevision()
 	if err != nil {

@@ -259,7 +259,7 @@ func TestLostConfigReopensFormerDefault(t *testing.T) {
 	if err := store.InitializeStarterWorkspace(legacy); err != nil {
 		t.Fatal(err)
 	}
-	ws, cfg, rec := resolveDesktopLaunch(home, "")
+	ws, cfg, rec := resolveDesktopLaunch(home, "", nil)
 	if rec != nil {
 		t.Fatal(rec)
 	}

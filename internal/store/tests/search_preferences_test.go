@@ -9,6 +9,7 @@ import (
 // An undo puts a preference back as it was: a saved value returns, and one that was only a
 // default is a default again, so it keeps following what it defaults to.
 func TestUndoOfASearchPreference(t *testing.T) {
+	t.Parallel()
 	s := settingsStore(t, `{"tracks":["SWE"],"sources":[{"name":"seek","type":"manual"},{"name":"linkedin","type":"browser"}]}`)
 	read := func(track string) store.SearchPreferences {
 		t.Helper()

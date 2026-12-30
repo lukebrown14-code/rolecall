@@ -37,6 +37,7 @@ func TestBrowserSubmissionInterruptedConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	s.files = interruptedSubmission{}
 	packet, err := s.BrowserSubmission(folder, SubmissionRequest{Action: "prepare"})
 	if err != nil {

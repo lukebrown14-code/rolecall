@@ -42,7 +42,7 @@ func TestCareerAdviceUsesSavedAdAndProfile(t *testing.T) {
 	}
 
 	cmd := exec.Command(buildRolecall(t), "mcp", "--dir", workspace)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir(), "ROLECALL_PLUGIN="+plugin)
 	ctx := t.Context()
 	session, err := sdk.NewClient(&sdk.Implementation{Name: "career-advice-test", Version: "0"}, nil).
 		Connect(ctx, &sdk.CommandTransport{Command: cmd}, nil)

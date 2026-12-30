@@ -19,6 +19,7 @@ import (
 func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := filepath.Join(home, "Documents", "job-search")
 	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)
@@ -32,6 +33,7 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "cv", "linked.md"))
 	link(t, filepath.Join(home, "elsewhere.md"), filepath.Join(root, "jobs", "sweep-candidates.md"))
@@ -66,6 +68,7 @@ func TestErrorsNameNoAbsolutePath(t *testing.T) {
 func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := filepath.Join(home, "Documents", "job-search")
 	if err := testenv.PrepareSQLiteFixture(root, fixtures); err != nil {
 		t.Fatal(err)
@@ -80,6 +83,7 @@ func TestResourceErrorsNameNoAbsolutePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	testenv.AllowGuardrails(t, s)
 	session := newSession(t, s, plugin)
 	for uri, names := range map[string]string{

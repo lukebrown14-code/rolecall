@@ -124,6 +124,7 @@ func createdApps(t *testing.T, root string) []store.Application {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	apps, err := s.Scan()
 	if err != nil {
 		t.Fatal(err)
