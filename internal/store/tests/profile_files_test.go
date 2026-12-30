@@ -13,6 +13,7 @@ import (
 // The other Profile files are the three the Harness reads, in a fixed order, and only
 // the ones that exist. Anything else in profile/ is ignored.
 func TestProfileListsOtherFilesInOrder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)
@@ -49,6 +50,7 @@ func TestProfileListsOtherFilesInOrder(t *testing.T) {
 // A missing master-profile.md is still the missing Profile, but the other files it
 // can read are listed.
 func TestProfileMissingMasterProfileStillListsOtherFiles(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	removeMasterProfile(t, s)
 	p, err := s.Profile()

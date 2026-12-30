@@ -11,6 +11,7 @@ import (
 
 // Every ad URL has the key the fixture gives it, and is a search page only where it says so.
 func TestAdURLsMatchTheSharedConformanceFixture(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "conformance.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +41,7 @@ func TestAdURLsMatchTheSharedConformanceFixture(t *testing.T) {
 // The Add form's duplicate question covers the same ad URL under another title, but never
 // a search page that many roles share.
 func TestLikelyDuplicatesMatchesTheAdURL(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	writeLead(t, s, "one-ad", "schema: 1\ntitle: Engineer\ncompany: Acme\ntrack: SWE\n"+
 		"url: https://jobs.example.test/ad/9\nstatus_log: []\n")
@@ -58,6 +60,7 @@ func TestLikelyDuplicatesMatchesTheAdURL(t *testing.T) {
 }
 
 func TestWebURLAcceptsOnlyHTTPAndHTTPSLinks(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"https://boards.example.test/acme/backend", "  http://example.test/a?b=1&c=2 \n", "HTTPS://example.test/a"} {
 		if store.WebURL(raw) == nil {
 			t.Errorf("WebURL refused %q", raw)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -114,7 +115,7 @@ func applicationIDs(jobs string, folders []string) (ids []string, full bool) {
 			// holds, so refresh everything.
 			return nil, true
 		}
-		id := filepath.Join(parts[0], parts[1])
+		id := path.Join(parts[0], parts[1]) // ids are slashed on every system
 		if !seen[id] {
 			seen[id] = true
 			ids = append(ids, id)

@@ -10,10 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/tracker"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Code is one of the stable error codes of docs/reference/mcp.md.
@@ -49,7 +48,9 @@ type Error struct {
 func (e *Error) shownFrom(root string) *Error {
 	home, _ := os.UserHomeDir()
 	shown := *e
-	shown.Path = hidePrivatePaths(e.Path, root, home)
+	if shown.Path = hidePrivatePaths(e.Path, root, home); shown.Path != e.Path {
+		shown.Path = filepath.ToSlash(shown.Path) // slashed, as results name files
+	}
 	shown.Reason = hidePrivatePaths(e.Reason, root, home)
 	return &shown
 }
@@ -127,9 +128,12 @@ func toError(err error) *Error {
 	var changed *tracker.ChangedError
 	var rules *store.RulesError
 	var answers *store.FormAnswersError
+	var unfinished *store.UnfinishedError
 	switch {
 	case errors.As(err, &own):
 		return own
+	case errors.As(err, &unfinished):
+		return &Error{Code: ExternalFailed, Reason: unfinished.Error()} // names a file, never its contents
 	case errors.Is(err, store.ErrConflict):
 		return &Error{Code: Refused, Reason: "another program kept changing the Application, so the change was not made. Read the Application again and retry"}
 	case errors.As(err, &path) && errors.Is(err, store.ErrLocked):

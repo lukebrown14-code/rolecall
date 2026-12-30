@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // installEnv is a throwaway machine for running install.sh: a HOME, a release
@@ -21,6 +23,7 @@ type installEnv struct {
 }
 
 func newInstallEnv(t *testing.T, uname, machine string) *installEnv {
+	testenv.SkipOnWindows(t, "install.sh installs on Linux and macOS; the Windows installer is #512")
 	t.Helper()
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl is required")

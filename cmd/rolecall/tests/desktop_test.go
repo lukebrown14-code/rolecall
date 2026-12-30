@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,7 +177,7 @@ func checkMCPConnection(t *testing.T, binary, request string, blocked bool) {
 func TestCLIVersionWithoutDisplay(t *testing.T) {
 	binary := buildRolecall(t)
 	cmd := exec.Command(binary, "--version")
-	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	if err != nil || string(out) != "rolecall dev\n" {
 		t.Fatalf("--version without display = %q, %v; want \"rolecall dev\\n\"", out, err)
@@ -196,7 +197,7 @@ func TestCLINativeWindowWithoutDisplayExitsCleanly(t *testing.T) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, binary, "--dir", workspace)
-	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "TMPDIR="+temp)
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir(), "TMPDIR="+temp)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected non-zero exit without a display; output = %q", out)
@@ -226,7 +227,7 @@ func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
 
 	cmd := exec.Command(binary)
-	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=")
 	out, exited, err := launchUntil(t, cmd, exists(configPath))
 	if exited && err == nil {
 		t.Fatalf("expected non-zero exit without display; output = %q", out)
@@ -238,7 +239,7 @@ func TestCLIFirstRunAutoCreatesStarterWorkspace(t *testing.T) {
 		t.Fatal("unexpected Git repository")
 	}
 	cfgBytes, readErr := os.ReadFile(configPath)
-	if readErr != nil || !strings.Contains(string(cfgBytes), starter) {
+	if readErr != nil || !strings.Contains(string(cfgBytes), strings.Trim(strconv.Quote(starter), `"`)) {
 		t.Fatalf("config.toml = %q (%v), want path %q", string(cfgBytes), readErr, starter)
 	}
 }
@@ -258,7 +259,7 @@ func TestCLIFirstRunConflictLeavesDefaultFolderUntouched(t *testing.T) {
 	}
 
 	cmd := exec.Command(binary)
-	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
+	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "USERPROFILE="+home, "XDG_CONFIG_HOME=")
 	_, _, _ = launchUntil(t, cmd, nil)
 
 	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "untouched" {

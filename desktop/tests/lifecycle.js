@@ -518,7 +518,8 @@ async function aSaveWhileLeavingKeepsThePage() {
 async function closingAsThePageGoesAsksTheNext() {
   newWorkspace();
   const run = await startWorking();
-  const { held } = await run.do("closeAsThePageGoes");
+  const { held, replacementAnswer } = await run.do("closeAsThePageGoes");
+  assert.equal(replacementAnswer, false, "The replacement page did not agree to close");
   assert.ok(!(held > 1_500), `The next page was not asked, and held the window for ${held} ms`);
   await assertEnded(run);
 }
@@ -857,10 +858,41 @@ async function pickerDoesNotHideAnotherSaveFromClose() {
   await assertEnded(run);
 }
 
+async function theChosenFolderIsASaveAgain() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml"), "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_CHOSEN_FOLDER: workspace, ROLECALL_TEST_RECOVERY: "1" });
+  await run.do("holdChosenFolder");
+  await run.do("close");
+  await until(async () => {
+    const title = await run.do("title");
+    assert.equal(typeof title, "string", "The window closed before the chosen folder was saved");
+    return title.startsWith("Saving");
+  }, "The chosen folder did not count as a save");
+  await run.do("releaseChosenFolder");
+  await until(async () => (await run.do("heading")) === "Today", "Today did not load after choosing a Workspace");
+  await run.do("close");
+  await assertEnded(run);
+}
+
+async function aFinishedLateWriteStillGetsReloadReview() {
+  const workspace = newWorkspace();
+  const config = path.join(process.env.XDG_CONFIG_HOME, "rolecall/config.toml");
+  writeFileSync(config, "workspace = \n");
+  const run = await startWorking({ ROLECALL_TEST_LATE_WRITE: "1", ROLECALL_TEST_RECOVERY: "1" });
+  writeFileSync(config, `workspace = ${JSON.stringify(workspace)}\n`);
+  await run.do("retryWithLateWrite");
+  await run.line("LATE-WRITE-REVIEW");
+  await until(async () => (await run.do("heading")) === "Today", "Today did not load after reviewing a late save");
+  await run.do("close");
+  await assertEnded(run);
+}
+
 async function main() {
   const only = process.env.ROLECALL_TEST_ONLY; // for working on one case
   for (const test of [nativeActionsRefuseBadMessagesAndFollowHTTPS, recoveringTheWorkspaceReloadsTheWindow,
-    closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
+    closingWithThePickerOpenEndsItsWait, pickerDoesNotHideAnotherSaveFromClose,
+    theChosenFolderIsASaveAgain, aFinishedLateWriteStillGetsReloadReview, anIdleCloseIsInstant, aSlowSaveIsShownAfterClosing, aFailedSaveKeepsTheFormOpen,
     closingAgainAsksToWait, quittingAgainAsksToWait, closingAnywayStillSaves, theQuestionClosesOnceAnswered,
     endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
     closingAsASaveIsSentIsHeld, closingAsAFileIsSentIsHeld, leavingThePageWaitsForASave,

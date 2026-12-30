@@ -468,6 +468,7 @@ func TestRecoveryRetryBindsAfterFixingConfig(t *testing.T) {
 				}, nil
 			}
 			ws, err := store.OpenWorkspace(validWS)
+			t.Cleanup(func() { _ = ws.Close() })
 			return ws, nil, err
 		},
 	}, screens.WithHost(h))
@@ -638,6 +639,7 @@ func TestServerSwitchWorkspaceSwapsLiveBetweenWorkspaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = storeB.Close() })
 	if err := r.server.SwitchWorkspace(storeB); err != nil {
 		t.Fatalf("SwitchWorkspace: %v", err)
 	}
@@ -709,10 +711,11 @@ func TestPickerResponseOutlivesServerWriteDeadline(t *testing.T) {
 
 func TestOpenWorkspaceFolderFallsBackToTrimmedPath(t *testing.T) {
 	root := restartWorkspace(t)
-	if _, err := screens.OpenWorkspaceFolder(root + " "); err == nil {
+	// A non-breaking space avoids Windows aliasing a path with a trailing ASCII space.
+	if _, err := screens.OpenWorkspaceFolder(root + "\u00a0"); err == nil {
 		t.Fatal("a missing picker path opened a different Workspace")
 	}
-	ws, err := screens.OpenWorkspaceFolderReporting(root+" ", nil, nil)
+	ws, err := screens.OpenWorkspaceFolderReporting(root+"\u00a0", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

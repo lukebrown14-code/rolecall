@@ -158,6 +158,7 @@ func TestSettingsSwitchWorkspaceValidWritesConfigRebindsAndReleasesWatcherAndLoc
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = storeA.Close() })
 	h := &fakeHost{picks: []folderPick{{path: wsB, ok: true}}}
 	server, err := screens.Listen(storeA,
 		screens.WithWatchWindow(20*time.Millisecond),

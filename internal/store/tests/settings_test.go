@@ -20,6 +20,7 @@ func writeWorkspaceJSON(t *testing.T, root, text string) {
 }
 
 func TestSettingsReadsFixtureWorkspace(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	got, err := s.Settings()
 	if err != nil {
@@ -35,6 +36,7 @@ func TestSettingsReadsFixtureWorkspace(t *testing.T) {
 }
 
 func TestSettingsGatesDefaultAndCountRows(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	got, _ := s.Settings()
 	if got.LetterWordCap != 350 || got.LetterWordMin != 150 || got.KeySkillsMin != 8 || got.KeySkillsMax != 12 {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestOpenCVPDFServesOnlyABuiltRegularFile(t *testing.T) {
+	t.Parallel()
 	root := workspaceRoot(t)
 	writeProfileFile(t, filepath.Join(root, "cv", "general.md"), "# Sam\n")
 	writeProfileFile(t, filepath.Join(root, "cv", "out", "general", "Sam Resume.pdf"), "%PDF")
@@ -17,6 +18,7 @@ func TestOpenCVPDFServesOnlyABuiltRegularFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() })
 	cvs, err := s.CVs()
 	if err != nil || len(cvs) != 1 {
 		t.Fatalf("CVs = %+v, %v", cvs, err)
@@ -29,6 +31,8 @@ func TestOpenCVPDFServesOnlyABuiltRegularFile(t *testing.T) {
 	if name != "Sam Resume.pdf" {
 		t.Fatalf("name = %q", name)
 	}
+
+	_ = f.Close() // Windows removes no open file
 
 	// A CV whose out/ folder is a link is not served.
 	elsewhere := t.TempDir()

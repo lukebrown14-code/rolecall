@@ -32,6 +32,7 @@ func legacyOrbit(t *testing.T, text string) (s *store.Store, root, folder string
 }
 
 func TestYAMLEscapes(t *testing.T) {
+	t.Parallel()
 	text := "title: \"slash\\/ space\\  unicode\\u263A\\U0001F600\\N\\_\\L\\P\" # keep\ncompany: Acme\ntrack: SWE\nstatus_log: []\n"
 	s, _, folder := legacyOrbit(t, text)
 	a, err := s.Rescan(folder)
@@ -43,6 +44,7 @@ func TestYAMLEscapes(t *testing.T) {
 // A title with control characters is stored whole, escaped in the record's text; what the
 // read hands the UI is cleaned.
 func TestControlCharactersInATitleAreKeptAndCleaned(t *testing.T) {
+	t.Parallel()
 	s := fixtureProfileStore(t)
 	folder := filepath.Join(s.Root(), "jobs/SWE/orbit")
 	value := "control\x00\x1b\x7f\u0085\u2028 emoji😀"
@@ -59,6 +61,7 @@ func TestControlCharactersInATitleAreKeptAndCleaned(t *testing.T) {
 }
 
 func TestMigrationCommentReads(t *testing.T) {
+	t.Parallel()
 	text := "title: Engineer\ncompany: Acme\ntrack: SWE\nstatus_log:\n  - {status: Applied, at: 2026-01-01, approx: true}   # migration only\n"
 	s, root, folder := legacyOrbit(t, text)
 	a, _ := s.Rescan(folder)
@@ -80,6 +83,7 @@ func TestMigrationCommentReads(t *testing.T) {
 }
 
 func TestYAMLRejectsGoOnlyEscapes(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{`"\101"`, `"\'" `, `"\uD800"`, `"\U00110000"`, `"\x1"`} {
 		t.Run(value, func(t *testing.T) {
 			text := "title: " + value + "\ncompany: Acme\ntrack: SWE\nstatus_log: []\n"
@@ -104,6 +108,7 @@ func TestYAMLRejectsGoOnlyEscapes(t *testing.T) {
 }
 
 func TestEmptyPlainScalar(t *testing.T) {
+	t.Parallel()
 	s, _, folder := legacyOrbit(t, "title: Engineer\ncompany: Acme\ntrack: SWE\nfit:    \nstatus_log: []\n")
 	a, err := s.Rescan(folder)
 	if err != nil || a.Malformed != nil || a.Fit != "" {

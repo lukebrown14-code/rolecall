@@ -15,7 +15,7 @@ func TestCLIHelpListsSubcommandsAndExitsZero(t *testing.T) {
 	binary := buildRolecall(t)
 	for _, args := range [][]string{{"--help"}, {"mcp", "--help"}, {"export", "--help"}, {"doctor", "--help"}} {
 		cmd := exec.Command(binary, args...)
-		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Errorf("%v: exit %v\n%s", args, err, out)
@@ -82,7 +82,7 @@ func TestCLIRemovedCommandsPrintReplacementAndExitNonZero(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command(binary, tc.args...)
-			cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir())
+			cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout = &stdout
 			cmd.Stderr = &stderr
@@ -109,7 +109,7 @@ func TestCLIDoctorRefusesAnArgument(t *testing.T) {
 	binary := buildRolecall(t)
 	for _, args := range [][]string{{"doctor", "/some/workspace"}, {"doctor", "--fix", "/some/workspace"}} {
 		cmd := exec.Command(binary, args...)
-		cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+		cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		_ = cmd.Run()
@@ -129,7 +129,7 @@ func TestCLIDoctorRefusesAnArgument(t *testing.T) {
 func TestDoctorUnknownFlagIsAUsageError(t *testing.T) {
 	binary := buildRolecall(t)
 	cmd := exec.Command(binary, "doctor", "--bogus")
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "USERPROFILE="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {

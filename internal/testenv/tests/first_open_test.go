@@ -102,7 +102,7 @@ func TestBackupProblemAcceptsAFullBackupAndRejectsADamagedOne(t *testing.T) {
 
 // Any wording that mentions the backup will do, but not the path of the test's own folder.
 func TestSaysBackupFailed(t *testing.T) {
-	root := "/tmp/TestTheBackup/workspace"
+	root := filepath.FromSlash("/tmp/TestTheBackup/workspace")
 	for told, want := range map[string]bool{
 		"could not back up the Workspace":         true,
 		"Backup failed: no space left":            true,

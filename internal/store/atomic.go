@@ -36,14 +36,7 @@ func (osFiles) Remove(path string) error                     { return os.Remove(
 func (osFiles) MkdirAll(path string, mode os.FileMode) error { return os.MkdirAll(path, mode) }
 func (osFiles) Mkdir(path string, mode os.FileMode) error    { return os.Mkdir(path, mode) }
 func (osFiles) RemoveAll(path string) error                  { return os.RemoveAll(path) }
-func (osFiles) SyncDir(path string) error {
-	d, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
-	return d.Sync()
-}
+func (osFiles) SyncDir(path string) error                    { return syncDir(path) }
 
 // fsOrOS returns the injected filesystem, or the OS when none is injected.
 func fsOrOS(files FileSystem) FileSystem {

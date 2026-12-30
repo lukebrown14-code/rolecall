@@ -82,19 +82,22 @@ func (a *app) profileCVAttach(t *template.Template) http.HandlerFunc {
 		if err == nil {
 			undo = a.undoLog.changeOf(profileCVTarget, func() (string, undoFunc) {
 				_, err = a.session.Attach(store.CVSlot(), filename, part, was)
-				if err != nil {
+				if err != nil && !unfinished(err) {
 					return "", nil
 				}
 				return "General CV · attached", a.profileSessionUndo("the general CV")
 			})
 		}
-		if err != nil {
+		if err != nil && !unfinished(err) {
 			draw(w, t, "feedback", feedback{Message: "Not attached: " + refusedFile(err) + "."})
 			return
 		}
 		message := "General CV attached"
 		if was != "" {
 			message = "General CV replaced"
+		}
+		if err != nil {
+			message += " · " + err.Error()
 		}
 		a.answerProfileCV(w, t, feedback{Message: message, Undo: undo})
 	}
@@ -157,6 +160,9 @@ func (a *app) profileCVRemoving(q *http.Request) (removeView, bool) {
 func (a *app) profileSessionUndo(who string) undoFunc {
 	return func() (string, error) {
 		res, err := a.session.Undo()
+		if unfinished(err) {
+			return "", errors.New(who + " · " + err.Error())
+		}
 		if err != nil {
 			return "", errors.New(who + " · rolecall could not put the file back")
 		}
