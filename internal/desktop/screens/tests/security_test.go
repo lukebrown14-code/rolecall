@@ -1043,3 +1043,23 @@ func TestServeCommand(t *testing.T) {
 		})
 	}
 }
+
+// A page can still send a request as the app closes. Its Owner is told why nothing happened.
+func TestARequestWhileClosingSaysSo(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	s := signed{r, r.signIn()}
+	token := pageToken.FindStringSubmatch(s.get("/leads", ""))
+	if token == nil {
+		t.Fatal("the page holds no token")
+	}
+	r.server.Close()
+	res := r.send(http.MethodPost, "/settings/track/add", func(q *http.Request) {
+		q.AddCookie(s.cookie)
+		q.Header.Set("Origin", "http://"+r.host)
+		q.Header.Set(tokenHeader, token[1])
+	})
+	if text := body(t, res); res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(text, "Rolecall is closing, so nothing was changed") {
+		t.Errorf("status %d, %q; want 503 and that Rolecall is closing", res.StatusCode, text)
+	}
+}

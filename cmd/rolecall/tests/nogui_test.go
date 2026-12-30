@@ -30,7 +30,7 @@ var cachedNoGUIRolecall = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	binary := filepath.Join(dir, "rolecall-nogui")
+	binary := filepath.Join(dir, testenv.Exe("rolecall-nogui"))
 	cmd := exec.Command("go", "build", "-tags", "nogui", "-o", binary, "..")
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
