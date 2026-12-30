@@ -1,0 +1,9 @@
+schema: 1
+title: Lube Technician
+company: Saltbush Freight
+track: Lubrication
+filter_overruled: true
+resume_only: false
+status_log:
+  - {status: Lead, at: 2026-11-05T03:30:00Z}
+  - {status: Shortlisted, at: 2026-11-05T04:30:00Z}

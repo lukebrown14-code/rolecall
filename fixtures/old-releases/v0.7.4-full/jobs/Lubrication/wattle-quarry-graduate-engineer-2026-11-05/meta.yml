@@ -1,0 +1,11 @@
+schema: 1
+title: Graduate Engineer  # the Owner's comment
+company: Wattle Quarry
+track: Lubrication
+url: https://jobs.example.test/wattle/3
+filter_reason: blocker
+filter_note: "requires a secret clearance"
+closes_unclear: true
+status_log:
+  - {status: Lead, at: 2026-11-05T01:30:00Z}
+  - {status: Dismissed, at: 2026-11-05T02:30:00Z}
