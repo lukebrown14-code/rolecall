@@ -9,8 +9,10 @@
 //   - files: every file and folder, byte for byte;
 //   - facts: every value an Owner typed, as this build reads and shows it, through each
 //     function that reads it;
-//   - acts: on a disposable copy, each deleted item is restored and each pending submission
-//     carried to its end.
+//   - metadata: the meta.yml text that ReadBuildFile and ReadEditFiles rebuild for each
+//     Application, read back as a meta.yml says;
+//   - acts: on a disposable copy, each deleted item is restored, each pending submission
+//     carried to its end, and each Application edited and its edit undone.
 //
 // An upgrade that changes something on purpose is named in Intended, with why. Nothing is
 // loosened any other way.
@@ -129,6 +131,7 @@ func Differences(original Original, root string, upgrade Upgrade) []string {
 		found = append(found, importedRows(original, root)...)
 	}
 	found = append(found, noticeProblems(original, root, upgrade.Backup)...)
+	found = append(found, metadataDifferences(original, root)...)
 	found = append(found, factDifferences(original, root, upgrade)...)
 	found = append(found, readerDifferences(original, root, upgrade.Backup)...)
 	return append(found, actedDifferences(original, root)...)

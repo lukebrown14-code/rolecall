@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,12 +82,14 @@ type keptFile struct {
 // actedDifferences restores every deleted item and compares it with what the old database
 // kept of it, and then carries each pending submission to its end, as an Owner who saw the
 // employer take it would, and compares what is recorded as sent with what was prepared. One
-// copy serves both, as neither touches what the other reads.
+// copy serves both, as neither touches what the other reads. An edit and its Undo have a copy
+// of their own, from editedAndUndone.
 func actedDifferences(original Original, root string) []string {
+	found := editedAndUndone(root)
 	if len(original.deleted) == 0 && len(original.submissions) == 0 {
-		return nil
+		return found
 	}
-	return onACopy(root, func(s *store.Store) []string {
+	return append(found, onACopy(root, func(s *store.Store) []string {
 		var found []string
 		for _, pending := range original.submissions {
 			if err := send(s, pending); err != nil {
@@ -99,7 +102,81 @@ func actedDifferences(original Original, root string) []string {
 			}
 		}
 		return found
-	})
+	})...)
+}
+
+// editedAndUndone edits every Application on a disposable copy, as the Desktop Edit does, then
+// puts each edit back as its Undo does. What Rolecall shows afterwards must be what it showed
+// before. The edit's own entry in an Application's history is the one change allowed: it is
+// kept on purpose, and Undo never removes it.
+func editedAndUndone(root string) (found []string) {
+	dir, err := os.MkdirTemp("", "rolecall-edited-*")
+	if err != nil {
+		return []string{err.Error()}
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	dest := filepath.Join(dir, "workspace")
+	if err := copyWorkspace(root, dest); err != nil {
+		return []string{err.Error()}
+	}
+	was, err := shownFacts(dest)
+	if err != nil {
+		return []string{"V1 cannot read a copy of the Workspace: " + err.Error()}
+	}
+	s, err := store.OpenWorkspace(dest)
+	if err != nil {
+		return []string{"V1 cannot open a copy of the Workspace: " + err.Error()}
+	}
+	apps, err := s.Scan()
+	if err != nil {
+		return append(found, errors.Join(err, s.Close()).Error())
+	}
+	for _, a := range apps {
+		rel, _ := filepathRel(s.Root(), a.Folder)
+		before, err := s.ReadEditFiles(a.Folder, true)
+		if err != nil {
+			found = append(found, fmt.Sprintf("edit of %s: %v", rel, err))
+			continue
+		}
+		edit := store.ApplicationEdit{Fields: map[string]string{"location": "Edited and undone, " + rel}}
+		if _, err := s.EditApplication(a.Folder, edit, "round trip"); err != nil {
+			found = append(found, fmt.Sprintf("edit of %s: %v", rel, err))
+			continue
+		}
+		after, err := s.ReadEditFiles(a.Folder, true)
+		if err != nil {
+			found = append(found, fmt.Sprintf("edit of %s: %v", rel, err))
+			continue
+		}
+		if after.Same(before) {
+			found = append(found, fmt.Sprintf("edit of %s changed nothing, so the round trip shows nothing", rel))
+			continue
+		}
+		if err := s.PutEditBack(a.Folder, before, after); err != nil {
+			found = append(found, fmt.Sprintf("undo of the edit of %s: %v", rel, err))
+			continue
+		}
+		if now, err := s.ReadEditFiles(a.Folder, true); err != nil {
+			found = append(found, fmt.Sprintf("undo of the edit of %s: %v", rel, err))
+		} else if !now.Same(before) {
+			found = append(found, fmt.Sprintf("undo of the edit of %s did not put back the files it changed", rel))
+		}
+	}
+	if err := s.Close(); err != nil {
+		return append(found, err.Error())
+	}
+	now, err := shownFacts(dest)
+	if err != nil {
+		return append(found, "V1 cannot read the copy after the round trip: "+err.Error())
+	}
+	for _, name := range slices.Sorted(maps.Keys(merged(was, now))) {
+		a, b := was[name], now[name]
+		if a == b || (kind(name) == "history" && strings.HasPrefix(b, a)) {
+			continue
+		}
+		found = append(found, fmt.Sprintf("after an edit and its Undo, V1 shows %s as %s, was %s", name, shortened(b, a), shortened(a, b)))
+	}
+	return found
 }
 
 func restore(s *store.Store, item deleted) error {

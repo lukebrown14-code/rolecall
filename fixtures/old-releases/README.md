@@ -27,6 +27,8 @@ Both hold phone form answers, an attached Resume and cover letter, Resume and Co
 
 Only `v0.11.2-full/` holds what a database alone keeps: a deleted attached CV (`cv_file`), an interview, an assessment and another Application event, a submission waiting for verification, and replaced notes.
 
+The generator walks slices, not Go maps, so two runs give the same history. Clock times, and the names the release picks at random (submission folders and `resume-sources/`), still differ. A random `resume-sources` name of ten digits matches the personal-data phone pattern, so run `scripts/check-personal-data.py .` after regenerating.
+
 The `.gitignore` in `v0.11.2-full/` ignores everything, so add files under it with `git add -f`.
 
 ## Release folders

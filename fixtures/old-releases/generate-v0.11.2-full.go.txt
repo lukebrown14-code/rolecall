@@ -72,11 +72,14 @@ func main() {
 		_, _, err := s.AddProfileSection(sec[0], sec[1], profile.Revision())
 		check(err)
 	}
-	for name, text := range map[string]string{
-		"projects.md":            "# Projects\n\n## Oil sampling rig\nBuilt from spare fittings.\n",
-		"writing-preferences.md": "# Writing preferences\n\n- Australian spelling.\n- No “passionate”.\n",
-		"phrasing-bank.md":       "# Phrasing bank\n\n- Kept the line running through the wet season.\n",
+	// Each loop below walks a slice, never a map: a Go map is walked in a random order, so the
+	// history it writes would differ each time this is run.
+	for _, file := range [][2]string{
+		{"projects.md", "# Projects\n\n## Oil sampling rig\nBuilt from spare fittings.\n"},
+		{"writing-preferences.md", "# Writing preferences\n\n- Australian spelling.\n- No “passionate”.\n"},
+		{"phrasing-bank.md", "# Phrasing bank\n\n- Kept the line running through the wet season.\n"},
 	} {
+		name, text := file[0], file[1]
 		_, err := s.WriteProfileFile(name, text, must(s.ReadProfileFile(name)).Revision())
 		check(err)
 	}
@@ -85,13 +88,14 @@ func main() {
 	_, err = s.WriteProfileFile("phrasing-bank.md", "# Phrasing bank\n\n- Kept the line running.\n- Wrote the lube routes.\n", doc.Revision())
 	check(err)
 
-	for key, value := range map[string]string{
-		"identity.title": "Mx", "identity.legal_first": "Alex", "identity.legal_middle": "Jordan", "identity.legal_last": "Quinn", "identity.preferred_name": "Al", "identity.pronouns": "they/them",
-		"address.street": "Unit 1 Example Quay", "address.city": "Brisbane", "address.state": "QLD", "address.postcode": "4000", "address.country": "Australia",
-		"links.website": "https://alex.example.test", "work_rights.visa": "Citizen of Exampleland", "work_rights.needs_sponsorship": "false", "work_rights.notice": "Four weeks",
-		"declarations.default": "No", "consents.privacy_statement": "accept", "consents.marketing_opt_ins": "decline",
-		"diversity.disability": "Prefer not to say", "phone.display": "+61 400 000 000", "phone.compact": "+61400000000", "questions.drivers_licence": "Yes", "flexible_work": "Happy with hybrid",
+	for _, answer := range [][2]string{
+		{"identity.title", "Mx"}, {"identity.legal_first", "Alex"}, {"identity.legal_middle", "Jordan"}, {"identity.legal_last", "Quinn"}, {"identity.preferred_name", "Al"}, {"identity.pronouns", "they/them"},
+		{"address.street", "Unit 1 Example Quay"}, {"address.city", "Brisbane"}, {"address.state", "QLD"}, {"address.postcode", "4000"}, {"address.country", "Australia"},
+		{"links.website", "https://alex.example.test"}, {"work_rights.visa", "Citizen of Exampleland"}, {"work_rights.needs_sponsorship", "false"}, {"work_rights.notice", "Four weeks"},
+		{"declarations.default", "No"}, {"consents.privacy_statement", "accept"}, {"consents.marketing_opt_ins", "decline"},
+		{"diversity.disability", "Prefer not to say"}, {"phone.display", "+61 400 000 000"}, {"phone.compact", "+61400000000"}, {"questions.drivers_licence", "Yes"}, {"flexible_work", "Happy with hybrid"},
 	} {
+		key, value := answer[0], answer[1]
 		var was string
 		if d, err := s.FormAnswersDocument(); err == nil {
 			was = d.Revision()
@@ -165,11 +169,11 @@ func main() {
 	check(s.SetRoleAssessment(first, store.RoleAssessment{Fit: "High", PredictedInterest: "Medium", FitEvidence: "Pump work", TransferableSkills: "Root cause analysis", Gaps: "SAP", Uncertainty: "Roster unknown", InterestReasoning: "Close to home"}))
 	check(s.SetOwnerInterest(first, "High", ""))
 	check(s.SetContacts(first, []store.Contact{{Name: "Sam Lee", Role: "Recruiter", Email: "sam.lee@example.test", URL: "https://people.example.test/sam"}, {Name: "Priya Nair", Role: "Hiring manager", Email: "priya@example.test", URL: "https://people.example.test/priya"}}))
-	for name, text := range map[string]string{
-		"resume.md": "# Alex Quinn\n\nReliability resume for Fernleaf.\n", "cover-letter.md": "Dear Sam,\n\nI keep pumps running.\n",
-		"gaps.md": "- SAP — not used yet\n", "follow-up.md": "Hi Sam, any news?\n", "prep.md": "# Prep\n\n- Pump story\n", "answers.md": "## Why us?\nYou make things.\n",
+	for _, doc := range [][2]string{
+		{"resume.md", "# Alex Quinn\n\nReliability resume for Fernleaf.\n"}, {"cover-letter.md", "Dear Sam,\n\nI keep pumps running.\n"},
+		{"gaps.md", "- SAP — not used yet\n"}, {"follow-up.md", "Hi Sam, any news?\n"}, {"prep.md", "# Prep\n\n- Pump story\n"}, {"answers.md", "## Why us?\nYou make things.\n"},
 	} {
-		check(s.WriteDocument(first, name, []byte(text)))
+		check(s.WriteDocument(first, doc[0], []byte(doc[1])))
 	}
 	check(s.WriteDocument(first, "resume.md", []byte("# Alex Quinn\n\nReliability resume for Fernleaf, second draft.\n")))
 	check(s.ReplaceFit(first, []byte("Strong on pumps.\n\n## Gaps\n- SAP — not used yet\n"), "Strong"))
@@ -280,18 +284,18 @@ func main() {
 	_, err = s.WriteManualSweep("2026-11-15-manual.json", []byte(`{"recorded_at":"2026-11-15T01:00:00Z","date":"2026-11-15","results":[{"source":"Example Jobs","query":"reliability","status":"searched","count":3}]}`))
 	check(err)
 	// Files an Owner puts in the Workspace by hand.
-	for name, text := range map[string]string{
-		"templates/brand.typ":              "// the Owner's own brand colours\n",
-		"templates/resume.typ":             "// the Owner's own resume Template\n",
-		"templates/cover-letter.typ":       "// the Owner's own cover letter Template\n",
-		filepath.Base(first) + " scan.txt": "A loose file of the Owner's.\n",
-		"certificates/vibration.pdf":       string(pdf("certificate")),
+	for _, file := range [][2]string{
+		{"templates/brand.typ", "// the Owner's own brand colours\n"},
+		{"templates/resume.typ", "// the Owner's own resume Template\n"},
+		{"templates/cover-letter.typ", "// the Owner's own cover letter Template\n"},
+		{filepath.Base(first) + " scan.txt", "A loose file of the Owner's.\n"},
+		{"certificates/vibration.pdf", string(pdf("certificate"))},
 		// A name that starts like the database's.
-		"certificates/rolecall.sqlite-award.pdf": "%PDF-1.4\n% fictional award\n%%EOF\n",
+		{"certificates/rolecall.sqlite-award.pdf", "%PDF-1.4\n% fictional award\n%%EOF\n"},
 	} {
-		path := filepath.Join(root, filepath.FromSlash(name))
+		path := filepath.Join(root, filepath.FromSlash(file[0]))
 		check(os.MkdirAll(filepath.Dir(path), 0o700))
-		check(os.WriteFile(path, []byte(text), 0o600))
+		check(os.WriteFile(path, []byte(file[1]), 0o600))
 	}
 	fmt.Println(first)
 }
