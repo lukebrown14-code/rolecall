@@ -14,11 +14,11 @@ import (
 func TestSettingsSourceWrites(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	add := url.Values{"old": {""}, "name": {"Jora"}, "type": {"manual"}, "platform": {""}, "targets": {""}, "url": {""}, "access": {"unknown"}}
+	add := url.Values{"old": {""}, "name": {"Jora"}, "type": {"manual"}, "kind": {"job_board"}, "platform": {""}, "targets": {""}, "url": {""}, "access": {"unknown"}}
 	if out := s.post("/settings/source/save", add); !strings.Contains(out, "Added Jora") {
 		t.Errorf("adding a Source said %q", out)
 	}
-	if ws := s.file(); !strings.Contains(ws, `"Jora"`) {
+	if ws := s.file(); !strings.Contains(ws, `"Jora"`) || !strings.Contains(ws, `"kind": "job_board"`) {
 		t.Errorf("the Source did not land: %s", ws)
 	}
 	// A duplicate name is refused.
@@ -35,7 +35,17 @@ func TestSettingsSourceWrites(t *testing.T) {
 	if s.file() != before {
 		t.Error("a refused Source wrote the file")
 	}
-	// Editing keeps enabled and every key rolecall does not know.
+	// Seed a key from another reader of the registry that Rolecall does not know.
+	store := another(t, s.root)
+	raw, err := store.SourcesRaw()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.Replace(string(raw), `"company-careers"`, `"company-careers","future_metadata":{"score":7}`, 1))
+	if err := store.SetSourcesRaw(raw); err != nil {
+		t.Fatal(err)
+	}
+	// Editing keeps enabled and every key Rolecall does not know.
 	edit := url.Values{"old": {"company-careers"}, "name": {"company-careers"}, "type": {"manual"}, "platform": {""},
 		"targets": {""}, "url": {"https://example.test/jobs"}, "access": {"unknown"}}
 	if out := s.post("/settings/source/save", edit); !strings.Contains(out, "Saved company-careers") {
@@ -44,6 +54,13 @@ func TestSettingsSourceWrites(t *testing.T) {
 	if ws := s.file(); !strings.Contains(ws, `"notes": "check by hand"`) || !strings.Contains(ws, `"enabled": false`) ||
 		!strings.Contains(ws, "https://example.test/jobs") {
 		t.Errorf("the edit lost an unknown key or toggled enabled: %s", ws)
+	}
+	raw, err = store.SourcesRaw()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"future_metadata":{"score":7}`) {
+		t.Error("editing removed future metadata")
 	}
 	// A toggle changes only the state.
 	if out := s.post("/settings/source/toggle", url.Values{"name": {"company-careers"}, "value": {"on"}}); !strings.Contains(out, "Turned on company-careers") {
@@ -65,11 +82,13 @@ func TestSettingsSourceWrites(t *testing.T) {
 func TestSettingsSourceEditUndo(t *testing.T) {
 	t.Parallel()
 	s := settingsStart(t)
-	edit := url.Values{"old": {"company-careers"}, "name": {"careers"}, "type": {"manual"}, "platform": {""},
+	says(t, s.get("/settings/source/new"), `<label for="source-kind">What it is</label>`,
+		`<option value="company">Company board</option>`, `<option value="job_board">Job board</option>`)
+	edit := url.Values{"kind": {"company"}, "old": {"company-careers"}, "name": {"careers"}, "type": {"manual"}, "platform": {""},
 		"targets": {""}, "url": {"https://example.test/new"}, "access": {"unknown"}}
 	out := s.post("/settings/source/save", edit)
 	n := undoSeq(t, out)
-	if ws := s.file(); !strings.Contains(ws, `"name": "careers"`) {
+	if ws := s.file(); !strings.Contains(ws, `"name": "careers"`) || !strings.Contains(ws, `"kind": "company"`) {
 		t.Fatalf("the rename did not land: %s", ws)
 	}
 	if out := s.post("/undo?n="+n, nil); !strings.Contains(out, "Undone ·") {
@@ -77,7 +96,7 @@ func TestSettingsSourceEditUndo(t *testing.T) {
 	}
 	ws := s.file()
 	if !strings.Contains(ws, `"name": "company-careers"`) || !strings.Contains(ws, `"notes": "check by hand"`) ||
-		!strings.Contains(ws, `"enabled": false`) {
+		!strings.Contains(ws, `"enabled": false`) || strings.Contains(ws, `"kind"`) {
 		t.Errorf("the undo did not put the Source back: %s", ws)
 	}
 }
@@ -173,4 +192,76 @@ func TestSettingsBoardLimitAndInclude(t *testing.T) {
 	}
 	s.post("/undo?n="+undoSeq(t, out), nil)
 	says(t, board(s.get("/settings?page=job-boards")), "checked data-instant")
+}
+
+func TestSettingsSourceFilters(t *testing.T) {
+	t.Parallel()
+	s := settingsStart(t)
+	before := s.file()
+	const page = "/settings?page=job-boards"
+	for _, test := range []struct {
+		query  string
+		count  string
+		match  string
+		hidden string
+	}{
+		{"&how=api", "1 of 3 Sources match", "greenhouse", "linkedin"},
+		{"&kind=company", "1 of 3 Sources match", "greenhouse", "company-careers"},
+		{"&how=api&kind=company", "1 of 3 Sources match", "greenhouse", "linkedin"},
+		{"&how=manual&kind=unset", "1 of 3 Sources match", "company-careers", "greenhouse"},
+	} {
+		out := s.get(page + test.query)
+		says(t, out, test.count, `class="setting-label">`+test.match)
+		if strings.Contains(out, `class="setting-label">`+test.hidden) {
+			t.Errorf("filter %s showed %s", test.query, test.hidden)
+		}
+	}
+	says(t, s.get(page+"&how=manual&kind=company"), "0 of 3 Sources match", "No Sources match", "Clear filters")
+	says(t, s.get(page), "Automatic · Company board", "In Chrome · Not set", "By hand · Not set",
+		`<label for="source-filter-how">How it is searched</label>`, `<label for="source-filter-kind">What it is</label>`)
+	if s.file() != before {
+		t.Fatal("viewing filters changed the Workspace")
+	}
+	req := s.request("/settings/source/toggle", url.Values{"name": {"greenhouse"}, "value": {"off"}})
+	req.Header.Set("HX-Current-URL", s.base+page+"&how=api&kind=company")
+	out := s.do(req)
+	says(t, out, "Turned off greenhouse", "1 of 3 Sources match",
+		`value="api" selected`, `value="company" selected`, `aria-checked="false"`)
+	if strings.Contains(out, `class="setting-label">linkedin`) {
+		t.Error("toggling cleared the filters")
+	}
+}
+
+func TestSettingsSourcePreservesLegacyKind(t *testing.T) {
+	for _, kind := range []string{`"recruiter"`, `{"a":1}`} {
+		t.Run(kind, func(t *testing.T) {
+			s := settingsStart(t)
+			ws := another(t, s.root)
+			raw, err := ws.SourcesRaw()
+			if err != nil {
+				t.Fatal(err)
+			}
+			field := `"kind":` + kind
+			raw = []byte(strings.Replace(string(raw), `"company-careers"`, `"company-careers",`+field, 1))
+			if err := ws.SetSourcesRaw(raw); err != nil {
+				t.Fatal(err)
+			}
+			says(t, s.get("/settings?page=job-boards&kind=unset"), "company-careers")
+			edit := url.Values{"old": {"company-careers"}, "name": {"company-careers"}, "type": {"manual"}}
+			says(t, s.post("/settings/source/save", edit), "Saved company-careers")
+			checkRaw := func(want string) {
+				t.Helper()
+				got, err := ws.SourcesRaw()
+				if err != nil || !strings.Contains(string(got), want) {
+					t.Fatalf("registry = %s, error = %v, want %s", got, err, want)
+				}
+			}
+			checkRaw(field)
+			edit.Set("kind", "company")
+			out := s.post("/settings/source/save", edit)
+			checkRaw(`"kind":"company"`)
+			says(t, s.post("/undo?n="+undoSeq(t, out), nil), "Undone")
+			checkRaw(field)
+		})
+	}
 }
