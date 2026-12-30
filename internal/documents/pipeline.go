@@ -868,7 +868,8 @@ func copyTemplates(from, to string) error {
 // checkText reads the PDF back as an applicant tracking system would, and holds it to
 // CheckPDF. Without pdftotext there is nothing to read it with.
 func (r *run) checkText(ctx context.Context, pdf string, d document, templates []TemplateFile) error {
-	if _, err := process.LookPath(pdftotext); err != nil {
+	// Poppler is optional. Use it when the Owner puts it on PATH.
+	if !process.OnPath(pdftotext) {
 		return nil
 	}
 	// A reader that fails prints nothing, which the contact gate then reports.
@@ -884,7 +885,7 @@ func (r *run) checkText(ctx context.Context, pdf string, d document, templates [
 	if text.Layout, err = read(pdftotext, "-layout", pdf, "-"); err != nil {
 		return err
 	}
-	if _, err := process.LookPath(pdffonts); err == nil {
+	if process.OnPath(pdffonts) {
 		if text.Fonts, err = read(pdffonts, pdf); err != nil {
 			return err
 		}

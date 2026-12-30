@@ -164,9 +164,6 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet -tags nogui ./...
-      # Every write syncs to disk, which is slow on this runner: the largest packages come
-      # close to Go's 10-minute default.
-      - run: go test -timeout 20m -tags nogui ./...
       - name: Build Windows PDFs with pinned tools
         timeout-minutes: 2
         env:
@@ -174,6 +171,7 @@ jobs:
           TYPST_VERSION: "0.15.1"
           PANDOC_VERSION: "3.14"
         run: |
+          $ProgressPreference = "SilentlyContinue"
           function Expand-PinnedZip($url, $sha256, $destination) {
             $zip = "$destination.zip"
             Invoke-WebRequest -Uri $url -OutFile $zip
@@ -194,6 +192,9 @@ jobs:
           if (-not $typstBin -or -not $pandocBin) { throw "Missing a pinned PDF tool" }
           $env:PATH = "$typstBin;$pandocBin;$env:PATH"
           go test -tags nogui -count=1 -v ./internal/documents/tests -run '^TestWindowsBuildRealPDFs$'
+      # Every write syncs to disk, which is slow on this runner: the largest packages come
+      # close to Go's 10-minute default.
+      - run: go test -timeout 20m -tags nogui ./...
 
   # The go job has no typst, pandoc or pdftotext, so the tests that build a real PDF skip
   # there. This job installs pinned copies and runs those tests; any skip fails it, so the
