@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -99,5 +100,20 @@ func TestCLIRemovedCommandsPrintReplacementAndExitNonZero(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A flag doctor does not know is a usage error: status 2, and the usage text on stderr.
+func TestDoctorUnknownFlagIsAUsageError(t *testing.T) {
+	binary := buildRolecall(t)
+	cmd := exec.Command(binary, "doctor", "--bogus")
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+		t.Fatalf("exit = %v, want status 2; output:\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "usage: rolecall doctor") {
+		t.Errorf("no usage text:\n%s", out)
 	}
 }

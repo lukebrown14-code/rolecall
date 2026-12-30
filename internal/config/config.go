@@ -99,8 +99,8 @@ func Ensure(path string) error {
 	return f.Close()
 }
 
-// defaultFollowUpDays is the Follow-up threshold when config sets none.
-const defaultFollowUpDays = 14
+// DefaultFollowUpDays is the Follow-up threshold when config sets none.
+const DefaultFollowUpDays = 14
 
 // The follow_up_days range Settings accepts; Load clamps a hand-edited value into it.
 const (
@@ -211,7 +211,7 @@ func Load(home, dir string) (Config, error) {
 	}
 	c.FollowUpDaysSource = set(present.FollowUpDays != nil)
 	if present.FollowUpDays == nil {
-		c.FollowUpDays = defaultFollowUpDays
+		c.FollowUpDays = DefaultFollowUpDays
 	} else if days := max(MinFollowUpDays, min(c.FollowUpDays, MaxFollowUpDays)); days != c.FollowUpDays {
 		c.Warnings = append(c.Warnings, Warning{Key: "follow_up_days", Text: fmt.Sprintf(
 			"follow_up_days = %d is outside %d-%d; using %d", c.FollowUpDays, MinFollowUpDays, MaxFollowUpDays, days)})

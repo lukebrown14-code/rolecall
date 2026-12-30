@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,9 +53,6 @@ const (
 	sinceParam  = "since"
 	refreshData = "{}"
 
-	// archiveDir is the track folder the Watcher never reports; a change there is no
-	// Application's.
-	archiveDir = "_archive"
 	// applicationDepth is the number of path segments below jobs/ that name an
 	// Application: jobs/<track>/<application>.
 	applicationDepth = 2
@@ -109,7 +106,7 @@ func applicationIDs(jobs string, folders []string) (ids []string, full bool) {
 			continue
 		}
 		parts := strings.Split(rel, string(filepath.Separator))
-		if parts[0] == archiveDir {
+		if parts[0] == store.ArchiveDir {
 			continue
 		}
 		if len(parts) < applicationDepth {
@@ -123,7 +120,7 @@ func applicationIDs(jobs string, folders []string) (ids []string, full bool) {
 			ids = append(ids, id)
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids, false
 }
 
@@ -196,7 +193,7 @@ func (h *hub) fanOut(batches <-chan watch.Changed, workspace *store.Store) {
 			if !ok {
 				return // the Watcher stopped; reconnects and Rescan still refresh pages
 			}
-			if workspace.HasDocumentHistory() {
+			if workspace.Imported() {
 				for _, folder := range batch.Folders {
 					// Best effort. A later history request or write also captures external
 					// edits. A folder that is gone was deleted, which is no failure.

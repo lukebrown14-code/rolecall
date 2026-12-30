@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,44 +13,12 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
-// knownDrift lists the shared conformance vectors (fixtures/conformance.json) the derived
-// scheduling rules do not meet yet, by the audit finding that tracks each
-// (reports/code-audit-2026-11-18). A listed vector is skipped while it fails and fails once
-// it passes, so whoever fixes the finding deletes its entry here.
-// internal/store/tests keeps the store's list.
-var knownDrift = map[string]struct {
-	reason  string
-	vectors []string
-}{}
-
-func driftFor(vector string) string {
-	for id, d := range knownDrift {
-		for _, v := range d.vectors {
-			if v == vector {
-				return id
-			}
-		}
-	}
-	return ""
-}
-
-// checkVector runs one shared vector as a subtest: problems are what it got wrong. A
-// known-drift vector is skipped while wrong and fails once right, so its entry is removed.
-func checkVector(t *testing.T, section, name string, problems func() []string) {
+// checkVector runs one shared vector as a subtest: problems are what it got wrong.
+func checkVector(t *testing.T, name string, problems func() []string) {
 	t.Helper()
-	vector := section + "/" + name
 	t.Run(name, func(t *testing.T) {
-		got := problems()
-		id := driftFor(vector)
-		switch {
-		case id != "" && len(got) == 0:
-			t.Errorf("%s now conforms: remove it from knownDrift[%s]", vector, id)
-		case id != "":
-			t.Skipf("known drift %s (%s): %s", id, knownDrift[id].reason, strings.Join(got, "; "))
-		default:
-			for _, p := range got {
-				t.Error(p)
-			}
+		for _, p := range problems() {
+			t.Error(p)
 		}
 	})
 }
@@ -103,24 +70,6 @@ func readDerivedConformance(t *testing.T) derivedConformance {
 		t.Fatal(err)
 	}
 	return c
-}
-
-func TestKnownDriftNamesSharedVectors(t *testing.T) {
-	c := readDerivedConformance(t)
-	names := map[string]bool{}
-	for _, v := range c.FollowUp {
-		names["follow_up/"+v.Name] = true
-	}
-	for _, v := range c.PostingAge {
-		names["posting_age/"+v.Name] = true
-	}
-	for id, d := range knownDrift {
-		for _, v := range d.vectors {
-			if !names[v] {
-				t.Errorf("knownDrift[%s] names %q, which is not a derived-rule vector in fixtures/conformance.json", id, v)
-			}
-		}
-	}
 }
 
 func optInt(p *int) string {
@@ -179,7 +128,7 @@ func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 		if !imported(v.FollowedUp) {
 			continue
 		}
-		checkVector(t, "follow_up", v.Name, func() []string {
+		checkVector(t, v.Name, func() []string {
 			now, err := time.Parse(time.RFC3339, v.Now)
 			if err != nil {
 				return []string{err.Error()}
@@ -225,7 +174,7 @@ func TestFollowUpMatchesTheSharedConformanceFixture(t *testing.T) {
 func TestPostingAgeMatchesTheSharedConformanceFixture(t *testing.T) {
 	c := readDerivedConformance(t)
 	for _, v := range c.PostingAge {
-		checkVector(t, "posting_age", v.Name, func() []string {
+		checkVector(t, v.Name, func() []string {
 			now, err := time.Parse(time.DateOnly, v.Today)
 			if err != nil {
 				return []string{err.Error()}

@@ -104,7 +104,7 @@ func (e *ParseError) Unwrap() error { return e.Reason }
 func readApplication(dir string, b []byte) Application {
 	r := metaReader{a: Application{Folder: dir, Schema: 1, Status: StatusLead}, seen: map[string]bool{}}
 	fail := func(n int, err error) Application {
-		r.a.Malformed = &ParseError{Path: filepath.Join(dir, "meta.yml"), Line: n, Reason: err}
+		r.a.Malformed = &ParseError{Path: filepath.Join(dir, metaFile), Line: n, Reason: err}
 		return r.a
 	}
 	if !utf8.Valid(b) || strings.Contains(string(b), "\r") || !strings.HasSuffix(string(b), "\n") {
@@ -268,12 +268,10 @@ func (a *Application) readField(k, v string) error {
 	case keyCloses:
 		return setDate(&a.Closes, k, v)
 	case keyFit:
-		switch v {
-		case "", FitStrong, FitGood, FitMarginal, FitPoor:
-			a.Fit = v
-		default:
+		if v != "" && !slices.Contains(Fits, v) {
 			return fmt.Errorf("invalid Fit")
 		}
+		a.Fit = v
 	case keyPosted:
 		return setDate(&a.Posted, k, v)
 	case keyPostedLabel:

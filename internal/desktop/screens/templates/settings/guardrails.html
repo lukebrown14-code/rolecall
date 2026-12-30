@@ -13,7 +13,7 @@
 {{- end}}
 </ul>
 </div>
-{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{- template "post-hidden" .}}
 <p class="error-text" role="alert" data-dialog-error></p>
 <div class="dialog-end">
 <button type="submit" form="dialog-close" autofocus aria-describedby="guardrail-risk">Cancel</button>

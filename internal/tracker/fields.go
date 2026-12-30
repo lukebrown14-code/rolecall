@@ -223,7 +223,7 @@ func roleFields(v FormAnswers, tracks []string, now func() time.Time) []Field {
 	closes := Field{Key: KeyCloses, Label: LabelCloses, Kind: KindDate, Value: v.Closes, Placeholder: DateHint,
 		Validate: fieldDateRule("Closes isn't a real date", DateHint, now, readFieldDate), Echo: fieldDateEcho(now)}
 	fit := Field{Key: KeyFit, Label: LabelFit, Kind: KindChoice, Value: v.Fit, Choices: []FieldChoice{{Value: "", Label: FitUnassessed}}}
-	for _, f := range []string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor} {
+	for _, f := range store.Fits {
 		fit.Choices = append(fit.Choices, FieldChoice{Value: f, Label: f})
 	}
 	return []Field{link, title, company, track, closes, fit}
@@ -296,24 +296,10 @@ func ValidEmail(v string) error {
 // fieldCloseReasonNone is the close reason choice that records none.
 const fieldCloseReasonNone = "none"
 
-// fieldCloseReasonLabels are the words the screen shows for the suggested close_reason
-// values; meta.yml keeps the values themselves (SCHEMA).
-var fieldCloseReasonLabels = map[string]string{
-	"no-response":     "No response",
-	"after-screen":    "After screen",
-	"after-interview": "After interview",
-	"salary":          "Salary",
-	"role-closed":     "Role closed",
-	"other":           "Other",
-}
-
-// CloseReasonLabel is how a close_reason reads on screen: a suggested value's words, or
-// the Owner's own words with hyphens and underscores read as spaces and a capital first.
+// CloseReasonLabel is how a close_reason reads on screen: its hyphens and underscores read
+// as spaces and a capital first, whether it is a suggested value or the Owner's own words.
 func CloseReasonLabel(reason string) string {
 	reason = strings.TrimSpace(reason)
-	if l, ok := fieldCloseReasonLabels[reason]; ok {
-		return l
-	}
 	reason = strings.NewReplacer("-", " ", "_", " ").Replace(reason)
 	r, size := utf8.DecodeRuneInString(reason)
 	if size == 0 {
@@ -329,7 +315,7 @@ func fieldCloseReasonChoices(saved string) []FieldChoice {
 	for _, r := range store.CloseReasons {
 		out = append(out, FieldChoice{Value: r, Label: CloseReasonLabel(r)})
 	}
-	if _, ok := fieldCloseReasonLabels[saved]; !ok && saved != "" {
+	if saved != "" && !slices.Contains(store.CloseReasons, saved) {
 		out = append(out, FieldChoice{Value: saved, Label: CloseReasonLabel(saved)})
 	}
 	return out

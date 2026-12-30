@@ -111,10 +111,10 @@ func TestEveryPriorShapeUpgrades(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = s.Close() }()
-			if v, err := databaseVersion(s.applications); err != nil || v != schemaVersion {
+			if v, err := databaseVersion(s.db); err != nil || v != schemaVersion {
 				t.Fatalf("version = %d %v, want %d", v, err, schemaVersion)
 			}
-			if err := checkDatabase(s.applications, false); err != nil {
+			if err := checkDatabase(s.db, false); err != nil {
 				t.Fatal(err)
 			}
 			apps, err := s.Scan()
@@ -124,10 +124,10 @@ func TestEveryPriorShapeUpgrades(t *testing.T) {
 			if _, err := s.Onboarding(); err != nil {
 				t.Errorf("onboarding: %v", err)
 			}
-			if _, err := s.applications.Exec("INSERT INTO status_history SELECT application_id,2,'Shortlisted','2026-09-25',0 FROM status_history"); err != nil {
+			if _, err := s.db.Exec("INSERT INTO status_history SELECT application_id,2,'Shortlisted','2026-09-25',0 FROM status_history"); err != nil {
 				t.Errorf("Shortlisted refused after upgrade: %v", err)
 			}
-			if _, err := s.applications.Exec("UPDATE status_history SET status='Accepted'"); err == nil {
+			if _, err := s.db.Exec("UPDATE status_history SET status='Accepted'"); err == nil {
 				t.Error("Status history is mutable after upgrade")
 			}
 		})

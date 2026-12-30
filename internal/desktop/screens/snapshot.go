@@ -181,7 +181,7 @@ func (a *app) isApplicationFolder(folder string) bool {
 		return false
 	}
 	parts := strings.Split(rel, string(filepath.Separator))
-	return len(parts) == applicationDepth && parts[0] != archiveDir && parts[0] != "" && parts[1] != ""
+	return len(parts) == applicationDepth && parts[0] != store.ArchiveDir && parts[0] != "" && parts[1] != ""
 }
 
 // workspaceFacts is what the screens read from workspace.json besides the Search rules.

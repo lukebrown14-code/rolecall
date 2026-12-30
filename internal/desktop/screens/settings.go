@@ -241,7 +241,7 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 			}
 			return page, nil
 		}
-		if !a.workspace.ManagesTrackDiscovery() {
+		if !a.workspace.Imported() {
 			page.Error = &errorState{Heading: "Settings unavailable", Problem: "This Workspace is not imported yet, so its settings cannot be changed here.", File: a.workspace.Root()}
 			return page, nil
 		}
@@ -258,7 +258,7 @@ func (a *app) readSettings() (*settingsRead, error) {
 	}
 	read := &settingsRead{ws: ws}
 	read.cfg, read.cfgErr = a.machineConfig()
-	if ws.Err != nil || !a.workspace.ManagesTrackDiscovery() {
+	if ws.Err != nil || !a.workspace.Imported() {
 		return read, nil
 	}
 	if read.prefs, err = a.workspace.SearchPreferences(""); err != nil {

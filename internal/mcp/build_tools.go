@@ -20,7 +20,7 @@ func BuildTools(s *store.Store, plugin string) []Tool {
 	tools := []Tool{buildDocuments(b), buildCV(b), getTemplateSettings(s), setTemplatePreset(writerFor(s), plugin)}
 	// The settings tools are here for the Plugin's large_text Template check. Their
 	// history needs a migrated Workspace.
-	if s.ManagesTrackDiscovery() {
+	if s.Imported() {
 		tools = append(tools, settingsTools(writerFor(s), plugin)...)
 	}
 	return inWorkspace(s, tools)

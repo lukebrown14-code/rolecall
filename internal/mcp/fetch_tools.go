@@ -148,11 +148,11 @@ func fetchError(ctx context.Context, err error) error {
 	}
 	code := ExternalFailed
 	switch failed.Kind {
-	case "bad_url", "credentials":
+	case sweep.KindBadURL, sweep.KindCredentials:
 		code = Invalid
-	case "login_wall", "local_address":
+	case sweep.KindLoginWall, sweep.KindLocal:
 		code = Refused
-	case "not_found":
+	case sweep.KindNotFound:
 		code = NotFound
 	}
 	return &Error{Code: code, Reason: failed.Kind + ": " + failed.Message}

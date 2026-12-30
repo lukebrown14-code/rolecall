@@ -43,7 +43,7 @@ func (s *Store) RestoreSearchArea(places []string, remote, preferred string) err
 	if err != nil {
 		return err
 	}
-	return s.setWorkspaceKey("search_area", value)
+	return s.setWorkspaceKey(settingSearchArea, value)
 }
 
 // SetPreferredPlace writes search_area.preferred_place: one of the Search area's places,
@@ -68,7 +68,7 @@ func (s *Store) SetPreferredPlace(place string) error {
 		if err != nil {
 			return err
 		}
-		return s.setWorkspaceKey("search_area", value)
+		return s.setWorkspaceKey(settingSearchArea, value)
 	})
 }
 

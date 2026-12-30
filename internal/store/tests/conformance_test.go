@@ -14,44 +14,12 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// knownDrift lists the shared conformance vectors the Go store does not meet yet, by the
-// audit finding that tracks each (reports/code-audit-2026-11-18). A listed vector is
-// skipped while it fails and fails once it passes, so whoever fixes the finding deletes
-// its entry here.
-var knownDrift = map[string]struct {
-	reason  string
-	vectors []string
-}{}
-
-// driftFor is the finding that lists vector, or "".
-func driftFor(vector string) string {
-	for id, d := range knownDrift {
-		for _, v := range d.vectors {
-			if v == vector {
-				return id
-			}
-		}
-	}
-	return ""
-}
-
-// checkVector runs one shared vector as a subtest: problems are what it got wrong. A
-// known-drift vector is skipped while wrong and fails once right, so its entry is removed.
-func checkVector(t *testing.T, section, name string, problems func() []string) {
+// checkVector runs one shared vector as a subtest: problems are what it got wrong.
+func checkVector(t *testing.T, name string, problems func() []string) {
 	t.Helper()
-	vector := section + "/" + name
 	t.Run(name, func(t *testing.T) {
-		got := problems()
-		id := driftFor(vector)
-		switch {
-		case id != "" && len(got) == 0:
-			t.Errorf("%s now conforms: remove it from knownDrift[%s]", vector, id)
-		case id != "":
-			t.Skipf("known drift %s (%s): %s", id, knownDrift[id].reason, strings.Join(got, "; "))
-		default:
-			for _, p := range got {
-				t.Error(p)
-			}
+		for _, p := range problems() {
+			t.Error(p)
 		}
 	})
 }
@@ -88,26 +56,6 @@ func readConformance(t *testing.T) conformance {
 		t.Fatal(err)
 	}
 	return c
-}
-
-// Every drift entry names a vector the fixture still has, so a renamed vector cannot
-// leave a stale skip behind.
-func TestKnownDriftNamesSharedVectors(t *testing.T) {
-	c := readConformance(t)
-	names := map[string]bool{}
-	for _, m := range c.Malformed {
-		names["malformed/"+m.Name] = true
-	}
-	for _, s := range c.Slugs {
-		names["slugs/"+s.Name] = true
-	}
-	for id, d := range knownDrift {
-		for _, v := range d.vectors {
-			if !names[v] {
-				t.Errorf("knownDrift[%s] names %q, which is not a store vector in fixtures/conformance.json", id, v)
-			}
-		}
-	}
 }
 
 // legacyLead writes a meta.yml under jobs/SWE/<name> of a Workspace folder that is not
@@ -151,7 +99,7 @@ func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, m := range c.Malformed {
-		checkVector(t, "malformed", m.Name, func() []string {
+		checkVector(t, m.Name, func() []string {
 			folder := legacyLead(t, root, fmt.Sprintf("malformed-%d", i), m.Text)
 			a, err := s.Rescan(folder)
 			if err != nil {
@@ -180,7 +128,7 @@ func TestMalformedTextsMatchTheSharedConformanceFixture(t *testing.T) {
 func TestFolderSlugsMatchTheSharedConformanceFixture(t *testing.T) {
 	c := readConformance(t)
 	for _, v := range c.Slugs {
-		checkVector(t, "slugs", v.Name, func() []string {
+		checkVector(t, v.Name, func() []string {
 			s := fixtureProfileStore(t)
 			day, err := time.Parse(time.DateOnly, v.Date)
 			if err != nil {

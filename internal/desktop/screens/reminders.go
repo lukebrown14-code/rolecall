@@ -83,7 +83,7 @@ func (s *Server) CheckReminders(notify func(string) error) {
 	now := check.now
 	settings, _ := a.workspace.Settings()
 	var allEvents map[string][]store.ApplicationEvent
-	if (alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert)) && a.workspace.SupportsApplicationEvents() {
+	if (alertEnabled(cfg.InterviewAlert) || alertEnabled(cfg.AssessmentAlert)) && a.workspace.Imported() {
 		// One query for every Application's events. A poll that cannot read them alerts on none.
 		allEvents, _ = a.workspace.AllApplicationEvents()
 	}
@@ -128,7 +128,7 @@ func (c *reminderCheck) alert(app store.Application, event int64, label, date, s
 	if len(date) == len(time.DateOnly) {
 		date += "T09:00"
 	}
-	at, err := time.ParseInLocation("2006-01-02T15:04", date, now.Location())
+	at, err := time.ParseInLocation(store.NextStepDateTimeLayout, date, now.Location())
 	minutes, _ := strconv.Atoi(setting)
 	if err != nil || now.Before(at.Add(-time.Duration(minutes)*time.Minute)) {
 		return

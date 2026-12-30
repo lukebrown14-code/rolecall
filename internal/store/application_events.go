@@ -64,9 +64,6 @@ type EventInputError struct{ Reason string }
 
 func (e *EventInputError) Error() string { return e.Reason }
 
-// SupportsApplicationEvents reports whether the Workspace uses the Application database.
-func (s *Store) SupportsApplicationEvents() bool { return s.applications != nil }
-
 func (s *Store) ApplicationEvents(id string) ([]ApplicationEvent, error) {
 	folder, err := s.eventApplication(id)
 	if err != nil {
@@ -85,14 +82,14 @@ func (s *Store) ApplicationEvents(id string) ([]ApplicationEvent, error) {
 // AllApplicationEvents is ApplicationEvents for every Application at once, keyed by
 // Application folder, in one query. An Application with no events has no entry.
 func (s *Store) AllApplicationEvents() (map[string][]ApplicationEvent, error) {
-	if !s.SupportsApplicationEvents() {
+	if !s.Imported() {
 		return nil, ErrApplicationEventsUnavailable
 	}
 	return s.queryEvents("")
 }
 
 func (s *Store) queryEvents(where string, args ...any) (map[string][]ApplicationEvent, error) {
-	rows, err := s.applications.Query(`
+	rows, err := s.db.Query(`
 SELECT a.folder, e.id, r.revision, r.kind, r.title, r.at, r.place, r.contacts, r.notes, r.deadline, r.outcome, r.next_step
 FROM applications a JOIN application_events e ON e.application_id=a.id
 JOIN application_event_revisions r ON r.event_id=e.id
@@ -146,7 +143,7 @@ func (s *Store) SaveApplicationEvent(id string, eventID, seen int64, event Event
 		if s.ArchivedApplication(folder) {
 			return ApplicationEvent{}, ErrArchivedApplicationEvent
 		}
-		tx, err := s.applications.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return ApplicationEvent{}, err
 		}
@@ -172,7 +169,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 }
 
 func (s *Store) eventApplication(id string) (string, error) {
-	if !s.SupportsApplicationEvents() {
+	if !s.Imported() {
 		return "", ErrApplicationEventsUnavailable
 	}
 	return s.ResolveApplicationID(id)

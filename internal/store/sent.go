@@ -55,7 +55,7 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 		return r, err
 	}
 	if applicationID != "" {
-		kept, err := lexists(filepath.Join(folder, "sent"))
+		kept, err := lexists(filepath.Join(folder, sentDir))
 		if err != nil {
 			return r, err
 		}
@@ -79,7 +79,7 @@ func (s *Store) move(folder, status string, at time.Time, applicationID string) 
 	wrote, err := s.AppendStatus(folder, status, at)
 	if err != nil || !wrote {
 		if r.MadeSent {
-			_ = s.fs().RemoveAll(filepath.Join(folder, "sent"))
+			_ = s.fs().RemoveAll(filepath.Join(folder, sentDir))
 		}
 		return MoveResult{}, err
 	}
@@ -116,7 +116,7 @@ func (s *Store) recordSent(folder string, at time.Time, applicationID string) (b
 	if a.SubmissionState != "" {
 		return false, ErrSubmission
 	}
-	sent := filepath.Join(folder, "sent")
+	sent := filepath.Join(folder, sentDir)
 	if exists, err := lexists(sent); err != nil || exists {
 		return false, err
 	}
@@ -164,7 +164,7 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 			return nil, err
 		}
 	}
-	entries, err := os.ReadDir(filepath.Join(folder, "out"))
+	entries, err := os.ReadDir(filepath.Join(folder, outDir))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -176,12 +176,12 @@ func (s *Store) fillSent(folder, dir string) ([]sentCopy, error) {
 		}
 	}
 	if len(pdfs) > 0 {
-		if err := s.fs().Mkdir(filepath.Join(dir, "out"), privateDirMode); err != nil {
+		if err := s.fs().Mkdir(filepath.Join(dir, outDir), privateDirMode); err != nil {
 			return nil, err
 		}
 	}
 	for _, name := range pdfs {
-		if err := add(filepath.Join("out", name)); err != nil {
+		if err := add(filepath.Join(outDir, name)); err != nil {
 			return nil, err
 		}
 	}
@@ -266,12 +266,12 @@ func (s *Store) SetAsideSent(folder string, at time.Time) (string, error) {
 			}
 			name = fmt.Sprintf("%s-%d", base, n)
 		}
-		if err := s.fs().Rename(filepath.Join(folder, "sent"), filepath.Join(folder, name)); err != nil {
+		if err := s.fs().Rename(filepath.Join(folder, sentDir), filepath.Join(folder, name)); err != nil {
 			return "", err
 		}
 		old := s.relativePath(filepath.Join(folder, sentDir)) + "/"
 		next := s.relativePath(filepath.Join(folder, name)) + "/"
-		if _, err := s.applications.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
+		if _, err := s.db.Exec("UPDATE application_sent_files SET path=?||substr(path,length(?)+1) WHERE instr(path,?)=1", next, old, old); err != nil {
 			return "", errors.Join(err, s.fs().Rename(filepath.Join(folder, name), filepath.Join(folder, sentDir)))
 		}
 		return name, nil

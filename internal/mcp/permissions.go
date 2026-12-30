@@ -182,7 +182,7 @@ func allowedTrack(track string, tracks []string) error {
 		}
 		return nil
 	}
-	if store.ValidTrackList([]string{track}) != nil || strings.HasPrefix(track, ".") || strings.EqualFold(track, archiveTrack) || strings.EqualFold(track, "manual-sweeps") {
+	if store.ValidTrackList([]string{track}) != nil || strings.HasPrefix(track, ".") || strings.EqualFold(track, store.ArchiveDir) || strings.EqualFold(track, store.ManualSweepsDir) {
 		return &Error{Code: Invalid, Reason: fmt.Sprintf("track %q is not a valid Track name", track)}
 	}
 	return nil
@@ -193,7 +193,7 @@ const argumentJD = "jd_markdown"
 
 // maxMarkdown is the most text one file takes, in bytes: far past any ad or Resume, and
 // short of what would slow the front ends that read it.
-const maxMarkdown = 1 << 20
+const maxMarkdown = store.MaxTextSize
 
 // markdownLimit is maxMarkdown as a client is told it.
 const markdownLimit = "1 MiB"
@@ -271,13 +271,10 @@ func readCurrency(v any) (string, bool) {
 	return s, ok && len(s) == codeLength && !strings.ContainsFunc(s, func(r rune) bool { return r < 'A' || r > 'Z' })
 }
 
-// archiveTrack is the folder under jobs/ that is a read-only archive (SCHEMA.md).
-const archiveTrack = "_archive"
-
 // inArchive reports that folder, with its links followed, is in the archive. They are
 // compared as files, so a case-insensitive disk cannot reach it as _Archive.
 func inArchive(root, folder string) bool {
-	archive, err := os.Stat(filepath.Join(root, "jobs", archiveTrack))
+	archive, err := os.Stat(filepath.Join(root, "jobs", store.ArchiveDir))
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist) // one that cannot be told apart is not served
 	}
@@ -395,7 +392,7 @@ const reasonServerKey = "Rolecall sets it itself"
 var editRules = func() map[string]keyRule {
 	rules := maps.Clone(captureRules)
 	maps.Copy(rules, updateRules)
-	rules[keyFit] = choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
+	rules[keyFit] = choiceRule(store.Fits)
 	rules[keyListing] = choiceRule(store.ListingValues)
 	rules["listing_checked"] = keyRule{want: wantDate, read: readDate}
 	rules["followed_up"] = keyRule{want: wantDate, read: readDate}
@@ -480,7 +477,7 @@ func editContacts(v any) (*[]store.Contact, *Error) {
 			c.URL = url
 		}
 		switch {
-		case c.Name == "" && c.Email == "" && c.URL == "":
+		case c.Empty():
 			return invalid("each of contacts needs a name, an email or a url")
 		case tracker.ValidEmail(c.Email) != nil:
 			return invalid("a contact's email must be an address like you@example.com")

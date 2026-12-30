@@ -15,15 +15,12 @@ CREATE TABLE IF NOT EXISTS paused_tracks (
  track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE
 ) STRICT;`
 
-// ManagesTrackDiscovery reports whether this Workspace has the migrated settings store.
-func (s *Store) ManagesTrackDiscovery() bool { return s.settingsDB != nil }
-
 // PausedTracks returns the configured Tracks excluded from discovery.
 func (s *Store) PausedTracks() (map[string]bool, error) {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return nil, nil
 	}
-	return pausedTracks(s.settingsDB)
+	return pausedTracks(s.db)
 }
 
 func pausedTracks(db interface {
@@ -56,7 +53,7 @@ type SweepCatalogue struct {
 // ReadSweepCatalogue reads Track names and the catalogue together when migrated.
 // File-backed discovery continues to use the Track names from SweepSettings.
 func (s *Store) ReadSweepCatalogue() (SweepCatalogue, error) {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		data, path, err := s.RoleCatalogue()
 		if errors.Is(err, os.ErrNotExist) {
 			err = nil
@@ -64,7 +61,7 @@ func (s *Store) ReadSweepCatalogue() (SweepCatalogue, error) {
 		return SweepCatalogue{Data: data, Path: path}, err
 	}
 	out := SweepCatalogue{Path: filepath.Join(s.root, "jobs", "roles.json")}
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return out, err
 	}
@@ -84,11 +81,11 @@ func (s *Store) ReadSweepCatalogue() (SweepCatalogue, error) {
 
 // SetTrackPaused changes discovery without changing an Application or role.
 func (s *Store) SetTrackPaused(name string, paused bool) error {
-	if !s.ManagesTrackDiscovery() {
+	if !s.Imported() {
 		return errors.New("pausing Tracks requires migrated settings")
 	}
 	return s.exclusively(func(s *Store) error {
-		tx, err := s.settingsDB.Begin()
+		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}

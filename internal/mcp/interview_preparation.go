@@ -22,7 +22,7 @@ type interviewPreparationList struct {
 }
 
 func interviewPreparationTools(s *store.Store, w *writer) []Tool {
-	if !s.SupportsApplicationEvents() {
+	if !s.Imported() {
 		return nil
 	}
 	return []Tool{

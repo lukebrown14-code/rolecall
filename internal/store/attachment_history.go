@@ -83,7 +83,7 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 	}
 	if before != nil {
 		before.restoredFrom = d.latest
-		if err = s.applications.QueryRow("SELECT source FROM document_versions WHERE id=?", d.latest).Scan(&before.source); err != nil {
+		if err = s.db.QueryRow("SELECT source FROM document_versions WHERE id=?", d.latest).Scan(&before.source); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -98,7 +98,7 @@ func (s *Store) stageAttachment(slot Slot, before, next *Upload) (*managedDocume
 	} else if err = d.setAttachmentSource(slot.folder, slot.document, time.Time{}); err != nil {
 		return nil, 0, err
 	}
-	version, err := d.record(s.applications, next.data, s.versionActor(), reason, true)
+	version, err := d.record(s.db, next.data, s.versionActor(), reason, true)
 	return d, version, err
 }
 

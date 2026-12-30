@@ -108,7 +108,7 @@ func settingsFrom(w workspace) WorkspaceSettings {
 		}
 		return true
 	}
-	if !decode("tracks", &out.Tracks) {
+	if !decode(settingTracks, &out.Tracks) {
 		return out
 	}
 	var area struct {
@@ -117,15 +117,15 @@ func settingsFrom(w workspace) WorkspaceSettings {
 		// Preferred is any so that a value of the wrong shape only names no Place.
 		Preferred any `json:"preferred_place"`
 	}
-	if !decode("search_area", &area) {
+	if !decode(settingSearchArea, &area) {
 		return out
 	}
 	out.Places, out.Remote = area.Places, area.Remote
 	preferred, _ := area.Preferred.(string)
 	out.PreferredPlace = placeAmong(preferred, area.Places)
 	out.Set = map[string]bool{}
-	if _, ok := w.Values["search_area"]; ok {
-		out.Set["search_area"] = true
+	if _, ok := w.Values[settingSearchArea]; ok {
+		out.Set[settingSearchArea] = true
 	}
 	for _, g := range []struct {
 		key string
@@ -155,7 +155,7 @@ func settingsFrom(w workspace) WorkspaceSettings {
 			return out
 		}
 	}
-	rules, err := decodeSearchRules(w.Values["search_rules"])
+	rules, err := decodeSearchRules(w.Values[settingSearchRules])
 	if err != nil {
 		out.Err = fmt.Errorf("%s: search_rules: %w", w.Path, err)
 		return out
@@ -168,9 +168,9 @@ func settingsFrom(w workspace) WorkspaceSettings {
 		out.Err = fmt.Errorf("%s: pay_fx: %w", w.Path, err)
 		return out
 	}
-	out.SourceList = decodeSources(w.Values["sources"])
+	out.SourceList = decodeSources(w.Values[settingSources])
 	out.Rules = rules.WithSources(out.SourceList)
-	out.Sources, out.Blockers = entryCount(w.Values["sources"]), entryCount(w.Values["blockers"])
+	out.Sources, out.Blockers = entryCount(w.Values[settingSources]), entryCount(w.Values[settingBlockers])
 	return out
 }
 

@@ -440,7 +440,7 @@ type setFitOutput struct {
 // setFit is docs/reference/mcp.md's set_fit.
 func (w *writer) setFit(in setFitInput) (setFitOutput, error) {
 	var out setFitOutput
-	fit := choiceRule([]string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor})
+	fit := choiceRule(store.Fits)
 	if _, ok := fit.read(in.Fit); !ok {
 		return out, &Error{Code: Invalid, Reason: "fit must be " + fit.want}
 	}

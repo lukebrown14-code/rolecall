@@ -46,7 +46,7 @@ func (s *Store) CaptureProfessionalFact(c ConversationCapture, was int64) (Captu
 		if err := locked.validateFact(v); err != nil {
 			return CaptureReceipt{}, err
 		}
-		tx, err := locked.settingsDB.Begin()
+		tx, err := locked.db.Begin()
 		if err != nil {
 			return CaptureReceipt{}, err
 		}
@@ -145,7 +145,7 @@ func reusableAnswerKey(section, field string) bool {
 }
 
 func (s *Store) saveFormAnswer(v ProfileVersion, section, field string, previous *string) (CaptureReceipt, error) {
-	tx, err := s.settingsDB.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return CaptureReceipt{}, err
 	}

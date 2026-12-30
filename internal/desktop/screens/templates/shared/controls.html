@@ -58,7 +58,10 @@
    the theme under More both use it. */}}
 {{- define "choice-control"}}
 <form id="f-{{.ID}}" class="choices" role="group" aria-label="{{.Label}}" hx-post="{{.Action}}" hx-swap="none">
-{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{- template "post-hidden" .}}
 {{- range .Options}}<button type="submit" class="choice" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}" aria-pressed="{{.On}}">{{.Label}}</button>{{end -}}
 </form>
 {{- end}}
+
+{{- /* The hidden fields a control's form carries. */}}
+{{define "post-hidden"}}{{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}{{end}}
