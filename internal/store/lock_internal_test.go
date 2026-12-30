@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -571,6 +572,105 @@ func TestAChangeWritesThroughTheStoreItIsGiven(t *testing.T) {
 }
 
 // What change returns, or a panic in it, leaves the lock free.
+// Closing the Store waits for a write that waits for another program, and takes no more.
+func TestCloseWaitsForAWriteInProgress(t *testing.T) {
+	s, folder := lockBench(t)
+	release := hold(t, s.root)
+	wrote, closed := make(chan error, 1), make(chan error, 1)
+	go func() { wrote <- s.WriteDocument(folder, "resume.md", []byte("late")) }()
+	for len(s.lock.turn) == 0 { // the write asks for the file next
+		time.Sleep(time.Millisecond)
+	}
+	go func() { closed <- s.Close() }()
+	select {
+	case err := <-closed:
+		t.Fatalf("Close returned with a write in progress: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := s.WriteDocument(folder, "resume.md", []byte("too late")); !errors.Is(err, errClosed) {
+		t.Errorf("a write while closing = %v, want errClosed", err)
+	}
+	release()
+	if err := errors.Join(<-wrote, <-closed); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(folder, "resume.md")); err != nil || string(got) != "late" {
+		t.Errorf("resume.md = %q, %v; want the write that was in progress", got, err)
+	}
+}
+
+// Another program that never lets go of the lock holds up the end of this one once, however
+// many writes are left.
+func TestEndingWaitsForALostLockOnce(t *testing.T) {
+	s, folder := lockBench(t)
+	defer hold(t, s.root)()
+	s.lock.wait = 50 * time.Millisecond
+	s.Ending()
+	if err := s.WriteDocument(folder, "resume.md", []byte("x")); !errors.Is(err, ErrLocked) {
+		t.Fatalf("write = %v, want ErrLocked", err)
+	}
+	s.lock.wait = time.Hour
+	if err := s.WriteDocument(folder, "resume.md", []byte("x")); !errors.Is(err, ErrLocked) {
+		t.Errorf("the next write = %v, want ErrLocked at once", err)
+	}
+}
+
+// A write already queued behind the one that waits in vain is refused with it, and not let
+// through when its turn comes. Time in the bubble moves only when both writers are blocked, so
+// the second is known to be queued before the first gives up.
+func TestEndingRefusesAWriteQueuedBehindALostLock(t *testing.T) {
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		l := newWorkspaceLock(root)
+		l.ending = true
+		var first *os.File
+		l.try = func(f *os.File) error { // called by the writer whose turn it is
+			if first == nil {
+				first = f
+			}
+			if f == first {
+				return errLockHeld
+			}
+			return nil // the other program lets go just after the first gives up
+		}
+		ended := make(chan error, 2)
+		take := func() {
+			release, err := l.take(t.Context())
+			if err == nil {
+				release()
+			}
+			ended <- err
+		}
+		go take()
+		synctest.Wait() // it has the turn, and waits for the file
+		l.wait *= 2     // the second still has time left when its turn comes
+		go take()
+		synctest.Wait() // it waits for the turn
+		if len(l.turn) != 1 || len(ended) != 0 {
+			t.Fatalf("turn taken %d, ended %d; want both writers waiting", len(l.turn), len(ended))
+		}
+		for range 2 {
+			if err := <-ended; !errors.Is(err, ErrLocked) {
+				t.Errorf("write = %v, want ErrLocked", err)
+			}
+		}
+	})
+}
+
+// Closing the Store a change was given would shut the database the change is using.
+func TestCloseIsRefusedInsideAChange(t *testing.T) {
+	s, _ := lockBench(t)
+	err := s.Exclusively(t.Context(), func(held *Store) error {
+		if err := held.Close(); !errors.Is(err, errCloseInside) {
+			t.Errorf("Close = %v, want errCloseInside", err)
+		}
+		return held.AddTrack("Robotics")
+	})
+	if err != nil {
+		t.Errorf("the change after the refused Close: %v", err)
+	}
+}
+
 func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
 	s, _ := lockBench(t)
 	want := errors.New("no")

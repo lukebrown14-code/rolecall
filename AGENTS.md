@@ -27,6 +27,7 @@ Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 ## Architecture
 
 - One binary, two front ends over one Workspace. `rolecall` serves an HTMX UI (`internal/desktop/screens`) on localhost inside a native window (`internal/desktop/window`); `rolecall mcp` is the stdio MCP server an AI client starts (`internal/mcp`). Both read and write through `internal/store` (SQLite plus managed files) and lock the Workspace while writing.
+- V1's Electron window starts the hidden `rolecall desktop-pipe` and speaks to it over stdin and stdout (`internal/desktop/pipe`). Read `docs/reference/desktop-pipe.md` before changing either side.
 - `internal/process/process.go` is the only place that launches a process (ADR-0003). `check-go.sh` and forbidigo fail anywhere else.
 - Linux GUI builds need GTK4 and WebKitGTK 6.0 dev libraries. Without them, build or test with `CGO_ENABLED=0 go build -tags nogui ./cmd/rolecall`.
 
