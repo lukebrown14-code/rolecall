@@ -100,6 +100,28 @@ const finished = (window, page) => new Promise((resolve) => {
   });
 });
 
+// Interest on an Application, whose answer is drawn in place of the form that sent it.
+const interest = {
+  page: `leads?app=${encodeURIComponent("SWE/kestrel-freight-backend-engineer-go-2026-11-14")}&tab=fit`,
+  prepare: "void 0",
+  send: `{
+    const field = document.getElementById("owner-interest");
+    field.value = "High";
+    field.form.requestSubmit();
+  }`,
+};
+
+// The page is slow: it holds each save back until "send".
+const holdBack = `{
+  const send = window.reallySend = XMLHttpRequest.prototype.send;
+  window.heldBack = [];
+  XMLHttpRequest.prototype.send = function (...args) { window.heldBack.push(() => send.apply(this, args)); };
+}`;
+
+function press(window, keyCode) {
+  for (const type of ["rawKeyDown", "char", "keyUp"]) window.webContents.sendInputEvent({ type, keyCode });
+}
+
 async function open(window, { page, prepare }) {
   const contents = window.webContents;
   const loaded = finished(window, page);
@@ -127,11 +149,28 @@ async function submitAndClose(window, save) {
 const commands = {
   submit: (window) => submit(window, track),
   history: (window) => submit(window, history),
+  submitInterest: (window) => submit(window, interest),
+  async submitHeldBack(window) {
+    await open(window, track);
+    await inPage(window, holdBack);
+    await inPage(window, track.send);
+  },
+  send: (window) => inPage(window, "XMLHttpRequest.prototype.send = window.reallySend; void window.heldBack.forEach((send) => send())"),
   submitAndClose: (window) => submitAndClose(window, track),
   uploadAndClose: (window) => submitAndClose(window, upload),
   // The Owner goes to another screen, or loads this one again.
   leave: (window) => inPage(window, `void document.querySelector('.masthead-link[href$="/today"]').click()`),
   reload: (window) => window.webContents.reload(),
+  back: (window) => window.webContents.navigationHistory.goBack(),
+  pageBack: (window) => inPage(window, "void history.back()"),
+  // Closes the dialog, whose form then goes, and follows a link with the keyboard.
+  async keyboard(window) {
+    await inPage(window, `document.getElementById("dialog").close();
+      document.querySelector('.masthead-link[href$="/today"]').focus()`);
+    press(window, "Return");
+  },
+  // Live refresh, or the Owner, has put something else where the form was.
+  redraw: (window) => inPage(window, `void document.getElementById("record-interest").remove()`),
   // The page is stuck, and answers nothing.
   hang: (window) => void inPage(window, "for (;;);").catch(() => {}),
   crash: (window) => window.webContents.forcefullyCrashRenderer(),
@@ -142,6 +181,7 @@ const commands = {
     page: location.pathname.split("/").pop(),
     open: document.getElementById("dialog").open,
     error: document.querySelector("#dialog[open]")?.innerText ?? "",
+    said: document.getElementById("feedback").innerText,
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`) }),
   close: (window) => window.close(),

@@ -160,6 +160,15 @@ async function assertHeld(run, go) {
   assert.match(state.title, /^Saving…/, "The title does not say why the window is still open");
 }
 
+// Electron asks the page several times a second whether it is still waiting.
+async function assertTitlePutBack(run) {
+  for (const deadline = Date.now() + 3_000; ; await delay(100)) {
+    const { title } = await run.do("state");
+    if (/^(?!Saving).+ - Rolecall$/.test(title)) return;
+    assert.ok(Date.now() < deadline, `The title was not put back: ${title}`);
+  }
+}
+
 // The save fails, because the lock is held for more than ten seconds, and the Owner sees it.
 async function assertFailureShown(run) {
   const deadline = Date.now() + 20_000;
@@ -172,7 +181,7 @@ async function assertFailureShown(run) {
   } while (!/still writing/.test(state.error) && Date.now() < deadline);
   assert.match(state.error, /still writing.*try again/s, "The retry message is not shown");
   assert.equal(state.value, "Robotics", "The typed text was lost");
-  assert.equal(state.title, "Settings - Rolecall", "The title was not put back");
+  await assertTitlePutBack(run);
 }
 
 async function assertEnded(run) {
@@ -183,11 +192,11 @@ async function assertEnded(run) {
 // The window has stayed to show the answer; the next close goes through.
 async function assertSavedThenCloses(workspace, run) {
   await until(() => hasTrack(workspace), "The change was not saved");
-  await delay(1_000);
+  await delay(1_500);
   const state = await run.do("state");
   assert.ok(!state.gone, "The window closed before the next close");
   assert.ok(!state.open, "The saved form is still open");
-  assert.equal(state.title, "Settings - Rolecall", "The title was not put back");
+  await assertTitlePutBack(run);
   await run.do("close");
   await assertEnded(run);
 }
@@ -397,6 +406,108 @@ const leavingThePageWaitsForASave = () => leavingWaitsForASave("leave");
 const reloadingWaitsForASave = () => leavingWaitsForASave("reload");
 const leavingAfterAHeldCloseWaitsForASave = () => leavingWaitsForASave("close", "leave");
 
+const followingALinkByKeyboardWaitsForASave = () => leavingWaitsForASave("keyboard");
+const goingBackWaitsForASave = () => leavingWaitsForASave("back");
+const goingBackFromThePageWaitsForASave = () => leavingWaitsForASave("pageBack");
+
+// The page has begun the save, and is slow to send it, so Electron has seen no request.
+async function heldBackSave(env) {
+  const workspace = newWorkspace();
+  const run = await startWorking(env);
+  await run.do("submitHeldBack");
+  return { workspace, run };
+}
+
+async function aSaveNotYetSentKeepsThePage() {
+  const { workspace, run } = await heldBackSave();
+  for (const command of ["leave", "reload", "back"]) {
+    await run.do(command);
+    await delay(500);
+    const state = await run.do("state");
+    assert.equal(state.page, "settings", `${command}: the page was left before the save was sent`);
+    assert.equal(state.value, "Robotics", `${command}: the typed text was lost`);
+    assert.match(state.title, /^Saving…/, "The title does not say why the page stays");
+  }
+  await run.do("send");
+  await assertSavedThenCloses(workspace, run);
+}
+
+// A save that never leaves the page, or a page that is wrong about it, cannot trap the window.
+async function aSaveNeverSentDoesNotTrapTheWindow(command) {
+  const { run } = await heldBackSave({ ROLECALL_TEST_ANSWER: "1" });
+  await run.do(command);
+  await until(() => goProcess(), "The Go program ended");
+  await delay(1_500);
+  assert.match((await run.do("state")).title, /^Saving…/, "The title does not say why the window is still open");
+  assert.ok(!run.has("DIALOG "), "The first try asked a question");
+  await run.do(command);
+  assert.match((await run.dialog()).message, /still saving your change/);
+  await assertEnded(run);
+}
+
+const closingWithASaveNeverSentAsks = () => aSaveNeverSentDoesNotTrapTheWindow("close");
+const quittingWithASaveNeverSentAsks = () => aSaveNeverSentDoesNotTrapTheWindow("quit");
+
+// Go is stalled for far longer than it goes on answering once its pipe closes. An ordinary
+// close does not close the pipe until the save is answered, so that limit cannot cut it off.
+async function closingWaitsForAStalledGo() {
+  const workspace = newWorkspace();
+  const run = await startWorking();
+  const go = goProcess();
+  // Opening the form needs Go, so it stops once the page holds the save back.
+  await run.do("submitHeldBack");
+  process.kill(go, "SIGSTOP");
+  try {
+    await run.do("send");
+    await run.line("SENT");
+    await run.do("close");
+    await delay(3_000);
+    await assertHeld(run, go);
+  } finally {
+    process.kill(go, "SIGCONT");
+  }
+  await assertSavedThenCloses(workspace, run);
+}
+
+// The answer to a save is a normal page that says it was refused, and where that would be
+// drawn has gone.
+async function aRefusalIsSaidWhenItsFormHasGone() {
+  const { run, release } = await unansweredSave({}, "submitInterest");
+  try {
+    await run.do("redraw");
+    await run.do("close");
+    let state;
+    await delay(9_000);
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline; await delay(500)) {
+      state = await run.do("state");
+      if (state.said) break;
+    }
+    assert.match(state.said, /Owner Interest could not be saved/, "The refusal was lost");
+    await assertTitlePutBack(run);
+  } finally {
+    release();
+  }
+  await run.do("close");
+  await assertEnded(run);
+}
+
+// A held close whose save is given up: nothing more will come, so the title goes back.
+async function theTitleIsPutBackAfterADroppedRequest() {
+  const { run, release } = await unansweredSave();
+  try {
+    await run.do("close");
+    await delay(500);
+    assert.match((await run.do("state")).title, /^Saving…/);
+    await run.do("abort");
+    await assertTitlePutBack(run);
+    await run.do("close");
+    assert.ok(!run.has("DIALOG "), "Closing asked a question");
+  } finally {
+    release();
+  }
+  await assertEnded(run);
+}
+
 // Opening a Document's history writes, though it is a GET.
 async function openingHistoryIsHeld() {
   const { run, go, release } = await unansweredSave({}, "history");
@@ -407,7 +518,9 @@ async function openingHistoryIsHeld() {
     release();
   }
   await delay(1_000);
-  assert.ok((await run.do("state")).open, "The history is not shown");
+  const state = await run.do("state");
+  assert.ok(state.open, "The history is not shown");
+  await assertTitlePutBack(run);
   await run.do("close");
   await assertEnded(run);
 }
@@ -496,6 +609,9 @@ async function main() {
     endingTheSessionIsHeldForASave, stoppingElectronWaitsForASave, aDroppedRequestDoesNotTrapTheWindow,
     closingAsASaveIsSentIsHeld, closingAsAFileIsSentIsHeld, leavingThePageWaitsForASave,
     reloadingWaitsForASave, leavingAfterAHeldCloseWaitsForASave, openingHistoryIsHeld,
+    followingALinkByKeyboardWaitsForASave, goingBackWaitsForASave, goingBackFromThePageWaitsForASave,
+    aSaveNotYetSentKeepsThePage, closingWithASaveNeverSentAsks, quittingWithASaveNeverSentAsks,
+    closingWaitsForAStalledGo, aRefusalIsSaidWhenItsFormHasGone, theTitleIsPutBackAfterADroppedRequest,
     aStuckPageDoesNotTrapTheWindow, aCrashedPageIsExplained,
     aSlowStartIsNotCutShort, killingElectronEndsGo, goStoppingFirstIsExplained,
     differentVersionsAreRefused, aMissingGoProgramIsExplained, aSilentGoProgramIsExplained,

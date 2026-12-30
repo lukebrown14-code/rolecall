@@ -34,7 +34,8 @@ const (
 	idleTimeout       = 2 * time.Minute
 	shutdownTimeout   = 3 * time.Second
 	// arrivalTimeout is how long the server answers as usual once it is told to stop, so a
-	// request that is already here but not yet read is answered and not cut off.
+	// request that is already here but not yet read is answered and not cut off. It is a
+	// chance and not a promise: one still unread when it ends can be dropped.
 	arrivalTimeout = 250 * time.Millisecond
 )
 

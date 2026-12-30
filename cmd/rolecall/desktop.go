@@ -140,10 +140,35 @@ func resolveDesktopLaunch(home, dir string, start *startup) (*store.Store, confi
 		if _, statErr := os.Lstat(starter); os.IsNotExist(statErr) && tracker.IsWorkspace(legacy) {
 			starter = legacy
 		}
-		start.writing()
-		opts := tracker.CreateWorkspaceOptions{Switch: tracker.IsWorkspace(starter)}
-		res, createErr := tracker.CreateWorkspace(home, starter, opts)
+		open := func() (*store.Store, *screens.Recovery) {
+			ws, err := store.OpenWorkspaceReporting(starter, importProgress(os.Stderr, importQuiet, time.Now), start.writing)
+			if err != nil {
+				return nil, &screens.Recovery{
+					Kind:   screens.RecoveryMissingWorkspace,
+					Home:   home,
+					Path:   starter,
+					Detail: err.Error(),
+				}
+			}
+			return ws, nil
+		}
+		// A Workspace already there is opened before config.toml names it, so nothing at all
+		// has changed while that waits for another program's lock.
+		var ws *store.Store
+		exists := tracker.IsWorkspace(starter)
+		if exists {
+			var rec *screens.Recovery
+			if ws, rec = open(); rec != nil {
+				return nil, cfg, rec
+			}
+		} else {
+			start.writing() // a new folder, whose lock no one else holds
+		}
+		res, createErr := tracker.CreateWorkspace(home, starter, tracker.CreateWorkspaceOptions{Switch: exists})
 		if createErr != nil {
+			if ws != nil {
+				_ = ws.Close()
+			}
 			return nil, cfg, &screens.Recovery{
 				Kind:   screens.RecoveryDefaultConflict,
 				Home:   home,
@@ -157,13 +182,10 @@ func resolveDesktopLaunch(home, dir string, start *startup) (*store.Store, confi
 		} else {
 			cfg.Workspace = res.Root
 		}
-		ws, openErr := store.OpenWorkspace(res.Root)
-		if openErr != nil {
-			return nil, cfg, &screens.Recovery{
-				Kind:   screens.RecoveryMissingWorkspace,
-				Home:   home,
-				Path:   res.Root,
-				Detail: openErr.Error(),
+		if ws == nil {
+			var rec *screens.Recovery
+			if ws, rec = open(); rec != nil {
+				return nil, cfg, rec
 			}
 		}
 		return ws, cfg, nil

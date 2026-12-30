@@ -117,8 +117,9 @@ The parent closes the child's stdin, then waits for it to exit. If the parent cr
 closes the pipe, and the same thing happens. No signal is needed, because Windows has none to send.
 The child then:
 
-1. answers as usual for a quarter of a second, so a request that has arrived but is not read yet
-   is not cut off, then takes no new requests and ends live refresh;
+1. answers as usual for a quarter of a second, to read requests that have already arrived, then
+   takes no new requests and ends live refresh. On a computer that stalls for longer, a request
+   that is still unread can be dropped;
 2. fails native actions still waiting for a reply;
 3. gives requests in progress 3 seconds to finish, and longer while one is writing to the
    Workspace, so a save is still answered. Opening a page can write too;
@@ -143,10 +144,13 @@ says the change was saved.
   second, because opening a Document's history writes too. The live refresh stream never counts. There
   is no list of routes, so a new one that writes is covered. A request that fails or is given up
   counts as answered.
-- **Before each close** the parent asks the page, which knows of a save before the parent sees it. A
-  page that does not say within a second is stuck, and the parent goes by what it saw itself.
-- **While a save is unanswered** the page cannot be left or loaded again, and a close that is held up
-  shows "Saving…" in the title until the answer comes.
+- **The page says** whether a save is unanswered, from the moment it starts one. That is before the
+  parent sees a request. The page does not let itself be left or loaded again until the answer, and
+  the parent asks it before each close.
+- **The whole question takes a second at most.** A page that does not say by then is stuck, and the
+  parent goes by the requests it saw itself.
+- **The title says "Saving…"** once a close or a move to another page is held up, until nothing is
+  unanswered.
 
 | The Owner, or the system, asks to close or quit | The parent |
 | --- | --- |
@@ -155,8 +159,9 @@ says the change was saved.
 | Again, before the answer | Asks: **Wait** (the default) or **Close anyway** |
 | Again, after the answer | Closes |
 
-**Close anyway** closes the window and stdin. The child still answers what had reached it, but the save
-may be refused, or not have left the window, so the parent does not promise it. If the answer comes
+**Close anyway** closes the window and stdin. The child still makes a save it had read, but the save
+may be refused, be dropped unread, or not have left the window, so the parent does not promise it.
+An ordinary close keeps stdin open until the save is answered, so nothing is dropped there. If the answer comes
 first, the question closes by itself.
 
 The same holds for Quit, `SIGTERM`, and the end of the session at shutdown, restart or logout.

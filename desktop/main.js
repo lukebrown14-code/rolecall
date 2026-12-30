@@ -12,49 +12,37 @@ const helloTimeout = 30_000;
 // Rolecall answers a page well within this. A GET that takes longer may be waiting to write, as
 // opening a Document's history can, so it then counts as a save. No list of routes to keep.
 const slowRead = 1_000;
-// How long a page has to say whether it is saving. One that hangs cannot hold the window.
-const pageTimeout = 1_000;
+// How long finding out whether a save is unanswered may take. A page that is stuck, or that keeps
+// asking for things, cannot hold the window.
+const checkTimeout = 1_000;
 
-// Runs in every page. The page knows of a save before Electron sees the request. It also stops
-// itself from being left, by a link or a reload, and guardSaves then lets it go or not.
+// Runs in every page, and is what says that a save is unanswered: the page knows from the moment
+// it starts, before Electron sees a request. Until it is answered the page does not let
+// itself be left, by a link, a key, Back or a reload. Electron asks it before a close.
 const watchPage = `(() => {
-  const unanswered = new Set();
-  window.rolecallSaving = () => unanswered.size > 0;
+  const unanswered = new Map(); // to when each counts as a save
+  window.rolecallSaving = () => unanswered.values().some((from) => Date.now() >= from);
   document.addEventListener("htmx:beforeSend", ({ detail: { xhr, requestConfig } }) => {
-    if (requestConfig.verb === "get") return;
-    unanswered.add(xhr);
+    unanswered.set(xhr, requestConfig.verb === "get" ? Date.now() + ${slowRead} : 0);
     xhr.addEventListener("loadend", () => unanswered.delete(xhr));
   });
-  window.addEventListener("beforeunload", (event) => event.preventDefault());
+  window.addEventListener("beforeunload", (event) => {
+    if (window.rolecallSaving()) event.preventDefault();
+  });
 })()`;
 
-// Watches for saves the window sent that are unanswered, so a failed one is never lost unseen.
-// Returns saving, what Electron itself can see now, and holdForSave, which asks the page too
-// and says whether a close must wait. The window then stays to show the answer. Asked again
-// before that, holdForSave asks the Owner.
+// Holds a window while a save is unanswered, so a failed one is never lost unseen. holdForSave
+// says whether a close must wait. The window then stays to show the answer. Asked again before
+// that, holdForSave asks the Owner. saving is what is known without asking the page.
 function guardSaves(window) {
   const contents = window.webContents;
-  const requests = new Map(); // unanswered: id to when it counts as a save
+  // What Electron sees, for when the page cannot be asked: unanswered requests, each to when it
+  // counts as a save.
+  const requests = new Map();
   let held = false; // a close was held up
   let waiting = false; // the title says so, for that or for a page that was not left
   let busy = false;
-  let answered = new AbortController();
-
-  const saving = () => requests.values().some((from) => Date.now() >= from);
-  function wait() {
-    waiting = true;
-    window.setTitle("Saving… - Rolecall");
-  }
-  function settle() {
-    if (!waiting || saving() || window.isDestroyed()) return;
-    waiting = held = false;
-    answered.abort(); // closes the question
-    answered = new AbortController();
-    window.setTitle(contents.getTitle());
-  }
-  window.on("page-title-updated", (event) => {
-    if (waiting) event.preventDefault();
-  });
+  let answered;
 
   const { webRequest } = contents.session;
   webRequest.onBeforeRequest(({ id, method, url }, callback) => {
@@ -65,41 +53,47 @@ function guardSaves(window) {
     callback({});
   });
   // A request ends in one of these, whether it was answered, failed or was given up.
-  const ended = ({ id }) => {
-    if (requests.delete(id)) settle();
-  };
+  const ended = ({ id }) => requests.delete(id);
   webRequest.onCompleted(ended);
   webRequest.onErrorOccurred(ended);
-  contents.on("render-process-gone", () => {
-    requests.clear();
-    settle();
-  });
+  contents.on("render-process-gone", () => requests.clear());
 
-  contents.on("dom-ready", () => contents.mainFrame.executeJavaScript(watchPage).catch(() => {}));
-  // preventDefault here lets the page go.
-  contents.on("will-prevent-unload", (event) => {
-    if (saving()) wait();
-    else event.preventDefault();
-  });
-
-  // Whether the page has a save unanswered, or undefined if it does not say in time.
-  const askPage = () => Promise.race([
-    contents.mainFrame.executeJavaScript("Boolean(window.rolecallSaving?.())").catch(() => undefined),
-    delay(pageTimeout),
+  const seen = () => requests.values().some((from) => Date.now() >= from);
+  // What the page says, or undefined if it does not in time.
+  const askPage = (timeout) => Promise.race([
+    (async () => contents.mainFrame.executeJavaScript("Boolean(window.rolecallSaving?.())"))()
+      .catch(() => undefined),
+    delay(timeout),
   ]);
-  // Whether a save was unanswered at any moment of asking.
   async function unansweredSave() {
-    // Ends when Electron sees the save, or when nothing at all is unanswered.
-    for (let seen = false; ;) {
-      seen ||= saving();
-      const page = await askPage();
-      if (window.isDestroyed()) return false;
-      seen ||= page === true;
-      if (saving()) return true;
-      if (page === undefined || (!page && !requests.size)) return seen;
+    const deadline = Date.now() + checkTimeout;
+    for (;;) {
+      if (seen()) return true;
+      const page = await askPage(Math.max(0, deadline - Date.now()));
+      if (page || seen()) return true;
+      // A read that has just begun ends, or counts as a save, before the deadline.
+      if (page === undefined || !requests.size || Date.now() >= deadline) return false;
       await delay(20);
     }
   }
+
+  // Says "Saving…" in the title until nothing is unanswered, however that comes about.
+  async function wait() {
+    if (waiting) return;
+    waiting = true;
+    answered = new AbortController();
+    window.setTitle("Saving… - Rolecall");
+    do await delay(100);
+    while (!window.isDestroyed() && (seen() || await askPage(checkTimeout)));
+    waiting = held = false;
+    answered.abort(); // closes the question
+    if (!window.isDestroyed()) window.setTitle(contents.getTitle());
+  }
+  window.on("page-title-updated", (event) => {
+    if (waiting) event.preventDefault();
+  });
+  contents.on("dom-ready", () => contents.mainFrame.executeJavaScript(watchPage).catch(() => {}));
+  contents.on("will-prevent-unload", wait); // the page did not let itself be left
 
   async function ask() {
     const { signal } = answered;
@@ -121,19 +115,19 @@ function guardSaves(window) {
     if (busy) return true;
     busy = true;
     try {
-      if (!(await unansweredSave())) return false;
+      if (!held && !(await unansweredSave())) return false;
+      if (window.isDestroyed()) return false;
       if (held) await ask();
       else {
-        held = true;
         wait();
-        settle(); // it may have been answered by now
+        held = true;
       }
       return true;
     } finally {
       busy = false;
     }
   }
-  return { saving, holdForSave };
+  return { saving: () => waiting || seen(), holdForSave };
 }
 
 function openWindow(signIn, hold, sessionEnded) {
