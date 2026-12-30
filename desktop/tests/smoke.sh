@@ -34,5 +34,7 @@ if [ "${ROLECALL_TEST_NO_SANDBOX:-}" = 1 ]; then
 fi
 timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
   "$electron/dist/electron" "$@" "$scratch/app/tests/smoke.js"
+timeout 90s xvfb-run -a -s '-screen 0 1440x1000x24' \
+  "$electron/dist/electron" "$@" "$scratch/app/tests/refusal.js"
 timeout 420s xvfb-run -a -s '-screen 0 1440x1000x24' \
   node "$scratch/app/tests/lifecycle.js"

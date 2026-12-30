@@ -464,7 +464,7 @@
       error.textContent = message;
       return;
     }
-    tell(message);
+    tell(naming(event.detail.requestConfig.from, message));
   }
 
   function tell(message) {
@@ -488,13 +488,60 @@
     say(event, NOT_ANSWERING);
   });
 
+  // Another record can be open by the time a change made from one is answered, or take its
+  // refusal away later. A refusal therefore names the Application it was for.
+  function sender(form) {
+    var pane = form.closest("#record-body");
+    return pane && { app: pane.getAttribute("data-rolecall-app"), name: pane.querySelector("h1").textContent.trim() };
+  }
+
+  function naming(from, message) {
+    return from && message.indexOf(from.name) < 0 ? from.name + " \u00b7 " + message : message;
+  }
+
+  function words(note) {
+    return note.textContent.trim().replace(/\s+/g, " ");
+  }
+
+  // The refusal a piece of a page holds, or "".
+  function refusalIn(root) {
+    var note = all(root, '[role="alert"], .error-text').find(words);
+    return note ? words(note) : "";
+  }
+
+  // Refusals a record shows, to be said once they leave the page: another record was opened,
+  // or live refresh redrew this one.
+  var shown = [];
+
+  function refused(from, message) {
+    var pane = byId("record-body");
+    var note = pane && pane.getAttribute("data-rolecall-app") === from.app &&
+      all(pane, '[role="alert"]').find(function (n) { return words(n) === message; });
+    if (note) {
+      shown.push({ note: note, message: naming(from, message) });
+    } else {
+      tell(naming(from, message));
+    }
+  }
+
+  function sayLost() {
+    setTimeout(function () { // after the whole answer, which may empty the feedback box
+      shown = shown.filter(function (refusal) {
+        if (!refusal.note.isConnected) {
+          tell(refusal.message);
+        }
+        return refusal.note.isConnected;
+      });
+    });
+  }
+  document.addEventListener("htmx:afterSwap", sayLost);
+  document.addEventListener("htmx:oobAfterSwap", sayLost);
+
   // A refusal drawn for a place that is no longer on the page is said instead.
   function sayRefusal(answer) {
-    var alert = all(answer, '[role="alert"], .error-text').find(function (note) {
-      return note.textContent.trim();
-    });
-    if (alert) {
-      tell(alert.textContent.trim().replace(/\s+/g, " "));
+    var message = refusalIn(answer);
+    if (message) {
+      tell(message);
     }
   }
 
@@ -512,22 +559,36 @@
       return;
     }
     var place = event.detail.target;
+    var from = event.detail.requestConfig.from = sender(form);
+    // Saving again replaces what was refused before.
+    shown = shown.filter(function (refusal) {
+      return !form.contains(refusal.note) && !place.contains(refusal.note);
+    });
     var gone = false;
     xhr.addEventListener("readystatechange", function () { // before htmx draws the answer
       gone = !place.isConnected;
     });
+    function read() {
+      return new DOMParser().parseFromString(xhr.responseText, "text/html");
+    }
     xhr.addEventListener("load", function () {
-      if (xhr.status >= 400) {
+      var failed = xhr.status >= 400;
+      if (from) {
+        var message = failed ? refusal(xhr) : xhr.responseText && refusalIn(read());
+        if (message) {
+          refused(from, message);
+        }
+      } else if (failed) {
         if (!form.isConnected) {
           tell(refusal(xhr));
         }
       } else if (gone && xhr.responseText) {
-        sayRefusal(new DOMParser().parseFromString(xhr.responseText, "text/html"));
+        sayRefusal(read());
       }
     });
     xhr.addEventListener("error", function () {
       if (!form.isConnected) {
-        tell(NOT_ANSWERING);
+        tell(naming(from, NOT_ANSWERING));
       }
     });
   });
