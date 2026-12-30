@@ -63,7 +63,9 @@ func CreateWorkspace(home, target string, opts CreateWorkspaceOptions) (CreateWo
 	if home == "" {
 		return CreateWorkspaceResult{}, errors.New("home directory is required")
 	}
-	target = strings.TrimSpace(target)
+	if !filepath.IsAbs(target) {
+		target = strings.TrimSpace(target)
+	}
 	if target == "" {
 		return CreateWorkspaceResult{}, errors.New("Workspace path is required")
 	}

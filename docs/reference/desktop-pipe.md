@@ -41,9 +41,10 @@ sequenceDiagram
     P->>C: start
     Note over C: Opens the Workspace, binds 127.0.0.1
     C->>P: ready, with the sign-in link
-    P->>C: loads the link over HTTP
-    C->>P: request 1, reload
-    P->>C: reply 1
+    P->>C: redeems the link over HTTP
+    C->>P: request 1, reload with a fresh sign-in link
+    P->>C: reply 1, accepted
+    Note over P: Redeem the link and wait for every save to be answered, then load the page
     P->>C: close stdin
     Note over C: Finishes any write, exits 0
 ```
@@ -60,7 +61,7 @@ sequenceDiagram
 {"type":"hello","version":"v1.0.0"}
 {"type":"start"}
 {"type":"ready","url":"http://127.0.0.1:49152/RANDOM/?t=TOKEN"}
-{"type":"request","id":1,"action":"reload"}
+{"type":"request","id":1,"action":"reload","url":"http://127.0.0.1:49152/RANDOM/?t=NEW_TOKEN"}
 {"type":"reply","id":1}
 ```
 
@@ -92,24 +93,39 @@ Each action is one method of [`screens.Host`](../../internal/desktop/screens/hos
 
 | Action | Request fields | Reply fields | Status |
 | --- | --- | --- | --- |
-| `reload` | none | none | Works |
-| `pick_folder` | `title`, `initial` (a folder, or absent) | `path`, absent if the Owner cancelled | Reserved for #507 |
-| `open_external` | `url`, only `https://` | none | Reserved for #507 |
+| `reload` | `url`, a fresh sign-in link at the current loopback origin, optional `request_id` | none | Works |
+| `pick_folder` | `title`, optional absolute `initial` path and `request_id` | Absolute `path`, absent if the Owner cancelled | Works |
+| `open_external` | `url`, an absolute HTTPS address without credentials | none | Works |
 | `reveal` | `paths`, one or more absolute paths | none | Reserved for #529 |
 | `set_appearance` | `mode`: `system`, `light` or `dark` | none | Reserved for #529 |
 
 Until a reserved action is built, the child sends no request for it and the screen gets an error.
 
-- **Match replies by `id`.** Requests can overlap, and replies can come in any order.
-- **Always reply.** For a failure, or an action the parent does not know, set `error` to a short
-  sentence. The Owner may read it.
-- **Reply to `reload` once it has begun**, not once the page has loaded. The change that asked for it
-  is waiting for the reply. The child gives up after 10 seconds, and ignores a later reply.
-- **Check the fields again in the parent.** `open_external` can carry a link from a job ad.
+- **Match replies by `id`.** Use a positive integer. Requests can overlap, and replies can come in
+  any order. Go ignores a late reply after a request ends.
+- **Always reply to a request with a valid ID.** Use a short `error` string for unknown actions,
+  bad fields or a failed action. A reply has either an error or the action’s result.
+- **Wait for the Owner.** A folder picker is parented to the window and has no reply deadline. A
+  cancelled picker returns only `type` and `id`. A path is a JSON string and may contain whitespace,
+  quotes and non-ASCII characters. Go stops waiting when the HTTP request or pipe ends. Electron
+  ends a pending picker request when the window or its renderer goes away.
+- **Identify the request.** Electron sets `X-Rolecall-Request` on local POSTs. Go echoes its numeric
+  string as `request_id` on picker and reload actions. Only the matching POST is exempt from the
+  save guard while its picker is open. The guard counts the POST again before Go receives a path.
+- **Check links on both ends.** Only parsed HTTPS links with a hostname and no username or password
+  go to the usual browser. Electron applies the same rule to new windows, top-level navigation and
+  redirects from the page. A job ad can contain untrusted text.
+- **Acknowledge a queued reload at once.** The POST that requested it cannot be answered until Go
+  gets this reply. Electron redeems the latest link in its in-memory session and navigates once the window has no
+  unanswered saves. The page also sends any save it held back during a close check. If another write overlapped, the
+  Owner can review its result before reloading.
+  The token never enters a window address. Go sends no page redirect on a successful Electron
+  switch or recovery.
+- **Bound unattended waits.** Go gives up on `reload`, `open_external` and other actions that
+  need no answer from the Owner after 10 seconds.
 
-To add an action, add its fields to the message types in `pipe.go`, implement the `Host` method, and
-add tests and a row here. An action a person answers, such as `pick_folder`, has no time limit. It
-ends when its page goes or the pipe closes.
+To add an action, add its fields to the message types in `pipe.go`, implement the `Host` method,
+and add a short handler, tests and a row here.
 
 ## Ending the run
 
