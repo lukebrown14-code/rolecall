@@ -86,7 +86,8 @@ func insertRole(tx *sql.Tx, i int, role map[string]json.RawMessage) error {
 	err = tx.QueryRow(`INSERT INTO target_roles(track_id,position,attributes)
  VALUES((SELECT id FROM tracks WHERE name=?),?,?) RETURNING id`, track, i, string(fields)).Scan(&rid)
 	if err != nil {
-		return fmt.Errorf("invalid Track or duplicate id: %w", err)
+		return &advised{err: fmt.Errorf("the Track %q is not in workspace.json, or the id %q is used twice: %w", track, id, err),
+			do: "Add the Track to workspace.json, or correct that file"}
 	}
 	for pos, title := range titles {
 		if _, err = tx.Exec("INSERT INTO role_aliases VALUES(?,?,?)", rid, pos, title); err != nil {

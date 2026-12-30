@@ -49,17 +49,17 @@ func (s *Store) importSettings() error {
 	}
 	w, err := readWorkspace(root)
 	if err != nil {
-		return err
+		return stopImport(path, err)
 	}
 	ws := settingsFrom(w)
 	if ws.Err != nil {
-		return ws.Err
+		return stopImport(path, ws.Err)
 	}
 	if _, err = strictSearchRules(w.Values[settingSearchRules], w.Values[settingSources]); err != nil {
-		return err
+		return stopImport(path, err)
 	}
 	if err = ValidTrackList(ws.Tracks); err != nil {
-		return err
+		return stopImport(path, err)
 	}
 	if err = createDatabaseFile(root); err != nil {
 		return err
@@ -79,7 +79,7 @@ func (s *Store) importSettings() error {
 	}
 	if w.Raw != nil {
 		if err = checkSettingsJSON(tx, w.Raw); err != nil {
-			return fmt.Errorf("workspace.json: %w", err)
+			return stopImport(path, err)
 		}
 	}
 	existing, err := settingsTracks(tx)
@@ -91,11 +91,11 @@ func (s *Store) importSettings() error {
 	}
 	for _, key := range w.Keys {
 		if err = putSetting(tx, key, w.Values[key]); err != nil {
-			return fmt.Errorf("workspace.json %s: %w", key, err)
+			return stopImport(path, fmt.Errorf("%s: %w", key, err))
 		}
 	}
 	if err = importCatalogue(tx, s); err != nil {
-		return err
+		return stopImport(filepath.Join(root, jobsSegment, "roles.json"), err)
 	}
 	if err = importProfile(tx, s); err != nil {
 		return err

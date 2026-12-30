@@ -62,12 +62,13 @@ func (s *Store) indexSent(tx *sql.Tx, folder string, id int64) error {
 		}
 		entry, _, err := parseFlow(raw)
 		if err != nil {
-			return err
+			return stopImport(filepath.Join(dir, sentManifest), err)
 		}
 		size, ok := wholeNumber(entry["bytes"])
 		actual, found := sizes[entry["path"]]
 		if !ok || !found || size != actual {
-			return fmt.Errorf("missing or incomplete sent file %q", entry["path"])
+			return stopImport(filepath.Join(dir, sentManifest), &advised{err: fmt.Errorf("missing or incomplete sent file %q", entry["path"]),
+				do: "Put that file back in sent/ as it was sent, from a copy or a backup"})
 		}
 	}
 	return nil

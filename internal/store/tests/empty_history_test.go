@@ -1,0 +1,117 @@
+package store_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukebrown14-code/rolecall/internal/store"
+	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	"github.com/lukebrown14-code/rolecall/internal/tracker"
+)
+
+// requireEmptyHistoryLead reads folder, which must be a Lead with no Status date at all.
+func requireEmptyHistoryLead(t *testing.T, s *store.Store, folder string) store.Application {
+	t.Helper()
+	a, err := s.Rescan(folder)
+	if err != nil || a == nil || a.Malformed != nil {
+		t.Fatalf("Rescan = %+v, %v", a, err)
+	}
+	if a.Status != store.StatusLead || len(a.StatusLog) != 0 || a.LastChange != nil || a.AppliedDate != nil {
+		t.Fatalf("Status %s, history %+v, want a Lead with none", a.Status, a.StatusLog)
+	}
+	return *a
+}
+
+func TestAnEmptyStatusHistoryImportsAsALead(t *testing.T) {
+	root := testenv.EmptyHistoryWorkspace(t, firstOpenFixtures)
+	before := testenv.RecordBefore(t, root)
+	s := openAndClose(t, root)
+	testenv.RequireOneFullBackup(t, root, before)
+	for rel := range testenv.EmptyHistories {
+		folder := filepath.Join(s.Root(), filepath.FromSlash(rel))
+		a := requireEmptyHistoryLead(t, s, folder)
+		if a.Company != "Saltbush Works" || a.Fit != "Good" || a.NextStep == nil || len(a.Contacts) != 1 {
+			t.Fatalf("fields lost: %+v", a)
+		}
+	}
+}
+
+func TestAnApplicationWithNoHistoryMovesUndoesAndSurvivesCopies(t *testing.T) {
+	root := testenv.EmptyHistoryWorkspace(t, firstOpenFixtures)
+	s := openAndClose(t, root)
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	session := tracker.NewSession(s, func() time.Time { return now })
+	folder := filepath.Join(s.Root(), "jobs", "Platform", "no-key")
+	untouched := filepath.Join(s.Root(), "jobs", "Platform", "empty-list")
+
+	// An edit that moves no Status leaves the history empty.
+	if err := s.SetNextStep(folder, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := requireEmptyHistoryLead(t, s, folder)
+	if _, err := session.Move(a, store.StatusShortlisted, tracker.MoveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := s.Rescan(folder); err != nil || moved.Status != store.StatusShortlisted || len(moved.StatusLog) != 1 {
+		t.Fatalf("moved = %+v, %v", moved, err)
+	}
+	if _, err := session.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	undone, err := s.Rescan(folder)
+	if err != nil || undone.Status != store.StatusLead || len(undone.StatusLog) != 2 {
+		t.Fatalf("undone = %+v, %v", undone, err)
+	}
+
+	backup := filepath.Join(t.TempDir(), "backup")
+	if err := s.Backup(backup); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(t.TempDir(), "restored")
+	if err := store.RestoreBackup(backup, restored); err != nil {
+		t.Fatal(err)
+	}
+	again := openAndClose(t, restored)
+	requireEmptyHistoryLead(t, again, filepath.Join(again.Root(), "jobs", "Platform", "empty-list"))
+	requireEmptyHistoryLead(t, s, untouched)
+
+	var out bytes.Buffer
+	if err := s.WritePortableExport(context.Background(), &out); err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	for _, f := range z.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.Copy(&all, r); err != nil {
+			t.Fatal(err)
+		}
+		_ = r.Close()
+	}
+	if !strings.Contains(all.String(), "Engineer empty-list") {
+		t.Fatal("the export leaves out an Application with no history")
+	}
+
+	// The record the import read is kept byte for byte.
+	for rel, log := range testenv.EmptyHistories {
+		for _, base := range []string{s.Root(), filepath.Join(s.Root(), ".rolecall-original")} {
+			data, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(rel), "meta.yml"))
+			if err != nil || !strings.HasSuffix(string(data), "sam.lee@example.test}\n"+log) {
+				t.Errorf("%s/%s changed: %q, %v", base, rel, data, err)
+			}
+		}
+	}
+}

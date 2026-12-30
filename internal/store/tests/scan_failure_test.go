@@ -58,7 +58,9 @@ func TestScanReturnsADatabaseFailure(t *testing.T) {
 // A record whose Status history is broken is one bad record: Scan still succeeds.
 func TestScanReportsABrokenStatusHistoryAsOneRecord(t *testing.T) {
 	t.Parallel()
-	root := restartDatabase(t, "DROP TRIGGER immutable_delete", "DELETE FROM status_history")
+	// A history that does not start at its first entry. One with no entry at all is what an
+	// old Workspace's empty status_log imports as, and is a Lead.
+	root := restartDatabase(t, "DROP TRIGGER immutable_update", "UPDATE status_history SET seq=seq+10")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
