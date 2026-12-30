@@ -22,6 +22,14 @@ var (
 // calls this needs a TestMain that calls Main, so the shared import is removed at the end.
 func ImportedFixture(t testing.TB, src string) string {
 	t.Helper()
+	root := t.TempDir()
+	PrepareImportedFixture(t, root, src)
+	return root
+}
+
+// PrepareImportedFixture is ImportedFixture with the copy made at root.
+func PrepareImportedFixture(t testing.TB, root, src string) {
+	t.Helper()
 	importedMu.Lock()
 	once, ok := imported[src]
 	if !ok {
@@ -33,11 +41,9 @@ func ImportedFixture(t testing.TB, src string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
 		t.Fatal(err)
 	}
-	return root
 }
 
 func importFixture(src string) (string, error) {

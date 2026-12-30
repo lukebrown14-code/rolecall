@@ -28,9 +28,7 @@ type settings struct {
 func settingsStart(t *testing.T, options ...screens.Option) *settings {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "workspace")
-	if err := testenv.PrepareSQLiteFixture(root, fixture); err != nil {
-		t.Fatal(err)
-	}
+	testenv.PrepareImportedFixture(t, root, fixture)
 	r := startIn(t, root, options...)
 	cookie := r.signIn()
 	page := r.page("/today")

@@ -45,7 +45,8 @@ func init() {
 		return nil
 	}
 	// These tests open hundreds of Workspaces, so they do not wait for the disk each time. The
-	// tests in the tests folder do, and dir_sync_*_test.go flushes real folders.
+	// tests in the tests folder flush files and folders, dir_sync_*_test.go flushes real folders,
+	// and the programs that cmd/rolecall/tests starts sync SQLite too.
 	flushFolder = func(path string) error {
 		if hooks, _ := hooksFor(path); hooks.Sync != nil {
 			return hooks.Sync(path)
