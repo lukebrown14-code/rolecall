@@ -14,7 +14,7 @@ scripts/check-go.sh              # gofmt, architecture rules, go vet, golangci-l
 go test -race ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.3.0 ./...    # known vulnerabilities in dependencies
 ruff check plugin                # lints the Plugin's tests (needs: python3 -m pip install ruff==0.15.0 pytest==9.2.0)
-python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py
+python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py scripts/tests/test_check_release_blockers.py
 ```
 
 To see what a run skipped and how much it covers, write `go test -json` to a file and read it with
@@ -139,15 +139,25 @@ Rolecall is in initial development (0.x). Read every change since the last tag, 
 minor version for a feature or a breaking change (such as a Workspace file change that needs a
 migration) and the patch version for fixes only. Docs, tests or CI alone need no release.
 
+A pushed tag cannot be moved, so find problems before tagging:
+
 ```sh
 git switch main && git pull
-git log --oneline "$(git describe --tags --abbrev=0)"..HEAD   # what this release ships
-git tag vX.Y.Z && git push origin vX.Y.Z
+git log --oneline "$(gh release view --json tagName --jq .tagName)"..HEAD   # everything since the last published release
+scripts/check-release-blockers.sh        # no open issue has the release-blocker label
+gh workflow run release.yml --ref main   # dry run: CI and every build, nothing published
 ```
 
-The first job, `tag`, runs `scripts/check-release-tag.sh`: it fails the release unless the tag is
-`vMAJOR.MINOR.PATCH` (optionally `-rc.N`) and points at a commit on `main`. Run it locally before
-pushing the tag: `scripts/check-release-tag.sh vX.Y.Z`.
+Read the pull requests that `git log` lists for work they say must finish before the release. Once
+the dry run passes on the commit you will tag:
+
+```sh
+git tag vX.Y.Z && scripts/check-release-tag.sh vX.Y.Z && git push origin vX.Y.Z
+```
+
+Label an issue `release-blocker` when the next release must wait for it. The first job, `tag`,
+fails the release while one is open, or unless the tag is `vMAJOR.MINOR.PATCH` (optionally `-rc.N`)
+on a commit on `main`.
 
 The tag runs `.github/workflows/release.yml`: after the tag check, in parallel it runs the whole CI workflow on the tagged
 commit, builds native Linux archives on `ubuntu-24.04` (`amd64`) and `ubuntu-24.04-arm`

@@ -250,4 +250,4 @@ jobs:
       # Pin these so a newer release cannot change the rules mid-branch.
       - run: python3 -m pip install pytest==9.2.0 ruff==0.15.0
       - run: ruff check plugin
-      - run: python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py
+      - run: python3 -m pytest plugin/tests scripts/tests/test_check_personal_data.py scripts/tests/test_test_report.py scripts/tests/test_check_release_blockers.py
