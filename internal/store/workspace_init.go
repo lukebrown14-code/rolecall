@@ -63,11 +63,15 @@ func InitializeStarterWorkspace(root string) error {
 	if err = importDatabase(stage, nil); err != nil {
 		return err
 	}
-	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {
+	// A new Workspace has nothing from before this Rolecall to keep.
+	db, err := workspaceDB(stage)
+	if err != nil {
 		return err
 	}
-	// A new Workspace has nothing from before this Rolecall to keep.
-	if err = (&Store{}).writeFirstOpen(root, FirstOpen{}); err != nil {
+	if err = errors.Join((&Store{db: db}).markOpened(FirstOpen{}), db.Close()); err != nil {
+		return err
+	}
+	if err = atomicWrite(nil, filepath.Join(root, gitignoreFile), []byte(newGitignore()), privateFileMode); err != nil {
 		return err
 	}
 	if err = os.Rename(filepath.Join(stage, databaseName), filepath.Join(root, databaseName)); err != nil {

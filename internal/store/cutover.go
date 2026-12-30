@@ -66,7 +66,7 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 	held := false
 	err = s.exclusively(func(locked *Store) error {
 		held = true
-		var copied string
+		var copied *FirstOpen
 		if _, err := os.Lstat(filepath.Join(s.root, databaseName)); errors.Is(err, os.ErrNotExist) {
 			if copied, err = locked.copyBeforeImport(); err != nil {
 				return fmt.Errorf(backupFailed, err)
@@ -83,7 +83,8 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 			return err
 		}
 		// Before anything below changes the Workspace.
-		if err := locked.backupBeforeOpening(copied); err != nil {
+		first, err := locked.backupBeforeOpening(copied)
+		if err != nil {
 			_ = locked.Close()
 			return fmt.Errorf(backupFailed, err)
 		}
@@ -98,6 +99,12 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 		if err := locked.tightenModes(); err != nil {
 			_ = locked.Close()
 			return err
+		}
+		// Last, so that an open that stops part way is still not the first. The backup is
+		// saved, so a database that cannot be written, which opens all the same, is no reason
+		// to stop: the next open finds that backup again.
+		if first != nil && locked.markOpened(*first) != nil {
+			s.unrecorded = first
 		}
 		s.db = locked.db
 		return nil

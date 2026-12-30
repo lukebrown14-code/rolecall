@@ -2,6 +2,7 @@ package screens_test
 
 import (
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,6 +33,31 @@ func TestTheOwnerIsToldWhereTheFirstOpenBackupIs(t *testing.T) {
 	}
 }
 
+// The notice stays true once the backup is gone.
+func TestTheNoticeSaysWhenTheBackupIsGone(t *testing.T) {
+	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
+	r := startIn(t, root)
+	owner := signedInMover(t, r, root)
+	if err := os.Rename(testenv.BackupsBeside(t, root)[0], filepath.Join(t.TempDir(), "moved")); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []string{"/today", "/settings?page=backup-and-export"} {
+		says(t, owner.get(page), "The backup is not there now")
+	}
+}
+
+func TestTheNoticeNamesWhatTheBackupDoesNotHold(t *testing.T) {
+	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "papers")); err != nil {
+		t.Skip("this system makes no symbolic links:", err)
+	}
+	r := startIn(t, root)
+	owner := signedInMover(t, r, root)
+	for _, page := range []string{"/today", "/settings?page=backup-and-export"} {
+		says(t, owner.get(page), "does not hold these in full", "<code>papers</code>", "not what it leads to")
+	}
+}
+
 func TestTheNoticeNamesAFileThatDiffers(t *testing.T) {
 	root := testenv.BeforeV1Workspace(t, "../../../../fixtures")
 	const sent = "jobs/SWE/ironbark-energy-software-engineer-grid-systems-2026-09-29/sent/resume.md"
@@ -39,6 +65,6 @@ func TestTheNoticeNamesAFileThatDiffers(t *testing.T) {
 	r := startIn(t, root)
 	owner := signedInMover(t, r, root)
 	for _, page := range []string{"/today", "/settings?page=backup-and-export"} {
-		says(t, owner.get(page), sent, "did not match what Rolecall had recorded", "as they were found")
+		says(t, owner.get(page), sent, "did not match what Rolecall had recorded", "as it was found")
 	}
 }

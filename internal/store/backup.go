@@ -96,24 +96,8 @@ func (s *Store) Backup(dest string) error {
 		if err := copyActivity(s.root, stage); err != nil {
 			return err
 		}
-		if err := verifyCopy(stage, nil); err != nil {
-			return err
-		}
-		return copyFirstOpen(s.root, stage)
+		return verifyCopy(stage, nil)
 	})
-}
-
-// copyFirstOpen carries the record of the first open, which no seal covers, so that a
-// release that does not know it reads the backup all the same.
-func copyFirstOpen(root, stage string) error {
-	data, err := readRegular(filepath.Join(root, firstOpenFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return atomicWrite(nil, filepath.Join(stage, firstOpenFile), data, privateFileMode)
 }
 
 // copyActivity copies activityNames under root, as they are now, to stage.
@@ -187,19 +171,36 @@ type RestoreReport struct {
 	// GuardrailsSetToAsk are the Guardrails the backup held at Allow, which the restored
 	// Workspace holds at Ask (ADR-0024).
 	GuardrailsSetToAsk []Guardrail
+	// NotHeld are files that were in the backed-up folder and did not come back in full,
+	// because the backup does not hold them.
+	NotHeld []NotHeld
+	// Unlisted are files in the backup folder that its list does not name, so were left there.
+	Unlisted []string
 }
 
-// Note is a sentence, with a space after it, saying which Guardrails the restore set from
-// Allow to Ask each time. It is empty when it set none.
+// Note is what the Owner must know of the restore, as sentences each with a space after it:
+// what did not come back, and which Guardrails were set from Allow to Ask each time. It is
+// empty when there is nothing to say.
 func (r RestoreReport) Note() string {
-	if len(r.GuardrailsSetToAsk) == 0 {
-		return ""
+	var note strings.Builder
+	if len(r.NotHeld) > 0 {
+		names := make([]string, len(r.NotHeld))
+		for i, n := range r.NotHeld {
+			names[i] = n.Path + " (" + n.Why + ")"
+		}
+		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
 	}
-	names := make([]string, len(r.GuardrailsSetToAsk))
-	for i, g := range r.GuardrailsSetToAsk {
-		names[i] = g.Name()
+	if len(r.Unlisted) > 0 {
+		note.WriteString("Not restored, because the backup's list does not name them: " + noteNames(r.Unlisted) + ". They are still in the backup folder. ")
 	}
-	return "Guardrails at Allow were set to Ask each time: " + strings.Join(names, ", ") + ". "
+	if len(r.GuardrailsSetToAsk) > 0 {
+		names := make([]string, len(r.GuardrailsSetToAsk))
+		for i, g := range r.GuardrailsSetToAsk {
+			names[i] = g.Name()
+		}
+		note.WriteString("Guardrails at Allow were set to Ask each time: " + strings.Join(names, ", ") + ". ")
+	}
+	return note.String()
 }
 
 // RestoreBackupReport is RestoreBackup, and reports what it changed. Before the Workspace is
@@ -215,21 +216,24 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		if err != nil {
 			return fmt.Errorf("expected a Rolecall backup folder: %w", err)
 		}
-		whole, err := readRegular(filepath.Join(source, wholeSeal))
+		list, err := readRegular(filepath.Join(source, backupListName))
 		switch {
-		case errors.Is(err, os.ErrNotExist):
-			if _, err = workspaceFiles(source, stage, sealedNames...); err != nil {
-				return err
-			}
-			if err = verifyCopy(stage, seal); err != nil {
-				return err
-			}
-			err = copyFirstOpen(source, stage)
 		case err == nil:
-			err = restoreWhole(source, stage, seal, whole)
+			err = restoreWhole(source, stage, list, &report)
+		case !errors.Is(err, os.ErrNotExist):
+		case string(seal) == wholeSeal:
+			err = fmt.Errorf("backup is damaged or incomplete: %s is missing, so Rolecall cannot tell what else is. To use the backup as it is, copy its folder, delete %s from the copy and open the copy", backupListName, backupSeal)
+		default:
+			// The seal covers everything such a backup holds.
+			if _, err = workspaceFiles(source, stage, sealedNames...); err == nil {
+				err = verifyCopy(stage, seal)
+			}
 		}
 		if err != nil {
 			return err
+		}
+		if _, err := os.Lstat(filepath.Join(stage, databaseName)); errors.Is(err, os.ErrNotExist) {
+			return nil // from before the database, and so before Guardrails
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
 		return err

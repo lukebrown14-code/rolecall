@@ -61,18 +61,24 @@ the Workspace writable, then open it again. Rolecall tells you where the first b
 notice and under **Settings → Backup and export**. It never removes these backups. Delete old ones
 yourself; keep them as private as the Workspace. A new Workspace needs none.
 
-The number after `-backup-v` is the Workspace version. Restore one with `rolecall restore`. A `-v0-`
-backup is from before the database (v0.7.4 and earlier): it is a plain copy of the whole folder, so
-do not use `restore`. Copy the folder and open the copy.
+The number after `-backup-v` is the Workspace version, and `-v0-` is from before the database
+(v0.7.4 and earlier). Restore any of them with `rolecall restore`.
 
-The first backup also holds your own files in the Workspace folder, and this version's `restore`
-brings them back. An older release's `restore` leaves them out; copy them from the backup folder.
-If a file of yours cannot be read, the notice names it, and the backup does not hold it. A folder
-with no Profile and no Application has only its Rolecall files copied.
+The first backup holds the whole Workspace folder as it was found, your own files included, and
+`rolecall-backup-files.txt` in it lists every one. The notice names what needs your attention:
 
-If a file no longer matches what Rolecall recorded, such as a submitted file edited by hand, the
-first backup holds it as found and the notice names it. Only this version or later can restore that
-backup. An upgrade still stops on such a file, as earlier releases do.
+- **Files that no longer match what Rolecall recorded**, such as a submitted file edited by hand. The
+  backup holds them as they were. An upgrade from v0.8 to v0.10 still stops on such a file, as v0.11
+  does.
+- **What the backup does not hold in full, and why**: a file that could not be read, a link that leads
+  out of the folder, or a file that never stopped changing. Restoring names them again.
+
+If the folder has no Profile and no Application, only its Rolecall files are copied. A copy of a
+Workspace that this version has already opened gets no second first backup.
+
+An older release restores the first backup only when the folder held nothing beyond Rolecall's own
+files, all in order. It refuses any other with `backup is damaged or incomplete`. To use one there,
+copy the backup folder, delete `rolecall-backup.sha256` from the copy, and open the copy.
 
 If another program says it is still working on the Workspace, it may be saving a backup. Wait, then
 try again.

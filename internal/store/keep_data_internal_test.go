@@ -184,9 +184,7 @@ func TestABuildFromSourceHasNoProgramFolder(t *testing.T) {
 func TestAFirstOpenThatUpgradesSavesOneBackup(t *testing.T) {
 	root := currentDatabase(t)
 	execAll(t, root, shapeF10a597...)
-	if err := os.Remove(filepath.Join(root, firstOpenFile)); err != nil {
-		t.Fatal(err)
-	}
+	execAll(t, root, "PRAGMA application_id=0")
 	s, err := OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)

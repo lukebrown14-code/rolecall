@@ -5,74 +5,154 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
-// firstOpenFile records in the Workspace that this Rolecall has opened it, so the backup
-// before the first open (ADR-0025) is saved once, whichever program opens it and wherever
-// the Owner moves the backup. It is a file of Rolecall's own, outside the database and the
-// Workspace's parts, so no import, setting or MCP tool makes one. A backup saved after it
-// carries it; the backup it names does not, so that one, restored, is backed up in turn.
-const firstOpenFile = databaseName + ".first-open"
+// openedByV1 is the database's application_id once this Rolecall has made or opened it: "Rlc1"
+// in ASCII. Earlier releases leave it 0 and ignore it. It is part of the database itself, so
+// it goes wherever the records go and nowhere else, no file of the Owner's can take its
+// place, and no import, setting or MCP tool writes it. A backup saved before it was written,
+// restored, is backed up in its turn.
+const openedByV1 = 0x526C6331
 
-// firstOpenMark tells the record from any other file of that name.
-const firstOpenMark = "first-open"
+// firstOpenKey is the preference that says where the backup before the first open is. It only
+// informs the Owner, and means nothing in a database that is not openedByV1. It is no
+// setting, so no settings read holds it.
+const firstOpenKey = "first_open_backup"
 
 const backupFailed = "Rolecall could not back up the Workspace, so it did not open it. Fix the problem and retry opening: %w"
 
 // FirstOpen is what was saved before the Workspace was first opened.
 type FirstOpen struct {
-	// Backup is where the backup is, or "" for a Workspace that needed none.
+	// Backup is where the backup was saved, or "" for a Workspace that needed none.
 	Backup string `json:"backup,omitempty"`
 	// Differs are the files that did not match what Rolecall had recorded. The backup
 	// holds them as they were found.
 	Differs []string `json:"differs,omitempty"`
-	// Missed are files of the Owner's own that could not be read, so are not in the backup.
-	Missed []string `json:"missed,omitempty"`
+	// NotHeld are the files the backup does not hold in full.
+	NotHeld []NotHeld `json:"not_held,omitempty"`
+	// More counts what Differs and NotHeld leave out. The list in the backup has them all.
+	More int `json:"more,omitempty"`
 	// Seen is true once the Owner has dismissed the notice.
 	Seen bool `json:"seen,omitempty"`
+	// Gone is true when there is no backup at Backup now: it was moved or deleted, or this
+	// is a copy of the Workspace.
+	Gone bool `json:"-"`
 }
 
-type firstOpenRecord struct {
-	Rolecall string `json:"rolecall"`
-	FirstOpen
+// BackupList is the name of the full list in the backup.
+func (FirstOpen) BackupList() string { return backupListName }
+
+// noticeNames is the most files of a kind that the Owner is told by name.
+const noticeNames = 20
+
+// recordOf is what the Owner is told of the whole backup at path.
+func recordOf(backup string, list backupList) FirstOpen {
+	record := FirstOpen{Backup: backup}
+	for _, name := range list.differs {
+		if !list.lacks(name) {
+			record.Differs = append(record.Differs, DisplayText(name))
+		}
+	}
+	for _, n := range list.notHeld() {
+		record.NotHeld = append(record.NotHeld, NotHeld{DisplayText(n.Path), DisplayText(n.Why)})
+	}
+	record.More = max(0, len(record.Differs)-noticeNames) + max(0, len(record.NotHeld)-noticeNames)
+	record.Differs = record.Differs[:min(len(record.Differs), noticeNames)]
+	record.NotHeld = record.NotHeld[:min(len(record.NotHeld), noticeNames)]
+	return record
 }
 
-func (s *Store) writeFirstOpen(root string, record FirstOpen) error {
-	b, err := json.Marshal(firstOpenRecord{firstOpenMark, record})
+// lacks reports a file that notHeld names, by itself or by a folder it is in.
+func (l backupList) lacks(name string) bool {
+	for ; name != "."; name = path.Dir(name) {
+		if l.entries[name].why != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// opened reports whether this Rolecall has made or opened the database.
+func (s *Store) opened() (bool, error) {
+	var id int64
+	err := s.db.QueryRow("PRAGMA application_id").Scan(&id)
+	return id == openedByV1, err
+}
+
+// markOpened records in the database that this Rolecall has opened it, and what it saved first.
+func (s *Store) markOpened(record FirstOpen) error {
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	return atomicWrite(s.files, filepath.Join(root, firstOpenFile), append(b, '\n'), privateFileMode)
+	defer func() { _ = tx.Rollback() }()
+	if record.Backup != "" {
+		if err := writeFirstOpen(tx, record); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA application_id=%d", openedByV1)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// readFirstOpen is the record, and whether there is one. Anything else in its place is
-// none, which costs one more backup and loses nothing.
-func (s *Store) readFirstOpen() (FirstOpen, bool) {
-	var record firstOpenRecord
-	b, err := readRegular(filepath.Join(s.root, firstOpenFile))
-	if err != nil || json.Unmarshal(b, &record) != nil || record.Rolecall != firstOpenMark {
-		return FirstOpen{}, false
+func writeFirstOpen(db execer, record FirstOpen) error {
+	b, err := json.Marshal(record)
+	if err != nil {
+		return err
 	}
-	return record.FirstOpen, true
+	_, err = db.Exec("INSERT INTO preferences VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", firstOpenKey, string(b))
+	return err
+}
+
+// readFirstOpen is what the database says was saved, or an empty record.
+func (s *Store) readFirstOpen() FirstOpen {
+	var record FirstOpen
+	var raw string
+	if opened, err := s.opened(); err != nil || !opened {
+		return record
+	}
+	if s.db.QueryRow("SELECT value FROM preferences WHERE name=?", firstOpenKey).Scan(&raw) != nil ||
+		json.Unmarshal([]byte(raw), &record) != nil {
+		return FirstOpen{}
+	}
+	return record
 }
 
 // FirstOpenBackup is what was saved before the first open.
 func (s *Store) FirstOpenBackup() FirstOpen {
-	record, _ := s.readFirstOpen()
+	if !s.Imported() {
+		return FirstOpen{}
+	}
+	record := s.readFirstOpen()
+	if record.Backup == "" && s.unrecorded != nil {
+		record = *s.unrecorded
+	}
+	if record.Backup != "" {
+		_, err := os.Lstat(filepath.Join(record.Backup, backupListName))
+		record.Gone = errors.Is(err, os.ErrNotExist)
+	}
 	return record
 }
 
 // DismissFirstOpenBackup records that the Owner has read where the backup is.
 func (s *Store) DismissFirstOpenBackup() error {
 	return s.exclusively(func(s *Store) error {
-		record, found := s.readFirstOpen()
-		if !found {
-			return nil
+		record := s.readFirstOpen()
+		if record.Backup == "" {
+			if s.unrecorded == nil {
+				return nil
+			}
+			record = *s.unrecorded
 		}
 		record.Seen = true
-		return s.writeFirstOpen(s.root, record)
+		return s.markOpened(record)
 	})
 }
 
@@ -87,79 +167,68 @@ func (e openingLocked) Error() string {
 func (e openingLocked) Unwrap() error { return e.err }
 
 // backupBeforeOpening saves a restorable copy beside the Workspace before this Rolecall
-// changes anything in it: the first time it opens it (ADR-0025), and before an upgrade
-// step (ADR-0021). copied is the copy already saved before an import, or "". Rolecall
-// never removes these copies.
-func (s *Store) backupBeforeOpening(copied string) error {
+// changes anything in it: a whole backup the first time it opens it (ADR-0025), and
+// otherwise an ordinary one before an upgrade step (ADR-0021). copied is the whole backup
+// already saved before an import, or nil. It returns what to record once the Workspace is
+// open, or nil when this is not the first open. Rolecall never removes these copies.
+func (s *Store) backupBeforeOpening(copied *FirstOpen) (*FirstOpen, error) {
 	version, err := databaseVersion(s.db)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	upgrade := version < schemaVersion
-	_, opened := s.readFirstOpen()
-	record := FirstOpen{Backup: copied}
-	switch {
-	// An import has just been made from the files copied holds.
-	case copied != "" && !upgrade:
-	case copied == "" && !opened:
-		// An upgrade needs records that check out. Without one, the Workspace opens in the
-		// release before this, so it must open here: the backup holds it as found.
-		record.Backup, err = s.backupBeside(version, func(dest string) (err error) {
-			record.Differs, record.Missed, err = s.snapshot(dest, upgrade)
-			return err
-		})
-	case upgrade:
-		var dest string
-		dest, err = s.backupBeside(version, s.Backup)
-		if copied == "" {
-			record.Backup = dest
+	opened, err := s.opened()
+	if err != nil {
+		return nil, err
+	}
+	upgrading := version < schemaVersion
+	if !opened && copied == nil {
+		record, err := s.backupWhole(version, upgrading)
+		return &record, err
+	}
+	if upgrading {
+		dest, err := s.nameBackup(version)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Backup(dest); err != nil {
+			return nil, err
 		}
 	}
-	if err != nil || (opened && copied == "") {
-		return err
-	}
-	return s.writeFirstOpen(s.root, record)
+	return copied, nil
 }
 
-// backupBeside names a new backup of a Workspace at version and has save make it.
-func (s *Store) backupBeside(version int, save func(dest string) error) (string, error) {
-	root, err := resolve(s.root)
-	if err != nil {
-		return "", err
-	}
-	dest := fmt.Sprintf("%s-backup-v%d-%s", root, version, time.Now().Format("20060102-150405.000"))
-	return dest, save(dest)
-}
-
-// copyBeforeImport saves a copy of a Workspace from before the database, which Backup
-// cannot read, before the import changes it, or finds one an earlier try saved of the
-// files as they still are. It returns "" when there is nothing to import, so that no
-// other folder is ever copied.
-func (s *Store) copyBeforeImport() (string, error) {
+// copyBeforeImport saves a whole backup of a Workspace from before the database, before the
+// import changes it. It returns nil when there is nothing to import, so that no other folder
+// is ever copied.
+func (s *Store) copyBeforeImport() (*FirstOpen, error) {
 	records, err := s.hasLegacyRecords()
 	if err != nil || !records {
-		return "", err
+		return nil, err
 	}
 	// A recovery folder without its database is refused by the import, not resumed.
 	original := filepath.Join(s.root, originalDir)
 	if _, err := os.Lstat(original); err == nil {
 		if _, err := os.Lstat(filepath.Join(original, databaseName)); errors.Is(err, os.ErrNotExist) {
-			return "", nil
+			return nil, nil
 		} else if err != nil {
-			return "", err
+			return nil, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+		return nil, err
 	}
-	root, err := resolve(s.root)
-	if err != nil {
-		return "", err
-	}
-	// Version 0 is the Workspace before the database.
 	const beforeDatabase = 0
-	wanted := importCopy(root)
-	if earlier, err := earlierCopy(root, beforeDatabase, wanted); err != nil || earlier != "" {
-		return earlier, err
+	record, err := s.backupWhole(beforeDatabase, false)
+	return &record, err
+}
+
+// noteNames is names as a sentence lists them.
+func noteNames(names []string) string {
+	shown := slices.Clone(names[:min(len(names), noticeNames)])
+	for i, name := range shown {
+		shown[i] = DisplayText(name)
 	}
-	return s.backupBeside(beforeDatabase, func(dest string) error { return copyFolder(root, dest, wanted) })
+	if more := len(names) - len(shown); more > 0 {
+		shown = append(shown, fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(shown, ", ")
 }

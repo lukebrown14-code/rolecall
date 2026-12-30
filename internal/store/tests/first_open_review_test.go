@@ -255,7 +255,7 @@ func TestALinkOrAnUnreadableFileOfTheOwnersDoesNotLockThemOut(t *testing.T) {
 		}
 		s := openAndClose(t, root)
 		onlyBackup(t, root)
-		if missed := s.FirstOpenBackup().Missed; len(missed) != 1 || missed[0] != "locked.txt" {
+		if missed := s.FirstOpenBackup().NotHeld; len(missed) != 1 || missed[0].Path != "locked.txt" {
 			t.Errorf("missed = %v", missed)
 		}
 	})

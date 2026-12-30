@@ -904,13 +904,26 @@ lists a vector not met yet, by audit finding, in its known-drift table.
 
 ## The first-open record
 
-`rolecall.sqlite.first-open` records that this version of Rolecall has opened the Workspace, so the
-full backup before the first open (ADR-0025) is saved once. It is Rolecall's own JSON file, not a
-setting: no import or MCP tool makes it. It holds `"rolecall": "first-open"`, `backup` (where that
-backup was saved, absent for a new Workspace), `differs` and `missed` (files the Owner is told
-about) and `seen` (the notice was dismissed). No seal covers it. Backups saved after it carry it;
-the backup it names does not, so a Workspace restored from that one is backed up again.
+The full backup before this version first opens a Workspace (ADR-0025) is saved once. The database
+itself says so: its `application_id` is `0x526C6331` ("Rlc1") once this version has made or opened
+it. Earlier releases leave it 0 and ignore it. No table changes, and `user_version` stays the same.
+The mark goes wherever the records go, so no file, setting, import or MCP tool stands in for it. The
+backup is saved before the mark, so a Workspace restored from it is backed up again.
 
-A backup that holds the whole folder also holds `rolecall-backup-all.sha256`, over every file in
-it. When files disagreed with the records, `rolecall-backup.sha256` reads
-`Rolecall backup as found v1`, and restore checks the backup against the all-files seal instead.
+`first_open_backup` is the preference that tells the Owner about it: `backup` (where it was saved),
+`differs`, `not_held` (each with `path` and `why`), `more` (how many names were left out) and `seen`
+(the notice was dismissed). It means nothing in a database without the mark, and no settings read
+holds it.
+
+### The first backup
+
+It is the whole Workspace folder, with `rolecall.sqlite` as one consistent copy and two files more:
+
+- `rolecall-backup-files.txt` lists every file, folder and link that was there, with its SHA-256 or
+  where it leads, and why the backup does not hold it in full, if it does not. Its last line is the
+  SHA-256 of the rest. An Owner's file with the name of either of these two is stored under another,
+  which its line gives. Restore checks every line, and names what the backup lacks and any file the
+  list does not have.
+- `rolecall-backup.sha256` holds the seal that every release checks, when an older release would
+  restore the backup in full. Otherwise it starts `Rolecall backup v2`: an older release refuses it,
+  and restore refuses it without the list.
