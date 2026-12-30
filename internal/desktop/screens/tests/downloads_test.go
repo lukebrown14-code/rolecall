@@ -97,7 +97,11 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 	}
 
 	// With a host and unset downloads: shows OS default (~/Downloads) with default origin.
-	chosenDir := filepath.Join(t.TempDir(), "My Downloads")
+	name := "My Downloads café"
+	if runtime.GOOS != "windows" {
+		name += "\n"
+	}
+	chosenDir := filepath.Join(t.TempDir(), name)
 	if err := os.MkdirAll(chosenDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +154,9 @@ func TestSettingsDownloadsRowWithAndWithoutHost(t *testing.T) {
 	res, errBody := native.postStatus(pickURL, nil)
 	if res.StatusCode != http.StatusOK || !strings.Contains(errBody, "Could not choose folder") {
 		t.Errorf("picker error answer: status %d body %s", res.StatusCode, errBody)
+	}
+	if len(h.pickCalls) != 3 || h.pickCalls[2].initial != chosenDir {
+		t.Errorf("pickCalls = %#v, want the next picker to start at %q", h.pickCalls, chosenDir)
 	}
 	if native.configText() != beforeErr {
 		t.Error("failed folder pick modified config.toml")

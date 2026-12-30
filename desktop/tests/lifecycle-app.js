@@ -3,7 +3,7 @@ const childProcess = require("node:child_process");
 const { existsSync, readdirSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app, dialog } = require("electron");
+const { app, clipboard, dialog, shell } = require("electron");
 
 const goProgram = path.join(path.dirname(process.execPath), "rolecall");
 const goRunning = () => readdirSync("/proc").some((pid) => {
@@ -33,6 +33,58 @@ dialog.showMessageBox = async (...args) => {
   const answer = process.env.ROLECALL_TEST_ANSWER;
   return answer ? { ...result, response: Number(answer) } : result;
 };
+
+if (process.env.ROLECALL_TEST_NATIVE_DONE) {
+  shell.openExternal = async (url) => {
+    if (url.endsWith("/browser-failure")) throw new Error("browser unavailable");
+    console.log("EXTERNAL " + url);
+  };
+  clipboard.writeText = (text) => console.log("COPIED " + text);
+  dialog.showMessageBox = async (_window, options) => {
+    if (options.buttons.includes("Copy address")) {
+      console.log("LINK-MESSAGE " + (options.message.includes("https") ? "https" : "browser"));
+      return { response: options.buttons.indexOf("Copy address") };
+    }
+    return { response: 0 };
+  };
+  app.on("browser-window-created", (_event, window) => {
+    window.webContents.session.on("will-download", (event, item) => {
+      const kind = item.getFilename().startsWith("local") ? "local" : "foreign";
+      if (kind === "local") {
+        item.setSavePath(path.join(process.env.ROLECALL_TEST_STEPS, item.getFilename()));
+        item.once("done", (_event, state) => console.log(`DOWNLOAD ${kind} ${state}`));
+      } else {
+        setImmediate(() => console.log(`DOWNLOAD ${kind} ${event.defaultPrevented ? "cancelled" : "allowed"}`));
+      }
+    });
+  });
+  dialog.showOpenDialog = async () => {
+    console.log("UNEXPECTED-FOLDER-DIALOG");
+    return { canceled: true, filePaths: [] };
+  };
+}
+
+if (process.env.ROLECALL_TEST_PENDING_PICK) {
+  dialog.showOpenDialog = () => {
+    console.log("FOLDER-DIALOG");
+    return new Promise(() => {});
+  };
+}
+
+if (process.env.ROLECALL_TEST_CHOSEN_FOLDER) {
+  dialog.showOpenDialog = async () => ({
+    canceled: false,
+    filePaths: [process.env.ROLECALL_TEST_CHOSEN_FOLDER],
+  });
+}
+
+if (process.env.ROLECALL_TEST_LATE_WRITE) {
+  dialog.showMessageBox = async (_window, { buttons }) => {
+    const response = buttons.indexOf("Reload Workspace");
+    if (response >= 0) console.log("LATE-WRITE-REVIEW");
+    return { response: Math.max(response, 0) };
+  };
+}
 
 const realSetTimeout = global.setTimeout;
 if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
@@ -207,6 +259,59 @@ const commands = {
     said: document.getElementById("feedback").innerText,
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`) }),
+  async holdChosenFolder(window) {
+    const contents = window.webContents;
+    await new Promise((resolve) => {
+      contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/recovery/choose"] }, (_details, release) => {
+        commands.releaseChosenFolder = () => release({});
+        resolve();
+      });
+      void commands.recoveryChoose(window);
+    });
+  },
+  async retryWithLateWrite(window) {
+    const { mainFrame } = window.webContents;
+    const execute = mainFrame.executeJavaScript;
+    mainFrame.executeJavaScript = async function (script, ...args) {
+      const answer = await execute.call(this, script, ...args);
+      if (answer !== false || !script.includes("rolecallSaving?.(false")) return answer;
+      mainFrame.executeJavaScript = execute;
+      // The recovery POST has already completed. Finish another POST before the
+      // reload check can sample the request map a second time.
+      await execute.call(this, 'fetch("late-save", { method: "POST" }).then((response) => response.text())');
+      await delay(100);
+      return answer;
+    };
+    await commands.recoveryRetry(window);
+  },
+  recoveryRetry: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/retry"]\').click()'),
+  duplicateRecoveryChoose: (window) => window.webContents.executeJavaScript(
+    'fetch("recovery/choose", { method: "POST", headers: JSON.parse(document.body.getAttribute("hx-headers")) }).then((res) => res.text())'),
+  async holdRecoverySave(window) {
+    const contents = window.webContents;
+    await new Promise((resolve) => {
+      contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/held-save"] }, (_details, release) => {
+        commands.releaseRecoverySave = () => release({});
+        resolve();
+      });
+      void inPage(window, 'void fetch("held-save", { method: "POST" })');
+    });
+  },
+  recoveryChoose: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
+  title: (window) => window.getTitle(),
+  heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
+  followHTTPS: (window) => window.webContents.executeJavaScript(
+    'void location.assign("https://example.test/from-page")'),
+  followRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/redirect")'),
+  followRefusedRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/refuse")'),
+  followBrowserFailure: (window) => window.webContents.executeJavaScript(
+    'void window.open("https://example.test/browser-failure")'),
+  downloadLinks: (window) => {
+    window.webContents.downloadURL(new URL("/local-download", window.webContents.getURL()).href);
+    window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);
+  },
   close: (window) => window.close(),
   // Two closes in one turn, so the second comes before the page has answered the first.
   closeTwice(window) {
@@ -264,15 +369,20 @@ const commands = {
     const ask = mainFrame.executeJavaScript;
     mainFrame.executeJavaScript = () => new Promise(() => {});
     let ready = Infinity;
+    let replacementAnswer = "not asked";
     contents.prependOnceListener("dom-ready", () => {
-      mainFrame.executeJavaScript = ask;
+      mainFrame.executeJavaScript = async function (script, ...args) {
+        const answer = await ask.call(this, script, ...args);
+        if (script.includes("rolecallSaving?.(true")) replacementAnswer = answer;
+        return answer;
+      };
       ready = Date.now();
     });
     const closed = new Promise((resolve) => window.once("closed", resolve));
     window.close();
     contents.reload();
     await closed;
-    return { held: Date.now() - ready };
+    return { held: Date.now() - ready, replacementAnswer };
   },
   // A read that will be slow, on a page with a form to save.
   async slowRead(window) {
@@ -292,12 +402,15 @@ const commands = {
   },
   // The same, but a busy computer is slow to tell Electron.
   slowCrashAndClose(window) {
+    // Counted from the close, as a busy machine can already take a second or two to say so.
+    const heard = Date.now() + 1_500;
     for (const source of [app, window.webContents]) {
       const emit = source.emit;
       source.emit = function (name, ...args) {
         if (name !== "render-process-gone") return emit.call(this, name, ...args);
         // Electron says nothing of a window that has gone.
-        setTimeout(() => window.isDestroyed() || emit.call(this, name, ...args), 1_500);
+        setTimeout(() => window.isDestroyed() || emit.call(this, name, ...args),
+          Math.max(0, heard - Date.now()));
       };
     }
     commands.crashAndClose(window);
@@ -336,7 +449,9 @@ async function obey(window) {
 }
 
 app.once("browser-window-created", (_event, window) => {
-  finished(window, "today").then(() => console.log("LOADED"));
+  if (process.env.ROLECALL_TEST_NATIVE_DONE || process.env.ROLECALL_TEST_RECOVERY) {
+    window.webContents.once("did-finish-load", () => console.log("LOADED"));
+  } else finished(window, "today").then(() => console.log("LOADED"));
   if (!process.env.ROLECALL_TEST_STEPS) return;
   obey(window).catch(() => {
     // Electron load errors can contain the single-use sign-in link.

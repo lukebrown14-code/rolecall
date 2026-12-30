@@ -10,8 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -21,7 +26,9 @@ const (
 	typeRequest = "request"
 	typeReply   = "reply"
 
-	actionReload = "reload"
+	actionReload       = "reload"
+	actionPickFolder   = "pick_folder"
+	actionOpenExternal = "open_external"
 
 	// replyTimeout bounds the wait for an action no person answers, so a parent that stops
 	// replying cannot hold a page, or the end of the run, for ever.
@@ -40,18 +47,25 @@ var (
 
 // outgoing is a message to the parent. Each type uses the fields the contract gives it.
 type outgoing struct {
-	Type    string `json:"type"`
-	Version string `json:"version,omitempty"`
-	URL     string `json:"url,omitempty"`
-	ID      uint64 `json:"id,omitempty"`
-	Action  string `json:"action,omitempty"`
+	Type      string `json:"type"`
+	Version   string `json:"version,omitempty"`
+	URL       string `json:"url,omitempty"`
+	ID        uint64 `json:"id,omitempty"`
+	Action    string `json:"action,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Initial   string `json:"initial,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
-// incoming is a message from the parent.
-type incoming struct {
-	Type  string `json:"type"`
-	ID    uint64 `json:"id"`
-	Error string `json:"error"`
+// reply is the result of one native action.
+type reply struct {
+	path string
+	err  string
+}
+
+type pending struct {
+	action string
+	result chan reply
 }
 
 // Pipe is the Desktop app's end. It is the screens.Host of a window the parent shows.
@@ -60,21 +74,25 @@ type Pipe struct {
 	started chan struct{}
 	done    chan struct{}
 
-	mu      sync.Mutex
-	begun   bool // the parent sent start
-	closed  bool
-	err     error
-	lastID  uint64
-	waiting map[uint64]chan incoming
+	mu           sync.Mutex
+	begun        bool // the parent sent start
+	closed       bool
+	err          error
+	lastID       uint64
+	waiting      map[uint64]pending
+	windowURL    func() string
+	reloadMu     sync.Mutex
+	replyTimeout time.Duration
 }
 
 // New starts reading messages from in. It writes messages to out.
 func New(in io.Reader, out io.Writer) *Pipe {
 	p := &Pipe{
-		out:     make(chan []byte),
-		started: make(chan struct{}),
-		done:    make(chan struct{}),
-		waiting: map[uint64]chan incoming{},
+		out:          make(chan []byte),
+		started:      make(chan struct{}),
+		done:         make(chan struct{}),
+		waiting:      map[uint64]pending{},
+		replyTimeout: replyTimeout,
 	}
 	go p.read(in)
 	go p.write(out)
@@ -97,8 +115,11 @@ func (p *Pipe) Handshake(version string) error {
 }
 
 // Ready sends the single-use sign-in link.
-func (p *Pipe) Ready(url string) error {
-	return p.send(context.Background(), outgoing{Type: typeReady, URL: url})
+func (p *Pipe) Ready(windowURL func() string) error {
+	p.mu.Lock()
+	p.windowURL = windowURL
+	p.mu.Unlock()
+	return p.send(context.Background(), outgoing{Type: typeReady, URL: windowURL()})
 }
 
 // Done is closed when the pipe is, by either end.
@@ -148,30 +169,66 @@ func (p *Pipe) read(in io.Reader) {
 // receive takes one message. The two programs are always the same version, so a message it
 // does not know is a fault, not a newer parent. An error never repeats the message.
 func (p *Pipe) receive(line []byte) error {
-	var m incoming
-	if json.Unmarshal(line, &m) != nil {
+	var fields map[string]json.RawMessage
+	var kind string
+	if !utf8.Valid(line) || json.Unmarshal(line, &fields) != nil || json.Unmarshal(fields["type"], &kind) != nil {
 		return errors.New("the parent sent a line that is not a message")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	switch m.Type {
+	switch kind {
 	case typeStart:
-		if p.begun {
-			return errors.New("the parent sent start twice")
+		if len(fields) != 1 || p.begun {
+			return errors.New("the parent sent an invalid start message")
 		}
 		p.begun = true
 		close(p.started)
 	case typeReply:
-		// A reply nobody waits for came after its request was given up.
-		if reply, ok := p.waiting[m.ID]; ok {
-			delete(p.waiting, m.ID)
-			reply <- m
-		}
+		return p.receiveReply(fields)
 	default:
 		return errors.New("the parent sent a message of an unknown type")
 	}
 	return nil
 }
+
+// receiveReply runs with mu held. Replies can race cancellation or a timeout.
+func (p *Pipe) receiveReply(fields map[string]json.RawMessage) error {
+	badReply := errors.New("the parent sent an invalid reply")
+	var id uint64
+	if json.Unmarshal(fields["id"], &id) != nil || id == 0 || len(fields) > 3 {
+		return badReply
+	}
+	var result reply
+	for key, value := range fields {
+		switch key {
+		case "type", "id":
+		case "error":
+			if json.Unmarshal(value, &result.err) != nil || !textValue(result.err) {
+				return badReply
+			}
+		case "path":
+			if json.Unmarshal(value, &result.path) != nil || !folderPath(result.path) {
+				return badReply
+			}
+		default:
+			return badReply
+		}
+	}
+	if waiting, ok := p.waiting[id]; ok {
+		if result.path != "" && waiting.action != actionPickFolder {
+			return badReply
+		}
+		delete(p.waiting, id)
+		waiting.result <- result
+	}
+	return nil
+}
+
+func textValue(value string) bool {
+	return value != "" && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+}
+
+func folderPath(value string) bool { return textValue(value) && filepath.IsAbs(value) }
 
 // write is the only writer, so messages never mix, and a parent that stops reading holds up
 // this goroutine and not a page.
@@ -194,6 +251,9 @@ func (p *Pipe) send(ctx context.Context, m outgoing) error {
 	if err != nil {
 		return err
 	}
+	if len(line) >= maxLineBytes {
+		return errors.New("the desktop pipe message is too large")
+	}
 	select {
 	case p.out <- append(line, '\n'):
 		return nil
@@ -206,48 +266,90 @@ func (p *Pipe) send(ctx context.Context, m outgoing) error {
 
 // request asks the parent for an action and waits for its reply, until ctx ends or the pipe
 // closes.
-func (p *Pipe) request(ctx context.Context, action string) error {
-	reply := make(chan incoming, 1)
+func (p *Pipe) request(ctx context.Context, m outgoing) (reply, error) {
+	if err := ctx.Err(); err != nil {
+		return reply{}, err
+	}
+	result := make(chan reply, 1)
 	p.mu.Lock()
 	p.lastID++
 	id := p.lastID
-	p.waiting[id] = reply
+	p.waiting[id] = pending{action: m.Action, result: result}
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
 		delete(p.waiting, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(ctx, outgoing{Type: typeRequest, ID: id, Action: action}); err != nil {
-		return fmt.Errorf("%s: %w", action, err)
+	m.Type, m.ID = typeRequest, id
+	if err := p.send(ctx, m); err != nil {
+		return reply{}, fmt.Errorf("%s: %w", m.Action, err)
 	}
 	select {
-	case m := <-reply:
-		if m.Error != "" {
-			return fmt.Errorf("%s: %s", action, m.Error)
+	case r := <-result:
+		if r.err != "" {
+			return reply{}, fmt.Errorf("%s: %s", m.Action, r.err)
 		}
-		return nil
+		return r, nil
 	case <-p.done:
-		return fmt.Errorf("%s: %w", action, p.closedError())
+		return reply{}, fmt.Errorf("%s: %w", m.Action, p.closedError())
 	case <-ctx.Done():
-		return fmt.Errorf("%s: %w", action, ctx.Err())
+		return reply{}, fmt.Errorf("%s: %w", m.Action, ctx.Err())
 	}
 }
 
-// Reload asks the parent to reload its window.
-func (p *Pipe) Reload() error {
-	ctx, cancel := context.WithTimeout(context.Background(), replyTimeout)
+func (p *Pipe) shortRequest(m outgoing) error {
+	ctx, cancel := context.WithTimeout(context.Background(), p.replyTimeout)
 	defer cancel()
-	return p.request(ctx, actionReload)
+	_, err := p.request(ctx, m)
+	return err
 }
 
-// PickFolder returns ErrUnsupported until the pipe carries pick_folder (#507).
-func (p *Pipe) PickFolder(context.Context, string, string) (string, bool, error) {
-	return "", false, ErrUnsupported
+// Reload gives the parent a fresh single-use sign-in link for the current server.
+func (p *Pipe) Reload() error { return p.ReloadForRequest("") }
+
+// ReloadForRequest associates the reload with the HTTP request that changed the Workspace.
+func (p *Pipe) ReloadForRequest(requestID string) error {
+	// Mint and enqueue links in the same order. A fresh token replaces the last one.
+	p.reloadMu.Lock()
+	defer p.reloadMu.Unlock()
+	p.mu.Lock()
+	windowURL := p.windowURL
+	p.mu.Unlock()
+	if windowURL == nil {
+		return errors.New("the desktop server is not ready")
+	}
+	return p.shortRequest(outgoing{Action: actionReload, URL: windowURL(), RequestID: requestID})
 }
 
-// OpenExternal returns ErrUnsupported until the pipe carries open_external (#507).
-func (p *Pipe) OpenExternal(string) error { return ErrUnsupported }
+// PickFolder waits for the Owner, or until the page or pipe closes.
+func (p *Pipe) PickFolder(ctx context.Context, title, initial string) (string, bool, error) {
+	return p.PickFolderForRequest(ctx, title, initial, "")
+}
+
+// PickFolderForRequest associates the dialog with the HTTP request waiting for it.
+func (p *Pipe) PickFolderForRequest(ctx context.Context, title, initial, requestID string) (string, bool, error) {
+	if !textValue(title) || (initial != "" && !folderPath(initial)) {
+		return "", false, errors.New("invalid folder picker options")
+	}
+	r, err := p.request(ctx, outgoing{Action: actionPickFolder, Title: title, Initial: initial, RequestID: requestID})
+	return r.path, r.path != "", err
+}
+
+// OpenExternal asks the parent to open an HTTPS link in the usual browser.
+func (p *Pipe) OpenExternal(rawURL string) error {
+	target, err := url.Parse(rawURL)
+	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil ||
+		!textValue(rawURL) || strings.ContainsAny(rawURL, "\\ \t\r\n") {
+		return errors.New("only HTTPS links without credentials can be opened")
+	}
+	if port := target.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return errors.New("invalid HTTPS link port")
+		}
+	}
+	return p.shortRequest(outgoing{Action: actionOpenExternal, URL: rawURL})
+}
 
 // Reveal returns ErrUnsupported until the pipe carries reveal (#529).
 func (p *Pipe) Reveal(...string) error { return ErrUnsupported }
