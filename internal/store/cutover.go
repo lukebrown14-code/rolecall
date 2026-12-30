@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -13,8 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/lukebrown14-code/rolecall/internal/thirdparty/fsnotify"
 )
 
 const (
@@ -490,137 +487,4 @@ func selectedWorkspaceFiles(root, dest string, names ...string) (map[string][sha
 		}
 	}
 	return files, batch.sync()
-}
-
-// commitFallbackInterval is the slow fallback poll used when fsnotify is watching the
-// Workspace folder for database writes, avoiding 5x/sec idle PRAGMA data_version queries.
-const commitFallbackInterval = 5 * time.Second
-
-// WatchCommits observes commits from every writer, including other processes.
-// SQLite data_version is comparable only on the same connection. Reserve one
-// before the first HTTP request so there's no gap in which to miss a commit.
-func (s *Store) WatchCommits(done <-chan struct{}, interval time.Duration, refresh func()) error {
-	if !s.Imported() {
-		return nil
-	}
-	conn, err := s.db.Conn(context.Background())
-	if err != nil {
-		return err
-	}
-	version := func() (int64, error) {
-		var v int64
-		err := conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&v)
-		return v, err
-	}
-	last, err := version()
-	if err != nil {
-		_ = conn.Close()
-		return err
-	}
-	var fsw *fsnotify.Watcher
-	if w, err := fsnotify.NewWatcher(); err == nil {
-		if err := w.Add(s.root); err == nil {
-			fsw = w
-		} else {
-			_ = w.Close()
-		}
-	}
-	go func() {
-		defer func() { _ = conn.Close() }()
-		if fsw != nil {
-			defer func() { _ = fsw.Close() }()
-			s.watchCommitsFS(done, fsw, interval, last, version, refresh)
-			return
-		}
-		s.pollCommits(done, interval, last, version, refresh)
-	}()
-	return nil
-}
-
-func isDatabaseFile(name string) bool {
-	base := filepath.Base(name)
-	return base == databaseName || base == databaseName+"-wal"
-}
-
-func (s *Store) watchCommitsFS(done <-chan struct{}, fsw *fsnotify.Watcher, interval time.Duration, last int64, version func() (int64, error), refresh func()) {
-	fallback := max(interval, commitFallbackInterval)
-	tick := time.NewTicker(fallback)
-	defer tick.Stop()
-	check := s.commitCheck(last, version, refresh)
-	var pending <-chan time.Time
-	var timer *time.Timer
-	stopTimer := func() {
-		if timer != nil {
-			timer.Stop()
-			timer = nil
-			pending = nil
-		}
-	}
-	defer stopTimer()
-	for {
-		select {
-		case <-done:
-			return
-		case ev, ok := <-fsw.Events:
-			if !ok {
-				return
-			}
-			if ev.Op == fsnotify.Chmod || !isDatabaseFile(ev.Name) {
-				continue
-			}
-			if timer == nil {
-				timer = time.NewTimer(interval)
-				pending = timer.C
-			}
-		case _, ok := <-fsw.Errors:
-			if !ok {
-				return
-			}
-			check()
-		case <-pending:
-			timer = nil
-			pending = nil
-			check()
-		case <-tick.C:
-			check()
-		}
-	}
-}
-
-// pollCommits calls refresh each time version, asked every interval until done, moves on
-// from last.
-func (s *Store) pollCommits(done <-chan struct{}, interval time.Duration, last int64, version func() (int64, error), refresh func()) {
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	check := s.commitCheck(last, version, refresh)
-	for {
-		select {
-		case <-done:
-			return
-		case <-tick.C:
-			check()
-		}
-	}
-}
-
-// commitCheck returns a check that calls refresh when version has moved on since the one
-// before. A failing check is recorded in the activity log once, until it succeeds or fails
-// another way, so a lasting fault does not fill the log.
-func (s *Store) commitCheck(last int64, version func() (int64, error), refresh func()) func() {
-	failed := ""
-	return func() {
-		v, err := version()
-		if err != nil {
-			if err.Error() != failed {
-				failed = err.Error()
-				s.RecordActivity(Activity{Event: "background", Source: "commit_watch", Outcome: "failed", Error: failed})
-			}
-			return
-		}
-		failed = ""
-		if v != last {
-			last = v
-			refresh()
-		}
-	}
 }
