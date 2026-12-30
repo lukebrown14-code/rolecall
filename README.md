@@ -87,13 +87,9 @@ demo=$(mktemp -d) && cp -R examples/workspace/. "$demo/" && go run ./cmd/rolecal
 
 ## Connect your AI client
 
-Your AI client starts `rolecall mcp` itself. Add it with one command, for example in Claude Code:
+Your AI client starts `rolecall mcp` itself. Open **Settings → Connect your AI client**, choose Claude Code, Codex, Gemini CLI or opencode 2, and copy the command into a terminal.
 
-```sh
-claude mcp add rolecall -- rolecall mcp
-```
-
-[docs/harnesses.md](docs/harnesses.md) has the command for Codex, Gemini CLI and opencode, and how to install the Rolecall Plugin.
+[docs/harnesses.md](docs/harnesses.md) has the steps, the commands for a headless install, and how to replace an entry you added before.
 
 ### What the Rolecall skill can do
 

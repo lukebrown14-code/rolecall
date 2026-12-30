@@ -107,7 +107,7 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("GET /today = %d, want 200", res.StatusCode)
 	}
-	for _, want := range []string{"No applications yet", "Set up Rolecall", "Rolecall skill", "claude mcp add rolecall -- rolecall mcp", "rolecall mcp"} {
+	for _, want := range []string{"No applications yet", "Set up Rolecall", "Rolecall skill", `/settings?page=connect-ai-client">Connect your AI client</a>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("first-run Today page missing %q", want)
 		}
