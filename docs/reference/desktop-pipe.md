@@ -111,11 +111,12 @@ The child then:
 
 1. takes no new requests and ends live refresh;
 2. fails native actions still waiting for a reply;
-3. gives pages up to 3 seconds to finish;
-4. closes its connections, and finishes every write it has begun, however long that takes. Opening a
-   page can write too. A write can wait 10 seconds for another writer's lock, and a backup can take
-   longer;
-5. closes the Workspace and exits.
+3. gives requests in progress 3 seconds to finish, and longer while one is writing to the
+   Workspace, so a save is still answered. Opening a page can write too;
+4. closes the connections that are left, finishes any other work it has begun, closes the
+   Workspace and exits.
+
+A write can wait 10 seconds for another writer's lock, and a backup can take longer.
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.
 

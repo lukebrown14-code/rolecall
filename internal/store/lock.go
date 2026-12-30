@@ -53,6 +53,9 @@ var errLockHeld = errors.New("the lock is held")
 // errClosed refuses a write that begins once the Store is closing.
 var errClosed = errors.New("this Workspace is closed, so this change was not made")
 
+// errCloseInside refuses to close the Store that a change was given.
+var errCloseInside = errors.New("a Workspace cannot be closed by a change that is writing to it")
+
 // workspaceLock is one Store's way to the Workspace lock.
 type workspaceLock struct {
 	path string
@@ -67,10 +70,11 @@ type workspaceLock struct {
 	// writers counts the writes that wait for the lock or have it. One is added only under
 	// mu while closed is unset, so none starts once Close waits for them.
 	writers sync.WaitGroup
+	active  int // the same count, to read
 	closed  bool
-	// ending is set when the program is about to end, and gaveUp once a write has then
-	// waited for the lock in vain, so the writes after it do not each wait as long.
-	ending, gaveUp bool
+	// ending is set when the program is about to end. After that, wrote is set by each write
+	// until Writing reads it, and gaveUp once one has waited for the file in vain.
+	ending, wrote, gaveUp bool
 }
 
 // enter counts a write, unless the Store is closing. leave ends it.
@@ -81,21 +85,28 @@ func (l *workspaceLock) enter() bool {
 		return false
 	}
 	l.writers.Add(1)
+	l.active++
 	return true
 }
 
-func (l *workspaceLock) leave() { l.writers.Done() }
+func (l *workspaceLock) leave() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.active--
+	l.wrote = l.ending
+	l.writers.Done()
+}
 
 // close takes no more writes and returns when the last one has ended.
 func (l *workspaceLock) close() {
 	l.mu.Lock()
-	l.closed, l.ending = true, true
+	l.closed = true
 	l.mu.Unlock()
 	l.writers.Wait()
 }
 
-// waited notes how a wait for the lock went.
-func (l *workspaceLock) waited(err error) {
+// failed notes why the writer whose turn it is did not get the lock.
+func (l *workspaceLock) failed(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ending && errors.Is(err, ErrLocked) {
@@ -118,6 +129,16 @@ func (s *Store) Ending() {
 	s.lock.ending = true
 }
 
+// Writing reports, after Ending, whether a write is in progress or has ended since Writing
+// was last asked, so whoever asked for it may still be answering.
+func (s *Store) Writing() bool {
+	s.lock.mu.Lock()
+	defer s.lock.mu.Unlock()
+	writing := s.lock.active > 0 || s.lock.wrote
+	s.lock.wrote = false
+	return writing
+}
+
 func newWorkspaceLock(root string) *workspaceLock {
 	return &workspaceLock{path: filepath.Join(root, lockFile), wait: lockWait, turn: make(chan struct{}, 1), try: tryLock}
 }
@@ -125,7 +146,8 @@ func newWorkspaceLock(root string) *workspaceLock {
 // Exclusively runs change while no other writer of the Workspace, in this program or
 // another, can write, so what it reads stays true until it returns. change writes through
 // the Store it is given, which has the lock already, and does not keep it. A write through
-// any other Store would wait for change to end, and so fail.
+// any other Store would wait for change to end, and so fail. change closes neither: Close is
+// refused on the Store it is given, and on this one would wait for change for ever.
 //
 // Each method that writes does this by itself. A caller needs it only to make one change
 // of several, or of a read and a write. It waits at most lockWait (ErrLocked), and not
@@ -149,7 +171,6 @@ func (s *Store) holdingLock(ctx context.Context, change func(*Store) error) erro
 	}
 	defer s.lock.leave()
 	release, err := s.lock.take(ctx)
-	s.lock.waited(err)
 	if err != nil {
 		return err
 	}
@@ -183,15 +204,16 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 	if ctx.Err() != nil {
 		return nil, l.failure(ctx.Err())
 	}
-	if l.hopeless() {
-		return nil, l.failure(ErrLocked)
-	}
 	ctx, cancel := context.WithTimeoutCause(ctx, l.wait, ErrLocked)
 	defer cancel()
 	select {
 	case l.turn <- struct{}{}:
 	case <-ctx.Done():
 		return nil, l.failure(context.Cause(ctx))
+	}
+	if l.hopeless() { // the writer before this one waited in vain
+		<-l.turn
+		return nil, l.failure(ErrLocked)
 	}
 	f, err := l.acquire(ctx)
 	switch {
@@ -202,6 +224,7 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		// before it renames, so two programs are less safe there but not unguarded.
 		return func() { <-l.turn }, nil
 	case err != nil:
+		l.failed(err) // before the turn passes, so the next writer sees it
 		<-l.turn
 		return nil, err
 	}

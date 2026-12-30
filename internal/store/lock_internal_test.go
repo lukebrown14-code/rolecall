@@ -611,6 +611,51 @@ func TestEndingWaitsForALostLockOnce(t *testing.T) {
 	}
 }
 
+// A write already queued behind the one that waits in vain is refused with it, and not let
+// through when its turn comes.
+func TestEndingRefusesAWriteQueuedBehindALostLock(t *testing.T) {
+	s, folder := lockBench(t)
+	s.lock.wait = 500 * time.Millisecond
+	var first *os.File
+	s.lock.try = func(f *os.File) error { // called by the writer whose turn it is
+		if first == nil {
+			first = f
+		}
+		if f == first {
+			return errLockHeld
+		}
+		return nil // the other program lets go just after the first gives up
+	}
+	s.Ending()
+	wrote := make(chan error, 2)
+	write := func() { wrote <- s.WriteDocument(folder, "resume.md", []byte("x")) }
+	go write()
+	for len(s.lock.turn) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond) // the second still has time left when its turn comes
+	go write()
+	for range 2 {
+		if err := <-wrote; !errors.Is(err, ErrLocked) {
+			t.Errorf("write = %v, want ErrLocked", err)
+		}
+	}
+}
+
+// Closing the Store a change was given would shut the database the change is using.
+func TestCloseIsRefusedInsideAChange(t *testing.T) {
+	s, _ := lockBench(t)
+	err := s.Exclusively(t.Context(), func(held *Store) error {
+		if err := held.Close(); !errors.Is(err, errCloseInside) {
+			t.Errorf("Close = %v, want errCloseInside", err)
+		}
+		return held.AddTrack("Robotics")
+	})
+	if err != nil {
+		t.Errorf("the change after the refused Close: %v", err)
+	}
+}
+
 func TestTheLockIsGivenBackHoweverAChangeEnds(t *testing.T) {
 	s, _ := lockBench(t)
 	want := errors.New("no")

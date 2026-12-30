@@ -594,3 +594,58 @@ func TestStoppingDoesNotWaitForAStuckPage(t *testing.T) {
 	_ = sending.CloseWithError(io.ErrUnexpectedEOF)
 	<-answered
 }
+
+// Another program keeps the lock past the time a save waits for it, and the run ends
+// meanwhile. The page is still told that its change was not made.
+func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
+	t.Parallel()
+	l := startLive(t)
+	token := pageToken.FindStringSubmatch(body(t, l.get("/leads")))
+	if token == nil {
+		t.Fatal("the page holds no token")
+	}
+	other := another(t, l.root)
+	held, release, released := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		released <- other.Exclusively(context.Background(), func(*store.Store) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	defer func() {
+		close(release)
+		<-released
+	}()
+
+	req, err := http.NewRequest(http.MethodPost, l.base+"/settings/track/add", strings.NewReader("name=Robotics"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", l.origin)
+	req.Header.Set(tokenHeader, token[1])
+	type answer struct {
+		text string
+		err  error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		res, err := l.client.Do(req)
+		if err != nil {
+			answered <- answer{err: err}
+			return
+		}
+		defer res.Body.Close()
+		text, err := io.ReadAll(res.Body)
+		answered <- answer{string(text), err}
+	}()
+	awaitLockWaiters(t, l.root, 2)
+	if err := l.stop(); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if got := <-answered; got.err != nil || !strings.Contains(got.text, "this change was not made") {
+		t.Errorf("the page got %q, %v; want to hear that the change was not made", got.text, got.err)
+	}
+}

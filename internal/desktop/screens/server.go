@@ -343,10 +343,10 @@ func (s *Server) httpServer() *http.Server {
 	}
 }
 
-// Serve answers requests until ctx ends. Then it lets pages in progress finish for a short
-// time and closes every connection. Writes in progress finish however long they take, with
-// the Workspace open. None waits on a connection by then, and the wait for the Workspace
-// lock has a limit, so stopping always ends.
+// Serve answers requests until ctx ends. Then it gives requests in progress a short time to
+// finish, and as long again while any of them is writing to the Workspace, so a save is
+// answered. It closes the connections left: a half-sent form, a page that stopped reading. The
+// wait for the Workspace lock has a limit, so stopping always ends.
 func (s *Server) Serve(ctx context.Context) error {
 	if s.updates != nil && ctx.Err() == nil && s.reserveUpdateCheck() {
 		checkCtx, cancel := context.WithCancel(ctx)
@@ -366,12 +366,23 @@ func (s *Server) Serve(ctx context.Context) error {
 	// them; then ctx has already ended, so the grace period needs a context of its own.
 	s.stop()
 	defer s.Close()
-	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	err := server.Shutdown(grace)
-	if errors.Is(err, context.DeadlineExceeded) {
-		// A browser often holds a spare connection open; that is not a failure to stop.
-		return server.Close()
+	for {
+		grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		err := server.Shutdown(grace)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		if !s.writing() {
+			// A browser often holds a spare connection open; that is not a failure to stop.
+			return server.Close()
+		}
 	}
-	return err
+}
+
+// writing reports whether a request wrote to the Workspace since stop, or since last asked.
+func (s *Server) writing() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.app != nil && s.app.workspace.Writing()
 }
