@@ -3,7 +3,7 @@ const childProcess = require("node:child_process");
 const { existsSync, readdirSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { app, dialog } = require("electron");
+const { app, clipboard, dialog, shell } = require("electron");
 
 const goProgram = path.join(path.dirname(process.execPath), "rolecall");
 const goRunning = () => readdirSync("/proc").some((pid) => {
@@ -33,6 +33,43 @@ dialog.showMessageBox = async (...args) => {
   const answer = process.env.ROLECALL_TEST_ANSWER;
   return answer ? { ...result, response: Number(answer) } : result;
 };
+
+if (process.env.ROLECALL_TEST_NATIVE_DONE) {
+  shell.openExternal = async (url) => {
+    if (url.endsWith("/browser-failure")) throw new Error("browser unavailable");
+    console.log("EXTERNAL " + url);
+  };
+  clipboard.writeText = (text) => console.log("COPIED " + text);
+  dialog.showMessageBox = async (_window, options) => {
+    if (options.buttons.includes("Copy address")) {
+      console.log("LINK-MESSAGE " + (options.message.includes("https") ? "https" : "browser"));
+      return { response: options.buttons.indexOf("Copy address") };
+    }
+    return { response: 0 };
+  };
+  app.on("browser-window-created", (_event, window) => {
+    window.webContents.session.on("will-download", (event, item) => {
+      const kind = item.getFilename().startsWith("local") ? "local" : "foreign";
+      if (kind === "local") {
+        item.setSavePath(path.join(process.env.ROLECALL_TEST_STEPS, item.getFilename()));
+        item.once("done", (_event, state) => console.log(`DOWNLOAD ${kind} ${state}`));
+      } else {
+        setImmediate(() => console.log(`DOWNLOAD ${kind} ${event.defaultPrevented ? "cancelled" : "allowed"}`));
+      }
+    });
+  });
+  dialog.showOpenDialog = async () => {
+    console.log("UNEXPECTED-FOLDER-DIALOG");
+    return { canceled: true, filePaths: [] };
+  };
+}
+
+if (process.env.ROLECALL_TEST_PENDING_PICK) {
+  dialog.showOpenDialog = () => {
+    console.log("FOLDER-DIALOG");
+    return new Promise(() => {});
+  };
+}
 
 const realSetTimeout = global.setTimeout;
 if (process.env.ROLECALL_TEST_HELLO_TIMEOUT) {
@@ -207,6 +244,34 @@ const commands = {
     said: document.getElementById("feedback").innerText,
     value: document.querySelector('#dialog input[name="name"]')?.value,
   })`) }),
+  recoveryRetry: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/retry"]\').click()'),
+  duplicateRecoveryChoose: (window) => window.webContents.executeJavaScript(
+    'fetch("recovery/choose", { method: "POST", headers: JSON.parse(document.body.getAttribute("hx-headers")) }).then((res) => res.text())'),
+  async holdRecoverySave(window) {
+    const contents = window.webContents;
+    await new Promise((resolve) => {
+      contents.session.webRequest.onHeadersReceived({ urls: ["*://127.0.0.1/*/held-save"] }, (_details, release) => {
+        commands.releaseRecoverySave = () => release({});
+        resolve();
+      });
+      void inPage(window, 'void fetch("held-save", { method: "POST" })');
+    });
+  },
+  recoveryChoose: (window) => window.webContents.executeJavaScript(
+    'void document.querySelector(\'[hx-post$="/recovery/choose"]\').click()'),
+  title: (window) => window.getTitle(),
+  heading: (window) => window.webContents.executeJavaScript('document.querySelector("h1")?.textContent.trim()'),
+  followHTTPS: (window) => window.webContents.executeJavaScript(
+    'void location.assign("https://example.test/from-page")'),
+  followRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/redirect")'),
+  followRefusedRedirect: (window) => window.webContents.executeJavaScript('void location.assign("/refuse")'),
+  followBrowserFailure: (window) => window.webContents.executeJavaScript(
+    'void window.open("https://example.test/browser-failure")'),
+  downloadLinks: (window) => {
+    window.webContents.downloadURL(new URL("/local-download", window.webContents.getURL()).href);
+    window.webContents.downloadURL(new URL("/foreign-download", window.webContents.getURL()).href);
+  },
   close: (window) => window.close(),
   // Two closes in one turn, so the second comes before the page has answered the first.
   closeTwice(window) {
@@ -336,7 +401,9 @@ async function obey(window) {
 }
 
 app.once("browser-window-created", (_event, window) => {
-  finished(window, "today").then(() => console.log("LOADED"));
+  if (process.env.ROLECALL_TEST_NATIVE_DONE || process.env.ROLECALL_TEST_RECOVERY) {
+    window.webContents.once("did-finish-load", () => console.log("LOADED"));
+  } else finished(window, "today").then(() => console.log("LOADED"));
   if (!process.env.ROLECALL_TEST_STEPS) return;
   obey(window).catch(() => {
     // Electron load errors can contain the single-use sign-in link.

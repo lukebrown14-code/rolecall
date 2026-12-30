@@ -12,7 +12,12 @@ import (
 
 // The limits a stuck or hostile client meets. Change one only with a reason.
 func TestConnectionLimits(t *testing.T) {
-	server := (&Server{}).httpServer()
+	desktop, err := newServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer desktop.Close()
+	server := desktop.httpServer()
 	for name, limit := range map[string]struct{ got, want time.Duration }{
 		"read header": {server.ReadHeaderTimeout, 5 * time.Second},
 		"read":        {server.ReadTimeout, 30 * time.Second},

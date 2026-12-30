@@ -61,7 +61,7 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 	started := make(chan struct{})
 	go func() {
 		defer close(started)
-		server, err = startDesktopServerFrom(start, home, *dir, screens.WithHost(shell))
+		server, err = startDesktopServerFrom(start, home, *dir, screens.WithHost(shell), screens.WithHostReload())
 		start.over()
 	}()
 	select {
@@ -75,7 +75,7 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 	if err != nil {
 		return err
 	}
-	if err := shell.Ready(server.WindowURL()); err != nil {
+	if err := shell.Ready(server.WindowURL); err != nil {
 		server.Close()
 		return shell.Err()
 	}

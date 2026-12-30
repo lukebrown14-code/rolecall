@@ -188,16 +188,16 @@ func (rc *recoveryController) showError(w http.ResponseWriter, message string) {
 	draw(w, rc.tpl, recoveryErrorTpl, message)
 }
 
-func (rc *recoveryController) finishRecovery(w http.ResponseWriter, ws *store.Store) {
+func (rc *recoveryController) finishRecovery(w http.ResponseWriter, r *http.Request, ws *store.Store) {
 	if err := rc.server.SwitchWorkspace(ws); err != nil {
 		_ = ws.Close()
 		rc.showError(w, errOpenWorkspace+err.Error())
 		return
 	}
-	if rc.helper.host != nil {
-		_ = rc.helper.host.Reload()
+	if err := rc.server.reloadWorkspace(w, r); err != nil {
+		rc.showError(w, reloadFailed)
+		return
 	}
-	w.Header().Set(hxRedirectHeader, rc.helper.path("/"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -242,7 +242,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := rc.current()
-	picked, ok, err := pickWorkspace(r.Context(), rc.helper.host, "Choose Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := rc.server.pickWorkspace(w, r, "Choose Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -265,7 +265,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	rc.finishRecovery(w, ws)
+	rc.finishRecovery(w, r, ws)
 }
 
 // create handles POST /recovery/create: opens the native folder picker and creates a
@@ -280,7 +280,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Could not determine your home directory to save "+configFileName+".")
 		return
 	}
-	picked, ok, err := pickWorkspace(r.Context(), rc.helper.host, "Create new Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := rc.server.pickWorkspace(w, r, "Create new Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -289,7 +289,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	absPicked, err := filepath.Abs(strings.TrimSpace(picked))
+	absPicked, err := filepath.Abs(picked)
 	if err != nil {
 		rc.showError(w, err.Error())
 		return
@@ -313,12 +313,12 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Workspace was created but could not be opened: "+err.Error())
 		return
 	}
-	rc.finishRecovery(w, ws)
+	rc.finishRecovery(w, r, ws)
 }
 
 // retry handles POST /recovery/retry: re-runs startup checks so fixing config.toml or
 // restoring a Workspace takes effect without restarting.
-func (rc *recoveryController) retry(w http.ResponseWriter, _ *http.Request) {
+func (rc *recoveryController) retry(w http.ResponseWriter, r *http.Request) {
 	rec := rc.current()
 	if rec.Retry == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -330,7 +330,7 @@ func (rc *recoveryController) retry(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	if ws != nil {
-		rc.finishRecovery(w, ws)
+		rc.finishRecovery(w, r, ws)
 		return
 	}
 	if nextRec != nil {
@@ -369,22 +369,33 @@ func (rc *recoveryController) editConfig(w http.ResponseWriter, r *http.Request)
 
 // OpenWorkspaceFolder validates a folder and opens it for the Desktop app, migrating if needed.
 func OpenWorkspaceFolder(rawPath string) (*store.Store, error) {
-	return OpenWorkspaceFolderReporting(rawPath, nil, nil)
+	return openWorkspaceFolder(rawPath, nil, nil, false)
 }
 
 // OpenWorkspaceFolderReporting is OpenWorkspaceFolder telling report how a one-time import
 // of a legacy Workspace is going, and calling writing before the first change to the
 // Workspace. Either may be nil: see store.OpenWorkspaceReporting.
 func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgress), writing func()) (*store.Store, error) {
+	return openWorkspaceFolder(rawPath, report, writing, true)
+}
+
+func openWorkspaceFolder(rawPath string, report func(store.ImportProgress), writing func(), fromConfig bool) (*store.Store, error) {
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" {
 		return nil, errors.New("No folder was chosen.")
 	}
-	abs, err := filepath.Abs(trimmed)
+	if !filepath.IsAbs(rawPath) {
+		rawPath = trimmed
+	}
+	abs, err := filepath.Abs(rawPath)
 	if err != nil {
 		return nil, err
 	}
 	info, err := os.Stat(abs)
+	if fromConfig && errors.Is(err, os.ErrNotExist) && trimmed != rawPath {
+		abs = filepath.Clean(trimmed)
+		info, err = os.Stat(abs)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%s does not exist.", abs)
 	}
