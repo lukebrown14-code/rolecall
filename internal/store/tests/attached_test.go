@@ -576,7 +576,7 @@ func TestTwoAttachesFromOneReadAttachOnce(t *testing.T) {
 // Two processes replacing one file over and over: a scan always finds a file, each file read
 // is whole, and one is left.
 func TestAttachFromTwoProcesses(t *testing.T) {
-	t.Parallel()
+	// Not parallel: two writers take turns by the lock many times over.
 	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	root, folder := sentWorkspace(t, map[string]string{"attached/resume/Start.pdf": "start"})
 	slot := slotOf(t, folder, store.AttachedResume)

@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 func captureStore(t *testing.T) *store.Store {
@@ -118,14 +118,17 @@ func TestCaptureRefusesWhatANewLeadCannotHold(t *testing.T) {
 
 // Writers in one process take turns, so none runs out of attempts or loses its key.
 func TestParallelPatchesAllLand(t *testing.T) {
-	t.Parallel()
-	testenv.SkipOnWindows(t, "writers queue for the lock, which outlasts its 10s on a slow Windows runner; revisit with the Windows lock (#503)")
+	// Not parallel: 40 writers queue for the lock, and beside other tests' disk flushes the
+	// last of them outlasts its 10s.
 	s := captureStore(t)
 	folder, err := s.Create(store.CreateFields{Title: "Engineer", Company: "Acme", Track: "SWE"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	const writers = 40
+	writers := 40
+	if runtime.GOOS == "windows" {
+		writers = 8 // a slow runner syncs too slowly for 40; the queue is the same
+	}
 	keys := []string{"recruiter", "posted_label", "source", "search_query", "location", "salary_stated_as"}
 	var wg sync.WaitGroup
 	for i := range writers {

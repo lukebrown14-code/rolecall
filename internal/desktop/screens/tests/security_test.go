@@ -417,18 +417,19 @@ func gone(path string) bool {
 // Other users of the machine can read a program's arguments, so the program that opens the
 // browser is given a file only the Owner can read. Its link is worthless once used.
 func TestBrowserFileIsPrivateAndItsLinkWorksOnce(t *testing.T) {
-	testenv.NeedsPrivateFiles(t)
 	r := start(t)
 	file, link := r.browserFile()
-	for path, want := range map[string]os.FileMode{file: 0o600, filepath.Dir(file): os.ModeDir | 0o700} {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		for path, want := range map[string]os.FileMode{file: 0o600, filepath.Dir(file): os.ModeDir | 0o700} {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode() != want {
+				t.Errorf("%s has mode %v, want %v", filepath.Base(path), info.Mode(), want)
+			}
 		}
-		if info.Mode() != want {
-			t.Errorf("%s has mode %v, want %v", filepath.Base(path), info.Mode(), want)
-		}
-	}
+	})
 	token := link.Query().Get("t")
 	if link.Host != r.host || link.Path != r.base+"/" || len(token) < 26 || token == r.token {
 		t.Fatal("the page does not move on to its own link to this server")

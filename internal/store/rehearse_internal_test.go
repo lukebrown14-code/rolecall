@@ -66,7 +66,7 @@ var writeAround = []string{
 	// A copy for the Owner to open, the activity log, and feedback, which is everyday work.
 	"VersionCopy", "appendLine", "appendFeedback",
 	// These date or sync a file that the FileSystem made just before.
-	"publishKept", "stamp", "syncFile",
+	"publishKept", "stamp", "syncFile", "takeBack",
 }
 
 func TestOnlyTheseWriteAroundTheFileSystem(t *testing.T) {

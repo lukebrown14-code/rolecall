@@ -123,7 +123,7 @@ func (s *Store) keepPrevious(path string, before []byte) (string, error) {
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		return "", err
 	}
-	if err := s.atomicWrite(kept, before, privateFileMode); err != nil {
+	if err := s.writeDurably(kept, before, privateFileMode); err != nil {
 		return "", err
 	}
 	return kept, nil

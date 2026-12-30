@@ -287,7 +287,7 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 		return nil, nil, err
 	}
 	var written os.FileInfo
-	err = atomicWriteIf(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
+	unsaved, err := atomicPublish(s.files, filepath.Join(dir, u.name), u.data, privateFileMode, func(temp string) error {
 		// Where the disk has no locks another process may have written meanwhile.
 		again, _, err := s.held(slot)
 		if err != nil {
@@ -302,10 +302,23 @@ func (s *Store) attach(slot Slot, u Upload, was string) (before *Upload, now *At
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.clear(dir, held); err != nil && stillThere(dir, held[0]) {
-		// The old file will not go: take the new one away again rather than keep two.
-		_ = s.fs().Remove(filepath.Join(dir, u.name))
-		return nil, nil, err
+	// Nothing old goes for a new file that may not survive. A first attach replaces nothing;
+	// a file put back does, as what it was kept in goes next.
+	if unsaved != nil && (len(held) > 0 || !u.at.IsZero()) {
+		if err := s.takeBack(dir, u.name, held, before); err != nil {
+			return nil, nil, errors.Join(unsaved, err)
+		}
+		return nil, nil, unsaved
+	}
+	if err := s.clear(dir, held); err != nil {
+		there, lookErr := stillThere(dir, held[0])
+		if there {
+			// The old file will not go: take the new one away again rather than keep two.
+			_ = s.fs().Remove(filepath.Join(dir, u.name))
+		}
+		if there || lookErr != nil {
+			return nil, nil, err
+		}
 	}
 	// The folder is listed because the disk may spell the name otherwise: one that ignores
 	// case can keep the capitals of the file replaced.
@@ -357,6 +370,28 @@ func (s *Store) removeAttached(slot Slot, was string) (before *Upload, err error
 	return before, nil
 }
 
+// takeBack leaves a Slot as it was after the file published as name turned out not to be
+// safely saved: the new file is removed, or, where it took the old one's name, the old one
+// is written over it again.
+func (s *Store) takeBack(dir, name string, held []*Attached, before *Upload) error {
+	if len(held) > 0 {
+		there, err := stillThere(dir, held[0])
+		if err != nil {
+			return err
+		}
+		if !there {
+			return atomicWriteIf(s.files, filepath.Join(dir, held[0].Name), before.data, privateFileMode, func(temp string) error {
+				return os.Chtimes(temp, before.at, before.at)
+			})
+		}
+	}
+	err := s.fs().Remove(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // readBack reads an attached file as an Upload that Attach puts back as it was.
 func readBack(dir string, a *Attached) (*Upload, error) {
 	if a == nil {
@@ -379,11 +414,10 @@ func readBack(dir string, a *Attached) (*Upload, error) {
 // so its Version. A new one is always later than the one it replaces, even where the clock
 // went back or ticks too slowly to tell them apart.
 func stamp(temp string, u Upload, old *Attached) (os.FileInfo, error) {
-	info, err := os.Lstat(temp)
+	info, err := identify(temp) // before the rename takes the temporary name away
 	if err != nil {
 		return nil, err
 	}
-	pinned(info) // before the rename takes the temporary name away
 	at := u.at
 	if at.IsZero() && old != nil && !info.ModTime().After(old.At) {
 		at = old.At.Add(time.Millisecond)
@@ -396,15 +430,25 @@ func stamp(temp string, u Upload, old *Attached) (os.FileInfo, error) {
 
 // stillThere reports that dir holds the very file a was looked up as. Another of the same
 // name is not it: the one that replaced it, or one another process wrote just now.
-func stillThere(dir string, a *Attached) bool {
-	info, err := os.Lstat(filepath.Join(dir, a.Name))
-	return err == nil && os.SameFile(info, a.info)
+func stillThere(dir string, a *Attached) (bool, error) {
+	info, err := identify(filepath.Join(dir, a.Name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(info, a.info), nil
 }
 
 // clear deletes the files of held that are still there, the one that counts last.
 func (s *Store) clear(dir string, held []*Attached) error {
 	for _, a := range slices.Backward(held) {
-		if !stillThere(dir, a) {
+		there, err := stillThere(dir, a)
+		if err != nil {
+			return err
+		}
+		if !there {
 			continue
 		}
 		if err := s.fs().Remove(filepath.Join(dir, a.Name)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -529,7 +573,7 @@ func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached
 			if checkAttachedName(name) != nil {
 				continue
 			}
-			info, err := os.Lstat(filepath.Join(dir, name))
+			info, err := identify(filepath.Join(dir, name))
 			if errors.Is(err, os.ErrNotExist) {
 				whole = false
 				continue
@@ -538,7 +582,7 @@ func listAttached(dir string, names func(string) ([]string, error)) ([]*Attached
 				return nil, err
 			}
 			if info.Mode().IsRegular() && checkAttachedSize(info.Size()) == nil {
-				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: pinned(info)})
+				held = append(held, &Attached{Name: name, Size: info.Size(), At: info.ModTime(), info: info})
 			}
 		}
 		// A listing spanning a rename can miss both names. Confirm an empty

@@ -160,12 +160,16 @@ func TestCutoverInterrupted(t *testing.T) {
 	if _, err := store.Open(root); err == nil {
 		t.Fatal("read legacy data from an interrupted cutover")
 	}
-	m := signedInMover(t, startWithStore(t, openProduction(t, root)), root)
+	reopened := openProduction(t, root)
+	m := signedInMover(t, startWithStore(t, reopened), root)
 	says(t, m.get("/leads"), "Fern Systems")
 	if err := legacy.Patch(filepath.Join(root, "jobs", restartID), map[string]string{"title": "Old writer"}); err == nil {
 		t.Fatal("pre-migration writer changed the original")
 	}
-	testenv.SkipOnWindows(t, "Windows renames no database the app holds open; the checks before this ran")
+	// Windows renames no database that is held open.
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(live, filepath.Join(root, "missing.sqlite")); err != nil {
 		t.Fatal(err)
 	}

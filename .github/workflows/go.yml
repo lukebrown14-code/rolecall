@@ -159,13 +159,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - name: Cache Windows Go build objects
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~\AppData\Local\go-build
-          key: gocache-windows-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: |
-            gocache-windows-${{ runner.os }}-
       - run: go vet -tags nogui ./...
       # Every write syncs to disk, which is slow on this runner: the largest packages come
       # close to Go's 10-minute default.

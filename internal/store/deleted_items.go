@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -654,7 +655,8 @@ func (s *Store) DeleteCV(name string, was Revision) (int64, error) {
 
 // publishKept writes f at path with the time it had. check is asked just before the rename.
 func (s *Store) publishKept(path string, f keptFile, keepTime bool, check func() error) error {
-	return atomicWriteIf(s.files, path, f.Data, privateFileMode, func(temp string) error {
+	// The DeletedItem goes once this is restored, so the file must be safely there.
+	unsaved, err := atomicPublish(s.files, path, f.Data, privateFileMode, func(temp string) error {
 		if keepTime {
 			at := time.Unix(0, f.At)
 			if err := os.Chtimes(temp, at, at); err != nil {
@@ -663,6 +665,7 @@ func (s *Store) publishKept(path string, f keptFile, keepTime bool, check func()
 		}
 		return check()
 	})
+	return cmp.Or(err, unsaved)
 }
 
 func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
@@ -706,6 +709,10 @@ func (s *Store) restoreCV(name string, kept cvSnapshot, was Revision) error {
 		}
 	}
 	if !restoresBuilt {
+		// An earlier try may have left this text here without flushing it.
+		if err := s.fs().SyncDir(filepath.Dir(path)); err != nil {
+			return &os.PathError{Op: opWrite, Path: path, Err: fmt.Errorf("%w: %w", ErrNotDurable, err)}
+		}
 		return nil
 	}
 	for _, built := range kept.Built {
