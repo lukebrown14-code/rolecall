@@ -72,6 +72,9 @@ async function test(window) {
   await waitFor(contents, screen("Today"), "Today did not load");
   assert.ok(await contents.executeJavaScript('typeof require === "undefined" && typeof process === "undefined"'),
     "The page has access to Node");
+  const { sandbox, contextIsolation, nodeIntegration } = contents.getLastWebPreferences();
+  assert.deepEqual({ sandbox, contextIsolation, nodeIntegration },
+    { sandbox: true, contextIsolation: true, nodeIntegration: false }, "A page protection is off");
   assert.ok(await contents.executeJavaScript('!new URL(location.href).searchParams.has("t")'),
     "The sign-in token is still in the page address");
   if (process.env.ROLECALL_TEST_SCREENSHOT) {
