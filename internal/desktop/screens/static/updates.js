@@ -41,8 +41,9 @@
   }
 
   async function openCard(focus) {
-    if (card()) {
-      if (focus) card().querySelector("h2").focus();
+    const previous = card();
+    if (previous && previous.dataset.version === trigger()?.dataset.version) {
+      if (focus) previous.querySelector("h2").focus();
       return;
     }
     const button = trigger();
@@ -53,13 +54,15 @@
       const url = new URL(corner.dataset.cardUrl, location.href);
       url.searchParams.set("version", version);
       const element = await fragment(url);
-      if (!element || trigger()?.dataset.version !== version) return;
+      if (!element || trigger()?.dataset.version !== version || (previous && !previous.isConnected)) return;
       notices.dispatchEvent(new Event("rolecall:dismiss-pop-up"));
-      corner.append(element);
+      const hadFocus = previous?.contains(document.activeElement);
+      if (previous) previous.replaceWith(element);
+      else corner.append(element);
       window.htmx?.process(element);
       rememberedCard(version);
       setExpanded(true);
-      if (focus) element.querySelector("h2").focus();
+      if (focus || hadFocus) element.querySelector("h2").focus();
     } catch {
       announce("Could not open the Release notes. Try again.");
     } finally {
@@ -78,11 +81,12 @@
     const button = trigger();
     if (!button) return;
     if (card()) {
+      if (card().dataset.version !== button.dataset.version) await openCard(false);
       setExpanded(true);
       return;
     }
     const { version, claim } = button.dataset;
-    if (rememberedCard() === version) {
+    if (rememberedCard()) {
       await openCard(false);
       return;
     }
@@ -126,7 +130,7 @@
 
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open")) return;
-    if (card()) {
+    if (card() && (event.target === document.body || card().contains(event.target) || trigger() === event.target)) {
       event.preventDefault();
       closeCard();
     }
@@ -142,6 +146,5 @@
     }
     offerUpdate();
   });
-  window.addEventListener("pagehide", () => notices.dispatchEvent(new Event("rolecall:dismiss-pop-up")));
   offerUpdate();
 })();

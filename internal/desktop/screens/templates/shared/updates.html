@@ -22,7 +22,7 @@
 {{define "update-panel"}}
 <section id="update-panel" class="setting"{{if .OOB}} hx-swap-oob="true"{{end}}>
 <div class="cluster cluster-wrap">
-<span>Rolecall {{.Version}}</span>
+<span>Rolecall {{.DisplayVersion}}</span>
 <form hx-post="{{path "/settings/updates/check"}}" hx-swap="none" hx-disabled-elt="find button">
 <button class="button-outline">Check for updates</button>
 </form>
@@ -43,7 +43,7 @@
 {{define "update-button"}}
 <span id="update-button" hx-swap-oob="true"{{if not .Available.Tag}} hidden{{end}}>
 {{with .Available}} {{if .Tag}}
-<button id="update-trigger" class="masthead-link update-trigger" type="button" data-update-open data-version="{{.Tag}}" data-claim="{{$.Receipt}}" aria-controls="update-card" aria-expanded="false" title="Rolecall {{.Tag}} is available">{{if .Security}}Security update{{else}}Update{{end}}</button>
+<button id="update-trigger" class="button-primary update-trigger" type="button" data-update-open data-version="{{.Tag}}" data-claim="{{$.Receipt}}" aria-controls="update-card" aria-expanded="false" title="Rolecall {{.DisplayVersion}} is available">{{if .Security}}Security update{{else}}Update{{end}}</button>
 {{end}}{{end}}
 </span>
 {{end}}
@@ -71,12 +71,12 @@
 {{end}}
 
 {{define "update-card"}}
-<section id="update-card" class="update-card corner-panel" aria-labelledby="update-card-title">
-<header><h2 id="update-card-title" tabindex="-1">What changes in Rolecall {{.Release.Tag}}</h2></header>
+<section id="update-card" data-version="{{.Release.Tag}}" class="update-card corner-panel" aria-labelledby="update-card-title">
+<header><h2 id="update-card-title" tabindex="-1">What changes in Rolecall {{.Release.DisplayVersion}}</h2></header>
 <div class="update-card-notes" tabindex="0" aria-label="Release notes">
 {{range .Release.Notes}}
 <section class="update-version">
-<h3>Rolecall {{.Tag}}{{with .Date}} <small>{{.}}</small>{{end}}</h3>
+<h3>Rolecall {{.DisplayVersion}}{{with .Date}} <small>{{.}}</small>{{end}}</h3>
 {{if .Security}}<span class="update-security">Security update</span>{{end}}
 {{if not .Lines}}<p>Release notes are unavailable for this version.</p>{{end}}
 {{range .Lines}}

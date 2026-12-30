@@ -2608,14 +2608,7 @@ input:is([type="radio"], [type="checkbox"]) {
 /* Update controls share the shell's surfaces and sit above the work area. */
 .update-trigger {
   white-space: nowrap;
-}
-
-.update-trigger::before {
-  content: "";
-  width: .5em;
-  height: .5em;
-  border-radius: 50%;
-  background: var(--selection);
+  padding-inline: .6em;
 }
 
 .corner-panel {
@@ -2623,7 +2616,7 @@ input:is([type="radio"], [type="checkbox"]) {
   inset: auto min(1rem, 4vw) min(1rem, 4vh) auto;
   z-index: 30;
   width: min(27rem, calc(100% - 2 * min(1rem, 4vw)));
-  max-height: calc(100dvh - 2 * min(1rem, 4vh));
+  max-height: calc(100dvh - var(--corner-masthead-height, var(--head)) - 2 * min(1rem, 4vh));
   background: var(--paper);
   border: 1px solid var(--edge);
   border-radius: var(--radius-sheet);
@@ -2670,6 +2663,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .update-card {
+  overflow: auto;
   display: flex;
   flex-direction: column;
 }
@@ -2687,6 +2681,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .update-card-notes {
+  min-height: min(8rem, 24dvh);
   overflow: auto;
   padding: 1rem 1.1rem;
 }
@@ -2729,8 +2724,6 @@ input:is([type="radio"], [type="checkbox"]) {
 .update-command code {
   flex: 1;
   min-width: 0;
-  max-height: min(10em, 28dvh);
-  overflow: auto;
   white-space: pre-wrap;
   font-size: .85rem;
   user-select: text;
@@ -2748,12 +2741,35 @@ input:is([type="radio"], [type="checkbox"]) {
   .corner-panel, .update-command {
     border-color: CanvasText;
   }
-
-  .update-trigger::before {
-    display: none;
-  }
 }
 
 .update-card-notes .update-command-instructions {
   margin: 1rem 0 0;
+}
+
+/* Keep enough room below the masthead for the card at high zoom on a narrow screen. */
+@media (max-width: 24rem) {
+  .masthead:has(.update-trigger) .wordmark,
+  .masthead:has(.update-trigger) .masthead-search span {
+    display: none;
+  }
+
+  .masthead:has(.update-trigger) .masthead-end {
+    min-width: 0;
+    gap: .15rem;
+  }
+
+  .masthead:has(.update-trigger) .masthead-end :is(.masthead-link, .update-trigger) {
+    height: auto;
+    min-height: 28px;
+    font-size: min(1rem, 4.5vw);
+  }
+
+  .update-command {
+    flex-wrap: wrap;
+  }
+
+  .update-command code {
+    flex-basis: 100%;
+  }
 }

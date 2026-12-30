@@ -115,6 +115,7 @@ Machine settings live in `~/.config/rolecall/config.toml`, outside the Workspace
 - `automatic_update_checks` starts off. Change it in Settings or answer the first-run question.
   Rolecall writes `last_automatic_update_check` itself to record when it last tried an automatic check.
   It records which update pop-ups it has shown in `update-notices/` beside `config.toml`.
+  The last update offer is cached in `update-offer.json` in the same folder.
 - `plugin` names the Plugin folder when the executable is not beside it;
 - `downloads` is the saved destination for Download all in the Desktop app.
 

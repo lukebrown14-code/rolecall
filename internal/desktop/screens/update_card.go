@@ -3,6 +3,7 @@ package screens
 import (
 	"html/template"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,6 +16,11 @@ type releaseNote struct {
 	Security, Shortened bool
 	Lines               []noteLine
 }
+
+func (n releaseNote) DisplayVersion() string { return strings.TrimPrefix(n.Tag, "v") }
+
+var noteHeading = regexp.MustCompile(`^#{1,6} +`)
+var noteInline = regexp.MustCompile("\x60([^\x60]+)\x60|\\*\\*([^*]+)\\*\\*|__([^_]+)__")
 
 type noteLine struct {
 	Kind, Text string
@@ -41,12 +47,12 @@ func makeReleaseNote(tag, body string, date time.Time, security bool) releaseNot
 		switch {
 		case line == "" || line == "**Security update**" || line == "**Draft**":
 			continue
-		case strings.HasPrefix(line, "## "):
-			note.Lines = append(note.Lines, noteLine{"heading", line[3:]})
-		case strings.HasPrefix(line, "- "):
-			note.Lines = append(note.Lines, noteLine{"bullet", line[2:]})
+		case noteHeading.MatchString(line):
+			note.Lines = append(note.Lines, noteLine{"heading", noteInline.ReplaceAllString(noteHeading.ReplaceAllString(line, ""), "$1$2$3")})
+		case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") || strings.HasPrefix(line, "+ "):
+			note.Lines = append(note.Lines, noteLine{"bullet", noteInline.ReplaceAllString(line[2:], "$1$2$3")})
 		default:
-			note.Lines = append(note.Lines, noteLine{"paragraph", line})
+			note.Lines = append(note.Lines, noteLine{"paragraph", noteInline.ReplaceAllString(line, "$1$2$3")})
 		}
 	}
 	return note
@@ -79,7 +85,7 @@ func (a *app) updateCardRoutes(r router, t *template.Template) {
 		}
 		receipt := a.updateNoticeReceipt(found)
 		popup := cornerPopUp{
-			Title: "Rolecall " + found.Tag + " is ready", Message: "See what changes in the new version.",
+			Title: "Rolecall " + found.DisplayVersion() + " is ready", Message: "See what changes in the new version.",
 			ActionLabel: "See what changes", ReturnFocus: "update-trigger",
 		}
 		if found.Security {
@@ -104,7 +110,7 @@ func (a *app) updateNoticeReceipt(found releaseInfo) string {
 		if a.server.cfg.now != nil {
 			now = a.server.cfg.now()
 		}
-		receipt += "_" + now.UTC().Format(time.DateOnly)
+		receipt += "_" + now.Format(time.DateOnly)
 	}
 	return receipt
 }

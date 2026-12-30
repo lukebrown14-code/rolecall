@@ -77,6 +77,7 @@ type updateChecks struct {
 	version, endpoint string
 	mu                sync.RWMutex
 	available         releaseInfo
+	settings          string
 }
 
 type releaseInfo struct {
@@ -125,28 +126,32 @@ var releaseClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func (u *updateChecks) fetch(ctx context.Context) (releaseInfo, error) {
+func (u *updateChecks) fetch(ctx context.Context) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.endpoint, nil)
 	if err != nil {
-		return releaseInfo{}, err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "Rolecall")
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := releaseClient.Do(req)
 	if err != nil {
-		return releaseInfo{}, err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return releaseInfo{}, errors.New("release check did not succeed")
+		return nil, errors.New("release check did not succeed")
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReleaseSize+1))
 	if err != nil {
-		return releaseInfo{}, err
+		return nil, err
 	}
 	if len(data) > maxReleaseSize {
-		return releaseInfo{}, errors.New("release response too large")
+		return nil, errors.New("release response too large")
 	}
+	return data, nil
+}
+
+func (u *updateChecks) parseReleases(data []byte) (releaseInfo, error) {
 	type publishedRelease struct {
 		Tag        string    `json:"tag_name"`
 		Body       string    `json:"body"`
@@ -172,7 +177,7 @@ func (u *updateChecks) fetch(ctx context.Context) (releaseInfo, error) {
 		return releaseInfo{}, errors.New("cannot compare release versions")
 	}
 	var found releaseInfo
-	found.Limited = len(published) >= releasePageSize
+	oldestNewer := len(published) >= releasePageSize
 	for _, release := range published {
 		if release.Draft || release.Prerelease {
 			continue
@@ -182,9 +187,9 @@ func (u *updateChecks) fetch(ctx context.Context) (releaseInfo, error) {
 			if len(published) == 1 {
 				return releaseInfo{}, err
 			}
-			found.Limited = true
 			continue
 		}
+		oldestNewer = oldestNewer && newer
 		if newer {
 			security := securityRelease(release.Body)
 			found.Security = found.Security || security
@@ -203,17 +208,29 @@ func (u *updateChecks) fetch(ctx context.Context) (releaseInfo, error) {
 	if len(found.Notes) > 0 {
 		found.Tag = found.Notes[0].Tag
 	}
+	found.Limited = oldestNewer
 	return found, nil
 }
 
 func (u *updateChecks) check(ctx context.Context) (releaseInfo, error) {
-	found, err := u.fetch(ctx)
-	if err == nil {
-		u.mu.Lock()
-		u.available = found
-		u.mu.Unlock()
+	data, err := u.fetch(ctx)
+	if err != nil {
+		return releaseInfo{}, err
 	}
-	return found, err
+	found, err := u.parseReleases(data)
+	if err != nil {
+		return releaseInfo{}, err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.available = found
+	if u.settings != "" {
+		if found.Tag == "" {
+			data = []byte("[]")
+		}
+		_ = configfile.SaveUpdateOffer(u.settings, data)
+	}
+	return found, nil
 }
 
 // Keep the consent read and daily reservation together across servers in this process.
@@ -243,8 +260,8 @@ func (s *Server) reserveUpdateCheck() bool {
 }
 
 func (s *Server) checkOnOpen(ctx context.Context) {
-	found, err := s.updates.check(ctx)
-	if err == nil && found.Tag != "" {
+	_, err := s.updates.check(ctx)
+	if err == nil {
 		s.refreshUpdateNotice()
 	}
 }
@@ -256,6 +273,10 @@ func (s *Server) refreshUpdateNotice() {
 		s.app.hub.broadcast(fullRefresh)
 	}
 }
+
+func (r releaseInfo) DisplayVersion() string { return strings.TrimPrefix(r.Tag, "v") }
+
+func (v updateView) DisplayVersion() string { return strings.TrimPrefix(v.Version, "v") }
 
 type updateView struct {
 	Version                 string
@@ -329,4 +350,26 @@ func (a *app) updateRoutes(r router, t *template.Template) {
 		}
 		draw(w, t, "update-notice", view)
 	})
+}
+
+// Restore through the same validation as an HTTP response. Once installed, clear the
+// cache so a later downgrade cannot bring that offer back.
+func (s *Server) restoreUpdateOffer() {
+	if s.updates == nil || s.cfg.machine == nil || s.cfg.machine.Path == "" {
+		return
+	}
+	u := s.updates
+	u.settings = s.cfg.machine.Path
+	data, err := configfile.ReadUpdateOffer(u.settings, maxReleaseSize+1)
+	if err != nil || len(data) > maxReleaseSize {
+		return
+	}
+	found, err := u.parseReleases(data)
+	if err != nil {
+		return
+	}
+	u.available = found
+	if found.Tag == "" && !bytes.Equal(data, []byte("[]")) {
+		_ = configfile.SaveUpdateOffer(u.settings, []byte("[]"))
+	}
 }
