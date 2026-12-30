@@ -211,6 +211,7 @@ func pageCount(h *hub) int {
 // Closing the Workspace waits for a change that is still being recorded, so nothing writes
 // to the folder afterwards.
 func TestStopWaitsForAChangeBeingRecorded(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	root := t.TempDir()
 	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
 		t.Fatal(err)

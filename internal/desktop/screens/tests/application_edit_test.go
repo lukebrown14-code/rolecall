@@ -609,6 +609,7 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 // Closing the window drops the page's connection. A save already sent is still made, though
 // it was waiting for another writer when the page went.
 func TestEditIsSavedAfterItsPageHasGone(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	m := editStart(t, editMeta)
 	e := m.edit("acme").set("title", "Staff Engineer")
