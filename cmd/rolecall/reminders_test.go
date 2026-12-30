@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -90,6 +93,66 @@ func TestNativeReminderStopsWhenTheRunCloses(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("closing Rolecall waited for a hung notification command")
+	}
+}
+
+func TestRunRemindersChecksOnAShortIntervalAndClaimsOnce(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../fixtures/restart-workspace")); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := store.OpenWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	if _, err := workspace.SaveApplicationEvent("SWE/fern", 0, 0, store.EventDetails{
+		Kind: "interview", Title: "Synthetic interview", At: now.Format(store.NextStepDateTimeLayout),
+	}); err != nil {
+		_ = workspace.Close()
+		t.Fatal(err)
+	}
+	server, err := screens.Listen(workspace,
+		screens.WithClock(func() time.Time { return now }),
+		screens.WithMachine(screens.Machine{
+			Path: filepath.Join(t.TempDir(), "config.toml"),
+			Read: func() (config.Config, error) { return config.Config{InterviewAlert: "0"}, nil },
+		}),
+	)
+	if err != nil {
+		_ = workspace.Close()
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	delivered := make(chan string, 4)
+	done := make(chan struct{})
+	go func() {
+		runRemindersEvery(ctx, server, 5*time.Millisecond, func(body string) error {
+			delivered <- body
+			return nil
+		})
+		close(done)
+	}()
+	select {
+	case got := <-delivered:
+		if got != "Interview reminder. Open Rolecall for details." {
+			t.Fatalf("reminder wording = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the due reminder was not checked without a 30-second wait")
+	}
+	time.Sleep(60 * time.Millisecond)
+	if len(delivered) != 0 {
+		t.Fatalf("repeated reminder checks delivered %d more notifications", len(delivered))
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("reminder loop did not stop when the run closed")
 	}
 }
 
