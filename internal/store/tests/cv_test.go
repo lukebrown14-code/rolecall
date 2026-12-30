@@ -52,7 +52,7 @@ func TestCVsListsMarkdownGeneralFirstWithItsPDF(t *testing.T) {
 	if !slices.Equal(names, []string{"general", "master", "zeta"}) {
 		t.Fatalf("names = %v", names)
 	}
-	if g := cvs[0]; g.Path != filepath.Join("cv", "general.md") || g.Body != "g" || g.PDF != "Alex Quinn Resume.pdf" || g.Stale {
+	if g := cvs[0]; g.Path != "cv/general.md" || g.Body != "g" || g.PDF != "Alex Quinn Resume.pdf" || g.Stale {
 		t.Errorf("general = %+v", g)
 	}
 	if m := cvs[1]; m.PDF != "Old.pdf" || !m.Stale {

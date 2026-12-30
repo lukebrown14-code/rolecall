@@ -194,10 +194,12 @@ func TestRecordSentSkipsSymlinks(t *testing.T) {
 	if got := sentTree(t, folder); !equalTree(got, want) {
 		t.Fatalf("sent/ = %v, want %v", got, want)
 	}
-	info, err := os.Stat(filepath.Join(folder, "sent", "resume.md"))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("sent/resume.md mode = %v, %v; want 0600 (0640 less the group bits)", info, err)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		info, err := os.Stat(filepath.Join(folder, "sent", "resume.md"))
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("sent/resume.md mode = %v, %v; want 0600 (0640 less the group bits)", info, err)
+		}
+	})
 }
 
 // sent/ is as private as the rest of the Workspace, so doctor says nothing about it.
@@ -215,13 +217,15 @@ func TestRecordSentIsPrivate(t *testing.T) {
 			}
 		}
 	})
-	warnings, err := doctor.Check(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(warnings) > 0 {
-		t.Fatalf("doctor warns after Applied: %v", warnings)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		warnings, err := doctor.Check(root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(warnings) > 0 {
+			t.Fatalf("doctor warns after Applied: %v", warnings)
+		}
+	})
 }
 
 // A draft the Harness wrote under a loose umask (0644) is still frozen private: sent/ is

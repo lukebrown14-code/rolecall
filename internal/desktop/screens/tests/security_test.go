@@ -975,6 +975,7 @@ const useTheLink = "open the link above yourself"
 // The command itself: a real listener, the printed link, the browser program and the
 // signals that stop it.
 func TestServeCommand(t *testing.T) {
+	testenv.SkipOnWindows(t, "Windows has no Unix signals to stop the command with, and the browser stand-ins are shell scripts (desktop features are #509)")
 	t.Parallel()
 	binary := build(t)
 	t.Run("opens the browser", func(t *testing.T) {

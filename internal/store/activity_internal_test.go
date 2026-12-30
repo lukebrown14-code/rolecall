@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,8 @@ func TestTheActivityLogTravelsWithABackup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != privateFileMode {
+		// Windows ignores Unix permissions; private files are #533.
+		if runtime.GOOS != "windows" && info.Mode().Perm() != privateFileMode {
 			t.Errorf("%s mode = %v, want %v", path, info.Mode().Perm(), privateFileMode)
 		}
 	}

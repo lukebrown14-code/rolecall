@@ -332,9 +332,14 @@ func TestCLIDoctorUsesConfiguredWorkspaceAndIgnoresDownloads(t *testing.T) {
 	cmd := exec.Command(binary, "doctor")
 	cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "Workspace permissions are private.") || strings.Contains(string(out), outside) {
+	if err != nil || strings.Contains(string(out), outside) {
 		t.Fatalf("doctor output = %q, err = %v", out, err)
 	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if !strings.Contains(string(out), "Workspace permissions are private.") {
+			t.Errorf("doctor output = %q", out)
+		}
+	})
 }
 
 func TestCLIDoctorDirWarnsButExitsSuccessfully(t *testing.T) {

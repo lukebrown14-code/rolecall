@@ -48,7 +48,9 @@ type Error struct {
 func (e *Error) shownFrom(root string) *Error {
 	home, _ := os.UserHomeDir()
 	shown := *e
-	shown.Path = filepath.ToSlash(hidePrivatePaths(e.Path, root, home)) // slashed, as results name files
+	if shown.Path = hidePrivatePaths(e.Path, root, home); shown.Path != e.Path {
+		shown.Path = filepath.ToSlash(shown.Path) // slashed, as results name files
+	}
 	shown.Reason = hidePrivatePaths(e.Reason, root, home)
 	return &shown
 }

@@ -95,9 +95,11 @@ func TestWriteCVReplacesOnlyWhenTold(t *testing.T) {
 	if !out.Replaced || !maps.Equal(tree(t, inCV(root)), want) {
 		t.Errorf("replace = %+v, cv/ = %v", out, tree(t, inCV(root)))
 	}
-	if got := mode(t, inCV(root, "general.md")); got != 0o600 {
-		t.Errorf("mode = %o, want 600", got)
-	}
+	testenv.PrivateFiles(t, func(t *testing.T) {
+		if got := mode(t, inCV(root, "general.md")); got != 0o600 {
+			t.Errorf("mode = %o, want 600", got)
+		}
+	})
 }
 
 func TestWriteCVChecksNameAndText(t *testing.T) {

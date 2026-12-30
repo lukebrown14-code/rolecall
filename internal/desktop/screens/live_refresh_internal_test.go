@@ -26,8 +26,8 @@ func TestApplicationIDs(t *testing.T) {
 		want   []string
 		full   bool
 	}{
-		{"an Application", filepath.Join(jobs, "SWE", "fern"), []string{filepath.Join("SWE", "fern")}, false},
-		{"below an Application", filepath.Join(jobs, "SWE", "fern", "out"), []string{filepath.Join("SWE", "fern")}, false},
+		{"an Application", filepath.Join(jobs, "SWE", "fern"), []string{"SWE/fern"}, false},
+		{"below an Application", filepath.Join(jobs, "SWE", "fern", "out"), []string{"SWE/fern"}, false},
 		{"a Track folder", filepath.Join(jobs, "SWE"), nil, true},
 		{"a loose file in jobs", filepath.Join(jobs, "TRACKER.md"), nil, true},
 		{"the archive", filepath.Join(jobs, "_archive", "old"), nil, false},

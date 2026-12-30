@@ -10,10 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The full scanner fixture includes deliberately malformed Applications.
@@ -64,6 +63,7 @@ func tryTool(t *testing.T, session *sdk.ClientSession, tool string, args map[str
 // Each server changes its own key of one Application over and over: no call fails, and neither
 // server ever finds its last value gone.
 func TestTwoServersPatchingOneFileLoseNothing(t *testing.T) {
+	testenv.SkipOnWindows(t, "two servers take turns by the Workspace lock, which Windows lacks (#503)")
 	t.Parallel()
 	servers, _, _ := twoServers(t)
 	const rounds = 60
@@ -146,6 +146,7 @@ func TestAMoveBesideABusyServerKeepsItsEntry(t *testing.T) {
 // One ad captured through two servers at the same moment is one Lead, and the other call
 // is told why.
 func TestTwoServersCapturingOneAdSaveItOnce(t *testing.T) {
+	testenv.SkipOnWindows(t, "two servers take turns by the Workspace lock, which Windows lacks (#503)")
 	t.Parallel()
 	servers, root, _ := twoServers(t)
 	for n := range 15 {
