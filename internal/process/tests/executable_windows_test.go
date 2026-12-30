@@ -70,7 +70,7 @@ func TestWindowsResolvesNativeEditorsBesideTheirLaunchers(t *testing.T) {
 			}
 			t.Setenv("PATH", bin)
 			t.Setenv("PATHEXT", ".CMD;.BAT")
-			if got, err := process.LookPath(tc.command); got != want || err != nil {
+			if got, err := process.LookPath(tc.command); !strings.EqualFold(got, want) || err != nil {
 				t.Fatalf("editor = %q, %v, want %q", got, err, want)
 			}
 		})
