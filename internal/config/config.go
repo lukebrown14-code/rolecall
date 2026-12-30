@@ -307,3 +307,8 @@ func ExpandHome(home, path string) string {
 	}
 	return path
 }
+
+// DefaultWorkspace is the first-run location and the destination for an optional migration.
+func DefaultWorkspace(home string) string {
+	return filepath.Join(home, ".rolecall", "workspace")
+}

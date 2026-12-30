@@ -87,15 +87,15 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("startDesktopServer: %v", err)
 	}
-	starter := filepath.Join(home, "rolecall")
+	starter := filepath.Join(home, ".rolecall", "workspace")
 	if s.WorkspaceRoot() != starter {
 		t.Fatalf("WorkspaceRoot = %q, want %q", s.WorkspaceRoot(), starter)
 	}
 	if !tracker.IsWorkspace(starter) {
 		t.Fatal("starter Workspace missing rolecall.sqlite")
 	}
-	if _, err := os.Stat(filepath.Join(starter, ".git")); err != nil {
-		t.Fatalf("starter Workspace missing .git: %v", err)
+	if _, err := os.Stat(filepath.Join(starter, ".git")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Git repository")
 	}
 	cfg, err := config.Load(home, "")
 	if err != nil || cfg.Workspace != starter {
@@ -117,7 +117,7 @@ func TestFirstRunAutoCreatesStarterWorkspaceAndConfig(t *testing.T) {
 func TestFirstRunNonEmptyDefaultFolderShowsRecoveryAndLeavesItUntouched(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", "")
-	conflict := filepath.Join(home, "rolecall")
+	conflict := filepath.Join(home, ".rolecall", "workspace")
 	if err := os.MkdirAll(conflict, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestFirstRunNonEmptyDefaultFolderShowsRecoveryAndLeavesItUntouched(t *testi
 	}
 
 	if got, err := os.ReadFile(note); err != nil || string(got) != "owner file" {
-		t.Fatalf("existing file in ~/rolecall changed: %q %v", got, err)
+		t.Fatalf("existing file in ~/.rolecall/workspace changed: %q %v", got, err)
 	}
 	if _, err := os.Stat(config.Path(home)); !os.IsNotExist(err) {
 		t.Fatalf("config.toml was unexpectedly written: %v", err)
@@ -249,5 +249,22 @@ func TestDesktopLaunchMigratesLegacyWorkspaceAfterRepair(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "rolecall.sqlite")); err != nil {
 		t.Fatalf("retry did not migrate Workspace: %v", err)
+	}
+}
+
+func TestLostConfigReopensFormerDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	legacy := filepath.Join(home, "rolecall")
+	if err := store.InitializeStarterWorkspace(legacy); err != nil {
+		t.Fatal(err)
+	}
+	ws, cfg, rec := resolveDesktopLaunch(home, "")
+	if rec != nil {
+		t.Fatal(rec)
+	}
+	defer ws.Close()
+	if ws.Root() != legacy || cfg.Workspace != legacy {
+		t.Fatal("lost existing Workspace")
 	}
 }

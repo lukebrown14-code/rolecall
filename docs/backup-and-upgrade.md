@@ -1,5 +1,24 @@
 # Back up, restore and upgrade
 
+## Move to the default folder
+
+The first desktop launch creates `~/.rolecall/workspace` with private permissions.
+An existing setting still wins. If settings are lost and only the former default
+`~/rolecall` contains a Workspace, Rolecall reopens it.
+
+1. Finish external edits and pause AI clients. In **Settings → Backup and export**,
+   choose **Copy to default folder**. This option appears when the destination is unused.
+2. Rolecall saves a backup under `~/.rolecall/backups` and verifies the restored copy.
+   The same restore rules below apply, including changes to AI guardrails.
+   The original stays open. Further edits there will not reach the copy.
+3. In **Settings → Folders and editor → Switch Workspace**, choose
+   `~/.rolecall/workspace`. Show hidden folders with Ctrl+H on Linux or
+   Command+Shift+. on macOS. Restart AI clients and check for explicit `--dir` overrides.
+
+New Workspaces start without a Git repository. If you choose a folder in a Git
+checkout, Rolecall asks you to select it again. Moving a Workspace leaves any
+previously committed files in Git history and on existing remotes.
+
 ## Back up or restore a Workspace
 
 In **Settings → Backup and export**, enter the full path of a new folder outside

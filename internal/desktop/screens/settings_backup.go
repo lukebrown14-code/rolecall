@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	configfile "github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -45,6 +46,10 @@ var backupPathFields = map[string]backupPathField{
 // backupPage is the three copies: one to restore from, a restore, and one to read or share.
 func (a *app) backupPage(page *settingsPage, _ *settingsRead) error {
 	page.BackupPaths, page.ExportURL = backupPathFields, a.path(portableExportPath)
+	if home, err := os.UserHomeDir(); err == nil {
+		_, err = os.Lstat(configfile.DefaultWorkspace(home))
+		page.OfferMigration = os.IsNotExist(err)
+	}
 	return nil
 }
 
@@ -181,4 +186,38 @@ func (a *app) portableExport(w http.ResponseWriter, q *http.Request, downloads *
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	_, _ = io.Copy(w, file)
+}
+
+// copyToDefault leaves both the open Workspace and the machine setting alone
+// until the Owner explicitly switches to the verified copy.
+func (a *app) copyToDefault(w http.ResponseWriter, _ *http.Request) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		backupResult(w, err, "")
+		return
+	}
+	dest := configfile.DefaultWorkspace(home)
+	if _, err = os.Lstat(dest); !os.IsNotExist(err) {
+		if err == nil {
+			err = errors.New("Default Workspace already exists")
+		}
+		backupResult(w, err, "")
+		return
+	}
+	parent := filepath.Join(filepath.Dir(dest), "backups")
+	const backupDirMode = 0o700
+	if err = os.MkdirAll(parent, backupDirMode); err != nil {
+		backupResult(w, err, "")
+		return
+	}
+	backup, err := newBackupChild(parent, "before-move", a.workspace.Root())
+	if err == nil {
+		err = a.workspace.Backup(backup)
+	}
+	if err != nil {
+		backupResult(w, err, "")
+		return
+	}
+	report, err := store.RestoreBackupReport(backup, dest, a.workspace.Root())
+	backupResult(w, err, "Verified a copy at "+dest+". "+report.Note()+"Use Folders and editor → Switch Workspace to open it, then restart AI clients.")
 }

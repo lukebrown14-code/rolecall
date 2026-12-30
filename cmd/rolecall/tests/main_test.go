@@ -496,16 +496,14 @@ func TestDoctorFailsWhatTheSweepRefuses(t *testing.T) {
 	}
 }
 
-// rolecall runs with a private umask, so what it creates through other programs is
-// private too: here the repository `git init` makes on first run, under a login shell's usual 022.
-func TestCLIFirstRunMakesThePrivateGitRepoUnderALooseUmask(t *testing.T) {
+func TestCLIFirstRunMakesTheWorkspacePrivateUnderALooseUmask(t *testing.T) {
 	binary := buildRolecall(t)
 	home := t.TempDir()
-	workspace := filepath.Join(home, "rolecall")
+	workspace := filepath.Join(home, ".rolecall", "workspace")
 	cmd := exec.Command("sh", "-c", `umask 022 && exec "$0"`, binary)
 	cmd.Env = append(withoutDisplay(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME=")
 	_, _, _ = launchUntil(t, cmd, exists(filepath.Join(home, ".config", "rolecall", "config.toml")))
-	for path, want := range map[string]os.FileMode{"": 0o700, "rolecall.sqlite": 0o600, "profile": 0o700, "jobs": 0o700, "cv": 0o700, ".git": 0o700, ".git/objects": 0o700, ".git/config": 0o600, ".git/HEAD": 0o600} {
+	for path, want := range map[string]os.FileMode{"": 0o700, "rolecall.sqlite": 0o600, "profile": 0o700, "jobs": 0o700, "cv": 0o700} {
 		info, err := os.Stat(filepath.Join(workspace, path))
 		if err != nil {
 			t.Fatal(err)

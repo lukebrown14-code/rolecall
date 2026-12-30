@@ -94,15 +94,6 @@ func Run(name string, args ...string) (status int, err error) {
 	return 0, err
 }
 
-// InitGit creates a local repository for a newly initialized Workspace.
-func InitGit(root string) error {
-	cmd := Command("git", "init", "--quiet", root)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git init failed: %s: %w", strings.TrimSpace(string(output)), err)
-	}
-	return nil
-}
-
 // DetectWSL reports whether the given WSL_DISTRO_NAME value or /proc/version text
 // belongs to Windows Subsystem for Linux.
 func DetectWSL(distroName, procVersion string) bool {

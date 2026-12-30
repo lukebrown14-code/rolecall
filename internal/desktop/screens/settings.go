@@ -121,9 +121,10 @@ type settingsPage struct {
 	Add *rowAction
 	// Saved says where the page's settings are kept, for anyone who wants to know.
 	Saved savedIn
-	// BackupPaths and ExportURL are set on Backup and export.
-	BackupPaths map[string]backupPathField
-	ExportURL   string
+	// These fields are set on Backup and export.
+	OfferMigration bool
+	BackupPaths    map[string]backupPathField
+	ExportURL      string
 	// Error is settings this build cannot use, with every write blocked.
 	Error *errorState
 	// OOB marks the page for the out-of-band swap a POST answers with.
