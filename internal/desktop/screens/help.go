@@ -43,7 +43,7 @@ var helpWhere = []helpTerm{
 	{"Schedule", "Open a date for that day’s schedule."},
 	{"Narrow windows", "Use the list link above an open record to return to the list."},
 	{"Settings", "Open More, then Settings. Each page name shows what it is set to now. Buttons and switches save at once; typed text shows Save when you edit it."},
-	{"AI guardrails", "Open More, then Settings, then AI guardrails. Block each kind of change your AI client may make, or Allow it. Allowing more asks you to press Accept the risk first. Set all changes the six together, and shows Mixed when they differ."},
+	{"AI guardrails", "Open More, then Settings, then AI guardrails. Set what happens to each kind of change your AI client tries: Block refuses it, Ask each time has the client ask you first, and is where each one starts, and Allow lets it go ahead. Allowing more asks you to press Accept the risk first. Set all changes the six together, and shows Mixed when they differ."},
 	{"Theme", "Open More and choose System, Light or Dark."},
 	{"Profile", "The facts your AI client writes from."},
 	{"More menu", "Use Up and Down to move between items, Home or End to jump, and Escape to close the menu."},

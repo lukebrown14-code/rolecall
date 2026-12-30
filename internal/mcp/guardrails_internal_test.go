@@ -2,6 +2,9 @@ package mcp
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -158,5 +161,25 @@ func TestTheCheckRefusesWhatItCannotRead(t *testing.T) {
 		if _, err := checkGuardrails(s, name, in); err == nil {
 			t.Errorf("%s went ahead on a Workspace that cannot be read", name)
 		}
+	}
+}
+
+// When it cannot be told whether the Workspace has a Profile, onboarding is held to the
+// Profile Guardrail.
+func TestOnboardingIsGuardedWhenTheProfileCannotBeRead(t *testing.T) {
+	s, _ := servedTools(t)
+	db, err := sql.Open("sqlite", filepath.Join(s.Root(), "rolecall.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("ALTER TABLE profile_records RENAME TO damaged_records")
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGuardrailModes(map[Guardrail]store.GuardrailMode{GuardrailProfile: store.GuardrailBlock}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := checkGuardrails(s, toolOnboarding, onboardingInput{Action: "import"}); err == nil || !strings.HasPrefix(err.Error(), "blocked: ") {
+		t.Errorf("import = %v, want blocked", err)
 	}
 }

@@ -24,6 +24,15 @@ var guardrailChoices = []choice{
 	{Value: string(store.GuardrailAllow), Label: "Allow"},
 }
 
+// guardrailChoice is the choice that sets mode, or false for a mode the page does not offer.
+func guardrailChoice(mode store.GuardrailMode) (choice, bool) {
+	i := slices.IndexFunc(guardrailChoices, func(c choice) bool { return c.Value == string(mode) })
+	if i < 0 {
+		return choice{}, false
+	}
+	return guardrailChoices[i], true
+}
+
 // guardrailCovers says what each Guardrail covers.
 var guardrailCovers = map[store.Guardrail]string{
 	store.GuardrailProfile:      "Your Profile and the facts in it.",
@@ -32,6 +41,17 @@ var guardrailCovers = map[store.Guardrail]string{
 	store.GuardrailDocuments:    "Deleting a Document or CV, attaching and removing files, and bringing back earlier versions.",
 	store.GuardrailTracks:       "Your Tracks, their role families and how each one presents you.",
 	store.GuardrailSettings:     "Where and how Rolecall searches, job boards, document limits and the Template.",
+}
+
+// guardrailCould is what a client could do under each Guardrail that does not block it, as the
+// warning says it after "It could".
+var guardrailCould = map[store.Guardrail]string{
+	store.GuardrailProfile:      "change your Profile and the facts in it",
+	store.GuardrailFormAnswers:  "change or remove the answers you reuse on application forms",
+	store.GuardrailApplications: "change an Application’s details, Status, Interest, notes and events, or dismiss it by a Search rule",
+	store.GuardrailDocuments:    "delete a Document or CV, replace or remove an attached file, or bring back an earlier version",
+	store.GuardrailTracks:       "add, change or delete your Tracks and role families, and change how each Track presents you",
+	store.GuardrailSettings:     "change where and how Rolecall searches, your job boards, your document limits and the Template",
 }
 
 // guardrailEffect is a mode in plain words.
@@ -87,13 +107,13 @@ func (a *app) guardrailsPage(page *settingsPage, read *settingsRead) error {
 // would loosen a Guardrail without asking the Owner first.
 func (a *app) saveGuardrail(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		g, value := store.Guardrail(r.FormValue(fieldGuardrail)), r.FormValue(fieldMode)
-		i := slices.IndexFunc(guardrailChoices, func(c choice) bool { return c.Value == value })
-		if i < 0 || !slices.Contains(store.Guardrails, g) {
+		g, mode := store.Guardrail(r.FormValue(fieldGuardrail)), store.GuardrailMode(r.FormValue(fieldMode))
+		picked, offered := guardrailChoice(mode)
+		if !offered || !slices.Contains(store.Guardrails, g) {
 			draw(w, t, "feedback", feedback{Message: noSuchSetting})
 			return
 		}
-		a.changeGuardrails(w, r, t, guardrailID(g), a.path(guardrailPath), []hiddenField{{Name: fieldGuardrail, Value: string(g)}, {Name: fieldMode, Value: value}},
-			map[store.Guardrail]store.GuardrailMode{g: store.GuardrailMode(value)}, g.Name()+": "+guardrailChoices[i].Label)
+		a.changeGuardrails(w, r, t, guardrailID(g), a.path(guardrailPath), []hiddenField{{Name: fieldGuardrail, Value: string(g)}, {Name: fieldMode, Value: picked.Value}},
+			map[store.Guardrail]store.GuardrailMode{g: mode}, g.Name()+": "+picked.Label)
 	}
 }

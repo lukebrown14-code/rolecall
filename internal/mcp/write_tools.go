@@ -117,7 +117,7 @@ func writeTools(w *writer) []Tool {
 // first read to its last write (writer.exclusively), so it does nothing slow. This is the one
 // place the Owner's Guardrails are checked, in that same turn (writer.guarded).
 func writeTool[In, Out any](w *writer, name, description string, effect Effect, run func(*writer, In) (Out, error)) Tool {
-	return newTool(name, description, effect, func(ctx context.Context, req *sdk.CallToolRequest, in In) (out Out, question *sdk.CallToolResult, err error) {
+	return newTool(name, description, effect, func(ctx context.Context, req *sdk.CallToolRequest, in In) (out Out, question *questionResult, err error) {
 		question, err = w.guarded(ctx, req, name, in, func(w *writer) (err error) {
 			out, err = run(w, in)
 			return err

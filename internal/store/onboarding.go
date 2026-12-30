@@ -116,6 +116,19 @@ func (s *Store) readHasProfile() (bool, error) {
 	}), nil
 }
 
+// ProfileBegun reports that master-profile.md has text (readHasProfile) or that a
+// professional fact was ever recorded, one since retired included.
+func (s *Store) ProfileBegun() (bool, error) {
+	if !s.HasProfileHistory() {
+		return false, errInvalidFact
+	}
+	var recorded bool
+	if err := s.settingsDB.QueryRow("SELECT EXISTS(SELECT 1 FROM profile_records WHERE kind=?)", evidenceKind).Scan(&recorded); err != nil || recorded {
+		return recorded, err
+	}
+	return s.readHasProfile()
+}
+
 func (s *Store) ResumeSource(id int64) (string, []byte, error) {
 	var name, path string
 	if !s.HasProfileHistory() {
@@ -239,7 +252,10 @@ func (s *Store) stageResume(tx *sql.Tx, c OnboardingChange) (int64, string, erro
 	switch ext {
 	case pdfExt, docxExt, ".odt", ".rtf":
 		if draft == "" {
-			draft = extractResume(ext, c.Original)
+			var err error
+			if draft, err = s.extractResume(ext, c.Original); err != nil {
+				return 0, "", err
+			}
 		}
 	case ".txt", ".md", ".markdown":
 		if !utf8.Valid(c.Original) || strings.ContainsRune(string(c.Original), 0) {
@@ -292,8 +308,9 @@ func markAnswered(tx *sql.Tx, topic string) error {
 }
 
 // Use the same optional tools as Document builds. Unreadable sources remain
-// available for manual transcription without accepting partial converter output.
-func extractResume(ext string, original []byte) string {
+// available for manual transcription without accepting partial converter output, so the
+// only error is that a rehearsal starts no program.
+func (s *Store) extractResume(ext string, original []byte) (string, error) {
 	const extractionTimeout = 5 * time.Second
 	job := process.Job{Name: "pandoc", Args: []string{"--sandbox", "-f", ext[1:], "-t", "plain", "--wrap=none"}, Stdin: string(original)}
 	if ext == pdfExt {
@@ -303,10 +320,13 @@ func extractResume(ext string, original []byte) string {
 	ctx, cancel := context.WithTimeout(context.Background(), extractionTimeout)
 	defer cancel()
 	var out resumeOutput
-	if err := process.RunStreaming(ctx, job, &out); err != nil {
-		return ""
+	switch err := s.runProgram(ctx, job, &out); {
+	case WouldWrite(err):
+		return "", err
+	case err != nil:
+		return "", nil
 	}
-	return strings.TrimSpace(out.String())
+	return strings.TrimSpace(out.String()), nil
 }
 
 type resumeOutput struct{ strings.Builder }

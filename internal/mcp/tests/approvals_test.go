@@ -17,7 +17,9 @@ import (
 )
 
 // The two ways a client is asked: in the result of the call, and while the call waits.
-var protocols = map[string]string{"asked in the result": "2026-07-28", "asked within the call": "2025-11-25"}
+const embedded = "2026-07-28"
+
+var protocols = map[string]string{"asked in the result": embedded, "asked within the call": "2025-11-25"}
 
 // owner is the Owner at an AI client: it answers each question, and keeps what it was asked.
 type owner struct {
@@ -145,8 +147,14 @@ func TestAnApprovedChangeIsMade(t *testing.T) {
 				if r := lastRecord(t, desktop.Root()); r["source"] != call.tool || r["outcome"] != "ok" {
 					t.Errorf("record = %v, want %s ok", r, call.tool)
 				}
-				if n := len(activityOf(t, desktop.Root(), call.tool)); n != 1 {
-					t.Errorf("%d records of one call, want 1: asking is not a write", n)
+				records := activityOf(t, desktop.Root(), call.tool)
+				if protocol == embedded {
+					// The call that asked ended without a change, so it has a record of its own.
+					if len(records) != 2 || records[0]["outcome"] != "asked" || records[0]["guardrail"] != call.guardrail.Name() || records[0]["event"] != "mcp_tool" {
+						t.Errorf("records = %v, want one that asked under %s and one ok", records, call.guardrail.Name())
+					}
+				} else if len(records) != 1 {
+					t.Errorf("%d records of one call that waited, want 1", len(records))
 				}
 			})
 		}
@@ -571,6 +579,18 @@ func TestAnApprovalCoversOnlyWhatWasAsked(t *testing.T) {
 	refused("an answer nobody asked for, at Allow", session, "create_track", args{"name": "Second"}, "", yes)
 }
 
+// A question nobody answers leaves a trace that names the Application and the Guardrail, and
+// nothing the client proposed.
+func TestAnUnansweredQuestionIsRecorded(t *testing.T) {
+	t.Parallel()
+	session, desktop := rounds(t)
+	round(t, session, "update_application", args{"id": guardedApp, "fields": args{"title": unlogged}}, "", nil)
+	r := lastRecord(t, desktop.Root())
+	if r["source"] != "update_application" || r["outcome"] != "asked" || r["guardrail"] != "Applications" || r["application"] != guardedApp || r["error"] != "" {
+		t.Errorf("record = %v, want update_application asked under Applications", r)
+	}
+}
+
 func TestTheSameCallTwiceNeedsTwoApprovals(t *testing.T) {
 	t.Parallel()
 	session, desktop := rounds(t)
@@ -654,30 +674,6 @@ func TestHostileTextCannotDisguiseTheQuestion(t *testing.T) {
 	if len(asked) > 2000 {
 		t.Errorf("the question has %d bytes", len(asked))
 	}
-}
-
-// Making the first Profile asks nothing. Changing it afterwards does.
-func TestOnboardingAsksOnlyOnceAProfileExists(t *testing.T) {
-	t.Parallel()
-	o := says("decline")
-	session, desktop := askedSession(t, protocols["asked in the result"], o)
-	const file = "master-profile.md"
-	now := readProfile(t, session, file)
-	if _, err := desktop.ReplaceProfileDocument(file, "# Profile\n\n## Contact\n\nFictional Person\n", now.Revision); err != nil {
-		t.Fatal(err)
-	}
-	answer := func(text string) args {
-		status := decode[store.Onboarding](t, callTool(t, session, "profile_onboarding", args{"action": "status"}))
-		return args{"action": "answer", "confirmed": true, "revision": status.Revision, "text": text}
-	}
-	callOK(t, session, "profile_onboarding", answer("Engineer at Fern, 2020–2024"))
-	if asked := o.questions(); len(asked) != 0 {
-		t.Fatalf("asked %q before there was a Profile", asked)
-	}
-	if _, err := desktop.ReplaceProfileDocument(file, "# Profile\n\n## Experience\n\nEngineer at Fern\n", readProfile(t, session, file).Revision); err != nil {
-		t.Fatal(err)
-	}
-	refusedFor(t, session, desktop.Root(), "profile_onboarding", answer("Managed the fleet"), "declined")
 }
 
 // Everyday work never asks.

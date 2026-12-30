@@ -122,7 +122,7 @@ local user and may use your Harness's provider according to that Harness's setti
   Application id, the outcome code and the error message the client saw. `check_listings`,
   `run_sweep` and `build_documents` also list the hosts they contacted (at most 50, never a
   path), and `update_settings` and `restore_setting` the keys they changed. A call an AI guardrail
-  refused names the Guardrail and why (Guardrails, below). Read tools add nothing. No tool or
+  refused, or asked the Owner about, names the Guardrail and the outcome (Guardrails, below). Read tools add nothing. No tool or
   resource serves the log.
 - **Replaced text.** Before one of those four replaces a file with other text, it copies what was
   there to `.previous/<file>` beside it (SCHEMA.md), and `previous` in the result says where. If
@@ -187,13 +187,14 @@ guardrails** (ADR-0024). The server checks the mode on every call of a tool the 
   mode that cannot be read, or is not one of the three, is Block.
 - The mode is read under the Workspace lock, in the same turn as the write, so one the Owner
   changes applies to the next call of a session already open.
-- A refusal names the Guardrail, except `unapproved:`. A client tells the Owner, and neither retries nor makes the
+- A refusal names the Guardrail, except `unapproved:`. A late answer does name it, while the server still knows what it asked. A client tells the Owner, and neither retries nor makes the
   change another way.
 - `get_settings` returns the modes as `guardrails`, by name, apart from `values`. No tool writes
   them, and no settings history holds them.
 - The activity log records a refused call with the Guardrail and the outcome below, and each mode
-  the Owner changes. It never records the values a client proposed. A round that only asks is not
-  recorded.
+  the Owner changes. It never records the values a client proposed. From protocol `2026-07-28`, a
+  call that ends with a prompt is recorded with the Guardrail and the outcome `asked`, so a prompt
+  nobody answers leaves a trace. The call that brings the answer is recorded on its own.
 
 A Guardrail's refusal has the code `refused` and a message that starts with one of these:
 
@@ -219,17 +220,21 @@ The server asks through MCP elicitation, in form mode with no fields to fill in.
   only a random token, which any answer spends. The same call made twice asks twice, and
   restarting the server drops every waiting question.
 - **Checked before asking.** The server first runs the call up to its first write, without writing,
-  so one that is invalid, stale or not there is refused and the Owner is not asked. A call that
+  so one that is invalid, stale or not there is refused and the Owner is not asked. No program
+  starts either: a Resume is converted once, after the approval. A call that
   would change nothing succeeds without asking.
 - **Checked again after approval**, under the Workspace lock: the mode, the item and then
   everything the tool itself checks. A tool that takes no revision is held to the item as it was.
   Saving another Application meanwhile does not matter. The tools that take a revision of all
   settings, or of a whole file, still refuse when anything in it changed.
 - **Nothing is locked while the Owner decides**, so Desktop and other calls can save.
-- **The prompt is the server's own text.** It names the Guardrail, the change, the item and each new
-  value. Values are in quotes, on one line, at most 200 characters, without control, hidden or
-  text-direction characters, and it says when one was shortened or left out. A file is given by
-  its size.
+- **The prompt is the server's own text.** It names the Guardrail, the change and the item.
+  - It names each value the change clears, including one cleared because the call left it out, and
+    gives the old and new value of each that changes. A value that stays the same is not shown.
+  - What is cleared comes first. After 30 lines it says how many more changes are not shown.
+  - Values are in quotes, on one line, at most 200 characters, without control, hidden or
+    text-direction characters, and it says when one was shortened. A long text that changes is
+    shown from where the old and new differ. A file is given by its size.
 - **Some clients can answer a prompt without the Owner**, so Ask each time is weaker than Block.
 
 A test fails for a new tool that is not read-only and has no row here, and the server refuses its
@@ -237,7 +242,7 @@ calls.
 
 | Guardrail | Tools |
 |---|---|
-| Profile | `replace_profile_file`, `replace_profile_section`, `capture_evidence`, `correct_evidence`, `retire_evidence`; `restore_profile_version` for a Profile file or a professional fact; `profile_onboarding` except `status`, once a Profile exists |
+| Profile | `replace_profile_file`, `replace_profile_section`, `capture_evidence`, `correct_evidence`, `retire_evidence`; `restore_profile_version` for a Profile file or a professional fact; `profile_onboarding` except `status`, once a Profile has begun (Onboarding, below) |
 | Form answers | `capture_form_answer`, `correct_form_answer`, `set_form_answer`, `remove_form_answer`; `restore_profile_version` for `form-answers.yml` |
 | Applications | `update_application`, `edit_application`, `set_interest`, `edit_notes`, `move_application`, `apply_rules`, `save_application_event`, `restore_application_version` |
 | Documents and files | `delete_document`, `restore_document_version`, `attach_file`, `remove_attached_file`, `delete_cv`, `attach_general_cv_file`, `remove_general_cv_file`; `restore_deleted_item` for a CV or a general CV file |
@@ -251,8 +256,13 @@ calls.
   versions of files changed outside Rolecall.
 - **Its own approval:** `browser_submission` keeps it in every mode.
 - **Read-only tools** and `profile_onboarding` with `status` are never guarded.
-- **Onboarding:** until the Workspace has a Profile, `profile_onboarding` goes ahead in every
-  mode, so that it can make one. No other tool is exempt.
+- **Onboarding:** `profile_onboarding` goes ahead in every mode until `profile/master-profile.md`
+  has text (`has_profile`) or a professional fact was ever recorded, one since retired included.
+  Then the Profile Guardrail applies, with one exception: the session that made the first exempt
+  step in this server process may `answer` and `skip` the remaining interview questions at Ask
+  each time without a prompt. `import`, `confirm` and `discard` never have the exception, and
+  neither does a new session. When the Profile cannot be read, the Guardrail applies. No other
+  tool is exempt.
 - **Per call:** the two restore tools take the Guardrail of what that call restores. A
   `restore_deleted_item` of an unknown item is `not_found`.
 - A call under two Guardrails takes the stricter mode.
@@ -528,7 +538,9 @@ where present `question`, `name`, `draft` and `sources`. Every other action retu
 shape. `has_profile` is true when a section of `profile/master-profile.md` other than
 Contact has text outside HTML comments, so the starter template does not count. The client
 then reviews or updates that Profile instead of starting the interview. `question` and `step`
-are still returned, to fill gaps.
+are still returned, to fill gaps. `has_profile` does not say whether a step will prompt: a fact
+recorded by `answer` or `confirm` brings in the Profile Guardrail while `has_profile` is still
+false (Guardrails, above).
 
 ### Write
 

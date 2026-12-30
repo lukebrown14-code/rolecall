@@ -212,38 +212,6 @@ func TestBrowserSubmissionKeepsItsOwnApprovalAtBlock(t *testing.T) {
 	}
 }
 
-// Onboarding makes the first Profile whatever the mode, and is a Profile change after that.
-// No other Profile tool is exempt.
-func TestOnboardingIsGuardedOnceAProfileExists(t *testing.T) {
-	t.Parallel()
-	session, owner := guardedSession(t)
-	const file = "master-profile.md"
-	now := readProfile(t, session, file)
-	if _, err := owner.ReplaceProfileDocument(file, "# Profile\n\n## Contact\n\nFictional Person\n", now.Revision); err != nil {
-		t.Fatal(err)
-	}
-	setModes(t, owner, store.GuardrailBlock, store.GuardrailProfile)
-	blockedBy(t, session, owner.Root(), "replace_profile_file",
-		args{"file": file, "text": "# Profile\n", "revision": readProfile(t, session, file).Revision}, store.GuardrailProfile)
-
-	status := func() store.Onboarding {
-		t.Helper()
-		return decode[store.Onboarding](t, callTool(t, session, "profile_onboarding", args{"action": "status"}))
-	}
-	answer := func(text string) args {
-		return args{"action": "answer", "confirmed": true, "revision": status().Revision, "text": text}
-	}
-	decode[store.Onboarding](t, callTool(t, session, "profile_onboarding", answer("Engineer at Fern, 2020–2024")))
-
-	if _, err := owner.ReplaceProfileDocument(file, "# Profile\n\n## Experience\n\nEngineer at Fern\n", readProfile(t, session, file).Revision); err != nil {
-		t.Fatal(err)
-	}
-	if !status().HasProfile {
-		t.Fatal("the Workspace has no Profile")
-	}
-	blockedBy(t, session, owner.Root(), "profile_onboarding", answer("Managed the fleet"), store.GuardrailProfile)
-}
-
 // A restore is held to the Guardrail of what it restores, and one of nothing changes nothing.
 func TestRestoresFollowTheGuardrailOfWhatTheyRestore(t *testing.T) {
 	t.Parallel()

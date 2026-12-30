@@ -10,6 +10,12 @@ Resume a pending draft (`name`) before anything else. Use the latest returned `r
 change. If it changes elsewhere, refresh status and review the new state with the Owner.
 Pause by stopping. Applications can continue at any time.
 
+The first import and its `confirm` need no Guardrail prompt. Once a fact is recorded or the Profile
+has text, the **Profile** Guardrail applies: at Ask each time the Owner is prompted for each further
+step, and at Block it is refused. In the session that began the setup, `answer` and `skip` go on
+without a prompt unless Profile is at Block. In a later session, tell the Owner to expect a prompt
+for each answer.
+
 If `has_profile` is true, the Owner already has a Profile. Do not start the interview,
 even though `status` still returns a `question`. Show the Owner the Profile, ask what has
 changed or is missing, and draft only those updates. Then follow "Review and approve".

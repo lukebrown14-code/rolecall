@@ -52,6 +52,7 @@ The Owner sets each kind of change to Block, Ask each time or Allow in Rolecall 
 guardrails: Profile, Form answers, Applications, Documents and files, Tracks, and Search and settings.
 Each starts at Ask each time. `get_settings` returns the modes as `guardrails`. Only the Owner can
 change one. Saving Leads, assessing Fit, searching, and writing or building Documents always go ahead.
+So does the first Profile onboarding, until it records a fact.
 
 At Ask each time, Rolecall has the client prompt the Owner once for each change. Leave the answer to
 the Owner: never answer the prompt for them. Your own question in the conversation does not replace it.
