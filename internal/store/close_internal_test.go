@@ -146,6 +146,32 @@ func TestCloseCancelsAWatchersQuery(t *testing.T) {
 	}
 }
 
+// Closing just as a watcher begins a query ends the query. It once ended the whole program.
+func TestCloseAsAWatchersQueryBegins(t *testing.T) {
+	s := watchedStore(t)
+	for try := range 2000 {
+		w, _, err := s.watches.start(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asking, ended := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(ended)
+			close(asking)
+			for {
+				if _, err := w.version(); err != nil {
+					return
+				}
+			}
+		}()
+		<-asking
+		time.Sleep(time.Duration(try%50) * time.Microsecond)
+		w.release()
+		<-ended
+		s.watches.end(w)
+	}
+}
+
 // A watcher that is starting when the Store closes says that it does not watch.
 func TestCloseStopsAWatcherThatIsStarting(t *testing.T) {
 	s := watchedStore(t)
