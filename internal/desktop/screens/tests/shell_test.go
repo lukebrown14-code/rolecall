@@ -403,3 +403,18 @@ func TestFactRowsShareTheirColumns(t *testing.T) {
 		t.Errorf("the .fact columns the wide window ends with size a column by its content: %s", last)
 	}
 }
+
+// A narrow window's smaller list title has to come after the title's own size, as a media
+// query adds no weight: written before it, the size never applied.
+func TestTheListTitleShrinksInANarrowWindow(t *testing.T) {
+	t.Parallel()
+	css := read(t, "../static/app.css")
+	base := strings.LastIndex(css, "\n.queue-title-block h1 {")
+	narrow := regexp.MustCompile(`@media \(max-width: 57rem\) \{\s*\.queue-title-block h1 \{\s*font-size: 1\.4rem;`).FindStringIndex(css)
+	if base < 0 || narrow == nil {
+		t.Fatal("app.css sets no list title, or no smaller one for a narrow window")
+	}
+	if narrow[0] < base {
+		t.Error("the list title's own size comes after the narrow window's and overrides it")
+	}
+}

@@ -769,6 +769,11 @@
     padding-inline: .45rem;
   }
 
+  /* The layout switch beside the title is placed by this height. */
+  .split[data-screen="pipeline"] .queue-title-block h1 {
+    line-height: 2.25rem;
+  }
+
   .pipeline-search,
   .split[data-screen="pipeline"] .queue-selects {
     flex: 1 1 100%;
@@ -777,7 +782,7 @@
 
 @media (max-width: 28rem) {
   .split[data-screen="pipeline"] .queue-title-block h1 {
-    font-size: 1.6rem;
+    line-height: 1.7rem;
   }
 
   .pipeline-layout {

@@ -1880,10 +1880,6 @@ input:is([type="radio"], [type="checkbox"]) {
     padding: .5rem 1rem;
   }
 
-  .queue-title-block h1 {
-    font-size: 1.4rem;
-  }
-
   .queue-title-block small {
     display: none;
   }
@@ -2231,6 +2227,12 @@ input:is([type="radio"], [type="checkbox"]) {
 .queue-title-block h1 {
   font: 700 2.125rem/1.06 var(--sans);
   letter-spacing: -.04em;
+}
+
+@media (max-width: 57rem) {
+  .queue-title-block h1 {
+    font-size: 1.4rem;
+  }
 }
 
 .queue-title-block small {
