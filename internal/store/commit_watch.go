@@ -74,10 +74,15 @@ type commitWatch struct {
 	conn    *sql.Conn
 	files   *fsnotify.Watcher
 	once    sync.Once
+	// querying keeps release from closing conn as a query begins: database/sql can then use a
+	// connection that has gone, and panics.
+	querying sync.Mutex
 }
 
 // version is the connection's data_version.
 func (w *commitWatch) version() (v int64, err error) {
+	w.querying.Lock()
+	defer w.querying.Unlock()
 	err = w.conn.QueryRowContext(w.stopped, "PRAGMA data_version").Scan(&v)
 	return v, err
 }
@@ -87,7 +92,9 @@ func (w *commitWatch) version() (v int64, err error) {
 func (w *commitWatch) release() {
 	w.once.Do(func() {
 		w.stop()
+		w.querying.Lock()
 		_ = w.conn.Close()
+		w.querying.Unlock()
 		if w.files != nil {
 			_ = w.files.Close()
 		}
