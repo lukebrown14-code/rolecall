@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"errors"
 	"net/mail"
 	"slices"
@@ -247,7 +248,7 @@ func fieldURLRule(orig string) func(string) error {
 // to the required check.
 func fieldFirstTrackRule(s string) error {
 	if name := strings.TrimSpace(s); name != "" {
-		return store.ValidTrackList([]string{name})
+		return cmp.Or(store.ValidTrackName(name, nil), store.ValidTrackList([]string{name}))
 	}
 	return nil
 }

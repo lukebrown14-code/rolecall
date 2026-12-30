@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -285,19 +284,13 @@ func cannotOpen(stderr io.Writer, err error) {
 // openBrowser opens a page on disk in the default browser. It takes a file and not a
 // link, because every user of the machine can read a program's arguments.
 func openBrowser(page string) error {
-	opener := "xdg-open"
-	switch {
-	case runtime.GOOS == "darwin":
-		opener = "open"
-	case process.IsWSL() && process.OnPath("wslview"):
-		opener = "wslview"
-	}
-	status, err := process.Run(opener, page)
+	open := tracker.Open(page, false)
+	status, err := process.Run(open.Name, open.Args...)
 	if err != nil {
 		return err
 	}
 	if status != 0 {
-		return fmt.Errorf("%s exited with status %d", opener, status)
+		return fmt.Errorf("%s exited with status %d", open.Name, status)
 	}
 	return nil
 }

@@ -15,9 +15,9 @@ const (
 	fileMode = 0o600
 )
 
-// Patch sets one top-level key in the config file at path, in place. Comments, other lines
-// and the key's trailing comment are kept; a missing key is added before the first table,
-// and a missing file is created. value is a string, int or bool.
+// Patch sets one top-level key in the config file at path. Comments, other lines and the
+// key's trailing comment are kept; a missing key is added before the first table, and a
+// missing file is created. value is a string, int or bool.
 func Patch(path, key string, value any) error {
 	var lit string
 	switch v := value.(type) {
@@ -79,9 +79,56 @@ func valueTail(rest string) string {
 	return rest[min(i, len(rest)):]
 }
 
+// write saves the file whole: the text goes to a temporary file beside it, which then takes
+// its place, so a crash leaves either the old file or the new one. A link is followed and
+// kept, and so is the file's mode.
 func write(path string, lines []string) error {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(strings.Join(lines, "")), fileMode)
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	mode, err := writableMode(path)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }() // gone already once renamed
+	_, err = f.WriteString(strings.Join(lines, ""))
+	if err = errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	// Best effort: the file is whole already; this makes the rename itself survive a power cut.
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
+}
+
+// writableMode is the mode to save path with: its own, or fileMode for a new file. A file
+// that may not be written is an error, as a rename would replace it regardless.
+func writableMode(path string) (os.FileMode, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return fileMode, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return info.Mode().Perm(), nil
 }

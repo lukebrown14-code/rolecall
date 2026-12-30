@@ -36,6 +36,9 @@ func (s *Store) AddTrack(name string) error {
 		if slices.Contains(tracks, name) {
 			return nil
 		}
+		if err := ValidTrackName(name, tracks); err != nil {
+			return err
+		}
 		return s.SetTracks(append(tracks, name))
 	})
 }

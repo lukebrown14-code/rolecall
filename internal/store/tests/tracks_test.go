@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
@@ -94,5 +95,39 @@ func TestAddTrack(t *testing.T) {
 	}
 	if got, _ := s.Tracks(); !reflect.DeepEqual(got, []string{"Data", "SWE"}) {
 		t.Fatalf("tracks = %q", got)
+	}
+}
+
+// A new Track may not take the name of a folder jobs/ uses for something else: doctor and
+// the folder check skip those, so its Applications would never be checked.
+func TestANewTrackMayNotTakeAReservedFolderName(t *testing.T) {
+	s := settingsStore(t, `{"tracks": ["SWE"]}`)
+	for _, name := range []string{"_archive", "_Archive", "manual-sweeps", "Manual-Sweeps", ".git", "."} {
+		if err := s.AddTrack(name); err == nil {
+			t.Errorf("AddTrack(%q) accepted", name)
+		}
+	}
+	if got, err := s.Tracks(); err != nil || !reflect.DeepEqual(got, []string{"SWE"}) {
+		t.Fatalf("tracks = %q, %v", got, err)
+	}
+}
+
+// A Workspace that already lists such a Track still opens and takes Leads on it, and
+// renaming it is the way out.
+func TestATrackWithAReservedNameCanBeRenamedAway(t *testing.T) {
+	s := settingsStore(t, `{"tracks": ["manual-sweeps", ".hidden", "SWE"]}`)
+	if err := s.SetTracks([]string{"SWE", "manual-sweeps", ".hidden"}); err != nil {
+		t.Fatalf("reordering: %v", err)
+	}
+	if _, err := s.Create(store.CreateFields{Title: "Engineer", Company: "Acme", Track: "manual-sweeps"}, time.Now()); err != nil {
+		t.Fatalf("a Lead on it: %v", err)
+	}
+	for old, name := range map[string]string{"manual-sweeps": "Sweeps", ".hidden": "Hidden"} {
+		if _, err := s.RenameTrack(old, name); err != nil {
+			t.Fatalf("renaming %s: %v", old, err)
+		}
+	}
+	if got, err := s.Tracks(); err != nil || !reflect.DeepEqual(got, []string{"SWE", "Sweeps", "Hidden"}) {
+		t.Fatalf("tracks = %q, %v", got, err)
 	}
 }
