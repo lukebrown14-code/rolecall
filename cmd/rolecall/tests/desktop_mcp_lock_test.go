@@ -22,7 +22,6 @@ import (
 // them. While a third program has the lock, neither writes. Then both write at the same time,
 // without a break, and every change is there at the end.
 func TestTheDesktopAppAndMCPWriteAtTheSameTime(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	workspace := legacyWorkspace(t)
 	owner, err := store.OpenWorkspace(workspace)
 	if err != nil {

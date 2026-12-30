@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
-	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
 // editBackMeta is the record an undo must give back as it was, with a jd_completeness that
@@ -257,7 +256,6 @@ func TestPutEditBackFinishesAnUndoStoppedPartWay(t *testing.T) {
 // or before it, and the undo is refused: its write is never lost.
 func TestPutEditBackBesideASecondStore(t *testing.T) {
 	t.Parallel()
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	for range 20 {
 		s, folder := editBench(t)
 		orig := metaText(t, s, folder)

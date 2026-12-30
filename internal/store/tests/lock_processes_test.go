@@ -43,11 +43,6 @@ const (
 	countRounds = 40
 )
 
-func needsWorkspaceLock(t *testing.T) {
-	t.Helper()
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
-}
-
 // lockProgram opens the Workspace at root and does what each line of its input says,
 // answering each with one line. It ends with its input, so it never outlives the test.
 func lockProgram(root string) (exitCode int) {
@@ -308,7 +303,6 @@ func hasTracks(t *testing.T, s *store.Store, want ...string) {
 // The one test that waits the whole 10 seconds. A second program waits that long, says why it
 // gave up, and changes nothing. Meanwhile a third reads as if nobody were writing.
 func TestASecondProgramWaitsTenSecondsThenSaysTheWorkspaceIsBusy(t *testing.T) {
-	needsWorkspaceLock(t)
 	t.Parallel()
 	root := lockedWorkspace(t)
 	holder, writer, reader := startProgram(t, root), startProgram(t, root), startProgram(t, root)
@@ -357,7 +351,6 @@ func openToRead(t *testing.T, root string) *store.Store {
 // However the program with the lock ends, the one that waits goes on at once. The file a dead
 // program leaves blocks nobody, and is still the lock for those who come after.
 func TestAWaitingProgramGoesOnWhenTheLockIsGivenUp(t *testing.T) {
-	needsWorkspaceLock(t)
 	for name, end := range map[string]func(holder *program){
 		"released": func(holder *program) { holder.release() },
 		"crashed":  func(holder *program) { holder.send("crash") },
@@ -388,7 +381,6 @@ func TestAWaitingProgramGoesOnWhenTheLockIsGivenUp(t *testing.T) {
 // The file itself says nothing: a program that finds one, with whatever an old program wrote
 // in it, takes the lock on it. It stays when a write ends, since a program may be waiting on it.
 func TestALockFileLeftBehindBlocksNobody(t *testing.T) {
-	needsWorkspaceLock(t)
 	t.Parallel()
 	root := lockedWorkspace(t)
 	path := filepath.Join(root, lockName)
@@ -416,7 +408,6 @@ func TestALockFileLeftBehindBlocksNobody(t *testing.T) {
 // and closes it, as a file watcher may: some systems' locks belong to the whole program, and go
 // when it closes any file of that name.
 func TestTwoStoresInOneProgramTakeTurns(t *testing.T) {
-	needsWorkspaceLock(t)
 	t.Parallel()
 	root := lockedWorkspace(t)
 	first, second := openWorkspace(t, root), openWorkspace(t, root)
@@ -448,7 +439,6 @@ func TestTwoStoresInOneProgramTakeTurns(t *testing.T) {
 // Three programs, and two Stores of this one, write without a break. Every write is carried
 // out, and none is written over.
 func TestManyShortWritesFromSeveralProgramsLoseNothing(t *testing.T) {
-	needsWorkspaceLock(t)
 	t.Parallel()
 	root := lockedWorkspace(t)
 	counter := filepath.Join(t.TempDir(), "counter")
@@ -498,7 +488,6 @@ func TestManyShortWritesFromSeveralProgramsLoseNothing(t *testing.T) {
 // What stands in the lock file's place is refused at once, whether a program has the Workspace
 // open or is opening it. Nothing is made, changed or locked where a link leads.
 func TestALinkOrFolderInPlaceOfTheLockFileIsRefused(t *testing.T) {
-	needsWorkspaceLock(t)
 	plants := map[string]func(path, outside string) error{
 		"a link to nothing": func(path, outside string) error { return os.Symlink(filepath.Join(outside, "missing"), path) },
 		"a link to a file":  func(path, outside string) error { return os.Symlink(filepath.Join(outside, "file"), path) },
@@ -555,7 +544,6 @@ func TestALinkOrFolderInPlaceOfTheLockFileIsRefused(t *testing.T) {
 // looking first is not enough: the open itself must refuse a link, to a file that is there as
 // well as to none.
 func TestALinkThatAppearsWhileTheLockIsOpenedIsNotFollowed(t *testing.T) {
-	needsWorkspaceLock(t)
 	t.Run("to nothing", func(t *testing.T) {
 		t.Parallel()
 		outside := filepath.Join(t.TempDir(), "outside")
@@ -651,7 +639,6 @@ func writeWhileLinksAppear(t *testing.T, outside string, ok func(error) bool) {
 // importing the Workspace, or putting a new database in place. Here the holder leaves the
 // Workspace as such a program would find it halfway, and puts it right before it lets go.
 func TestAStartingProgramTouchesNothingBeforeItHasTheLock(t *testing.T) {
-	needsWorkspaceLock(t)
 	for name, prepare := range map[string]func(t *testing.T, root string) (putRight func()){
 		"not imported yet": func(*testing.T, string) func() { return func() {} },
 		"database half written": func(t *testing.T, root string) func() {
@@ -720,8 +707,7 @@ func TestTheLockWorksInAFolderWithALongOrForeignName(t *testing.T) {
 			if length := len(utf16.Encode([]rune(root))); strings.HasPrefix(name, "over") && length <= windowsLimit {
 				t.Fatalf("the path has %d characters, want over %d", length, windowsLimit)
 			}
-			s := openWorkspace(t, root) // Windows can do this much today
-			needsWorkspaceLock(t)
+			s := openWorkspace(t, root)
 			holder := startProgram(t, root)
 			holder.hold()
 			isKeptOut(t, s)

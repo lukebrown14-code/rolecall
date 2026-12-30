@@ -30,3 +30,6 @@ func tryLock(f *os.File) error {
 }
 
 func unlock(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
+
+// openElsewhere is never so here: an open file keeps no one from opening it.
+func openElsewhere(error) bool { return false }

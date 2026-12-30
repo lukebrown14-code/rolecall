@@ -52,18 +52,9 @@ func legacyBench(t *testing.T) (root string) {
 	return root
 }
 
-// needsLock skips a test of the Workspace lock where there is none.
-func needsLock(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no Workspace lock yet (#503)")
-	}
-}
-
 // lockBench is legacyBench imported, as every writer opens it.
 func lockBench(t *testing.T) (s *Store, folder string) {
 	t.Helper()
-	needsLock(t)
 	root := legacyBench(t)
 	s, err := OpenWorkspace(root)
 	if err != nil {
@@ -80,7 +71,6 @@ func lockBench(t *testing.T) (s *Store, folder string) {
 // hold takes the Workspace lock as another program would, until the test ends or release is called.
 func hold(t *testing.T, root string) (release func()) {
 	t.Helper()
-	needsLock(t)
 	other, err := openFolder(root, nil)
 	if err != nil {
 		t.Fatal(err)

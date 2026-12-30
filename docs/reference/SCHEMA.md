@@ -102,12 +102,15 @@ defined in `GLOSSARY.md`.
 
 ### The Workspace lock
 
-`.rolecall-lock` is an empty private file (`0600`) in the Workspace folder. The Desktop app and the MCP server hold the system's lock on it (`flock`) while they read,
+`.rolecall-lock` is an empty private file (`0600`) in the Workspace folder. The Desktop app and the MCP server hold the system's lock on it (`flock`; `LockFileEx` on Windows) while they read,
 change and replace files, so one program writes at a time. They wait at most 10 seconds, then
 refuse the write and name the file. The lock goes when its program ends, so one left behind locks
 nothing. The first write makes the file; a symlink there is refused. Readers neither need it nor
 make it. Editors do not take it, so a writer also checks that a file is
-unchanged just before replacing it. On a disk without such locks, writes go on with that check alone.
+unchanged just before replacing it. On a disk without such locks, writes go on with that check alone,
+except on Windows, where the write is refused. Windows locks one byte at offset `0x7fffffff` × 4 GiB,
+far past the end of the file, so the file can still be read and copied. While another program has the
+file open without sharing it, a write waits as it does for the lock.
 
 ### Folder name
 

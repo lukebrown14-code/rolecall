@@ -600,7 +600,6 @@ func TestStoppingDoesNotWaitForAStuckPage(t *testing.T) {
 // Another program keeps the lock past the time a save waits for it, and the run ends
 // meanwhile. The page is still told that its change was not made.
 func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
-	testenv.SkipOnWindows(t, "Windows has no Workspace lock yet (#503)")
 	t.Parallel()
 	l := startLive(t)
 	token := pageToken.FindStringSubmatch(body(t, l.get("/leads")))

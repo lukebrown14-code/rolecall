@@ -14,8 +14,8 @@ import (
 // The Workspace lock: one writer at a time, whichever program it is in. The Desktop app
 // and every MCP server write through this package, so every
 // method here that writes takes the lock itself and holds it from its first read to its
-// last rename. It is the system's lock on an open file (flock), which goes when the program
-// that holds it ends, however it ends, so a crash never leaves a Workspace locked.
+// last rename. It is the system's lock on an open file (flock, or LockFileEx on Windows),
+// which goes when the program that holds it ends, however it ends, so a crash never leaves a Workspace locked.
 //
 // What it does not cover is why a write still looks at the bytes again before it
 // renames: the Owner's Editor does not take it.
@@ -246,6 +246,12 @@ func (l *workspaceLock) acquire(ctx context.Context) (*os.File, error) {
 			return nil, l.failure(context.Cause(ctx))
 		}
 		f, err := l.open()
+		if openElsewhere(err) {
+			if err := l.pause(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -287,10 +293,8 @@ func (l *workspaceLock) open() (*os.File, error) {
 	return f, nil
 }
 
-// await asks for the lock on f until it has it or ctx ends. It asks again often and at
-// uneven times, so that a program writing without a break does not shut the others out.
+// await asks for the lock on f until it has it or ctx ends.
 func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
-	const shortest, spread = time.Millisecond, 4 * time.Millisecond
 	for {
 		err := l.try(f)
 		if err == nil || errors.Is(err, errNoLocks) {
@@ -299,11 +303,22 @@ func (l *workspaceLock) await(ctx context.Context, f *os.File) error {
 		if !errors.Is(err, errLockHeld) {
 			return l.failure(err)
 		}
-		select {
-		case <-time.After(shortest + rand.N(spread)):
-		case <-ctx.Done():
-			return l.failure(context.Cause(ctx))
+		if err := l.pause(ctx); err != nil {
+			return err
 		}
+	}
+}
+
+// pause is the time between two tries for the lock, or the failure that ctx ended it. The
+// times are short and uneven, so that a program writing without a break does not shut the
+// others out.
+func (l *workspaceLock) pause(ctx context.Context) error {
+	const shortest, spread = time.Millisecond, 4 * time.Millisecond
+	select {
+	case <-time.After(shortest + rand.N(spread)):
+		return nil
+	case <-ctx.Done():
+		return l.failure(context.Cause(ctx))
 	}
 }
 
