@@ -78,19 +78,19 @@ func OpenWorkspaceReporting(root string, report func(ImportProgress)) (*Store, e
 			return err
 		}
 		if err := locked.markImported(); err != nil {
-			_ = locked.Close()
+			_ = locked.db.Close()
 			return err
 		}
 		if err := locked.backupBeforeUpgrade(); err != nil {
-			_ = locked.Close()
+			_ = locked.db.Close()
 			return fmt.Errorf("Rolecall could not back up the Workspace, so it was not upgraded. Fix the problem and retry opening: %w", err)
 		}
 		if err := locked.upgradeWorkspace(); err != nil {
-			_ = locked.Close()
+			_ = locked.db.Close()
 			return fmt.Errorf("upgrade Workspace: %w", err)
 		}
 		if err := locked.tightenModes(); err != nil {
-			_ = locked.Close()
+			_ = locked.db.Close()
 			return err
 		}
 		s.db = locked.db
@@ -151,7 +151,13 @@ func (s *Store) upgradeWorkspace() error {
 	return s.recoverDocuments()
 }
 
+// Close waits for every write in progress, whoever asked for it, then closes the database. A
+// write that begins later is refused. A change given to Exclusively must not call it: see there.
 func (s *Store) Close() error {
+	if s.locked {
+		return errCloseInside
+	}
+	s.lock.close()
 	if s.Imported() {
 		return s.db.Close()
 	}
