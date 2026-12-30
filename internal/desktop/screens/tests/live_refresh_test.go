@@ -604,6 +604,13 @@ func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
 	if token == nil {
 		t.Fatal("the page holds no token")
 	}
+	// On macOS the Workspace's file watcher keeps every file open, the lock file too. That is no
+	// writer, and here it is the same on each system.
+	watched, err := os.Open(filepath.Join(l.root, ".rolecall-lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watched.Close()
 	other := another(t, l.root)
 	held, release, released := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {

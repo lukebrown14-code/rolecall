@@ -35,6 +35,9 @@ const (
 	shutdownTimeout   = 3 * time.Second
 )
 
+// stoppingMessage answers a request that arrives once stopping has begun. Nothing was done for it.
+const stoppingMessage = "Rolecall is closing, so nothing was changed. Open Rolecall again and retry."
+
 // Server is one run of the Desktop app. Its port, path, token and session last for that run,
 // even when the active Workspace is bound or switched live (recovery, Settings).
 type Server struct {
@@ -268,7 +271,7 @@ func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RUnlock()
 	if h == nil {
-		http.Error(w, cannotDraw, http.StatusServiceUnavailable)
+		http.Error(w, stoppingMessage, http.StatusServiceUnavailable)
 		return
 	}
 	h.ServeHTTP(w, r)
@@ -345,8 +348,9 @@ func (s *Server) httpServer() *http.Server {
 
 // Serve answers requests until ctx ends. Then it gives requests in progress a short time to
 // finish, and as long again while any of them is writing to the Workspace, so a save is
-// answered. It closes the connections left: a half-sent form, a page that stopped reading. The
-// wait for the Workspace lock has a limit, so stopping always ends.
+// answered. It closes the connections left: a half-sent form, a page that stopped reading.
+// Stopping always ends: a write waits for the Workspace lock for a limited time, and one that
+// already holds the lock is waited for until it is done, however long, such as a backup.
 func (s *Server) Serve(ctx context.Context) error {
 	if s.updates != nil && ctx.Err() == nil && s.reserveUpdateCheck() {
 		checkCtx, cancel := context.WithCancel(ctx)
