@@ -248,6 +248,9 @@ func TestApplyRulesReportsEveryID(t *testing.T) {
 		if strings.Contains(r.Message, secret) {
 			t.Errorf("result %d quotes a file: %s", i, r.Message)
 		}
+		if strings.Contains(r.Message, root) {
+			t.Errorf("result %d shows where the Workspace is: %s", i, r.Message)
+		}
 	}
 	if r := out.Results[0]; r.Reason != "expired" || !strings.Contains(r.Note, "limit 30 days") {
 		t.Fatalf("dismissed result = %+v", r)
