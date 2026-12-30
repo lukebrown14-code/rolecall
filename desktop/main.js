@@ -6,6 +6,17 @@ const { app, BrowserWindow, clipboard, dialog, shell } = require("electron");
 
 app.disableHardwareAcceleration(); // Keep idle memory under 350 MiB (docs/research/electron-ubuntu-24-04.md).
 
+// The server has a numeric address. Avoid proxy discovery and speculative DNS
+// for links in job ads. Never start crashReporter, even for local dumps.
+app.commandLine.appendSwitch("no-proxy-server");
+app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
+app.commandLine.appendSwitch("disable-background-networking");
+app.on("session-created", (session) => {
+  // A fresh profile can start a dictionary request even with spellcheck off.
+  session.setSpellCheckerDictionaryDownloadURL("data:,");
+  session.setSpellCheckerEnabled(false);
+});
+
 // hello is the first thing the Go program does, before it opens any file. Later steps have no
 // time limit, because importing an old Workspace can take minutes.
 const helloTimeout = 30_000;
@@ -69,6 +80,11 @@ const watchPage = `(() => {
   });
 })()`;
 
+function localAddress(raw, origin) {
+  const url = URL.parse(raw);
+  return url?.protocol === "http:" && url.origin === origin && !url.username && !url.password;
+}
+
 // Closes a window, but not while a save is unanswered, so a failed one is never lost unseen.
 // The states and what can happen in each are a table in docs/reference/desktop-pipe.md.
 function guardSaves(window, origin) {
@@ -88,7 +104,9 @@ function guardSaves(window, origin) {
 
   // A second window would need these registered once and routed by webContentsId: a session keeps one of each.
   const { webRequest } = contents.session;
-  webRequest.onBeforeRequest(({ id, method, url }, callback) => {
+  webRequest.onBeforeRequest(({ id, method, url, resourceType }, callback) => {
+    // Electron keeps only the last listener. Check before counting saves, including on redirects.
+    if (resourceType === "subFrame" || !localAddress(url, origin)) return callback({ cancel: true });
     const read = method === "GET" || method === "HEAD";
     // The live refresh stream stays open as long as its page.
     const stream = read && /^\/[^/]+\/events$/.test(URL.parse(url)?.pathname);
@@ -350,13 +368,19 @@ function openWindow(origin, hold, sessionEnded) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      navigateOnDragDrop: false,
+      webviewTag: false,
       partition: "rolecall",
       spellcheck: false,
     },
   });
+  const { session } = window.webContents;
+  // Copy buttons write plain text. Pages need no other device or system access.
+  session.setPermissionCheckHandler((_contents, permission) => permission === "clipboard-sanitized-write");
+  session.setPermissionRequestHandler((_contents, permission, reply) => reply(permission === "clipboard-sanitized-write"));
+  session.setDevicePermissionHandler(() => false);
   const navigate = (event) => {
-    const url = URL.parse(event.url);
-    if (url?.protocol === "http:" && url.origin === origin && !url.username && !url.password) return;
+    if (event.isMainFrame && localAddress(event.url, origin)) return;
     event.preventDefault();
     if (event.isMainFrame) void explainLink(window, event.url);
   };
@@ -366,8 +390,9 @@ function openWindow(origin, hold, sessionEnded) {
     void explainLink(window, url);
     return { action: "deny" };
   });
-  window.webContents.session.on("will-download", (event, item) => {
-    if (item.getURLChain().some((address) => URL.parse(address)?.origin !== origin)) event.preventDefault();
+  session.on("will-download", (event, item) => {
+    const chain = item.getURLChain();
+    if (!chain.length || !chain.every((address) => localAddress(address, origin))) event.preventDefault();
   });
   window.on("close", hold);
   // Windows sends these, and no before-quit, at shutdown, restart and logout.
