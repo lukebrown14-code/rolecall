@@ -1,5 +1,6 @@
 /rolecall
 /dist/
+/desktop/node_modules/
 *.test
 *.out
 __pycache__/
