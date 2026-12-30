@@ -9,8 +9,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -92,6 +94,39 @@ func Run(name string, args ...string) (status int, err error) {
 		return exit.ExitCode(), nil
 	}
 	return 0, err
+}
+
+// RunInForeground runs job in place of this program: with its standard streams and until it
+// ends. A request to stop this program is passed on to it. An interrupt from the terminal
+// already reaches both, and only has to be waited out. A program that could not be run at all
+// is an error.
+func RunInForeground(job Job) (status int, err error) {
+	c := Command(job.Name, job.Args...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	c.Env = append(os.Environ(), job.Env...)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	if err := c.Start(); err != nil {
+		return 0, err
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- c.Wait() }()
+	for {
+		select {
+		case s := <-signals:
+			if s == syscall.SIGTERM {
+				_ = c.Process.Signal(s)
+			}
+		case err := <-ended:
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				// A program ended by a signal has no status of its own.
+				return max(exit.ExitCode(), 1), nil
+			}
+			return 0, err
+		}
+	}
 }
 
 // DetectWSL reports whether the given WSL_DISTRO_NAME value or /proc/version text
