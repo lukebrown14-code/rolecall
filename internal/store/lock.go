@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -276,8 +277,21 @@ func (l *workspaceLock) take(ctx context.Context) (release func(), err error) {
 		<-l.turn
 		return nil, err
 	}
+	done := make(chan struct{})
+	go func() {
+		for wait := 1500 * time.Millisecond; ; wait = time.Second { //nolint:mnd
+			select {
+			case <-done:
+				return
+			case <-time.After(wait):
+				buf := make([]byte, 1<<20) //nolint:mnd
+				trace(time.Since(got), "stack\n%s\nLTEND", buf[:runtime.Stack(buf, true)])
+			}
+		}
+	}()
 	release = func() {
-		trace(time.Since(got), "hold")
+		close(done)
+		trace(time.Since(got), "hold path=%s", l.path)
 		if !noLocks {
 			// Unlocked before it is closed, as a program started this instant may share the file.
 			_ = unlock(f)
