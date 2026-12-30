@@ -68,6 +68,9 @@ func TestReminderChanges(t *testing.T) {
 	check(4, 0)
 	check(5, 1)
 	check(0, 1)
+	if calls[0] != "Interview reminder. Open Rolecall for details." {
+		t.Fatalf("notification wording = %q, want today's exact reminder wording", calls[0])
+	}
 	says(t, signedInMover(t, r, root).get("/reminders"), "Desktop notification unavailable", "Interview", "Fern Systems")
 	says(t, signedInMover(t, r, root).get("/leads?app=SWE%2Ffern&tab=interviews"), "Private round", "10:05")
 	cfg.InterviewAlert = "0"
@@ -87,6 +90,69 @@ func TestReminderChanges(t *testing.T) {
 	says(t, signedInMover(t, r, root).get("/reminders"), "Assessment", "Fern Systems", "10:15", "10:17", "tab=interviews")
 	if strings.Contains(strings.Join(calls, " "), "Private") {
 		t.Fatal("private title in alert")
+	}
+}
+
+func TestWorkspaceSwitchWaitsForReminderCheck(t *testing.T) {
+	firstRoot := restartWorkspace(t)
+	importWorkspace(t, firstRoot)
+	first := openProduction(t, firstRoot)
+	at := "2026-12-22T10:00"
+	if _, err := first.SaveApplicationEvent(restartID, 0, 0, store.EventDetails{Kind: "interview", Title: "Synthetic interview", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	secondRoot := restartWorkspace(t)
+	second := openProduction(t, secondRoot)
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	r := startWithStore(t, first, screens.WithClock(func() time.Time { return now }), screens.WithMachine(screens.Machine{
+		Path: filepath.Join(t.TempDir(), "config.toml"),
+		Read: func() (config.Config, error) { return config.Config{InterviewAlert: "0"}, nil },
+	}))
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	checked := make(chan struct{})
+	go func() {
+		r.server.CheckReminders(func(string) error {
+			close(entered)
+			<-release
+			return nil
+		})
+		close(checked)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("reminder check did not reach the system command")
+	}
+
+	switched := make(chan error, 1)
+	switching := make(chan struct{})
+	go func() {
+		close(switching)
+		switched <- r.server.SwitchWorkspace(second)
+	}()
+	<-switching
+	select {
+	case err := <-switched:
+		t.Fatalf("Workspace switch finished during a reminder check: %v", err)
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-checked:
+	case <-time.After(time.Second):
+		t.Fatal("reminder check did not finish after notification delivery returned")
+	}
+	select {
+	case err := <-switched:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Workspace switch did not continue after reminder check finished")
+	}
+	if got := r.server.WorkspaceRoot(); got != secondRoot {
+		t.Fatalf("active Workspace = %q, want %q", got, secondRoot)
 	}
 }
 

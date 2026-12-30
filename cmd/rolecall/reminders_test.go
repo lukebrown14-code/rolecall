@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
@@ -16,20 +18,78 @@ func TestNativeReminder(t *testing.T) {
 		t.Run(tc.platform, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("PATH", dir)
+			logPath := filepath.Join(t.TempDir(), "args")
+			t.Setenv("ROLECALL_NOTIFY_ARGS", logPath)
 			send := func() error { return nativeReminder(context.Background(), tc.platform, "Synthetic reminder") }
 			if send() == nil {
 				t.Fatal("missing program accepted")
 			}
-			for _, status := range []string{"0", "1"} {
-				script := "#!/bin/sh\ncase \"$*\" in *'Synthetic reminder'*) exit " + status + ";; *) exit 2;; esac\n"
-				if err := os.WriteFile(filepath.Join(dir, tc.command), []byte(script), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := send(); (err == nil) != (status == "0") {
-					t.Fatalf("exit %s: %v", status, err)
-				}
+			script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$ROLECALL_NOTIFY_ARGS\"\n"
+			if err := os.WriteFile(filepath.Join(dir, tc.command), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := send(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := string(got)
+			if !strings.Contains(args, "Synthetic reminder") {
+				t.Fatalf("notification args = %q, missing today's reminder wording", args)
+			}
+			if tc.platform == "linux" && !strings.Contains(args, "--app-name=Rolecall Rolecall ") {
+				t.Fatalf("Linux notification args = %q, want Rolecall application name and title", args)
+			}
+			if tc.platform == "darwin" && !strings.Contains(args, `with title "Rolecall"`) {
+				t.Fatalf("macOS notification script = %q, want Rolecall title", args)
+			}
+			if err := os.WriteFile(filepath.Join(dir, tc.command), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := send(); err == nil {
+				t.Fatal("failed system command accepted")
 			}
 		})
+	}
+}
+
+func TestNativeReminderStopsWhenTheRunCloses(t *testing.T) {
+	testenv.SkipOnWindows(t, "there are no Windows reminders yet (#509)")
+	command, name := "notify-send", runtime.GOOS
+	if name == "darwin" {
+		command = "osascript"
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "started")
+	t.Setenv("PATH", dir)
+	t.Setenv("ROLECALL_NOTIFY_STARTED", marker)
+	if err := os.WriteFile(filepath.Join(dir, command), []byte("#!/bin/sh\n/usr/bin/touch \"$ROLECALL_NOTIFY_STARTED\"\n/bin/sleep 60\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- nativeReminder(ctx, name, "Synthetic reminder") }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stand-in command did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancelled notification command returned nil")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("closing Rolecall waited for a hung notification command")
 	}
 }
 
