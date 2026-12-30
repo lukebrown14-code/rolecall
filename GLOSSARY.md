@@ -107,6 +107,12 @@ _Avoid_: board type, provider
 One place the Owner looks for roles, as an entry in the Source registry: an api Source the Sweep fetches (a Platform and its target boards, e.g. greenhouse with cultureamp), or a browser or manual Source (LinkedIn, Jora) the Harness searches by hand. Each has an access status (works, 403, login wall, cloudflare) and may carry its own Search rules.
 _Avoid_: board (alone), feed
 
+**Source kind**:
+What a Source lists, independent of how it is searched. A Company board lists
+roles at one employer. A Job board lists roles from multiple employers, as a
+recruiter or aggregator does. Sources without an Owner choice or Platform
+default show as Not set in Settings → Job boards.
+
 **Search rule**:
 A Workspace setting that rules a role out without judgement: a posting-age limit, an applicant cap per Source, a contract-length preference. Applied by the Sweep, by the Lead writer and by a rules check over saved Applications. Writing style is not a Search rule.
 _Avoid_: filter (for the setting), preference

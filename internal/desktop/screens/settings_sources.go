@@ -26,6 +26,9 @@ const (
 	sourceCheckPath  = "/settings/source/check"
 	sourceEditPath   = "/settings/source/edit"
 	sourceNewPath    = "/settings/source/new"
+	paramSourceHow   = "how"
+	paramSourceKind  = "kind"
+	sourceKindUnset  = "unset"
 )
 
 func sourceID(name string) string { return "board-" + cssID(name) }
@@ -43,9 +46,53 @@ func (a *app) jobBoardsValue(read *settingsRead) string {
 	return strconv.Itoa(on) + " of " + strconv.Itoa(len(read.ws.SourceList)) + " on"
 }
 
+var sourceHowChoices = []choice{
+	{Value: store.SourceAPI, Label: "Automatic"},
+	{Value: store.SourceBrowser, Label: "In Chrome"},
+	{Value: store.SourceManual, Label: "By hand"},
+}
+
+var sourceKindChoices = []choice{
+	{Value: store.SourceCompany, Label: "Company board"},
+	{Value: store.SourceJobBoard, Label: "Job board"},
+}
+
+type sourceFilters struct {
+	Action, Clear, Count string
+	How, Kind            selectBox
+}
+
+func sourceFilter(id, name, label, selected string, options []choice) selectBox {
+	if !slices.ContainsFunc(options, func(option choice) bool { return option.Value == selected }) {
+		selected = ""
+	}
+	return selectBox{ID: id, Name: name, Label: label, Selected: selected,
+		Options: append([]choice{{Label: "All"}}, options...)}
+}
+
 func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
+	filters := &sourceFilters{
+		Action: a.path(settingsScreen.Path),
+		How:    sourceFilter("source-filter-how", paramSourceHow, "How it is searched", page.View.SourceHow, sourceHowChoices),
+		Kind: sourceFilter("source-filter-kind", paramSourceKind, "What it is", page.View.SourceKind,
+			append(slices.Clone(sourceKindChoices), choice{Value: sourceKindUnset, Label: "Not set"})),
+	}
+	page.SourceFilters = filters
 	for _, src := range read.ws.SourceList {
+		if filters.How.Selected != "" && filters.How.Selected != src.Type ||
+			filters.Kind.Selected != "" && filters.Kind.Selected != cmp.Or(src.EffectiveKind(), sourceKindUnset) {
+			continue
+		}
 		page.Settings = append(page.Settings, a.sourceSetting(read, src))
+	}
+	filters.Count = strconv.Itoa(len(page.Settings)) + " of " + strconv.Itoa(len(read.ws.SourceList)) + " Sources match"
+	page.Add = &rowAction{Label: "Add a job board", Href: a.path(sourceNewPath)}
+	if filters.How.Selected != "" || filters.Kind.Selected != "" {
+		filters.Clear = a.settingsHref(settingsView{Page: pageJobBoards})
+		if len(page.Settings) == 0 {
+			page.Empty = "No Sources match these filters."
+		}
+		return nil
 	}
 	// A limit can outlive the board it was for. It is shown so that it can be lifted.
 	for _, name := range slices.Sorted(maps.Keys(read.ws.Rules.MaxApplicants)) {
@@ -58,14 +105,15 @@ func (a *app) jobBoardsPage(page *settingsPage, read *settingsRead) error {
 	if len(read.ws.SourceList) == 0 {
 		page.Empty = "No job boards yet. Add a board or a company’s own careers page, and your AI client will look there."
 	}
-	page.Add = &rowAction{Label: "Add a job board", Href: a.path(sourceNewPath)}
 	return nil
 }
 
 func (a *app) sourceSetting(read *settingsRead, src store.Source) setting {
 	id := sourceID(src.Name)
 	named := []hiddenField{{Name: fieldName, Value: src.Name}}
-	row := setting{ID: id, Label: src.Name, Why: sourceHow(src) + " " + sourceAccessLabel(src.Access) + "."}
+	row := setting{ID: id, Label: src.Name, Why: sourceChoiceLabel(sourceHowChoices, src.Type) + " · " +
+		cmp.Or(sourceChoiceLabel(sourceKindChoices, src.EffectiveKind()), "Not set") + ". " +
+		sourceHow(src) + " " + sourceAccessLabel(src.Access) + "."}
 	row.Switch = &switchControl{post: post{ID: id + "-on", Row: id, Action: a.path(sourceTogglePath), Hidden: named},
 		Name: fieldValue, Value: switchValue(!src.On()), Label: src.Name, On: src.On(), State: onOff(src.On())}
 	if src.On() {
@@ -108,6 +156,15 @@ func capText(ws store.WorkspaceSettings, source string) string {
 	for name, most := range ws.Rules.MaxApplicants {
 		if strings.EqualFold(name, source) {
 			return strconv.Itoa(most)
+		}
+	}
+	return ""
+}
+
+func sourceChoiceLabel(choices []choice, value string) string {
+	for _, option := range choices {
+		if option.Value == value {
+			return option.Label
 		}
 	}
 	return ""
@@ -167,6 +224,9 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 	sourceURL := field{ID: "source-url", Name: "url", Label: "Listing URL", Value: src.URL, Placeholder: "https://…",
 		Hint: "the search page, for browser or manual"}
 	typeBox := selectBox{ID: "source-type", Name: "type", Label: "Type", Options: choices(store.SourceTypes...), Selected: src.Type}
+	kindBox := selectBox{ID: "source-kind", Name: "kind", Label: "What it is",
+		Options: append([]choice{{Label: "Use platform default"}}, sourceKindChoices...), Selected: src.Kind,
+		Hint: "Shows as Not set when the platform has no default."}
 	accessBox := selectBox{ID: "source-access", Name: "access", Label: "Access",
 		Options: choices(store.SourceAccess...), Selected: src.AccessText()}
 	if old != "" && src.Access == "" {
@@ -181,6 +241,8 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 		platform.Error = errMsg
 	case strings.Contains(errMsg, "type must"):
 		typeBox.Error = errMsg
+	case strings.Contains(errMsg, "kind must"):
+		kindBox.Error = errMsg
 	case strings.Contains(errMsg, "access must"):
 		accessBox.Error = errMsg
 	case errMsg != "":
@@ -189,7 +251,7 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 	return settingsForm{
 		Title: title, Action: a.path("/settings/source/save"),
 		Fields:   []field{name, platform, targets, sourceURL},
-		Selects:  []selectBox{typeBox, accessBox},
+		Selects:  []selectBox{typeBox, kindBox, accessBox},
 		Hidden:   []hiddenField{{Name: "old", Value: old}, {Name: hiddenRevision, Value: string(rev)}},
 		Actions:  dialogActions{Commit: "Save job board"},
 		Conflict: conflict,
@@ -235,21 +297,12 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		// The Source as it was, so an edit can be undone with its own fields back.
-		var previous store.Source
-		if old != "" {
-			ws, err := a.workspace.Settings()
-			if err != nil {
-				a.formError(w, t, err, nil)
-				return
-			}
-			previous, _ = findSource(ws, old)
-		}
+		var undoEdit func(*store.Store) error
 		expected := a.workspace.Expect(rev)
 		if old == "" {
 			err = expected.AddSource(src)
 		} else {
-			err = expected.UpdateSource(old, src)
+			undoEdit, err = expected.UpdateSourceWithUndo(old, src)
 		}
 		if err != nil {
 			a.refuseSource(w, t, old, src, rev, err)
@@ -261,7 +314,7 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			// Undo looks the entry up by the name it has now and puts its old fields back,
 			// the name included, so a rename is undone too.
 			done.Message, done.Undo = "Saved "+src.Name, old+" as it was"
-			done.Back = a.undoSettings(func(s *store.Store) error { return s.UpdateSource(src.Name, previous) })
+			done.Back = a.undoSettings(undoEdit)
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, done)
 	}
@@ -394,6 +447,7 @@ func formSource(r *http.Request) store.Source {
 	return store.Source{
 		Name:     strings.TrimSpace(r.FormValue(fieldName)),
 		Type:     r.FormValue("type"),
+		Kind:     r.FormValue("kind"),
 		Platform: strings.TrimSpace(r.FormValue("platform")),
 		Targets:  store.SplitPlaces(r.FormValue("targets")),
 		URL:      strings.TrimSpace(r.FormValue("url")),

@@ -37,6 +37,7 @@ type searchLink struct {
 type sourceRow struct {
 	Name     string   `json:"name"`
 	Type     string   `json:"type" jsonschema:"api, browser or manual"`
+	Kind     string   `json:"kind" jsonschema:"company, job_board or empty when not set"`
 	Platform string   `json:"platform,omitempty"`
 	Targets  []string `json:"targets,omitempty" jsonschema:"the boards an api Source reads"`
 	Enabled  bool     `json:"enabled"`
@@ -71,7 +72,7 @@ func listSources(s *store.Store) Tool {
 			}
 			out.Warnings = append(out.Warnings, listing.Warnings...)
 			for _, src := range listing.Sources {
-				row := sourceRow{Name: src.Name, Type: src.Type, Platform: src.Platform, Targets: src.Targets,
+				row := sourceRow{Name: src.Name, Type: src.Type, Kind: src.EffectiveKind(), Platform: src.Platform, Targets: src.Targets,
 					Enabled: src.On(), Fetched: src.Fetched, HandSearch: src.On() && src.Type != store.SourceAPI,
 					Access: src.AccessText(), URL: src.URL, SearchURL: src.SearchURL, LastSwept: src.Searched,
 					AgeFormat: src.AgeFormat, ApplicantsFormat: src.ApplicantsFormat, Notes: src.Notes,

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -612,34 +613,45 @@ func TestEndingWaitsForALostLockOnce(t *testing.T) {
 }
 
 // A write already queued behind the one that waits in vain is refused with it, and not let
-// through when its turn comes.
+// through when its turn comes. Time in the bubble moves only when both writers are blocked, so
+// the second is known to be queued before the first gives up.
 func TestEndingRefusesAWriteQueuedBehindALostLock(t *testing.T) {
-	s, folder := lockBench(t)
-	s.lock.wait = 500 * time.Millisecond
-	var first *os.File
-	s.lock.try = func(f *os.File) error { // called by the writer whose turn it is
-		if first == nil {
-			first = f
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		l := newWorkspaceLock(root)
+		l.ending = true
+		var first *os.File
+		l.try = func(f *os.File) error { // called by the writer whose turn it is
+			if first == nil {
+				first = f
+			}
+			if f == first {
+				return errLockHeld
+			}
+			return nil // the other program lets go just after the first gives up
 		}
-		if f == first {
-			return errLockHeld
+		ended := make(chan error, 2)
+		take := func() {
+			release, err := l.take(t.Context())
+			if err == nil {
+				release()
+			}
+			ended <- err
 		}
-		return nil // the other program lets go just after the first gives up
-	}
-	s.Ending()
-	wrote := make(chan error, 2)
-	write := func() { wrote <- s.WriteDocument(folder, "resume.md", []byte("x")) }
-	go write()
-	for len(s.lock.turn) == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(200 * time.Millisecond) // the second still has time left when its turn comes
-	go write()
-	for range 2 {
-		if err := <-wrote; !errors.Is(err, ErrLocked) {
-			t.Errorf("write = %v, want ErrLocked", err)
+		go take()
+		synctest.Wait() // it has the turn, and waits for the file
+		l.wait *= 2     // the second still has time left when its turn comes
+		go take()
+		synctest.Wait() // it waits for the turn
+		if len(l.turn) != 1 || len(ended) != 0 {
+			t.Fatalf("turn taken %d, ended %d; want both writers waiting", len(l.turn), len(ended))
 		}
-	}
+		for range 2 {
+			if err := <-ended; !errors.Is(err, ErrLocked) {
+				t.Errorf("write = %v, want ErrLocked", err)
+			}
+		}
+	})
 }
 
 // Closing the Store a change was given would shut the database the change is using.
