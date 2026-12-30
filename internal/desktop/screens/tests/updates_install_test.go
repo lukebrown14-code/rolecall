@@ -101,7 +101,9 @@ func TestOnlyTheLatestThreeUpdateBackupsAreKept(t *testing.T) {
 		if want := slices.Sorted(slices.Values(automatic)); !slices.Equal(left, want) {
 			t.Fatalf("update backups = %v, want %v", left, want)
 		}
-		for _, backup := range automatic {
+		// app.updates already restored and checked the newest backup above.
+		// Check the older backups again after every round of retention.
+		for _, backup := range automatic[:len(automatic)-1] {
 			testenv.RequireFullBackup(t, u.root, backup, savedIn[backup])
 		}
 		for backup, was := range owned {
@@ -443,6 +445,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	for name, inPlace := range map[string]bool{"written over": true, "replaced": false} {
 		t.Run(name+" as soon as it is checked", func(t *testing.T) {
 			u := newUpdating(t)
+			u.observeStaging = true
 			u.set(func() { u.onPassed = func() { u.swapWhenChecked(inPlace) } })
 			try(t, u)
 			if got := u.passes(); got != 1 {
@@ -460,6 +463,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 		for when, first := range map[string]int64{"before the installer reads it": 0, "while the installer reads it": updateSize / 2} {
 			t.Run(name+" "+when, func(t *testing.T) {
 				u := newUpdating(t)
+				u.observeStaging = true
 				var tried swaps
 				u.set(func() {
 					u.installer = func(to io.Writer, update io.Reader) error {
@@ -486,6 +490,7 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	t.Run("replaced again and again", func(t *testing.T) {
 		const tries = 12
 		u := newUpdating(t)
+		u.observeStaging = true
 		stop, stopped := make(chan struct{}), make(chan struct{})
 		var tried swaps
 		go func() {
@@ -599,7 +604,7 @@ func TestAFailedDownloadLeavesTheOldVersionWorking(t *testing.T) {
 		}
 		app.close()
 		<-clicked
-		u.requireBackedUpFirst()
+		u.requireBackedUpFirst("")
 		if err := testenv.DataProblem(t, u.root, u.before); err != nil {
 			t.Errorf("a stopped update changed the Workspace: %v", err)
 		}
@@ -701,7 +706,7 @@ func TestAnUpdateWaitsForARunningAIClient(t *testing.T) {
 		}()
 		<-answered
 		client := <-started
-		u.requireBackedUpFirst()
+		u.requireBackedUpFirst("")
 		if u.installs() != 0 {
 			t.Fatal("the installer started while an AI client was open")
 		}

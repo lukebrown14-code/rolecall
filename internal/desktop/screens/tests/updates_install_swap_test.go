@@ -72,8 +72,21 @@ func copyIn(held, body []byte) (at int, found bool) {
 	case len(held) < shortestPart:
 		return 0, false
 	}
-	at = bytes.Index(body, held)
-	return at, at >= 0
+	// Search for a short prefix first. Trying the entire file at every offset
+	// is much slower for the large, unrelated files in the Workspace backups.
+	prefix := held[:shortestPart]
+	for start := 0; start <= len(body)-len(held); {
+		at = bytes.Index(body[start:], prefix)
+		if at < 0 {
+			break
+		}
+		at += start
+		if bytes.HasPrefix(body[at:], held) {
+			return at, true
+		}
+		start = at + 1
+	}
+	return 0, false
 }
 
 // notePresent records what is in the folders an update could use, before it begins.
