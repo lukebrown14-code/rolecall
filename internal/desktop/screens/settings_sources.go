@@ -224,12 +224,9 @@ func (a *app) sourceForm(title, old string, src store.Source, rev store.Revision
 	sourceURL := field{ID: "source-url", Name: "url", Label: "Listing URL", Value: src.URL, Placeholder: "https://…",
 		Hint: "the search page, for browser or manual"}
 	typeBox := selectBox{ID: "source-type", Name: "type", Label: "Type", Options: choices(store.SourceTypes...), Selected: src.Type}
-	defaultKind := "Not set"
-	if label := sourceChoiceLabel(sourceKindChoices, (store.Source{Platform: src.Platform}).EffectiveKind()); label != "" {
-		defaultKind = "Use platform default (" + label + ")"
-	}
 	kindBox := selectBox{ID: "source-kind", Name: "kind", Label: "What it is",
-		Options: append([]choice{{Label: defaultKind}}, sourceKindChoices...), Selected: src.Kind}
+		Options: append([]choice{{Label: "Use platform default"}}, sourceKindChoices...), Selected: src.Kind,
+		Hint: "Shows as Not set when the platform has no default."}
 	accessBox := selectBox{ID: "source-access", Name: "access", Label: "Access",
 		Options: choices(store.SourceAccess...), Selected: src.AccessText()}
 	if old != "" && src.Access == "" {
@@ -300,21 +297,12 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		// The Source as it was, so an edit can be undone with its own fields back.
-		var previous store.Source
-		if old != "" {
-			ws, err := a.workspace.Settings()
-			if err != nil {
-				a.formError(w, t, err, nil)
-				return
-			}
-			previous, _ = findSource(ws, old)
-		}
+		var undoEdit func(*store.Store) error
 		expected := a.workspace.Expect(rev)
 		if old == "" {
 			err = expected.AddSource(src)
 		} else {
-			err = expected.UpdateSource(old, src)
+			undoEdit, err = expected.UpdateSourceWithUndo(old, src)
 		}
 		if err != nil {
 			a.refuseSource(w, t, old, src, rev, err)
@@ -326,7 +314,7 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			// Undo looks the entry up by the name it has now and puts its old fields back,
 			// the name included, so a rename is undone too.
 			done.Message, done.Undo = "Saved "+src.Name, old+" as it was"
-			done.Back = a.undoSettings(func(s *store.Store) error { return s.UpdateSource(src.Name, previous) })
+			done.Back = a.undoSettings(undoEdit)
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, done)
 	}

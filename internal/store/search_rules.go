@@ -118,6 +118,23 @@ type Source struct {
 	Rules            map[string]int `json:"rules,omitempty"`
 }
 
+// UnmarshalJSON treats older, unrecognised kind values as unset.
+func (s *Source) UnmarshalJSON(data []byte) error {
+	type sourceFields Source
+	raw := struct {
+		*sourceFields
+		Kind json.RawMessage `json:"kind"`
+	}{sourceFields: (*sourceFields)(s)}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	s.Kind = ""
+	if kind, _ := jsonText(raw.Kind); validSourceKind(kind) {
+		s.Kind = kind
+	}
+	return nil
+}
+
 // EffectiveKind returns the Owner's choice or the default for the Source's Platform.
 func (s Source) EffectiveKind() string {
 	if validSourceKind(s.Kind) {
@@ -433,12 +450,51 @@ func (s *Store) AddSource(src Source) error {
 // by the rules AddSource checks. Its other keys (enabled, notes, rules and the rest) and
 // its place in the list are kept.
 func (s *Store) UpdateSource(name string, src Source) error {
+	_, err := s.UpdateSourceWithUndo(name, src)
+	return err
+}
+
+// UpdateSourceWithUndo captures the raw entry during the update so Undo can restore all
+// its fields, including legacy values the current form cannot write.
+func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) error, error) {
 	src, err := checkSource(src)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	fields, err := sourceFields(src)
+	if err != nil {
+		return nil, err
+	}
+	var before, after json.RawMessage
+	err = s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
+		before = item
+		for _, key := range sourceFormKeys {
+			if key == keySourceKind && src.Kind == "" && old.Kind == "" {
+				continue
+			}
+			if item, err = setObjectKey(item, key, fields[key]); err != nil {
+				return nil, err
+			}
+		}
+		after = item
+		return item, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func(current *Store) error {
+		return current.replaceSource(src.Name, name, func(item json.RawMessage, _ Source) (json.RawMessage, error) {
+			if !sameSetting(item, after) {
+				return nil, ErrWorkspaceChanged
+			}
+			return before, nil
+		})
+	}, nil
+}
+
+func (s *Store) replaceSource(name, replacement string, edit func(json.RawMessage, Source) (json.RawMessage, error)) error {
 	return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
-		if err := nameFree(list, src.Name, name); err != nil {
+		if err := nameFree(list, replacement, name); err != nil {
 			return nil, err
 		}
 		for i, item := range list {
@@ -446,17 +502,11 @@ func (s *Store) UpdateSource(name string, src Source) error {
 			if json.Unmarshal(item, &old) != nil || old.Name != name {
 				continue
 			}
-			// Marshalled as AddSource writes it, so the omitempty keys drop out when empty.
-			fields, err := sourceFields(src)
+			updated, err := edit(item, old)
 			if err != nil {
 				return nil, err
 			}
-			for _, key := range sourceFormKeys {
-				if item, err = setObjectKey(item, key, fields[key]); err != nil {
-					return nil, err
-				}
-			}
-			list[i] = item
+			list[i] = updated
 			return list, nil
 		}
 		return nil, fmt.Errorf("no Source named %q", name)

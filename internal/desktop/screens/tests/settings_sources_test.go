@@ -231,3 +231,37 @@ func TestSettingsSourceFilters(t *testing.T) {
 		t.Error("toggling cleared the filters")
 	}
 }
+
+func TestSettingsSourcePreservesLegacyKind(t *testing.T) {
+	for _, kind := range []string{`"recruiter"`, `{"a":1}`} {
+		t.Run(kind, func(t *testing.T) {
+			s := settingsStart(t)
+			ws := another(t, s.root)
+			raw, err := ws.SourcesRaw()
+			if err != nil {
+				t.Fatal(err)
+			}
+			field := `"kind":` + kind
+			raw = []byte(strings.Replace(string(raw), `"company-careers"`, `"company-careers",`+field, 1))
+			if err := ws.SetSourcesRaw(raw); err != nil {
+				t.Fatal(err)
+			}
+			says(t, s.get("/settings?page=job-boards&kind=unset"), "company-careers")
+			edit := url.Values{"old": {"company-careers"}, "name": {"company-careers"}, "type": {"manual"}}
+			says(t, s.post("/settings/source/save", edit), "Saved company-careers")
+			checkRaw := func(want string) {
+				t.Helper()
+				got, err := ws.SourcesRaw()
+				if err != nil || !strings.Contains(string(got), want) {
+					t.Fatalf("registry = %s, error = %v, want %s", got, err, want)
+				}
+			}
+			checkRaw(field)
+			edit.Set("kind", "company")
+			out := s.post("/settings/source/save", edit)
+			checkRaw(`"kind":"company"`)
+			says(t, s.post("/undo?n="+undoSeq(t, out), nil), "Undone")
+			checkRaw(field)
+		})
+	}
+}
