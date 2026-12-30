@@ -55,7 +55,23 @@ func desktopPipeCommand(args []string, stdin, stdout *os.File) error {
 		case <-runCtx.Done():
 		}
 	}()
-	server, err := startDesktopServer(home, *dir, screens.WithHost(shell))
+	// Starting can wait for a file or a lock. Until it writes, the parent going ends the run.
+	start := &startup{gone: runCtx.Done()}
+	var server *screens.Server
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		server, err = startDesktopServerFrom(start, home, *dir, screens.WithHost(shell))
+		start.over()
+	}()
+	select {
+	case <-started:
+	case <-runCtx.Done():
+		if start.mayEnd() {
+			return shell.Err() // returning ends the program, and the start with it
+		}
+		<-started
+	}
 	if err != nil {
 		return err
 	}

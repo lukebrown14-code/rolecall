@@ -62,6 +62,7 @@ function start(env = {}) {
     exit: () => exit,
     exited: () => until(() => exit, "Electron did not exit"),
     line: (start) => until(() => lines.find((line) => line.startsWith(start)), `No ${start} from Electron`),
+    has: (start) => lines.some((line) => line.startsWith(start)),
     async dialog() {
       return JSON.parse((await this.line("DIALOG ")).slice("DIALOG ".length));
     },
@@ -73,6 +74,7 @@ async function expectFailure(run, message, detail) {
   const shown = await run.dialog();
   assert.match(shown.message, message);
   assert.match(shown.detail, detail);
+  assert.ok(!shown.goRunning, "The Go program was left running behind the message");
   await run.line("DIALOG-CLOSED");
   assert.equal((await run.exited()).code, 1, "Electron's exit status after a failure");
   await nothingRunning();
@@ -98,22 +100,30 @@ function hasTrack(workspace) {
   }
 }
 
-async function closingTheWindowFinishesAWrite() {
+// Another program holds the Workspace lock, as an AI client does while it writes.
+async function holdLock(workspace) {
+  const holder = spawn("flock", ["--no-fork", path.join(workspace, ".rolecall-lock"),
+    "sh", "-c", "echo held; exec cat"], { stdio: ["pipe", "pipe", "inherit"] });
+  await once(holder.stdout, "data");
+  return () => holder.stdin.end();
+}
+
+// Ends a run in the way named while a change waits for the lock. The change must be made
+// before anything exits.
+async function endingFinishesAWrite(how) {
   const workspace = newWorkspace();
   const steps = mkdtempSync(path.join(root, "steps-"));
   const step = (name) => writeFileSync(path.join(steps, name), "");
-  const run = start({ ROLECALL_TEST_STEPS: steps });
+  const run = start({ ROLECALL_TEST_STEPS: steps, ROLECALL_TEST_END: how });
   await run.line("LOADED");
   const go = goProcess();
   assert.ok(go, "The Go program is not running");
   const lockFile = realpathSync(path.join(workspace, ".rolecall-lock"));
-
-  // Another program holds the Workspace lock, as an AI client does while it writes.
-  const holder = spawn("flock", ["--no-fork", lockFile, "sh", "-c", "echo held; exec cat"],
-    { stdio: ["pipe", "pipe", "inherit"] });
+  const release = await holdLock(workspace);
   try {
-    await once(holder.stdout, "data");
     step("add");
+    await run.line("SENT");
+    await delay(500);
     await until(() => readdirSync(`/proc/${go}/fd`).some((fd) => {
       try {
         return readlinkSync(`/proc/${go}/fd/${fd}`) === lockFile;
@@ -121,19 +131,48 @@ async function closingTheWindowFinishesAWrite() {
         return false;
       }
     }), "The change never waited for the Workspace lock", 8_000);
-    step("close");
-    await run.line("CLOSED");
+    step("end");
+    await run.line("ENDED");
+    if (how === "logoff") await run.line("HELD");
+    if (how === "signal") process.kill(run.pid, "SIGTERM");
     // Longer than the three seconds the Go program gives a request that writes nothing.
     await delay(4_000);
     assert.equal(goProcess(), go, "The Go program ended with a write still waiting");
     assert.equal(run.exit(), undefined, "Electron ended with a write still waiting");
     assert.ok(!hasTrack(workspace), "The change did not wait for the lock");
   } finally {
-    holder.stdin.end();
+    release();
   }
   assert.equal((await run.exited()).code, 0, "Electron's exit status");
   await nothingRunning();
   assert.ok(hasTrack(workspace), "The change was lost");
+}
+
+const closingTheWindowFinishesAWrite = () => endingFinishesAWrite("close");
+// Windows: shutdown, restart and logout.
+const endingTheSessionFinishesAWrite = () => endingFinishesAWrite("logoff");
+// Linux logout ends programs with this signal.
+const stoppingElectronFinishesAWrite = () => endingFinishesAWrite("signal");
+
+// Only hello has a time limit: a first import can take minutes to be ready.
+async function aSlowStartIsNotCutShort() {
+  const workspace = newWorkspace();
+  writeFileSync(path.join(workspace, ".rolecall-lock"), "", { mode: 0o600 });
+  const release = await holdLock(workspace);
+  try {
+    const run = start({ ROLECALL_TEST_HELLO_TIMEOUT: "2000" });
+    await delay(4_000);
+    assert.ok(!run.has("LOADED"), "Starting did not wait for the lock");
+    assert.ok(!run.has("DIALOG "), "A slow start was taken for a failure");
+    release();
+    await run.line("LOADED");
+    assert.ok(!run.has("DIALOG "), "A slow start was taken for a failure");
+    process.kill(run.pid, "SIGTERM");
+    assert.equal((await run.exited()).code, 0, "Electron's exit status");
+    await nothingRunning();
+  } finally {
+    release();
+  }
 }
 
 async function killingElectronEndsGo() {
@@ -178,10 +217,22 @@ async function aSilentGoProgramIsExplained() {
     start({ ROLECALL_TEST_HELLO_TIMEOUT: "1000" }), /did not start/, /install Rolecall again/i));
 }
 
+async function aGarbledGoProgramIsExplained() {
+  newWorkspace();
+  // Speaks out of turn after start, then waits for its stdin to close, as Go does.
+  const garbled = () => {
+    writeFileSync(goProgram, '#!/bin/sh\necho \'{"type":"hello","version":"dev"}\'\n' +
+      'read start\necho garbled\nexec cat - "$0" >/dev/null\n');
+    chmodSync(goProgram, 0o755);
+  };
+  await insteadOfGo(garbled, () => expectFailure(start(), /stopped working/, /Open Rolecall again/));
+}
+
 async function main() {
-  for (const test of [closingTheWindowFinishesAWrite, killingElectronEndsGo,
+  for (const test of [closingTheWindowFinishesAWrite, endingTheSessionFinishesAWrite,
+    stoppingElectronFinishesAWrite, aSlowStartIsNotCutShort, killingElectronEndsGo,
     goStoppingFirstIsExplained, differentVersionsAreRefused, aMissingGoProgramIsExplained,
-    aSilentGoProgramIsExplained]) {
+    aSilentGoProgramIsExplained, aGarbledGoProgramIsExplained]) {
     await test();
     console.log(`${test.name}: passed.`);
   }

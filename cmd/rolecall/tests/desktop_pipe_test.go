@@ -543,3 +543,54 @@ func TestDesktopPipeNeedsAPipe(t *testing.T) {
 		t.Error("--help names the hidden command")
 	}
 }
+
+// The parent goes while the child is still starting and has written nothing, such as while
+// it waits for a config file that never opens. The child ends rather than staying behind.
+func TestDesktopPipeClosingEndsAStuckStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no named pipe file to stand for a config file that never opens")
+	}
+	home := t.TempDir()
+	configPath := filepath.Join(home, ".config", "rolecall", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("mkfifo", configPath).CombinedOutput(); err != nil {
+		t.Fatalf("mkfifo: %v: %s", err, out)
+	}
+	p := startParent(t, home)
+	p.next()
+	p.send(`{"type":"start"}`)
+	select {
+	case line := <-p.lines:
+		t.Fatalf("the child did not wait for config.toml: %q", line)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.waitForExit(); err != nil {
+		t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
+	}
+}
+
+// Once starting has begun to write, the parent going does not cut it short.
+func TestDesktopPipeClosingFinishesStartingAWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Workspace lock yet, so this test cannot hold a write up")
+	}
+	workspace := legacyWorkspace(t)
+	_, release := holdLock(t, workspace) // opens, and so imports, the Workspace first
+	p := startParent(t, t.TempDir(), "--dir", workspace)
+	p.next()
+	p.send(`{"type":"start"}`)
+	p.awaitLock(workspace)
+	if err := p.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p.staysOpen()
+	release()
+	if err := p.waitForExit(); err != nil {
+		t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
+	}
+}

@@ -7,7 +7,7 @@ const { app, BrowserWindow, dialog } = require("electron");
 // time limit, because importing an old Workspace can take minutes.
 const helloTimeout = 30_000;
 
-function openWindow(signIn) {
+function openWindow(signIn, finishFirst) {
   const window = new BrowserWindow({
     title: "Rolecall",
     width: 1280,
@@ -31,6 +31,9 @@ function openWindow(signIn) {
   window.webContents.on("will-frame-navigate", allowLocal);
   window.webContents.on("will-redirect", allowLocal);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Windows sends these, and no before-quit, at shutdown, restart and logout.
+  window.on("query-session-end", finishFirst);
+  window.on("session-end", finishFirst);
   window.once("ready-to-show", () => window.show());
   return window.loadURL(signIn.href);
 }
@@ -56,11 +59,17 @@ function startDesktop() {
   function fail(message, advice) {
     if (failure) return;
     console.error(message);
+    // End Go first: macOS holds up this whole program while the message is open. destroy
+    // closes the pipe at once, where end waits for the next turn of the event loop.
+    stopping = true;
+    child.stdin.destroy();
+    // Before start the Go program has opened nothing, so it is safe to kill.
+    if (expected === "hello") child.kill("SIGKILL");
     // Before ready, the Go program's own words say why it could not start.
     const detail = !ready && childErrors.trim() ? `${advice}\n\n${childErrors.trim()}` : advice;
-    failure = dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] })
+    failure = Promise.resolve()
+      .then(() => dialog.showMessageBox({ type: "error", title: "Rolecall", message, detail, buttons: ["Close"] }))
       .catch(() => {});
-    stop();
   }
   const reinstall = "Install Rolecall again. This does not change your Workspace.";
   const incomplete = () => fail("Rolecall is not installed completely.", reinstall);
@@ -68,10 +77,12 @@ function startDesktop() {
     "Open Rolecall again. If this keeps happening, install Rolecall again.");
 
   app.on("window-all-closed", () => app.quit());
-  app.on("before-quit", (event) => {
+  // Holds up whatever is ending Rolecall until the Go program has finished writing and exited.
+  function finishFirst(event) {
     event.preventDefault();
     if (!stopping) stop();
-  });
+  }
+  app.on("before-quit", finishFirst);
   child.on("error", incomplete);
   child.stdin.on("error", () => {
     if (!stopping) stopped();
@@ -79,10 +90,8 @@ function startDesktop() {
 
   const version = app.isPackaged ? `v${app.getVersion()}` : "dev";
   let expected = "hello";
-  // Nothing is open before start, so a Go program that says nothing is safe to kill.
   const helloTimer = setTimeout(() => {
     fail("Rolecall did not start.", `Open Rolecall again. If this keeps happening: ${reinstall}`);
-    child.kill("SIGKILL");
   }, helloTimeout);
   child.once("close", async (code) => {
     clearTimeout(helloTimer);
@@ -129,7 +138,7 @@ function startDesktop() {
         }
         expected = "request";
         ready = true;
-        openWindow(signIn).catch(() => {
+        openWindow(signIn, finishFirst).catch(() => {
           if (!stopping) stopped();
         });
         break;

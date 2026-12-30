@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -58,15 +59,59 @@ func configOptions(home, dir, root string, cfg config.Config) []screens.Option {
 	}
 }
 
+// startup is how far a start that a parent program waits for has got. Until it first writes
+// to a Workspace, the run can end at once when the parent goes, whatever the start is stuck
+// on. A nil startup is a run with no such parent.
+type startup struct {
+	gone  <-chan struct{} // closed when the parent goes
+	mu    sync.Mutex
+	wrote bool
+}
+
+// writing comes before the first write. It does not return when the parent has gone by then,
+// so the write never begins.
+func (s *startup) writing() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if !s.wrote {
+		select {
+		case <-s.gone:
+			s.mu.Unlock()
+			select {}
+		default:
+		}
+	}
+	s.wrote = true
+	s.mu.Unlock()
+}
+
+// over ends the start. What comes later, such as a retry on the recovery screen, is a
+// request that the run finishes as any other.
+func (s *startup) over() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wrote = true
+}
+
+// mayEnd reports, once the parent has gone, that ending now cuts no write short.
+func (s *startup) mayEnd() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.wrote
+}
+
 // resolveDesktopLaunch decides whether the native Desktop app opens a Workspace directly
 // (auto-creating ~/.rolecall/workspace on first run when config.toml has no workspace) or opens the
 // in-window recovery view instead of failing to start.
-func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *screens.Recovery) {
+func resolveDesktopLaunch(home, dir string, start *startup) (*store.Store, config.Config, *screens.Recovery) {
 	cfg, err := config.Load(home, dir)
 	var fe *config.FileError
 	switch {
 	case errors.As(err, &fe):
 		if dir != "" {
+			start.writing()
 			ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
 			if valErr == nil {
 				return ws, cfg, nil
@@ -95,6 +140,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 		if _, statErr := os.Lstat(starter); os.IsNotExist(statErr) && tracker.IsWorkspace(legacy) {
 			starter = legacy
 		}
+		start.writing()
 		opts := tracker.CreateWorkspaceOptions{Switch: tracker.IsWorkspace(starter)}
 		res, createErr := tracker.CreateWorkspace(home, starter, opts)
 		if createErr != nil {
@@ -131,6 +177,7 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 		}
 	}
 
+	start.writing()
 	ws, valErr := screens.OpenWorkspaceFolderReporting(cfg.Workspace, importProgress(os.Stderr, importQuiet, time.Now))
 	if valErr != nil {
 		return nil, cfg, &screens.Recovery{
@@ -145,12 +192,17 @@ func resolveDesktopLaunch(home, dir string) (*store.Store, config.Config, *scree
 
 // startDesktopServer resolves first-run creation or recovery and binds the loopback server.
 func startDesktopServer(home, dir string, options ...screens.Option) (*screens.Server, error) {
-	ws, cfg, rec := resolveDesktopLaunch(home, dir)
+	return startDesktopServerFrom(nil, home, dir, options...)
+}
+
+// startDesktopServerFrom is startDesktopServer telling start before it first writes.
+func startDesktopServerFrom(start *startup, home, dir string, options ...screens.Option) (*screens.Server, error) {
+	ws, cfg, rec := resolveDesktopLaunch(home, dir, start)
 	allOpts := append(configOptions(home, "", cfg.Workspace, cfg), options...)
 	if rec != nil {
 		var retry func() (*store.Store, *screens.Recovery, error)
 		retry = func() (*store.Store, *screens.Recovery, error) {
-			nextWS, _, nextRec := resolveDesktopLaunch(home, dir)
+			nextWS, _, nextRec := resolveDesktopLaunch(home, dir, start)
 			if nextRec != nil {
 				nextRec.Retry = retry
 				return nil, nextRec, nil

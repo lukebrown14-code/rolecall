@@ -81,7 +81,9 @@ the Owner that Rolecall did not start and kills the child. This is the only time
 ### Between `start` and `ready`
 
 The first opening of an old Workspace imports it, which can take minutes. Show that Rolecall is
-starting, and do not set a short time limit. If the Workspace cannot be opened, `ready` still
+starting, and do not set a short time limit. If the pipe closes before the child has written to any
+Workspace, the child exits 0 at once, whatever it is waiting for. From its first write it
+finishes starting, then ends as below. If the Workspace cannot be opened, `ready` still
 comes, and the link shows the recovery screen. If the child exits before `ready`, show its stderr.
 
 ## Native actions
@@ -126,8 +128,13 @@ A write can wait 10 seconds for another writer's lock, and a backup can take lon
 
 **Do not kill the child after a short wait.** That could lose the Owner's last change.
 
-If the child ends first, or the parent cannot start it or understand it, the parent says so in a
-message box, waits for the Owner to close it, and exits.
+If the child ends first, or the parent cannot start it or understand it, the parent closes stdin
+(and before `start` kills the child), **then** says so in a message box, waits for the Owner to
+close it, and exits. On macOS an open message box holds up the whole parent.
+
+When the computer shuts down or the Owner logs out, the parent holds it up, closes stdin and waits
+as usual. macOS and Linux ask the parent to quit. Windows instead sends `query-session-end` to a
+window, so nothing holds it up while no window is open.
 
 | Exit status | Meaning |
 | --- | --- |
