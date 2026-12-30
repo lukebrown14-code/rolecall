@@ -102,6 +102,7 @@ func TestTwoServersPatchingOneFileLoseNothing(t *testing.T) {
 // Moving an Application from another process while two servers write the same Application
 // without a break: each move works, and its Status entry stays.
 func TestAMoveBesideABusyServerKeepsItsEntry(t *testing.T) {
+	testenv.SkipOnWindows(t, "three servers take turns by the Workspace lock, which Windows lacks (#503)")
 	t.Parallel()
 	servers, root, bin := twoServers(t)
 	mover, endMover := stdioSession(t, bin, root)
