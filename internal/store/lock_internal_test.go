@@ -766,6 +766,66 @@ func TestALockPathThatIsNoFileRefusesTheWrite(t *testing.T) {
 	}
 }
 
+// A link put there just after the look at the path is not followed by the open. Wherever the
+// link leads, nothing there is made, locked or changed.
+func TestALinkThatAppearsAfterTheLookIsNotFollowed(t *testing.T) {
+	for name, tc := range map[string]struct{ there, target bool }{
+		"in place of the file, to a file": {true, true},
+		"in place of the file, to none":   {true, false},
+		"where no file was, to a file":    {false, true},
+		"where no file was, to none":      {false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := lockBench(t)
+			if tc.there {
+				if err := os.WriteFile(s.lock.path, nil, privateFileMode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The target is the lock of another Workspace, which is held: a writer that asks for
+			// the lock of what the link leads to waits in vain, and says so.
+			other := t.TempDir()
+			target := filepath.Join(other, lockFile)
+			if tc.target {
+				if err := os.WriteFile(target, []byte("mine"), privateFileMode); err != nil {
+					t.Fatal(err)
+				}
+				defer hold(t, other)()
+			}
+			swapped := false
+			s.lock.looked = func() {
+				if swapped {
+					return
+				}
+				swapped = true
+				if tc.there {
+					if err := os.Remove(s.lock.path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Symlink(target, s.lock.path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.lock.wait = 200 * time.Millisecond
+			err := s.Exclusively(t.Context(), func(*Store) error { t.Error("the change ran"); return nil })
+			if !swapped {
+				t.Fatal("the lock was opened without a call of looked between the look and the open, so this test shows nothing")
+			}
+			if err == nil || errors.Is(err, ErrLocked) || !strings.Contains(err.Error(), s.lock.path) {
+				t.Errorf("a write = %v, want a refusal naming the lock", err)
+			}
+			info, err := os.Lstat(target)
+			if tc.target != (err == nil) {
+				t.Fatalf("the file outside the Workspace: %v", err)
+			}
+			if tc.target && info.Size() != int64(len("mine")) {
+				t.Errorf("the file outside the Workspace was changed: %v", info)
+			}
+		})
+	}
+}
+
 // holdEnv is the Workspace whose lock a run of this test binary is to hold.
 const holdEnv = "ROLECALL_TEST_HOLD_LOCK"
 

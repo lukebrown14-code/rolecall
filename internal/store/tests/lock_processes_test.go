@@ -603,13 +603,15 @@ func TestALinkThatAppearsWhileTheLockIsOpenedIsNotFollowed(t *testing.T) {
 
 // writeWhileLinksAppear writes to a Workspace for a second while its lock file is taken away
 // and links to outside put in its place, over and over. It ends early if ok, given what each
-// write returned, is false.
+// write returned, is false. A busy machine may never put a link between a look and an open:
+// TestALinkThatAppearsAfterTheLookIsNotFollowed, beside the lock, always does.
 func writeWhileLinksAppear(t *testing.T, outside string, ok func(error) bool) {
 	t.Helper()
 	root := lockedWorkspace(t)
 	s := openWorkspace(t, root)
 	path := filepath.Join(root, lockName)
 	done := make(chan struct{})
+	links, refused := 0, error(nil)
 	var swapping sync.WaitGroup
 	swapping.Go(func() {
 		for {
@@ -619,12 +621,21 @@ func writeWhileLinksAppear(t *testing.T, outside string, ok func(error) bool) {
 			default:
 				// Either may fail while a writer has the file open; the next round tries again.
 				_ = os.Remove(path)
-				_ = os.Symlink(outside, path)
+				if err := os.Symlink(outside, path); err == nil {
+					links++
+				} else {
+					refused = err
+				}
 			}
 		}
 	})
-	defer swapping.Wait()
-	defer close(done)
+	defer func() {
+		close(done)
+		swapping.Wait()
+		if links == 0 {
+			t.Errorf("no link was ever put in place of the lock file, so this shows nothing: %v", refused)
+		}
+	}()
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
 		ctx, cancel := context.WithTimeout(t.Context(), promptly)
 		// Refused or carried out, as the link was there or not.
