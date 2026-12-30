@@ -48,7 +48,7 @@ func TestSettingsEditorOnTwoLinesLeavesAFileThatLoads(t *testing.T) {
 	s := startMachineSettings(t)
 	s.post("/settings/config", url.Values{"key": {"editor"}, "value": {"code\n--wait"}})
 	says(t, s.get("/settings?page=folders-and-editor"), "--wait")
-	says(t, s.configText(), `editor = "code\u000A--wait"`)
+	says(t, s.configText(), `editor = "code\n--wait"`)
 }
 
 // hookHost has a hand editor save config.toml at a point the screen reaches.
