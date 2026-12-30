@@ -88,6 +88,11 @@ func (s *Store) SearchPreferences(track string) (SearchPreferences, error) {
 	return result, err
 }
 
+// savedPreferences selects each saved category, the thresholds from their own table included.
+const savedPreferences = `SELECT track_id,category,value,revision FROM search_preferences
+ UNION ALL SELECT track_id,'thresholds',CASE WHEN minimum_fit IS NOT NULL THEN
+ json_object('minimum_fit',minimum_fit,'minimum_interest',minimum_interest) END, revision FROM discovery_thresholds`
+
 func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, sql.NullInt64, error) {
 	result := SearchPreferences{Track: track, Origins: map[string]string{}, SourceNames: []string{}, Saved: map[string]bool{}}
 	var id sql.NullInt64
@@ -130,10 +135,7 @@ func readSearchPreferences(tx *sql.Tx, root, track string) (SearchPreferences, s
 	for category := range fields {
 		result.Origins[category] = defaultOrigin
 	}
-	rows, err := tx.Query(`SELECT track_id, category, value, revision FROM (
- SELECT track_id,category,value,revision FROM search_preferences
- UNION ALL SELECT track_id,'thresholds',CASE WHEN minimum_fit IS NOT NULL THEN
- json_object('minimum_fit',minimum_fit,'minimum_interest',minimum_interest) END, revision FROM discovery_thresholds)
+	rows, err := tx.Query(`SELECT track_id, category, value, revision FROM (`+savedPreferences+`)
 		WHERE track_id IS NULL OR track_id=? ORDER BY track_id NULLS FIRST, category`, id)
 	if err != nil {
 		return result, id, err
@@ -186,43 +188,12 @@ func (s *Store) SaveSearchPreferences(track string, revision Revision, patch Sea
 
 const resetNeedsTrack = "reset requires a Track and a category without a replacement value"
 
-// RestoreSearchPreference puts one category back as was held it, for an undo. A category that
-// had only its default goes back to having only its default.
-func (s *Store) RestoreSearchPreference(was SearchPreferences, category string) error {
-	return s.exclusively(func(s *Store) error {
-		now, err := s.SearchPreferences(was.Track)
-		if err != nil {
-			return err
-		}
-		if !was.Saved[category] {
-			return s.saveSearchPreferences(was.Track, now.Revision, SearchPreferenceValues{}, []string{category})
-		}
-		all, err := json.Marshal(searchPreferenceCategories(&was.Effective)[category])
-		if err != nil {
-			return err
-		}
-		var patch SearchPreferenceValues
-		field, ok := searchPreferenceCategories(&patch)[category]
-		if !ok {
-			return ErrSearchPreferencesInvalid
-		}
-		if err := json.Unmarshal(all, field); err != nil {
-			return err
-		}
-		return s.saveSearchPreferences(was.Track, now.Revision, patch, nil)
-	})
-}
-
 func (s *Store) saveSearchPreferences(track string, revision Revision, patch SearchPreferenceValues, reset []string) error {
 	if !s.Imported() {
 		return searchPreferenceError("requires migrated settings")
 	}
-	return s.exclusively(func(s *Store) error {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
+	return s.atomically(func(s *Store) error {
+		tx := s.tx
 		current, id, err := readSearchPreferences(tx, s.root, track)
 		if err != nil {
 			return err
@@ -267,27 +238,26 @@ func (s *Store) saveSearchPreferences(track string, revision Revision, patch Sea
 			changes[PreferenceLocation] = sql.NullString{}
 		}
 		for category, value := range changes {
-			if category == PreferenceThresholds {
-				var fit sql.NullString
-				var interest Rating
-				if patch.Thresholds != nil {
-					fit = sql.NullString{String: string(patch.Thresholds.MinimumFit), Valid: true}
-					interest = patch.Thresholds.MinimumInterest
-				}
-				if _, err := tx.Exec(`INSERT INTO discovery_thresholds(track_id,minimum_fit,minimum_interest,revision)
- VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET minimum_fit=excluded.minimum_fit,minimum_interest=excluded.minimum_interest,revision=revision+1`, id, fit, interest); err != nil {
-					return err
-				}
-				continue
-			}
-
-			if _, err := tx.Exec(`INSERT INTO search_preferences(track_id,category,value,revision)
-				VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET value=excluded.value, revision=revision+1`, id, category, value); err != nil {
+			if err := writePreference(tx, id, category, value); err != nil {
 				return err
 			}
 		}
-		return tx.Commit()
+		return nil
 	})
+}
+
+// writePreference saves one category for a Track, or for all of them, as JSON. A null value
+// leaves it with only its default.
+func writePreference(tx *sql.Tx, track sql.NullInt64, category string, value sql.NullString) error {
+	if category != PreferenceThresholds {
+		_, err := tx.Exec(`INSERT INTO search_preferences(track_id,category,value,revision)
+ VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET value=excluded.value, revision=revision+1`, track, category, value)
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO discovery_thresholds(track_id,minimum_fit,minimum_interest,revision)
+ VALUES(?1,?2->>'minimum_fit',coalesce(?2->>'minimum_interest',''),1)
+ ON CONFLICT DO UPDATE SET minimum_fit=excluded.minimum_fit,minimum_interest=excluded.minimum_interest,revision=revision+1`, track, value)
+	return err
 }
 
 // Validate checks settings from either a saved edit or a one-off request.

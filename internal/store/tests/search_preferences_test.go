@@ -8,7 +8,7 @@ import (
 
 // An undo puts a preference back as it was: a saved value returns, and one that was only a
 // default is a default again, so it keeps following what it defaults to.
-func TestRestoreSearchPreference(t *testing.T) {
+func TestUndoOfASearchPreference(t *testing.T) {
 	t.Parallel()
 	s := settingsStore(t, `{"tracks":["SWE"],"sources":[{"name":"seek","type":"manual"},{"name":"linkedin","type":"browser"}]}`)
 	read := func(track string) store.SearchPreferences {
@@ -19,19 +19,24 @@ func TestRestoreSearchPreference(t *testing.T) {
 		}
 		return p
 	}
-	save := func(track string, patch store.SearchPreferenceValues) {
+	save := func(track string, patch store.SearchPreferenceValues) (undo func()) {
 		t.Helper()
-		if err := s.SaveSearchPreferences(track, read(track).Revision, patch, nil); err != nil {
+		back, err := s.Undoable(func(s *store.Store) error {
+			return s.SaveSearchPreferences(track, read(track).Revision, patch, nil)
+		}, "changed since")
+		if err != nil {
 			t.Fatal(err)
+		}
+		return func() {
+			t.Helper()
+			if err := back(); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
-	was := read("")
 	only := []string{"seek"}
-	save("", store.SearchPreferenceValues{Sources: &only})
-	if err := s.RestoreSearchPreference(was, store.PreferenceSources); err != nil {
-		t.Fatal(err)
-	}
+	save("", store.SearchPreferenceValues{Sources: &only})()
 	if err := s.AddSource(store.Source{Name: "careers", Type: "manual"}); err != nil {
 		t.Fatal(err)
 	}
@@ -41,21 +46,13 @@ func TestRestoreSearchPreference(t *testing.T) {
 
 	salary, higher := "100k", "150k"
 	save("SWE", store.SearchPreferenceValues{Salary: &salary})
-	was = read("SWE")
-	save("SWE", store.SearchPreferenceValues{Salary: &higher})
-	if err := s.RestoreSearchPreference(was, store.PreferenceSalary); err != nil {
-		t.Fatal(err)
-	}
+	save("SWE", store.SearchPreferenceValues{Salary: &higher})()
 	if got := read("SWE"); *got.Effective.Salary != salary || got.Origins[store.PreferenceSalary] != "override" {
 		t.Errorf("SWE salary = %q (%s)", *got.Effective.Salary, got.Origins[store.PreferenceSalary])
 	}
 
 	// Thresholds live in a table of their own.
-	was = read("")
-	save("", store.SearchPreferenceValues{Thresholds: &store.DiscoveryThresholds{MinimumFit: store.RatingHigh}})
-	if err := s.RestoreSearchPreference(was, store.PreferenceThresholds); err != nil {
-		t.Fatal(err)
-	}
+	save("", store.SearchPreferenceValues{Thresholds: &store.DiscoveryThresholds{MinimumFit: store.RatingHigh}})()
 	if got := read(""); got.Effective.Thresholds.MinimumFit != store.RatingMedium || got.Saved[store.PreferenceThresholds] {
 		t.Errorf("thresholds = %+v, saved %v", got.Effective.Thresholds, got.Saved[store.PreferenceThresholds])
 	}

@@ -174,6 +174,73 @@ func TestPatchRefusesAReadOnlyFile(t *testing.T) {
 	}
 }
 
+// Any text saved must load again, on its one line.
+func TestPatchEscapesWhatAStringCannotHold(t *testing.T) {
+	home := t.TempDir()
+	p := config.Path(home)
+	const editor = "a \"b\" \\ c\n\t\x7f--wait"
+	for range 2 { // the second replaces the first
+		if err := config.Patch(p, "editor", editor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, err := config.Load(home, "/w"); err != nil || c.Editor != editor {
+		t.Errorf("Editor = %q, %v; want %q", c.Editor, err, editor)
+	}
+}
+
+func TestPatchRefusesToLeaveAFileItCannotRead(t *testing.T) {
+	for old, value := range map[string]string{"editor = \"\"\"\ncode\n\"\"\"\n": "nano", "editor = \"vim\"\n": "/bin/\xff"} {
+		p := patchFile(t, old)
+		if err := config.Patch(p, "editor", value); err == nil || read(t, p) != old {
+			t.Errorf("Patch = %v and left:\n%s", err, read(t, p))
+		}
+	}
+}
+
+// patch works by line, so a line inside a longer string can look like the key.
+func TestEditLeavesALongerStringAlone(t *testing.T) {
+	const note = "note = \"\"\"\neditor = \"vim\"\n\"\"\"\n"
+	for name, c := range map[string]struct {
+		old   string
+		value any
+	}{
+		"set to what it is": {note + "editor = \"nano\"\n", "nano"},
+		"taken out":         {note, nil},
+	} {
+		p := patchFile(t, c.old)
+		_, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) { return map[string]any{"editor": c.value}, nil })
+		if err == nil || read(t, p) != c.old {
+			t.Errorf("%s: Edit = %v and left:\n%s", name, err, read(t, p))
+		}
+	}
+}
+
+// nan never equals itself, but a save beside it leaves it as it was.
+func TestPatchSavesBesideNaN(t *testing.T) {
+	for _, other := range []string{"score = nan\n", "limits = { low = 1, high = nan }\n"} {
+		p := patchFile(t, other+"editor = \"vim\"\n")
+		if err := config.Patch(p, "editor", "nano"); err != nil {
+			t.Errorf("beside %q: %v", other, err)
+		}
+		if got, want := read(t, p), other+"editor = \"nano\"\n"; got != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	}
+}
+
+func TestEditTakesAKeyOutAndKeepsItsComment(t *testing.T) {
+	p := patchFile(t, "theme = \"dark\" # evenings\neditor = \"vim\"\n")
+	if _, _, err := config.Edit(p, func(map[string]any) (map[string]any, error) {
+		return map[string]any{"theme": nil, "editor": nil, "plugin": nil}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, p); got != "# evenings\n" {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
 func TestPatchPreservesSpecialCharactersInWorkspacePath(t *testing.T) {
 	p := patchFile(t, "workspace = \"old\" # keep\n")
 	want := filepath.Join(t.TempDir(), "a café \"quoted\"\n")
