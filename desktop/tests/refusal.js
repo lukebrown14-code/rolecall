@@ -14,6 +14,8 @@ const applied = `submitted?app=${encodeURIComponent("SWE/mallee-robotics-softwar
 const appliedAt = "Mallee Robotics";
 const notRecorded = /Follow-up not recorded/;
 const notAnswering = /Rolecall is not answering/;
+const draft = "SWE/corella-pay-software-engineer-payments-platform-2026-11-05";
+const draftAt = "Corella Pay";
 
 async function test(window) {
   const contents = window.webContents;
@@ -32,7 +34,9 @@ async function test(window) {
     const loaded = new Promise((resolve) => contents.once("did-finish-load", resolve));
     await inPage(`void location.assign(${JSON.stringify(address)})`);
     await loaded;
-    await until(`!!window.htmx && !!document.querySelector(${JSON.stringify(ready)})`, "The record did not load");
+    // Until htmx has set the form up, a click on its button would submit it as a plain page.
+    await until(`!!window.htmx && !!document.querySelector(${JSON.stringify(ready)})
+      ?.closest("form")?.["htmx-internal-data"]?.initHash`, "The record did not load");
     await inPage(`{
       window.said = [];
       new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(
@@ -41,20 +45,26 @@ async function test(window) {
     open = name;
   }
 
-  // Holds back the next request the page sends, until send.
-  const holdBack = () => inPage(`{
-      const send = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.send = function (...args) {
-        XMLHttpRequest.prototype.send = send;
-        window.send = () => { this.addEventListener("loadend", () => { window.answered = true; }); send.apply(this, args); };
+  // Holds back the next request that matches, until send. Others, such as a live refresh, go.
+  const holdBack = (matches) => inPage(`{
+      window.send = undefined;
+      window.answered = false;
+      const hold = ({ detail: { xhr, elt, requestConfig } }) => {
+        if (!(${matches})) return;
+        document.removeEventListener("htmx:beforeSend", hold);
+        const send = xhr.send;
+        xhr.send = (...args) => {
+          window.send = () => { xhr.addEventListener("loadend", () => { window.answered = true; }); send.apply(xhr, args); };
+        };
       };
-      void 0;
+      document.addEventListener("htmx:beforeSend", hold);
     }`);
+  const post = (address) => `requestConfig.verb === "post" && requestConfig.path.includes("${address}")`;
 
   // Sends the Interest save that spoil has changed, held back until send.
   async function save(spoil) {
     await load(page, company, "#owner-interest");
-    await holdBack();
+    await holdBack(post("/record/interest"));
     await inPage(`{
       const field = document.getElementById("owner-interest");
       ${spoil}
@@ -66,7 +76,7 @@ async function test(window) {
   // The same for Record follow-up.
   async function followUp() {
     await load(applied, appliedAt, "#record-followed-up");
-    await holdBack();
+    await holdBack(post("/move/followed-up"));
     await inPage('void document.getElementById("record-followed-up").click()');
     await until("!!window.send", "The follow-up was not made");
   }
@@ -88,7 +98,7 @@ async function test(window) {
   async function said(refusal, message, name = open) {
     await delay(200);
     const text = await inPage('document.getElementById("feedback").textContent');
-    assert.match(text, refusal, message);
+    assert.ok(refusal.test(text), `${message}: the feedback box says "${text}"`);
     assert.ok(text.startsWith(`${name} \u00b7 `), `${message}: the Application is not named in "${text}"`);
     const times = (await inPage("window.said")).filter((one) => refusal.test(one)).length;
     assert.equal(times, 1, `${message}: it was said ${times} times`);
@@ -97,6 +107,14 @@ async function test(window) {
     `${refusal}.test(document.querySelector("#record-body .follow-up-error").textContent)`, message);
 
   await until('document.querySelector("h1")?.textContent.trim() === "Today"', "Today did not load");
+
+  // No live refresh comes of its own accord: one can redraw the record under a click, or take
+  // away the form a held request came from. The test asks for each refresh it needs. The
+  // debugger blocks addresses without replacing main.js's own request listeners.
+  contents.debugger.attach();
+  await contents.debugger.sendCommand("Network.enable");
+  const block = (...more) => contents.debugger.sendCommand("Network.setBlockedURLs", { urls: ["*/events*", ...more] });
+  await block();
 
   const stale = 'field.form.elements.was.value = "Low";';
   const broken = 'field.form.elements.was.remove();';
@@ -144,7 +162,7 @@ async function test(window) {
     database.close();
   }
 
-  contents.session.webRequest.onBeforeRequest((details, answer) => answer({ cancel: details.method === "POST" }));
+  await block("*/move/followed-up");
   for (const [leave, how] of [[openAnother, "opening another record"], [refresh, "live refresh"]]) {
     await followUp();
     await inPage("void window.send()");
@@ -152,7 +170,7 @@ async function test(window) {
     await leave();
     await said(notAnswering, `An unanswered follow-up was lost by ${how}`, appliedAt);
   }
-  contents.session.webRequest.onBeforeRequest(null);
+  await block();
 
   // The form sends "Unassessed" for an unset Interest, which the store refuses; send "" as it means.
   await save('field.form.elements.was.value = "";');
@@ -160,6 +178,23 @@ async function test(window) {
   await openAnother();
   await delay(200);
   assert.equal(await inPage('document.getElementById("feedback").textContent'), "", "A save that worked was announced");
+  // A Dismiss answered late, then a refresh that Back to Pipeline overtakes. No other refresh
+  // comes, so only the one asked for again can take the card away.
+  await load(`pipeline?layout=board&app=${encodeURIComponent(draft)}`, draftAt, "#record-dismiss");
+  const card = `document.getElementById(${JSON.stringify(`row-${draft}`)})`;
+  await holdBack(post("/move/dismiss"));
+  await inPage('void document.getElementById("record-dismiss").click()');
+  await until("!!window.send", "The Dismiss was not made");
+  await openAnother();
+  await send();
+  await holdBack('elt.id === "rows"');
+  await inPage('void htmx.trigger("#rows", "rolecall:refresh")');
+  await until("!!window.send", "The queue was not refreshed");
+  assert.ok(await inPage(`!!${card}`), "The dismissed card went before the refresh");
+  await inPage('void (window.address = location.href, document.querySelector("[data-pane-switch]").click())');
+  await until("location.href !== window.address", "Back to Pipeline kept the address");
+  await send();
+  await until(`!${card}`, "The dismissed card stayed on the board");
   console.log("A refused save stays on screen.");
   window.close();
 }
