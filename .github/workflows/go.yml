@@ -107,6 +107,8 @@ jobs:
           node-version: "24"
       - name: Install hidden display and Electron libraries
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1
+      - name: Audit Electron and its build tools
+        run: npm audit --prefix desktop --include=dev --audit-level=moderate
       - name: Check the Desktop app over the parent pipe
         run: desktop/tests/smoke.sh
 
