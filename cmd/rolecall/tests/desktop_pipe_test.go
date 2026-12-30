@@ -502,8 +502,16 @@ func TestStoppingAnswersWhatHasArrived(t *testing.T) {
 				})
 			}
 			sent.Wait()
-			tc.stop(p)
-			p.signal("CONT")
+			if tc.mode == "browser" && runtime.GOOS == "darwin" {
+				// macOS sometimes never delivers a Ctrl+C sent to a paused
+				// program: Go was still waiting for it 12 seconds after the
+				// program carried on. Sent just after, it always arrived.
+				p.signal("CONT")
+				tc.stop(p)
+			} else {
+				tc.stop(p)
+				p.signal("CONT")
+			}
 			if err := p.waitForExit(); err != nil {
 				t.Errorf("exit = %v, want 0; stderr: %s", err, p.stderr.String())
 			}
