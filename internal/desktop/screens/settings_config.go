@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	configfile "github.com/lukebrown14-code/rolecall/internal/config"
+	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
 // configSetting is one config.toml setting: its key, its label, the page it is on, and how it
@@ -228,19 +231,13 @@ func configDisplay(set configSetting, value any) string {
 	return value.(string)
 }
 
-// writeConfig sets one key through config.toml's own writer, which keeps comments and every
-// key rolecall does not know.
-func (a *app) writeConfig(key string, value any) error {
-	if err := configfile.Patch(a.configFile(), key, value); err != nil {
-		return err
+// followTheme has the native window follow a saved Appearance at once. The setting is
+// already saved, so a host that cannot restyle the window must not fail the write; the page
+// still draws the new theme.
+func (a *app) followTheme(key string) {
+	if cfg, err := a.machineConfig(); err == nil && key == cfgKeyTheme && a.host != nil {
+		_ = a.host.SetAppearance(cfg.Theme)
 	}
-	// The native window follows the Appearance setting at once. The setting is already
-	// saved, so a host that cannot restyle the window must not fail the write; the page
-	// still draws the new theme.
-	if theme, ok := value.(string); ok && key == cfgKeyTheme && a.host != nil {
-		_ = a.host.SetAppearance(theme)
-	}
-	return nil
 }
 
 // saveConfig is POST /settings/config: one config.toml setting, from Settings or from the
@@ -265,8 +262,9 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		}
 		text := strings.TrimSpace(r.FormValue(fieldValue))
 		value, err := configValue(set, text)
+		var back func() error
 		if err == nil {
-			err = a.writeConfig(set.Key, value)
+			back, _, err = a.changeConfig(set.Key, value)
 		}
 		if err != nil {
 			refuse(w, t, id, err)
@@ -274,7 +272,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		}
 		prior := configRaw(set, was)
 		done := saved{ID: id, Message: "Saved · " + set.Label + ": " + configDisplay(set, value),
-			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default"), Back: a.undoConfig(set.Key, prior)}
+			Undo: set.Label + " back to " + cmp.Or(configDisplay(set, prior), "the default"), Back: back}
 		if text == "" {
 			done.Message = "Cleared " + set.Label + ": the default applies"
 		}
@@ -289,9 +287,49 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// undoConfig puts a config.toml setting back as it was.
-func (a *app) undoConfig(key string, value any) func() error {
-	return func() error { return a.writeConfig(key, value) }
+// changeConfig sets one config.toml key and returns its Undo, nil when the file already said
+// so, and what the file held for the key. Undo follows the rule of every other setting
+// (store.Revert), for what the file itself holds: a value Load would read the same, or a key
+// taken out, is a change.
+func (a *app) changeConfig(key string, value any) (back func() error, held any, err error) {
+	was, left, err := configfile.Edit(a.configFile(), func(map[string]any) (map[string]any, error) {
+		return map[string]any{key: value}, nil
+	})
+	if err != nil {
+		return nil, nil, brokenConfig(err)
+	}
+	a.followTheme(key)
+	// Only this key counts: a nan elsewhere in the file never equals itself.
+	only := func(values map[string]any) map[string]any {
+		out := maps.Clone(values)
+		maps.DeleteFunc(out, func(other string, _ any) bool { return other != key })
+		return out
+	}
+	was, left = only(was), only(left)
+	if reflect.DeepEqual(was, left) {
+		return nil, was[key], nil
+	}
+	return func() error {
+		_, _, err := configfile.Edit(a.configFile(), func(now map[string]any) (map[string]any, error) {
+			next, ok := store.Revert(was, left, only(now))
+			if !ok {
+				return nil, store.UndoRefused(staleSetting)
+			}
+			return map[string]any{key: next[key]}, nil
+		})
+		if err == nil {
+			a.followTheme(key)
+		}
+		return brokenConfig(err)
+	}, was[key], nil
+}
+
+// brokenConfig has a config.toml that cannot be read say how to repair it.
+func brokenConfig(err error) error {
+	if fe := (*configfile.FileError)(nil); errors.As(err, &fe) {
+		return errors.New(configProblemText(err))
+	}
+	return err
 }
 
 // sendAppearance has the page that sent a request restyle itself where it is, so a new theme

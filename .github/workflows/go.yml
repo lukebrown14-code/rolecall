@@ -54,7 +54,8 @@ jobs:
             gocache-race-${{ runner.os }}-
       - name: Install GTK4 and WebKitGTK 6.0 development libraries
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      - run: go test -race ./...
+      # On a slow runner the largest packages come close to Go's 10-minute default.
+      - run: go test -timeout 20m -race ./...
 
   # Tests pin their own environment (internal/testenv); a developer shell with these
   # set must not change a result. Running in parallel with `go` keeps statement coverage
