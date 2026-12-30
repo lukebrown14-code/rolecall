@@ -8,12 +8,13 @@
 package private
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -105,10 +106,10 @@ func eachName(dir, pattern string, create func(path string) error) error {
 	if i := strings.LastIndexByte(pattern, '*'); i >= 0 {
 		before, after = pattern[:i], pattern[i+1:]
 	}
-	const tries, random = 100, 10
+	const tries = 100
 	var err error
 	for range tries {
-		if err = create(filepath.Join(dir, before+rand.Text()[:random]+after)); !errors.Is(err, fs.ErrExist) {
+		if err = create(filepath.Join(dir, before+strconv.FormatUint(uint64(rand.Uint32()), 10)+after)); !errors.Is(err, fs.ErrExist) {
 			break
 		}
 	}

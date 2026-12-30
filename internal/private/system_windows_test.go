@@ -476,6 +476,9 @@ func TestWindowsStoppingAtAnyStepLeavesTheOwnerIn(t *testing.T) {
 
 func TestWindowsFileWithNoListIsMadePrivate(t *testing.T) {
 	dir := t.TempDir()
+	if err := setOwner(dir, myself(t)); err != nil { // no list says whose an administrator's folder is
+		t.Fatal(err)
+	}
 	setAccess(t, dir, "D:NO_ACCESS_CONTROL")
 	if loose, err := Windows.Loose(dir); err != nil || !loose {
 		t.Fatalf("loose %v, %v", loose, err)
