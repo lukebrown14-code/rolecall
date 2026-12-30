@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -181,7 +182,8 @@ func (s *Store) PublishPDF(folder, name string, data []byte) (string, error) {
 }
 
 // PublishCVPDF writes cv/out/<cv>/name and removes that folder's other PDFs: a CV has
-// one, so an older one (a renamed Owner) is replaced, not kept.
+// one, so an older one (a renamed Owner) is replaced. On Windows the returned path
+// can accompany a cleanup error when the new file was written but the old one remains.
 func (s *Store) PublishCVPDF(cv, name string, data []byte) (string, error) {
 	return writing(s, func(s *Store) (string, error) { return s.publishCVPDF(cv, name, data) })
 }
@@ -213,6 +215,9 @@ func (s *Store) publishCVPDF(cv, name string, data []byte) (string, error) {
 			continue
 		}
 		if err := s.fs().Remove(old); err != nil {
+			if runtime.GOOS == "windows" {
+				return path, err
+			}
 			return "", err
 		}
 	}

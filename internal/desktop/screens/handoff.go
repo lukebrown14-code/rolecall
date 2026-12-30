@@ -95,7 +95,11 @@ func newHandoffs(adapter string) *handoffs {
 }
 
 func (h *handoffs) available() bool {
-	return filepath.IsAbs(h.adapter) && process.OnPath(h.adapter)
+	if !filepath.IsAbs(h.adapter) {
+		return false
+	}
+	_, err := process.LookPath(h.adapter)
+	return err == nil
 }
 
 func (h *handoffs) current() handoffRun {

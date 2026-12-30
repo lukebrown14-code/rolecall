@@ -106,12 +106,9 @@ func fetchReason(err error) string {
 
 // EditFile opens path in the Owner's Editor (config.ResolveEditor of configured), at line
 // when line > 0 and the Editor takes one. The editor preference may include flags or
-// quoted executable paths, so the filename is passed as a shell positional argument and
-// the path stays literal.
+// quoted executable paths. The filename is always passed as a literal argument.
 func EditFile(configured, path string, line int) Command {
-	editor := config.ResolveEditor(configured)
-	before, after := editorLineArgs(FirstShellWord(editor), line)
-	return Command{Name: actionShell, Args: []string{"-c", "exec " + editor + before + " \"$1\"" + after, "rolecall-editor", path}}
+	return editFile(config.ResolveEditor(configured), path, line)
 }
 
 // EditNotes opens the Application's notes.md, creating it first if missing.
@@ -143,7 +140,7 @@ var terminalEditors = map[string]bool{
 // TerminalEditor reports whether an Editor command runs in a terminal, and so needs one.
 // A GUI Editor, or one rolecall does not know, is not one.
 func TerminalEditor(editor string) bool {
-	return terminalEditors[filepath.Base(FirstShellWord(editor))]
+	return terminalEditors[editorBase(EditorExecutable(editor))]
 }
 
 // editorLineArgs is how an Editor is told to open at a line: +N for the vi and Emacs
@@ -153,7 +150,7 @@ func editorLineArgs(editor string, line int) (before, after string) {
 	if line <= 0 {
 		return "", ""
 	}
-	switch filepath.Base(editor) {
+	switch editorBase(editor) {
 	case "vi", "vim", "nvim", "view", "nano", "pico", "emacs", "emacsclient", "micro", "kak", "joe", "mg", "ne":
 		return fmt.Sprintf(" +%d", line), ""
 	case "subl", "zed", "hx", "helix":

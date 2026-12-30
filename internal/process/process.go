@@ -22,7 +22,20 @@ type CapturedResult struct {
 	Err    error
 }
 
-func Command(name string, args ...string) *exec.Cmd { return exec.Command(name, args...) }
+func Command(name string, args ...string) *exec.Cmd {
+	path, err := commandPath(name)
+	cmd := exec.Command(path, args...)
+	prepareCommand(cmd, name, err)
+	return cmd
+}
+
+func prepareCommand(cmd *exec.Cmd, name string, err error) {
+	if err != nil {
+		cmd.Err = err
+	}
+	cmd.Args[0] = name
+	background(cmd)
+}
 
 // Job is one background run with no terminal: a program, its arguments, the folder it
 // starts in, what it reads and what its environment adds to ours. The arguments reach
@@ -40,7 +53,9 @@ const killWait = time.Second
 
 // command is job ready to run, killed when ctx ends.
 func (job Job) command(ctx context.Context) *exec.Cmd {
-	c := exec.CommandContext(ctx, job.Name, job.Args...)
+	path, err := commandPath(job.Name)
+	c := exec.CommandContext(ctx, path, job.Args...)
+	prepareCommand(c, job.Name, err)
 	c.Dir = job.Dir
 	c.Stdin = strings.NewReader(job.Stdin)
 	if len(job.Env) > 0 {
@@ -144,7 +159,7 @@ func IsWSL() bool {
 	return DetectWSL(os.Getenv("WSL_DISTRO_NAME"), string(version))
 }
 
-// OnPath reports whether a program is installed.
+// OnPath reports whether a program is on PATH for callers that launch it themselves.
 func OnPath(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil
