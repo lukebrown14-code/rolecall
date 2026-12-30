@@ -369,12 +369,13 @@ func (rc *recoveryController) editConfig(w http.ResponseWriter, r *http.Request)
 
 // OpenWorkspaceFolder validates a folder and opens it for the Desktop app, migrating if needed.
 func OpenWorkspaceFolder(rawPath string) (*store.Store, error) {
-	return OpenWorkspaceFolderReporting(rawPath, nil)
+	return OpenWorkspaceFolderReporting(rawPath, nil, nil)
 }
 
 // OpenWorkspaceFolderReporting is OpenWorkspaceFolder telling report how a one-time import
-// of a legacy Workspace is going.
-func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgress)) (*store.Store, error) {
+// of a legacy Workspace is going, and calling writing before the first change to the
+// Workspace. Either may be nil: see store.OpenWorkspaceReporting.
+func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgress), writing func()) (*store.Store, error) {
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" {
 		return nil, errors.New("No folder was chosen.")
@@ -396,5 +397,5 @@ func OpenWorkspaceFolderReporting(rawPath string, report func(store.ImportProgre
 	if !tracker.IsWorkspace(abs) {
 		return nil, fmt.Errorf("%s is not a Rolecall Workspace (no rolecall.sqlite or workspace.json found). Choose an existing Workspace folder or create a new Workspace.", abs)
 	}
-	return store.OpenWorkspaceReporting(abs, report)
+	return store.OpenWorkspaceReporting(abs, report, writing)
 }

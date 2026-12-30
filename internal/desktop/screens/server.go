@@ -33,6 +33,9 @@ const (
 	writeTimeout      = 60 * time.Second
 	idleTimeout       = 2 * time.Minute
 	shutdownTimeout   = 3 * time.Second
+	// arrivalTimeout is how long the server answers as usual once it is told to stop, so a
+	// request that is already here but not yet read is answered and not cut off.
+	arrivalTimeout = 250 * time.Millisecond
 )
 
 // stoppingMessage answers a request that arrives once stopping has begun. Nothing was done for it.
@@ -346,9 +349,10 @@ func (s *Server) httpServer() *http.Server {
 	}
 }
 
-// Serve answers requests until ctx ends. Then it gives requests in progress a short time to
-// finish, and as long again while any of them is writing to the Workspace, so a save is
-// answered. It closes the connections left: a half-sent form, a page that stopped reading.
+// Serve answers requests until ctx ends, and for arrivalTimeout after, because Shutdown
+// closes a connection it thinks is idle even when a whole request waits there. Then it gives
+// requests in progress a short time to finish, and as long again while any of them is writing
+// to the Workspace, so a save is answered. It closes the connections left: a half-sent form, a page that stopped reading.
 // Stopping always ends: a write waits for the Workspace lock for a limited time, and one that
 // already holds the lock is waited for until it is done, however long, such as a backup.
 func (s *Server) Serve(ctx context.Context) error {
@@ -366,6 +370,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		return fmt.Errorf("serve the Desktop app: %w", err)
 	case <-ctx.Done():
 	}
+	time.Sleep(arrivalTimeout)
 	// End the live-refresh streams before shutting down, so Shutdown does not wait on
 	// them; then ctx has already ended, so the grace period needs a context of its own.
 	s.stop()
