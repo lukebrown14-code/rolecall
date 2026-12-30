@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -19,12 +18,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -145,6 +142,8 @@ type updating struct {
 	passed int // how often the app said the last click's update passed its check
 	// onPassed, when set, runs each time it says so.
 	onPassed func()
+	present  map[string]int64 // the files there were at the last click, and their sizes
+	moment   *checkedMoment   // what was found when the update had passed its check
 	// installer, when set, copies the update to the computer instead of io.Copy.
 	installer func(to io.Writer, update io.Reader) error
 	// installed is the digest of what the installer was given, each time it could read all of it.
@@ -311,7 +310,7 @@ func (u *updating) passes() int {
 // install is the stand-in for the installer.
 func (u *updating) install(_ context.Context, update io.Reader) error {
 	u.mu.Lock()
-	clicked, passed, read := u.clicked, u.passed, u.installer
+	clicked, passed, moment, read := u.clicked, u.passed, u.moment, u.installer
 	u.mu.Unlock()
 	if !clicked {
 		u.t.Error("the installer started without a click")
@@ -326,7 +325,10 @@ func (u *updating) install(_ context.Context, update io.Reader) error {
 		}
 	}
 	digest := sha256.New()
-	if err := read(digest, update); err != nil {
+	u.requireNothingWrittenSince(moment)
+	err := read(digest, update)
+	u.requireNothingWrittenSince(moment)
+	if err != nil {
 		return err
 	}
 	u.set(func() { u.installed = append(u.installed, [sha256.Size]byte(digest.Sum(nil))) })
@@ -446,6 +448,7 @@ func (app *opened) aboutToClick() {
 	u.before = u.recordOwnerData()
 	existing := testenv.BackupsBeside(app.t, app.root)
 	u.set(func() { u.clicked, u.existing, u.copied, u.passed = true, existing, "", 0 })
+	u.notePresent()
 }
 
 // changeSomething saves one change through the app, which must still work, and edits a file.
@@ -524,163 +527,23 @@ func (app *opened) updates() string {
 	return added[0]
 }
 
-// swaps is what became of the attempts to swap the update. Anything but these two is failed: a
-// fault in this harness, which must not pass for an update that protects its file.
-type swaps struct {
-	swapped int
-	locked  int // kept out by a lock on the file, which lasts as long as the update holds it
-	failed  error
-}
-
-func (s *swaps) add(more swaps) {
-	s.swapped += more.swapped
-	s.locked += more.locked
-	s.failed = errors.Join(s.failed, more.failed)
-}
-
-func (s *swaps) note(err error) {
-	switch {
-	case err == nil:
-		s.swapped++
-	case isLocked(err):
-		s.locked++
-	case !errors.Is(err, fs.ErrNotExist): // it may have been removed since
-		s.failed = errors.Join(s.failed, err)
-	}
-}
-
-// isLocked recognises a file that Windows keeps from other programs while one has it open.
-// Permissions are no such protection: the user who set them can set them back.
-func isLocked(err error) bool {
-	const sharingViolation, lockViolation = syscall.Errno(32), syscall.Errno(33)
-	return runtime.GOOS == "windows" && (errors.Is(err, sharingViolation) || errors.Is(err, lockViolation))
-}
-
-// swap puts data in place of every copy of the update on this computer, as another program run
-// by the same user and set on doing it could. In place, it writes over the file, so that a
-// program that has it open reads the new bytes. Otherwise it puts another file at the same
-// path. An update that leaves no file to find gives it nothing to swap.
-func (u *updating) swap(data []byte, inPlace bool) (all swaps) {
-	for _, folder := range []string{u.home, filepath.Dir(u.root)} {
-		u.swapIn(folder, data, inPlace, &all)
-	}
-	return all
-}
-
-func (u *updating) swapIn(folder string, data []byte, inPlace bool, all *swaps) {
-	var entries []fs.DirEntry
-	err := u.insist(folder, func() (err error) {
-		entries, err = os.ReadDir(folder)
-		return err
-	})
-	if err != nil {
-		all.note(err)
-		return
-	}
-	for _, entry := range entries {
-		path := filepath.Join(folder, entry.Name())
-		if entry.IsDir() {
-			u.swapIn(path, data, inPlace, all)
-			continue
-		}
-		if !entry.Type().IsRegular() {
-			continue
-		}
-		var info fs.FileInfo
-		err := u.insist(path, func() (err error) {
-			info, err = os.Lstat(path)
-			return err
-		})
-		if err != nil {
-			all.note(err)
-			continue
-		}
-		if info.Size() != int64(len(data)) {
-			continue
-		}
-		all.note(u.insist(path, func() error {
-			if inPlace {
-				return os.WriteFile(path, data, 0o600)
-			}
-			return replaceFile(path, filepath.Join(u.home, "other-program"), data)
-		}))
-	}
-}
-
-// staged are the files as long as the update that are left where an update could keep one.
-func (u *updating) staged(t *testing.T) (found []string) {
-	t.Helper()
-	for _, folder := range []string{u.home, filepath.Dir(u.root)} {
-		err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.Type().IsRegular() {
-				return err
-			}
-			info, err := entry.Info()
-			if err == nil && info.Size() == updateSize {
-				found = append(found, path)
-			}
-			return err
-		})
-		if err != nil {
-			t.Errorf("look for a staged update: %v", err)
-		}
-	}
-	return found
-}
-
-// insist does something to path. If permissions stop it, it sets them back, on path and on its
-// folder, and tries again. It changes nothing outside the folders newUpdating made.
-func (u *updating) insist(path string, do func() error) error {
-	err := do()
-	if !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	for _, protected := range []string{filepath.Dir(path), path} {
-		if !slices.ContainsFunc([]string{u.home, filepath.Dir(u.root)}, func(ours string) bool {
-			rel, err := filepath.Rel(ours, protected)
-			return err == nil && filepath.IsLocal(rel)
-		}) {
-			continue
-		}
-		if err := os.Chmod(protected, 0o700); err != nil {
-			return err
-		}
-	}
-	return do()
-}
-
-// replaceFile puts data at path as a new file, which it first writes to other.
-func replaceFile(path, other string, data []byte) error {
-	if err := os.WriteFile(other, data, 0o600); err != nil {
-		return err
-	}
-	err := os.Rename(other, path)
-	if err != nil && runtime.GOOS == "windows" {
-		// Windows says "access denied" both for a read-only file and for one that is open.
-		// Removing it first gets past the first, and names the second.
-		if err = os.Remove(path); err == nil {
-			err = os.Rename(other, path)
-		}
-	}
-	if err != nil {
-		_ = os.Remove(other)
-	}
-	return err
-}
-
-// heapWatch samples the live Go heap, and keeps the most it grew by since it began. It counts
-// what the garbage collector finds still in use, so memory that was dropped does not count,
-// however much of it there was or however slow the computer is. It does not see memory outside
-// the Go heap, such as a mapped file, nor a use that begins and ends between two samples.
+// heapWatch measures how much of the Go heap an update uses, in two ways that do not depend on
+// timing. It samples how much the live heap has grown, but only while the update waits for the
+// test: the garbage collector counts everything allocated while it runs as live, so a sample
+// taken as the update works would count pieces that it drops at once. And it finds the largest
+// single block allocated at any time, from the allocation profile. It does not see memory
+// outside the Go heap, such as a mapped file, nor many smaller blocks that are held and dropped
+// between two samples.
 type heapWatch struct {
 	mu         sync.Mutex
 	start, top uint64
 }
 
-// watchLiveHeap samples while run runs. held is what the test itself keeps on the heap
-// throughout. A test that ran before may still be letting go of its own, which would hide as
-// much of what run uses, so it first waits until little more than held is in use.
-func watchLiveHeap(t *testing.T, held int, run func(m *heapWatch)) (most uint64) {
+// watchGoHeap measures while run runs, and returns the larger of the two. held is what the test
+// itself keeps on the heap throughout. A test that ran before may still be letting go of its
+// own, which would hide as much of what run uses, so it first waits until little more than held
+// is in use.
+func watchGoHeap(t *testing.T, held int, run func(m *heapWatch)) (most uint64) {
 	t.Helper()
 	const besides = 32 << 20 // the rest of the test program
 	m := &heapWatch{}
@@ -694,42 +557,69 @@ func watchLiveHeap(t *testing.T, held int, run func(m *heapWatch)) (most uint64)
 			t.Fatalf("%d MiB is in use before the test begins, want about %d", m.start>>20, held>>20)
 		}
 	}
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(time.Millisecond):
-				m.sample()
-			}
+	before := largeBlocks()
+	run(m)
+	m.sample()
+	most = m.top - m.start
+	for block, times := range largeBlocks() {
+		if times > before[block] {
+			most = max(most, uint64(block.size))
 		}
-	}()
-	func() {
-		defer func() { close(stop); <-stopped }()
-		run(m)
-	}()
-	return m.top - m.start
+	}
+	return most
 }
 
+// sample is called while the update waits.
 func (m *heapWatch) sample() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// What is left after a collection. The live heap in runtime/metrics can count one block
+	// twice, when two threads of the collector reach it together.
 	runtime.GC()
-	live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
-	metrics.Read(live)
-	m.top = max(m.top, live[0].Value.Uint64())
+	var now runtime.MemStats
+	runtime.ReadMemStats(&now)
+	m.top = max(m.top, now.HeapAlloc)
 }
 
-// serve sends data, and measures just before the last of it, when a program that keeps the
-// whole download in memory has nearly all of it.
+// serve sends data, and samples each time the update has nearly all that was sent. It waits
+// meanwhile, so the update can only be working on what the network still holds.
 func (m *heapWatch) serve(w http.ResponseWriter, _ *http.Request, data []byte) {
+	const between = 16 << 20
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data[:len(data)-1])
-	_ = http.NewResponseController(w).Flush()
-	m.sample()
-	_, _ = w.Write(data[len(data)-1:])
+	for len(data) > 1 {
+		n := min(between, len(data)-1) // the last byte is kept until the last sample
+		_, _ = w.Write(data[:n])
+		_ = http.NewResponseController(w).Flush()
+		m.sample()
+		data = data[n:]
+	}
+	_, _ = w.Write(data)
+}
+
+// block is one place in the program that allocates blocks of one size.
+type block struct {
+	stack [32]uintptr
+	size  int64
+}
+
+// largeBlocks counts the blocks of 16 MiB or more allocated so far. The profile leaves out some
+// small ones, but none this large.
+func largeBlocks() map[block]int64 {
+	runtime.GC() // the profile is complete up to the collection before the last
+	runtime.GC()
+	records := make([]runtime.MemProfileRecord, 1000)
+	n, ok := runtime.MemProfile(records, true)
+	for !ok {
+		records = make([]runtime.MemProfileRecord, n+1000)
+		n, ok = runtime.MemProfile(records, true)
+	}
+	found := map[block]int64{}
+	for _, r := range records[:n] {
+		if r.AllocObjects > 0 && r.AllocBytes/r.AllocObjects >= 16<<20 {
+			found[block{r.Stack0, r.AllocBytes / r.AllocObjects}] += r.AllocObjects
+		}
+	}
+	return found
 }
 
 // errNotRead is what the stand-in installer reports when it could not start.

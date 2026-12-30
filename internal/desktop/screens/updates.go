@@ -43,9 +43,18 @@ type UpdateInstaller struct {
 	File string
 	// Checked, when a test sets it, runs once for each update that passes its check: after the
 	// last read that the check relies on, and before anything opens or reads the file again
-	// for the installer. It is nil in production. Another program could change the file at
-	// this moment, so the tests change it here. They cannot tell whether it is called at
-	// exactly this point: whoever writes or reviews the update (#554) must check that.
+	// for the installer. Every byte the update keeps in a file must be written and flushed
+	// before it runs, and none written after. It is nil in production.
+	//
+	// Another program could change the file at this moment, so the tests change it here. They
+	// cannot see all of this, so whoever writes or reviews the update (#554) must check that:
+	//   - it is called at exactly this point, and not later;
+	//   - no copy is made or finished after it, even one that is removed again at once;
+	//   - no copy is kept where the tests do not look: outside the home, temporary, cache and
+	//     Workspace folders, unless Linux shows it open, or in another program;
+	//   - no copy is kept in a form they cannot read, such as compressed, encrypted or inside
+	//     another file. They report a new file over 64 KiB that they do not recognise, but not
+	//     a smaller one, nor one in the Workspace or a backup.
 	Checked func()
 	// Install gives the installer the checked update, and returns nil once the installer has
 	// taken over. Reading update gives the bytes that were checked, or fails: a file changed

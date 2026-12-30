@@ -216,8 +216,8 @@ func TestAnUpdateSignedWithEitherTrustedKeyIsInstalled(t *testing.T) {
 // An update is over 120 MB, so it must go through a file. Half of it is far more than any
 // buffer needs, and far less than keeping the whole file takes.
 const (
-	largeUpdate    = 128 << 20
-	mostHeapGrowth = largeUpdate / 2
+	largeUpdate = 128 << 20
+	mostHeap    = largeUpdate / 2
 )
 
 func TestALargeUpdateIsNotHeldOnTheGoHeap(t *testing.T) {
@@ -227,9 +227,9 @@ func TestALargeUpdateIsNotHeldOnTheGoHeap(t *testing.T) {
 	u.set(func() { u.release = u.genuine })
 	app := u.open()
 	app.checkFinds()
-	most := watchLiveHeap(t, largeUpdate, func(m *heapWatch) {
+	most := watchGoHeap(t, largeUpdate, func(m *heapWatch) {
 		u.set(func() {
-			u.serve = m.serve
+			u.serve, u.onPassed = m.serve, m.sample
 			u.installer = func(to io.Writer, update io.Reader) error {
 				m.sample()
 				_, err := io.Copy(to, update)
@@ -238,17 +238,17 @@ func TestALargeUpdateIsNotHeldOnTheGoHeap(t *testing.T) {
 		})
 		app.updates()
 	})
-	if most >= mostHeapGrowth {
-		t.Errorf("the live Go heap grew by %d MiB for a file of %d MiB, want under %d", most>>20, largeUpdate>>20, mostHeapGrowth>>20)
+	if most >= mostHeap {
+		t.Errorf("the update used %d MiB of the Go heap for a file of %d MiB, want under %d", most>>20, largeUpdate>>20, mostHeap>>20)
 	}
 }
 
-// The live heap check must see a download that takes room for the whole file before it asks for
+// The Go heap check must see a download that takes room for the whole file before it asks for
 // it, and must not count memory that was used and dropped.
-func TestTheLiveHeapCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
+func TestTheGoHeapCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
 	data := contents("large", largeUpdate)
 	download := func(read func(get func() io.Reader)) uint64 {
-		return watchLiveHeap(t, len(data), func(m *heapWatch) {
+		return watchGoHeap(t, len(data), func(m *heapWatch) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { m.serve(w, r, data) }))
 			defer server.Close()
 			read(func() io.Reader {
@@ -262,27 +262,55 @@ func TestTheLiveHeapCheckSeesAWholeFileAndIgnoresWhatWasDropped(t *testing.T) {
 		})
 	}
 
-	whole := download(func(get func() io.Reader) {
-		file := make([]byte, len(data)) // GitHub gives the size before the download
-		if _, err := io.ReadFull(get(), file); err != nil || !bytes.Equal(file, data) {
-			t.Fatalf("the download failed: %v", err)
-		}
-	})
-	if whole < mostHeapGrowth {
-		t.Errorf("holding %d MiB was measured as %d MiB", largeUpdate>>20, whole>>20)
-	}
-
 	const piece = 1 << 20
-	pieces := download(func(get func() io.Reader) {
-		from := get()
-		for range len(data) / piece {
-			if _, err := io.ReadFull(from, make([]byte, piece)); err != nil {
+	for name, tc := range map[string]struct {
+		read  func(get func() io.Reader)
+		whole bool
+	}{
+		"room for the whole file, taken before the download": {func(get func() io.Reader) {
+			file := make([]byte, len(data)) // GitHub gives the size before the download
+			if _, err := io.ReadFull(get(), file); err != nil || !bytes.Equal(file, data) {
+				t.Fatalf("the download failed: %v", err)
+			}
+		}, true},
+		"every piece kept": {func(get func() io.Reader) {
+			from, kept := get(), [][]byte{}
+			for range len(data) / piece {
+				kept = append(kept, make([]byte, piece))
+				if _, err := io.ReadFull(from, kept[len(kept)-1]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runtime.KeepAlive(kept)
+		}, true},
+		"the whole file read back and dropped": {func(get func() io.Reader) {
+			path := filepath.Join(t.TempDir(), updateFile)
+			file, err := os.Create(path)
+			if err != nil {
 				t.Fatal(err)
 			}
+			defer func() { _ = file.Close() }()
+			if _, err := io.Copy(file, get()); err != nil {
+				t.Fatal(err)
+			}
+			if back, err := os.ReadFile(path); err != nil || len(back) != len(data) {
+				t.Fatalf("read it back: %v", err)
+			}
+		}, true},
+		"every piece dropped": {func(get func() io.Reader) {
+			from := get()
+			for range len(data) / piece {
+				if _, err := io.ReadFull(from, make([]byte, piece)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, false},
+	} {
+		most := download(tc.read)
+		t.Logf("%s: %d MiB", name, most>>20)
+		if (most >= mostHeap) != tc.whole {
+			t.Errorf("%s: measured as %d MiB, and the limit is %d", name, most>>20, mostHeap>>20)
 		}
-	})
-	if pieces >= mostHeapGrowth {
-		t.Errorf("a download in pieces of 1 MiB was measured as %d MiB", pieces>>20)
 	}
 }
 
@@ -297,7 +325,7 @@ func TestTheStandInForAnotherProgramReachesAStagedUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	genuine, forged := contents("genuine", updateSize), contents("forged", updateSize)
+	genuine := u.genuine.files[updateFile]
 	for _, folder := range []string{os.TempDir(), cache, home, os.Getenv("LOCALAPPDATA"), filepath.Dir(u.root)} {
 		for _, inPlace := range []bool{true, false} {
 			staged := filepath.Join(folder, "staged", updateFile)
@@ -349,11 +377,11 @@ func TestTheStandInForAnotherProgramReachesAStagedUpdate(t *testing.T) {
 // A swap that fails for a reason other than a lock is a fault in the harness.
 func TestAFailedSwapIsNotTakenForProtection(t *testing.T) {
 	u := newUpdating(t)
-	put(t, filepath.Join(u.home, "staged", updateFile), strings.Repeat("x", updateSize))
-	if err := os.Mkdir(filepath.Join(u.home, "other-program"), 0o700); err != nil {
+	put(t, filepath.Join(u.home, "staged", updateFile), string(u.genuine.files[updateFile]))
+	if err := os.Mkdir(u.otherProgram(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got := u.swap(contents("forged", updateSize), false); got.swapped != 0 || got.locked != 0 || got.failed == nil {
+	if got := u.swap(forged, false); got.swapped != 0 || got.locked != 0 || got.failed == nil {
 		t.Errorf("a swap that could not write its own file: %+v", got)
 	}
 }
@@ -398,7 +426,6 @@ func TestAnOlderVersionIsNeverInstalled(t *testing.T) {
 // checked file and installing nothing are both safe.
 func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	t.Skip("#554 backs up, downloads and checks an update")
-	forged := contents("made by another program", updateSize)
 	genuine := contents(offeredVersion+updateFile, updateSize)
 	// try updates once while the other program is at work.
 	try := func(t *testing.T, u *updating) {
@@ -423,24 +450,13 @@ func TestTheInstallerGetsExactlyTheFileThatWasChecked(t *testing.T) {
 	for name, inPlace := range map[string]bool{"written over": true, "replaced": false} {
 		t.Run(name+" as soon as it is checked", func(t *testing.T) {
 			u := newUpdating(t)
-			var tried swaps
-			var left []string
-			u.set(func() {
-				u.onPassed = func() {
-					if tried = u.swap(forged, inPlace); tried.swapped+tried.locked == 0 {
-						left = u.staged(t)
-					}
-				}
-			})
+			u.set(func() { u.onPassed = func() { u.swapWhenChecked(inPlace) } })
 			try(t, u)
 			if got := u.passes(); got != 1 {
 				t.Fatalf("UpdateInstaller.Checked ran %d times for one update, want 1", got)
 			}
-			requireSwaps(t, tried)
-			if tried.swapped+tried.locked == 0 && len(left) != 0 {
-				t.Errorf("the other program did not reach %v", left)
-			}
-			u.set(func() { u.onPassed = nil })
+			requireSwaps(t, u.moment.tried)
+			u.set(func() { u.onPassed, u.moment = nil, nil })
 			app := u.open()
 			app.checkFinds()
 			app.updates()
