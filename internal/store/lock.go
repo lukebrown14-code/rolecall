@@ -65,6 +65,8 @@ type workspaceLock struct {
 	turn chan struct{}
 	// try is tryLock; tests stand in for a file system without locks.
 	try func(*os.File) error
+	// looked, which only tests set, runs in open between the look at the path and the open.
+	looked func()
 
 	mu sync.Mutex
 	// writers counts the writes that wait for the lock or have it. One is added only under
@@ -266,6 +268,9 @@ func (l *workspaceLock) acquire(ctx context.Context) (*os.File, error) {
 func (l *workspaceLock) open() (*os.File, error) {
 	if info, err := os.Lstat(l.path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		return nil, l.failure(ErrLinked)
+	}
+	if l.looked != nil {
+		l.looked()
 	}
 	f, err := os.OpenFile(l.path, os.O_RDWR|os.O_CREATE|openOwn, privateFileMode)
 	if err != nil {
