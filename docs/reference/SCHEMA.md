@@ -887,6 +887,11 @@ no docs; `resume_only`; unknown keys; `approx` entries; an empty log; one malfor
 `meta.yml`; attached files; and a Profile with a Contact table. The Go store tests and the Go `build`
 tests both load it. Any change to this file updates the fixtures in the same commit.
 
+`fixtures/v0.11-workspace/` is a SQLite Workspace exactly as v0.11.2, the last release before V1
+work, left it: two example Applications with stand-in PDFs, a Profile and a CV, imported by that
+release's `rolecall mcp`. It tests what V1 does with a Workspace it has never opened, so never
+open it in place or remake it with a newer Rolecall.
+
 `examples/workspace/` is the showcase: a fictional Owner with a complete Profile and CV, and
 Applications at every Status with built PDFs (`examples/README.md`). The README and bug reports use it; tests use `fixtures/workspace/`, apart from the
 showcase tests listed in `examples/README.md`, which check it still covers what it promises. A change to
