@@ -443,23 +443,8 @@ func (a *app) currentSettings() (store.WorkspaceSettings, *store.Store, error) {
 	return ws, a.workspace.Expect(rev), err
 }
 
-// undoable is store.Undoable for the Workspace's settings: the change is made through
-// expected, and read, under the same hold of the lock as the old value.
-func (a *app) undoable(expected *store.Store, read func(*store.Store) (store.Held, error), write func(*store.Store) error,
-	restore func(*store.Store, map[string]any) error, stale string) (func() error, error) {
-	return store.Undoable(expected.Hold, a.workspace.Hold, read, write, restore, stale)
-}
-
 // staleSetting is why a setting's Undo is refused.
-const staleSetting = "That setting has changed since, so it was left as it is. Change it again if you want the old value."
-
-// settingValue reads some values of the settings, to compare before and after a change.
-func settingValue(of func(store.WorkspaceSettings) map[string]any) func(*store.Store) (store.Held, error) {
-	return func(s *store.Store) (store.Held, error) {
-		ws, err := s.Settings()
-		return store.Held{Fields: of(ws)}, cmp.Or(err, ws.Err)
-	}
-}
+const staleSetting = "That setting has changed since, or another setting now depends on it, so nothing was undone. Change it yourself if you want the old value."
 
 // formError answers a request for settings that cannot be read, naming the file and line and
 // never its contents.

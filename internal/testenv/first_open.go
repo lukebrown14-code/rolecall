@@ -1,7 +1,6 @@
 package testenv
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -286,8 +285,8 @@ func column(db *sql.DB, query string) ([]string, error) {
 	return found, rows.Err()
 }
 
-// tableRows is every row of table as text, without the columns named in except. A Track id
-// that tracks names is written as that name.
+// tableRows is every row of table as text, without the columns named in except. With
+// tracks, a Track id is written as the name it has there, and one it lacks is an error.
 func tableRows(db *sql.DB, table string, except []string, tracks map[string]string) ([]string, error) {
 	rows, err := db.Query(`SELECT * FROM "` + table + `"`)
 	if err != nil {
@@ -311,8 +310,12 @@ func tableRows(db *sql.DB, table string, except []string, tracks map[string]stri
 		for i, name := range columns {
 			if !slices.Contains(except, name) {
 				value := fmt.Sprint(values[i])
-				if name == "track_id" || table == "tracks" && name == "id" {
-					value = cmp.Or(tracks[value], value)
+				if tracks != nil && values[i] != nil && (name == "track_id" || table == "tracks" && name == "id") {
+					track, ok := tracks[value]
+					if !ok {
+						return nil, fmt.Errorf("%s names the Track id %s, which no Track has", table, value)
+					}
+					value = track
 				}
 				row += fmt.Sprintf(" %s=%q", name, value)
 			}

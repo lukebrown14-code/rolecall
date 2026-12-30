@@ -349,12 +349,7 @@ func (a *app) pickDownloadsFolder(settingsT, downloadsT *template.Template) http
 			return
 		}
 		chosen = filepath.Clean(chosen)
-		back, err := a.changeConfig(cfgKeyDownloads, chosen, func(cfg configfile.Config) any {
-			if cfg.DownloadsSource == configfile.SourceConfig {
-				return cfg.Downloads
-			}
-			return ""
-		})
+		back, err := a.changeConfig(cfgKeyDownloads, chosen)
 		if err != nil {
 			msg := "Could not save Downloads folder: " + store.DisplayText(err.Error())
 			if fromDialog {

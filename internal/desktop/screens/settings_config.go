@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -232,9 +233,9 @@ func configDisplay(set configSetting, value any) string {
 // followTheme has the native window follow a saved Appearance at once. The setting is
 // already saved, so a host that cannot restyle the window must not fail the write; the page
 // still draws the new theme.
-func (a *app) followTheme(key string, value any) {
-	if theme, ok := value.(string); ok && key == cfgKeyTheme && a.host != nil {
-		_ = a.host.SetAppearance(theme)
+func (a *app) followTheme(key string) {
+	if cfg, err := a.machineConfig(); err == nil && key == cfgKeyTheme && a.host != nil {
+		_ = a.host.SetAppearance(cfg.Theme)
 	}
 }
 
@@ -262,7 +263,7 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 		value, err := configValue(set, text)
 		var back func() error
 		if err == nil {
-			back, err = a.changeConfig(set.Key, value, func(cfg configfile.Config) any { return configRaw(set, cfg) })
+			back, err = a.changeConfig(set.Key, value)
 		}
 		if err != nil {
 			refuse(w, t, id, err)
@@ -285,38 +286,32 @@ func (a *app) saveConfig(t *template.Template) http.HandlerFunc {
 	}
 }
 
-// changeConfig sets one config.toml key and returns its Undo, nil when of reads the same
-// after it. The old value is read, and Undo compares and writes, while config.toml's writer
-// is held. A hand editor writing in that instant is an accepted limit.
-func (a *app) changeConfig(key string, value any, of func(configfile.Config) any) (func() error, error) {
-	hold := func(fn func(func(string, any) error) error) error { return configfile.Locked(a.configFile(), fn) }
-	var old any
-	read := func(func(string, any) error) (store.Held, error) {
-		cfg, err := a.machineConfig()
-		if err != nil {
-			return store.Held{}, err
-		}
-		return store.Held{Fields: map[string]any{key: of(cfg)}}, nil
-	}
-	back, err := store.Undoable(hold, hold, read,
-		func(set func(string, any) error) error { return set(key, value) },
-		func(set func(string, any) error, was map[string]any) error {
-			old = was[key]
-			return set(key, old)
-		}, staleSetting)
+// changeConfig sets one config.toml key and returns its Undo, nil when the file already said
+// so. Undo follows the rule of every other setting (store.Revert), for what the file itself
+// holds: a value Load would read the same, or a key taken out, is a change.
+func (a *app) changeConfig(key string, value any) (func() error, error) {
+	was, left, err := configfile.Edit(a.configFile(), func(map[string]any) (map[string]any, error) {
+		return map[string]any{key: value}, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	a.followTheme(key, value)
-	if back == nil {
+	a.followTheme(key)
+	if reflect.DeepEqual(was, left) {
 		return nil, nil
 	}
 	return func() error {
-		if err := back(); err != nil {
-			return err
+		_, _, err := configfile.Edit(a.configFile(), func(now map[string]any) (map[string]any, error) {
+			next, ok := store.Revert(was, left, now)
+			if !ok {
+				return nil, store.UndoRefused(staleSetting)
+			}
+			return map[string]any{key: next[key]}, nil
+		})
+		if err == nil {
+			a.followTheme(key)
 		}
-		a.followTheme(key, old)
-		return nil
+		return err
 	}, nil
 }
 

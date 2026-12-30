@@ -94,21 +94,7 @@ func (a *app) saveGate(t *template.Template) http.HandlerFunc {
 		}
 		var back func() error
 		if err = g.check(now); err == nil {
-			back, err = a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) map[string]any {
-				values := map[string]any{}
-				for i, value := range gateValues(ws, g) {
-					values[g.Gates[i].Key] = value
-				}
-				return values
-			}),
-				func(s *store.Store) error { return s.SetGates(texts) },
-				func(s *store.Store, was map[string]any) error {
-					back := map[string]string{}
-					for key, value := range was {
-						back[key] = value.(string)
-					}
-					return s.SetGates(back)
-				}, staleSetting)
+			back, err = expected.Undoable(func(s *store.Store) error { return s.SetGates(texts) }, staleSetting)
 		}
 		if err != nil {
 			refuse(w, t, g.ID, err)

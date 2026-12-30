@@ -297,25 +297,27 @@ func (a *app) saveSource(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		var undo func(*store.Store) error
-		expected := a.workspace.Expect(rev)
-		if old == "" {
-			undo, err = expected.AddSourceWithUndo(src)
-		} else {
-			undo, err = expected.UpdateSourceWithUndo(old, src)
-		}
+		back, err := a.workspace.Expect(rev).Undoable(func(s *store.Store) error {
+			if old == "" {
+				return s.AddSource(src)
+			}
+			return s.UpdateSource(old, src)
+		}, staleSource(src.Name))
 		if err != nil {
 			a.refuseSource(w, t, old, src, rev, err)
 			return
 		}
-		done := saved{ID: sourceID(src.Name), Message: "Added " + src.Name, Undo: src.Name + " removed", Back: a.undoSource(undo)}
+		done := saved{ID: sourceID(src.Name), Message: "Added " + src.Name, Undo: src.Name + " removed", Back: back}
 		if old != "" {
-			// Undo looks the entry up by the name it has now and puts its old fields back,
-			// the name included, so a rename is undone too.
 			done.Message, done.Undo = "Saved "+src.Name, old+" as it was"
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, done)
 	}
+}
+
+// staleSource is why the Undo of a change to a Source is refused.
+func staleSource(name string) string {
+	return name + " has been changed, used, renamed, added or removed since, so nothing was undone. Check it on the Job boards page."
 }
 
 // refuseSource shows the Source form again with the typed values and, when the file
@@ -355,14 +357,7 @@ func (a *app) toggleSource(t *template.Template) http.HandlerFunc {
 			return
 		}
 		on := r.FormValue(fieldValue) == switchValue(true)
-		back, err := a.undoable(expected, func(s *store.Store) (store.Held, error) {
-			ws, err := s.Settings()
-			now, listed := findSource(ws, src.Name)
-			return store.Held{ID: strconv.FormatBool(listed), Fields: map[string]any{"on": listed && now.On()}}, cmp.Or(err, ws.Err)
-		},
-			func(s *store.Store) error { return s.SetSourceEnabled(src.Name, on) },
-			func(s *store.Store, was map[string]any) error { return s.SetSourceEnabled(src.Name, was["on"].(bool)) },
-			src.Name+" has changed since, or was renamed or removed, so nothing was undone. Turn it on or off on the Job boards page.")
+		back, err := expected.Undoable(func(s *store.Store) error { return s.SetSourceEnabled(src.Name, on) }, staleSource(src.Name))
 		if err != nil {
 			refuse(w, t, sourceID(src.Name), err)
 			return
@@ -394,10 +389,7 @@ func (a *app) saveSourceCap(t *template.Template) http.HandlerFunc {
 			refuse(w, t, id, errors.New("enter a whole number above 0, or leave it empty for no limit"))
 			return
 		}
-		before, _ := strconv.Atoi(was)
-		back, err := a.undoable(expected, settingValue(func(ws store.WorkspaceSettings) map[string]any { return map[string]any{"cap": capText(ws, name)} }),
-			func(s *store.Store) error { return s.SetApplicantCap(name, most) },
-			func(s *store.Store, _ map[string]any) error { return s.SetApplicantCap(name, before) }, staleSetting)
+		back, err := expected.Undoable(func(s *store.Store) error { return s.SetApplicantCap(name, most) }, staleSetting)
 		if err != nil {
 			refuse(w, t, id, err)
 			return
@@ -416,22 +408,14 @@ func (a *app) removeSource(t *template.Template) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		undo, err := expected.RemoveSourceWithUndo(src.Name)
+		back, err := expected.Undoable(func(s *store.Store) error { return s.RemoveSource(src.Name) }, staleSource(src.Name))
 		if err != nil {
 			refuse(w, t, sourceID(src.Name), err)
 			return
 		}
 		a.answerSaved(w, r, t, settingsView{Page: pageJobBoards}, saved{ID: sourceID(src.Name), Message: "Removed " + src.Name,
-			Undo: src.Name + " restored", Back: a.undoSource(undo)})
+			Undo: src.Name + " restored", Back: back})
 	}
-}
-
-// undoSource is a Source's Undo, or nil when its change changed nothing.
-func (a *app) undoSource(undo func(*store.Store) error) func() error {
-	if undo == nil {
-		return nil
-	}
-	return func() error { return undo(a.workspace) }
 }
 
 // checkSource is POST /settings/source/check: it fetches one board in Go through the Sweep's

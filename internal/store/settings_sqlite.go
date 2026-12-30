@@ -114,12 +114,31 @@ func (s *Store) readWorkspace() (workspace, error) {
 	if !s.Imported() {
 		return readWorkspace(s.root)
 	}
+	var w workspace
+	err := s.inTx(func(s *Store) (err error) {
+		w, err = sqliteWorkspace(s.tx, s.root)
+		return err
+	})
+	return w, err
+}
+
+// inTx runs fn in one transaction, which every read and write of the settings through the
+// Store it is given joins. An error undoes all of it.
+func (s *Store) inTx(fn func(*Store) error) error {
+	if s.tx != nil {
+		return fn(s)
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return workspace{}, err
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return sqliteWorkspace(tx, s.root)
+	held := *s
+	held.tx = tx
+	if err := fn(&held); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func settingsTracks(tx *sql.Tx) ([]string, error) {
@@ -198,6 +217,11 @@ func putSetting(tx *sql.Tx, key string, value json.RawMessage) error {
 	return nil
 }
 
+// newTrackID is the SQL for a new Track's id. A random one is not handed out again, as
+// SQLite's next row id can be, so it says whether a Track is the one a change was made to.
+// It is never 0, which the unique indexes of the search preferences take for every Track.
+const newTrackID = "((random() & 9007199254740990) + 1)"
+
 func syncSettingsTracks(tx *sql.Tx, names []string) error {
 	old, err := settingsTracks(tx)
 	if err != nil || slices.Equal(old, names) {
@@ -253,24 +277,21 @@ func (s *Store) changeSetting(key string, value json.RawMessage) error {
 // changeSettings writes several keys in one transaction, so a pair of values that only make
 // sense together never lands by halves.
 func (s *Store) changeSettings(values map[string]json.RawMessage) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	w, err := sqliteWorkspace(tx, s.root)
-	if err != nil {
-		return err
-	}
-	if s.workspaceChanged(w) {
-		return ErrWorkspaceChanged
-	}
-	for _, key := range slices.Sorted(maps.Keys(values)) {
-		if err = s.replaceSetting(tx, key, w.Values[key], values[key]); err != nil {
+	return s.inTx(func(s *Store) error {
+		w, err := sqliteWorkspace(s.tx, s.root)
+		if err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
+		if s.workspaceChanged(w) {
+			return ErrWorkspaceChanged
+		}
+		for _, key := range slices.Sorted(maps.Keys(values)) {
+			if err = s.replaceSetting(s.tx, key, w.Values[key], values[key]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func sameSettingsJSON(a, b []byte) bool {

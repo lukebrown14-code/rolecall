@@ -10,21 +10,33 @@ import (
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
-// Another writer chooses a preferred place after the request has read the settings and
-// before it can write: Undo must leave their choice.
-func TestUndoSearchAreaTakesTheOldValueUnderTheLock(t *testing.T) {
-	s := startMachineSettings(t)
-	other := another(t, s.root)
-	must(t, other.SetSearchArea([]string{"Sydney", "Perth"}, store.RemoteNo))
-	req := s.request("/settings/preference", url.Values{"key": {"places"}, "add": {"Hobart"}, "row": {"places"}})
-	answer := make(chan string, 1)
-	must(t, other.Exclusively(context.Background(), func(held *store.Store) error {
-		go func() { answer <- s.do(req) }()
-		awaitLockWaiters(t, s.root, 2)
-		return held.SetPreferredPlace("Perth")
-	}))
-	says(t, s.undo(<-answer), "Undone ·")
-	if ws := settingsOf(t, other); ws.PreferredPlace != "Perth" || len(ws.Places) != 2 {
-		t.Errorf("preferred %q, places %q", ws.PreferredPlace, ws.Places)
+// Another writer's change lands after the request has read the settings and while it waits
+// to write: Undo must bring back what was there, theirs included.
+func TestUndoKeepsAChangeMadeWhileTheRequestWaited(t *testing.T) {
+	for name, c := range map[string]struct {
+		first, theirs func(*store.Store) error
+		path          string
+		form          url.Values
+	}{
+		"place added": {area(store.RemoteNo, "Sydney", "Perth"), func(s *store.Store) error { return s.SetPreferredPlace("Perth") },
+			"/settings/preference", url.Values{"key": {"places"}, "add": {"Hobart"}}},
+		"Track removed": {tracks("SWE", "Platform", "Data"), pause("Data", true),
+			"/settings/track/remove", url.Values{"name": {"Data"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := startMachineSettings(t)
+			other := another(t, s.root)
+			must(t, c.first(other))
+			req := s.request(c.path, c.form)
+			answer := make(chan string, 1)
+			must(t, other.Exclusively(context.Background(), func(held *store.Store) error {
+				go func() { answer <- s.do(req) }()
+				awaitLockWaiters(t, s.root, 2)
+				return c.theirs(held)
+			}))
+			out := <-answer
+			says(t, s.undo(out), "Undone ·")
+			wantSettings(t, allSettings(t, other), alone(t, c.first, c.theirs))
+		})
 	}
 }

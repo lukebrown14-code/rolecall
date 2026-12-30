@@ -413,6 +413,9 @@ func (s *Store) SetSourceEnabled(name string, on bool) error {
 		for i, item := range list {
 			var src Source
 			if json.Unmarshal(item, &src) == nil && src.Name == name {
+				if src.On() == on {
+					return list, nil
+				}
 				enabled, _ := json.Marshal(on)
 				next, err := setObjectKey(item, "enabled", enabled)
 				if err != nil {
@@ -450,93 +453,25 @@ func (s *Store) AddSource(src Source) error {
 // by the rules AddSource checks. Its other keys (enabled, notes, rules and the rest) and
 // its place in the list are kept.
 func (s *Store) UpdateSource(name string, src Source) error {
-	_, err := s.UpdateSourceWithUndo(name, src)
-	return err
-}
-
-// UpdateSourceWithUndo captures the raw entry during the update so Undo can restore all
-// its fields, including legacy values the current form cannot write.
-func (s *Store) UpdateSourceWithUndo(name string, src Source) (func(*Store) error, error) {
 	src, err := checkSource(src)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	fields, err := sourceFields(src)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var before json.RawMessage
-	return s.sourceChange(src.Name, func(s *Store) error {
-		return s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
-			before = item
-			for _, key := range sourceFormKeys {
-				if key == keySourceKind && src.Kind == "" && old.Kind == "" {
-					continue
-				}
-				if item, err = setObjectKey(item, key, fields[key]); err != nil {
-					return nil, err
-				}
+	return s.replaceSource(name, src.Name, func(item json.RawMessage, old Source) (json.RawMessage, error) {
+		for _, key := range sourceFormKeys {
+			if key == keySourceKind && src.Kind == "" && old.Kind == "" {
+				continue
 			}
-			return item, nil
-		})
-	}, func(s *Store) error {
-		err := s.replaceSource(src.Name, name, func(json.RawMessage, Source) (json.RawMessage, error) { return before, nil })
-		if err != nil {
-			return UndoRefused(err.Error() + ", so nothing was changed. Rename it first, then edit " + src.Name + ".")
+			if item, err = setObjectKey(item, key, fields[key]); err != nil {
+				return nil, err
+			}
 		}
-		return nil
+		return item, nil
 	})
-}
-
-// AddSourceWithUndo is AddSource with an Undo that removes that entry, unless it has been
-// changed, or removed and added again, since.
-func (s *Store) AddSourceWithUndo(src Source) (func(*Store) error, error) {
-	src, err := checkSource(src)
-	if err != nil {
-		return nil, err
-	}
-	return s.sourceChange(src.Name,
-		func(s *Store) error { return s.AddSource(src) },
-		func(s *Store) error { return s.RemoveSource(src.Name) })
-}
-
-// RemoveSourceWithUndo is RemoveSource with an Undo that puts that entry back, every key it
-// had included, and leaves the others as they then are.
-func (s *Store) RemoveSourceWithUndo(name string) (func(*Store) error, error) {
-	var removed json.RawMessage
-	var prev, next string
-	var at int
-	return s.sourceChange(name, func(s *Store) error {
-		return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
-			names := entryNames(list)
-			if at = slices.Index(names, name); at < 0 {
-				return nil, fmt.Errorf("no Source named %q", name)
-			}
-			removed, prev, next = list[at], neighbour(names, at-1), neighbour(names, at+1)
-			return slices.Delete(list, at, at+1), nil
-		})
-	}, func(s *Store) error {
-		return s.changeSources(func(list []json.RawMessage) ([]json.RawMessage, error) {
-			if err := nameFree(list, name, ""); err != nil {
-				return nil, UndoRefused(err.Error() + " again, so nothing was changed. Check it on the Job boards page.")
-			}
-			return slices.Insert(list, placeAgain(entryNames(list), at, prev, next), removed), nil
-		})
-	})
-}
-
-func entryNames(list []json.RawMessage) []string {
-	names := make([]string, len(list))
-	for i, item := range list {
-		names[i] = entryName(item)
-	}
-	return names
-}
-
-func entryName(item json.RawMessage) string {
-	var src Source
-	_ = json.Unmarshal(item, &src)
-	return src.Name
 }
 
 func (s *Store) replaceSource(name, replacement string, edit func(json.RawMessage, Source) (json.RawMessage, error)) error {

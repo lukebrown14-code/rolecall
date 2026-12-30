@@ -214,23 +214,6 @@ func cloneValues(v store.SearchPreferenceValues) store.SearchPreferenceValues {
 	return store.SearchPreferenceValues{Thresholds: &thresholds, Salary: &salary, Location: &location, Arrangement: &arrangement, Sources: &sources, Search: &search}
 }
 
-// preferenceValue is one category of v.
-func preferenceValue(v store.SearchPreferenceValues, category string) any {
-	switch category {
-	case store.PreferenceThresholds:
-		return v.Thresholds
-	case store.PreferenceSalary:
-		return v.Salary
-	case store.PreferenceLocation:
-		return v.Location
-	case store.PreferenceArrangement:
-		return v.Arrangement
-	case store.PreferenceSources:
-		return v.Sources
-	}
-	return v.Search
-}
-
 // onlyCategory is the patch that saves one category of v.
 func onlyCategory(v store.SearchPreferenceValues, category string) store.SearchPreferenceValues {
 	switch category {
@@ -293,42 +276,19 @@ func forTrack(track, label string) string {
 // writePreference saves or resets one category and answers with its Undo.
 func (a *app) writePreference(w http.ResponseWriter, r *http.Request, t *template.Template, was store.SearchPreferences, category string,
 	done saved, patch store.SearchPreferenceValues, reset []string) {
-	home := settingsView{Page: pageJobSearch}
-	if was.Track != "" {
-		home = settingsView{Page: pageTracks, Track: was.Track}
-	}
-	save := func(s *store.Store) error { return s.SaveSearchPreferences(was.Track, was.Revision, patch, reset) }
 	var err error
-	if was.Track == "" && category == store.PreferenceLocation {
-		// The shared Places live in the Search area, with the preferred place among them.
-		done.Back, err = a.undoable(a.workspace, searchAreaRead, save, restoreSearchArea, staleSetting)
-	} else {
-		done.Back, err = a.undoable(a.workspace, preferenceRead(was.Track, category), save,
-			func(s *store.Store, _ map[string]any) error { return s.RestoreSearchPreference(was, category) },
-			forTrack(was.Track, "That search preference")+" has changed since, or its Track was renamed or removed, so it was left as it is. Change it again if you want the old value.")
-	}
+	done.Back, err = a.workspace.Undoable(func(s *store.Store) error {
+		return s.SaveSearchPreferences(was.Track, was.Revision, patch, reset)
+	}, staleSetting)
 	if err != nil {
 		refuse(w, t, done.ID, preferenceProblem(err))
 		return
 	}
-	a.answerSaved(w, r, t, home, done)
-}
-
-// preferenceRead is one category as saved for a Track, or for all of them.
-func preferenceRead(track, category string) func(*store.Store) (store.Held, error) {
-	return func(s *store.Store) (held store.Held, err error) {
-		if track != "" {
-			if held.ID, err = s.TrackID(track); err != nil || held.ID == "" {
-				return held, err
-			}
-		}
-		now, err := s.SearchPreferences(track)
-		held.Fields = map[string]any{"saved": now.Saved[category], "value": nil}
-		if now.Saved[category] {
-			held.Fields["value"] = preferenceValue(now.Effective, category)
-		}
-		return held, err
+	home := settingsView{Page: pageJobSearch}
+	if was.Track != "" {
+		home = settingsView{Page: pageTracks, Track: was.Track}
 	}
+	a.answerSaved(w, r, t, home, done)
 }
 
 // preferenceProblem drops the store's own prefix from a refusal the Owner reads.
