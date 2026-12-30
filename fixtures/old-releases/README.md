@@ -14,6 +14,19 @@ All data is fictional: Owner Alex Quinn at `example.test`, invented employers, a
 | v0.10.1 | 2 | `v0.10.1/` | Complete |
 | v0.11.2 | not checked here | not here; see below | The v0.11 Workspace is `fixtures/v0.11-workspace` in #520 (PR #574, branch `v1-520-first-open-backup-tests`) |
 
+## Made to hold everything
+
+Two more Workspaces hold something in every place an Owner can put it, for the upgrade comparison (#524, `internal/testenv/upgrade`). Its damage tests use them.
+
+| Folder | What it is | How it was made |
+| --- | --- | --- |
+| `v0.11.2-full/` | A schema 3 Workspace with rows in every table | [`generate-v0.11.2-full.go.txt`](generate-v0.11.2-full.go.txt), run inside a checkout of the `v0.11.2` tag as `cmd/genfull/main.go`: `CGO_ENABLED=0 go run -tags nogui ./cmd/genfull <new folder>`. It calls that release's own `store` functions. |
+| `v0.7.4-full/` | A Workspace from before the database, with every file and `meta.yml` key | Written by hand to the file layout in `docs/reference/SCHEMA.md`. No release made it. |
+
+The `.gitignore` in `v0.11.2-full/` ignores everything, so add files under it with `git add -f`.
+
+## Release folders
+
 Each complete folder holds five Applications: a Lead, a Draft with Ready PDFs, an Applied one, an Interviewing one and a Rejected one. Each also holds a general CV with its PDF, Profile records, a Contact, and notes.
 
 ## How each was made
@@ -50,7 +63,7 @@ Run each release with `HOME` and `XDG_*` set to a scratch folder, and `--dir` se
 
 ## The fixture test
 
-`internal/store/tests/old_release_fixtures_test.go` opens a temporary copy of each Workspace. It checks the Application, Status, note, sent-copy, PDF, CV and evidence counts. The full field-by-field comparison is in #524.
+`internal/store/tests/old_release_fixtures_test.go` opens a temporary copy of each Workspace. It checks the Application, Status, note, sent-copy, PDF, CV and evidence counts. The full comparison of every record and file, before and after the upgrade, is `internal/testenv/upgrade` (#524).
 
 ## Files left out or kept
 

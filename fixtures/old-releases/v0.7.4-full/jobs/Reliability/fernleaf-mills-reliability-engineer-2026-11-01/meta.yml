@@ -1,0 +1,42 @@
+schema: 1
+title: "Reliability Engineer"
+company: Fernleaf Mills
+track: Reliability
+url: https://jobs.example.test/fernleaf/1
+aggregator_url: https://agg.example.test/listing/1
+closes: 2026-12-20
+fit: Strong
+cover_letter_requirement: required
+posted: 2026-11-01
+posted_label: "14d ago"
+applicants: 42
+source: greenhouse
+location: "Brisbane, QLD"
+work_arrangement: hybrid
+recruiter: Banksia Talent
+employment_type: contract
+term_months: 12
+extension: possible
+sponsorship: unknown
+pay_min: 60.5
+pay_max: 75
+pay_unit: hour
+currency: AUD
+jd_completeness: full
+added_by: sweep
+search_query: "reliability engineer brisbane"
+listing: live
+listing_checked: 2026-11-15
+followed_up: 2026-11-12
+salary_expected: 135000
+salary_basis: base
+salary_stated_as: "$130k - $140k"
+next_step: {at: 2026-12-03T10:30, what: "Phone screen, with the hiring manager"}
+contacts:
+  - {name: "Sam Lee", role: "Recruiter", email: sam.lee@example.test, url: "https://people.example.test/sam"}
+  - {name: "Priya Nair", role: "Hiring manager", email: priya@example.test}
+status_log:
+  - {status: Lead, at: 2026-11-01T01:30:00Z}
+  - {status: Draft, at: 2026-11-02T03:30:00Z}
+  - {status: Applied, at: 2026-11-03T04:30:00Z}
+  - {status: Interviewing, at: 2026-11-09T05:30:00Z}
