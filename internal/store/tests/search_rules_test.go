@@ -349,3 +349,16 @@ func TestSetApplicantCapAndAgeLabelKeepTheRest(t *testing.T) {
 		t.Error("a blank age or an unknown choice was accepted")
 	}
 }
+
+// Every Search rule can be cleared with empty text, and a name that is no rule cannot.
+func TestSetSearchRuleClearsEachRuleAndRefusesAnUnknownOne(t *testing.T) {
+	s := settingsStore(t, `{"tracks":["SWE"]}`)
+	for _, key := range []string{store.RuleMaxPostingAge, store.RuleExpiryWarning, store.RuleAmbiguousLabels, store.RuleMaxApplicants, store.RuleMaxContract} {
+		if err := s.SetSearchRule(key, ""); err != nil {
+			t.Errorf("clearing %s: %v", key, err)
+		}
+	}
+	if err := s.SetSearchRule("bogus", ""); err == nil {
+		t.Error("clearing a rule that does not exist was accepted")
+	}
+}

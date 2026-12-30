@@ -195,7 +195,7 @@ func (s *Store) SetSearchRule(key, text string) error {
 		if value, err = ruleValue(key, text); err != nil {
 			return err
 		}
-	} else if !slices.Contains([]string{RuleMaxPostingAge, RuleExpiryWarning, RuleAmbiguousLabels, RuleMaxApplicants, RuleMaxContract}, key) {
+	} else if !slices.Contains(searchRuleKeys, key) {
 		return fmt.Errorf("unknown Search rule %q", key)
 	}
 	return s.setSearchRule(key, value)
