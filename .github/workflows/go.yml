@@ -110,6 +110,7 @@ jobs:
       - name: Audit Electron and its build tools
         run: npm audit --prefix desktop --include=dev --audit-level=moderate
       - name: Check the Desktop app over the parent pipe
+        if: ${{ !cancelled() }}
         run: desktop/tests/smoke.sh
 
   # Pure-Go MCP-only builds need no GTK or WebKit packages installed.

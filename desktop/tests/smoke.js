@@ -8,7 +8,10 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { createServer } = require("node:http");
 const { app, crashReporter, dialog, shell, session } = require("electron");
 
-const lead = "Observatory Systems Engineer";
+const lead = "Observatory Systems Engineer <b>Lead</b>";
+const company = "Example Observatory <img src=x onerror=window.adRan=true>";
+const leadLink = `[...document.querySelectorAll("a.queue-row")].find(a =>
+  a.textContent.includes(${JSON.stringify(lead)}) && a.textContent.includes(${JSON.stringify(company)}))`;
 const compareAccelerationOn = !!process.env.ROLECALL_TEST_IDLE && process.env.ROLECALL_TEST_ENABLE_GPU === "1";
 const disableHardwareAcceleration = app.disableHardwareAcceleration.bind(app);
 let accelerationDisabled = false;
@@ -46,11 +49,11 @@ async function captureLead() {
     }, 1);
     await response(1);
     send("notifications/initialized", {});
-    send("tools/call", {
+    const capture = {
       name: "capture_lead",
       arguments: {
         title: lead,
-        company: "Example Observatory",
+        company,
         track: "SWE",
         url: "https://example.test/jobs/observatory",
         jd_markdown: `# Observatory Systems Engineer
@@ -68,8 +71,14 @@ async function captureLead() {
 EndOfFictionalAd508`,
         jd_completeness: "full",
       },
-    }, 2);
-    const result = await response(2);
+    };
+    let id = 2;
+    for (const url of ["javascript:alert(1)", "file:///fictional"]) {
+      send("tools/call", { ...capture, arguments: { ...capture.arguments, url } }, id);
+      assert.ok((await response(id++)).isError, "MCP accepted an unsafe ad address");
+    }
+    send("tools/call", capture, id);
+    const result = await response(id);
     assert.ok(!result.isError, "MCP refused the fictional Lead");
   } finally {
     client.stdin.end();
@@ -81,7 +90,10 @@ EndOfFictionalAd508`,
 async function waitFor(contents, expression, message) {
   const deadline = Date.now() + 15_000;
   do {
-    if (!contents.isLoadingMainFrame() && await contents.executeJavaScript(expression)) return;
+    if (!contents.isLoadingMainFrame()) {
+      const result = await contents.executeJavaScript(expression);
+      if (result) return result;
+    }
     await delay(100);
   } while (Date.now() < deadline);
   assert.fail(message);
@@ -225,7 +237,37 @@ async function openJobLink(contents) {
   console.log("HTTPS links opened in the browser stand-in. Other schemes and credentials were refused.");
 }
 
-async function readAd(contents) {
+async function dropOnPage(contents) {
+  const url = "https://example.test/drop";
+  const link = { items: [{ mimeType: "text/uri-list", data: url }, { mimeType: "text/plain", data: url }] };
+  const drop = async ({ x, y }, data) => {
+    for (const type of ["dragEnter", "dragOver", "drop"]) {
+      await contents.debugger.sendCommand("Input.dispatchDragEvent", {
+        type, x, y, data: { ...data, dragOperationsMask: 1 },
+      });
+    }
+  };
+  const targets = await contents.executeJavaScript(`(() => {
+    const input = document.createElement("input");
+    input.id = "drop-test";
+    const ad = document.querySelector(".prose");
+    ad.prepend(input);
+    input.scrollIntoView({ block: "center" });
+    const { left, top, bottom } = input.getBoundingClientRect();
+    return { field: { x: left + 10, y: top + 10 }, page: { x: left + 10, y: bottom + 10 } };
+  })()`);
+  contents.debugger.attach();
+  try {
+    await drop(targets.field, link);
+    assert.equal(await contents.executeJavaScript('document.querySelector("#drop-test").value'), url);
+    await drop(targets.page, link);
+    await drop(targets.page, { items: [], files: [__filename] });
+  } finally {
+    contents.debugger.detach();
+  }
+}
+
+async function readAd(contents, href) {
   const opened = [];
   shell.openExternal = async (url) => { opened.push(url); };
   dialog.showMessageBox = async () => ({ response: 0 });
@@ -235,8 +277,7 @@ async function readAd(contents) {
     downloads.push(true);
   });
   await contents.executeJavaScript(`void (() => {
-    const row = [...document.links].find(a => a.innerText.includes(${JSON.stringify(lead)}));
-    const url = new URL(row.href);
+    const url = new URL(${JSON.stringify(href)});
     url.searchParams.set("tab", "jd");
     location.assign(url);
   })()`);
@@ -251,16 +292,7 @@ async function readAd(contents) {
     return links.map(a => a.protocol);
   })()`);
   assert.deepEqual(links, ["http:", "mailto:"]);
-  assert.ok(await contents.executeJavaScript(`(() => {
-    const ad = ${ad};
-    return ["file:///fictional", "https://example.test/drop"].every(url => {
-      const dataTransfer = new DataTransfer();
-      dataTransfer.setData("text/uri-list", url);
-      if (url.startsWith("file:")) dataTransfer.items.add(new File(["test"], "fictional.html"));
-      return ["dragover", "drop"].every(type =>
-        !ad.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true })));
-    });
-  })()`), "The page allowed a drop to replace it");
+  await dropOnPage(contents);
   await delay(100);
   assert.ok(contents.getURL() === before, "The ad replaced the page");
   assert.equal(await contents.executeJavaScript("Boolean(window.adRan)"), false);
@@ -287,6 +319,8 @@ async function checkNetwork(contents) {
     assert.equal(contents.session.isPersistent(), false, "contents.session.isPersistent");
     assert.equal(contents.session.isSpellCheckerEnabled(), false, "contents.session.isSpellCheckerEnabled");
     assert.equal(crashReporter.getUploadToServer(), false, "crashReporter.getUploadToServer");
+    assert.equal(await contents.executeJavaScript(
+      'navigator.permissions.query({ name: "geolocation" }).then(p => p.state)'), "denied");
     assert.equal(await contents.executeJavaScript("Notification.requestPermission()"), "denied");
   } finally {
     server.close();
@@ -295,6 +329,9 @@ async function checkNetwork(contents) {
 }
 
 async function test(window) {
+  assert.ok(app.commandLine.hasSwitch("no-proxy-server"));
+  assert.ok(app.commandLine.hasSwitch("disable-background-networking"));
+  assert.equal(app.commandLine.getSwitchValue("host-resolver-rules"), "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1");
   assert.equal(accelerationDisabled, !compareAccelerationOn, "Hardware acceleration must default to off");
   const contents = window.webContents;
   const screen = (name) => `document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(name)}`;
@@ -325,13 +362,13 @@ async function test(window) {
   await waitFor(contents, screen("Leads"), "Navigation to Leads did not work");
   console.log("Navigated to Leads.");
 
-  const hasLead = `document.body.innerText.includes(${JSON.stringify(lead)})`;
+  const hasLead = `Boolean(${leadLink})`;
   assert.ok(!await contents.executeJavaScript(hasLead), "The fictional Lead already exists");
   await checkNetwork(contents);
   await captureLead();
-  await waitFor(contents, hasLead, "The new Lead did not appear through live refresh");
+  const href = await waitFor(contents, `${leadLink}?.href`, "The Lead link did not appear through live refresh");
   console.log("Leads refreshed after an MCP write.");
-  await readAd(contents);
+  await readAd(contents, href);
   await contents.executeJavaScript('document.querySelector(\'nav[aria-label="Work"] a[href$="/today"]\').click()');
   await waitFor(contents, screen("Today"), "Navigation back to Today did not work");
   await openJobLink(contents);

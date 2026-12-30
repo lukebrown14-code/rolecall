@@ -74,12 +74,6 @@ const watchPage = `(() => {
     xhr.addEventListener("loadend", () => unanswered.delete(xhr));
     if (requestConfig.verb !== "get") stay();
   });
-  // Leave the Document slot's file handler in place. Never follow a dropped URL.
-  for (const type of ["dragover", "drop"]) {
-    window.addEventListener(type, (event) => {
-      if (event.dataTransfer?.types.includes("text/uri-list")) event.preventDefault();
-    });
-  }
   window.addEventListener("beforeunload", (event) => {
     leaving = !saving();
     if (!leaving) event.preventDefault();

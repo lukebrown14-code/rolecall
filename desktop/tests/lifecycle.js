@@ -802,6 +802,7 @@ async function nativeActionsRefuseBadMessagesAndFollowHTTPS() {
     await until(() => existsSync(done), "The native request checks did not finish");
     await run.line("EXTERNAL https://example.test/from-pipe");
     assert.ok(!run.has("UNEXPECTED-FOLDER-DIALOG"));
+    assert.equal(await run.do("loadChildFrame"), "net::ERR_BLOCKED_BY_CLIENT");
     await run.do("followHTTPS");
     await run.line("EXTERNAL https://example.test/from-page");
     await run.do("followRedirect");
