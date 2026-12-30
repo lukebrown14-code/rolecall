@@ -1,0 +1,10 @@
+schema: 1
+at: 2026-12-30T09:05:57Z
+source: "fixture"
+application_id: "FX-APPLIED-001"
+files:
+  - {path: "resume.md", bytes: 886}
+  - {path: "cover-letter.md", bytes: 868}
+  - {path: "jd.md", bytes: 695}
+  - {path: "out/Alex Quinn Marrowdyke Foods Lubrication Engineer Cover Letter.pdf", bytes: 21403}
+  - {path: "out/Alex Quinn Resume Marrowdyke Foods Lubrication Engineer.pdf", bytes: 26671}

@@ -1,0 +1,10 @@
+schema: 1
+at: 2026-12-30T09:05:03Z
+source: "fixture"
+application_id: "FX-INTERVIEW-001"
+files:
+  - {path: "resume.md", bytes: 886}
+  - {path: "cover-letter.md", bytes: 866}
+  - {path: "jd.md", bytes: 695}
+  - {path: "out/Alex Quinn Ironbark Energy Asset Strategy Lead Cover Letter.pdf", bytes: 21482}
+  - {path: "out/Alex Quinn Resume Ironbark Energy Asset Strategy Lead.pdf", bytes: 26671}
