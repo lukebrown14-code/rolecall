@@ -131,7 +131,7 @@ func TestSQLiteStatusChangeDuringSubmissionIsRefused(t *testing.T) {
 func TestSQLiteWriteKeepsOtherColumnsAsStored(t *testing.T) {
 	s, folder := sqliteFern(t)
 	stored := "caf\xe9 board" // not UTF-8: it reads as "caf� board"
-	if _, err := s.applications.Exec("UPDATE applications SET source=?, pay_min=? WHERE folder=?", stored, 120000.5, s.relativePath(folder)); err != nil {
+	if _, err := s.db.Exec("UPDATE applications SET source=?, pay_min=? WHERE folder=?", stored, 120000.5, s.relativePath(folder)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Patch(folder, map[string]string{keyTitle: "Retitled"}); err != nil {
@@ -139,7 +139,7 @@ func TestSQLiteWriteKeepsOtherColumnsAsStored(t *testing.T) {
 	}
 	var source string
 	var pay float64
-	if err := s.applications.QueryRow("SELECT CAST(source AS BLOB),pay_min FROM applications WHERE folder=?", s.relativePath(folder)).Scan(&source, &pay); err != nil {
+	if err := s.db.QueryRow("SELECT CAST(source AS BLOB),pay_min FROM applications WHERE folder=?", s.relativePath(folder)).Scan(&source, &pay); err != nil {
 		t.Fatal(err)
 	}
 	if source != stored || pay != 120000.5 {

@@ -252,11 +252,10 @@ func sortByDate(rows []store.Application, date func(store.Application) string) {
 
 // fitRank orders Fits best first, one not yet assessed after them all.
 func fitRank(fit string) int {
-	order := []string{store.FitStrong, store.FitGood, store.FitMarginal, store.FitPoor}
-	if i := slices.Index(order, fit); i >= 0 {
+	if i := slices.Index(store.Fits, fit); i >= 0 {
 		return i
 	}
-	return len(order)
+	return len(store.Fits)
 }
 
 // sortByDeadline orders by deadline, then the preferred place, then Fit, then newest posted.

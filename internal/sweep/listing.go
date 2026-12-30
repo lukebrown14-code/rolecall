@@ -92,7 +92,7 @@ func (f Fetcher) CheckListings(ctx context.Context, links []string, limits Listi
 	queues := map[string][]int{}
 	for i, link := range links {
 		if inDomains(adHost(link), loginWalled) {
-			done(i, unchecked(kindLoginWall))
+			done(i, unchecked(KindLoginWall))
 			continue
 		}
 		host := HostOf(link)
@@ -121,7 +121,7 @@ func (f Fetcher) CheckListings(ctx context.Context, links []string, limits Listi
 				if !over {
 					check = f.checkListing(run, links[i], limits.PerFetch)
 					// A fetch the run's end cut off was not the site's doing.
-					if check.Reason == kindTimeout || check.Reason == kindUnreachable {
+					if check.Reason == KindTimeout || check.Reason == KindUnreachable {
 						if why, over := stopped(); over {
 							check = why
 						}
@@ -150,22 +150,22 @@ func (f Fetcher) checkListing(ctx context.Context, link string, timeout time.Dur
 		var failed *FetchError
 		switch {
 		case !errors.As(err, &failed):
-			return unchecked(kindUnreachable)
-		case KindFor(failed.Status) == kindNotFound:
+			return unchecked(KindUnreachable)
+		case KindFor(failed.Status) == KindNotFound:
 			return ListingCheck{State: ListingGone}
 		}
 		return unchecked(failed.Kind)
 	}
 	switch {
 	case isLoginAddress(link, page.url):
-		return unchecked(kindLoginWall)
+		return unchecked(KindLoginWall)
 	case saysClosed(page.body):
 		return ListingCheck{State: ListingClosed}
 	case isLoginPage(page.body):
-		return unchecked(kindLoginWall)
+		return unchecked(KindLoginWall)
 	}
 	if text, _ := readAdPage(page.body, IsATS(link)); utf8.RuneCountInString(text) < minAdText {
-		return unchecked(kindThinPage)
+		return unchecked(KindThinPage)
 	}
 	return ListingCheck{State: ListingLive}
 }

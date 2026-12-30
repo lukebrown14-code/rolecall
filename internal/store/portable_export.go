@@ -98,7 +98,7 @@ func (s *Store) portableApplications() ([]portableApplication, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.applications != nil {
+	if s.Imported() {
 		folders, err := s.applicationFolders()
 		if err != nil {
 			return nil, err
@@ -123,7 +123,7 @@ func (s *Store) portableApplications() ([]portableApplication, error) {
 			Assessment: app.Assessment, OwnerInterest: app.OwnerInterest, AggregatorURL: app.AggregatorURL,
 			CoverLetterRequirement: app.CoverLetterRequirement,
 		}
-		if s.SupportsApplicationEvents() {
+		if s.Imported() {
 			row.Events, err = s.ApplicationEvents(strings.TrimPrefix(row.Folder, "jobs/"))
 			if err != nil {
 				return nil, err
@@ -187,7 +187,7 @@ func (s *Store) writePortableProfile(z *zip.Writer) error {
 			}
 		}
 	}
-	if !s.HasProfileHistory() {
+	if !s.Imported() {
 		return nil
 	}
 	facts, err := s.CurrentEvidence()

@@ -25,7 +25,7 @@ type eventPreparationView struct {
 
 func (a *app) saveInterviewPreparation(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !a.workspace.SupportsApplicationEvents() {
+		if !a.workspace.Imported() {
 			http.NotFound(w, r)
 			return
 		}

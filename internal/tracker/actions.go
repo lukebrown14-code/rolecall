@@ -73,16 +73,16 @@ func FetchAd(ctx context.Context, web sweep.Fetcher, s *store.Store, link string
 
 // fetchKindReasons is the message shown for each failure kind of a fetch.
 var fetchKindReasons = map[string]string{
-	"login_wall":    "That site needs a login, so rolecall cannot read it. Paste the job description instead",
-	"blocked":       "The site refused the request, as many job sites do. Paste the job description instead",
-	"not_found":     "That page was not found; the ad may have been taken down. Check the link",
-	"timeout":       "The site took too long to answer. Try again, or paste the job description",
-	"bad_url":       "That is not a web address; it must start with http:// or https://",
-	"non_html":      "That link is a file, not a web page. Open it and paste the job description instead",
-	"unreachable":   "Could not reach the site. Check your connection and the link",
-	"thin_page":     "The page loaded but its ad is built in the browser. Paste the job description instead",
-	"local_address": "That address is on this machine or a local network, so rolecall does not fetch it. Paste the job description instead",
-	"credentials":   "That address holds a user name or password, which rolecall does not send. Remove it from the URL",
+	sweep.KindLoginWall:   "That site needs a login, so rolecall cannot read it. Paste the job description instead",
+	sweep.KindBlocked:     "The site refused the request, as many job sites do. Paste the job description instead",
+	sweep.KindNotFound:    "That page was not found; the ad may have been taken down. Check the link",
+	sweep.KindTimeout:     "The site took too long to answer. Try again, or paste the job description",
+	sweep.KindBadURL:      "That is not a web address; it must start with http:// or https://",
+	sweep.KindNonHTML:     "That link is a file, not a web page. Open it and paste the job description instead",
+	sweep.KindUnreachable: "Could not reach the site. Check your connection and the link",
+	sweep.KindThinPage:    "The page loaded but its ad is built in the browser. Paste the job description instead",
+	sweep.KindLocal:       "That address is on this machine or a local network, so rolecall does not fetch it. Paste the job description instead",
+	sweep.KindCredentials: "That address holds a user name or password, which rolecall does not send. Remove it from the URL",
 }
 
 // fetchReason is the message for a failed fetch: the kind's own wording, or what is wrong

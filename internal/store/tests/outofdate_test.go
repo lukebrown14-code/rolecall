@@ -110,3 +110,39 @@ func TestAPDFOlderThanItsDocumentIsOutOfDate(t *testing.T) {
 		})
 	}
 }
+
+// An attached PDF counts as the Document's PDF only while it is newer than the text beside it.
+func TestAnAttachedPDFOlderThanItsDocumentIsNotReady(t *testing.T) {
+	attachedAt := time.Date(2026, time.October, 1, 9, 0, 0, 0, time.UTC)
+	const pdf = "%PDF-1.7\nattached\n%%EOF"
+	for name, tc := range map[string]struct {
+		resumeAt, letterAt time.Time
+		resume, letter     bool // ready
+	}{
+		"both texts older":       {attachedAt.Add(-time.Hour), attachedAt.Add(-time.Hour), true, true},
+		"resume rewritten":       {attachedAt.Add(time.Hour), attachedAt.Add(-time.Hour), false, true},
+		"cover letter rewritten": {attachedAt.Add(-time.Hour), attachedAt.Add(time.Hour), true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, folder := sentWorkspace(t, map[string]string{
+				"resume.md": "resume", "cover-letter.md": "letter", "jd.md": "jd",
+				"attached/resume/Resume.pdf": pdf, "attached/cover-letter/Letter.pdf": pdf,
+			})
+			for file, at := range map[string]time.Time{
+				"resume.md": tc.resumeAt, "cover-letter.md": tc.letterAt,
+				"attached/resume/Resume.pdf": attachedAt, "attached/cover-letter/Letter.pdf": attachedAt,
+			} {
+				if err := os.Chtimes(filepath.Join(folder, file), at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, err := openWorkspace(t, root).Rescan(folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.ResumePDFReady() != tc.resume || a.CoverLetterPDFReady() != tc.letter {
+				t.Errorf("ready = resume %v, letter %v; want %v, %v", a.ResumePDFReady(), a.CoverLetterPDFReady(), tc.resume, tc.letter)
+			}
+		})
+	}
+}

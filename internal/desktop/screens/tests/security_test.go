@@ -60,40 +60,12 @@ type run struct {
 	store   *store.Store
 }
 
-var importedFixture = sync.OnceValues(func() (string, error) {
-	dir, err := os.MkdirTemp("", "rolecall-web-fixture-*")
-	if err != nil {
-		return "", err
-	}
-	testenv.RegisterCleanup(func() { _ = os.RemoveAll(dir) })
-	if err := testenv.PrepareSQLiteFixture(dir, fixture); err != nil {
-		return "", err
-	}
-	workspace, err := store.OpenWorkspace(dir)
-	if err != nil {
-		return "", err
-	}
-	if err := workspace.Close(); err != nil {
-		return "", err
-	}
-	_ = os.Remove(filepath.Join(dir, ".rolecall-lock"))
-	return dir, nil
-})
-
 // start serves a copy of the fixture opened as a SQLite Workspace, as the Desktop opens
 // one. startIn serves any other folder the same way, importing its files first; give it a
 // copy, never a folder of the repository.
 func start(t *testing.T) *run {
 	t.Helper()
-	template, err := importedFixture()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(template)); err != nil {
-		t.Fatal(err)
-	}
-	workspace, err := store.OpenWorkspace(root)
+	workspace, err := store.OpenWorkspace(testenv.ImportedFixture(t, fixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,27 +693,32 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 // htmx runs no code or script from markup, asks no other server, and stores no page. It
-// settles no style attribute, which the Content-Security-Policy would refuse.
+// settles no style attribute, which the Content-Security-Policy would refuse. The Recovery
+// screen is a separate page and carries the same settings.
 func TestHtmxSettings(t *testing.T) {
 	t.Parallel()
 	r := start(t)
 	cookie := r.signIn()
-	page := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
-	match := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'>`).FindStringSubmatch(page)
-	if match == nil {
-		t.Fatal("the page has no htmx-config")
-	}
-	var got map[string]any
-	if err := json.Unmarshal([]byte(match[1]), &got); err != nil {
-		t.Fatal(err)
-	}
+	app := body(t, r.send(http.MethodGet, "/leads", func(q *http.Request) { q.AddCookie(cookie) }))
+	rec := startRecovery(t, screens.Recovery{Kind: screens.RecoveryDefaultConflict, Home: t.TempDir(), Path: t.TempDir()})
+	_, _, recovery := rec.signedRecovery(t)
 	want := map[string]any{
 		"historyCacheSize": 0.0, "refreshOnHistoryMiss": true, "allowEval": false,
 		"allowScriptTags": false, "includeIndicatorStyles": false, "selfRequestsOnly": true,
 		"attributesToSettle": []any{"class", "width", "height"},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("htmx-config = %v, want %v", got, want)
+	for name, page := range map[string]string{"app": app, "recovery": recovery} {
+		match := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'>`).FindStringSubmatch(page)
+		if match == nil {
+			t.Fatalf("the %s page has no htmx-config", name)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(match[1]), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s htmx-config = %v, want %v", name, got, want)
+		}
 	}
 }
 

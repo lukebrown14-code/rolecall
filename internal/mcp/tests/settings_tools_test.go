@@ -347,6 +347,26 @@ func TestSourceWritesKeepUnknownKeys(t *testing.T) {
 	}
 }
 
+// A Source sent back with its keys in another order is the one stored, as the Owner wrote it,
+// even when the same write changes another Source.
+func TestASourceThatDoesNotChangeKeepsItsStoredText(t *testing.T) {
+	t.Parallel()
+	session, s := settingsSession(t)
+	const held = `{"type":"browser","name":"Jobs board"}`
+	if err := s.SetSourcesRaw(json.RawMessage("[" + held + "," + careers + "]")); err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(careers, "check by hand", "new", 1)
+	decode[settingsWriteOut](t, update(t, session, sourceList(`{"name":"Jobs board","type":"browser"}`, changed), true))
+	settings, _, err := s.SettingValues()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(settings["sources"]); !strings.Contains(got, held) {
+		t.Errorf("sources = %s, want %s as it was stored", got, held)
+	}
+}
+
 func TestTheSearchAreaKeepsThePreferredPlace(t *testing.T) {
 	t.Parallel()
 	session, _ := settingsSession(t)

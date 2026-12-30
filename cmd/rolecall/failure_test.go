@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,5 +53,31 @@ func TestDoctorFailsForAMissingWorkspaceAndPassesForAnInitializedOne(t *testing.
 	}
 	if err := runDoctor(workspace, false); err != nil {
 		t.Fatalf("doctor on a fresh Workspace: %v", err)
+	}
+}
+
+// Browser mode on WSL without wslview or xdg-open opens the page with Windows' explorer.exe,
+// which exits 1 even when it succeeds.
+func TestOpenBrowserUsesExplorerOnWSL(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("WSL is Linux")
+	}
+	bin := t.TempDir()
+	opened := filepath.Join(bin, "opened")
+	for name, script := range map[string]string{
+		"explorer.exe": `printf '%s' "$1" > '` + opened + `'; exit 1`,
+		"wslpath":      `printf '%s' "windows:$2"`,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
+	if err := openBrowser("/tmp/sign in.html"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(opened); err != nil || string(got) != "windows:/tmp/sign in.html" {
+		t.Errorf("explorer.exe was given %q, %v", got, err)
 	}
 }

@@ -595,7 +595,6 @@ details {
 
 .masthead-nav {
   display: flex;
-  gap: 1.05vw;
   height: 100%;
 }
 
@@ -604,7 +603,6 @@ details {
   display: inline-flex;
   align-items: center;
   gap: .52em;
-  height: 100%;
   min-height: 0;
   padding: 0 .55em;
   color: inherit;
@@ -648,7 +646,6 @@ body:has(.more-panel:popover-open) .masthead-more svg {
 .masthead sup {
   align-self: center;
   margin-top: -.65em;
-  color: var(--gray);
   font-size: .74rem;
 }
 
@@ -793,7 +790,6 @@ main:focus {
   width: var(--w);
   min-width: 0;
   min-height: 0;
-  border-right: var(--rule) solid var(--line);
   background: var(--index);
 }
 
@@ -804,12 +800,6 @@ main:focus {
 /* Today's date, or Search all's title. */
 .queue-title-block {
   margin-bottom: 1.1rem;
-}
-
-.queue-title-block h1 {
-  font-size: 2rem;
-  line-height: 1.16;
-  letter-spacing: -.035em;
 }
 
 .queue-title-block small {
@@ -871,7 +861,6 @@ main:focus {
   display: flex;
   justify-content: space-between;
   gap: .3rem;
-  margin-top: .85rem;
 }
 
 .queue-selects select {
@@ -880,7 +869,6 @@ main:focus {
   min-width: 0;
   padding: 5px 0;
   font-size: .875rem;
-  font-weight: bold;
 }
 
 .queue-rows {
@@ -1880,10 +1868,6 @@ input:is([type="radio"], [type="checkbox"]) {
     padding: .5rem 1rem;
   }
 
-  .queue-title-block h1 {
-    font-size: 1.4rem;
-  }
-
   .queue-title-block small {
     display: none;
   }
@@ -2231,6 +2215,12 @@ input:is([type="radio"], [type="checkbox"]) {
 .queue-title-block h1 {
   font: 700 2.125rem/1.06 var(--sans);
   letter-spacing: -.04em;
+}
+
+@media (max-width: 57rem) {
+  .queue-title-block h1 {
+    font-size: 1.4rem;
+  }
 }
 
 .queue-title-block small {

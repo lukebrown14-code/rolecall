@@ -25,9 +25,9 @@ const (
 	completenessSummary = "summary"
 
 	// The failure kinds only reading one ad has.
-	kindLoginWall   = "login_wall"
-	kindThinPage    = "thin_page"
-	kindCredentials = "credentials"
+	KindLoginWall   = "login_wall"
+	KindThinPage    = "thin_page"
+	KindCredentials = "credentials"
 )
 
 // loginWalled are the sites that serve job ads only behind a login.
@@ -83,7 +83,7 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 	}
 	link = strings.TrimSpace(link)
 	if host := adHost(link); inDomains(host, loginWalled) {
-		return Ad{}, &FetchError{Kind: kindLoginWall,
+		return Ad{}, &FetchError{Kind: KindLoginWall,
 			Message: fmt.Sprintf("%s serves job ads behind a login, so fetching it will not work", host)}
 	}
 	first, err := f.fetchAdPage(ctx, link)
@@ -123,7 +123,7 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 	}
 	length := utf8.RuneCountInString(text)
 	if !followedOriginal && length < minAdText {
-		return Ad{}, &FetchError{Kind: kindThinPage, Message: fmt.Sprintf(
+		return Ad{}, &FetchError{Kind: KindThinPage, Message: fmt.Sprintf(
 			"Fetched %s but only got %d characters of text; the page is probably built in the browser",
 			shownURL(link), length)}
 	}
@@ -159,7 +159,7 @@ func (f Fetcher) FetchAd(ctx context.Context, s *store.Store, link string) (Ad, 
 // than the address and the reason.
 func (f Fetcher) fetchAdPage(ctx context.Context, link string) (fetched, error) {
 	if len(link) > MaxURL {
-		return fetched{}, &FetchError{Kind: kindBadURL, Message: "the address is too long to be a web address"}
+		return fetched{}, &FetchError{Kind: KindBadURL, Message: "the address is too long to be a web address"}
 	}
 	page, err := f.fetchPage(ctx, link, FetchOptions{UserAgent: adUserAgent, HTMLOnly: true})
 	if err == nil {
@@ -185,12 +185,12 @@ func (f Fetcher) fetchAdPage(ctx context.Context, link string) (fetched, error) 
 // adFailureReasons says why a fetch with no HTTP status failed, without quoting the
 // server or the network library.
 var adFailureReasons = map[string]string{
-	kindBadURL:      "not a web address; it must start with http:// or https://",
-	kindCredentials: "the address holds a user name or password, which is not sent",
-	kindTimeout:     "it timed out",
-	kindNonHTML:     "it is not a web page",
-	kindUnreachable: "the site could not be reached",
-	kindLocal:       "not fetched: a local network address",
+	KindBadURL:      "not a web address; it must start with http:// or https://",
+	KindCredentials: "the address holds a user name or password, which is not sent",
+	KindTimeout:     "it timed out",
+	KindNonHTML:     "it is not a web page",
+	KindUnreachable: "the site could not be reached",
+	KindLocal:       "not fetched: a local network address",
 }
 
 var schemeRe = regexp.MustCompile(`(?i)^https?://`)

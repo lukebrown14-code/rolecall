@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - Rolecall</title>
-<meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"attributesToSettle":["class","width","height"]}'>
+{{template "htmx-config"}}
 <link rel="icon" href="{{path "/static/icon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{path "/static/app.css"}}">
 <script src="{{path "/static/htmx.min.js"}}" defer></script>

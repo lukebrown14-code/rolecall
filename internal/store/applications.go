@@ -72,9 +72,23 @@ CREATE TRIGGER immutable_delete BEFORE DELETE ON status_history BEGIN SELECT RAI
 
 func workspaceDB(root string) (*sql.DB, error) { return openWorkspaceDB(root, "") }
 
+// createDatabaseFile makes an empty, private rolecall.sqlite in root for an import to fill,
+// unless one is there already, as after an import that stopped part way. openWorkspaceDB
+// refuses a database that is not a file, so one is made first.
+func createDatabaseFile(root string) error {
+	file, err := os.OpenFile(filepath.Join(root, databaseName), os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
 // openWorkspaceDB is workspaceDB with more connection options, each starting with &.
 func openWorkspaceDB(root, options string) (*sql.DB, error) {
-	path, err := Absolute(filepath.Join(root, "rolecall.sqlite"))
+	path, err := Absolute(filepath.Join(root, databaseName))
 	if err != nil {
 		return nil, err
 	}
@@ -101,15 +115,10 @@ func migrateApplications(root string, files FileSystem, report func(ImportProgre
 		return err
 	}
 	return s.exclusively(func(s *Store) error {
-		if err := s.unlinked(filepath.Join(root, "workspace.json")); err != nil {
+		if err := s.unlinked(filepath.Join(root, legacyWorkspaceFile)); err != nil {
 			return err
 		}
-		file, err := os.OpenFile(filepath.Join(root, "rolecall.sqlite"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFileMode)
-		if err == nil {
-			if err = file.Close(); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, os.ErrExist) {
+		if err := createDatabaseFile(root); err != nil {
 			return err
 		}
 		db, err := workspaceDB(root)
@@ -193,7 +202,7 @@ func (s *Store) legacyFolders() ([]string, error) {
 	}
 	var dirs []string
 	for _, track := range tracks {
-		if track.Name() == manualSweepsDir {
+		if track.Name() == ManualSweepsDir {
 			continue
 		}
 		if track.Type()&os.ModeSymlink != 0 {
@@ -268,7 +277,7 @@ func (s *Store) applicationRow(folder string) (applicationRecordRow, error) {
 	if err := s.unlinked(folder); err != nil {
 		return applicationRecordRow{}, err
 	}
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return applicationRecordRow{}, err
 	}
@@ -446,7 +455,7 @@ func (r *applicationColumnsRow) typed(folder string) (Application, error) {
 	for _, c := range r.contacts {
 		c = Contact{Name: DisplayText(projectedText(c.Name)), Role: DisplayText(projectedText(c.Role)),
 			Email: DisplayText(projectedText(c.Email)), URL: DisplayText(projectedText(c.URL))}
-		if c.empty() {
+		if c.Empty() {
 			return a, errEmptyContact
 		}
 		a.Contacts = append(a.Contacts, c)
@@ -668,7 +677,7 @@ func saveChildren(tx *sql.Tx, id int64, a Application, previous int) error {
 // ArchivedApplication reports a read-only imported record. Legacy archives
 // remain outside the readable Application contract.
 func (s *Store) ArchivedApplication(folder string) bool {
-	return s.applications != nil && filepath.Dir(filepath.Clean(folder)) == filepath.Join(s.root, "jobs", archiveDir)
+	return s.Imported() && filepath.Dir(filepath.Clean(folder)) == filepath.Join(s.root, "jobs", ArchiveDir)
 }
 
 func checkFlowFields(raw string, allowed ...string) error {
@@ -685,7 +694,7 @@ func checkFlowFields(raw string, allowed ...string) error {
 }
 
 func (s *Store) createApplication(folder string, row *applicationColumnsRow, a *RoleAssessment) error {
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -704,7 +713,7 @@ SELECT id,?,?,?,?,?,?,? FROM applications WHERE folder=?`, a.Fit, a.FitEvidence,
 
 // Enumerate database identities even if a managed folder is temporarily missing.
 func (s *Store) applicationFolders() ([]string, error) {
-	rows, err := s.applications.Query("SELECT folder FROM applications ORDER BY folder")
+	rows, err := s.db.Query("SELECT folder FROM applications ORDER BY folder")
 	if err != nil {
 		return nil, err
 	}

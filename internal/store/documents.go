@@ -67,7 +67,7 @@ func (s *Store) ReplaceJD(folder, jd, completeness string) error {
 // ReplaceFit replaces fit.md, the reasoning, and records in fit the verdict it gives.
 func (s *Store) ReplaceFit(folder string, reasoning []byte, fit string) error {
 	return s.exclusively(func(s *Store) error {
-		if !slices.Contains([]string{FitStrong, FitGood, FitMarginal, FitPoor}, fit) {
+		if !slices.Contains(Fits, fit) {
 			return fmt.Errorf("invalid %s", keyFit)
 		}
 		a, err := s.readApplicationFile(folder)

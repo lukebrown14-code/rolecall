@@ -125,9 +125,11 @@ func (a *Application) appendHistory(e StatusEntry) {
 }
 
 type Store struct {
-	applications *sql.DB
-	root         string
-	files        FileSystem
+	// db is rolecall.sqlite, holding Applications and settings; nil until the Workspace is
+	// imported (Imported).
+	db    *sql.DB
+	root  string
+	files FileSystem
 	// lock is the Workspace lock every write takes (lock.go); locked marks a Store that
 	// Exclusively handed out, which has it. The locks are pointers so that Exclusively and
 	// Expect can hand out a Store that shares them rather than copying a lock.
@@ -145,9 +147,7 @@ type Store struct {
 	// expect, when set by Expect, is the settings revision a screen read: a
 	// settings write is refused when they no longer hold it.
 	expect *Revision
-	// Production shares one database for settings and Applications.
-	settingsDB *sql.DB
-	legacy     bool // a folder opened before cutover
+	legacy bool // a folder opened before cutover
 	// activity is the Workspace's activity log, shared by every Store handed out.
 	activity *activityLog
 	// cache holds stat-validated file digests and parsed fit.md gaps across Scans.
@@ -200,7 +200,7 @@ func openFolder(root string, files FileSystem) (*Store, error) {
 // parse comes back Malformed, so the rest still show. Any other failure (the database,
 // a lock timeout, I/O) is returned: it is not one bad record.
 func (s *Store) Scan() ([]Application, error) {
-	if s.applications != nil {
+	if s.Imported() {
 		return s.scanDatabase()
 	}
 	apps := []Application{}
@@ -212,7 +212,7 @@ func (s *Store) Scan() ([]Application, error) {
 		return nil, err
 	}
 	for _, track := range tracks {
-		if !track.IsDir() || track.Name() == "_archive" {
+		if !track.IsDir() || track.Name() == ArchiveDir {
 			continue
 		}
 		folders, err := os.ReadDir(filepath.Join(s.root, "jobs", track.Name()))
@@ -285,7 +285,7 @@ func (s *Store) scanDatabase() ([]Application, error) {
 
 // allApplicationRows reads every record, in folder order, and the documentSources of each.
 func (s *Store) allApplicationRows() ([]*applicationColumnsRow, map[int64]documentSources, error) {
-	tx, err := s.applications.Begin()
+	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -332,11 +332,11 @@ func (s *Store) ScanFolder(dir string) (*Application, error) {
 // only when it holds a meta.yml. A missing meta.yml returns os.ErrNotExist. Callers that
 // need the parsed record use applicationRecord.
 func (s *Store) application(folder string) error {
-	if s.applications != nil {
+	if s.Imported() {
 		_, err := s.readApplicationFile(folder)
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(folder, "meta.yml")); err != nil {
+	if _, err := os.Stat(filepath.Join(folder, metaFile)); err != nil {
 		return err
 	}
 	return nil
@@ -364,11 +364,11 @@ func (s *Store) writableApplication(folder string) (Application, error) {
 // readApplicationFile reads the Application at folder without refusing a malformed
 // meta.yml. A missing meta.yml returns os.ErrNotExist.
 func (s *Store) readApplicationFile(folder string) (Application, error) {
-	if s.applications != nil {
+	if s.Imported() {
 		r, err := s.applicationRow(folder)
 		return r.app, err
 	}
-	path := filepath.Join(folder, "meta.yml")
+	path := filepath.Join(folder, metaFile)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Application{}, err
@@ -395,6 +395,11 @@ func (s *Store) Rescan(dir string) (*Application, error) {
 	}
 	return &a, nil
 }
+
+// Imported reports that the Workspace is in rolecall.sqlite, not still in its old files.
+// Only an imported Workspace holds Document history, Profile history, assessments,
+// Application events and Track discovery settings.
+func (s *Store) Imported() bool { return s.db != nil }
 
 // Root is the Workspace folder.
 func (s *Store) Root() string { return s.root }

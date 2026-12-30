@@ -5,7 +5,7 @@
 <form hx-post="{{.Action}}" hx-target="#dialog-body">
 {{- template "dialog-head" .Title}}
 <p>{{.Text}}</p>
-{{- range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+{{- template "post-hidden" .}}
 <div class="dialog-end">
 {{- if not .NoCancel}}<button type="submit" form="dialog-close">Cancel</button>{{end}}
 {{- range .Choices}}

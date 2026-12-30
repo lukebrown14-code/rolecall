@@ -133,7 +133,7 @@ func (a *app) trackRoleHandler(t *template.Template) http.HandlerFunc {
 			a.formError(w, t, err, nil)
 			return
 		}
-		if !a.workspace.ManagesTrackDiscovery() || !slices.Contains(tracks, name) {
+		if !a.workspace.Imported() || !slices.Contains(tracks, name) {
 			http.NotFound(w, r)
 			return
 		}
@@ -206,7 +206,7 @@ func (a *app) trackPositioningHandler(t *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get(fieldName)
 		p, err := a.workspace.TrackPositioning(name)
-		if errors.Is(err, sql.ErrNoRows) || !a.workspace.ManagesTrackDiscovery() {
+		if errors.Is(err, sql.ErrNoRows) || !a.workspace.Imported() {
 			http.NotFound(w, r)
 			return
 		}

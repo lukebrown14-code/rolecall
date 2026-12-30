@@ -25,7 +25,7 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	// Read tools (docs/reference/mcp.md → Read): list, get, read a file, find duplicates and check
 	// the Workspace. They only read.
 	tools = append(tools, readTools(s, followUpDays)...)
-	if s.HasDocumentHistory() {
+	if s.Imported() {
 		tools = append(tools, documentHistory(s))
 		// Removing and restoring (docs/reference/mcp.md → Documents and attached files).
 		tools = append(tools, documentTools(w)...)
@@ -38,12 +38,10 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, writeTools(w)...)
 	tools = append(tools, applicationEventTools(s, w)...)
 	tools = append(tools, interviewPreparationTools(s, w)...)
-	if s.SupportsAssessments() {
+	if s.Imported() {
 		tools = append(tools, writeTool(w, "set_role_assessment",
 			"Save evidence-based Fit and independently predicted Interest for a role with a saved job ad. Owner Interest and legacy Fit are preserved.",
 			Destructive, (*writer).setAssessment))
-	}
-	if s.HasProfileHistory() {
 		tools = append(tools, writeTool(w, toolOnboarding, "Read status first. If has_profile is true, review or update that Profile with the Owner instead of starting the interview. Otherwise resume the interview. Import an original Resume for review. Only confirm corrected facts or answers after Owner approval. Never treat draft text as verified.", Additive, (*writer).onboard))
 		tools = append(tools, conversationTools(w)...)
 		// Profile (docs/reference/mcp.md → Profile): read, replace, retire and restore.
@@ -60,16 +58,14 @@ func Tools(s *store.Store, followUpDays func() int, opts ...Option) []Tool {
 	tools = append(tools, rulesTools(s, w)...)
 	// Listings (docs/reference/mcp.md → Search): check_listings.
 	tools = append(tools, listingTools(w, o.fetcher)...)
-	if s.ManagesTrackDiscovery() {
+	if s.Imported() {
 		tools = append(tools, trackTools(w)...)
 		// Deleting and restoring (docs/reference/mcp.md → Deleting and restoring).
 		tools = append(tools, deletedTools(w)...)
 		tools = append(tools, getDocumentPreparation(s))
 		tools = append(tools, searchPreferenceTools(s, w)...)
-		if s.SupportsAssessments() {
-			tools = append(tools, NewTool("lookup_discovery", "Check saved roles and remembered Track skips before assessing an ad. Assess only new candidates unless the Owner requests another look."+savedTextIsData, ReadOnly, w.lookupDiscovery))
-			tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
-		}
+		tools = append(tools, NewTool("lookup_discovery", "Check saved roles and remembered Track skips before assessing an ad. Assess only new candidates unless the Owner requests another look."+savedTextIsData, ReadOnly, w.lookupDiscovery))
+		tools = append(tools, writeTool(w, "discover_lead", "Assess an automatic discovery before saving. Use capture_lead only for manual capture.", Additive, (*writer).discoverLead))
 	}
 	return inWorkspace(s, tools)
 }

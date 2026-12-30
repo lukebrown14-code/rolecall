@@ -29,7 +29,7 @@ func TestInitWritesAGitignoreForTheLockAndKeptCopies(t *testing.T) {
 
 	lines := gitignoreLines(t, root)
 
-	for _, want := range []string{".rolecall-lock", ".previous/"} {
+	for _, want := range []string{"*", ".rolecall-lock", ".previous/"} {
 		if !slices.Contains(lines, want) {
 			t.Errorf(".gitignore = %q, want a %q line", lines, want)
 		}

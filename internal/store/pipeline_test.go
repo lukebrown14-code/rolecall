@@ -25,7 +25,7 @@ func TestPipelineUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.applications = db
+	s.db = db
 	tx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -486,7 +486,7 @@ func michaelPagePaths(page string) []string {
 			out = append(out, m)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

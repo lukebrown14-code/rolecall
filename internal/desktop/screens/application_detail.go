@@ -229,7 +229,7 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 	shown := tabOverview
 	d.Tabs = tabStrip{Label: "Application sections", Target: "#record-body"}
 	for _, t := range readingTabs {
-		if t.id == tabInterviews && (!a.workspace.SupportsApplicationEvents() || a.workspace.ArchivedApplication(r.Folder)) {
+		if t.id == tabInterviews && (!a.workspace.Imported() || a.workspace.ArchivedApplication(r.Folder)) {
 			continue
 		}
 		// Gaps appears only once it is written, but an address that asks for it is still
@@ -256,7 +256,7 @@ func (a *app) detail(r store.Application, env tracker.Env, ws workspaceFacts, sp
 
 	d.Sent = !r.Unsent() && r.Status != store.StatusDismissed
 	sent := a.sentCopy(r)
-	d.Submitted = a.submitted(r, id, sent, env)
+	d.Submitted = a.submitted(id, sent, env)
 	d.Files = a.files(r, id, sent)
 	history := historyOf(r, env)
 	switch shown {
@@ -458,8 +458,13 @@ func historyOf(r store.Application, env tracker.Env) []timelineEvent {
 	if r.FollowedUp != "" {
 		events = append(events, timelineEvent{At: r.FollowedUp, Date: date(r.FollowedUp), Label: "Followed up"})
 	}
-	// By day, so a follow-up sits among the moves; on one day the log's order stands.
-	dayOf := func(at string) string { return at[:min(len(at), len(time.DateOnly))] }
+	// By the day shown, so a follow-up sits among the moves; on one day the log's order stands.
+	dayOf := func(at string) string {
+		if t, ok := store.LocalDay(at, env.Now.Location()); ok {
+			return t.Format(time.DateOnly)
+		}
+		return at
+	}
 	slices.SortStableFunc(events, func(a, b timelineEvent) int { return strings.Compare(dayOf(a.At), dayOf(b.At)) })
 	slices.Reverse(events)
 	return events

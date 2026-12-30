@@ -47,6 +47,9 @@ const (
 	FitPoor     = "Poor"
 )
 
+// Fits lists every Fit, strongest first.
+var Fits = []string{FitStrong, FitGood, FitMarginal, FitPoor}
+
 // Required meta.yml keys (SCHEMA.md).
 const (
 	keyStatusLog = "status_log"

@@ -121,9 +121,10 @@ type settingsPage struct {
 	Add *rowAction
 	// Saved says where the page's settings are kept, for anyone who wants to know.
 	Saved savedIn
-	// BackupPaths and ExportURL are set on Backup and export.
-	BackupPaths map[string]backupPathField
-	ExportURL   string
+	// These fields are set on Backup and export.
+	OfferMigration bool
+	BackupPaths    map[string]backupPathField
+	ExportURL      string
 	// Error is settings this build cannot use, with every write blocked.
 	Error *errorState
 	// OOB marks the page for the out-of-band swap a POST answers with.
@@ -240,7 +241,7 @@ func (a *app) buildSettings(view settingsView) (*settingsPage, error) {
 			}
 			return page, nil
 		}
-		if !a.workspace.ManagesTrackDiscovery() {
+		if !a.workspace.Imported() {
 			page.Error = &errorState{Heading: "Settings unavailable", Problem: "This Workspace is not imported yet, so its settings cannot be changed here.", File: a.workspace.Root()}
 			return page, nil
 		}
@@ -257,7 +258,7 @@ func (a *app) readSettings() (*settingsRead, error) {
 	}
 	read := &settingsRead{ws: ws}
 	read.cfg, read.cfgErr = a.machineConfig()
-	if ws.Err != nil || !a.workspace.ManagesTrackDiscovery() {
+	if ws.Err != nil || !a.workspace.Imported() {
 		return read, nil
 	}
 	if read.prefs, err = a.workspace.SearchPreferences(""); err != nil {

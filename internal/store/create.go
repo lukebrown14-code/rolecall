@@ -55,7 +55,7 @@ func newRecord(keys map[string]string, history []StatusEntry) (*applicationColum
 	if strings.TrimSpace(keys[keyTitle]) == "" || strings.TrimSpace(keys[keyCompany]) == "" {
 		return refuse(fmt.Errorf("Title and Company are required"))
 	}
-	if err := ValidTrackName(keys[keyTrack], nil); err != nil {
+	if err := usableTrackName(keys[keyTrack]); err != nil {
 		return refuse(err)
 	}
 	for k := range keys {

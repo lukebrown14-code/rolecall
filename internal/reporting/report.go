@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/config"
 	"github.com/lukebrown14-code/rolecall/internal/store"
 )
 
@@ -17,7 +18,7 @@ const (
 	daysPerWeek = 7
 	// DefaultFollowUpDays is the Follow-up period when the Owner has no setting, as
 	// config.toml's absent follow_up_days reads.
-	DefaultFollowUpDays = 14
+	DefaultFollowUpDays = config.DefaultFollowUpDays
 )
 
 // UndoWindow is how soon after a move an entry restoring the Status before it reads as

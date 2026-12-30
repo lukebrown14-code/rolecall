@@ -14,10 +14,7 @@ import (
 // A folder that is not an Application is not a write target: every folder-scoped
 // method refuses it before touching anything.
 func TestApplicationGateRefusesFolderWithoutMetadata(t *testing.T) {
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s, err := store.OpenWorkspace(root)
 	if err != nil {
 		t.Fatal(err)

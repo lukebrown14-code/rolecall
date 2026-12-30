@@ -21,10 +21,7 @@ func TestCreateRefusesReservedTrackNames(t *testing.T) {
 }
 
 func TestCreateApplication(t *testing.T) {
-	root := t.TempDir()
-	if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
-		t.Fatal(err)
-	}
+	root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 	s := openWorkspace(t, root)
 	if err := s.AddTrack("New"); err != nil {
 		t.Fatal(err)
@@ -73,10 +70,7 @@ func TestCreateSlugAndCollisions(t *testing.T) {
 		{"Acme", strings.Repeat("Engineer ", 30), "acme-engineer-engineer-engineer-engineer-engineer-engineer-2026-11-11"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
-			root := t.TempDir()
-			if err := testenv.PrepareSQLiteFixture(root, "../../../fixtures/workspace"); err != nil {
-				t.Fatal(err)
-			}
+			root := testenv.ImportedFixture(t, "../../../fixtures/workspace")
 			s := openWorkspace(t, root)
 			for _, suffix := range []string{"", "-2", "-3"} {
 				folder, err := s.Create(store.CreateFields{Company: tc.company, Title: tc.title, Track: "SWE"}, time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC))

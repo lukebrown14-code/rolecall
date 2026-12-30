@@ -44,3 +44,14 @@
 {{with .Field}}{{template "backup-path-input" .}}{{end}}
 <span{{if not .Field}} class="error-text"{{end}}>{{.Message}}</span>
 {{end}}
+
+{{define "settings-migrate"}}
+<section class="setting">
+<h3 class="setting-label">Use the default Workspace folder</h3>
+<p class="setting-why">Finish edits and pause AI clients first. Rolecall saves a backup in ~/.rolecall/backups and verifies a copy in ~/.rolecall/workspace. Your original stays open. Git history stays behind.</p>
+<form class="backup-form" hx-post="{{path "/settings/backup/migrate"}}" hx-target="#migration-result" hx-disabled-elt="find button">
+<button type="submit" class="button-outline">Copy to default folder</button>
+<p id="migration-result" role="status"></p>
+</form>
+</section>
+{{end}}

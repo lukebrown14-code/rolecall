@@ -11,7 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lukebrown14-code/rolecall/internal/desktop/screens"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
 )
 
@@ -464,6 +466,33 @@ status_log:
 	single := between(t, pane(t, s.get("/drafts?tab=activity", "")), `<ol class="history">`, `</ol>`)
 	if !strings.Contains(single, "3 Oct · Draft") || strings.Contains(single, "2026 · Draft") {
 		t.Errorf("a one-year timeline should keep the short date: %s", single)
+	}
+}
+
+// The timeline's order goes by the day it shows, which is the Owner's and not UTC's: here a
+// move early on 2 October is still 1 October in UTC, the day of the follow-up before it.
+func TestActivityIsInTheOrderOfTheDaysItShows(t *testing.T) {
+	t.Parallel()
+	east := time.FixedZone("UTC+10", 10*60*60)
+	root := workspaceWith(t, record{"SWE/fern", `title: Platform Engineer
+company: Fern Systems
+track: SWE
+followed_up: 2026-10-01
+status_log:
+  - {status: Lead, at: 2026-09-01T01:00:00Z}
+  - {status: Applied, at: 2026-09-10T01:00:00Z}
+  - {status: Interviewing, at: 2026-10-01T22:00:00Z}
+`, nil})
+	r := startIn(t, root, screens.WithClock(func() time.Time { return time.Date(2026, time.October, 5, 9, 0, 0, 0, east) }))
+	s := signed{r, r.signIn()}
+	history := between(t, pane(t, s.get("/pipeline?tab=activity", "")), `<ol class="history">`, `</ol>`)
+	last := -1
+	for _, want := range []string{"2 Oct · Interviewing", "1 Oct · Followed up", "10 Sep · Applied", "1 Sep · Lead"} {
+		at := strings.Index(history, want)
+		if at <= last {
+			t.Errorf("%q is missing or out of order: %s", want, history)
+		}
+		last = max(last, at)
 	}
 }
 

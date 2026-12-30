@@ -20,7 +20,7 @@ import (
 type RecoveryKind string
 
 const (
-	// RecoveryDefaultConflict reports that ~/rolecall exists, is non-empty, and is not a Workspace.
+	// RecoveryDefaultConflict reports that ~/.rolecall/workspace exists, is non-empty, and is not a Workspace.
 	RecoveryDefaultConflict RecoveryKind = "default-conflict"
 	// RecoveryMissingWorkspace reports that the configured (or --dir) Workspace is missing or invalid.
 	RecoveryMissingWorkspace RecoveryKind = "missing-workspace"
@@ -36,7 +36,7 @@ type Recovery struct {
 	// Home is the Owner's home directory, used for config.Path(Home), folder picker defaults,
 	// and tracker.CreateWorkspace.
 	Home string
-	// Path is the problematic path: ~/rolecall (default conflict), the missing or invalid
+	// Path is the problematic path: ~/.rolecall/workspace (default conflict), the missing or invalid
 	// Workspace path, or config.toml's path.
 	Path string
 	// Detail is the Owner-visible reason (never quoting private config values).
@@ -100,7 +100,7 @@ func (s *Server) recoveryHandler(rec Recovery) http.Handler {
 	tpl := template.Must(template.New(recoveryPageTpl).Funcs(template.FuncMap{
 		"path":    helper.path,
 		"hasHost": helper.hasHost,
-	}).ParseFS(templateFiles, "templates/recovery.html", "templates/shared/icons.html", "templates/shared/feedback.html"))
+	}).ParseFS(templateFiles, "templates/recovery.html", "templates/shared/htmx-config.html", "templates/shared/icons.html", "templates/shared/feedback.html"))
 
 	rc := &recoveryController{
 		server:   s,
@@ -242,7 +242,7 @@ func (rc *recoveryController) choose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := rc.current()
-	picked, ok, err := rc.helper.host.PickFolder(r.Context(), "Choose Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := pickWorkspace(r.Context(), rc.helper.host, "Choose Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return
@@ -280,7 +280,7 @@ func (rc *recoveryController) create(w http.ResponseWriter, r *http.Request) {
 		rc.showError(w, "Could not determine your home directory to save "+configFileName+".")
 		return
 	}
-	picked, ok, err := rc.helper.host.PickFolder(r.Context(), "Create new Rolecall Workspace", rc.initialDir(rec))
+	picked, ok, err := pickWorkspace(r.Context(), rc.helper.host, "Create new Rolecall Workspace", rc.initialDir(rec))
 	if err != nil {
 		rc.showError(w, errOpenFolderPicker+err.Error())
 		return

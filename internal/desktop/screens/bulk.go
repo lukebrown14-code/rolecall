@@ -229,7 +229,7 @@ func (a *app) bulkMove(w http.ResponseWriter, r *http.Request, t *template.Templ
 	switch {
 	case errors.As(moveErr, &notReady):
 		form.Actions.Error = notReady.Error() + ". Tick the box to move them anyway."
-		form.Focus = "force"
+		form.Focus = focusForce
 		draw(w, t, "bulk-dialog", form)
 		return
 	case wroteBulk(reached) == 0:
@@ -320,7 +320,7 @@ func (a *app) bulkMessage(picks []bulkPick, to string, reached []tracker.BulkMov
 			changed = append(changed, name(a.id(m.App.Folder), m.App))
 		}
 	}
-	message := "Moved " + plural(wroteBulk(reached), "application", "applications") + " to " + to
+	message := bulkLabel(wroteBulk(reached), to)
 	if len(changed) > 0 {
 		message += " · " + strings.Join(changed, ", ") + " changed since it was listed"
 	}

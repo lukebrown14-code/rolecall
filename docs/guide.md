@@ -4,7 +4,7 @@ A tour of the desktop app, the CLI and the settings. To install, see [Install Ro
 
 ## Workspaces
 
-Rolecall keeps your data in a Workspace, `~/rolecall` by default.
+Rolecall keeps your data in a Workspace, `~/.rolecall/workspace` by default.
 
 - Switch to another Workspace, or create a new one, from **More › Settings › Folders and
   editor** (**Switch Workspace…**).
@@ -173,7 +173,7 @@ Workspace; keep it private. When your Harness works on your Profile, CV or job t
 that content to your AI provider. See [ADR-0005](adr/0005-owner-data-never-leaves-the-workspace.md).
 
 The Workspace is yours alone on this machine: folders `0700`, files `0600`. Rolecall runs with a
-private umask, so what the app, the MCP server, the Editor, git and the build write stays private.
+private umask, so what the app, the MCP server, the Editor and the build write stays private.
 An AI client that writes files itself, or a script you run, uses your shell's umask;
 `rolecall doctor` lists anything left readable by other users, and `rolecall doctor --fix` makes
 it private.
