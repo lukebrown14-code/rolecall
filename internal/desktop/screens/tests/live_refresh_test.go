@@ -548,3 +548,112 @@ func TestOnlyAShowingTabHoldsAStream(t *testing.T) {
 		t.Errorf("streams open after each step, address, refreshes = %q, want %q", got, want)
 	}
 }
+
+// A page that stops half way through sending a form is making no change yet, so it does not
+// hold up the end of the run. Nor does an open live-refresh stream.
+func TestStoppingDoesNotWaitForAStuckPage(t *testing.T) {
+	t.Parallel()
+	l := startLive(t)
+	page := l.get("/leads")
+	text := body(t, page)
+	page.Body.Close()
+	token := pageToken.FindStringSubmatch(text)
+	if token == nil {
+		t.Fatal("the page holds no token")
+	}
+	stream := l.get("/events")
+	defer stream.Body.Close()
+
+	form, sending := io.Pipe()
+	defer sending.Close()
+	req, err := http.NewRequest(http.MethodPost, l.base+"/settings/track/add", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = 100
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", l.origin)
+	req.Header.Set(tokenHeader, token[1])
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		if res, err := l.client.Do(req); err == nil {
+			res.Body.Close()
+		}
+	}()
+	if _, err := io.WriteString(sending, "name="); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // the server starts to read the form
+	started := time.Now()
+	if err := l.stop(); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Errorf("stopping took %v", took)
+	}
+	_ = sending.CloseWithError(io.ErrUnexpectedEOF)
+	<-answered
+}
+
+// Another program keeps the lock past the time a save waits for it, and the run ends
+// meanwhile. The page is still told that its change was not made.
+func TestStoppingAnswersASaveThatWaitsInVain(t *testing.T) {
+	t.Parallel()
+	l := startLive(t)
+	token := pageToken.FindStringSubmatch(body(t, l.get("/leads")))
+	if token == nil {
+		t.Fatal("the page holds no token")
+	}
+	// On macOS the Workspace's file watcher keeps every file open, the lock file too. That is no
+	// writer, and here it is the same on each system.
+	watched, err := os.Open(filepath.Join(l.root, ".rolecall-lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watched.Close()
+	other := another(t, l.root)
+	held, release, released := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		released <- other.Exclusively(context.Background(), func(*store.Store) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	defer func() {
+		close(release)
+		<-released
+	}()
+
+	req, err := http.NewRequest(http.MethodPost, l.base+"/settings/track/add", strings.NewReader("name=Robotics"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", l.origin)
+	req.Header.Set(tokenHeader, token[1])
+	type answer struct {
+		text string
+		err  error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		res, err := l.client.Do(req)
+		if err != nil {
+			answered <- answer{err: err}
+			return
+		}
+		defer res.Body.Close()
+		text, err := io.ReadAll(res.Body)
+		answered <- answer{string(text), err}
+	}()
+	awaitLockWaiters(t, l.root, 2)
+	if err := l.stop(); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+	if got := <-answered; got.err != nil || !strings.Contains(got.text, "this change was not made") {
+		t.Errorf("the page got %q, %v; want to hear that the change was not made", got.text, got.err)
+	}
+}

@@ -35,6 +35,9 @@ const (
 	shutdownTimeout   = 3 * time.Second
 )
 
+// stoppingMessage answers a request that arrives once stopping has begun. Nothing was done for it.
+const stoppingMessage = "Rolecall is closing, so nothing was changed. Open Rolecall again and retry."
+
 // Server is one run of the Desktop app. Its port, path, token and session last for that run,
 // even when the active Workspace is bound or switched live (recovery, Settings).
 type Server struct {
@@ -48,9 +51,14 @@ type Server struct {
 	app     *app
 	watcher *watch.Watcher
 	closed  bool
+	// changes counts the POSTs being answered: one may write several times, and to
+	// config.toml too. A write that any other request makes is counted by the Store. One is
+	// added only under mu while active is set, so none starts once stop has cleared it.
+	changes sync.WaitGroup
 
-	close   sync.Once
-	updates *updateChecks
+	stopping sync.Once
+	close    sync.Once
+	updates  *updateChecks
 }
 
 // Option tunes a Server before it serves. Production uses the defaults; tests use it to
@@ -257,29 +265,50 @@ func (s *Server) WorkspaceRoot() string {
 func (s *Server) serveActive(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	h := s.active
+	if h != nil && r.Method == http.MethodPost {
+		s.changes.Add(1)
+		defer s.changes.Done()
+	}
 	s.mu.RUnlock()
 	if h == nil {
-		http.Error(w, cannotDraw, http.StatusServiceUnavailable)
+		http.Error(w, stoppingMessage, http.StatusServiceUnavailable)
 		return
 	}
 	h.ServeHTTP(w, r)
 }
 
-// Close ends live refresh, so the watcher stops and every open /events stream returns,
-// invalidates single-use sign-in tokens, and removes the page BrowserFile wrote. Serve
-// calls it when the run ends. It is safe to call more than once.
-func (s *Server) Close() {
-	s.close.Do(func() {
+// stop takes no more requests, and ends live refresh, so the watcher stops and every open
+// /events stream returns. It invalidates single-use sign-in tokens and removes the page
+// BrowserFile wrote. The Workspace stays open for the requests in progress.
+func (s *Server) stop() {
+	s.stopping.Do(func() {
 		s.gate.dropLinks()
 		s.mu.Lock()
 		s.closed = true
 		a, watcher := s.app, s.watcher
-		s.app, s.watcher, s.active = nil, nil, nil
+		s.active = nil
 		s.mu.Unlock()
 		if a != nil {
+			a.workspace.Ending()
 			a.handoffs.cancel()
 			a.hub.stop()
 			watcher.Close()
+		}
+	})
+}
+
+// Close ends the run: it takes no more requests, waits for every write in progress to
+// finish, then closes the Workspace. Serve calls it when the run ends. It is safe to call
+// more than once.
+func (s *Server) Close() {
+	s.stop()
+	s.close.Do(func() {
+		s.changes.Wait()
+		s.mu.Lock()
+		a := s.app
+		s.app, s.watcher = nil, nil
+		s.mu.Unlock()
+		if a != nil {
 			_ = a.workspace.Close()
 		}
 	})
@@ -317,8 +346,11 @@ func (s *Server) httpServer() *http.Server {
 	}
 }
 
-// Serve answers requests until ctx ends, then lets requests in progress finish for a
-// short time and closes every connection.
+// Serve answers requests until ctx ends. Then it gives requests in progress a short time to
+// finish, and as long again while any of them is writing to the Workspace, so a save is
+// answered. It closes the connections left: a half-sent form, a page that stopped reading.
+// Stopping always ends: a write waits for the Workspace lock for a limited time, and one that
+// already holds the lock is waited for until it is done, however long, such as a backup.
 func (s *Server) Serve(ctx context.Context) error {
 	if s.updates != nil && ctx.Err() == nil && s.reserveUpdateCheck() {
 		checkCtx, cancel := context.WithCancel(ctx)
@@ -336,13 +368,25 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	// End the live-refresh streams before shutting down, so Shutdown does not wait on
 	// them; then ctx has already ended, so the grace period needs a context of its own.
-	s.Close()
-	grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	err := server.Shutdown(grace)
-	if errors.Is(err, context.DeadlineExceeded) {
-		// A browser often holds a spare connection open; that is not a failure to stop.
-		return server.Close()
+	s.stop()
+	defer s.Close()
+	for {
+		grace, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		err := server.Shutdown(grace)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		if !s.writing() {
+			// A browser often holds a spare connection open; that is not a failure to stop.
+			return server.Close()
+		}
 	}
-	return err
+}
+
+// writing reports whether a request wrote to the Workspace since stop, or since last asked.
+func (s *Server) writing() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.app != nil && s.app.workspace.Writing()
 }

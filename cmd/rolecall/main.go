@@ -36,6 +36,9 @@ func main() {
 		case "mcp":
 			exitOn(mcpCommand(os.Args[2:], os.Stderr))
 			return
+		case "desktop-pipe":
+			exitOn(desktopPipeCommand(os.Args[2:], os.Stdin, os.Stdout))
+			return
 		case "doctor":
 			exitOn(doctorCommand(os.Args[2:]))
 			return
@@ -112,8 +115,9 @@ func exitOn(err error) {
 	os.Exit(1)
 }
 
-// usage is `rolecall --help`: the public subcommands and flags only. Hidden fallback
-// flags (--browser, --no-open) are intentionally omitted.
+// usage is `rolecall --help`: the public subcommands and flags only. The hidden
+// fallback flags (--browser, --no-open) and desktop-pipe, which only another program runs,
+// are intentionally omitted.
 func usage() {
 	out := flag.CommandLine.Output()
 	_, _ = fmt.Fprint(out, `usage: rolecall [--dir PATH]    open the Workspace in the Desktop app

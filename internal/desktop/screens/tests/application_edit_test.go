@@ -2,12 +2,16 @@ package screens_test
 
 import (
 	"bytes"
+	"context"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukebrown14-code/rolecall/internal/store"
 	"github.com/lukebrown14-code/rolecall/internal/testenv"
@@ -600,4 +604,45 @@ func TestEditWaitsForTheWorkspaceLockAndThenReadsAgain(t *testing.T) {
 	}
 	says(t, <-saved, "Application changed since you opened this", "Initech")
 	m.wantMeta(disk)
+}
+
+// Closing the window drops the page's connection. A save already sent is still made, though
+// it was waiting for another writer when the page went.
+func TestEditIsSavedAfterItsPageHasGone(t *testing.T) {
+	t.Parallel()
+	m := editStart(t, editMeta)
+	e := m.edit("acme").set("title", "Staff Engineer")
+	other := another(t, m.root)
+	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- other.Exclusively(t.Context(), func(*store.Store) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	page, leave := context.WithCancel(t.Context())
+	defer leave()
+	saved := make(chan struct{})
+	go func() {
+		defer close(saved)
+		m.sendTo(http.MethodPost, m.base+e.action, func(r *http.Request) {
+			*r = *r.WithContext(page)
+			r.AddCookie(m.cookie)
+			r.Header.Set("Origin", "http://"+m.host)
+			r.Header.Set(tokenHeader, m.token)
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Body = io.NopCloser(strings.NewReader(e.form.Encode()))
+		})
+	}()
+	awaitLockWaiters(t, m.root, 2)
+	leave()
+	time.Sleep(100 * time.Millisecond) // long enough for a save that gives up to do so
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	<-saved
+	m.wantMeta(replaced(t, m.opened, `title: "Engineer"`, `title: "Staff Engineer"`))
 }

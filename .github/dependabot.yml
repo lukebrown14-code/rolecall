@@ -9,3 +9,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Electron carries Chromium, so its updates are often security fixes (ADR-0025).
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly

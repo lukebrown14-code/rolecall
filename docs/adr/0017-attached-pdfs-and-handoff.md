@@ -30,6 +30,10 @@ identifier metadata and shows intervention status. The Harness runs the task
 and interacts with the Owner. MCP remains the only Harness interface to
 Workspace data. See the [handoff contract](../reference/mcp.md#opt-in-desktop-handoff).
 
+On an Application, offer a copy prompt for each supported task as a manual path
+beside the adapter handoff. A prompt contains only its task and Application ID;
+copy feedback is announced, and a failed copy reveals selectable prompt text.
+
 ## Consequences
 
 Existing Workspaces import attached PDFs into Document history. Replacing

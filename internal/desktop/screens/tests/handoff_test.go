@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"os"
@@ -67,6 +68,52 @@ func TestDesktopHandoffUnavailableKeepsManualPath(t *testing.T) {
 		if res.StatusCode != http.StatusServiceUnavailable {
 			t.Fatalf("unavailable handoff POST: status %d", res.StatusCode)
 		}
+	}
+}
+
+func TestApplicationOffersCopyPromptsForHandoffTasks(t *testing.T) {
+	t.Setenv("ROLECALL_HANDOFF_ADAPTER", "")
+	s := startLists(t, workspaceWith(t, record{"SWE/fern", draftMeta, nil}))
+	fullPage := s.get("/drafts?app=SWE%2Ffern", "")
+	page := pane(t, fullPage)
+	for _, prompt := range []string{
+		`Use the Rolecall skill to assess my Fit for Application "SWE/fern".`,
+		`Use the Rolecall skill to draft Documents for Application "SWE/fern".`,
+		`Use the Rolecall skill to prepare for an interview for Application "SWE/fern".`,
+		`Use the Rolecall skill to draft a follow-up for Application "SWE/fern".`,
+	} {
+		if !strings.Contains(page, template.HTMLEscapeString(prompt)) {
+			t.Errorf("Application page did not offer prompt %q", prompt)
+		}
+	}
+	if strings.Count(page, `class="link record-copy-prompt"`) != 4 {
+		t.Fatalf("got %d copy prompts, want the four existing handoff tasks", strings.Count(page, `class="link record-copy-prompt"`))
+	}
+	if !strings.Contains(fullPage, `role="status"`) || !strings.Contains(page, `data-copy-fallback`) {
+		t.Fatal("copy prompts need an announced result and visible fallback text")
+	}
+	prompts := regexp.MustCompile(`class="link record-copy-prompt"[^>]* data-copy="([^"]+)"`).FindAllStringSubmatch(page, -1)
+	if len(prompts) != 4 {
+		t.Fatalf("read the text of %d copy prompts, want 4", len(prompts))
+	}
+	for _, match := range prompts {
+		for _, forbidden := range []string{"Fern Systems", "Platform ownership", "Fictional job description"} {
+			if strings.Contains(match[1], forbidden) {
+				t.Errorf("copy prompt includes Application content beyond its ID: %q", forbidden)
+			}
+		}
+	}
+}
+
+func TestApplicationCopyPromptsKeepConfiguredHandoffAvailable(t *testing.T) {
+	s, _ := startHandoff(t, "complete")
+	page := pane(t, s.get("/drafts?app=SWE%2Ffern", ""))
+	if got := strings.Count(page, `class="link record-copy-prompt"`); got != 4 {
+		t.Fatalf("got %d copy prompts with an adapter configured, want four", got)
+	}
+	handoff := s.get("/handoff?app=SWE%2Ffern", "")
+	if !strings.Contains(handoff, "Start handoff") {
+		t.Fatal("copy prompts hid or disabled the configured adapter handoff")
 	}
 }
 

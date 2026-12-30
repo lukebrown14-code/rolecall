@@ -631,6 +631,12 @@ func checkNewSource(entry, was sourceEntry) string {
 	if changed(keySourceName) && !plainText(entry.name, "") {
 		return "name is one line without surrounding spaces"
 	}
+	if changed(keySourceKind) {
+		kind, _ := jsonText(entry.fields[keySourceKind])
+		if !validSourceKind(kind) {
+			return "kind must be company or job_board"
+		}
+	}
 	if changed(keySourceURL) {
 		address, ok := jsonText(entry.fields[keySourceURL])
 		if !ok || address != "" && (!plainText(address, " ") || URLKey(address) == "") {

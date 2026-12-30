@@ -73,6 +73,7 @@ type sourcesOut struct {
 	Sources []struct {
 		Name        string   `json:"name"`
 		Type        string   `json:"type"`
+		Kind        string   `json:"kind"`
 		Platform    string   `json:"platform"`
 		Targets     []string `json:"targets"`
 		Enabled     bool     `json:"enabled"`
@@ -530,6 +531,33 @@ func TestRunSweepWithoutSourcesReadsTheDefaultBoards(t *testing.T) {
 	}
 	if len(out.Warnings) != 1 || !strings.Contains(out.Warnings[0], "no Search area set") {
 		t.Errorf("warnings = %q", out.Warnings)
+	}
+}
+
+func TestListSourcesReturnsEffectiveKind(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	put(t, filepath.Join(root, "workspace.json"), `{"tracks":["SWE"],"sources":[
+		{"name":"greenhouse","type":"api","platform":"greenhouse","targets":["fictional"]},
+		{"name":"recruiter","type":"api","platform":"michaelpage","targets":["fictional"]},
+		{"name":"override","type":"api","platform":"ashby","targets":["fictional"],"kind":"job_board"},
+		{"name":"manual careers","type":"manual","kind":"company","enabled":false},
+		{"name":"unclassified","type":"browser"}
+	]}`)
+	out := decode[sourcesOut](t, callTool(t, sweepSession(t, root, ""), "list_sources", nil))
+	want := map[string]string{"greenhouse": "company", "recruiter": "job_board", "override": "job_board", "manual careers": "company", "unclassified": ""}
+	if len(out.Sources) != len(want) {
+		t.Fatalf("Sources = %+v", out.Sources)
+	}
+	for _, src := range out.Sources {
+		if expected, ok := want[src.Name]; !ok || src.Kind != expected {
+			t.Errorf("%s kind = %q, want %q", src.Name, src.Kind, expected)
+		}
+	}
+	for _, warning := range out.Warnings {
+		if strings.Contains(warning, "kind") {
+			t.Errorf("kind was warned about: %s", warning)
+		}
 	}
 }
 
