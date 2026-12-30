@@ -899,6 +899,14 @@ the Plugin default for the rest, and names the overrides it used.
   there, such as a `style.md` (writing rules belong in `profile/writing-preferences.md`) or
   `fonts/` (fonts load from the Plugin).
 
+## Restore on Windows
+
+A backup saved on Linux may hold names that Windows cannot keep: one with `< > : " | ? * \` or
+a control character, one ending in a dot or a space, a device name, or two that differ only in
+letter case. Restore writes each under a safe name (`_` for a character, `-2` for a clash) and
+lists it. It restores nothing when `applications` or `application_sent_files` records such a
+path. The backup is never written.
+
 ## Fixtures
 
 `fixtures/workspace/` holds a fictional workspace that covers: every Status; Ready, Written and

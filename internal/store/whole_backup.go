@@ -986,6 +986,7 @@ func restoreWhole(source, stage string, seal, data []byte, report *RestoreReport
 		return fmt.Errorf("backup is damaged or incomplete: %w", err)
 	}
 	report.NotHeld = append(list.notHeld(), unmade...)
+	report.Renamed = renamed(restoreNames(list.restored()))
 	report.Unlisted, err = list.unlisted(source)
 	return err
 }

@@ -175,6 +175,8 @@ type RestoreReport struct {
 	// NotHeld are files that were in the backed-up folder and did not come back in full,
 	// because the backup does not hold them.
 	NotHeld []NotHeld
+	// Renamed are what this system could not hold under its own name.
+	Renamed []Renamed
 	// Unlisted are files in the backup folder that its list does not name, so were left there.
 	Unlisted []string
 }
@@ -190,6 +192,13 @@ func (r RestoreReport) Note() string {
 			names[i] = n.Path + " (" + n.Why + ")"
 		}
 		note.WriteString("Not restored in full, because the backup does not hold them: " + noteNames(names) + ". ")
+	}
+	if len(r.Renamed) > 0 {
+		names := make([]string, len(r.Renamed))
+		for i, n := range r.Renamed {
+			names[i] = n.Path + " as " + n.As
+		}
+		note.WriteString("Restored under another name, because Windows cannot keep the old one: " + noteNames(names) + ". ")
 	}
 	if len(r.Unlisted) > 0 {
 		note.WriteString("Not restored, because the backup's list does not name them: " + noteNames(r.Unlisted) + ". They are still in the backup folder. ")
@@ -212,6 +221,10 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 	if !filepath.IsAbs(source) {
 		return report, errors.New("enter the full path of the backup folder")
 	}
+	// Restoring from a backup in WSL only reads it; restoring into WSL is refused.
+	if leadsInsideWSL(dest) {
+		return report, fmt.Errorf("%w Choose a new folder on a Windows disk for the restored Workspace.", ErrInsideWSL)
+	}
 	err := publishCopy(append(protected, source), dest, func(stage string) error {
 		seal, err := readRegular(filepath.Join(source, backupSeal))
 		if err != nil {
@@ -225,16 +238,18 @@ func RestoreBackupReport(source, dest string, protected ...string) (RestoreRepor
 		case string(seal) == wholeSeal:
 			err = fmt.Errorf("backup is damaged or incomplete: %s is missing, so Rolecall cannot tell what else is. To use the backup as it is, copy its folder, delete %s from the copy and open the copy", backupListName, backupSeal)
 		default:
-			// The seal covers everything such a backup holds.
-			if _, err = workspaceFiles(source, stage, sealedNames...); err == nil {
-				err = verifyCopy(stage, seal)
-			}
+			err = restoreSealed(source, stage, seal, &report)
 		}
 		if err != nil {
 			return err
 		}
 		if _, err := os.Lstat(filepath.Join(stage, databaseName)); errors.Is(err, os.ErrNotExist) {
 			return nil // from before the database, and so before Guardrails
+		}
+		if len(report.Renamed) > 0 {
+			if err := recordedNames(stage, report.Renamed); err != nil {
+				return err
+			}
 		}
 		report.GuardrailsSetToAsk, err = askInsteadOfAllow(stage)
 		return err
@@ -319,6 +334,59 @@ func tooLong(err error) error {
 	return err
 }
 
+// restoreSealed copies a backup that has no list, whose seal covers everything it holds. The
+// seal and the database are checked against the names the backup was saved with, whatever
+// this system can call them.
+func restoreSealed(source, stage string, seal []byte, report *RestoreReport) error {
+	if !windowsNames {
+		if _, err := workspaceFiles(source, stage, sealedNames...); err != nil {
+			return err
+		}
+		return verifyCopy(stage, seal)
+	}
+	source = verbatim(source)
+	found, err := workspaceFiles(source, "", sealedNames...)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for rel := range found {
+		names = append(names, logicalName(rel))
+	}
+	to := restoreNames(names)
+	names = append(workspaceNames(), sealedNames...)
+	_, err = copyWorkspaceFiles(source, stage, func(rel string) string {
+		return filepath.FromSlash(to[logicalName(rel)])
+	}, names...)
+	if err != nil {
+		return err
+	}
+	// Read back, under the names the files had.
+	staged, err := workspaceFiles(stage, "", sealedNames...)
+	if err != nil {
+		return err
+	}
+	from := map[string]string{}
+	for name, as := range to {
+		from[as] = name
+	}
+	files := map[string][sha256.Size]byte{}
+	for rel, sum := range staged {
+		name := filepath.FromSlash(from[logicalName(rel)])
+		if strings.HasSuffix(rel, string(filepath.Separator)) {
+			name += string(filepath.Separator)
+		}
+		files[name] = sum
+	}
+	report.Renamed = renamed(to)
+	return checkCopied(stage, files, seal)
+}
+
+// logicalName is the name with slashes of rel, a key of what workspaceFiles gives.
+func logicalName(rel string) string {
+	return writtenName(strings.TrimSuffix(filepath.ToSlash(rel), "/"))
+}
+
 // A nil seal creates a backup. Restore verifies the staged bytes against the
 // existing seal before opening the database, leaving the backup untouched.
 func verifyCopy(stage string, seal []byte) error {
@@ -326,6 +394,11 @@ func verifyCopy(stage string, seal []byte) error {
 	if err != nil {
 		return err
 	}
+	return checkCopied(stage, files, seal)
+}
+
+// checkCopied is verifyCopy of what stage holds, given as files.
+func checkCopied(stage string, files map[string][sha256.Size]byte, seal []byte) error {
 	digest := backupDigest(files)
 	if seal != nil && string(seal) != digest {
 		return errors.New("backup is damaged or incomplete")

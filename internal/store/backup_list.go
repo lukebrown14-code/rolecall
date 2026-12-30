@@ -124,7 +124,7 @@ func parseBackupList(data []byte) (backupList, error) {
 // safe refuses a list that would read or write outside the backup and the restored folder.
 func (l backupList) safe() error {
 	for name, e := range l.entries {
-		if name == "." || !filepath.IsLocal(filepath.FromSlash(name)) || !filepath.IsLocal(filepath.FromSlash(e.stored)) {
+		if !localName(name) || !localName(e.stored) {
 			return errBackupList
 		}
 		if parent := path.Dir(name); parent != "." && l.entries[parent].kind != heldFolder {
@@ -173,12 +173,13 @@ func (l backupList) sums() map[string][sha256.Size]byte {
 // and returns the links that could not be made there.
 func (l backupList) checkCopy(backup, dest string) (unmade []NotHeld, err error) {
 	batch := &durableBatch{}
+	to := restoreNames(l.restored())
 	// Sorted, a folder comes before what is in it.
 	for _, name := range slices.Sorted(maps.Keys(l.entries)) {
 		e := l.entries[name]
-		stored, target := filepath.Join(backup, filepath.FromSlash(e.stored)), ""
-		if dest != "" {
-			target = filepath.Join(dest, filepath.FromSlash(name))
+		stored, target := storedPath(backup, e.stored), ""
+		if dest != "" && e.kind != notHeld {
+			target = filepath.Join(dest, filepath.FromSlash(to[name]))
 		}
 		switch e.kind {
 		case heldFolder:
@@ -215,6 +216,17 @@ func (l backupList) checkCopy(backup, dest string) (unmade []NotHeld, err error)
 	return unmade, batch.sync()
 }
 
+// restored are the names of what a restore writes.
+func (l backupList) restored() []string {
+	var names []string
+	for name, e := range l.entries {
+		if e.kind != notHeld {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // unlisted are the files and folders in backup that the list does not name, such as one put
 // there since. What is in an unlisted folder goes with it.
 func (l backupList) unlisted(backup string) ([]string, error) {
@@ -223,6 +235,7 @@ func (l backupList) unlisted(backup string) ([]string, error) {
 		listed[e.stored] = true
 	}
 	var found []string
+	backup = verbatim(backup)
 	err := filepath.WalkDir(backup, func(at string, entry fs.DirEntry, walkErr error) error {
 		rel, err := filepath.Rel(backup, at)
 		if err != nil {
@@ -232,7 +245,7 @@ func (l backupList) unlisted(backup string) ([]string, error) {
 		if walkErr != nil && rel == "." {
 			return walkErr
 		}
-		if listed[rel] {
+		if listed[rel] || listed[writtenName(rel)] {
 			return nil
 		}
 		found = append(found, rel)
@@ -297,7 +310,7 @@ func (l backupList) changeTimes(backup string) map[string]int64 {
 // private reports whether only the Owner can read the backup, as one just saved is. Windows
 // has no such permissions to look at: a folder there takes those of the one it is in.
 func (l backupList) private(backup string) bool {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsOS {
 		return true
 	}
 	files, folders := l.paths(backup)
